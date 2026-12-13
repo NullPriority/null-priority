@@ -635,7 +635,7 @@ export type RewindOptions = { enabled: boolean; revision?: number; turn?: number
 export interface GameLifecycle {
   timeline_id?: string | null;
   rewind?: RewindProposalState;
-  practice?: { setup_id: string; name: string; blocked: boolean };
+  practice?: { setup_id: string; name: string; blocked: boolean; lesson?: "duel" | "table" };
   codex_seats?: CodexSeatSpeed[];
   reconnecting_seats?: string[];
   turn_clock?: TurnClockSnapshot;

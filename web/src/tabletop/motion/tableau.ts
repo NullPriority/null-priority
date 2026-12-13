@@ -2,6 +2,7 @@ import { visibleCardImageUrl } from "../../CardSurface";
 import type { BoardPrint } from "../../MatchArtwork";
 import { list, record } from "../../choices";
 import { localCastOrigin, riseDuration, tableauSpace, tableauSpells, type Spell } from "./cardTravel";
+import { revealFromFan, type Fan } from "./fanTravel";
 import { flightFrames } from "./flightFrames";
 import type { BoardMotion } from "./planCues";
 import type { StackCue } from "./planStackMotion";
@@ -34,7 +35,7 @@ function stage(root: HTMLElement, depth: number) {
 }
 
 export function presentSpells(
-  held: Map<string, Held>, layer: HTMLElement, previous: { motion: BoardMotion; sources: Map<string, DOMRect> },
+  held: Map<string, Held>, layer: HTMLElement, previous: { motion: BoardMotion; sources: Map<string, DOMRect>; fans: Map<string, Fan> },
   motion: BoardMotion, cues: StackCue[], matched?: ReadonlyMap<string, BoardPrint>,
 ) {
   const root = layer.parentElement!;
@@ -63,7 +64,11 @@ export function presentSpells(
     let item = held.get(ref);
     const existing = item?.node.getBoundingClientRect();
     if (!item) {
-      const node = root.ownerDocument.createElement("div");
+      const node = root.ownerDocument.createElement("button");
+      node.type = "button";
+      // The keyboard equivalent is the inspect button in the stack rail.
+      node.tabIndex = -1;
+      node.setAttribute("aria-label","Show casting details for " + String(card.n));
       node.className = styles.held;
       node.dataset.tableauRef = ref;
       const image = root.ownerDocument.createElement("img");
@@ -93,16 +98,18 @@ export function presentSpells(
     node.dataset.tableauDepth = String(depth);
     const copies=card.kind==="spell_copy"?stack.filter(s=>s.kind==="spell_copy"&&s.n===card.n&&s.cid===card.cid&&s.ctl===seat&&!s.fd).length:0;
     node.dataset.tableauCaption = copies ? (copies===1?"1 copy":copies+" copies")+" · "+seat : seat + " · Stack " + (depth + 1);
+    if (typeof card.x === "number") node.dataset.tableauCaption += " · X = " + card.x;
     const width = space.width * (1 - .065 * depth);
     Object.assign(node.style, {
       left: space.x - depth * space.width * .205 + "px", top: space.y + depth * space.height * .03 + "px",
-      width: width + "px", height: width * 1.396 + "px", zIndex: String(3 - depth),
+      width: width + "px", height: width * 1.396 + "px", zIndex: String(7 - depth),
     });
     const entering = !existing && cues.some(cue => cue.ref === ref && cue.kind === "enter");
     if (!entering && !shifted) continue;
     const local = entering && localCastOrigin(previous.motion, motion, spell);
-    const hand = record(card.trace).origin === "hand";
-    const origin = shifted ? existing : (local && previous.sources.get(local)) ||
+    const hand = record(card.trace).origin === "hand" && card.kind === "spell";
+    const fan = hand && entering && motion.view.principal !== "pilot:" + seat ? previous.fans.get(seat) : undefined;
+    const origin = shifted ? existing : fan?.rect || (local && previous.sources.get(local)) ||
       (hand ? root.querySelector("[data-seat='" + CSS.escape(seat) + "'] [data-meridian-plinth] small")?.getBoundingClientRect() : undefined);
     if (!origin?.width || !origin.height) continue;
     item.flight?.cancel();
@@ -112,7 +119,7 @@ export function presentSpells(
       : origin;
     node.dataset.flightRef = ref;
     const frames = flightFrames(from, dest, false, "cast");
-    item.flight = node.animate(shifted ? [frames[0], frames.at(-1)!] : frames,
+    item.flight = fan ? revealFromFan(node, fan, dest, riseDuration) : node.animate(shifted ? [frames[0], frames.at(-1)!] : frames,
       { duration: shifted ? 205 : riseDuration, easing: shifted ? "ease-out" : "linear" });
     item.flight.onfinish = () => { delete node.dataset.flightRef; };
   }

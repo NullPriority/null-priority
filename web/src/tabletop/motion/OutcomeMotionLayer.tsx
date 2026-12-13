@@ -4,7 +4,8 @@ import { planOutcomeCues, zoneShowsTransferCard, type OutcomeCue } from "./planO
 import styles from "./outcomeMotion.module.css";
 
 type Transfer = Extract<OutcomeCue, { kind: "transfer" }>;
-type Previous = { motion: BoardMotion; layout?: object; renderer: "scene" | "flat"; cards: Map<string, DOMRect>; wells: Map<string, DOMRect> };
+type PublicPrints = ReadonlyMap<string, {src: string}>;
+type Previous = { prints: PublicPrints; edition: string; motion: BoardMotion; layout?: object; renderer: "scene" | "flat"; cards: Map<string, DOMRect>; wells: Map<string, DOMRect> };
 type Effect = { node: HTMLElement; animation: Animation; anchor?: HTMLElement; rect?: DOMRect; transfer?: Transfer };
 
 const transferNames = { bf: "the battlefield", gy: "the graveyard", ex: "exile", cmd: "the command zone" };
@@ -165,6 +166,30 @@ function play(layer: HTMLElement, root: HTMLElement, previous: Previous, cue: Ou
 
   const priorRect = previous.cards.get(cue.ref);
   if (!priorRect) return [];
+  if (cue.kind === "leave" && cue.stateDeath && !reduced) {
+    const target = cue.seat && cue.pile ? seatAnchor(root, cue.seat, "[data-zone-well='gy']") : null;
+    const end = target?.getBoundingClientRect();
+    const death = shell(layer, styles.death, cue);
+    death.dataset.stateDeath = cue.ref;
+    const src = previous.prints.get(cue.ref)?.src;
+    if (src && end) death.style.backgroundImage = "url(" + JSON.stringify(src) + ")";
+    Object.assign(death.style, box(priorRect, origin));
+    const dx = end ? end.left + end.width/2 - priorRect.left - priorRect.width/2 : 0;
+    const dy = end ? end.top + end.height/2 - priorRect.top - priorRect.height/2 : 0;
+    const finish = end ? Math.min(end.width/priorRect.width, end.height/priorRect.height, .81) : .08;
+    if (end) death.dataset.outcomePile = "gy";
+    const animation = death.animate([
+      {transform:"translate(0,0) rotate(0deg) scale(1)", opacity:1, filter:"brightness(1)", offset:0},
+      {transform:"translate(0,-5%) rotate(-2deg) scale(1.05)", filter:"saturate(.45) brightness(1.3)", offset:.19},
+      {transform:"translate(0,1%) rotate(3deg) scale(.89)", filter:"grayscale(1) brightness(.64)", offset:.39},
+      {transform:"translate("+dx*.53+"px,"+(dy*.53-priorRect.height*.37)+"px) rotate("+Math.sign(dx)*13+"deg) scale(.68)",
+        opacity:.92, offset:.71},
+      {transform:"translate("+dx+"px,"+dy+"px) rotate(0deg) scale("+finish+")", opacity:0, filter:"grayscale(1) brightness(.45)",offset:1},
+    ],{duration:end ? 670 : 420,fill:"both",easing:"ease-in-out"});
+    const transfer: Transfer | undefined = cue.seat && cue.pile ? {kind:"transfer",ref:cue.ref,
+      from:{seat:cue.seat,zone:"bf"},to:{seat:cue.seat,zone:cue.pile}} : undefined;
+    return [["death:" + cue.ref, { node:death, animation, transfer, anchor:target ?? undefined, rect:end }]];
+  }
   const from = unoccupiedSource(priorRect, origin, occupied);
   const result: Array<[string, Effect]> = [];
   if (cue.kind === "destroy" && from) {
@@ -208,7 +233,8 @@ function resetGeometry(previous: Previous | undefined, effects: Map<string, Effe
   }
 }
 
-export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled }: {
+export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, prints, edition }: {
+  prints: PublicPrints; edition: string;
   motion?: BoardMotion; renderer: "scene" | "flat"; layout: object; motionEnabled: boolean;
 }) {
   const layerRef = useRef<HTMLDivElement>(null);
@@ -260,9 +286,12 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled }: 
     if (previous && previous.renderer !== renderer) resetGeometry(previous, effects.current);
     const advanced = Boolean(motion && previous && previous.motion.view !== motion.view);
     if (!motion || !previous || advanced || previous.layout !== layout || previous.motion.scope !== motion.scope) {
-      prior.current = motion ? { motion, layout, renderer, cards: cardsInView(root), wells: wellsInView(root) } : undefined;
+      prior.current = motion ? { motion, layout, renderer, prints, edition, cards: cardsInView(root), wells: wellsInView(root) } : undefined;
+    } else {
+      previous.prints = prints;
+      previous.edition = edition;
     }
-    if (!motion || !previous || previous.motion.scope !== motion.scope || owner.document.visibilityState !== "visible"
+    if (!motion || !previous || previous.edition !== edition || previous.motion.scope !== motion.scope || owner.document.visibilityState !== "visible"
       || (advanced && !consecutiveMotion(previous.motion, motion))) {
       for (const effect of effects.current.values()) discard(effect);
       effects.current.clear();
@@ -307,6 +336,7 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled }: 
       rendered++;
       if (reduced) {
         if (cue.kind === "values") notices.push(valueLabels(cue).slice(0, 2).map(part => part.text).join(", "));
+        else if (cue.kind === "leave" && cue.stateDeath) notices.push("Creature died.");
         else if (cue.kind === "destroy") notices.push("Permanent destroyed.");
         else if (cue.kind === "mill") notices.push("Cards milled.");
         else if (cue.kind === "transfer") notices.push("Card moved to " + transferNames[cue.to.zone] + ".");
@@ -315,7 +345,7 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled }: 
     if (reduced && announcement.current && notices.length) {
       announcement.current.textContent = notices.length === 1 ? notices[0] : notices.slice(0, 2).join(". ");
     }
-  }, [motion, renderer, layout, motionEnabled]);
+  }, [motion, renderer, layout, motionEnabled, prints, edition]);
 
   return <>
     <div ref={layerRef} className={styles.layer} aria-hidden="true" />

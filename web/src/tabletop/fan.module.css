@@ -70,15 +70,15 @@
 }
 
 .fan[data-live-hand] .face {
-  transition:transform 240ms cubic-bezier(.24,.64,.26,1),box-shadow 185ms ease;
+  transition:transform 250ms cubic-bezier(.26,.46,.31,1),box-shadow 185ms ease;
   backface-visibility:hidden;
 }
 .fan[data-live-hand] .slot[data-raised] .face{
-  transition:transform 295ms cubic-bezier(.22,.54,.24,1),box-shadow 220ms ease;
+  transition:transform 290ms cubic-bezier(.25,.37,.26,1),box-shadow 220ms ease;
   box-shadow:0 16px 35px #010810b5,0 0 12px #edc88b8c;
 }
 .fan[data-live-hand] .slot[data-shoulder] .face{
-  transition:transform 235ms cubic-bezier(.19,.63,.24,1),box-shadow 165ms ease;
+  transition:transform 255ms cubic-bezier(.21,.49,.23,1),box-shadow 165ms ease;
 }
 .fan[data-live-hand] .slot[data-dragging] .face,
 .slot[data-dragging] .face {
@@ -106,6 +106,15 @@
   pointer-events: none;
 }
 
+.slot[data-reordering] .release {
+  background: #12272b;
+  border-color: #ecc888;
+  color: #ffedc9;
+}
+.fan[data-live-hand] .slot[data-latched] .face {
+  outline: 3px solid #9af6da;
+  outline-offset: 3px;
+}
 .release[data-above] {
   top: auto;
   bottom: calc(100% + 26px);
@@ -280,10 +289,17 @@
 }
 .fan[data-sweeping] .slots:not(:has([data-dragging])) {clip-path:inset(0);}
 .fan[data-sweeping] .slot:not([data-raised]) .face {
-  transition:transform 137ms cubic-bezier(.18,.7,.28,1),box-shadow 140ms ease;
+  transition:transform 165ms cubic-bezier(.22,.56,.25,1),box-shadow 150ms ease;
 }
 .fan[data-sweeping] .slot[data-raised]:not([data-dragging]) .face {
-  transition:transform 181ms cubic-bezier(.16,.69,.33,1);
+  transition:transform 215ms cubic-bezier(.21,.49,.29,1);
+}
+/* A long scrub can first mount the selected card above the table. Start
+   newly mounted faces at the strip directly below their true lift point. */
+@starting-style {
+  .fan[data-sweeping] .slot[data-raised]:not([data-dragging]) .face {
+    transform:translate(-50%, 0) translate(var(--shift-x), 0) rotate(0deg) scale(1);
+  }
 }
 .tally {
   color:#ffebc4;

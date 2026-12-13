@@ -4,8 +4,8 @@ function card(name: string, cid: string, cost: string, type: string, lesson: str
 }
 
 export const cards = {
-  forest: card("Forest", "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6", "", "Basic land", "Tap for one green mana."),
-  elf: card("Llanowar Elves", "68954295-54e3-4303-a6bc-fc4547a4e3a3", "{G}", "Creature", "Tap for one green mana once ready.", "1/1"),
+  forest: card("Forest", "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6", "", "Basic land", "Play this land for free. Once it’s on the battlefield, tap it to make one green mana."),
+  elf: card("Llanowar Elves", "68954295-54e3-4303-a6bc-fc4547a4e3a3", "{G}", "Creature", "Costs one green mana. Starting on your next turn, it can tap to make one green mana too.", "1/1"),
   growth: card("Giant Growth", "5748ebf1-24e3-499d-ab7c-c2cebd462a24", "{G}", "Instant", "One creature gets +3/+3 this turn."),
   bear: card("Runeclaw Bear", "ec49dfcf-d16d-4621-af4b-4a6f09043221", "{1}{G}", "Creature", "A simple attacker or blocker.", "2/2"),
   baloth: card("Rumbling Baloth", "3191c6ca-4d25-4ba3-bfe1-4aeab1295573", "{2}{G}{G}", "Creature", "Two green mana plus any two.", "4/4"),
@@ -30,7 +30,7 @@ export type Card = keyof typeof cards;
 export type Seat = "A" | "B" | "C" | "D";
 export const players = {
   A: { name: "You", accent: "#95efc3", commander: "gore", land: "forest" },
-  B: { name: "Pip", accent: "#ffae86", commander: "krenko", land: "mountain" },
+  B: { name: "Opponent B", accent: "#ffae86", commander: "krenko", land: "mountain" },
   C: { name: "Vela", accent: "#e9b4fb", commander: "ayara", land: "swamp" },
   D: { name: "Finn", accent: "#94daff", commander: "talrand", land: "island" },
 } as const;
@@ -72,7 +72,7 @@ export const cast: Position = { ...mana, hand: mana.hand.slice(1), mana: false, 
 export const resolved: Position = { ...cast, stack: [], A: { ...cast.A, creatures: ["elf"] } };
 
 export const threat: Position = {
-  phase: "Pip’s main", active: "B", hand: ["growth", "forest", "dino"], stack: ["bolt"],
+  phase: "Opponent’s main phase", active: "B", hand: ["growth", "forest", "dino"], stack: ["bolt"],
   A: { lands: 2, creatures: ["bear", "elf"] }, B: { lands: 2, spent: 1 },
 };
 export const response: Position = { ...threat, hand: threat.hand.slice(1), A: { ...threat.A, spent: 1 }, stack: ["growth", "bolt"] };

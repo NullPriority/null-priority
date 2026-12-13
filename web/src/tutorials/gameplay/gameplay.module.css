@@ -67,6 +67,34 @@
   font-size:clamp(15px, 1.03vw, 18px);
 }
 .copy { overflow-y:auto; padding:clamp(18px,1.5vw,30px); }
+.payment {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:4px;
+  padding:0;
+  margin:1rem 0;
+  list-style:none;
+}
+.payment li {
+  display:grid;
+  justify-items:center;
+  gap:5px;
+  color:#bfd1d3;
+  font-size:.82em;
+  text-align:center;
+}
+.payment li > span {
+  display:grid;
+  place-items:center;
+  width:1.7em;
+  aspect-ratio:1;
+  border-radius:50%;
+  background:#162b34;
+  border:1px solid currentColor;
+}
+.payment [data-done] { color:var(--mint); }
+.payment [aria-current] { color:var(--gold); }
+.payment [aria-current] > span { background:var(--gold);color:#122431; }
 .phase { color:var(--gold); font-size:12px; text-transform:uppercase; font-weight:700; letter-spacing:.12em; }
 .copy h1 { margin:14px 0; color:#fff6df; line-height:1.08; font:500 clamp(28px,2.18vw,38px)/1.08 Georgia,serif; outline:none; }
 .copy p { margin:14px 0; max-width:43ch; }

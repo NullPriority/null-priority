@@ -49,7 +49,7 @@ export function MeridianPriorityActions({ actions, window, disabled, canAdvance,
   const label = pass ? window.stackDepth > 0 ? "Resolve" : "Pass priority" : "";
   const untilTurn = turnPass && <>
     {!turnPass.selected && stopMenu && <button type="button" data-testid="turn-action-stops"
-      title="Edit your priority stops without passing" onClick={() => {
+      title="Choose a stop and pass until it occurs" onClick={() => {
         const summary = stopMenu.stopSummary.current;
         summary?.focus();
         if (summary && !summary.closest("details")?.open) summary.click();
@@ -58,7 +58,7 @@ export function MeridianPriorityActions({ actions, window, disabled, canAdvance,
       disabled={turnPass.disabled} onClick={turnPass.onClick}
       title={turnPass.selected ? "Cancel passing and hold your next priority."
         : "Pass unchanged optional abilities until your next turn. Stop for new responses, selected stops and required choices."}>
-      {turnPass.selected ? turnPass.paused ? "Pass paused · Cancel" : "Passing until my turn · Cancel" : "Pass until my turn"}
+      {turnPass.destination ? "Until " + turnPass.destination + " · Cancel" : turnPass.selected ? turnPass.paused ? "Pass paused · Cancel" : "Passing until my turn · Cancel" : "Pass until my turn"}
       {turnPass.paused && <small>{turnPass.paused}</small>}
     </button>
   </>;

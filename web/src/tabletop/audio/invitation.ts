@@ -68,8 +68,7 @@ export function invitationChime() {
     arrivals.reset();
     stop();
   }
-  const permitted = () => document.visibilityState === "visible" && document.hasFocus()
-    && interacted && audible(getMix());
+  const permitted = () => interacted && audible(getMix());
 
   return {
     reset,
@@ -77,15 +76,13 @@ export function invitationChime() {
       const unsubscribe = subscribeMix(stop);
       window.addEventListener("click", activate, true);
       window.addEventListener("keydown", activate, true);
-      document.addEventListener("visibilitychange", reset);
-      window.addEventListener("blur", reset);
+      window.addEventListener("pagehide", reset);
       return () => {
         reset();
         unsubscribe();
         window.removeEventListener("click", activate, true);
         window.removeEventListener("keydown", activate, true);
-        document.removeEventListener("visibilitychange", reset);
-        window.removeEventListener("blur", reset);
+        window.removeEventListener("pagehide", reset);
       };
     },
     receive(inbox: PlayerInvitation[], available: boolean, now: number) {

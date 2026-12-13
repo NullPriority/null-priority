@@ -19,7 +19,7 @@ export function PriorityControls({ priority, personalTurn, preferences, activati
   loopControls?: ReactNode;
   opponentSeats?: readonly string[];
   compact?: boolean;
-  accountDefaults?: { save: () => void; retry: () => void; saving: boolean; problem: boolean };
+  accountDefaults?: { load: () => void; save: () => void; retry: () => void; saving: boolean; problem: boolean };
 }) {
   const [scope, setScope] = useState("all");
   const [open, setOpen] = useState(false);
@@ -31,7 +31,7 @@ export function PriorityControls({ priority, personalTurn, preferences, activati
   const count = priority.phaseStopCount;
   const stackStops = newStackStops(preferences);
   const hasActivityStops = preferences.holdCounterableSpells || preferences.holdGraveyard || (compact
-    ? stackStops.spells || stackStops.abilities || preferences.holdTargetedCreatures || preferences.holdOpponentAttacks
+    ? preferences.holdCreatureCast || preferences.holdOtherCast || stackStops.spells || stackStops.abilities || preferences.holdTargetedCreatures || preferences.holdOpponentAttacks
     : preferences.holdNewStack);
   useLayoutEffect(() => {
     const anchor = summary.current;
@@ -129,6 +129,7 @@ export function PriorityControls({ priority, personalTurn, preferences, activati
       <small role="status" data-testid="priority-stop-visit">
         {phaseStop.released ? "Released" : "Priority held"} · Seat {phaseStop.seat} · Turn {personalTurn ?? phaseStop.turn} · {phaseStop.label}
       </small>}
+    {priority.seeking && <small role="status">Passing until {priority.seeking}</small>}
     {priority.held ? (!phaseStop || priority.held !== phaseStop.label) && <small role="status">Priority held · {priority.held}</small>
       : priority.armed && <small role="status">{priority.waitingOnRequiredChoice ? "A decision is required" : "Passing priority until your turn"}</small>}
     {priority.advancingPhase && <small role="status">{priority.waitingOnRequiredChoice ? "A decision is required" : "Advancing to the requested phase"}</small>}
@@ -172,13 +173,16 @@ export function PriorityControls({ priority, personalTurn, preferences, activati
           disabled={priority.sync.discovering || !count && !hasActivityStops}
           onClick={onClearStops}>Clear all priority stops</button>
         {accountDefaults && <>
+          <small>Choose a stop to pass until it occurs. Stops reset each game.</small>
+          <button type="button" className="link-button" disabled={accountDefaults.saving || priority.sync.discovering}
+            onClick={accountDefaults.load}>Load saved stops</button>
           <button type="button" className="link-button" disabled={accountDefaults.saving}
-            onClick={() => { setSavingDefaults(true); accountDefaults.save(); }}>Save stops as account defaults</button>
-          {savingDefaults && (accountDefaults.saving ? <small role="status">Saving account defaults…</small>
+            onClick={() => { setSavingDefaults(true); accountDefaults.save(); }}>Save stop preset</button>
+          {savingDefaults && (accountDefaults.saving ? <small role="status">Saving stop preset…</small>
             : accountDefaults.problem ? <>
-              <small role="status">Account defaults not saved.</small>
-              <button type="button" className="link-button" onClick={accountDefaults.retry}>Retry saving defaults</button>
-            </> : <small role="status">Account defaults saved.</small>)}
+              <small role="status">Stop preset not saved.</small>
+              <button type="button" className="link-button" onClick={accountDefaults.retry}>Retry saving preset</button>
+            </> : <small role="status">Stop preset saved.</small>)}
         </>}
         {compact ? <>
           <label><input type="checkbox" checked={preferences.holdTargetedCreatures}
@@ -187,6 +191,10 @@ export function PriorityControls({ priority, personalTurn, preferences, activati
             onChange={(event) => onChange("holdOpponentAttacks", event.target.checked)} /> Attack me</label>
           <label><input type="checkbox" checked={stackStops.spells}
             onChange={(event) => onChange("holdNewSpells", event.target.checked)} /> New spell</label>
+          <label><input type="checkbox" checked={!!preferences.holdCreatureCast}
+            onChange={event=>onChange("holdCreatureCast",event.target.checked)} /> Opponent casts a creature</label>
+          <label><input type="checkbox" checked={!!preferences.holdOtherCast}
+            onChange={event=>onChange("holdOtherCast",event.target.checked)} /> Opponent casts a noncreature spell</label>
           <label><input type="checkbox" checked={stackStops.abilities}
             onChange={(event) => onChange("holdNewAbilities", event.target.checked)} /> New ability</label>
         </> : <label><input type="checkbox" checked={preferences.holdNewStack}

@@ -17,11 +17,14 @@ export interface TabletopHandProps {
   epoch: TableEpoch;
   view: Pick<ProjectedView, "tokenArt">;
   highlightPlayable?: boolean;
+  reducedMotion?: boolean;
+  shortcutsEnabled?: boolean;
+  immediateSelection?: boolean;
   onActivate: (ref: string, epoch: TableEpoch) => void;
   onDrop: (ref: string, epoch: TableEpoch, x: number, y: number) => boolean;
 }
 
-export default function TabletopHand({ entries, count, seat, selectedRef, epoch, view, highlightPlayable, onActivate, onDrop }: TabletopHandProps) {
+export default function TabletopHand({ entries, count, seat, selectedRef, epoch, view, highlightPlayable, reducedMotion, shortcutsEnabled, immediateSelection, onActivate, onDrop }: TabletopHandProps) {
   const inspection = useContext(InspectionContext);
   const handHover = useRef<symbol | undefined>(undefined);
   const offerHover = useRef<{ anchor: HTMLButtonElement; token: symbol } | undefined>(undefined);
@@ -58,7 +61,8 @@ export default function TabletopHand({ entries, count, seat, selectedRef, epoch,
     data-command-offers={Boolean(command.length) || undefined} data-zone-offers={Boolean(zones.length) || undefined}
     style={{ "--zone-card-count": visibleWidth(zones), "--commander-card-count": visibleWidth(command) } as CSSProperties}>
     <div className={styles.hand}>
-      <Fan entries={cards} physicalCount={count} selectedId={selectedRef} highlightPlayable={highlightPlayable} showSummary={false}
+      <Fan key={JSON.stringify([epoch.game, epoch.principal, epoch.timeline, seat])}
+      reorderable shortcutsEnabled={shortcutsEnabled} immediateSelection={immediateSelection} reducedMotion={reducedMotion} entries={cards} physicalCount={count} selectedId={selectedRef} highlightPlayable={highlightPlayable} showSummary={false}
       epoch={JSON.stringify(epoch)} onInspect={inspectHand} onActivate={activate} onDrop={drop}
       renderFace={entry => <span className={styles.portrait}>
         <span className={styles.fallback}>

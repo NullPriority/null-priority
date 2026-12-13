@@ -438,6 +438,14 @@ the owner’s game response includes the setup ID, display name, and whether the
 passing opponent has a blocked choice. The scripted seat uses the same
 single-use action capabilities and durable command path as another seat.
 
+The authenticated, CSRF-protected routes `POST /api/v1/me/practice/learn/duel`
+and `POST /api/v1/me/practice/learn/table` start a seeded two- or four-seat
+teaching game. They return the same game and room IDs as a practice start.
+Only the owner receives the additional practice field `lesson` with value
+`duel` or `table`. The opening narrows the normal legal offers in the
+owner’s projection and at command submission. Other seats make their own
+decisions using the existing practice runner. No Codex grant is needed.
+
 ## Command envelope
 
 [`schemas/command-envelope.schema.json`](../../schemas/command-envelope.schema.json)

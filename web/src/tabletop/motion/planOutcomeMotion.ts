@@ -9,7 +9,7 @@ type TransferCue = { kind: "transfer"; ref: string; from: TransferEndpoint; to: 
 
 export type OutcomeCue =
   | { kind: "values"; seat: string; ref?: string; commander?: string; damage?: number; changes: Change[] }
-  | { kind: "leave" | "destroy"; ref: string; seat?: string; pile?: Pile }
+  | { kind: "leave" | "destroy"; ref: string; seat?: string; pile?: Pile; stateDeath?: boolean }
   | { kind: "mill"; seat: string }
   | TransferCue;
 
@@ -179,6 +179,30 @@ export function planOutcomeCues(previous: BoardMotion, current: BoardMotion): Ou
     if (kind === "leave" && !visibleDestination) continue;
     if (departures.has(ref)) reversed.add(ref);
     departures.set(ref, { ref, kind, ...(visibleDestination ? { seat, pile } : {}) });
+  }
+  // State-based actions batch deaths. Match public receipts to visible
+  // destinations, including borrowed creatures returning to their owners.
+  for (const event of events) {
+    if (event.c !== "state.creatures_died") continue;
+    for (const fact of list(event.cards).map(record)) {
+      const ref = fact.id;
+      if (typeof ref !== "string" || stillOnBoard.has(ref) || departures.has(ref)) continue;
+      const prior = oldBoard.get(ref);
+      if (!prior || !prior.card.n || prior.card.n !== fact.n || prior.card.cid !== fact.cid) continue;
+      const controller = record(after[prior.seat]);
+      if (!after[prior.seat] || controller.in === 0 || controller.in === false) continue;
+      const places = Object.keys(after).flatMap(seat => (["gy", "ex", "cmd"] as const).flatMap(pile => {
+        const zone = {seat, zone:pile};
+        if (!zoneShowsTransferCard(after,zone,ref) || zoneShowsTransferCard(before,zone,ref)) return [];
+        const card = list(record(after[seat])[pile]).map(record).find(c => c.id === ref);
+        return card && card.cid === fact.cid && card.n === fact.n ? [{seat,pile}] : [];
+      }));
+      if (places.length === 1) {
+        departures.set(ref, { kind: "leave", ref, ...places[0], stateDeath: places[0].pile === "gy" });
+      } else if (places.length === 0 && prior.card.tok) {
+        departures.set(ref, {kind:"leave", ref, stateDeath:true});
+      }
+    }
   }
   for (const [ref, cue] of departures) if (!reversed.has(ref)) cues.push(cue);
   cues.push(...planPublicTransfers(events, before, after));

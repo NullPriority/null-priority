@@ -169,7 +169,7 @@ export const worlds = {
   },
   voyage: {
     name: "Cloud Harbor",
-    caption: "Launch the skyship",
+    caption: "Signal the harbor",
     fire: "#81ddff",
     glint: "#ffe198",
     drift: "cloud",

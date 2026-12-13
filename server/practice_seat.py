@@ -99,6 +99,52 @@ def _script_action(packet: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | No
     return None if choices is None else (action, choices)
 
 
+def _lesson_action(packet: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    """Keep and pass as usual. Play at most the land and simple creature the engine offers."""
+    decision = packet["decision"]
+    normal = _script_action(packet)
+    if normal is None:
+        return None
+    if decision["kind"] == "combat.attackers":
+        context = decision["ctx"]
+        constraints = context.get("declaration_constraints")
+        if (not isinstance(constraints, Mapping) or constraints.get("restrictions")
+                or constraints.get("requirements") or constraints.get("costed_options")
+                or context.get("declaration_costs")):
+            return normal
+        domains = constraints.get("domains")
+        if not isinstance(domains, Mapping):
+            return normal
+        for card, defenders in domains.items():
+            if isinstance(card, str) and isinstance(defenders, list):
+                preferred = {"B": "A", "C": "B", "D": "C"}.get(decision["actor"])
+                if preferred and preferred in defenders:
+                    return "attack", {"attackers": {card: preferred}}
+        return normal
+    if decision["kind"] != "priority":
+        return normal
+    for action in ("play_land", "cast"):
+        for entry in decision["legal_actions"]:
+            if (not isinstance(entry, Mapping) or entry.get("action") != action
+                    or action not in decision["allow"] or entry.get("from") != "hand"
+                    or not isinstance(entry.get("id"), str)):
+                continue
+            form = entry.get("form")
+            if not form:
+                return entry["id"], {}
+            if not isinstance(form, Mapping) or form.get("v") != 1 or form.get("fields") != []:
+                continue
+            variant = form.get("variants")
+            if not variant:
+                return entry["id"], {}
+            if (isinstance(variant, Mapping) and variant.get("default") == "normal"
+                    and variant.get("required") is False and variant.get("field") == "cost_option"
+                    and any(isinstance(item, Mapping) and item.get("value") == "normal" and item.get("fields") == []
+                            for item in variant.get("options", []))):
+                return entry["id"], {}
+    return normal
+
+
 def _matches_lifecycle(life: Mapping[str, Any], boundary: _Boundary, principal: str) -> bool:
     return (
         life.get("status") == "active" and life.get("state_revision") == boundary.revision
@@ -113,7 +159,7 @@ async def _wait(hub: _Hub, game_id: str, version: int) -> None:
 
 async def _run_pending(
     *, actor: GameActor, hub: _Hub, seat: str, cursor: str,
-    still_bound: Callable[[], bool], hold: Callable[[int, str], bool],
+    still_bound: Callable[[], bool], hold: Callable[[int, str], bool], lesson: bool = False,
 ) -> None:
     game_id, principal = actor.game_id, f"pilot:{seat}"
     blocked: _Boundary | None = None
@@ -136,7 +182,7 @@ async def _run_pending(
             return
         if hub.version(game_id) != version:
             continue
-        action = _script_action(packet)
+        action = _lesson_action(packet) if lesson else _script_action(packet)
         if action is None:
             blocked = current
             if await asyncio.to_thread(hold, current.revision, current.decision_id):
@@ -160,11 +206,11 @@ async def run_practice_seat(
     *, actor: GameActor, hub: _Hub, binding: PracticeScript,
     still_bound: Callable[[], bool], hold: Callable[[int, str], bool],
 ) -> None:
-    if actor.game_id != binding.game_id or binding.seat != "B":
+    if actor.game_id != binding.game_id or binding.seat not in (("B", "C", "D") if binding.lesson else ("B",)):
         raise ValueError("Practice requires its original game and scripted seat B.")
     cursor = f"practice-seat:{uuid4().hex}"
     try:
-        await _run_pending(actor=actor, hub=hub, seat=binding.seat, cursor=cursor, still_bound=still_bound, hold=hold)
+        await _run_pending(actor=actor, hub=hub, seat=binding.seat, cursor=cursor, still_bound=still_bound, hold=hold, lesson=binding.lesson)
     except (GameActorClosed, GameActorUnavailable):
         return
     finally:
@@ -173,13 +219,22 @@ async def run_practice_seat(
 
 
 async def attach_practice_runner(runtime: _Runtime, actor: GameActor) -> None:
-    binding = await asyncio.to_thread(practice_script_for_game, runtime.store, actor.game_id)
-    if binding is None:
+    first = await asyncio.to_thread(practice_script_for_game, runtime.store, actor.game_id)
+    if first is None:
         return
+    _attach(runtime, actor, first)
+    if first.lesson:
+        for seat in ("C", "D"):
+            other = await asyncio.to_thread(practice_script_for_game, runtime.store, actor.game_id, seat)
+            if other is not None:
+                _attach(runtime, actor, other)
+
+
+def _attach(runtime: _Runtime, actor: GameActor, binding: PracticeScript) -> None:
 
     def still_bound() -> bool:
         try:
-            return runtime.manager.get(actor.game_id) is actor and practice_script_for_game(runtime.store, actor.game_id) == binding
+            return runtime.manager.get(actor.game_id) is actor and practice_script_for_game(runtime.store, actor.game_id, binding.seat) == binding
         except KeyError:
             return False
 
@@ -187,4 +242,4 @@ async def attach_practice_runner(runtime: _Runtime, actor: GameActor) -> None:
         actor=actor, hub=runtime.hub, binding=binding,
         still_bound=still_bound,
         hold=lambda revision, decision: hold_practice_decision(runtime.store, binding, revision, decision),
-    ), name=f"practice-seat-{actor.game_id}")
+    ), name=f"practice-seat-{actor.game_id}-{binding.seat}")

@@ -11,11 +11,42 @@ function folded(x:number,y:number){
   const a=Math.floor(x),b=Math.floor(y),u=mix(x-a),v=mix(y-b);
   return (random(a,b)*(1-u)+random(a+1,b)*u)*(1-v)+(random(a,b+1)*(1-u)+random(a+1,b+1)*u)*v;
 }
+// Profile each 46-unit timber on the same pitch as the floor worker. The
+// recess, bevels and crowns are real geometry under the cards. Keeping
+// the crests below the hinge plane prevents depth fighting with tap motion.
+function quarterdeck(width:number, depth:number) {
+  const runs=35, courses=width>2020 ? 60 : 39;
+  const profile=[0,1.21,3.2,21,42.8,44.79];
+  const bevel=[-3.8,-1.37,-.51,-.24,-.54,-1.45];
+  const span=runs*profile.length;
+  const deck=new PlaneGeometry(width,depth,span,courses);
+  const {position,uv}=deck.attributes;
+  for(let column=0;column<=span;column++){
+    const num=Math.min(runs-1,Math.floor(column/profile.length));
+    const rib=column%profile.length;
+    const pitch=Math.min(46,1600-46*num);
+    const x=column===span?1:(num*46+profile[rib]*pitch/46)/1600;
+    for(let row=0;row<=courses;row++){
+      const index=row*(span+1)+column;
+      const v=row/courses;
+      const warp=.26*Math.sin(num*4+v*11)+.15*folded(v*7,num);
+      const z=(bevel[rib]+warp-.41)*depth/1000;
+      uv.setX(index,x);
+      position.setX(index,(x-.5)*width);
+      position.setZ(index,z);
+    }
+  }
+  deck.computeVertexNormals();
+  deck.computeBoundingSphere();
+  return deck;
+}
+
 // Use the very same material field for the macro relief and the fine grain.
 // Heights in the playable area stay below the raycast plane and guide lines.
 export function sculptFloor(width:number,depth:number,world:World|undefined,texture:Texture|undefined){
   const level=width>2240?2:width>1000?1:0;
   if(!world||!texture)return new PlaneGeometry(width,depth);
+  if(world==="voyage")return quarterdeck(width,depth);
   const uCount=[116,178,232][level],vCount=[72,108,144][level];
   const floor=new PlaneGeometry(width,depth,uCount,vCount);
   const data=texture.image as unknown as {width:number;height:number;data?:Uint8Array};

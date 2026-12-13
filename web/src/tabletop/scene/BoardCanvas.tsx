@@ -58,7 +58,7 @@ type BoardCanvasProps = {
   sourceSeat?: string;
   combatSelection?: TableObjectSelection;
   inspect: (placement: CardPlacement, entered: boolean, member?: SceneCard) => void;
-  activate: (placement: CardPlacement) => void;
+  activate: (placement: CardPlacement, detail: number) => void;
   seatObservation?: SeatAvatarObservation;
   boardMotion?: BoardMotion;
   traveling?: ReadonlySet<string>;
@@ -401,7 +401,7 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
           onPointerDown={event => { stop(event); if (event.button === 0) pressed.current = row.key; }}
           onClick={event => {
             event.stopPropagation();
-            if (event.delta < 7 && pressed.current === row.key) activate(row);
+            if (event.delta < 7 && pressed.current === row.key) activate(row, event.nativeEvent.detail);
             pressed.current = null;
           }} />
         {/* The motion rig controls visibility inside this guard. Cancelling

@@ -97,8 +97,10 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   act: (action: LegalAction, choices?: ChoiceValues, automatic?: boolean) => boolean;
 }) {
   const meridian = Boolean(prioritySession);
+  const [stopRun, setStopRun] = useState<{scope:string; label:string}>();
   const policyScope = JSON.stringify([gameId, view?.principal, view?.timeline, meridian]);
   const [matchDraft, setMatchDraft] = useState<MatchStopDraft>();
+  const seeking = stopRun?.scope === policyScope && meridian ? stopRun.label : undefined;
   const matchStops = matchDraft?.scope === policyScope ? matchDraft : undefined;
   const stops: PriorityStopSelection = matchStops?.stops ?? {
     priorityStops: accountPreferences.priorityStops, seatPriorityStops: accountPreferences.seatPriorityStops,
@@ -200,7 +202,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const canAdvancePhase = Boolean(online && active && ownSeat && ownSeat === activeSeat && priority
     && explicitPass && !blocked && !externalHold && !advancingPhase
     && !passingTurn && !scheduledConcession && !resolvingStack);
-  const activelyPassing = passingTurn || advancingToFirstMain || advancingPhase;
+  const activelyPassing = passingTurn || advancingToFirstMain || advancingPhase || Boolean(seeking);
   const selectedSourceScope = sourceYield?.gameId === gameId ? sourceYield.scope : undefined;
   const sourceYieldOffer = readSourcePriorityYieldOffer(stack[0]?.source_priority_yield);
   const sourceStatus = sourcePriorityYieldStatus(selectedSourceScope, sourceYieldOffer, decision?.kind, offers,
@@ -218,7 +220,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const relevantStops = priorityStopsForTurn(preferences, tableSeat(turn.active));
   const stackStops = newStackStops(preferences);
   const preserveActivity = (meridian
-    ? stackStops.spells || stackStops.abilities || preferences.holdTargetedCreatures || preferences.holdOpponentAttacks
+    ? preferences.holdCreatureCast || preferences.holdOtherCast || stackStops.spells || stackStops.abilities || preferences.holdTargetedCreatures || preferences.holdOpponentAttacks
     : preferences.holdNewStack) || preferences.holdGraveyard;
   const serverStops = new Set(preferences.priorityStops);
   if (firstMainRequested) serverStops.add("precombat_main");
@@ -231,7 +233,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     steps: [...serverStops],
     seat_steps: preferences.seatPriorityStops,
     preserve_empty: preserveEmpty || externalHold || holdAfterCancel || Boolean(priorityPause)
-      || (!preferences.autoPass && !passingTurn) || advancingToFirstMain || phaseAdvance !== null || returnedToPriority
+      || (!preferences.autoPass && !passingTurn && !seeking) || advancingToFirstMain || phaseAdvance !== null || returnedToPriority
       || stackYield !== null || Boolean(selectedSourceScope) || preserveActivity,
     ...((passingTurn || scheduledConcession) && turnYield ? { resume_turn_after: turnYield.startedTurn } : {}),
     ...(scheduledConcession ? { concede_on_return: true } : {}),
@@ -283,7 +285,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     ?? (holdAfterCancel ? "Pass turn canceled" : stackInterruption || sourcePause || priorityPause
       || (!resolvingStack && ownSpellResponseHold(stack[0], ownSeat, offers) ? "Response to your spell" : undefined))
     ?? manualMainHold;
-  const held = priority ? priorityHoldForScope(passingTurn || advancingPhase, externalHold, ordinaryHold, configuredHold)
+  const held = priority ? priorityHoldForScope(passingTurn || advancingPhase || Boolean(seeking), externalHold, ordinaryHold, configuredHold)
     ?? (reachedAdvance ? "Requested phase reached" : undefined) : undefined;
   const armed = passingTurn && !held;
   const phaseStop = stopLabel && activeSeat && visit?.firstDecision && emptyWindow
@@ -305,10 +307,14 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
 
   const offerTurnPass = meridian && number > 0 && ownSeat && tableSeat(activeSeat) && ownSeat !== activeSeat
     && priority && !activelyPassing && !scheduledConcession && !stackYield && !selectedSourceScope
-    && !held && (!preferences.autoPass || !pass) && findSafeAutoPass(offers, { passWithOptionalActivations: true });
+    && !held && (!preferences.autoPass || !pass) && Boolean(explicitPass);
   const canStartTurnPass = Boolean(offerTurnPass && active && online && !blocked && sync.synced);
 
   useEffect(() => {
+    if (stopRun && (!seeking || held || pendingChoice || acceptedAction || !online || !active || externalHold || sync.error || sync.conflict)) {
+      setStopRun(undefined);
+      if (pendingChoice || !online || !active || externalHold || sync.error || sync.conflict) return;
+    }
     if (acceptedAction) {
       acknowledgedMove.current = lastMove;
       acknowledgeCommittedCast();
@@ -429,6 +435,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
 
   function setTurnPassing(cancel: boolean, concedeAtReturn = false, optionalResponses?: ReadonlySet<string>) {
     if (!cancel && !canSubmitYield) return;
+    setStopRun(undefined);
     setPhaseAdvance(null);
     setSourceYield(null);
     setFirstMainTurn(null);
@@ -534,6 +541,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   }
 
   function resetYield() {
+    setStopRun(undefined);
     setPhaseAdvance(null);
     sessionStorage.removeItem(concessionKey);
     setSourceYield(null);
@@ -549,7 +557,23 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   }
 
   return {
-    turnPassControl: passingTurn && !scheduledConcession ? {
+    seekStop(label?: string) {
+      if (!meridian || scheduledConcession) return;
+      if (!label) {
+        if (seeking) setTurnPassing(true);
+        return;
+      }
+      if (!online || !active || !ownSeat || pendingChoice || externalHold || sync.error || sync.conflict) return;
+      resetYield();
+      acknowledgeActivity();
+      setStopRun({scope:policyScope,label});
+    },
+    seeking,
+    turnPassControl: seeking ? {
+      selected: true, disabled: false, destination: seeking,
+      paused: !sync.synced ? "Syncing stops" : undefined,
+      onClick: () => setTurnPassing(true),
+    } : passingTurn && !scheduledConcession ? {
       selected: true, disabled: false,
       paused: held ?? (!sync.synced ? "Waiting for priority stops" : undefined),
       onClick: () => setTurnPassing(true),

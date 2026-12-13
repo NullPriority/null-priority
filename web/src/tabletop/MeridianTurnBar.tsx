@@ -148,13 +148,14 @@ export function MeridianTurnBar({ value, toolbar, preferences, seats, onUpdate, 
   </section>;
 }
 
-export function MeridianAutomation({ autoMana, holdPriority, onManaToggle, onPriorityToggle }: {
+export function MeridianAutomation({ autoMana, holdPriority, onManaToggle, onPriorityToggle, guided }: {
+  guided?: boolean;
   autoMana: boolean; holdPriority: boolean; onManaToggle: () => void; onPriorityToggle: () => void;
 }) {
   return <div className={styles.automation} role="group" aria-label="Play automation">
     <button type="button" aria-pressed={autoMana} onClick={onManaToggle}
       data-testid="auto-mana-top-toggle">{autoMana ? "Auto-mana" : "Manual mana"}</button>
-    <button type="button" aria-pressed={holdPriority} onClick={onPriorityToggle}
+    <button type="button" aria-pressed={holdPriority} disabled={guided} title={guided ? "Practice each priority window on your first turn." : undefined} onClick={onPriorityToggle}
       data-testid="hold-priority-toggle">{holdPriority ? "Pass priority" : "Hold priority"}</button>
   </div>;
 }

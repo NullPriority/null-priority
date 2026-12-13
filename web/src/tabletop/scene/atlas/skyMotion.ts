@@ -106,37 +106,6 @@ export function skyMotion({ stage, world, t, rare, light, gold, seed }: Motion) 
     }
     return;
   }
-  if (world === "voyage") {
-    const x = 107 * (t - 0.5),
-      z = sin(w) * 26;
-    shadow(x, z, 25, 16);
-    compose(
-      x,
-      31 + sin(w * 1.3) * 5,
-      z,
-      -0.2 + cos(w) * 0.28,
-      1,
-      () => {
-        part("pearl", 0, 28, 0, 41, 20, 20, rare ? "#a84d62" : "#c87d4e");
-        for (let k = -3; k <= 3; k++) {
-          const r = 20 * Math.sqrt(1 - (k * 0.267) ** 2);
-          part("hoop", k * 11, 28, 0, r + 0.45, r + 0.45, r + 0.45, "#ffe8a2", 1.571);
-        }
-        part("prism", -32, 42, 0, 14, 10, 2, "#c6523d", 0, 0, -0.5);
-        part("prism", -33, 30, 0, 13, 2, 18, "#ffb67b");
-        part("slab", 0, 1, 0, 19, 4, 7, "#71362e");
-        part("slab", 0, 6, 0, 18, 1, 7, gold);
-        for (let k = -1; k <= 1; k++) {
-          part("light", k * 10, 3, 7, 2, 2, 1, "#fff0aa");
-          for (const s of [-1, 1]) bar(k * 14, 4, 7 * s, k * 18, 32, 19 * s, 0.68, "#dfac6b");
-        }
-        part("prism", -23, 1, 0, 2, 3, 13, "#eab475", 0, 6 * w);
-      },
-      -0.71 + 0.073 * sin(w),
-      0.07,
-    );
-    return;
-  }
   // A collapsing gravity well pulls stone onto curved trajectories.
   const radius = rare ? 23 : 17;
   shadow(0, 0, 34);

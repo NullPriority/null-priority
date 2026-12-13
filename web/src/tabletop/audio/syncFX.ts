@@ -61,7 +61,7 @@ export function contactQueue(field: HTMLElement | null, play: (cue: Cue) => void
       item.timer = key.startsWith("effect:") ? setTimeout(() => {
         if (!active.has(key)) release(key);
         else item.timer = setTimeout(expire, 1800);
-      }, cue.delay) : setTimeout(expire, 2200);
+      }, cue.delay) : setTimeout(expire, key.startsWith("drop:") && field.querySelector("[data-waiting-land]") ? 6400 : 2200);
     },
     dispose() {
       clear();

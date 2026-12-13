@@ -1,3 +1,12 @@
+---
+title: "Meridian map direction"
+status: "current"
+authoritative_source: "visual design and rendering constraints for the Meridian tabletop worlds"
+verified: "2026-12-12"
+audience: "artists and browser contributors"
+maintenance: "hand-maintained"
+---
+
 # Meridian map direction · The Twilight Sanctuaries
 
 These instructions cover the tabletop worlds in this directory. Follow the [browser instructions](../../../../AGENTS.md) for the client. The floor painter in `../environment.worker.ts`, the public catalog in `../worlds.ts` and the lighting in `../useWorldFloor.ts` share this direction.

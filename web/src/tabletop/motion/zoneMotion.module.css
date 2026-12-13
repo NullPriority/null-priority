@@ -49,6 +49,20 @@
   background: linear-gradient(115deg, transparent 35%, #fff2c464 48%, transparent 58%) 130% 0 / 300% 100%;
   animation: catch-light 156ms 160ms ease-out both;
 }
+.layer button.held, .layer button.held:hover, .layer button.held:focus {
+  display: block;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  text-transform: none;
+  letter-spacing: 0;
+  transform: none;
+  overflow: visible;
+  transition: none;
+}
+.layer[data-inspect-spells] button.held:not([data-flight-ref]) { pointer-events:auto; cursor:zoom-in; }
 .held {
   z-index: 5;
   position: absolute;
@@ -90,7 +104,22 @@
   font: 700 clamp(9px, 8cqw, 22px)/1.2 system-ui, sans-serif;
   white-space: nowrap;
 }
-.held[data-flight-ref]::after { visibility: hidden; }
+.held[data-flight-ref]::after, .held[data-from-fan]::before { visibility: hidden; }
+.held[data-from-fan] {
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+.held[data-from-fan] > img, .held [data-fan-sleeve] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background-size: 100% 100%;
+  border-radius: inherit;
+  backface-visibility: hidden;
+  box-shadow: 0 .8cqh 1.3cqh #000a, 0 0 2px 1px #e3bc7880;
+}
 .held:not([data-tableau-depth="0"]) { filter: brightness(.77); }
 .screenReader {
   position: absolute;

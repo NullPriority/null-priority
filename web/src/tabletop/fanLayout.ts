@@ -36,7 +36,9 @@ export function layoutFan(bounds: FanBounds, total: number, cursor: number, star
   const height = Math.min(narrow && !bounds.desktop ? 158 : Math.max(282, bounds.referenceHeight * .262), bounds.referenceHeight * 0.279, bottom * 0.58, width * 0.58);
   const cardWidth = height * 0.715;
   const span = Math.max(0, (narrow ? 0.94 : 0.71) * width - cardWidth - (narrow ? 16 : 40));
-  const capacity = Math.min(total, Math.max(1, 1 + Math.floor(span / (narrow ? 36 : 48))), narrow ? 7 : total,
+  // Before measurement there is no fan, including no virtual sweep
+  // window. Its first non-empty layout is the opening transition.
+  const capacity = cardWidth <= 0 ? 0 : Math.min(total, Math.max(1, 1 + Math.floor(span / (narrow ? 36 : 48))), narrow ? 7 : total,
     bounds.maximumSlots ?? total);
   const pitch = Math.min(cardWidth * 0.56, span / Math.max(1, capacity - 1));
   const lastStart = Math.max(0, total - capacity);
@@ -68,6 +70,18 @@ export function layoutFan(bounds: FanBounds, total: number, cursor: number, star
   }
 
   return { slots, first, capacity, bottom, height, width: cardWidth, engagedRise: Math.min(36, height * 0.13) };
+}
+
+// The growing hand uses only the measured window, even with hundreds of
+// cards. Keep the stagger bounded and start each card just below the edge.
+export function fanOpening(layout: ReturnType<typeof layoutFan>, slot: FanSlot) {
+  const center = (layout.slots[0].x + layout.slots.at(-1)!.x) / 2;
+  const order = (slot.index - layout.first) / Math.max(1, layout.slots.length - 1);
+  return {
+    fanOut: (center - slot.x) * .16,
+    rise: layout.bottom - slot.top + layout.height * .14,
+    delay: 78 * order,
+  };
 }
 
 // Keep the original arc as the stable rest pose. The lifted card owns the

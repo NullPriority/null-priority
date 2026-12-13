@@ -24,7 +24,7 @@ export default function TutorialHub({ guestId }: { guestId: string }) {
       <a key={id} href={"#/tutorials/" + id} className={styles.course} aria-label={name}>
         <div className={styles.cover} style={{backgroundImage: "url(/assets/table-surfaces/" + art + ".webp)"}}>
           <img alt="" src={"/assets/figures/" + figure + ".webp"} />
-          <span>{i === 2 ? "Full game" : finished(guestId, id) ? "Completed ✓" : "7 stages"}</span>
+          <span>{i === 2 ? "Full game" : i === 0 ? "Live practice" : finished(guestId, id) ? "Completed ✓" : "7 stages"}</span>
         </div>
         <div className={styles.copy}><small>{tag}</small><h2>{name}</h2><p>{summary}</p>
           <strong>{i === 2 ? "Choose a deck" : finished(guestId, id) ? "Replay lesson" : "Begin lesson"} <span aria-hidden="true">→</span></strong></div>

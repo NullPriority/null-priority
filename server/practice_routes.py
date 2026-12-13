@@ -17,9 +17,10 @@ from quorune.session import PreparedDeckRules
 
 from .community_games import describe_game_open_status
 from .deck_readiness import has_integrity_blocker
+from .guided_practice import COURSES, TABLE, opponent_decks
 from .practice import (
     StartingSeat, close_unstarted_practice_room, create_practice_room, practice_library,
-    practice_opponent_deck, practice_setup, save_practice_setup,
+    lesson_setup, practice_opponent_deck, practice_setup, save_practice_setup,
 )
 from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .room_rules import BROWSER_REVIEW_PROFILE, RoomRulesWarmup
@@ -113,6 +114,21 @@ def register_practice_routes(app: FastAPI) -> None:
         except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
             raise _translate_store_error(exc) from exc
 
+    @app.post("/api/v1/me/practice/learn/{lesson}", status_code=201, dependencies=[Depends(_csrf)])
+    async def guided_game(
+        lesson: Annotated[str, Path(pattern="^(duel|table)$")], request: Request, response: Response,
+        guest: dict[str, Any] = Depends(_guest), runtime: _Runtime = Depends(_runtime),
+    ) -> dict[str, Any]:
+        owner = guest["guest_id"]
+        recipe = next(key for key, value in COURSES.items() if value == lesson)
+        try:
+            catalog = await asyncio.to_thread(_catalog_hash, runtime)
+            _current_owner(runtime, request, owner)
+            setup = await asyncio.to_thread(lesson_setup, runtime.store, owner, recipe, catalog)
+        except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
+            raise _translate_store_error(exc) from exc
+        return await start_practice(setup.setup_id, request, response, guest, runtime)
+
     @app.post("/api/v1/me/practice/setups/{setup_id}/start", status_code=201, dependencies=[Depends(_csrf)])
     async def start_practice(
         setup_id: Annotated[str, Path(pattern=_HEX_ID)], request: Request, response: Response,
@@ -124,18 +140,23 @@ def register_practice_routes(app: FastAPI) -> None:
             setup = await asyncio.to_thread(practice_setup, runtime.store, owner, setup_id)
             if setup.catalog_hash != await asyncio.to_thread(_catalog_hash, runtime):
                 raise StoreConflict("This setup needs its original card catalog. You can resume its saved games.")
-            opponent = practice_opponent_deck(setup.opponent_recipe)
-            player_check = await asyncio.to_thread(_review_deck, runtime, setup.deck)
-            opponent_check = await asyncio.to_thread(_review_deck, runtime, opponent)
+            guided = setup.opponent_recipe in COURSES
+            opponents = opponent_decks(setup.opponent_recipe) if guided else (practice_opponent_deck(setup.opponent_recipe),)
+            reviews = await asyncio.gather(*(
+                asyncio.to_thread(_review_deck, runtime, deck) for deck in (setup.deck, *opponents)
+            ))
             _current_owner(runtime, request, owner)
-            room = create_practice_room(runtime.store, owner, setup, opponent, (player_check[0], opponent_check[0]))
+            room = create_practice_room(runtime.store, owner, setup, opponents[0],
+                                        tuple(report for report, _ in reviews), extra=opponents[1:])
             try:
-                runtime.room_rules.remember_deck(room.owner_deck_id, player_check[1])
-                runtime.room_rules.remember_deck(room.opponent_deck_id, opponent_check[1])
+                decks = (room.owner_deck_id, room.opponent_deck_id, *room.extra_deck_ids)
+                for deck_id, (_, preparation) in zip(decks, reviews, strict=True):
+                    runtime.room_rules.remember_deck(deck_id, preparation)
                 spec = runtime.store.start_spec(room.room_id, owner)
-                expected_decks = (("A", room.owner_deck_id), ("B", room.opponent_deck_id))
+                expected_decks = tuple(zip("ABCD"[:len(decks)], decks, strict=True))
+                profile = "commander_multiplayer" if setup.opponent_recipe == TABLE else "commander_duel"
                 if (
-                    spec.codex_seats or spec.profile != "commander_duel" or spec.seed != setup.seed
+                    spec.codex_seats or spec.profile != profile or spec.seed != setup.seed
                     or tuple((seat, deck_id) for seat, _, deck_id, _ in spec.roster) != expected_decks
                 ):
                     raise StoreConflict("The practice roster changed before the game could start.")

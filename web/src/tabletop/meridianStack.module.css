@@ -49,6 +49,16 @@
   padding-block: 3px;
 }
 
+.x {
+  flex: none;
+  white-space: nowrap;
+  background: #342915;
+  color: #ffda8e;
+  font-variant-numeric: tabular-nums;
+  padding: .13em .38em;
+  border: 1px solid #b59859;
+  border-radius: .34em;
+}
 .item[aria-pressed="true"] {
   color: var(--accent);
 }

@@ -22,12 +22,13 @@ from quorune.service import CommandEnvelope
 from scripts.build_test_database import build_fixture_database
 from server.app import ProjectionHub, ServerSettings, create_app
 from server.community_games import pending_profile_outcomes, profile_game_history, public_game_rows, save_profile_outcomes
+from server.guided_practice import DUEL, TABLE, SEED, lesson_action_allowed, opponent_decks, student_deck
 from server.practice import (
     PracticeScript, create_practice_room, hold_practice_decision, initialize_practice,
     practice_game_view, practice_library, practice_opponent_deck, practice_script_for_game,
-    practice_setup, save_practice_setup,
+    lesson_setup, practice_setup, save_practice_setup,
 )
-from server.practice_seat import _boundary, _script_action, run_practice_seat
+from server.practice_seat import _boundary, _lesson_action, _script_action, run_practice_seat
 from server.practice_routes import register_practice_routes
 from server.profile_metrics import ProfileMetrics
 from server.request_auth import PrivateResponseHeaders
@@ -69,6 +70,47 @@ class PracticeStoreTests(unittest.TestCase):
     def new_setup(self):
         return save_practice_setup(self.store, self.owner, name="My opening", deck_id=self.deck_id,
                                    deck=self.deck, catalog_hash="a" * 64, first_player="B")
+
+    def test_guided_rooms_use_distinct_private_seats_and_reuse_the_seed(self):
+        for recipe, seats in ((DUEL, "AB"), (TABLE, "ABCD")):
+            setup = lesson_setup(self.store, self.owner, recipe, "a" * 64)
+            again = lesson_setup(self.store, self.owner, recipe, "a" * 64)
+            self.assertEqual((setup.setup_id, SEED), (again.setup_id, again.seed))
+            self.assertEqual(student_deck().to_dict(), again.deck.to_dict())
+            self.assertRaises(StoreNotFound, practice_setup, self.store, self.stranger, setup.setup_id)
+            enemies = opponent_decks(recipe)
+            room = create_practice_room(self.store, self.owner, setup, enemies[0],
+                                        tuple({} for _ in seats), extra=enemies[1:])
+            spec = self.store.start_spec(room.room_id, self.owner)
+            self.assertEqual(list(seats), list(spec.decks))
+            self.assertFalse(spec.codex_seats)
+            game = ("e" if recipe == DUEL else "f") * 32
+            self.store.commit_started_game(room.room_id, game, "fixture", 7,
+                                           expected_roster=spec.roster, save_record=lambda: None)
+            self.assertIsNone(practice_script_for_game(self.store, game, "A"))
+            self.assertIsNone(practice_game_view(self.store, game, self.stranger, 7))
+            for seat in "BCD":
+                bot = practice_script_for_game(self.store, game, seat)
+                if seat not in seats:
+                    self.assertIsNone(bot)
+                    continue
+                self.assertTrue(bot.lesson)
+                self.assertEqual(spec.roster[seats.index(seat)][1], bot.opponent_guest_id)
+                self.assertTrue(hold_practice_decision(self.store, bot, 7, "choice-" + seat))
+
+    def test_guided_opening_and_opponent_offers_are_narrowed(self):
+        self.assertTrue(lesson_action_allowed(None, "mulligan.declare", {"action": "keep"}))
+        self.assertFalse(lesson_action_allowed(None, "mulligan.declare", {"action": "mulligan"}))
+        packet = offered("priority", "pass")
+        packet["decision"]["allow"].append("cast")
+        card = {"action": "cast", "from": "hand", "id": "cast:B11",
+                "form": {"v": 1, "fields": [], "variants": {"default": "normal", "required": False,
+                    "field": "cost_option", "options": [{"value": "normal", "fields": []}]}}}
+        packet["decision"]["legal_actions"].append(card)
+        self.assertEqual(("cast:B11", {}), _lesson_action(packet))
+        self.assertEqual(("pass", {}), _script_action(packet))
+        card["form"]["fields"] = [{"name": "targets"}]
+        self.assertEqual(("pass", {}), _lesson_action(packet))
 
     def test_setup_snapshot_survives_library_removal_and_reuses_the_same_seed(self):
         with self.assertRaises(StoreNotFound):

@@ -1,3 +1,4 @@
+import { HarborRail } from "./HarborRail";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useLayoutEffect, useMemo } from "react";
 import { AdditiveBlending, Color, InstancedMesh, Matrix4, Object3D, PlaneGeometry, ShaderMaterial, Vector3 } from "three";
@@ -27,7 +28,7 @@ function locations({size,layout,world,perspective,relic}: Props){
   const basis=new Object3D();
   // Work backwards from the projected centre of the vessel. The supports
   // grow outwards, away from the table. Never squeeze in a half-hidden lamp.
-  const anchors=world==="storm"?[.154,.386,.613,.859]:world==="transit"?[.374,.853]:
+  const anchors=world==="voyage"?[.205,.852]:world==="storm"?[.154,.386,.613,.859]:world==="transit"?[.374,.853]:
     world==="grove"?[.142,.348,.824]:world==="maple"?[.298,.885]:
     world==="forge"?[.247,.484,.758]:world==="sakura"?[.194,.747]:[.164,.415,.866];
   for(const side of [1,-1])for(const [i,f] of anchors.entries()){
@@ -36,7 +37,7 @@ function locations({size,layout,world,perspective,relic}: Props){
     for(const [scale,offset] of [[1,0],[.9,.069],[.82,-.056],[.8,.127]]){
       const k=nominal*scale;
       const y=height*(f+offset+(side<0?.037:0));
-      const inset=k*(i===1?90:i===0?52:63);
+      const inset=k*(world==="voyage"?67:i===1?90:i===0?52:63);
       const x=side>0?width-inset:inset;
       const p={x,y};
       if(y<k*80||y>height-k*88||!clearOf(p,obstacles,57*k))continue;
@@ -105,6 +106,10 @@ function assemble(world:World) {
           local.position.set(0,57,row.pivot);
           local.rotation.set(-.99+.08*sin(p*1.26),.21*sin(p)-.27,wind);
           break;
+        case "beacon":
+          local.position.set(0,45,0);
+          local.rotation.set(0,t+row.phase+.64*energy,0);
+          break;
         case "armillary":
           local.position.set(0,42+sin(p)*3,-8);
           local.rotation.set(.32*sin(p),1.28*t+row.phase,p*.47);
@@ -130,8 +135,16 @@ function assemble(world:World) {
       // The luminous haze sits ahead of the glass, along the viewing axis.
       local.position.y+=24*row.scale;
       local.position.z+=12*row.scale;
-      local.scale.setScalar(row.scale*(93+15*sin(2.1*p)+23*energy));
-      local.rotation.set(-1.1,0,0);
+      if(form==="beacon") {
+        // A Fresnel pair throws two low, narrow beams in the same plane
+        // as the rotor. Keeping the axis near the rim avoids the card lanes.
+        const reach=row.scale*(57+24*energy);
+        local.scale.set(reach,row.scale*(18+10*energy),1);
+        local.rotation.set(-Math.PI/2,t+row.phase+.64*energy,0,"YXZ");
+      }else{
+        local.scale.setScalar(row.scale*(93+15*sin(2.1*p)+23*energy));
+        local.rotation.set(-1.1,0,0);
+      }
       local.updateMatrix();
       light.setMatrixAt(i,local.matrix);
     }
@@ -185,6 +198,7 @@ export function SanctuaryBanks(props:Props) {
     rig.pose(rig.bank.time+dt,energy);
   });
   return <group name="Sanctuary lights" dispose={null}>
+    {world==="voyage" && <HarborRail size={size} layout={layout} perspective={perspective}/>}
     {rig.parts.map((mesh,i)=><primitive key={i} object={mesh}/>)}
   </group>;
 }

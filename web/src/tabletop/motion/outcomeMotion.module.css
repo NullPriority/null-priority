@@ -5,6 +5,26 @@
   overflow: hidden;
   z-index: 7;
 }
+.death {
+  position: absolute;
+  isolation: isolate;
+  border-radius: 5%;
+  background: #2c1c34 center / cover no-repeat;
+  box-shadow: 0 0 0 1px #bb899e, 0 5px 13px #06030cc4;
+}
+.death::after {
+  content: "";
+  position: absolute;
+  inset: -8%;
+  border-radius: 12%;
+  background: radial-gradient(ellipse, transparent 30%, #231129a8 62%, #b842777c 68%, transparent 75%);
+  animation: lastBreath 410ms ease-out both;
+}
+@keyframes lastBreath {
+  from { opacity:0; transform:scale(1.2); }
+  37% { opacity:1; }
+  to { opacity:0; transform:scale(.41); }
+}
 .values {
   position: absolute;
   translate: -50% -110%;

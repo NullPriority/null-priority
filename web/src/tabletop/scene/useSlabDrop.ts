@@ -1,14 +1,17 @@
 import { useFrame,useThree } from "@react-three/fiber";
 import { useLayoutEffect,useRef } from "react";
 import { Matrix4, Vector3, type Group } from "three";
+import { captionMask } from "./captionMask";
 import { registerInbound, type Inbound } from "../motion/inbound";
 import { type BoardLayout, type Size, type CardPlacement, pitch, perspectiveDistance, screenToWorld,
   unprojectPoint, placementFace, rectCenter, sceneArtworkKey } from "./boardLayout";
 
 const ease=(t:number)=>t*t*(3-2*t);
 const clamp=(t:number)=>Math.max(0,Math.min(t,1));
-type Track={job:Inbound;node?:Group;time:number;last?:number;start:number;began:boolean;hit:boolean};
+type Track={mask?: ReturnType<typeof captionMask>;job:Inbound;node?:Group;time:number;last?:number;start:number;began:boolean;hit:boolean};
 function reset(track:Track) {
+  track.mask?.clear();
+  track.mask=undefined;
   const node=track.node;
   if(!node)return;
   node.position.set(0,0,0);
@@ -98,6 +101,10 @@ export function useSlabDrop(layout:BoardLayout,size:Size,perspective:boolean,nod
       node.rotation.set(pitch*tip-.18*float+.05*rebound,(tapped?-Math.PI*.5:0)*tip+side*.17*float,
         side*(.114*float-.026*rebound),"ZXY");
       node.scale.set(1+(w-1)*from+.13*float+brace,1,1+(d-1)*from+.13*float+brace);
+      if (!track.hit && t < 1) {
+        track.mask ??= captionMask(canvas);
+        track.mask.project(node, camera, bounds, row.width, length, e);
+      }
       if(canvas.dataset.physicalDrop!==ref)canvas.dataset.physicalDrop=ref;
       if(t===1&&!track.hit) {
         track.hit=true;

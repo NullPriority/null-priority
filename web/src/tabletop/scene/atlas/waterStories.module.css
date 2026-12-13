@@ -332,29 +332,7 @@
     transform: scale(1.14);
   }
 }
-.vapor {
-  stroke-dasharray: 46 109;
-  animation: vapor 2.63s cubic-bezier(0.31, 0.02, 0.48, 1) both;
-}
-@keyframes vapor {
-  0% {
-    stroke-dashoffset: 46;
-    opacity: 0;
-  }
-  14% {
-    opacity: 0.72;
-  }
-  44% {
-    opacity: 0.91;
-  }
-  69% {
-    opacity: 0.49;
-  }
-  100% {
-    stroke-dashoffset: -100;
-    opacity: 0;
-  }
-}
+
 .droplet {
   animation: drop 1s ease-out both;
 }
@@ -503,32 +481,7 @@
     transform: scaleY(0.89) skewX(-4deg);
   }
   43% {
-    transform: scaleY(-0.63) skewX(18deg);
-  }
-}
-.craneFlight {
-  animation: crossSun 4.28s ease-in-out both;
-}
-@keyframes crossSun {
-  0% {
-    opacity: 0;
-    transform: translate(88px, 696px) rotate(-28deg);
-  }
-  21% {
-    opacity: 0.88;
-    transform: translate(395px, 495px) rotate(-17deg);
-  }
-  55% {
-    opacity: 0.95;
-    transform: translate(909px, 399px) rotate(8deg);
-  }
-  86% {
-    opacity: 0.9;
-    transform: translate(1360px, 294px) rotate(-30deg);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(1610px, 57px) rotate(-38deg);
+    transform: scaleY(.18) skewX(18deg);
   }
 }
 
@@ -546,50 +499,13 @@
     opacity: 0.85;
   }
 }
-.gull {
-  animation: flap 1.65s ease-in-out infinite;
+.harborGlow { animation: fogSignal 2.4s ease-in-out both; }
+@keyframes fogSignal {
+  0%, 100% { opacity:0; }
+  33% { opacity:.41; }
+  50% { opacity:.19; }
+  63% { opacity:.26; }
 }
-.coasting {
-  animation: coast 13s ease-in-out infinite;
-}
-@keyframes coast {
-  0%,
-  100% {
-    transform: translate(0, 0) rotate(13deg);
-  }
-  42% {
-    transform: translate(153px, -69px) rotate(-9deg);
-  }
-  68% {
-    transform: translate(97px, -148px) rotate(-13deg);
-  }
-}
-.airPass {
-  animation: journey 5.06s cubic-bezier(0.34, 0.08, 0.58, 0.84) both;
-}
-@keyframes journey {
-  0% {
-    transform: translate(171px, 132px) rotate(19deg) scale(0.23);
-    opacity: 0;
-  }
-  35% {
-    transform: translate(744px, 318px) rotate(6deg) scale(0.71);
-    opacity: 0.95;
-  }
-  65% {
-    transform: translate(1283px, 338px) rotate(14deg) scale(1.08);
-    opacity: 1;
-  }
-  83% {
-    transform: translate(1517px, 343px) rotate(-9deg) scale(1.15);
-    opacity: 1;
-  }
-  100% {
-    transform: translate(1815px, 254px) rotate(-13deg) scale(1.19);
-    opacity: 0.38;
-  }
-}
-
 .story {
   animation: finishBeat 5.2s linear both;
 }

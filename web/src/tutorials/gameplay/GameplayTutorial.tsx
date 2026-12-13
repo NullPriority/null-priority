@@ -26,7 +26,8 @@ function seatRows(step: Step): SceneSeat[] {
   return (["A", "B", "C", "D"] as Seat[]).flatMap(id => {
     const side = board[id];
     if (!side) return [];
-    const { name, accent, commander, land } = players[id];
+    const { name: playerName, accent, commander, land } = players[id];
+    const name = id === "B" && !board.C ? "Your opponent" : playerName;
     const command = !side.creatures?.includes(commander) && !board.stack?.includes(commander);
     const grave = side.grave ?? [];
     const lands = side.lands ?? 0;
@@ -92,14 +93,20 @@ function Lesson({ step, index, restart, go, select, onComplete, onPractice }: Om
   const table = useRef<HTMLElement>(null);
   const inspectHand = useCallback((entry: { key: Card } | null) => setHover(entry?.key), []);
   const header = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => { header.current?.focus({ preventScroll: true }); }, []);
+  useLayoutEffect(() => {
+    setHint(false);
+    setNote("");
+    setHover(undefined);
+    header.current?.focus({ preventScroll: true });
+    if (header.current?.parentElement) header.current.parentElement.scrollTop = 0;
+  }, [index]);
   const combat = mode === "attack" || mode === "block";
   function choose(key: string) {
     if (select(key) || (key === move && move !== "finish")) go(index + 1);
     else { setHint(false); setNote(feedback(step, key)); }
   }
   const fan = board.hand.map((key, i) => ({
-    key, id: key + "-" + i, name: cards[key].name, origin: "Hand", manaCost: cards[key].cost,
+    key, id: key + "-" + board.hand.slice(i).filter(card => card === key).length, name: cards[key].name, origin: "Hand", manaCost: cards[key].cost,
     playable: !combat && Boolean((targets?.includes(key) ?? key === move) && !(move === "forest" && board.A.lands)),
   }));
   const subject = hover ?? (step.hint ? undefined : move in cards ? move as Card : board.stack?.[0])
@@ -119,7 +126,7 @@ function Lesson({ step, index, restart, go, select, onComplete, onPractice }: Om
       if (event.target instanceof HTMLImageElement) event.target.hidden = true;
     }} aria-label="Practice table">
       <MeridianFrame seats={seats} ownSeat="A" preview sceneEnabled={false} motionEnabled={false} perspective={false}
-        hand={fan.length > 0 && <Fan entries={fan} showSummary={false} physicalCount={fan.length} reducedMotion highlightPlayable
+        hand={fan.length > 0 && <Fan entries={fan} showSummary={false} physicalCount={fan.length} highlightPlayable
           onInspect={inspectHand} onActivate={entry => {
             if (move === "forest" && board.A.lands) setNote("That’s another Forest in your hand. Tap the one you already played in the Lands row.");
             else choose(entry.key);
@@ -152,16 +159,27 @@ function Lesson({ step, index, restart, go, select, onComplete, onPractice }: Om
       <div className={styles.copy}>
         <div className={styles.phase}>{board.phase}{board.mana && <b>Pool <ManaText text="{G}" /></b>}</div>
         <h1 tabIndex={-1} ref={header}>{step.title}</h1>
-        <p>{step.why}</p>
+        <p><ManaText text={step.why} /></p>
+        {(step.chapter === 0 && move !== "forest" || step.chapter === 1) &&
+          <ol className={styles.payment} aria-label="Your first spell">
+            {["Play Forest", "Tap for", "Cast Elves"].map((label, i) => {
+              const count = board.stack?.length || board.A.creatures?.length ? 3 : board.mana ? 2 : board.A.lands ? 1 : 0;
+              return <li key={label} data-done={i < count || undefined}
+                aria-current={step.chapter === 1 && count === i ? "step" : undefined}>
+                <span>{i < count ? "✓" : i + 1}</span>
+                <b>{label}{i === 1 && <> <ManaText text="{G}" /></>}</b>
+              </li>;
+            })}
+          </ol>}
         {Boolean(board.stack?.length) && <ol className={styles.stack} aria-label="Stack, top first">
           {board.stack?.map((key, i) => <li key={key}><b>{i ? "Then" : "Top"}</b>{cards[key].name}{key === "bolt" || key === "growth" ? " → Bear" : key === "answer" ? " → Bond" : ""}</li>)}
         </ol>}
         {step.assignments && <ol className={styles.stack} aria-label="Attack assignments">
-          {Object.entries(step.assignments).map(([key, seat]) => <li key={key}>{names.get(key)} → {players[seat].name}</li>)}
+          {Object.entries(step.assignments).map(([key, seat]) => <li key={key}>{names.get(key)} → {board.C ? players[seat].name : "Your opponent"}</li>)}
         </ol>}
-        <p className={styles.task}>{step.task}</p>
+        <p className={styles.task}><ManaText text={step.task} /></p>
         {board.D && <small className={styles.compactOnly}>Switch opponents with the seat letters above the board.</small>}
-        <div role="status">{note && <p className={styles.note}>{note}</p>}
+        <div role="status">{note && <p className={styles.note}><ManaText text={note} /></p>}
           {hint && <p className={styles.note}>{step.hint}</p>}
         </div>
         {focus && !note && <div className={spotlight ? styles.inspect + " " + styles.compactOnly : styles.inspect}><b>{focus.name} <ManaText text={focus.cost} /></b>
@@ -207,6 +225,6 @@ export function GameplayTutorial({ onExit, onComplete, onPractice }: Props) {
       <button onClick={onExit}>Exit tutorial</button>
     </header>
     <progress aria-label="Course progress" value={index + 1} max={steps.length} />
-    <Lesson key={index + "-" + reset} restart={() => jump(step.chapter)} select={select} step={step} index={index} go={setIndex} onPractice={onPractice} onComplete={onComplete} />
+    <Lesson key={reset} restart={() => jump(step.chapter)} select={select} step={step} index={index} go={setIndex} onPractice={onPractice} onComplete={onComplete} />
   </main>;
 }

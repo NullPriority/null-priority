@@ -107,7 +107,9 @@ export function usePriorityHoldSync({
               current.pending = undefined;
               current.conflict = false;
               if (action !== "mine" || !resolving) {
-                const effective = snapshot.holds ?? snapshot.defaults;
+                // A new game starts empty. Only a policy actually saved in
+                // this match can restore its stops on reconnect.
+                const effective = snapshot.holds;
                 if (effective && adoptCurrent.current(effective, effective.preserve_empty && !requested.preserve_empty)) {
                   publish("syncing");
                   return;

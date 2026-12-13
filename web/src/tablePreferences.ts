@@ -77,6 +77,8 @@ type TablePreferenceValues = {
   holdNewStack: boolean;
   holdNewSpells?: boolean;
   holdNewAbilities?: boolean;
+  holdCreatureCast?: boolean;
+  holdOtherCast?: boolean;
   holdTargetedCreatures: boolean;
   holdOpponentAttacks: boolean;
   holdCounterableSpells: boolean;
@@ -289,7 +291,7 @@ export function withoutPriorityActivityStops(preferences: TablePreferences, meri
   return {
     ...preferences,
     holdNewStack: false,
-    ...(meridian ? { holdNewSpells: false, holdNewAbilities: false, holdTargetedCreatures: false, holdOpponentAttacks: false } : {}),
+    ...(meridian ? { holdNewSpells: false, holdNewAbilities: false, holdCreatureCast: false, holdOtherCast: false, holdTargetedCreatures: false, holdOpponentAttacks: false } : {}),
     holdCounterableSpells: false,
     holdGraveyard: false,
   };

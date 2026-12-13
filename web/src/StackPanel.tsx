@@ -209,12 +209,15 @@ export function StackPanel({ stack, view, labelFor, rowLabel = labelFor, positio
     const spellOrigin = row.kind === "spell" && !source.label && origin;
     const refs = asList(row.targets).map(String);
     const costs = paidCosts(trace.paid);
+    const modes = asList(row.modes).map(modeLabel);
     return <section className="stack-trace" aria-label="Selected stack trace" data-testid="stack-trace">
       <header>
         <strong>{labelFor(traceRef)}</strong>
         <button type="button" className="link-button" onClick={() => onTraceItem("")}>Clear trace</button>
       </header>
       <dl>
+        {typeof row.x === "number" && <><dt>Chosen X</dt><dd>X = {row.x}</dd></>}
+        {!!modes.length && <><dt>Modes</dt><dd>{modes.join(" · ")}</dd></>}
         <dt>Source</dt>
         <dd>
           {typeof source.label === "string" && typeof source.ref === "string"
@@ -263,11 +266,16 @@ export function StackPanel({ stack, view, labelFor, rowLabel = labelFor, positio
             <button type="button" className={compactStyles.item} title={labelFor(id)}
               aria-label={(selection?.refs.includes(id) ? "Select " : "Inspect ") + labelFor(id)}
               aria-pressed={selection?.refs.includes(id) ? selection.selected.includes(id) : undefined}
-              onClick={() => selection?.refs.includes(id) ? selection.select(id) : onOpenInspector?.(item)}>
+              onClick={() => {
+                if (selection?.refs.includes(id)) selection.select(id);
+                else if (onTraceItem) { onInspect(item); onTraceItem(traceRef === id ? "" : id); }
+                else onOpenInspector?.(item);
+              }}>
               <span className={compactStyles.art} data-stack-spell-anchor aria-hidden="true">
                 <CardArtworkThumbnail value={item} view={view} size="small" />
               </span>
               <span>{rowLabel(id)}</span>
+              {typeof object.x === "number" && <b className={compactStyles.x} data-chosen-x={object.x}>X = {object.x}</b>}
             </button>
             {controllers.has(id) && <span className="seat-label" data-seat={controllers.get(id)}
               aria-label={`Seat ${controllers.get(id)}`}>{controllers.get(id)}</span>}

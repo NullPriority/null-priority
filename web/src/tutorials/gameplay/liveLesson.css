@@ -1,0 +1,41 @@
+.lesson-entry { max-width: 1040px; margin: 0 auto; padding: 4vh 4vw; color:#e7f0e8; }
+.lesson-entry header { display:flex; align-items:center; justify-content:space-between; }
+.lesson-entry header span,.lesson-entry article small,.live-lesson small {
+  font:700 .76em/1.3 system-ui,sans-serif; text-transform:uppercase; color:#eabf79; letter-spacing:.1em;
+}
+.lesson-entry h1,.lesson-entry h2,.live-lesson h2 { color:#fff1d2; font-family:Georgia,serif; letter-spacing:normal; }
+.lesson-entry h1 { font-size:clamp(2.3rem,4.8vw,4rem); margin:.55em 0 .3em; }
+.lesson-entry p { max-width:66ch; font-size:1.05rem; line-height:1.5; }
+.lesson-tables { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:1.2rem; margin:1.6rem 0; }
+.lesson-tables article { display:flex; flex-direction:column; padding:1.65rem; border-radius:14px; border:1px solid #466369; background:linear-gradient(#13353a,#0a1c23); }
+.lesson-tables article + article { background:linear-gradient(#3b2930,#141c24); }
+.lesson-tables img { max-height:clamp(120px,20vh,220px); object-fit:contain; margin-bottom:.8rem; }
+.lesson-tables h2 { font-size:1.8rem; margin:.4em 0 0; }
+.lesson-tables button { margin-top:auto; min-height:48px; }
+.lesson-entry footer { font-size:.92rem; color:#afc7c4; }
+.live-lesson {
+  display:grid; grid-template-columns:minmax(9em,.61fr) minmax(15em,1.8fr) minmax(14em,1.35fr) auto;
+  gap:1em; align-items:center; flex:none; padding:.75em 1.25em; border-block-end:1px solid #ad8952;
+  background:linear-gradient(110deg,#112930,#0d1d28 55%,#12342f);
+  font:500 clamp(14px,1.03vw,26px)/1.38 system-ui,sans-serif; color:#e5eeeb;
+}
+.live-lesson h2 { font-size:1.36em; margin:.17em 0 0; line-height:1.08; }
+.live-lesson p { margin:0; }
+.live-lesson strong { color:#baffeb; border-inline-start:2px solid #65dfbc; padding-left:1em; }
+.live-lesson button { background:transparent; border:1px solid #668586; padding:.52em .85em; color:#f1ddad; font:inherit; text-transform:none; }
+.live-lesson[data-folded] {grid-template-columns:minmax(11em,auto) 1fr auto;}
+.game-shell:has([data-guide="auto"]) [data-testid="auto-mana-top-toggle"],
+.game-shell:has([data-guide="tap"]) [data-card-ref][data-playable][data-scene-key]:not([data-zone-well]),
+.game-shell:has([data-guide="keep"]) [data-testid="action-keep"],
+.game-shell:has([data-guide="pass"]) [data-testid="action-pass"],
+.game-shell:has([data-guide="forest"]) [data-fan-entry][aria-label^="Forest,"] [data-fan-face],
+.game-shell:has([data-guide="elf"]) [data-fan-entry][aria-label^="Llanowar Elves,"] [data-fan-face] {
+  outline:2px solid #a3ffe0; outline-offset:2px; box-shadow:0 0 14px #38f3b990;
+}
+@media(max-width: 850px) {
+  .live-lesson,.live-lesson[data-folded] { grid-template-columns:1fr auto; gap:.4em; padding:.6em .8em; font-size:13px; }
+  .live-lesson > div {display:flex; flex-wrap:wrap; align-items:baseline; gap:.5em;}
+  .live-lesson p,.live-lesson strong {grid-column:1 / -1;}
+  .live-lesson button {grid-column:2;grid-row:1;}
+  .live-lesson h2 {font-size:1.18em;}
+}

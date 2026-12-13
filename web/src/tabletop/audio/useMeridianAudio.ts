@@ -31,13 +31,14 @@ function listen(field: HTMLElement | null) {
   let score: Score | undefined;
   let musicEnabled = false;
   let consent = false, online = false, serial = 0;
-  let focused = document.hasFocus();
+  // Losing focus or changing tabs keeps the mix and the musical clock alive.
+  let pageActive = true;
   const choose = budget();
   let lastPing = "";
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   const contacts = contactQueue(field, cue => {
-    if (!rack || !online || !focused || document.hidden || context?.state !== "running" || !getMix()[cue.bus]) return;
+    if (!rack || !online || !pageActive || context?.state !== "running" || !getMix()[cue.bus]) return;
     sound(rack, cue, context.currentTime + .004, ++serial);
   });
   const cancelContacts = () => contacts.clear();
@@ -64,7 +65,7 @@ function listen(field: HTMLElement | null) {
       }
       score.bar(index++, !!mix.music, !!mix.ambience);
       at += barLength(world);
-      timer = window.setTimeout(tick, Math.max(150, (at - now - .49) * 1000));
+      timer = window.setTimeout(tick, Math.max(150, (at - now - (document.hidden ? 1.2 : .49)) * 1000));
     };
     tick();
   }
@@ -77,7 +78,7 @@ function listen(field: HTMLElement | null) {
   }
   function refresh() {
     const mix = getMix();
-    if (!online || !focused || document.hidden || !consent || !audible(mix)) {
+    if (!online || !pageActive || !consent || !audible(mix)) {
       if (rack) silence();
       return;
     }
@@ -110,17 +111,16 @@ function listen(field: HTMLElement | null) {
     if (event instanceof KeyboardEvent && (event.repeat || event.metaKey || event.ctrlKey || event.altKey)) return;
     if (consent && context?.state === "running") return;
     consent = true;
-    focused = document.hasFocus();
     refresh();
   }
-  const blur = () => { focused = false; refresh(); };
-  const focus = () => { focused = document.hasFocus(); refresh(); };
+  const hide = () => { pageActive = false; refresh(); };
+  const show = () => { pageActive = true; refresh(); };
   const unsubscribe = subscribeMix(refresh);
   const counts = { voices: 0, spells: 0, combat: 0, cards: 0 };
   let lastTest = -Infinity;
   const stopPreview = onPreview(bus => {
     const now = performance.now();
-    if (!rack || !prior || !getMix()[bus] || !focused || document.hidden || now - lastTest < 305) return;
+    if (!rack || !prior || !getMix()[bus] || !pageActive || now - lastTest < 305) return;
     lastTest = now;
     const n = counts[bus]++;
     let cue: Cue;
@@ -146,11 +146,8 @@ function listen(field: HTMLElement | null) {
   window.addEventListener("pointerup", unlock, true);
   window.addEventListener("keydown", unlock, true);
   window.addEventListener("click", unlock, true);
-  window.addEventListener("blur", blur);
-  window.addEventListener("focus", focus);
-  window.addEventListener("pagehide", blur);
-  window.addEventListener("pageshow", focus);
-  document.addEventListener("visibilitychange", focus);
+  window.addEventListener("pagehide", hide);
+  window.addEventListener("pageshow", show);
 
   return {
     update(input: Input) {
@@ -170,7 +167,7 @@ function listen(field: HTMLElement | null) {
       const old = prior;
       prior = { ...input, board, observation, animated: input.animated && !reduced.matches,
         contacts: input.contacts && combatContactEnabled && combatHitCuesEnabled };
-      if (!old || !rack || context?.state !== "running" || !focused || document.hidden) return;
+      if (!old || !rack || context?.state !== "running" || !pageActive) return;
       const hit = input.hit;
       if (hit && !reduced.matches && volleyAccent(hit.count, hit.end) && old.board.scope === board.scope
         && lastPing !== hit.id + "/" + hit.count
@@ -193,7 +190,9 @@ function listen(field: HTMLElement | null) {
         return;
       }
       const now = performance.now(), mix = getMix();
-      const cues = planAudio(old, prior, now);
+      // A hidden tab does not draw impacts. Use normal event timing there
+      // rather than waiting for a WebGL contact that cannot be presented.
+      const cues = planAudio(old, document.hidden ? { ...prior, animated: false, contacts: false } : prior, now);
       const at = context.currentTime + .009;
       if (score && mix.music && consecutiveMotion(old.board, board)
         && (board.view.receivedAt === undefined || now - board.view.receivedAt <= 400)) {
@@ -214,11 +213,8 @@ function listen(field: HTMLElement | null) {
       window.removeEventListener("pointerup", unlock, true);
       window.removeEventListener("keydown", unlock, true);
       window.removeEventListener("click", unlock, true);
-      window.removeEventListener("blur", blur);
-      window.removeEventListener("focus", focus);
-      window.removeEventListener("pagehide", blur);
-      window.removeEventListener("pageshow", focus);
-      document.removeEventListener("visibilitychange", focus);
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", show);
       silence();
       if (context) void context.close().catch(() => {});
     },

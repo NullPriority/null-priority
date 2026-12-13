@@ -513,11 +513,11 @@ export function galleon(m: Sculpt) {
   }
   keel.close();
   return finish(m, [1397, 674], 79, (t, p) => {
-    keel.bone.position.set(2.1 * sin(t * 0.95), 17.4 + 1.34 * cos(t * 1.56) + 1.36 * p, 2.62 * cos(t * 0.85));
+    keel.bone.position.set(2.1 * sin(t * 0.95) + 11 * p, 17.4 + 1.34 * cos(t * 1.56) + 4.6 * p, 2.62 * cos(t * 0.85) - 7 * p);
     keel.bone.rotation.set(
       0.069 * sin(t * 1.5),
-      -0.26 + 0.17 * sin(t * 0.76) - 0.18 * p,
-      0.048 * cos(t * 1.32) + 0.076 * p,
+      -0.43 + 0.12 * sin(t * 0.76) - 0.31 * p,
+      0.048 * cos(t * 1.32) + 0.11 * p,
     );
     yards.forEach((y, i) => {
       y.rotation.y = -0.49 + 0.088 * sin(t * 1.27 + i * 0.65) - 0.26 * p;

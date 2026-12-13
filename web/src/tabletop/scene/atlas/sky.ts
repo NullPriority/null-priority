@@ -304,6 +304,7 @@ function skies(b: Brush) {
       ring(0, 0, 115, p.edge, 2);
     }, 0.23);
   } else {
+    // The stanchions, gunwales and mooring lines live in HarborRail.
     // Quarter-sawn planks. Keep the caulking narrow: wide black shadows
     // should only occur under actual hardware, not every strip of timber.
     for (let i = 0; i < 37; i++) {
@@ -344,26 +345,6 @@ function skies(b: Brush) {
       }
     }
     patina(c,rnd,.36);
-    // Cast two tapering shadows from the rigging, with the ropes and
-    // travellers fastened to the same side as the suspended rail.
-    shore((side,x)=>{
-      for(let i=0;i<3;i++){
-        const y=126+i*252+side*23;
-        const line=around(42,k=>{
-          const t=k/41,v=y+242*t;
-          return [x(v)+54+79*sin(t*pi),v];
-        });
-        stroke(line.map(([u,v])=>[u+14,v+15]),"#19132070",11);
-        stroke(line,"#25191d",7);
-        stroke(line,"#946640",4.9);
-        stroke(line.map(([u,v])=>[u-.45,v-.83]),"#ffc07a94",1.16);
-        for(let k=5;k<39;k+=7){
-          const [u,v]=line[k];
-          oval(u,v,5,5,"#4c3024","#e0aa64",1);
-          oval(u-1,v-1,1.8,1.8,"#ffdea3");
-        }
-      }
-    });
     centre(() => {
       haze(0,0,346,"#111728",.72);
       ring(0,0,219,"#1a1722",38);
@@ -411,14 +392,14 @@ function skies(b: Brush) {
     for (let i = 0; i < 54; i++) {
       const y = rnd(1090),
         u = x(y) + j(70);
-      haze(u, y, 25 + rnd(106), storm ? "#7863b7" : "#93dcfe", storm?.45:.34);
+      haze(u, y, 25 + rnd(106), storm ? "#7863b7" : "#93dcfe", storm?.45:.18);
       for (let n = 0; n < 5; n++) {
         const v = u + j(40),
           w = y + j(29),
           r = 12 + rnd(39);
         if(!storm){
-          haze(v,w,r*1.9,"#afd8ea",.23);
-          haze(v-6,w-11,r,"#e2ffff",.27);
+          haze(v,w,r*1.9,"#82b5ba",.11);
+          haze(v-6,w-11,r,"#d6e5cf",.13);
           continue;
         }
         oval(
@@ -461,41 +442,6 @@ function skies(b: Brush) {
           const dx=u+rnd(85)-23,dy=y-57+rnd(175);
           stroke([[dx,dy],[dx-3,dy+9]],"#eefaff37",.86);
         }
-      }
-    } else {
-      // Two suspended jetty rails with chased brass segments and recessed glass beacons.
-      const rail=(shift:number)=>Array.from({length:68},(_,i):Point=>[x(i*16)+shift,i*16]);
-      const brass=grad(0,0,115,992,"#734024","#f6d28e","#975c30","#edc374","#826445");
-      stroke(rail(0),"#1a1924",39);
-      for(const d of [-14,-9,7,12])stroke(rail(d),d%2===0?brass:"#6b4739",3);
-      for(let k=0;k<56;k++){
-        const y=k*19,u=x(y);
-        stroke([[u-6,y-4],[u+5,y+1]],"#976035",4.6);
-        stroke([[u-6,y-5],[u+5,y]],"#dca464",1.06);
-      }
-      for(let i=0;i<4;i++){
-        const y=136+i*244+s*36,u=x(y);
-        at(u,y,-.115,()=>{
-          const alloy=grad(-43,-3,39,8,"#57322b","#cb8447","#fff4b3","#8a582b","#c59456","#493127");
-          for(const side of [-1,1])at(0,0,0,()=>{
-            const arm:Point[]=[[0,-66],[53,-29],[69,-9],[110,0],[69,11],[48,39],[0,66]];
-            shape(arm,"#141525",alloy,4.3);
-            stroke([[10,-52],[35,-32],[58,-21],[70,-5],[90,0],[68,7],[46,26],[10,45]],alloy,3.8);
-            shape([[16,1],[56,-14],[71,0],[57,11]],alloy);
-            gem(67,0,6,"#bce9fb");
-          },side,1);
-          oval(0,5,49,49,"#13131c");
-          oval(0,0,49,49,alloy);
-          ring(0,0,40,"#462b31",5);
-          ring(0,0,36,"#f5d89b",1.7);
-          gem(0,0,29,"#56bfc9");
-          for(let k=0;k<12;k++) {
-            const [x,y]=polar(0,0,43,k*tau/12);
-            oval(x,y,2.3,2.3,"#42272b");
-          }
-          haze(0,-4,65,"#68d6f5",.56);
-          for(let k=0;k<4;k++)stroke([[k*8-16,-37],[k*6-55,-112],[k*8-14,-208]],k%2?"#b58749":"#201723",2.1);
-        });
       }
     }
   });

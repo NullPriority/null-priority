@@ -3,7 +3,7 @@ import { Sculpt, metal, sides, tau, type V, type Paint } from "../characters/scu
 import type { World } from "../worlds";
 import { hash } from "./motionMath";
 
-type Form = "pendant" | "pearl" | "prism" | "armillary" | "brazier";
+type Form = "pendant" | "pearl" | "prism" | "armillary" | "brazier" | "beacon";
 type Setting = { form: Form; glass: string; stone: string; foliage?: string; pace: number };
 
 // A fitting is identified by its silhouette before its colour. The swinging
@@ -21,7 +21,7 @@ export const sanctuaries: Record<World, Setting> = {
   glacier: {form:"prism",glass:"#7eecff",stone:"#6a94ad",pace:.57},
   rose:    {form:"prism",glass:"#ff8db7",stone:"#603c59",pace:.83},
   crypt:   {form:"prism",glass:"#54ffc9",stone:"#304341",pace:.63},
-  voyage:  {form:"armillary",glass:"#9fddff",stone:"#536071",pace:.81},
+  voyage:  {form:"beacon",glass:"#ffca7c",stone:"#49535a",pace:.71},
   transit: {form:"armillary",glass:"#bcaaff",stone:"#42385d",pace:.67},
   orrery:  {form:"armillary",glass:"#76bbff",stone:"#35445c",pace:.94},
   eclipse: {form:"armillary",glass:"#ff9976",stone:"#523857",pace:.43},
@@ -60,6 +60,40 @@ function foliage(m:Sculpt,color:string,world:World) {
     },(u,v)=>(.12+.44*v+q*.29)*(u===0?.43:1.08),false);
   }
 }
+// The signal beacons have a fixed stepped quay, cap and gallery. Only the
+// two opposing lenses and their brass reflectors turn on the central shaft.
+function harborTower(m:Sculpt){
+  const slate=metal("#364151"), iron=metal("#232631"), copper=metal("#ac7245");
+  turn(m,iron,[[-5,31],[4,35],[8,34],[12,28],[12,.3]],12);
+  turn(m,slate,[[11,26],[15,26],[20,22],[29,19],[32,18]],12);
+  for(const [y,r] of [[6,34],[14,26],[27,21],[32,25]])ring(m,y,r,1.12,copper);
+  turn(m,bronze,[[28,18],[30,26],[33,26],[34,.4]],12);
+  for(let i=0;i<12;i++){
+    const a=i*tau/12,x=cos(a),z=sin(a);
+    m.line(i%2?bronze:copper,[[27*x,12,27*z],[22*x,20,22*z],[18*x,30,18*z]],1.55,1,5,1);
+    m.line(bronze,[[24*x,33,24*z],[24*x,41,24*z]],.88,1,5,1);
+    if(!(i%2))m.line(iron,[[16*x,33,16*z],[16*x,57,16*z]],1.25,1,6,1);
+  }
+  ring(m,41,24,.9);
+  turn(m,iron,[[55,1],[56,20],[58,21],[59,20]],12);
+  turn(m,patina,[[58,21],[62,15],[69,6],[76,2],[78,.2]],12);
+  ring(m,58,21,1.25,gilt);
+  for(let i=0;i<6;i++){
+    const a=i*tau/6,x=cos(a),z=sin(a);
+    m.line(copper,[[21*x,59,21*z],[15*x,62,15*z],[6*x,69,6*z],[0,77,0]],.92,1,5,1);
+  }
+  m.oval(gilt,[0,76,0],[2.3,3.1,2.3],[0,0,0],7,5);
+}
+function fresnel(m:Sculpt,light:Paint,hot:Paint){
+  turn(m,light,[[-12,.1],[-11,9],[-8,11],[8,11],[11,9],[12,.1]],16);
+  for(let y=-9;y<=9;y+=3)ring(m,y,11,.57,y===0?hot:gilt);
+  for(const s of sides){
+    m.sweep(bronze,[[-5*s,-11,7,2.3],[-7*s,0,8,2],[-5*s,11,7,2]],1,7,[0,0,1],1);
+    m.oval(hot,[s*13,0,0],[4.2,7.1,6.9],[0,0,0],12,8);
+    m.bezel(gilt,[s*13,0,0],7,7,.9,[0,PI/2,0],12);
+  }
+}
+
 function foundation(m:Sculpt,world:World) {
   const {stone,form,foliage:color}=sanctuaries[world];
   // Broken slate dovetails into the bank. One flaked shelf extends inwards.
@@ -71,6 +105,7 @@ function foundation(m:Sculpt,world:World) {
       (p,angle,v)=>{p.y+=v*4.8*cos(angle*2+j);},(u,v)=>(.24+.72*v)*(.48+.26*sin(u*14+j)+r*.44),6,1);
   }
   if(color)foliage(m,color,world);
+  if(form==="beacon")return harborTower(m);
   if(form==="pendant"){
     // A bent bronze crook rises behind a dead branch, with an eye at the
     // tip. The pendant hangs independently from that eye in camera view.
@@ -119,6 +154,7 @@ function cage(m:Sculpt,glass:string) {
 function vessel(m:Sculpt,{form,glass}:Setting){
   const lit:Paint=[glass,.23,.09,.69],hot:Paint=["#fff8d3",.23,.09,1];
   if(form==="pendant")return cage(m,glass);
+  if(form==="beacon")return fresnel(m,lit,hot);
   if(form==="armillary"){
     for(let i=0;i<3;i++){
       const r=17+4*i;

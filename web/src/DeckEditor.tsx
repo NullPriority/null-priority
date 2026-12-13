@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { api, type CatalogDeckCard, type DeckBoard, type DeckCardSummary, type DeckPrinting, type DeckPrintingPage, type DeckTokenResult, type EditableDeckEntry } from "./api";
 import { cardImageUrl, printingLabel } from "./CardSurface";
 import { DECK_ARTWORK_PANEL, type DeckArtworkRow } from "./deckArtworkWorkspace";
@@ -10,7 +10,9 @@ import { ManaText } from "./ManaText";
 import { queueArtwork, useArtworkPreload } from "./cardArtworkPreload";
 import { catalogCache } from "./catalogCache";
 import "./deck-tag-presets.css";
+import { duplicateIndex, quickCopies, sectionStarts, sortDeckRows, type SortOrder } from "./deckReviewLayout";
 import "./deck-editor-browse.css";
+import "./deck-review-layout.css";
 
 export const deckBoardLabels: Record<DeckBoard, string> = {
   commander: "Commander", mainboard: "Mainboard", sideboard: "Sideboard",
@@ -20,7 +22,6 @@ const boards = deckBoardLabels;
 const boardOrder = Object.keys(boards) as DeckBoard[];
 const defaultVisibleBoards: readonly DeckBoard[] = ["commander", "mainboard", "tokens"];
 const tagPresets = ["Ramp", "Interaction", "Draw"] as const;
-type SortOrder = "list" | "name" | "name-desc" | "board" | "mana" | "mana-desc" | "type" | "quantity" | "tag";
 type PrintingResult = { key: string; data?: DeckPrintingPage; error?: string };
 const printingPages = catalogCache<DeckPrintingPage>(96);
 
@@ -121,12 +122,13 @@ function tokenOracle(entry: EditableDeckEntry, artwork?: DeckArtworkRow): string
 
 export function DeckEditor({
   entries: savedEntries, cardRefs, cardDetails, onChange, onDiscover, rowArtwork, onArtwork, onSelectArtwork, artworkPending = false, rulesReviewRows, rulesFocus, onRulesFocused,
-  browseControls = false, selectionStorageKey, sharedArtwork, sharedArtworkCache, reviewTags, onSuggestReplacement, practiceCatalog,
+  browseControls = false, deckFormat, selectionStorageKey, sharedArtwork, sharedArtworkCache, reviewTags, onSuggestReplacement, practiceCatalog,
 }: {
   entries: EditableDeckEntry[];
   cardRefs: Record<string, string>;
   cardDetails?: Record<string, DeckCardSummary>;
   browseControls?: boolean;
+  deckFormat?: string;
   practiceCatalog?: readonly CatalogDeckCard[];
   selectionStorageKey?: string;
   sharedArtwork?: readonly SharedArtworkFace[];
@@ -157,7 +159,10 @@ export function DeckEditor({
   const entries = useMemo(() => [...savedEntries, ...automaticTokens], [savedEntries, automaticTokens]);
   const selected = selectedToken
     ? entries.findIndex((row, index) => tokenOracle(row, rowArtwork?.get(index)) === selectedToken) : selectedIndex;
-  const [sort, setSort] = useState<SortOrder>("list");
+  const workspace = deckFormat !== undefined && browseControls;
+  const [sort, setSort] = useState<SortOrder>(workspace ? "type" : "list");
+  const [removal, setRemoval] = useState<{ index: number; card: EditableDeckEntry; after: EditableDeckEntry[] }>();
+  const revealIndex = useRef<number | undefined>(undefined);
   const [query, setQuery] = useState("");
   const [visibleBoards, setVisibleBoards] = useState<readonly DeckBoard[]>(() => {
     if (!browseControls) return boardOrder;
@@ -167,7 +172,7 @@ export function DeckEditor({
   const board = visibleBoards.length === boardOrder.length ? "all" : visibleBoards[0];
   const [tagFilter, setTagFilter] = useState("");
   const [checkedTags, setCheckedTags] = useState<string[]>([]);
-  const [display, setDisplay] = useState<"list" | "art">("list");
+  const [display, setDisplay] = useState<"list" | "compact" | "art">("list");
   const [groupTags, setGroupTags] = useState(false);
   const [page, setPage] = useState(1);
   const [printingSet, setPrintingSet] = useState("");
@@ -311,29 +316,10 @@ export function DeckEditor({
     printingIntent, printingIdentity, cardDetails]);
 
   const listing = entries.map((value, index) => ({ value, index })).filter(({ value, index }) => matchesFilters(value, index));
-  const byName = (left: typeof listing[number], right: typeof listing[number]) =>
-    left.value.name.localeCompare(right.value.name);
-  if (sort === "name" || sort === "name-desc") listing.sort(sort === "name" ? byName : (left, right) => byName(right, left));
-  if (sort === "board") listing.sort((left, right) =>
-    boardOrder.indexOf(left.value.board) - boardOrder.indexOf(right.value.board) || byName(left, right));
-  if (sort === "mana" || sort === "mana-desc") {
-    const direction = sort === "mana" ? 1 : -1;
-    const missing = direction * Number.MAX_SAFE_INTEGER;
-    listing.sort((left, right) => direction * (
-      (details[left.value.name]?.mana_value ?? missing) - (details[right.value.name]?.mana_value ?? missing)
-    ) || byName(left, right));
-  }
-  if (sort === "type") listing.sort((left, right) =>
-    (details[left.value.name]?.type_line.split("—")[0] ?? "").localeCompare(
-      details[right.value.name]?.type_line.split("—")[0] ?? "",
-    ) || byName(left, right));
-  if (sort === "quantity") listing.sort((left, right) => right.value.quantity - left.value.quantity || byName(left, right));
-  if (sort === "tag") listing.sort((left, right) =>
-    (tagsFor(left.value, reviewTags?.get(left.index))[0] ?? "\uffff").localeCompare(
-      tagsFor(right.value, reviewTags?.get(right.index))[0] ?? "\uffff") || byName(left, right));
-  listing.sort((left, right) => Number(left.value.board === "tokens") - Number(right.value.board === "tokens"));
+  sortDeckRows(listing, sort, details, boardOrder, ({ value, index }) => tagsFor(value, reviewTags?.get(index))[0]);
   type Row = (typeof listing)[number];
   const cardRows = listing.filter(({ value }) => value.board !== "tokens");
+  const starts = workspace && sort === "type" && !groupTags ? sectionStarts(cardRows, details) : undefined;
   const tokenRows = listing.filter(({ value }) => value.board === "tokens");
   const tagRows = new Map<string, Row[]>();
   if (browseControls && groupTags) {
@@ -431,15 +417,62 @@ export function DeckEditor({
     setRetry(0);
   }
 
+  useLayoutEffect(() => {
+    if (revealIndex.current === undefined || !entry || selected !== revealIndex.current) return;
+    const row = entryList.current?.querySelector<HTMLButtonElement>(`[data-deck-entry="${selected}"]`);
+    if (row) {
+      row.scrollIntoView({ block: "nearest", inline: "nearest" });
+      revealIndex.current = undefined;
+    }
+  }, [entry, selected, search, visibleBoards, sort]);
+
+  function jumpTo(index: number) {
+    const row = entryList.current?.querySelector<HTMLButtonElement>(`[data-deck-entry="${index}"]`);
+    if (!row) return;
+    select(index);
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "start", inline: "nearest" });
+  }
+
   function removeAt(index: number) {
-    commitEntries(entries.filter((_, position) => position !== index));
-    if (selected >= index) select(Math.max(0, Math.min(selected - (selected > index ? 1 : 0), entries.length - 2)));
+    if (!savedEntries[index]) return;
+    const after = savedEntries.filter((_, position) => position !== index);
+    if (workspace) setRemoval({ index, card: savedEntries[index], after });
+    onChange?.(after);
+    if (selectedToken && selected !== index) return;
+    const next = selected === index
+      ? listing[selectedPosition + 1]?.index ?? listing[selectedPosition - 1]?.index ?? 0
+      : selected;
+    select(next);
+    setSelectedIndex(next > index ? next - 1 : next);
+    if (next === index) setSelectedToken(undefined);
+    if (selected === index) {
+      setOriginalPreview(false);
+      setPrintingSet("");
+    }
+  }
+
+  function locate(card: CatalogDeckCard, board: DeckBoard) {
+    if (!workspace || quickCopies(deckFormat, board, card.type_line)) return -1;
+    return duplicateIndex(savedEntries, card, board);
   }
 
   function addCatalogCard(card: CatalogDeckCard, section: DeckBoard) {
     onDiscover?.(card);
+    const duplicate = locate(card, section);
+    if (duplicate >= 0) {
+      setQuery("");
+      revealBoard(savedEntries[duplicate].board);
+      setTagFilter("");
+      setCheckedTags([]);
+      revealIndex.current = duplicate;
+      select(duplicate);
+      entryList.current?.querySelector(`[data-deck-entry="${duplicate}"]`)?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     const existing = savedEntries.findIndex((row) =>
       row.name === card.name && row.board === section && !row.printing && !row.tags.length);
+    if (workspace) revealIndex.current = existing < 0 ? savedEntries.length : existing;
     if (existing < 0) {
       commitEntries([...savedEntries, { name: card.name, quantity: 1, board: section, tags: [] }]);
     } else if (section !== "commander") {
@@ -506,9 +539,9 @@ export function DeckEditor({
     button.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
-  return <section className="visual-deck-editor wide" aria-label="Visual deck editor" onKeyDown={navigateCards}>
+  return <section className="visual-deck-editor wide" data-deck-view={workspace ? display : undefined} aria-label="Visual deck editor" onKeyDown={navigateCards}>
     {onChange && (onDiscover || practiceCatalog) &&
-      <DeckCardSearch boards={boards} onAdd={addCatalogCard} practiceCatalog={practiceCatalog} />}
+      <DeckCardSearch boards={boards} onAdd={addCatalogCard} inDeck={(card, board) => locate(card, board) >= 0} practiceCatalog={practiceCatalog} />}
     <header className="deck-editor-header">
       <div className="deck-editor-title">
         <h3>Deck editor</h3>
@@ -577,7 +610,7 @@ export function DeckEditor({
           <option value="tag">First tag</option>
           {browseControls && <>
             <option value="name-desc">Name Z–A</option><option value="mana-desc">Mana value high to low</option>
-            <option value="type">Card type</option><option value="quantity">Most copies first</option>
+            <option value="type">{workspace ? "Card type, then mana value" : "Card type"}</option><option value="quantity">Most copies first</option>
           </>}
         </select></label>
         {onChange && !onDiscover && !practiceCatalog && <button type="button" onClick={() => {
@@ -591,10 +624,32 @@ export function DeckEditor({
       {browseControls && <div className="deck-editor-browse-controls">
         <div className="deck-editor-display" role="group" aria-label="Card display">
           <button type="button" className="secondary-button" aria-pressed={display === "list"} onClick={() => setDisplay("list")}>List</button>
+          {workspace && <button type="button" className="secondary-button" aria-pressed={display === "compact"}
+            onClick={() => setDisplay("compact")}>Compact</button>}
           <button type="button" className="secondary-button" aria-pressed={artworkGrid} onClick={() => setDisplay("art")}>Card grid</button>
         </div>
         {tagGroups.size > 0 && <label className="deck-editor-group-tags"><input type="checkbox" checked={groupTags}
           onChange={(event) => setGroupTags(event.target.checked)} />Group by tags</label>}
+        {starts && starts.size > 1 && <select className="deck-type-jump" aria-label="Jump to card type" value=""
+          onChange={(event) => jumpTo(Number(event.currentTarget.value))}>
+          <option value="" disabled>Jump to type</option>
+          {[...starts].map(([index, section]) => <option key={index} value={index}>{section.title} ({section.copies})</option>)}
+        </select>}
+        {workspace && removal && removal.after === savedEntries && <span className="deck-removed" role="status">
+          <span>Removed {removal.card.name}</span>
+          <button type="button" className="link-button" onClick={() => {
+            const restored = [...savedEntries];
+            restored.splice(removal.index, 0, removal.card);
+            onChange?.(restored);
+            setRemoval(undefined);
+            setSelectedIndex(removal.index);
+            setSelectedToken(undefined);
+            revealIndex.current = removal.index;
+            setOriginalPreview(false);
+            setPrintingSet("");
+            setPage(1);
+          }}>Undo</button>
+        </span>}
       </div>}
     </header>
     <div className={"deck-editor-body" + (artworkGrid ? " deck-editor-art-browse" : "")}>
@@ -610,8 +665,16 @@ export function DeckEditor({
             : details[value.name]?.cid ?? cardRefs[value.name];
           const custom = customArts[index];
           const tags = tagsFor(value, reviewTags?.get(index));
-          const tileArt = artworkGrid ? (custom ? deckTileArt(value, cardId, "normal") : gridArts[index]) : undefined;
-          return <li key={index} className={onDiscover && !value.token_oracle_id ? "workspace-deck-row" : undefined}>
+          const section = starts?.get(index);
+          const repeatable = quickCopies(deckFormat, value.board, details[value.name]?.type_line);
+          const tileArt = artworkGrid || (workspace && display === "list") ? (custom ? deckTileArt(value, cardId, "normal") : gridArts[index]) : undefined;
+          return <Fragment key={index}>
+            {section && <li role="presentation" className="deck-type-divider">
+              <h4><i aria-hidden="true" className={"ms ms-" + section.icon} />
+                {section.title} <span>{section.copies}</span>
+              </h4>
+            </li>}
+            <li data-leader={starts && (value.board === "commander" || value.board === "companion") || undefined} className={onDiscover && !value.token_oracle_id ? "workspace-deck-row" : undefined}>
             <button type="button" className="deck-editor-row" data-deck-entry={index}
               tabIndex={index === (entry ? selected : listing[0]?.index) && keyboardGroup?.key === key ? 0 : -1}
               aria-pressed={index === selected} onPointerEnter={event => {
@@ -627,9 +690,12 @@ export function DeckEditor({
                 });
               }} onPointerMove={event => rowHover.move(event.clientX, event.clientY)} onPointerLeave={rowHover.hide}
               onFocus={() => warmPreview(value, index)} onClick={() => select(index)}>
-              {artworkGrid && <div className="deck-editor-tile-art" aria-hidden="true" data-custom-art={Boolean(custom) || undefined}>
+              {(artworkGrid || (workspace && display === "list")) && <div className="deck-editor-tile-art" aria-hidden="true" data-custom-art={Boolean(custom) || undefined}>
                 <DeckCardArtwork source={custom} label={value.name} cache={artworkCache} pending={artworkPending} lazy fallback={tileArt &&
-                  <img key={tileArt} src={tileArt} alt="" loading="lazy" onError={(event) => {
+                  <img key={tileArt} src={tileArt} alt="" loading="lazy" decoding="async"
+                    onLoad={({ currentTarget }) => {
+                      if (workspace && currentTarget.naturalHeight > currentTarget.naturalWidth) currentTarget.dataset.portrait = "true";
+                    }} onError={(event) => {
                     const element = event.currentTarget;
                     if (element.dataset.triedFallback) element.hidden = true;
                     else {
@@ -641,7 +707,7 @@ export function DeckEditor({
               <span className="deck-editor-quantity" aria-label={String(value.quantity) + " copies"}>{value.quantity}</span>
               <span className="deck-editor-card-label">
                 <strong>{value.name || "New card"}</strong>
-                <small>{[boards[value.board], token?.card.type_line ?? details[value.name]?.type_line].filter(Boolean).join(" · ")}</small>
+                <small className="deck-row-description">{[boards[value.board], token?.card.type_line ?? details[value.name]?.type_line].filter(Boolean).join(" · ")}</small>
                 {token && <small>{[token.faces?.map((face) => tokenFaceLabel(face, true)).join(" // "), "From " + token.sources.join(", ")].filter(Boolean).join(" · ")}</small>}
                 {rulesReviewRows?.has(index) && <small className="deck-rules-status">Rules review needed</small>}
                 {artwork?.selectedImagePath
@@ -662,14 +728,15 @@ export function DeckEditor({
                 }}>Artwork</button>}
               <div className="workspace-row-quantity">
                 <button type="button" className="secondary-button" aria-label={`Remove one ${value.name}`}
+                  title={value.quantity === 1 ? "Remove " + value.name : "Remove one " + value.name}
                   onClick={() => value.quantity === 1 ? removeAt(index) : commitEntries(entries.map((row, position) =>
-                    position === index ? { ...row, quantity: row.quantity - 1 } : row))}>−</button>
-                <button type="button" className="secondary-button" aria-label={`Add one ${value.name}`}
+                    position === index ? { ...row, quantity: row.quantity - 1 } : row))}>{workspace && value.quantity === 1 ? "×" : "−"}</button>
+                {repeatable && <button type="button" className="secondary-button" aria-label={`Add one ${value.name}`}
                   onClick={() => commitEntries(entries.map((row, position) =>
-                    position === index ? { ...row, quantity: row.quantity + 1 } : row))}>+</button>
+                    position === index ? { ...row, quantity: row.quantity + 1 } : row))}>+</button>}
               </div>
             </div>}
-          </li>;
+          </li></Fragment>;
         })}
         {rows.length === 0 && <li>{visibleBoards.includes("tokens") && related.pending
           ? "Finding tokens…" : "No cards match."}</li>}

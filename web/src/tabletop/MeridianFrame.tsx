@@ -24,6 +24,7 @@ import { captions, defaultFigure, isFigure } from "./motion/figureCatalog";
 import type { SeatAvatarObservation, SeatEmote } from "./motion/seatAvatarMotion";
 import CueLayer from "./motion/CueLayer";
 import { StackMotionLayer } from "./motion/StackMotionLayer";
+import { TerrainBridge } from "./scene/TerrainBridge";
 import { ZoneMotionLayer } from "./motion/ZoneMotionLayer";
 import { ArrivalOverlay } from "./motion/ArrivalOverlay";
 import { usePermanentArrivals } from "./motion/usePermanentArrivals";
@@ -65,6 +66,7 @@ type Props = Readonly<{
   controls?: ReactNode;
   compactStack?: StackOverview;
   stackFocus?: JsonValue;
+  inspectSpell?: (id: string) => void;
   choiceFocus?: string;
   selectingOnBoard?: boolean;
   combatSelection?: TableObjectSelection;
@@ -77,7 +79,7 @@ type Props = Readonly<{
   motionEnabled?: boolean;
   combatMotion?: CombatMotion;
   inspect?: (ref: string, anchor: HTMLButtonElement, entered: boolean) => void;
-  activate?: (row: CardPlacement, item?: SceneCard) => void;
+  activate?: (row: CardPlacement, item?: SceneCard, singleClick?: boolean) => void;
   groupMana?: (row: CardPlacement) => readonly GroupManaAction[];
   onKnownHand?: (seat: string) => void;
   spellTargets?: readonly string[];
@@ -123,7 +125,7 @@ function SeatName({ seat, emote }: { seat: SceneSeat; emote?: SeatEmote }) {
   return <strong data-emote-seat={speech ? seat.id : undefined}>{speech ?? seat.name}</strong>;
 }
 
-export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, out, reconnectingSeats, watching = false, hand, hasHandEntries = Boolean(hand), handControls, rail, controls, compactStack, stackFocus, choiceFocus, selectingOnBoard, combatSelection, seatObservation, boardMotion, preview, arrivalStyle = "neutral", perspective = true,
+export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, out, reconnectingSeats, watching = false, hand, hasHandEntries = Boolean(hand), handControls, rail, controls, compactStack, stackFocus, inspectSpell, choiceFocus, selectingOnBoard, combatSelection, seatObservation, boardMotion, preview, arrivalStyle = "neutral", perspective = true,
   sceneEnabled = true, motionEnabled = true, combatMotion="impact", inspect, activate, groupMana, spellTargets, cardTargets, payment, targetSeat, sleeve, botSleeves, onKnownHand, world, effects }: Props) {
   // Keep the previously visible battlefield while an approved prefix is
   // being shown. Never bridge a reconnect, principal or timeline change.
@@ -429,7 +431,10 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
     if (anchor && member) inspect?.(member.id, anchor, entered);
   }
 
-  function choose(row: CardPlacement, anchor = anchors.current.get(row.key), touch = false) {
+  const lastTap = useRef<{key:string; view?: BoardMotion["view"]} | undefined>(undefined);
+  function choose(row: CardPlacement, anchor = anchors.current.get(row.key), touch = false, detail = 0) {
+    const repeated = detail === 2 && lastTap.current?.key === row.key && lastTap.current.view === boardMotion?.view;
+    lastTap.current = detail === 1 ? {key:row.key, view:boardMotion?.view} : undefined;
     if (row.zone === "cmd" || (row.stack?.length ?? 0) > 1) {
       if (row.card) {
         examine(row, false, anchor);
@@ -447,7 +452,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
       display.showPanel("viewer", anchor);
       return;
     }
-    activate?.(row);
+    activate?.(row, undefined, detail > 0 && !repeated);
   }
 
   function close() {
@@ -500,6 +505,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
       onPointerDownCapture={event => {
         if (scenePending && event.isPrimary) startupPointer.current = event.pointerId;
       }}>
+      {scenePending && <TerrainBridge world={world} perspective={perspective}/>}
       <div className={styles.canvas} data-field-paint data-scene-loading={scenePending || undefined}
         style={{ width: size.width, height: size.height }}>
         {!flatOnly && layout.seats.length > 0 && <SceneBoundary failure={unsupported}>
@@ -508,7 +514,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
               exploring={motionEnabled && !selectingOnBoard && !captured && !combatSelection} sleeves={sleeves} layout={prints.size ? { ...layout, cards: layout.cards.map(printRow) } : layout}
               highlighted={hovered ?? choiceHighlight?.key} cardTargets={cardTargets} stackSource={source?.key} sourceSeat={sourceSeat}
               combatSelection={combatSelection} inspect={(row, entered, member) => examine(row, entered, undefined, member)}
-              activate={choose} perspective={perspective} unavailable={unsupported} ready={ready}
+              activate={(row, detail) => choose(row, undefined, false, detail)} perspective={perspective} unavailable={unsupported} ready={ready}
               onArtworkFailures={setMissingArtwork}
               contactDriver={contactDriver} seatObservation={motionEnabled ? seatObservation : seatObservation && { ...seatObservation, online: false, emotes: [] }}
               boardMotion={animatedMotion} traveling={motionEnabled ? traveling : undefined}
@@ -635,7 +641,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
                 : compactLane ? lane.label.replace(/ lands$/, "") : lane.label;
               return <div className={styles.lane} key={lane.key} style={position(caption, rect)} aria-label={lane.label} role="group"
                 data-narrow-lane={compactLane || undefined}>
-                <header><span title={lane.label}>{laneTitle}</span>{lane.pages > 1 && <div className={styles.lanePager} data-fan-occluder>
+                <header><span data-lane-caption title={lane.label}>{laneTitle}</span>{lane.pages > 1 && <div className={styles.lanePager} data-fan-occluder>
                   <button type="button" aria-label={"Previous " + lane.label + " page"} disabled={lane.current <= 0}
                     onClick={() => setPages(current => ({ ...current, [lane.key]: lane.current - 1 }))}>‹</button>
                   <span>{lane.current + 1}/{lane.pages}</span>
@@ -666,9 +672,9 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
         driver={contactDriver} combatMotion={combatMotion} motionEnabled={motionEnabled} />}
       {hand && <div className={styles.hand} data-reserve-hand-controls={Boolean(handControls) || undefined}>{hand}</div>}
       {handControls && <div className={styles.handControls} data-fan-occluder>{handControls}</div>}
-      {!preview && motionEnabled && <ZoneMotionLayer matched={prints} motion={animatedMotion} sleeves={sleeves} ownSeat={ownSeat}
+      {!preview && motionEnabled && <ZoneMotionLayer inspectSpell={selectingOnBoard || combatSelection || captured ? undefined : inspectSpell} edition={selectedPrints.edition} matched={prints} motion={animatedMotion} sleeves={sleeves} ownSeat={ownSeat}
         renderer={renderer} prints={publicPrints} onLands={setTraveling} arrivalStyle={arrivalStyle} />}
-      {!preview && <OutcomeMotionLayer motion={boardMotion} renderer={renderer} layout={layout} motionEnabled={motionEnabled} />}
+      {!preview && <OutcomeMotionLayer prints={publicPrints} edition={selectedPrints.edition} motion={boardMotion} renderer={renderer} layout={layout} motionEnabled={motionEnabled} />}
       {opened && members && <div ref={gallery} className={styles.gallery} data-fan-occluder
         popover="auto" role="dialog" aria-label={galleryTitle}
         data-command-gallery={commandGallery || undefined}

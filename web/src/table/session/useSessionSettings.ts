@@ -6,11 +6,17 @@ import type { useTablePriorityLoop } from "../../useTablePriority";
 export function useSessionSettings(guestId: string, tablePreferences: TablePreferences,
   setTablePreferences: (update: (value: TablePreferences) => TablePreferences) => void,
   priorityAutomation: ReturnType<typeof useTablePriorityLoop>["priorityAutomation"],
-  setHandManuallyCollapsed: (value: boolean) => void) {
+  setHandManuallyCollapsed: (value: boolean) => void, changeStops = setTablePreferences) {
   const priorityPreferences = { ...tablePreferences, ...priorityAutomation.stops };
   function updatePriorityStops(update: (current: TablePreferences) => TablePreferences) {
+    const next = update(priorityPreferences);
+    const added = PRIORITY_STOPS.find(({id}) => next.priorityStops.includes(id) && !priorityPreferences.priorityStops.includes(id));
+    const scoped = Object.entries(next.seatPriorityStops).flatMap(([seat, steps]) =>
+      PRIORITY_STOPS.filter(({id}) => steps.includes(id) && !priorityPreferences.seatPriorityStops[seat as "A"|"B"|"C"|"D"]?.includes(id))
+        .map(option => "Seat " + seat + " · " + option.label));
+    priorityAutomation.seekStop(added?.label ?? scoped[0]);
     if (!priorityAutomation.sync.negotiated) {
-      setTablePreferences(update);
+      changeStops(update);
       return;
     }
     priorityAutomation.updateMatchStops(current => {
@@ -29,6 +35,15 @@ export function useSessionSettings(guestId: string, tablePreferences: TablePrefe
     }
     const update = (current: TablePreferences) => ({ ...current, [key]: value });
     if (key === "priorityStops" || key === "seatPriorityStops") updatePriorityStops(update);
+    else if (key.startsWith("hold")) {
+      const names: Partial<Record<keyof TablePreferences,string>> = {
+        holdNewSpells:"New spell", holdNewAbilities:"New ability", holdOpponentAttacks:"Attack against you",
+        holdTargetedCreatures:"Your creature targeted", holdCreatureCast:"Creature cast",
+        holdOtherCast:"Noncreature spell", holdGraveyard:"Graveyard change", holdCounterableSpells:"Counter available",
+      };
+      priorityAutomation.seekStop(value ? names[key] : undefined);
+      changeStops(update);
+    }
     else setTablePreferences(update);
   }
 
@@ -65,6 +80,10 @@ export function useSessionSettings(guestId: string, tablePreferences: TablePrefe
     try { localStorage.removeItem(handWidthKey); } catch { /* Browser storage can be unavailable. */ }
     priorityAutomation.resetYield();
     setHandManuallyCollapsed(false);
+    if (changeStops !== setTablePreferences) {
+      priorityAutomation.updateMatchStops(() => ({ priorityStops: [], seatPriorityStops: {} }));
+      changeStops(() => DEFAULT_TABLE_PREFERENCES);
+    }
     setTablePreferences((current) => ({
       ...DEFAULT_TABLE_PREFERENCES,
       rightRailOrder: [...DEFAULT_TABLE_PREFERENCES.rightRailOrder],

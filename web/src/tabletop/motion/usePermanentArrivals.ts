@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState, useRef, type RefObject } from "react";
+import { landArtWait } from "./landFlights";
 import { styleLanding, type ArrivalStyle } from "../arrivalAppearance";
 import type { BoardLayout } from "../scene/boardLayout";
 import { consecutiveMotion, type BoardMotion } from "./planCues";
@@ -73,7 +74,7 @@ export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, mo
     const fresh = advanced && (motion.view.receivedAt === undefined || now - motion.view.receivedAt <= 400);
     const added: ActiveArrival[] = fresh ? planPermanentArrivals(previous, motion, layout).map(cue => ({
       ...cue, landing: cue.landing && styleLanding(cue.landing, style), style, still,
-      started: now + (still ? 0 : field.current?.querySelector('[data-landing-destination="'+CSS.escape(cue.ref)+'"]') ? 1600 : cue.delay),
+      started: now + (still ? 0 : field.current?.querySelector('[data-landing-destination="'+CSS.escape(cue.ref)+'"]') ? cue.landing?.kind === "land" ? landArtWait + 1400 : 1600 : cue.delay),
     })) : [];
     setActive(current => {
       const carry = current.filter(item => {

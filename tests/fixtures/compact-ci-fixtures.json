@@ -8877,6 +8877,7 @@
     "tests/fixtures/grouped-subtype-arrival-cards.json",
     "tests/fixtures/grouped-trample-damage-cards.json",
     "tests/fixtures/guarded-exert-combat-cards.json",
+    "tests/fixtures/guided-practice-cards.json",
     "tests/fixtures/half-event-player-result-cards.json",
     "tests/fixtures/half-highest-opponent-life-defining-stats-cards.json",
     "tests/fixtures/half-library-mill-cards.json",

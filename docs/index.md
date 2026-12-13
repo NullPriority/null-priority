@@ -25,6 +25,7 @@ belongs in the changelog or `docs/history/`.
 - [Security policy](../SECURITY.md)
 - [Code of Conduct](../CODE_OF_CONDUCT.md)
 - [Agent instructions](../AGENTS.md)
+- [Meridian map direction](../web/src/tabletop/scene/atlas/AGENTS.md)
 - [Agent development workflow](development/agent-workflow.md)
 - [Rebrand and compatibility status](REBRAND_STATUS.md)
 - [Migrating to Null Priority](MIGRATING_TO_QUORUNE.md)

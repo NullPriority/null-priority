@@ -145,7 +145,6 @@ export function WorldMoment({
       case "orrery":
       case "storm":
       case "eclipse":
-      case "voyage":
       case "glacier":
         skyMotion(motion);
         break;

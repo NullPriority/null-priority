@@ -99,7 +99,8 @@ from .artwork_template_management import register_artwork_template_management
 from .match_artwork_routes import register_match_artwork_routes
 from .room_artwork_warmup import RoomArtworkWarmup
 from .openai_artwork_provider import OpenAIArtworkProvider, OpenAIArtworkSettings
-from .practice import practice_game_view
+from .guided_practice import lesson_action_allowed
+from .practice import lesson_for_room, practice_game_view
 from .practice_routes import register_practice_routes
 from .practice_seat import attach_practice_runner
 from .discord_auth import DiscordOAuthSettings
@@ -376,6 +377,28 @@ def _pause_browser_rules_boundary(service: GameService) -> bool:
 class _BrowserGameService(GameService):
     """Game service that enforces the browser's no-arbiter boundary."""
 
+    lesson: str | None = None
+
+    def observe(self, principal: str, **kwargs: Any) -> dict[str, Any]:
+        packet = super().observe(principal, **kwargs)
+        decision = packet.get("decision")
+        if not self.lesson or principal != "pilot:A" or not decision or decision.get("actor") != "A":
+            return packet
+        offers = [o for o in decision["legal_actions"]
+                  if lesson_action_allowed(self.session.state, decision["kind"], o)]
+        if len(offers) == len(decision["legal_actions"]):
+            return packet
+        allowed = {o["action"] for o in offers}
+        return {**packet, "decision": {**decision, "legal_actions": offers,
+                                      "allow": [a for a in decision["allow"] if a in allowed]}}
+
+    def _selected_action(self, principal: str, action_id: str) -> tuple[Mapping[str, Any] | None, str | None]:
+        selected, kind = super()._selected_action(principal, action_id)
+        if (self.lesson and principal == "pilot:A" and selected and kind
+                and not lesson_action_allowed(self.session.state, kind, selected)):
+            return None, kind
+        return selected, kind
+
     def command(
         self,
         envelope: CommandEnvelope,
@@ -623,6 +646,7 @@ class ServerRuntime:
             # Assemble rule groups before the SQLite write transaction.
             session.engine.semantics.card_programs()
             service = _BrowserGameService(session, idempotency=self.idempotency)
+            service.lesson = lesson_for_room(self.store, room_id=room_id)
             game_id = session.state.game_id
             with ExitStack() as opening:
                 lease = opening.enter_context(self._acquire_game_writer(game_id))
@@ -681,6 +705,8 @@ class ServerRuntime:
             database, game_id, idempotency=self.idempotency, verify_rules=True,
             service_type=_BrowserGameService,
         )
+        if isinstance(service, _BrowserGameService):
+            service.lesson = lesson_for_room(self.store, game_id=game_id)
         if _pause_browser_rules_boundary(service):
             self.records.save(service)
         self.store.update_game_state(

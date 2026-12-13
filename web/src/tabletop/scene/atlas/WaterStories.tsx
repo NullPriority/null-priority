@@ -94,17 +94,17 @@ function Feature({ world, id }: Theme) {
     case "tide":
       return <MoonTide id={id} />;
     case "reef":
-      return <Shoal id={id} />;
+      return <CoralBloom id={id} />;
     case "jade":
-      return <Dragonfly id={id} />;
+      return <ReedPool id={id} />;
     case "glacier":
       return <IceBlossom id={id} />;
     case "lido":
       return <WaterRide id={id} />;
     case "voyage":
-      return <Airship id={id} />;
+      return <HarborGlow id={id} />;
     case "paper":
-      return <Herons id={id} />;
+      return <InkSun id={id} />;
     default:
       return null;
   }
@@ -369,23 +369,16 @@ function Coral({ id }: SceneId) {
     </>
   );
 }
-function Shoal({ id }: SceneId) {
-  return (
-    <g className={s.reveal}>
-      {[0, 1].map((side) => (
-        <g key={side} transform={side ? "translate(1600 910) scale(-1 1)" : "translate(0 415)"}>
-          {range(side ? 9 : 5).map((i) => (
-            <g key={i} transform={`translate(${-i * 9} ${-i * 17}) scale(${1.12 - (i % 3) * 0.09})`}>
-              <g className={s.fishRace} style={timing(i * 0.118)}>
-                <ellipse fill={`url(#${id}-aqua)`} rx="64" ry="12" opacity=".47" />
-                <use href={"#" + id + "-tang"} className={s.tang} />
-              </g>
-            </g>
-          ))}
-        </g>
-      ))}
-    </g>
-  );
+function CoralBloom({ id }: SceneId) {
+  return <g className={s.reveal}>
+    {[0,1].map(side=><g key={side} transform={side?"translate(1600 0) scale(-1 1)":undefined}>
+      {[847,792,716,645,321,270].map((y,i)=><g key={y} transform={"translate("+(49+28*Math.sin(i*1.87))+" "+y+")"}>
+        <ellipse rx={71+i%3*15} ry="102" fill={metal(id,i%2?"lightPool":"aqua")}
+          className={s.harborGlow} style={timing(i*.27+side*.57)}/>
+        <Shimmer x={11} y={-13} delay={i*.27+side*.57}/>
+      </g>)}
+    </g>)}
+  </g>;
 }
 
 function Jade({ id }: SceneId) {
@@ -463,38 +456,15 @@ function Jade({ id }: SceneId) {
     </>
   );
 }
-function Dragonfly({ id }: SceneId) {
-  return (
-    <g className={s.reveal}>
-      <Ripple x={1470} y={778} r={95} />
-      <Ripple x={1254} y={595} r={139} delay={1.95} />
-      <Ripple x={906} y={406} r={84} delay={3.09} />
-      <Ripple x={742} y={409} r={55} delay={3.36} />
-      <g className={s.darter}>
-        <ellipse rx="95" ry="82" fill={`url(#${id}-jade)`} opacity=".73" />
-        {[-1, 1].map((sign) => (
-          <g key={sign} transform={"scale(" + sign + " 1)"}>
-            <g className={s.wings}>
-              <path
-                d="M0-4Q24-28 64-19Q60-2 0-4 M2 1Q28 2 52 22Q26 26 2 1Z"
-                fill={metal(id, "shell")}
-                fillOpacity=".81"
-                stroke="#ffcf77"
-                strokeWidth="1.2"
-              />
-              <path d="M1-4L57-16L38-7M0 2L49 19L32 17" fill="none" stroke="#cfdba5" />
-            </g>
-          </g>
-        ))}
-        <path d="M0 46Q-7 27-4-11L5-11Q5 20 0 46" fill={metal(id, "lagoon")} stroke="#ffd574" strokeWidth="1.4" />
-        <path d="M-3 5H4M-3 14H4M-2 23H3M-2 31H2" stroke="#ffe699" />
-        <circle cy="-13" r="9" fill={metal(id, "stone")} stroke="#ffdc73" strokeWidth="2" />
-        {[-5, 5].map((x) => (
-          <circle key={x} cx={x} cy="-16" r="3.6" fill="#d0ff90" />
-        ))}
-      </g>
-    </g>
-  );
+// The bank visitor is geometry. Let only its footsteps disturb the pool.
+function ReedPool({ id }: SceneId) {
+  return <g className={s.reveal}>
+    {[773,705,563,472].map((y,i)=><g key={y}>
+      <ellipse cx={1514+22*Math.cos(i*2)} cy={y} rx="92" ry="77"
+        fill={metal(id,"jade")} className={s.harborGlow} style={timing(.4+i*.57)}/>
+      <Ripple x={1514+22*Math.cos(i*2)} y={y} r={65-i*6} delay={.57+i*.57}/>
+    </g>)}
+  </g>;
 }
 
 // Water threaded through a ring of ceremonial plunge pools. The material
@@ -579,42 +549,24 @@ function Lido({ id }: SceneId) {
     </>
   );
 }
+// A pressure pulse moves down the six physical spouts. Spray falls back
+// into each basin, so it never describes a trajectory across a seat.
 function WaterRide({ id }: SceneId) {
-  return (
-    <g className={s.reveal}>
-      {[0, 1].map((side) => (
-        <g key={side} transform={side ? "translate(1600 0) scale(-1 1)" : undefined}>
-          <g transform={"translate(0 " + (side ? -38 : 40) + ")"}>
-            {range(5).map((i) => (
-              <path
-                key={i}
-                className={s.vapor}
-                style={timing(i * 0.068 + side * 0.34)}
-                d={`M74 554 Q${322 + i * 29} ${-180 + i * 31} 724 ${510 + i * 28}`}
-                fill="none"
-                stroke={i % 2 ? "#47e9da" : "#b7faf8"}
-                pathLength="100"
-                strokeWidth={i === 2 ? 10 : 3.25}
-                strokeLinecap="round"
-              />
-            ))}
-          </g>
-          <Ripple x={728} y={609} r={112} delay={1.74 + side * 0.32} />
-          <Spray x={728} y={609} delay={1.82 + side * 0.32} />
-          <ellipse
-            className={s.moonlight}
-            style={timing(1.62 + side * 0.32, 2.2)}
-            cx="719"
-            cy="617"
-            rx="116"
-            ry="74"
-            fill={metal(id, "lightPool")}
-          />
-        </g>
-      ))}
-    </g>
-  );
+  return <g className={s.reveal}>
+    {[0,1].map(side=><g key={side} transform={side?"translate(1600 0) scale(-1 1)":undefined}>
+      {[[61,201],[83,487],[56,791]].map(([x,y],i)=>{
+        const at=i*.48+.32*side;
+        return <g key={i} transform={"translate("+x+" "+(y+96)+")"} opacity=".8">
+          <ellipse rx="90" ry="98" fill={metal(id,"lightPool")} style={timing(at)} className={s.harborGlow}/>
+          <Ripple x={0} y={7} r={55} delay={at+.58}/>
+          <Ripple x={9} y={5} r={42} delay={at+1}/>
+          <g transform="scale(.57)"><Spray x={0} y={0} delay={at+.36}/></g>
+        </g>;
+      })}
+    </g>)}
+  </g>;
 }
+
 function Glacier({ id }: SceneId) {
   return (
     <>
@@ -820,148 +772,61 @@ function Paper({ id }: SceneId) {
     </>
   );
 }
-function Herons({ id }: SceneId) {
-  return (
-    <g className={s.reveal}>
-      <ellipse cx="801" cy="498" rx="290" ry="290" fill={`url(#${id}-dawn)`} className={s.moonlight} />
-      {[0.8, 0.52, 0.61].map((scale, i) => (
-        <g key={i} transform={`translate(${-67 * i} ${(i === 1 ? -1 : 1) * i * 56})`}>
-          <g className={s.craneFlight} style={timing(0.194 * i)}>
-            <use href={"#" + id + "-crane"} transform={`scale(${scale})`} />
-          </g>
-        </g>
-      ))}
-    </g>
-  );
+// The articulated crane crosses the rim in WorldVisitors. This is only
+// its wake in the ink and the edge of the reflected sun.
+function InkSun({ id }: SceneId) {
+  return <g className={s.reveal}>
+    <ellipse cx="801" cy="498" rx="236" ry="236" fill={metal(id,"dawn")} className={s.moonlight}/>
+    {[0,1].map(side=><g key={side} transform={side?"translate(1600 0) scale(-1 1)":undefined}>
+      <ellipse cx="54" cy={side?218:768} rx="143" ry="157" className={s.harborGlow}
+        style={timing(.19+side*.68)} fill={metal(id,"dawn")}/>
+    </g>)}
+  </g>;
 }
 
+// The harbor's stars are optical reflections in the outer fog. The moving
+// galleon, brass beacons and their light are three-dimensional scene objects.
 function Harbor({ id }: SceneId) {
-  return (
-    <>
-      <defs>
-        <linearGradient id={id + "-mist"} x1="0" x2=".05" y1=".1" y2="1">
-          <stop stopColor="#fff7e4" stopOpacity=".67" />
-          <stop offset=".45" stopColor="#b6deee" stopOpacity=".36" />
-          <stop offset="1" stopColor="#6a86b1" stopOpacity="0" />
-        </linearGradient>
-        <g id={id + "-cloud"}>
-          <path
-            d="M-132 18Q-129-13-82-11Q-73-52-32-37C-7-116 72-92 77-24Q135-33 140 8L131 43L-165 41Z"
-            fill={metal(id, "mist")}
-          />
-          <ellipse cy="6" rx="168" ry="62" fill={metal(id, "mist")} opacity=".86" />
-          <path d="M-177 11Q-26-11 142 0Q63 10-177 11M-97 18Q40 13 178 16Q38 19-97 18" fill="#def4ef" opacity=".67" />
+  return <>
+    <defs>
+      <radialGradient id={id + "-mist"}>
+        <stop stopColor="#c8e9eb" stopOpacity=".28" />
+        <stop offset=".39" stopColor="#90baca" stopOpacity=".17" />
+        <stop offset="1" stopColor="#709ab0" stopOpacity="0" />
+      </radialGradient>
+      <g id={id + "-cloud"} fill={metal(id, "mist")}>
+        <ellipse rx="136" ry="46" transform="rotate(-24)" />
+        <ellipse rx="111" ry="31" transform="translate(21 12) rotate(-8)" />
+        <ellipse rx="92" ry="33" transform="translate(-34 -14) rotate(-37)" />
+      </g>
+      <g id={id + "-bearing"}>
+        <circle r="85" fill={metal(id,"lightPool")} opacity=".66"/>
+        <g stroke={metal(id,"gilt")} fill="none">
+          <circle r="53" strokeWidth=".9"/><circle r="49" strokeWidth="2.4" strokeDasharray=".9 3.91"/>
+          {range(8).map(i=><g key={i} transform={"rotate("+i*45+") scale("+(i%2?.69:1)+")"}>
+            <path d="M0 -63 L-7 -13 0 -7Z" fill={metal(id,"gilt")} strokeWidth=".4"/>
+            <path d="M0 -63 L7 -13 0 -7Z" fill={metal(id,"indigo")} strokeWidth=".7"/>
+          </g>)}
+          <circle r="11" fill={metal(id,"indigo")} strokeWidth="1.6"/>
+          <circle r="5.3" fill={metal(id,"shell")} strokeWidth=".6"/>
         </g>
-        <g id={id + "-gull"} fill={metal(id, "shell")}>
-          <path d="M-3 3Q-22-7-30-2Q-18-16 0-3Q19-18 29-8Q16-11 3 4Z" className={s.gull} />
-        </g>
-        <g id={id + "-yacht"}>
-          <path d="M-92 4C-53 9 36 9 72 1C39 13-47 14-92 10Z" fill="#ffc179" opacity=".46" />
-          <path d="M-130 36Q-71 20-23 38L-24 41Q-51 28-130 36M-130 44Q-72 38-43 40L-64 44Z" fill="#61d6f2" opacity=".63" />
-          <ellipse cx="-62" cy="35" rx="52" ry="16" fill={metal(id, "lightPool")} />
-          <path d="M-89-32L-48-18L-27-5L-69-3L-53-9Z" fill={metal(id, "gilt")} />
-          <path
-            d="M-19-68V24M29-43V21M-54-37V16 M-96 5L-19-62L83 5"
-            stroke={metal(id, "gilt")}
-            strokeWidth="2"
-            fill="none"
-          />
-          <path d="M-20-69C-38-84-42-60-78-77Q-58-57-39-62L-20-64Z" fill={metal(id, "lagoon")} />
-          <path
-            d="M-19-64L-20-50L-52-48L-57-39L-68-37L-70-8L-44 2L-30 15L-8 13L13-3L18-26L-2-42L-12-49Z"
-            fill={metal(id, "indigo")}
-          />
-          {[
-            [-52, -36, 24],
-            [-18, -61, 40],
-            [26, -39, 30],
-          ].map(([x, y, r], i) => (
-            <g key={i} transform={`translate(${x} ${y}) scale(${r / 30})`}>
-              <path
-                d="M-12 5L13 0Q28 19 13 40L-14 44Q-4 21-12 5"
-                fill={metal(id, i % 2 ? "lagoon" : "shell")}
-                stroke={metal(id, "gilt")}
-                strokeWidth="1.27"
-              />
-              <path d="M-8 7L-2 5Q12 23-3 39L-8 42Q2 22-8 7" fill="#d9ffff" opacity=".38" />
-              <path
-                d="M2 4Q17 22 2 41M8 3Q23 20 9 39M-10 10L16 5M-11 37L15 32"
-                fill="none"
-                stroke="#785430"
-                strokeWidth=".57"
-                opacity=".82"
-              />
-              <path d="M-14 5L16-1 M-16 45L17 39" stroke="#f1cc8a" strokeWidth="2.1" />
-              <use href={"#" + id + "-pendant"} transform="translate(4 21) scale(.205)" />
-            </g>
-          ))}
-          <path
-            d="M-75 11Q-15 28 60 5L94-23L73 15Q49 46-12 39L-56 31Z"
-            fill={metal(id, "indigo")}
-            stroke={metal(id, "gilt")}
-            strokeWidth="3"
-          />
-          <path d="M-72 13Q-2 31 83 1L71 13L29 28L-22 32L-60 22Z" fill={metal(id, "gilt")} />
-          <path
-            d="M-85-24L-54 0L-22 6L-10 13L-51 10L-31 19Q-68 16-85-24Z"
-            fill={metal(id, "shell")}
-            stroke={metal(id, "gilt")}
-          />
-          <path d="M45 19Q53-7 75-10L93-29Q82-1 66 3L69 5L61 11Z" fill={metal(id, "shell")} stroke={metal(id, "gilt")} />
-          <path d="M-44 24Q3 34 56 16" fill="none" stroke="#ffe8ad" strokeWidth="3.1" strokeDasharray="4 3" />
-          <path d="M-35 37L-12 55L21 48L33 35L7 40Z" fill={metal(id, "gilt")} />
-          {[-33, 0, 35].map((x) => (
-            <g key={x} transform={`translate(${x} ${x === 0 ? 44 : 35})`}>
-              <ellipse rx="14" ry="15" fill={metal(id, "lightPool")} />
-              <path d="M-5-4L4-4L0 12Z" fill="#e7fff3" />
-            </g>
-          ))}
-        </g>
-      </defs>
-      {[0, 1].map((side) => (
-        <g key={side} transform={side ? "translate(1600 0) scale(-1 1)" : undefined}>
-          {[150, 443, 767].map((y, i) => (
-            <g key={i} transform={`translate(18 ${y + 62 * side}) scale(${0.51 + i * 0.32})`} opacity=".58">
-              <use
-                href={"#" + id + "-cloud"}
-                className={s.passingCloud}
-                style={timing(-i * 4.71 - side * 6.3, 14 + i * 1.23)}
-              />
-            </g>
-          ))}
-          <g transform={"translate(139 " + (side ? 697 : 291) + ")"}>
-            <g className={s.coasting} style={timing(-side * 6.1)}>
-              {[
-                [-40, 24],
-                [0, 0],
-                [44, 21],
-              ].map(([x, y]) => (
-                <use key={x} href={"#" + id + "-gull"} x={x} y={y} />
-              ))}
-            </g>
-          </g>
-        </g>
-      ))}
-    </>
-  );
+      </g>
+    </defs>
+    {[0,1].map(side=><g key={side} transform={side ? "translate(1600 0) scale(-1 1)" : undefined}>
+      {[93,355,638,911].map((y,i)=><g key={y} transform={"translate(-14 "+(y+side*68)+") rotate("+(-9+i*6)+")"}>
+        <use href={"#"+id+"-cloud"} className={s.passingCloud} style={timing(-i*5.42-side*7.1,23+i*2.9)}/>
+      </g>)}
+    </g>)}
+  </>;
 }
-function Airship({ id }: SceneId) {
-  return (
-    <g className={s.airPass}>
-      <ellipse cx="-54" cy="4" rx="171" ry="44" fill={metal(id, "lightPool")} opacity=".58" />
-      <path
-        d="M-217 61Q-155 12-49 24T83 11M-151 27Q-80-23 21 2M-98 43Q-28 52 73 17"
-        fill="none"
-        stroke={metal(id, "shell")}
-        strokeWidth="2.2"
-        opacity=".72"
-      />
-      {[-2, -1, 0, 1, 2].map((n) => (
-        <g key={n} transform={`translate(${65 - 65 * Math.abs(n)} ${n * 45}) scale(${n === 0 ? 1.81 : 1.23})`}>
-          <use href={"#" + id + "-gull"} />
-        </g>
-      ))}
-      <Shimmer x={70} y={-13} delay={-0.61} />
-    </g>
-  );
+
+function HarborGlow({ id }: SceneId) {
+  // A wave of warm reflected light between the offshore beacons. The margins
+  // stay well outside the land rows, even during a strong gust.
+  return <>{[0,1].map(side=><g key={side} transform={side?"translate(1600 0) scale(-1 1)":undefined}>
+    {[115,391,870].map((y,i)=><g key={y} transform={"translate(0 "+(y+side*35)+")"}>
+      <ellipse rx="115" ry="175" className={s.harborGlow} style={timing(i*.34+side*.6)}
+        fill={metal(id,"lightPool")} />
+    </g>)}
+  </g>)}</>;
 }

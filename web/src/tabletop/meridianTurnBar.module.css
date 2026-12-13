@@ -402,7 +402,7 @@
   }
   .phaseMenu > div > strong { max-width: 8em; line-height: 1.2; }
   .scopes { flex: none; }
-  .scopes button { min-width: 44px; min-height: 44px; }
+  .scopes button, .phaseMenu > button.advance { min-width: 44px; min-height: 44px; }
   .hud :global(.table-header-tools) { padding-inline: 6px; }
 }
 

@@ -6,9 +6,13 @@ import { quietEdge } from "./atlas/quietEdge";
 import { rimLights, rimLightShader } from "./atlas/rimLight";
 import type { Splash } from "./atlas/WorldMoment";
 import { worlds, type World } from "./worlds";
+import { retainTerrain } from "./TerrainBridge";
 import { rgbaTextureBytes } from "./cardTextures";
 
-type FloorImage = { world: World; width: number; aspect: number; map: Texture };
+type FloorImage = { world: World; width: number; aspect: number; map: Texture; illustrated: boolean };
+// Only worker-generated terrain can cross a renderer remount. The canvas
+// may include private hands and must never be captured as a placeholder.
+let lastSurface: FloorImage | undefined;
 type GiveLife = (event: MouseEvent) => void;
 export type LifeRef = RefObject<GiveLife | undefined>;
 type Phase = { start: number; duration: number; hit: boolean };
@@ -22,11 +26,21 @@ export function useWorldFloor(world: World | undefined, size: Size, surfaceWidth
   const canvas=useThree(s=>s.gl.domElement);
   const owner=canvas.ownerDocument.defaultView!;
   const media=useMemo(()=>owner.matchMedia("(prefers-reduced-motion: reduce)"),[owner]);
-  const [floor,setFloor]=useState<FloorImage>();
+  const [floor,setFloor]=useState<FloorImage | undefined>(()=>lastSurface?.world===world ? lastSurface : undefined);
   const compact=size.width < 650;
   const width=compact ? 960 : size.width>2020 ? 2304 : 1536;
   const aspect=Math.round(10*Math.min(1.15,Math.max(.35,surfaceWidth/depth/1.6)))/10;
-  const image=floor?.world===world && floor?.width===width && floor.aspect===aspect ? floor.map : undefined;
+  const image=floor && floor.world===world ? floor.map : undefined;
+  const resize = Boolean(image);
+  const needsPaint = !image || floor?.width !== width || floor.aspect !== aspect;
+  // Worker lifetimes follow resize requests. Textures belong to the
+  // committed floor and stay bound while a replacement is being painted.
+  useEffect(() => () => floor?.map.dispose(), [floor]);
+  useLayoutEffect(()=>{
+    if (floor && floor.world===world && floor.illustrated) canvas.dataset.surfaceArt=floor.world;
+    else delete canvas.dataset.surfaceArt;
+    return () => {delete canvas.dataset.surfaceArt;};
+  },[floor,world,canvas]);
   const clock=useRef<Phase | undefined>(undefined);
   const splash=useRef<Splash>({ t:1, x:0,z:0, count:0 });
   const uniforms=useMemo(()=>({
@@ -35,30 +49,31 @@ export function useWorldFloor(world: World | undefined, size: Size, surfaceWidth
     uRimPhase:{value:0},uRimTint:{value:new Color()},uFinish:{value:0},
   }),[]);
   useEffect(()=>{
-    if(!world || typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined") return;
-    let texture:Texture|undefined;
+    if(!needsPaint || !world || typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined") return;
+
     let worker:Worker;
     try { worker=new Worker(new URL("./environment.worker.ts",import.meta.url),{type:"module"}); }
     catch {return;}
     worker.onmessage=({data}:{data:{bytes:ArrayBuffer;illustrated:boolean}})=>{
-      if(data.illustrated)canvas.dataset.surfaceArt=world;
-      texture=new DataTexture(new Uint8Array(data.bytes),width,Math.round(width/1.6));
+      const texture=new DataTexture(new Uint8Array(data.bytes),width,Math.round(width/1.6));
       texture.generateMipmaps=true;
       texture.magFilter=LinearFilter;
       texture.minFilter=LinearMipmapLinearFilter;
       texture.colorSpace=SRGBColorSpace;
       texture.flipY=false; texture.needsUpdate=true;
-      setFloor({world,width,aspect,map:texture});
+      retainTerrain({world,width,bytes:data.bytes});
+      lastSurface={world,width,aspect,map:texture,illustrated:data.illustrated};
+      setFloor(lastSurface);
       worker.terminate();
       invalidate();
     };
     worker.onerror=()=>worker.terminate();
-    worker.postMessage({world,width,aspect});
+    const queued=owner.setTimeout(()=>worker.postMessage({world,width,aspect}),resize ? 140 : 0);
     return ()=>{
-      worker.onmessage=null; worker.terminate();delete canvas.dataset.surfaceArt;
-      texture?.dispose();
+      owner.clearTimeout(queued);
+      worker.onmessage=null; worker.terminate();
     };
-  },[world,width,owner,invalidate,aspect]);
+  },[world,width,owner,invalidate,aspect,needsPaint,resize]);
   useLayoutEffect(()=>{
     if(!image || !world)return;
     canvas.dataset.environment=world;
@@ -245,6 +260,7 @@ export function useWorldFloor(world: World | undefined, size: Size, surfaceWidth
       }
     `);
   },[uniforms]);
-  const budget=world ? rgbaTextureBytes(width,Math.round(width/1.6)) : 0;
+  const pixels=image ? Math.max(width,floor?.width ?? 0) : width;
+  const budget=world ? rgbaTextureBytes(pixels,Math.round(pixels/1.6)) : 0;
   return { image, compile, budget, splash, time: uniforms.uWorldTime };
 }

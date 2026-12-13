@@ -706,6 +706,24 @@ banned, missing, already-released illegal, or unsupported semantic behavior.
 Other seats see only that an override exists, not the implicated private deck
 entries.
 
+## Learn to play
+
+Choose **Tutorials → Learn to play** for a private duel or four-player game.
+Both use the normal match, phases, stack and rules. The fixed opening teaches
+one land play, manual mana and a creature spell. Inspect a Forest and Llanowar
+Elves, then keep the hand. The lesson disables mulligans. After the guided
+opening, play continues with the usual legal choices. Use **Practice** to
+resume an unfinished lesson.
+
+A click selects a hand card. Click the same card again or drag onto the open
+play area to play it. You can also press Enter on a focused hand card.
+With **Manual mana**, double-click a mana source to use it. Single clicks
+still select targets and assign creatures in combat.
+
+Drag sideways or use Shift and the arrow keys to rearrange your hand.
+Press **R** to shuffle the display with shortcuts enabled. This never moves
+cards between zones, changes the library or reveals your hand.
+
 ## Solo practice
 
 Open **Practice**, choose a saved Commander deck, and set who plays first.

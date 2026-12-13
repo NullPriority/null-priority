@@ -28,6 +28,8 @@ function Koi({flip}:{flip:boolean}) {
 }
 
 export function WorldLife({world,phase,unit}:{world:World;phase:RefObject<Splash>;unit:number}) {
+  // Cloud Harbor uses its moored galleon and the signal beacons.
+  if(world==="voyage")return null;
   return world==="forge"||world==="grove"||world==="tide"
     ? <Hearth world={world} phase={phase} unit={unit} />
     : <WorldMoment world={world} phase={phase} unit={unit}/>;

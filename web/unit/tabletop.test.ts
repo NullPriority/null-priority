@@ -26,7 +26,7 @@ import { test } from "node:test";
 import { groupBattlefieldLands, layoutBattlefieldLane } from "../src/tabletop/battlefieldLayout.ts";
 import { liveBattlefieldGroup, selectBattlefieldGroup } from "../src/tabletop/battlefieldGroup.ts";
 import { nextPhase, nextPreviewVisit, openingVisit, togglePreviewStop } from "../src/tabletop/dev/previewPriority.ts";
-import { layoutFan, pickFanSlot } from "../src/tabletop/fanLayout.ts";
+import { fanOpening, layoutFan, pickFanSlot, sweepFan } from "../src/tabletop/fanLayout.ts";
 
 import { handZoneOffers } from "../src/handZoneOffers.ts";
 import type { ProjectedView } from "../src/protocol.ts";
@@ -79,6 +79,24 @@ test("@T24 chooses a visually aligned board target before a closer diagonal", ()
 
 const laptop = { width: 1102, height: 720, referenceHeight: 768 };
 const desktop = { width: 1555, height: 1020, referenceHeight: 1080 };
+
+test("@T01 starts the hand only after measurement and bounds the stagger to the visible cards", () => {
+  for (const count of [1, 7, 80, 500]) {
+    const empty = layoutFan({ width: 0, height: 0, referenceHeight: 0 }, count, 0, 0);
+    assert.equal(empty.capacity, 0);
+    assert.deepEqual(empty.slots, []);
+    const base = layoutFan(laptop, count, 0, 0);
+    const fan = count > base.capacity ? sweepFan(base, 177, laptop.width, count, count-1, false) : base;
+    const initial = fan.slots.map(slot => fanOpening(fan, slot));
+    assert.equal(initial[0].delay, 0);
+    assert.ok(initial.at(-1)!.delay < 100);
+    assert.ok(initial[0].fanOut >= 0 && initial.at(-1)!.fanOut <= 0);
+    for (const [i, pose] of initial.entries()) {
+      assert.ok(fan.slots[i].top + pose.rise > fan.bottom);
+      if (i > 0) assert.ok(initial[i-1].delay < pose.delay);
+    }
+  }
+});
 
 test("@T01 follows the desktop arc and fits the last portrait inside the action boundary", () => {
   for (const [bounds, expectedCapacity] of [[laptop, 13], [desktop, 18]] as const) {

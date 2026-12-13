@@ -251,6 +251,27 @@ test("@browser-lifecycle filters exact saved tag groups alongside board and text
   const island = rows.getByRole("button", { name: /copies Island Maybeboard/ });
   const rampant = rows.getByRole("button", { name: /copies Sol Ring Mainboard/ });
   const selected = editor.getByRole("region", { name: "Selected card" });
+  const names = rows.locator("[data-deck-entry] .deck-editor-card-label > strong");
+  await expect(editor.getByLabel("Order cards")).toHaveValue("type");
+  await expect(names).toHaveText(["Krenko, Tin Street Kingpin", "Sol Ring", "Arcane Signet", "Mountain"]);
+  await expect(rows.getByRole("button", { name: "Add one Sol Ring" })).toHaveCount(0);
+  await expect(rows.getByRole("button", { name: "Add one Mountain" })).toBeVisible();
+  await editor.getByRole("button", { name: "Compact", exact: true }).click();
+  await editor.getByLabel("Jump to card type").selectOption({ label: "Artifacts (2)" });
+  await expect(rampant).toBeFocused();
+  await expect(selected.getByLabel("Card name", { exact: true })).toHaveValue("Sol Ring");
+  await rows.getByRole("button", { name: "Remove one Sol Ring" }).click();
+  await expect(rampant).toHaveCount(0);
+  await editor.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(rampant).toBeVisible();
+  const find = editor.getByRole("searchbox", { name: "Find a card" });
+  await find.fill("Sol Ring");
+  await editor.getByRole("button", { name: "View Sol Ring in deck" }).click();
+  await expect(selected.getByLabel("Quantity", { exact: true })).toHaveValue("1");
+  await editor.getByRole("button", { name: "List", exact: true }).click();
+  await editor.getByLabel("Order cards").selectOption("list");
+  await expect(names).toHaveText(["Krenko, Tin Street Kingpin", "Mountain", "Sol Ring", "Arcane Signet"]);
+  await editor.getByLabel("Order cards").selectOption("type");
   await mountain.click();
   await selected.getByLabel("Tags", { exact: true }).fill("ramp, Draw");
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
@@ -987,7 +1008,12 @@ test("@browser-lifecycle previews Codex advice and saves the generated Markdown 
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.route("**/api/v1/me/deck-editor/codex", (route) =>
     route.fulfill({ json: { review: true, primer: true } }));
+  await page.route("**/api/v1/me/deck-editor/codex/models", (route) => route.fulfill({ json: {
+    models: [{ id: "gpt-6.3-astra", label: "GPT-6.3-Astra", reasoning_efforts: ["medium"] }],
+    defaults: { model: "gpt-6.3-astra", reasoning_effort: "medium" },
+  } }));
   await page.route("**/api/v1/me/deck-editor/codex/review", (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ model: "gpt-6.3-astra", reasoning_effort: "medium" });
     expect(route.request().postDataJSON().brief).toBe("Keep the deck affordable and tutorless.");
     expect(route.request().postDataJSON().entries).toHaveLength(3);
     return route.fulfill({ json: result });

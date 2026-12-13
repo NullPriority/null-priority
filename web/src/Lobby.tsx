@@ -216,7 +216,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, meridian = fal
 
   if (meridian && route.kind === "tutorials" && route.course) {
     return <Suspense fallback={<main className="loading-screen" role="status">Opening tutorial…</main>}>
-      <TutorialCourse key={guest.guest_id + route.course} guestId={guest.guest_id} course={route.course}
+      <TutorialCourse key={guest.guest_id + route.course} guestId={guest.guest_id} course={route.course} onGame={onGame}
         permission={access?.permissions.includes("match.codex") ?? (access === null ? false : undefined)}
         onRoom={onRoom} navigate={(fragment) => navigate.current(fragment, true)} />
     </Suspense>;

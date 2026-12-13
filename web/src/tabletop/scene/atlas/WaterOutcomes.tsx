@@ -112,9 +112,8 @@ export function Departure({ id, world, focal }: Theme & Pick<StoryProps, "focal"
         )}
         {world === "voyage" && (
           <>
-            <path d="M0-10C23 2-35 47 6 89" fill="none" stroke="#f5aa4d" strokeWidth="4" className={s.submerge} />
             <g className={s.castOff}>
-              <use href={"#" + id + "-yacht"} />
+              <use href={"#" + id + "-bearing"} />
             </g>
             <g className={s.submerge}>
               <use href={"#" + id + "-cloud"} transform="translate(-17 21) scale(.79)" />
@@ -632,7 +631,7 @@ export function Triumph({ world, id }: Theme) {
           {range(3).map((k) => (
             <g key={k} transform={`translate(${236 + k * 114} ${688 - k * 237}) rotate(-17) scale(${1.08 + k * 0.29})`}>
               <g className={s.fleet} style={timing(0.11 + k * 0.26)}>
-                <use href={"#" + id + "-yacht"} />
+                <use href={"#" + id + "-bearing"} />
               </g>
             </g>
           ))}
@@ -640,7 +639,7 @@ export function Triumph({ world, id }: Theme) {
       ))}
       <g transform="translate(800 218)">
         <g className={s.burst} style={timing(0.74)}>
-          <use href={"#" + id + "-yacht"} transform="scale(2.19)" />
+          <use href={"#" + id + "-bearing"} transform="scale(2.19)" />
           <Shimmer x={157} y={-61} scale={2.3} delay={-0.4} />
         </g>
       </g>

@@ -65,6 +65,9 @@ import {
   type RightRailPanel,
   withoutPriorityActivityStops, withoutPriorityStops,
 } from "./tablePreferences";
+import { LiveLesson, useLiveLesson } from "./tutorials/gameplay/LiveLesson";
+import { TerrainBridge } from "./tabletop/scene/TerrainBridge";
+import { useGameStops, stopPreset } from "./table/session/useGameStops";
 import { useTableDockClearance } from "./useTableDockClearance";
 import { ReplayClipPanel } from "./ReplayClipPanel";
 import { PostgameRecapControls } from "./PostgameRecap";
@@ -99,7 +102,7 @@ import { MeridianAutomation, MeridianTurnBar, useEnterMeridian } from "./tableto
 import { MeridianOpeningHandActions, MeridianPriorityActions } from "./tabletop/PriorityButtonCluster";
 import { ConfirmMeridianBlockers, useMeridianCombat } from "./tabletop/MeridianCombat";
 import { MeridianRail, LoopRail } from "./tabletop/MeridianRail";
-import { overOwnBattlefield } from "./tabletop/handDrop";
+import { overPlayArea } from "./tabletop/handDrop";
 import { selectHandFan } from "./tabletop/selectHandFan";
 import { createSceneSeatSelector } from "./tabletop/scene/selectSceneSeats";
 import { outSeats } from "./tabletop/seatDeparture";
@@ -170,8 +173,8 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
     action.action === "activate" && typeof asRecord(action.cost_summary as JsonValue | undefined).loyalty === "number",
   );
   const [minimizedChoice, setMinimizedChoice] = useState<string | null>(null);
-  const { preferences: tablePreferences, updatePreferences: setTablePreferences,
-    colors: tableColors, updateColors: setTableColors } = accountTable;
+  const { updatePreferences: setTablePreferences, colors: tableColors, updateColors: setTableColors } = accountTable;
+  const { preferences: normalPreferences, change: changeStops } = useGameStops(gameId, guest.guest_id, tabletop, accountTable.preferences);
   const compactBoards = useCompactBoards();
   const [compactOwnBoard, setCompactOwnBoard] = useState(true);
   const [followedSeat, setFollowedSeat] = useState("");
@@ -213,6 +216,13 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   }, [view, zoneBrowser]);
   const [pinnedCardRef, setPinnedCardRef] = useState<string | null>(null);
   const [lifecycle, setLifecycle] = useState<GameLifecycle | null>(null);
+  const lesson = useLiveLesson(tabletop ? lifecycle?.practice?.lesson : undefined, view);
+  // Explicit priority and manual mana explain the opening only. Never
+  // overwrite the student's normal automation settings with lesson choices.
+  const guidedTurn = lesson.opening || lesson.first;
+  const tablePreferences = guidedTurn ? {
+    ...normalPreferences, autoMana: !lesson.manual, autoPass: false,
+  } : normalPreferences;
   const [dismissedLoopResult, setDismissedLoopResult] = useState<string | null>(null);
   const [showInspection, setShowInspection] = useState(false);
   const rewindTimeline = view?.timeline ?? lifecycle?.timeline_id ?? lifecycle?.rewind?.timeline_id ?? undefined;
@@ -312,7 +322,8 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   const meridianCombat = useMeridianCombat(tabletop && !isSpectator ? view : null, battlefieldAttacks, canStageCombat, act);
   const choiceMinimized = Boolean(selectedAction && minimizedChoice === view?.decision?.id);
   const minimizeInsteadOfCancel = canMinimizeChoice(view?.decision);
-  const currentChoiceDetail = view?.decision ? decisionDetail(view.decision) : "";
+  const currentChoiceDetail = lesson.opening ? "The opening hand is fixed for this lesson. Mulligans are available in normal matches."
+    : view?.decision ? decisionDetail(view.decision) : "";
   const choiceValues = draft?.values ?? {};
   const stack = asList(view?.state.stack);
   const hasStack = stack.length > 0;
@@ -367,6 +378,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
     dismissChoice, setActionChoices, decisionId: view?.decision?.id });
 
   function chooseAction(action: LegalAction, opener?: HTMLElement, reviewAbility = false) {
+    if (lesson.inspect && action.action === "keep") return;
     setAbilityRef(undefined);
     setActionChoices([]);
     setMinimizedChoice(null);
@@ -465,7 +477,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   cardDropHandlerRef.current = handleCardDrop;
   const { priorityPreferences, updatePriorityStops, setTablePreference, togglePriorityStop, manualHandWidth,
     resizeHandWidth, toggleHandWidthFit, resetTablePreferences } = useSessionSettings(guest.guest_id,
-      tablePreferences, setTablePreferences, priorityAutomation, setHandManuallyCollapsed);
+      tablePreferences, setTablePreferences, priorityAutomation, setHandManuallyCollapsed, tabletop ? changeStops : undefined);
 
   function submitChoice(event: FormEvent) {
     event.preventDefault();
@@ -479,6 +491,13 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   }
 
   // Wait for the public projection if the lifecycle update changes the role first.
+  if (tabletop && view && (departedPilot || (isSpectator && view.principal !== "spectator")) && connection !== "STOPPED") {
+    return <main className="loading-screen" style={{position:"relative",isolation:"isolate",overflow:"hidden"}}>
+      {deviceOptions.scene && <TerrainBridge world={worldFor(gameId,deviceOptions.environment)} />}
+      <p role="status">Synchronizing the public table…</p>
+      <button type="button" onClick={onExit}>Return to lobby</button>
+    </main>;
+  }
   if (!view || departedPilot || (isSpectator && view.principal !== "spectator")) return <TableLoading connection={connection}
     notice={departedPilot ? "Synchronizing the public table…" : notice} onExit={onExit} />;
   const currentView = view;
@@ -616,6 +635,11 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   }
   function activateFan(ref: string, at: TableEpoch) {
     const entry = freshFanEntry(ref, at);
+    if (entry && lesson.inspect) {
+      setInspectedCard(entry.card);
+      lesson.examine(entry.name);
+      return;
+    }
     if (!entry || actionDisabled) return;
     if (publicSelection?.refs.includes(ref)) publicSelection.select(ref);
     else if (!showPublicDraft) chooseCardAction(actionsForCard(ref), entry.card,
@@ -623,7 +647,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   }
   function dropFan(ref: string, at: TableEpoch, x: number, y: number) {
     if (!showCardActions || battlefieldAttacks || showPublicDraft || !freshFanEntry(ref, at)?.dropHint
-      || !overOwnBattlefield(document, x, y)) return false;
+      || !overPlayArea(document, x, y)) return false;
     handleCardDrop(ref);
     return true;
   }
@@ -842,13 +866,18 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   const priorityTools = !isSpectator && lifecycle?.status === "active" && <PriorityControls priority={priorityAutomation} personalTurn={turnPresentation.personalTurn}
         preferences={priorityPreferences} activations={optionalActivations} onToggleStop={togglePriorityStop}
         onClearStops={() => {
+          priorityAutomation.seekStop();
           if (priorityAutomation.sync.negotiated) {
             priorityAutomation.updateMatchStops(() => ({ priorityStops: [], seatPriorityStops: {} }));
-            setTablePreferences(withoutPriorityActivityStops);
-          } else setTablePreferences(current => withoutPriorityStops(current, tabletop));
+            changeStops(withoutPriorityActivityStops);
+          } else (tabletop ? changeStops : setTablePreferences)(current => withoutPriorityStops(current, tabletop));
         }}
         accountDefaults={priorityAutomation.sync.negotiated ? {
-          save: () => setTablePreferences(current => ({ ...current, ...priorityAutomation.stops })),
+          save: () => setTablePreferences(current => ({ ...current, ...stopPreset(priorityPreferences) })),
+          load: () => {
+            changeStops(() => accountTable.preferences);
+            updatePriorityStops(() => accountTable.preferences);
+          },
           retry: accountTable.retry, saving: accountTable.saving, problem: accountTable.problem,
         } : undefined}
         onChange={setTablePreference} loopControls={tabletop ? undefined : <LoopControls controller={loop} />}
@@ -870,8 +899,8 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   const playTools = <>
         {!isTerminal && (!isSpectator || lifecycle?.seat) && <div className="routine-table-actions" aria-label="Match controls">
           {!isSpectator && (tabletop ? <MeridianAutomation autoMana={tablePreferences.autoMana} holdPriority={!priorityAutomation.autoPass}
-            onManaToggle={() => setTablePreference("autoMana", manualMana)}
-            onPriorityToggle={() => setTablePreference("autoPass", !priorityAutomation.autoPass)} />
+            onManaToggle={guidedTurn ? lesson.toggle : () => setTablePreference("autoMana", manualMana)}
+            guided={guidedTurn} onPriorityToggle={() => setTablePreference("autoPass", !priorityAutomation.autoPass)} />
             : <AutomationControls autoPass={tablePreferences.autoPass} autoMana={tablePreferences.autoMana}
               onAutoPass={() => setTablePreference("autoPass", !tablePreferences.autoPass)}
               onAutoMana={() => setTablePreference("autoMana", !tablePreferences.autoMana)} />)}
@@ -1100,13 +1129,15 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
       <header className="game-topbar" ref={topbar}>
         {isTerminal ? toolbar : tabletop ? <MeridianTurnBar value={turnPresentation} toolbar={toolbar}
           preferences={priorityPreferences} seats={orderedPlayers.map(([seat]) => seat)}
-          onAdvance={priorityAutomation.canAdvancePhase && !actionDisabled && !hasStack && !abilityRef ? priorityAutomation.advanceToPhase : undefined}
+          onAdvance={!guidedTurn && priorityAutomation.canAdvancePhase && !actionDisabled && !hasStack && !abilityRef ? priorityAutomation.advanceToPhase : undefined}
           onUpdate={isSpectator || priorityAutomation.sync.discovering ? undefined : updatePriorityStops} holding={priorityAutomation.held} />
           : <TurnStatus value={turnPresentation} compact={tablePreferences.compactPhaseRail}
           priorityStops={tablePreferences.priorityStops} onPriorityStop={isSpectator ? undefined : togglePriorityStop} holding={priorityAutomation.held}
           onAdvanceToFirstMain={!isSpectator && lifecycle?.status === "active" && priorityAutomation.canAdvanceToFirstMain
             ? priorityAutomation.advanceToFirstMain : undefined} toolbar={toolbar} />}
       </header>
+      {lesson.enabled && !isTerminal && !isSpectator && <LiveLesson lesson={lesson} view={view}
+        manual={manualMana} blocked={lifecycle?.practice?.blocked}/>}
       {comparison && <Suspense fallback={null}><TableComparison snapshot={comparison} /></Suspense>}
       <SessionBanners connection={connection} notice={notice} sleeveNotice={sleeveNotice} reconnectAttempts={reconnectAttempts}
         lifecycle={lifecycle} showInspection={showInspection} statusLabel={statusLabel}
@@ -1118,7 +1149,13 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
       {tabletop ? <Suspense fallback={<div role="status">Preparing the Meridian board…</div>}>
         {!loopPlayback && lifecycle?.status==="complete" && lifecycle.winner && !lifecycle.draw
           ? <MeridianFinale key={gameId} world={worldFor(gameId,deviceOptions.environment)} motion={deviceOptions.motion} />
-          : <MeridianFrame playback={loopPlayback} combatMotion={deviceOptions.combatMotion} effects={deviceOptions.effects} world={worldFor(gameId, deviceOptions.environment)} seats={sceneSeats} ownSeat={ownSeat} sleeve={sleeve} botSleeves={botSleeves} out={outSeats(view).filter(seat => (loopPlayback?.lives.get(seat.id) ?? 0) <= 0 && loopPlayback?.leaving !== seat.id)} watching={isSpectator} arrivalStyle={arrivalAppearance.style}
+          : <MeridianFrame inspectSpell={id => {
+            const item = stack.find(value => asRecord(value).id === id);
+            if (!item) return;
+            setStackMinimized(false);
+            setInspectedCard(item);
+            setTraceStackId(id);
+          }} playback={loopPlayback} combatMotion={deviceOptions.combatMotion} effects={deviceOptions.effects} world={worldFor(gameId, deviceOptions.environment)} seats={sceneSeats} ownSeat={ownSeat} sleeve={sleeve} botSleeves={botSleeves} out={outSeats(view).filter(seat => (loopPlayback?.lives.get(seat.id) ?? 0) <= 0 && loopPlayback?.leaving !== seat.id)} watching={isSpectator} arrivalStyle={arrivalAppearance.style}
           reconnectingSeats={lifecycle?.reconnecting_seats}
           sceneEnabled={deviceOptions.scene} motionEnabled={deviceOptions.motion} inspect={inspectBoard} groupMana={groupMana.forPlacement}
           seatObservation={{ scope: JSON.stringify([gameId, view.principal, view.timeline, acceptedStream]), revision: view.viewRevision,
@@ -1131,8 +1168,15 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
           payment={selectedAction?.action === "activate" && (currentStep?.field === "cost_cards" || payers.length)
             ? { eligible: currentStep?.field === "cost_cards" ? publicSelection?.refs ?? [] : [], selected: payers }
             : undefined}
-          activate={(placement, individual) => {
+          activate={(placement, individual, singleClick) => {
             if (loopPlayback) return;
+            if (singleClick && !fieldSelection && !placement.zone && !individual && placement.card) {
+              const offered = actionsForCard(placement.card.id);
+              if (offered.length && offered.every(action => action.mana_ability || action.action === "undo_mana")) {
+                setInspectedCard(visibleCards.get(placement.card.id) ?? null);
+                return;
+              }
+            }
             if (placement.lane === "planeswalkers" && !placement.relation && placement.card && !fieldSelection && !isSpectator && showCardActions) {
               const id = (individual ?? placement.card).id;
               setInspectedCard(visibleCards.get(id) ?? null);
@@ -1175,7 +1219,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
           </div>}
           hasHandEntries={!isSpectator && !handManuallyCollapsed && Boolean(fan?.cards.length)}
           hand={!isSpectator && fan && epoch && !handManuallyCollapsed && <Suspense fallback={null}>
-            <TabletopHand entries={fan.cards} seat={ownSeat} count={typeof ownPlayer.hand_n === "number" ? ownPlayer.hand_n : hand.length}
+            <TabletopHand shortcutsEnabled={deviceOptions.globalShortcuts} immediateSelection={lesson.inspect || Boolean(fieldSelection)} reducedMotion={!deviceOptions.motion} entries={fan.cards} seat={ownSeat} count={typeof ownPlayer.hand_n === "number" ? ownPlayer.hand_n : hand.length}
               selectedRef={selectedCardRef} view={{ tokenArt: view.tokenArt }} epoch={epoch} highlightPlayable={Boolean(ownsMeridianChoice && showCardActions && !abilityRef && !battlefieldAttacks && !showPublicDraft)}
               onActivate={activateFan} onDrop={dropFan} />
           </Suspense>}
@@ -1410,7 +1454,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
           : tabletop && !choiceMinimized && (!view.decision || view.decision.kind === "priority") ? (
             <MeridianPriorityActions actions={legalActions} window={actionWindow} disabled={actionDisabled}
               turnPass={priorityAutomation.turnPassControl} stopMenu={foldTools ? undefined : priorityAutomation}
-              canAdvance={priorityAutomation.canAdvancePhase} advance={priorityAutomation.advanceToPhase} choose={chooseAction} />
+              canAdvance={priorityAutomation.canAdvancePhase && (!guidedTurn || (turn.phase === "precombat_main" && !hasStack))} advance={priorityAutomation.advanceToPhase} choose={chooseAction} />
           ) : view.decision ? (
             <>
               <div className="decision-copy">
@@ -1428,7 +1472,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
                         <option value="quiet">Quiet felt</option>
                       </select>
                     </label>}
-                    <MeridianOpeningHandActions actions={displayActions} disabled={actionDisabled} choose={chooseAction} />
+                    <MeridianOpeningHandActions actions={displayActions} disabled={actionDisabled || lesson.inspect} choose={chooseAction} />
                   </>
                 : view.decision.kind === "priority" ? <PriorityActionMenu actions={displayActions} window={actionWindow}
                   disabled={actionDisabled} manualMana={manualMana} showMana={manaActions.length > 0}

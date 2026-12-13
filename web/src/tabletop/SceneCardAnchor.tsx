@@ -54,7 +54,7 @@ type Props = Readonly<{
   combat?: "available" | "selected";
   register?: (node: HTMLButtonElement | null) => void;
   examine: (row: CardPlacement, entered: boolean, anchor: HTMLButtonElement, member?: SceneCard) => void;
-  choose: (row: CardPlacement, anchor: HTMLButtonElement, touch: boolean) => void;
+  choose: (row: CardPlacement, anchor: HTMLButtonElement, touch: boolean, detail: number) => void;
 }>;
 
 export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, missingArtwork, interactive, targeted, candidate, payment, stackSource, choiceHighlight, traveling, combat, register, examine, choose }: Props) {
@@ -127,7 +127,7 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
     onMouseLeave={flat || interactive ? event => { hovered.current = undefined; examine(row, false, event.currentTarget); } : undefined}
     onPointerDown={event => { touch.current = event.pointerType === "touch"; }}
     onClick={event => {
-      if (flat || interactive || event.detail === 0) choose(row, event.currentTarget, event.detail > 0 && touch.current);
+      if (flat || interactive || event.detail === 0) choose(row, event.currentTarget, event.detail > 0 && touch.current, event.detail);
     }}>
     {flat && !traveling && row.card && <FlatCardFace sleeve={sleeve} card={row.card}
       key={JSON.stringify([row.card.id, row.card.faceDown, row.card.art, row.card.fallbackArt])} />}
