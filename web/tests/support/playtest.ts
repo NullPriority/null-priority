@@ -1,4 +1,4 @@
-import { expect, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { errors, expect, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { driveUntil, viewRevision } from "./progress";
 import { startRoomGame } from "./startup";
 
@@ -117,8 +117,17 @@ export async function submitSingleCleanupDiscard(pages: readonly Page[]): Promis
 }
 
 export async function driveTo(pages: readonly Page[], target: Locator, testInfo: TestInfo, label: string) {
-  const ready = async () =>
-    await target.isVisible() && await target.isEnabled({ timeout: 250 }).catch(() => false);
+  const ready = async () => {
+    if (!(await target.isVisible())) return false;
+    try {
+      return await target.isEnabled({ timeout: 250 });
+    } catch (error) {
+      if (!(error instanceof errors.TimeoutError)) throw error;
+      // A slow read of a visible offer must not authorize passing its priority window.
+      if (!(await target.isVisible())) return false;
+      return target.isEnabled({ timeout: 5_000 });
+    }
+  };
   await driveUntil(pages, ready, testInfo, {
     label,
     overallMs: 180_000,
