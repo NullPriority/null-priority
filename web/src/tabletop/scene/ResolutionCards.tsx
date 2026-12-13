@@ -1,0 +1,246 @@
+import {
+  PlaneGeometry,
+  Float32BufferAttribute,
+  DoubleSide,
+  type Mesh,
+  type MeshBasicMaterial,
+  type Group,
+  type ShaderMaterial,
+  type Texture,
+  Color,
+} from "three";
+import { useFrame } from "@react-three/fiber";
+import { useRef, useMemo, useEffect } from "react";
+import { pitch, sceneArtworkKey } from "./boardLayout";
+import { pacing } from "../motion/effectLibrary";
+import { usePrintOcclusion } from "./usePrintOcclusion";
+import type { Act } from "../motion/useResolution";
+
+type Leases = Map<string, { texture?: Texture }>;
+export type { Leases };
+const skip = () => {};
+const soft = (x: number) => {
+  const t = Math.min(1, Math.max(0, x));
+  return t * t * (3 - 2 * t);
+};
+const vertex = `
+  attribute vec3 fragmentCenter;
+  attribute float fragmentRandom;
+  varying vec2 uvFace;
+  varying float entropy;
+  uniform float fracture, power;
+  void main(){
+    uvFace=uv;entropy=fragmentRandom;
+    vec3 p=position;
+    float t=fracture;
+    vec3 local=p-fragmentCenter;
+    float turn=t*(entropy*2.-1.)*11.;
+    mat2 rot=mat2(cos(turn),-sin(turn),sin(turn),cos(turn));
+    local.xy=rot*local.xy;
+    local.xz=rot*local.xz;
+    vec3 direction=normalize(fragmentCenter+vec3(.01,.035,.065+entropy*.19));
+    p=fragmentCenter+local*(1.-smoothstep(.4,1.,t))+
+      direction*power*(.11+.7*entropy)*t+vec3(sin(29.*entropy)*t*.19,-t*t*.43,t*(1.-t)*.85);
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+  }
+`;
+const fragment = `
+ varying vec2 uvFace;
+ varying float entropy;
+ uniform sampler2D image;
+ uniform float alpha,fracture,erase,hasPrint,charge;
+ uniform vec3 glow;
+ float hash(vec2 v){return fract(sin(dot(v,vec2(127.1,311.7)))*43758.54);}
+ void main(){
+  vec2 p=uvFace;
+  vec2 q=abs(p-.5)-vec2(.461,.471);
+  if(length(max(q,0.))>.032)discard;
+  float ring=length(p-.5);
+  float n=hash(floor(p*79.));
+  float u=.71*p.y+.24*ring+.08*n+.022*sin(p.x*24.+p.y*5.);
+  if(erase>0. && u<erase)discard;
+  float fire=erase>0.?1.-smoothstep(.0,.095,abs(u-erase)):0.;
+  vec3 base=texture2D(image,p).rgb;
+  vec3 outCol=mix(vec3(.032,.064,.077),base,hasPrint);
+  float trim=1.-smoothstep(0.,.04,min(.49-abs(p.x-.5),.49-abs(p.y-.5)));
+  outCol+=glow*(charge*(.8*trim+.035)+fire*1.65+fracture*(.11+.46*entropy));
+  gl_FragColor=vec4(outCol,alpha*(1.-smoothstep(.58,.97,fracture)));
+  #include <colorspace_fragment>
+ }
+`;
+export const spellFaceProgram = { vertexShader: vertex, fragmentShader: fragment };
+function geometry() {
+  const grid = new PlaneGeometry(1, 1, 6, 9);
+  for (let i = 0; i < grid.attributes.position.count; i++) {
+    const p = grid.attributes.position;
+    const x = p.getX(i),
+      y = p.getY(i);
+    const u = x + (Math.abs(x) < 0.489 ? 0.096 * (Math.sin(i * 72.85) * 0.75) : 0);
+    const v = y + (Math.abs(y) < 0.489 ? 0.058 * (Math.cos(i * 39.06) * 0.79) : 0);
+    p.setXY(i, u, v);
+    grid.attributes.uv.setXY(i, u + 0.5, v + 0.5);
+  }
+  const sheet = grid.toNonIndexed();
+  grid.dispose();
+  const positions = sheet.attributes.position;
+  const center: number[] = [],
+    entropy: number[] = [];
+  for (let i = 0; i < positions.count; i += 3) {
+    const x = (positions.getX(i) + positions.getX(i + 1) + positions.getX(i + 2)) / 3;
+    const y = (positions.getY(i) + positions.getY(i + 1) + positions.getY(i + 2)) / 3;
+    for (let n = 0; n < 3; n++) {
+      center.push(x, y, 0);
+      entropy.push(((i * 211) % 103) / 103);
+    }
+  }
+  sheet.setAttribute("fragmentCenter", new Float32BufferAttribute(center, 3));
+  sheet.setAttribute("fragmentRandom", new Float32BufferAttribute(entropy, 1));
+  return sheet;
+}
+export function ResolutionCards({ act, textures, elapsed }: { act: Act; textures: Leases; elapsed: () => number }) {
+  const sheet = useMemo(geometry, []);
+  useEffect(() => () => sheet.dispose(), [sheet]);
+  return (
+    <>
+      {act.hero && <Piece act={act} sheet={sheet} textures={textures} elapsed={elapsed} />}
+      {act.marks.map((m, i) =>
+        m.picture ? (
+          <Piece key={m.ref} index={i} act={act} sheet={sheet} textures={textures} elapsed={elapsed} />
+        ) : null,
+      )}
+    </>
+  );
+}
+function Piece({
+  act,
+  sheet,
+  textures,
+  index,
+  elapsed,
+}: {
+  act: Act;
+  sheet: PlaneGeometry | ReturnType<typeof geometry>;
+  textures: Leases;
+  index?: number;
+  elapsed: () => number;
+}) {
+  const { palette, plan, scale: unit, focus, source, nonce } = act;
+  const mark = index == null ? undefined : act.marks[index];
+  const picture = (mark ? mark.picture : act.hero)!;
+  const group = useRef<Group>(null),
+    front = useRef<ShaderMaterial>(null),
+    back = useRef<Mesh>(null);
+  const print = sceneArtworkKey(picture.image.card);
+  const uniforms = useMemo(
+    () => ({
+      image: { value: null as Texture | null },
+      glow: { value: new Color(palette.light) },
+      hasPrint: { value: 0 },
+      charge: { value: 0 },
+      fracture: { value: 0 },
+      power: { value: 0.98 },
+      erase: { value: 0 },
+      alpha: { value: 0 },
+    }),
+    [palette],
+  );
+  const kind =
+    mark?.effect ??
+    (plan.family === "fizzle" || (plan.family === "counter" && !act.marks.length) ? plan.family : "resolve");
+  const interrupted = kind === "counter" && (!act.marks.length || !!mark);
+  const dissolving = kind === "exile" || kind === "fizzle" || Boolean(!mark && plan.copy);
+  const origin = mark?.position ?? focus;
+  const impact = act.impact + (mark?.delay ?? 0);
+  useFrame(() => {
+    if (!group.current || !front.current || !back.current) return;
+    const g = group.current,
+      face = front.current.uniforms;
+    const age = elapsed(),
+      hit = age - impact;
+    const texture = print ? textures.get(print)?.texture : null;
+    if (!texture) {
+      g.visible = false;
+      return;
+    }
+    face.image.value = texture ?? null;
+    face.hasPrint.value = texture ? 1 : 0;
+    const entry = !mark || interrupted;
+    // Start at the exact size and angle of the suspended public spell.
+    // On crowded tables the original rail pickup is still available.
+    const suspended = !mark && act.sourceWidth !== undefined;
+    const approach = suspended ? soft(age / pacing.takeoff) : !mark ? .115 + .885 * soft(age / pacing.takeoff)
+      : entry ? soft((age - 74) / pacing.takeoff) : 1;
+    const isBroken = interrupted || kind === "destroy";
+    const released = mark || interrupted || kind === "fizzle";
+    const retreat = soft((released ? hit - 244 : age - pacing.release) / (released ? 459 : 409));
+    const burst = isBroken ? Math.min(1, Math.max(0, hit / pacing.crumble)) : 0;
+    const phase = dissolving ? soft(hit / 414) : 0;
+    const dying = kind === "fizzle" || interrupted;
+    const spark = soft((age - 295) / 255) * (1 - soft((age - 1003) / 245));
+    const a = mark ? mark.width : unit;
+    const fromWidth = suspended ? act.sourceWidth! / unit : mark ? .095 : .18;
+    const w = (fromWidth + (1 - fromWidth) * approach) * (1 - retreat) * a + picture.width * retreat;
+    const h = w * (mark && mark.kind === "card" ? mark.depth / mark.width : 1.4);
+    const angular = Math.sin(Math.PI * approach);
+    const bob = entry ? Math.sin(Math.max(0, age - 390) * 0.006) * unit * 0.022 : 0;
+    g.visible = age >= 0 && (!entry || suspended || approach > 0.005) && retreat < 1;
+    if (!g.visible) return;
+    g.position.copy(source).lerp(origin, approach).lerp(picture.end, retreat);
+    if (kind === "resolve") g.position.x += unit * 0.19 * Math.sin(Math.PI * retreat);
+    g.position.y += unit * (0.53 * angular + 0.4 * Math.sin(Math.PI * retreat)) + bob * (1 - retreat);
+    if (!entry) {
+      // Lead the impact with a small lift, then drop and rebound on the strike.
+      const lift = soft((hit + 180) / 180) * (1 - soft(hit / 130));
+      g.position.y += a * (lift * 0.19 + 0.02) * (1 - retreat);
+    }
+    const jolt = hit > 0 ? Math.sin(hit * 0.057) * Math.exp(-hit / 83) : 0;
+    if (mark) g.position.x += jolt * unit * 0.022;
+    if (entry && !mark && !dying) g.position.z += Math.sin(Math.PI * soft((age - 505) / 290)) * unit * 0.081;
+    const yaw = (nonce % 2 ? 1 : -1) * angular * 0.41 - 0.055 * spark + retreat * 0.4;
+    const tip = suspended ? approach : 1;
+    const tilt = entry ? pitch - Math.PI / 2 - 0.18 * (1 - retreat) * tip : -Math.PI / 2 + soft((hit + 176) / 225) * 0.24;
+    const roll = entry ? -0.045 * tip - 0.095 * angular : mark?.tapped ? (Math.PI / 2) * (1 - retreat) : 0;
+    g.rotation.set(tilt, yaw, roll + retreat * 0.19 + (mark ? jolt * 0.16 : 0));
+    g.scale.set(w, h, Math.max(2, w * 0.018));
+    const alpha = retreat > 0.86 ? 1 - soft((retreat - 0.86) / 0.14) : 1;
+    face.alpha.value = alpha;
+    face.fracture.value = burst;
+    face.erase.value = phase * 1.12 + (kind === "resolve" ? 0.064 * soft((age - 1200) / 240) : 0);
+    face.charge.value = entry ? spark + angular * 0.44 : Math.max(0, 1 - Math.abs(hit) / 120);
+    back.current.visible = phase < 0.01 && burst < 0.002 && alpha > 0.99;
+    // The face breaks or dissolves first. A shrinking ember carries its trajectory to the pile.
+    if (isBroken || dissolving) {
+      if (retreat > 0.045) {
+        g.scale.x *= 1 - 0.38 * retreat;
+        g.scale.y *= 1 - 0.38 * retreat;
+      }
+    }
+  });
+  usePrintOcclusion(group, !mark);
+  return (
+    <group ref={group} visible={false}>
+      <mesh ref={back} position={[0, 0, -0.58]} raycast={skip}>
+        <boxGeometry args={[0.994, 0.992, 1]} />
+        <meshStandardMaterial
+          color="#121824"
+          roughness={0.65}
+          metalness={0.38}
+          emissive={palette.haze}
+          emissiveIntensity={0.12}
+        />
+      </mesh>
+      <mesh geometry={sheet} raycast={skip} frustumCulled={false}>
+        <shaderMaterial
+          ref={front}
+          vertexShader={vertex}
+          fragmentShader={fragment}
+          uniforms={uniforms}
+          side={DoubleSide}
+          transparent
+          depthWrite={false}
+          toneMapped={false}
+        />
+      </mesh>
+    </group>
+  );
+}

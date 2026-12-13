@@ -2,15 +2,21 @@ import { list, record } from "../../choices.ts";
 import type { JsonValue } from "../../generated/protocol.ts";
 import type { BoardLayout, CardPlacement } from "../scene/boardLayout.ts";
 import { consecutiveMotion, recentPublicEvents, type BoardMotion } from "./planCues.ts";
+import { landingFor, type Landing } from "./landingWeight.ts";
+import { landContact, spellContact } from "./cardTravel.ts";
 
 export const arrivalDuration = 420;
 export const arrivalContact = 90;
+export const arrivalLifetime=(cue:{landing?:Landing;still?:boolean})=>
+  cue.still || !cue.landing || cue.landing.kind==="land" ? arrivalDuration :
+  cue.landing.commander?1560:cue.landing.mana.includes("G")?1480:1030;
 
 export type PermanentArrival = Readonly<{
   key: string;
   ref: string;
   row: CardPlacement;
   count: number;
+  landing?: Landing;
   delay: number;
   seed: number;
 }>;
@@ -46,9 +52,48 @@ function battlefield(view: BoardMotion["view"]) {
 function markTransferDelay(motion: Record<string, JsonValue>, delays: Map<string, number>) {
   const landing = record(motion.arrival);
   if (motion.v !== 1 || typeof motion.ref !== "string") return;
-  if (motion.kind === "land") delays.set(motion.ref, 230);
+  if (motion.kind === "land") delays.set(motion.ref, landContact - arrivalContact);
   if (motion.kind === "transfer" && record(motion.to).zone === "bf") delays.set(motion.ref, 200);
-  if (motion.kind === "stack" && landing.zone === "bf" && typeof landing.ref === "string") delays.set(landing.ref, 200);
+  if (motion.kind === "stack" && landing.zone === "bf" && typeof landing.ref === "string") delays.set(landing.ref, spellContact - arrivalContact);
+}
+
+// With no response window the cast and resolution can share one packet.
+// A public entry receipt can still animate the actual slab. Never synthesize
+// a spell, an action, or an opponent's hand position to fill the gap.
+export function directPermanentDrops(previous: BoardMotion, current: BoardMotion) {
+  if (!consecutiveMotion(previous, current)) return [];
+  const events = recentPublicEvents(previous, current);
+  if (!events.some(e => e.c === "stack.resolve")) return [];
+  const occupied = new Set([previous, current].flatMap(m => list(m.view.state.stack).map(s => record(s).id)));
+  const before = battlefield(previous.view), after = battlefield(current.view);
+  const drops: { ref: string; stack: string; seat: string; card: Record<string, JsonValue>; fromHand: boolean }[] = [];
+  const seen = new Set<string>();
+  for (const event of events) {
+    const facts = record(event.entry_cues), motion = record(event.motion);
+    const cards = list(facts.cards);
+    if (event.c !== "stack.resolve" || facts.v !== 1 || cards.length !== 1
+        || motion.v !== 1 || motion.kind !== "stack" || typeof motion.ref !== "string"
+        || !/^S[0-9]{1,23}$/.test(motion.ref) || occupied.has(motion.ref)
+        || motion.did_not_resolve || seen.has(motion.ref)) continue;
+    const { ref, seat } = record(cards[0]);
+    if (typeof ref !== "string" || typeof seat !== "string" || before.has(ref)) continue;
+    const arrived = after.get(ref), card = arrived?.card;
+    if (!card || arrived?.seat !== seat || card.fd || card.phased_out || card.tok
+        || typeof card.n !== "string" || card.n === "?" || !card.n) continue;
+    const endpoint = record(motion.arrival);
+    if (motion.arrival && (endpoint.seat !== seat || endpoint.ref !== ref || endpoint.zone !== "bf")) continue;
+    const def = typeof card.cid === "string" ? current.view.definitions?.[card.cid] : undefined;
+    if (/\bLand\b/.test(String(card.t ?? def?.t ?? ""))) continue;
+    const pilot = "pilot:" + seat;
+    const hand = (m: BoardMotion) => list(record(record(m.view.state.players)[seat]).hand).map(record);
+    const fromHand = current.view.principal === pilot && typeof card.cid === "string" &&
+      hand(previous).some(row => row.id === ref && row.cid === card.cid && row.n === card.n
+        && Number(row.face ?? 0) === Number(card.face ?? 0) && !row.fd) &&
+      !hand(current).some(row => row.id === ref);
+    seen.add(motion.ref);
+    drops.push({ ref, stack: motion.ref, seat, card, fromHand });
+  }
+  return drops.filter(d => drops.filter(other => other.ref === d.ref).length === 1).slice(0, 2);
 }
 
 export function placementContainsArrival(row: CardPlacement, ref: string) {
@@ -70,6 +115,7 @@ export function planPermanentArrivals(previous: BoardMotion, current: BoardMotio
   }
   const delays = new Map<string, number>();
   const received = new Map<string, number>();
+  for (const drop of directPermanentDrops(previous, current)) delays.set(drop.ref, spellContact - arrivalContact);
   for (const event of recentPublicEvents(previous, current)) {
     markTransferDelay(record(event.motion), delays);
     const facts = record(event.entry_cues), cards = list(facts.cards);
@@ -93,7 +139,10 @@ export function planPermanentArrivals(previous: BoardMotion, current: BoardMotio
     const row = placements.get(ref);
     if (row && !group.representative) {
       const seed = [...ref].reduce((value, char) => Math.imul(value, 31) + char.charCodeAt(0), id | 0) >>> 0;
-      group.representative = { ref, row, key: id + ":" + ref, seed, delay: delays.get(ref) ?? 0, count: 1 };
+      const definition=typeof entry.card.cid==="string"?current.view.definitions?.[entry.card.cid]:undefined;
+      const land=/\bLand\b/.test(String(entry.card.t??definition?.t??""));
+      const landing=landingFor(current.view,entry.card,land);
+      group.representative = { ref, row, landing, key: id + ":" + ref, seed, delay: delays.get(ref) ?? 0, count: 1 };
     }
     groups.set(groupKey, group);
   }

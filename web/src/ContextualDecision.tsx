@@ -185,7 +185,14 @@ function StandardDecision({
   const namedDecision = ["state.legend", "battle.enter_protector", "state.battle_protector"].includes(decision.kind);
   const source = visibleObjectLabel(typeof context.source === "string" ? context.source
     : namedDecision && typeof decision.ctx.name === "string" ? decision.ctx.name : "", labelFor);
+  const searchSpec=asRecord(decision.ctx.search_spec);
+  const topSearch=presentation?.docked && isSearch &&
+    (searchSpec.destination==="library_top"||searchSpec.destination==="top_of_library");
+  const topAccept=searchSpec.reveal===true?"Reveal and put on top":"Put on top";
+  const simpleSearch=presentation?.docked && isSearch && field?.name==="search_cards"
+    && context.title==="Choose cards from the search" && field.maximum===1;
   const title = checkingLandEntry && land ? `How should ${cardName(land)} enter?`
+    : simpleSearch ? (field.minimum===0?"Choose up to one card":"Choose one card")
     : isCombat ? isAttack ? "Declare attackers" : "Select blockers"
       : visibleObjectLabel(String(context.title ?? decisionHeading(decision)), labelFor);
   const traceSource = asRecord(asRecord(trigger.trace).source);
@@ -254,6 +261,9 @@ function StandardDecision({
     setErrors([]);
     if (decision.kind === "combat.blockers") onBlockDraft?.(decision.id, next.blocks);
   };
+  const missingRequiredSearch=Boolean(presentation?.docked&&isSearch&&field&&(
+    field.name==="search_cards"&&Number(field.minimum)>asList(values.search_cards).length
+    || field.name==="search_card"&&field.required&&!values.search_card));
   const isSearchWithoutSelection = decision.kind === "semantic.search"
     && Number(field?.minimum) === 0 && Array.isArray(values.search_cards) && values.search_cards.length === 0;
   function submitCurrentChoice() {
@@ -341,11 +351,12 @@ function StandardDecision({
         <button type="button" className="secondary-button" disabled={commitDisabled || submitting}
           onClick={() => commit({ objects: [repeatedExile] })}>Take {exileName} and stop</button>
       </>}
-      {!minimized && !checkingLandEntry && !isOptional && !binary && !repeatedExile && <button type="submit" data-testid="submit-choice" disabled={commitDisabled}>
+      {!minimized && !checkingLandEntry && !isOptional && !binary && !repeatedExile && <button type="submit" data-testid="submit-choice" disabled={commitDisabled||missingRequiredSearch}>
         {submitting ? "Submitting…" : isCombat ? (isAttack ? "Confirm attackers" : Object.keys(asRecord(values.blocks)).length ? "Confirm blockers" : "Confirm no blockers")
           : inspectionAcknowledgment ? "Continue"
             : isFetch && !values.search_card ? "Find no land"
             : isSearchWithoutSelection ? "Find no card"
+              : topSearch?topAccept
               : decision.kind === "trigger.order" ? "Confirm order" : String(context.accept ?? form.submit_label ?? "Confirm selection")}
       </button>}
       {presentation && !minimized

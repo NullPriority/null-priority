@@ -10,10 +10,17 @@ import { combatCueEntities, planCombatCues, type BoardMotion } from "../src/tabl
 import { changedBattlefieldTaps, sampleTapPose, tapDuration } from "../src/tabletop/motion/planTapMotion.ts";
 import { planStackCues } from "../src/tabletop/motion/planStackMotion.ts";
 import { planZoneCues } from "../src/tabletop/motion/planZoneMotion.ts";
+import {landingFor, landingWeight} from "../src/tabletop/motion/landingWeight.ts";
+import { localCastOrigin, spellLanding, tableauSpace, tableauSpells } from "../src/tabletop/motion/cardTravel.ts";
+import { flightFrames } from "../src/tabletop/motion/flightFrames.ts";
+import { resolutionPlan } from "../src/tabletop/motion/resolutionPlan.ts";
+import { styleFor, readEffects } from "../src/tabletop/motion/effectLibrary.ts";
+import { impactRows } from "../src/tabletop/impactRows.ts";
+import { projectedActivityEvents } from "../src/activityPresentation.ts";
 import { planOutcomeCues } from "../src/tabletop/motion/planOutcomeMotion.ts";
-import { planPermanentArrivals, sampleArrivalPose } from "../src/tabletop/motion/planPermanentArrivals.ts";
+import { directPermanentDrops, planPermanentArrivals, sampleArrivalPose } from "../src/tabletop/motion/planPermanentArrivals.ts";
 import { acceptedSeatDepartures, outSeats } from "../src/tabletop/seatDeparture.ts";
-import { cardContactEdge, contactArrival, contactLength, contactRecoil, sampleContactPose } from "../src/tabletop/motion/contactPose.ts";
+import { cardContactEdge, contactArrival, contactLength, contactRecoil, sampleContactPose, contactPress, strikeTransform, strikeTiming,windupLength } from "../src/tabletop/motion/contactPose.ts";
 import { avatarCueProgress, planSeatAvatar, type SeatAvatarVisit } from "../src/tabletop/motion/seatAvatarMotion.ts";
 import { test } from "node:test";
 import { groupBattlefieldLands, layoutBattlefieldLane } from "../src/tabletop/battlefieldLayout.ts";
@@ -38,6 +45,8 @@ import { selectTableSnapshot } from "../src/table/session/selectTableSnapshot.ts
 import { sameTableEpoch, tableEpoch } from "../src/table/session/tablePort.ts";
 import { inspectableCards } from "../src/table/inspection/inspectableCards.ts";
 import { activeInspection, endInspection, type InspectionTarget } from "../src/table/inspection/inspectionState.ts";
+import { worldFor, worldIds, worldSetting } from "../src/tabletop/scene/worlds.ts";
+import { isCompactPayment } from "../src/tabletop/compactPayment.ts";
 import { releaseLabel } from "../src/tabletop/handDrop.ts";
 import { selectHandFan } from "../src/tabletop/selectHandFan.ts";
 import { tableKeyboardActivation } from "../src/table/keyboardActivation.ts";
@@ -134,6 +143,15 @@ test("@T01 wraps and shrinks other permanents before paging and overlaps smaller
     assert.ok(card.y + card.height <= 156);
   }
 
+  const pair=layoutBattlefieldLane(items.slice(0,2),"lands",580,76,true,110)[0];
+  assert.ok(pair[1].x>=pair[0].x+pair[0].width+6);
+  const packed=layoutBattlefieldLane(items,"lands",272,76,true,110);
+  const order=packed.flat().map(slot=>slot.index);
+  assert.deepEqual(order,items.map((_,i)=>i));
+  for(const page of packed)for(const [i,slot] of page.entries()){
+    assert.ok(slot.x+slot.width<=272);
+    if(i)assert.ok(slot.x>page[i-1].x+page[i-1].width/2);
+  }
   const lands = layoutBattlefieldLane(items.slice(0, 7), "lands", 580, 76, true, 110);
   assert.equal(lands.length, 1);
   assert.ok(lands[0].every(card => card.y === 0 && card.height < 80));
@@ -209,6 +227,32 @@ test("@T02 exposes only a presentation snapshot and rejects a substituted stream
   assert.ok(!sameTableEpoch(state.epoch, tableEpoch("game", current, 3)));
   assert.ok(!sameTableEpoch(state.epoch, { ...state.epoch, decision: "other" }));
   assert.ok(!sameTableEpoch(state.epoch, { ...state.epoch, revision: 5 }));
+});
+
+test("meridian environments are shared by public match id and leave device overrides local", () => {
+  const tables = Array.from({length:96},(_,n)=>n.toString(16).padStart(32,"0"));
+  const observed=new Set(tables.map(id=>worldFor(id,"random")));
+  assert.deepEqual([...observed].sort(),[...worldIds].sort());
+  for (const game of tables) {
+    const selected=worldFor(game,"random");
+    for(const theme of worldIds) assert.equal(worldFor(game,theme),theme);
+    assert.equal(worldFor(game,"quiet"),undefined);
+    assert.equal(worldFor(game,worldSetting("invalid")),selected);
+  }
+});
+
+test("@T03 price-only offers fit the action rail unless any option needs more information", () => {
+  const action = {
+    id: "cast:A2", card: "A2", action: "cast",
+    cost_options: [{ id: "hybrid-1", requirements: { B: 1 } }, { id: "hybrid-2", requirements: { G: 1 } }],
+    form: { v: 1, fields: [], submit_label: "Cast",
+      variants: { field: "cost_option", options: [{ value: "hybrid-1" }, { value: "hybrid-2" }] } },
+  };
+  assert.equal(isCompactPayment(action, {}), true);
+  assert.equal(isCompactPayment({ ...action, action: "activate" }, {}), false);
+  assert.equal(isCompactPayment({ ...action, cost_options: [] }, {}), false);
+  const options = [{ value: "hybrid-1" }, { value: "hybrid-2", fields: [{ name: "x", control: "integer" }] }];
+  assert.equal(isCompactPayment({ ...action, form: { ...action.form, variants: { options } } }, { cost_option: "hybrid-1" }), false);
 });
 
 test("@T03 release text follows only legal drop actions, including alternatives", () => {
@@ -567,12 +611,12 @@ test("three-dimensional contact has a windup, exact contact and an immediate vis
   const from = [12, 4, 20] as const;
   const to = [-25, 23, 110] as const;
   assert.deepEqual(sampleContactPose(from, to, 70, 0).point, [...from]);
-  const windup = sampleContactPose(from, to, 70, 45);
-  assert.equal(windup.point[1], from[1]);
+  const windup = sampleContactPose(from, to, 70, windupLength);
+  assert.ok(windup.point[1] > from[1]);
   assert.ok(windup.point[2] < from[2]);
   assert.equal(contactRecoil(contactArrival - 1), 0);
   assert.deepEqual(sampleContactPose(from, to, 70, contactArrival).point, [...to]);
-  assert.equal(contactRecoil(contactArrival + 32), 1);
+  assert.equal(contactRecoil(contactArrival + contactPress), 1);
   assert.ok(sampleContactPose(from, to, 70, contactArrival + 32).compression < 1);
   const settled = sampleContactPose(from, to, 70, contactLength);
   assert.deepEqual(settled.point.map(value => Math.round(value)), [...from]);
@@ -580,6 +624,28 @@ test("three-dimensional contact has a windup, exact contact and an immediate vis
   assert.equal(contactRecoil(contactLength), 0);
 });
 
+
+test("a rotated card touches the face with its printed top edge throughout compression",()=>{
+  const from=[0,4,0] as const;
+  for(const tapped of [true,false])for(const dx of [-188,0,190])for(const dz of [-81,133]){
+    const target=[dx,33,dz] as const;
+    for(const age of [contactArrival,contactArrival+contactPress]){
+      const {point,yaw,compression}=strikeTransform(from,target,70,104,tapped,age);
+      const angle=yaw+(tapped?Math.PI/2:0);
+      const half=52*compression;
+      assert.ok(Math.abs(point[0]-Math.sin(angle)*half-target[0])<.00001);
+      assert.equal(point[1],target[1]);
+      assert.ok(Math.abs(point[2]-Math.cos(angle)*half-target[2])<.00001);
+    }
+  }
+});
+test("a six-attacker burst accelerates with no more than three overlapping flights",()=>{
+  const plan=Array.from({length:6},(_,i)=>strikeTiming(i,6));
+  const end=plan.map(({speed,stagger})=>stagger+contactLength/speed);
+  for(let i=3;i<6;i++)assert.ok(plan[i].stagger>=end[i-3]);
+  assert.ok(end[5]<1450);
+  assert.equal(strikeTiming(0,1).speed,1);
+});
 
 test("combat contact meets the near edge of the live defender, including when its card is sideways", () => {
   const from = [100, 5, 200] as const;
@@ -610,6 +676,57 @@ test("an Out marker follows the authorized seat and an animation needs a new pub
   const rewind = view(2, { A: { in: 1 }, B: { in: 1 } }, undefined, "pilot:A", true, "restored");
   assert.deepEqual([...acceptedSeatDepartures(watched, rewind)], []);
   assert.deepEqual(outSeats(rewind.view), []);
+});
+
+test("@T34 an attributed mass hit uses only the confirmed public cards, including a survivor", () => {
+  const source = { v: 1, kind: "spell", label: "Test spell" };
+  const spell = { id: "S7", kind: "spell", ctl: "A", n: source.label, cid: "sample" };
+  const victims = [{ id: "B1", n: "Test one" }, { id: "B2", n: "Test two" }];
+  const survivor = { id: "C1", n: "Test three", q: 3 };
+  const hits = [...victims, survivor].map(card => ({ amount: 2, recipient: { kind: "card", ref: card.id } }));
+  const events: ProjectedView["events"] = [
+    { id: 31, c: "effect.damage.fixed_set", a: "A", pub: true, source, motion: { v: 1, kind: "effect_damage", hits } },
+    { id: 32, c: "stack.resolve", a: "A", pub: true, source, motion: { v: 1, kind: "stack", ref: spell.id,
+      arrival: { seat: "A", zone: "gy", ref: "A3" } } },
+    ...victims.map((card, index) => ({ id: 33 + index, c: "permanent.destroyed", pub: true,
+      cards: [card], motion: { v: 1, kind: "depart", to: "gy", seat: "B", ref: card.id } })),
+    { id: 35, c: "state.creatures_died", pub: true, cards: victims },
+  ];
+  const frame = (rev: number, players: JsonValue, stack: JsonValue, rows: ProjectedView["events"]): BoardMotion => ({
+    scope: "same", view: { principal: "pilot:A", timeline: "current", state: { players, stack },
+      viewHash: String(rev), viewRevision: rev, packetNumber: rev, events: rows, decision: null, definitions: {} },
+  });
+  const a = { A: { gy: [] }, B: { bf: victims }, C: { bf: [survivor] } };
+  const b = { A: { gy: [{ id: "A3", n: spell.n, cid: spell.cid }] }, B: { gy: victims }, C: { bf: [{...survivor,dmg:2}] } };
+  const before = frame(1, a, [spell], []), after = frame(2, b, [], events);
+  const [wipe] = resolutionPlan(before,after);
+  assert.equal(wipe.family,"blast");
+  assert.equal(wipe.total,3);
+  assert.deepEqual(wipe.targets.map(row => [row.ref,row.effect,row.amount,row.to?.zone]),
+    [["B1","destroy",2,"gy"],["B2","destroy",2,"gy"],["C1","damage",2,undefined]]);
+  assert.equal(styleFor(wipe.family, {}), "flame");
+  assert.equal(styleFor(wipe.family, readEffects({damage:"ice"})), "ice");
+  assert.equal(styleFor(wipe.family, readEffects({damage:"unexpected"})), "flame");
+  const feed=projectedActivityEvents(after.view);
+  const compact=impactRows(feed,events);
+  assert.equal(compact.length,1);
+  assert.equal(compact[0].impact?.affected,3);
+  assert.equal(compact[0].impact?.destroyed.length,2);
+  assert.equal(impactRows(feed,[]).length,5);
+  assert.equal(impactRows(feed.filter(row=>row.id!==32),events).length,4);
+  assert.equal(impactRows(feed.map(row=>({...row,private:true})),events).length,5);
+  assert.deepEqual(resolutionPlan(before,{...after,scope:"other"}),[]);
+  assert.deepEqual(resolutionPlan(before,{...after,view:{...after.view,fullSnapshot:true}}),[]);
+  assert.deepEqual(resolutionPlan(before,frame(3,b,[],events)),[]);
+  assert.deepEqual(resolutionPlan(before,frame(2,b,[],events.map(e=>({...e,pub:false})))),[]);
+  const obscured = frame(2,{...b,B:{gy:[{...victims[0],n:"?",fd:1}]}},[],events);
+  assert.deepEqual(resolutionPlan(before,obscured)[0].targets.map(t=>t.ref), ["C1"]);
+  const uncredited=frame(2,b,[],events.map(row=>({...row,source:null})));
+  assert.equal(resolutionPlan(before,uncredited)[0].targets.length,0);
+  const ambiguous = frame(1,a,[spell,{...spell,id:"S8"}],[]);
+  assert.equal(resolutionPlan(ambiguous,after)[0].targets.length,0);
+  const noSpell = frame(2,{...b,A:{gy:[]}},[],events);
+  assert.ok(resolutionPlan(before,noSpell).every(cue=>!cue.source));
 });
 
 test("outcomes separate net value changes, public movement, and confirmed destruction", () => {
@@ -730,6 +847,11 @@ test("zone motion matches authorized draw receipts, physical land origins and ac
   const landed = frame(3, { A: { hand_n: 3, lib_n: 89, hand: [{ id: "old" }, { id: "first" }, { id: "next" }],
     bf: [{ id: "exile", tap: 1 }] } }, [landEvent]);
   assert.deepEqual(planZoneCues(afterDraw, landed, "A"), [{ kind: "land", seat: "A", ref: "exile", origin: "ex" }]);
+  const privateZone = frame(2, { A: { hand_n: 3, bf: [] } }, []);
+  assert.deepEqual(planZoneCues(privateZone, landed, "B"),
+    [{ kind: "land", seat: "A", ref: "exile", origin: "arrival" }]);
+  const concealed = frame(3, { A: { bf: [{ id:"exile", fd:1, n:"?" }] } }, [landEvent]);
+  assert.deepEqual(planZoneCues(privateZone, concealed, "B"), []);
   assert.deepEqual(planZoneCues(afterDraw, { ...landed, view: { ...landed.view, events: [{ ...landEvent, c: "mana.ability" }] } }, "A"), []);
   assert.deepEqual(planZoneCues(afterDraw, { ...landed, view: { ...landed.view, events: [landEvent, { ...landEvent, id: 5 }] } }, "A"), []);
   assert.deepEqual(planZoneCues(afterDraw, { ...landed, view: { ...landed.view, fullSnapshot: true } }, "A"), []);
@@ -765,11 +887,37 @@ test("permanent arrivals keep the four beats and coalesce real token counts", ()
   };
   const layout = layoutBoard(laptop, [seat], "A", {});
   assert.deepEqual(planPermanentArrivals(before, after, layout).map(({ count, delay, ref }) => [count, delay, ref]),
-    [[36, 0, "T0"], [1, 200, relic.id]]);
+    [[36, 0, "T0"], [1, 504, relic.id]]);
   assert.deepEqual(planPermanentArrivals(after, after, layout), []);
   assert.deepEqual(planPermanentArrivals(before, { ...after, view: { ...after.view, viewRevision: 7 } }, layout), []);
   assert.deepEqual(planPermanentArrivals(before, { ...after, view: { ...after.view, fullSnapshot: true } }, layout), []);
   assert.deepEqual(planPermanentArrivals(before, { ...after, scope: "restored" }, layout), []);
+});
+
+test("fast public permanent resolution gets a single physical landing even if there was no stack frame", () => {
+  const body = { id: "A08", cid: "00000081", n: "Carrion Feeder", t: "Creature", m: "{B}" };
+  const event = { id: 92, c: "stack.resolve", a: "A", pub: true, motion: { v: 1, kind: "stack", ref: "S2" },
+    entry_cues: { v: 1, cards: [{ ref: body.id, seat: "A" }] } };
+  const frame = (n: number, moving: boolean, principal = "pilot:A"): BoardMotion => ({
+    scope: "game", view: { principal, timeline: "1", viewRevision: n, packetNumber: n, decision: null,
+      viewHash: String(n), definitions: {}, state: { stack: [], players: { A: {
+        bf: moving ? [body] : [], hand: moving || principal !== "pilot:A" ? [] : [body] } } },
+      events: moving ? [{ id: 91, c: "stack.cast", a: "A", pub: true }, event] : [] },
+  });
+  const before = frame(6, false), after = frame(7, true);
+  assert.deepEqual(planStackCues(before, after), []);
+  assert.deepEqual(directPermanentDrops(before, after), [
+    { ref: body.id, stack: "S2", seat: "A", card: body, fromHand: true },
+  ]);
+  assert.equal(directPermanentDrops(frame(6, false, "spectator"), frame(7, true, "spectator"))[0].fromHand, false);
+  assert.deepEqual(directPermanentDrops(before, { ...after, view: { ...after.view, fullSnapshot: true } }), []);
+  assert.deepEqual(directPermanentDrops(frame(6, true), after), []);
+  for (const change of [{ pub: false }, { c: "stack.counter" }, { motion: {} },
+    { entry_cues: { v: 1, cards: [{ ref: body.id, seat: "D" }] } }]) {
+    assert.deepEqual(directPermanentDrops(before, { ...after, view: { ...after.view, events: [{ ...event, ...change }] } }), []);
+  }
+  assert.deepEqual(directPermanentDrops({ ...before, view: { ...before.view, state: {
+    ...before.view.state, stack: [{ id: "S2", ctl: "A" }] } } }, after), []);
 });
 
 test("stack arrivals use the exact committed destination and distinguish illegal targets", () => {
@@ -861,6 +1009,101 @@ test("tap motion uses continuous battlefield incarnations and ignores replacemen
   assert.equal(changedBattlefieldTaps(previous, { ...next, view: { ...next.view, fullSnapshot: true } }).size, 0);
   assert.equal(changedBattlefieldTaps(previous, { ...next, view: { ...next.view, packetNumber: 15 } }).size, 0);
   assert.equal(changedBattlefieldTaps(previous, { ...next, view: { ...next.view, viewRevision: 15 } }).size, 0);
+});
+
+test("landing impulse grows with mana value but stays bounded and never amplifies a land", () => {
+  const low=landingWeight(1,false),medium=landingWeight(4,false),high=landingWeight(11,false);
+  assert.ok(landingWeight(0,true)<low && low<medium && medium<high);
+  assert.equal(landingWeight(99999,false),high);
+  assert.equal(landingWeight(11,true),landingWeight(0,true));
+  assert.equal(landingWeight(Infinity,false),landingWeight(0,false));
+  const view={definitions:{c1:{mv:4,m:"{3}{G}"}}} as unknown as BoardMotion["view"];
+  assert.equal(landingFor(view,{cid:"c1"},false).value,4);
+  assert.equal(landingFor(view,{cid:"c1",mv:5},false).value,5);
+  assert.equal(landingFor(view,{cid:"c1"},true).value,0);
+});
+
+test("public copies leave from their suspended print and take only their own projected hits", () => {
+  const row={id:"S1",n:"Lightning Bolt",cid:"4457ed35",ctl:"A",kind:"spell",targets:["D"]};
+  const copy={...row,id:"S21",kind:"spell_copy",targets:["B"],trace:{copied:true,source:{ref:"S1"}}};
+  const hit={id:108,c:"effect.damage",pub:true,a:"A",motion:{v:1,kind:"effect_damage",
+    hits:[{recipient:{kind:"seat",ref:"B"},amount:3}]}};
+  const ended={id:109,c:"stack.resolve",pub:true,a:"A",motion:{v:1,kind:"stack",ref:"S21",damage_events:[108]}};
+  const frame=(n:number,stack:JsonValue[],events:BoardMotion["view"]["events"]):BoardMotion=>({
+    scope:"pilot",view:{principal:"pilot:A",state:{players:{A:{life:40,in:1},B:{in:1,life:40}},stack},
+      viewHash:String(n),packetNumber:n,viewRevision:n,decision:null,definitions:{},events}
+  });
+  const before=frame(5,[copy,row],[]);
+  assert.equal(tableauSpells(before).length,2);
+  const after=frame(6,[row],[hit,ended]);
+  const [plan]=resolutionPlan(before,after);
+  assert.equal(plan.copy,true);
+  assert.equal(plan.sourceRef,"S21");
+  assert.equal(plan.to,undefined);
+  assert.equal(plan.targets[0].ref,"B");
+  assert.equal(plan.targets[0].amount,3);
+  for(const changed of [
+      {...ended,motion:{...ended.motion,damage_events:[]}},
+      {...ended,motion:{...ended.motion,damage_events:[107]}},
+      {...ended,motion:{...ended.motion,damage_events:[108,108]}},
+      {...ended,a:"C"}]){
+    assert.ok(resolutionPlan(before,frame(6,[row],[hit,changed])).every(act=>!act.copy));
+  }
+  assert.equal(tableauSpells(frame(5,[{...copy,fd:1}],[])).length,0);
+  assert.equal(tableauSpells(frame(5,[{...copy,trace:{}}],[])).length,0);
+  assert.deepEqual(resolutionPlan(before,{...after,scope:"changed"}),[]);
+  assert.deepEqual(resolutionPlan(before,{...after,view:{...after.view,fullSnapshot:true}}),[]);
+});
+
+test("a hand cast remains in the tableau until an exact public permanent arrival", () => {
+  const card = { id: "A58", n: "Goblin Welder", cid: "9fc28e1f" };
+  const spell = { ...card, id: "S1", kind: "spell", ctl: "A", trace: { origin: "hand" } };
+  const frame = (revision: number, stack: JsonValue[], hand: JsonValue[] = [], bf: JsonValue[] = []): BoardMotion => ({
+    scope: "current", view: { principal: "pilot:A", state: { players: { A: { hand, bf } }, stack },
+      viewHash: String(revision), viewRevision: revision, packetNumber: revision, decision: null, definitions: {}, events: [] },
+  });
+  const before = frame(0, [], [card]);
+  const held = frame(1, [spell]);
+  const [shown] = tableauSpells(held);
+  assert.equal(localCastOrigin(before, held, shown), "A58");
+  assert.equal(localCastOrigin(frame(0, [], [card, { ...card, id: "A51" }]), held, shown), undefined);
+  assert.equal(localCastOrigin(before, { ...held, view: { ...held.view, principal: "spectator" } }, shown), undefined);
+  for (let pass = 2; pass < 6; pass++) assert.deepEqual(tableauSpells(frame(pass, [spell])), [shown]);
+  assert.deepEqual(tableauSpells(frame(6, [{ ...spell, fd: true }, { ...spell, kind: "activated_ability" },
+    { ...spell, n: "?" }])), []);
+  const arrival = { ref: card.id, zone: "bf" as const, seat: "A" };
+  const accepted = { kind: "resolve" as const, ref: "S1", arrival };
+  const after = frame(6, [], [], [card]);
+  assert.deepEqual(spellLanding(shown, after, accepted), arrival);
+  assert.equal(spellLanding(shown, after, { ...accepted, kind: "counter" }), undefined);
+  assert.equal(spellLanding(shown, after, { ...accepted, ref: "S2" }), undefined);
+  assert.equal(spellLanding(shown, after, { ...accepted, arrival: { ...arrival, zone: "gy" } }), undefined);
+  for (const changes of [{ fd: 1 }, { n: "?" }, { cid: "other" }, { phased_out: true }, { face: 1 }]) {
+    assert.equal(spellLanding(shown, frame(6, [], [], [{ ...card, ...changes }]), accepted), undefined);
+  }
+});
+
+test("the stack tableau prefers clear space and yields to a crowded battlefield", () => {
+  for (const [w,h] of [[3840,2160], [1060,700], [390,740]]) {
+    const early = tableauSpace(w,h,[],0);
+    assert.ok(early);
+    const later = tableauSpace(w,h,[early],1);
+    assert.ok(later && (later.x + later.width < early.x || later.x > early.x + early.width
+      || later.y + later.height < early.y || later.y > early.y + early.height));
+    assert.equal(tableauSpace(w,h,[{x:0,y:0,width:w,height:h}],0), undefined);
+  }
+});
+
+test("a joining print rotates in both directions without moving the other copies", () => {
+  const upright = { left: 8, top: 160, width: 64, height: 90 } as DOMRect;
+  const sideways = { left: 310, top: 186, width: 90, height: 64 } as DOMRect;
+  const turn = flightFrames(upright, sideways, true, "turn");
+  const reset = flightFrames(sideways, upright, false, "turn");
+  assert.match(String(turn[0].transform), /rotateZ\(0deg\)/);
+  assert.match(String(turn[1].transform), /rotateZ\(-45deg\)/);
+  assert.match(String(reset[0].transform), /rotateZ\(-90deg\)/);
+  assert.equal(turn.at(-1)?.transform, flightFrames(upright, sideways, true, "land").at(-1)?.transform);
+  assert.equal(reset.at(-1)?.transform, flightFrames(sideways, upright, false, "resolve").at(-1)?.transform);
 });
 
 test("tap poses turn one quarter and reverse from the current visual pose", () => {

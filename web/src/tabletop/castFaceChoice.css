@@ -1,0 +1,118 @@
+.game-shell[data-tabletop]:has([data-face-casts]) {
+  --meridian-actions: min(55dvh, calc(319 * var(--meridian-unit, 1px)));
+}
+.game-shell[data-tabletop] .decision-panel:has(> [data-face-casts]),
+.game-shell[data-tabletop] > .table-bottom-dock:has([data-face-casts]) {
+  padding: 0;
+  background: var(--surface);
+  border: none;
+  min-height: 0;
+  border-radius: 0;
+}
+.game-shell[data-tabletop] [data-face-casts] {
+  display: grid;
+  width: 100%;
+  gap: 0.35rem;
+  padding: 0.45rem;
+  color: #edf6f5;
+  background: #0c1d26;
+  border-top: 1px solid #426064;
+  min-width: 0;
+}
+.face-cast-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  font-size: 0.94rem;
+}
+.face-cast-heading small {
+  color: #bdd2d3;
+}
+.game-shell[data-tabletop] [data-face-payment] #choice-dialog-description {
+  position: static;
+  clip-path: none;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  margin: 0.4rem 0 0.15rem;
+  font-size: 1rem;
+}
+.game-shell[data-tabletop] [data-face-payment] .adaptive-choice-body:empty {
+  display: none;
+}
+
+.game-shell[data-tabletop] [data-face-casts] .face-cast-choice {
+  background: linear-gradient(110deg, #17343f, #10232f);
+  border: 1px solid #937748;
+  text-align: left;
+  color: #ecf0ed;
+  letter-spacing: 0;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  min-height: 44px;
+  gap: 0.52rem;
+  padding: 0.4rem;
+  width: 100%;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+.game-shell[data-tabletop] [data-face-casts] .face-cast-choice:hover,
+.game-shell[data-tabletop] [data-face-casts] .face-cast-choice:focus-visible {
+  color: #fff9ef;
+  background: #21434a;
+  border-color: #ffd68c;
+  transform: none;
+}
+.face-cast-image {
+  display: block;
+  flex: 0 0 min(25%, calc(52 * var(--meridian-unit, 1px)));
+  aspect-ratio: 63/88;
+}
+.face-cast-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+}
+.face-cast-caption {
+  display: grid;
+  gap: 0.14rem;
+  font: 500 clamp(11px, calc(11 * var(--meridian-unit, 1px)), 20px)/1.25 system-ui;
+  min-width: 0;
+}
+.face-cast-caption b {
+  font-size: 1.16em;
+  color: #ffe0a1;
+}
+.face-cast-price {
+  font-size: 1.21em;
+  color: #ffe4a9;
+}
+.face-cast-note {
+  color: #90e2d3;
+}
+.game-shell[data-tabletop] [data-face-casts] .secondary-button {
+  min-height: 40px;
+}
+@media (max-width: 1199px) {
+  .game-shell[data-tabletop] [data-face-casts] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .face-cast-heading,
+  .game-shell[data-tabletop] [data-face-casts] .secondary-button {
+    grid-column: 1/-1;
+  }
+  .face-cast-image {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .game-shell[data-tabletop] [data-face-casts] button {
+    border-color: ButtonText;
+  }
+}

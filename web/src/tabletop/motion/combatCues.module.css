@@ -7,6 +7,8 @@
 }
 
 .hit { position: absolute; inset: 0; }
+.amount[hidden] { display:none !important; }
+:global([data-scene-key][data-contact-under]) { opacity:0; }
 
 .trail {
   position: absolute;
@@ -31,6 +33,13 @@
   animation: recoil 560ms ease-out both;
 }
 
+.amount[data-hit-count] {
+  color:#fff0b3;
+  font-weight:850;
+  border-color:#ffbc69;
+  background:linear-gradient(155deg,#732612,#34161a);
+  box-shadow:0 0 .58em #ef6c324f;
+}
 @keyframes trail {
   from { scale: .1 1; opacity: .85; }
   45% { scale: 1 1; opacity: .9; }

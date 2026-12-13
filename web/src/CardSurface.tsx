@@ -117,17 +117,18 @@ export function useCardArtworkWarmup(view: ProjectedView) {
     ? visibleCardImageUrl(card, size, view) : undefined;
 }
 
-export function CardArtworkThumbnail({ value, size = "small", view, preloadSeat, absolute = false, className }: {
-  value: JsonValue; size?: string; view?: Pick<ProjectedView, "tokenArt">; preloadSeat?: string; absolute?: boolean; className?: string;
+export function CardArtworkThumbnail({ value, size = "small", view, preloadSeat, absolute = false, className, previewWidth }: {
+  value: JsonValue; size?: string; view?: Pick<ProjectedView, "tokenArt">; preloadSeat?: string; absolute?: boolean; className?: string; previewWidth?:488|976;
 }) {
   const [failed, setFailed] = useState<string>();
   const face = Number(asRecord(value).face ?? 0);
-  const { artwork, pending } = useMatchArtwork(value, face, preloadSeat);
+  const { artwork, pending } = useMatchArtwork(value, face, preloadSeat,previewWidth);
   const preview = useMatchPreview();
-  const original = () => cardImageUrl(value, size, face, { tokenArt: view?.tokenArt, preview });
+  const original = () => cardImageUrl(value, size, face, { tokenArt: view?.tokenArt, preview, previewWidth });
   const src = pending ? undefined : artwork && artwork.src !== failed ? artwork.src : original();
-  return src && src !== failed ? <img src={absolute && src.startsWith("/") ? new URL(src, window.location.origin).href : src}
-    alt="" className={className} loading="lazy" draggable={false} onError={() => setFailed(src)} /> : null;
+  return src && src !== failed ? <img key={artwork?.asset ?? src} src={absolute && src.startsWith("/") ? new URL(src, window.location.origin).href : src}
+    alt="" className={className} loading={artwork && previewWidth === 976 ? "eager" : "lazy"} decoding={artwork ? "sync" : undefined}
+    draggable={false} onError={() => setFailed(src)} /> : null;
 }
 
 export function GameCardImageWarmup({ view, includeBoard = true }: { view: ProjectedView; includeBoard?: boolean }) {
@@ -315,7 +316,7 @@ export function CardTile({
       src={image}
       alt=""
       loading={highResolution ? "eager" : "lazy"}
-      decoding={highResolution ? "async" : undefined}
+      decoding={artwork ? "sync" : highResolution ? "async" : undefined}
       data-image-size={imageSource?.size}
       style={artwork && image === artwork.src ? artwork.card.artwork_kind === "full_card" ? { objectFit: "contain" }
         : artworkCropStyle(artwork.card.crop) : undefined}
@@ -585,7 +586,9 @@ export function CardInspector({
   previewOnly = false,
   imageSize = "large",
   boardPrint = false,
+  artworkWidth,
   showCurrentKeywords = false,
+  foldRepeatedKeywords = false,
   scrollable = false,
   contents = "both",
   onShowDetails,
@@ -597,7 +600,9 @@ export function CardInspector({
   previewOnly?: boolean;
   imageSize?: "large" | "normal";
   boardPrint?: boolean;
+  artworkWidth?: 488 | 976;
   showCurrentKeywords?: boolean;
+  foldRepeatedKeywords?: boolean;
   scrollable?: boolean;
   contents?: CardViewerContents;
   onShowDetails?: () => void;
@@ -617,7 +622,7 @@ export function CardInspector({
   const preview = useMatchPreview();
   const faceIndex = faceChoice?.identity === identity ? faceChoice.index : projectedFace;
   const showArt = contents !== "text";
-  const { artwork, pending: artworkPending } = useMatchArtwork(showArt ? value : undefined, faceIndex);
+  const { artwork, pending: artworkPending } = useMatchArtwork(showArt ? value : undefined, faceIndex, undefined, artworkWidth ?? (boardPrint ? 976 : 488));
   const themed = artwork && artwork.src !== failedImage ? artwork : undefined;
   const fieldImage = boardPrint && showArt && !artworkPending && faceIndex === projectedFace
     ? visibleCardImageUrl(value ?? undefined, "png", view, 976) : undefined;
@@ -676,9 +681,10 @@ export function CardInspector({
         <div className="inspector-heading"><strong>{name}</strong>{mana && <ManaText text={mana} className="mana-cost" />}</div>
         {onExpand && <button type="button" className="link-button" onClick={onExpand}>Enlarge</button>}
       </header>
-      {showArt && <div className="inspector-art" data-flipped={isCurrentFace && card.flip === 1 && !card.fd ? "true" : undefined}>
+      {showArt && <div className="inspector-art" aria-busy={artworkPending || undefined}
+        data-flipped={isCurrentFace && card.flip === 1 && !card.fd ? "true" : undefined}>
         {themed ? (
-          <ArtworkCardFace face={themed.card} src={themed.src} frameSpec={themed.frame}
+          <ArtworkCardFace key={themed.asset} face={themed.card} src={themed.src} frameSpec={themed.frame}
             onError={() => setFailedImage(themed.src)} />
         ) : image && image !== failedImage ? (
           <img
@@ -687,6 +693,8 @@ export function CardInspector({
             alt=""
             onError={() => image === fieldImage ? setFailedBoardPrint(image) : setFailedImage(image)}
           />
+        ) : artworkPending ? (
+          <div className="artwork-card-face" aria-hidden="true" style={{ visibility: "hidden" }} />
         ) : (
           <div className="inspector-art-fallback">{emblem
             ? <span className="emblem-placeholder" aria-hidden="true">◆</span> : <span>Card art unavailable</span>}</div>
@@ -713,7 +721,7 @@ export function CardInspector({
           ))}
         </div>
       )}
-      {contents === "card" && hasImage ? <div className="inspector-card-footer">
+      {contents === "card" && (hasImage || artworkPending) ? <div className="inspector-card-footer">
         {changed && <span>Changed</span>}
         {onShowDetails && <button type="button" className="link-button" onClick={onShowDetails}>Show current details</button>}
       </div> : <div className="inspector-text">
@@ -725,7 +733,8 @@ export function CardInspector({
           counters={counters} temporaryStats={temporaryStats} statDetails={display.stats} compact={previewOnly} />}
         {showKeywords && <CurrentCardKeywords value={keywords}
           printed={showCurrentKeywords ? printedKeywordBaseline(card, definition) : undefined} />}
-        <InspectionRules display={display} oracle={oracle} printed={printed}
+        <InspectionRules key={identity+":"+faceIndex} display={display} oracle={oracle} printed={printed}
+          summarized={foldRepeatedKeywords&&showKeywords?keywords:undefined}
           loyalty={/\bPlaneswalker\b/.test(typeLine)} expandPrinted={previewOnly} />
       </div>}
     </section>

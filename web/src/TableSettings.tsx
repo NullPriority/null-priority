@@ -1,6 +1,10 @@
 import { useState } from "react";
-import { arrivalStyles, type ArrivalStyle } from "./tabletop/arrivalAppearance";
-import type { useMeridianDeviceOptions } from "./tabletop/renderingOptions";
+import { arrivalStyles, entries, type ArrivalStyle } from "./tabletop/arrivalAppearance";
+import { worldIds, worlds, worldSetting } from "./tabletop/scene/worlds";
+import { SpellStyles } from "./tabletop/SpellStyles";
+import { AudioSettings } from "./tabletop/audio/AudioControls";
+import { SleevePicker } from "./tabletop/SleevePicker";
+import { readCombatMotion,type useMeridianDeviceOptions } from "./tabletop/renderingOptions";
 import {
   BATTLEFIELD_LANES,
   CARD_SIZE_ZONES,
@@ -49,6 +53,7 @@ export function TableSettings({
   opponentSeats = [],
   arrivalAppearance,
   meridianOptions,
+  sleeveSeat,
 }: {
   ownerName: string;
   value: TablePreferences;
@@ -60,6 +65,7 @@ export function TableSettings({
   opponentSeats?: readonly Exclude<TablePreferences["opponentView"], "all">[];
   arrivalAppearance?: { style: ArrivalStyle; select: (style: ArrivalStyle) => void };
   meridianOptions?: ReturnType<typeof useMeridianDeviceOptions>;
+  sleeveSeat?: string;
 }) {
   const firstPanel = value.rightRailOrder[0];
   const [sizeZone, setSizeZone] = useState<CardSizeZone>("battlefield");
@@ -68,12 +74,13 @@ export function TableSettings({
     onChange("rightRailOrder", [panel, ...value.rightRailOrder.filter((item) => item !== panel)]);
   }
   return (
-    <details className="table-settings" data-testid="table-settings">
+    <details className="table-settings" data-testid="table-settings" data-meridian-settings={Boolean(meridianOptions) || undefined}>
       <summary>Table settings</summary>
       <section className="table-settings-owner" aria-label="Settings owner">
         <p>Signed in as <strong>{ownerName}</strong></p>
         <p>Your layout and colors follow this sign-in across games on this server.</p>
       </section>
+      {meridianOptions && <AudioSettings />}
       <div className="table-settings-grid">
         {meridianOptions && <>
           <label className="check-setting"><input type="checkbox" checked={meridianOptions.scene}
@@ -95,6 +102,30 @@ export function TableSettings({
               <option value="off">Off</option>
             </select>
           </label>
+          {meridianOptions.contactAvailable && meridianOptions.scene && meridianOptions.motion &&
+            <label>Combat motion
+              <select value={meridianOptions.combatMotion}
+                onChange={event=>meridianOptions.update("combatMotion",readCombatMotion(event.currentTarget.value))}>
+                <option value="impact">Animated attacks</option>
+                <option value="amount">Damage numbers only</option>
+              </select>
+            </label>}
+          <label>Table environment
+            <select value={meridianOptions.environment} disabled={!meridianOptions.scene}
+              onChange={event => meridianOptions.update("environment", worldSetting(event.currentTarget.value))}>
+              <option value="random">Match the table</option>
+              {worldIds.map(key => <option key={key} value={key}>{worlds[key].name}</option>)}
+              <option value="quiet">Quiet felt</option>
+            </select>
+          </label>
+          {meridianOptions.scene && meridianOptions.motion && meridianOptions.environment!=="quiet" &&
+            <small className="environment-hint">
+              {meridianOptions.environment==="random" ? "Click an empty part of the table to explore." :
+                worlds[meridianOptions.environment].caption+" by clicking empty space on the board."}
+            </small>}
+          {meridianOptions.scene && meridianOptions.motion &&
+            <SpellStyles value={meridianOptions.effects} change={next => meridianOptions.update("effects", next)} />}
+          {sleeveSeat && <SleevePicker options={meridianOptions.sleeve} seat={sleeveSeat} />}
           <CardSizeSlider label="Hover preview size" value={meridianOptions.hoverPreview.scale}
             onChange={scale => meridianOptions.update("hoverPreview", { ...meridianOptions.hoverPreview, scale })} />
         </>}
@@ -103,7 +134,7 @@ export function TableSettings({
             const style = arrivalStyles.find(option => option === event.target.value);
             if (style) arrivalAppearance.select(style);
           }}>
-            <option value="neutral">Neutral</option><option value="shatter">Shatter</option><option value="frost">Frost</option>
+            {arrivalStyles.map(key => <option key={key} value={key}>{entries[key].name}</option>)}
           </select>
         </label>}
         <div className="compact-table-size">

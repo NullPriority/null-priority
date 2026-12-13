@@ -139,7 +139,10 @@ function measureLift(entry: HandFanEntry, anchor: HTMLButtonElement, strip: HTML
   const card = face.getBoundingClientRect();
   const button = anchor.getBoundingClientRect();
   const field = root.getBoundingClientRect();
-  const width = Math.min(290, Math.max(196, card.width * 1.85), field.width - 12, (button.top - field.top - 34) * .715);
+  const viewport = anchor.ownerDocument.defaultView!;
+  const fanHeight = Math.min(Math.max(282, viewport.innerHeight * .262), viewport.innerHeight * .279);
+  const desired = viewport.innerWidth > 1000 ? fanHeight * .715 * 1.68 : Math.max(196, card.width * 1.85);
+  const width = Math.min(desired, field.width - 12, (button.top - field.top - 34) * .715);
   if (width <= 0) return;
   const left = Math.max(6, Math.min(field.width - width - 6, card.left - field.left + (card.width - width) / 2));
   return {
@@ -208,6 +211,6 @@ function OfferButton({ entry, view, enabled, raised, selected, onActivate, lift,
 function OfferArt({ entry, view }: { entry: HandFanEntry; view: Pick<ProjectedView, "tokenArt"> }) {
   return <>
     <span className={styles.fallback}>{entry.name}</span>
-    <CardArtworkThumbnail value={entry.card} size="normal" view={view} className={styles.art} />
+    <CardArtworkThumbnail value={entry.card} size="png" previewWidth={976} view={view} className={styles.art} />
   </>;
 }

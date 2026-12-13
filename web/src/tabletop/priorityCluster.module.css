@@ -60,6 +60,21 @@
 .cluster .primary button:hover:not(:disabled) { background: #ffe0a5; transform: none; }
 .cluster button:disabled { opacity: .55; cursor: default; }
 
+.secondary:has(button + [data-turn-pass]) { grid-template-columns: 32% 1fr; }
+.cluster button[data-turn-pass],
+.cluster button:has(+ [data-turn-pass]) { text-transform: none; letter-spacing: normal; }
+.cluster button[data-turn-pass] small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+@media (forced-colors: none) {
+  .cluster button[data-turn-pass="passing"] { background: #19483e; color: #c3f7e1; }
+  .cluster button[data-turn-pass="paused"] { background: #50361e; color: #ffe0a5; }
+}
+
 .cluster button:focus-visible {
   position: relative;
   z-index: 1;

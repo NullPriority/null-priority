@@ -10,6 +10,7 @@ import { clearLobbyRoute, parseLobbyRoute } from "./lobbyRoutes";
 import { applyDiscordReturn, clearDiscordReturn } from "./tabletop/discordReturn";
 
 import { GameSessionHost } from "./GameSessionHost";
+import { dressRoom } from "./tabletop/deckAppearance";
 import type { TableRenderer } from "./table/session/tablePort";
 import { rendererForPath, rendererPath, type TableRendererMode } from "./tabletop/tabletopRoute";
 
@@ -84,6 +85,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
             setRoom(saved);
             setInvite(sessionStorage.getItem(inviteStorageKey(saved.room_id)) ?? "");
             if (saved.game_id) {
+              dressRoom(result.guest.guest_id, saved);
               setGameId(saved.game_id);
               setScreen("game");
             } else {
@@ -114,6 +116,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
   }, [bootNonce, rendererMode, tabletopEnabled]);
 
   function enterRoom(next: Room, code = "", selection?: SavedDeckSelection) {
+    if (guest && next.game_id) dressRoom(guest.guest_id, next);
     clearLobbyRoute();
     setRoomEntryGeneration((value) => value + 1);
     setRoom(next);
@@ -152,7 +155,8 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
     setScreen("welcome");
   }
 
-  if (screen === "loading") return <main className="loading-screen">
+  const meridian = renderer === "tabletop";
+  if (screen === "loading") return <main className="loading-screen" data-meridian-lobby={meridian || undefined}>
     {bootProblem ? <section className="setup-card">
       <h1>Couldn’t open Null Priority</h1>
       <p>Check that the server is running, then try again.</p>
@@ -160,8 +164,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
       <details><summary>Connection details</summary><p>{bootProblem}</p></details>
     </section> : <div role="status"><div className="spinner" /><p>Opening Null Priority…</p></div>}
   </main>;
-  if (screen === "setup" && system) return <SetupScreen initial={system} onReady={() => { setScreen("loading"); setBootNonce((value) => value + 1); }} />;
-  const meridian = renderer === "tabletop";
+  if (screen === "setup" && system) return <SetupScreen meridian={meridian} initial={system} onReady={() => { setScreen("loading"); setBootNonce((value) => value + 1); }} />;
   if (screen === "welcome") return <Welcome meridian={meridian} onReady={(value) => { setGuest(value); setScreen("lobby"); }} />;
   if (!guest) return null;
   const tableSettingsScope = room?.room_id ?? (screen === "game" ? gameId : "");

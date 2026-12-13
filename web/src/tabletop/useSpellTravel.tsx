@@ -10,7 +10,7 @@ type Pending = Readonly<{
   scope: string; cid: string; face: number; targets: readonly string[];
   before: ReadonlySet<string>; from: DOMRect; revision: number; started: number;
 }>;
-type Flight = Readonly<{ scope: string; ref: string; card: JsonValue; from: DOMRect; to: DOMRect }>;
+type Flight = Readonly<{ scope: string; ref: string; card: JsonValue; view: ProjectedView; from: DOMRect; to: DOMRect }>;
 
 function targetsMatch(row: JsonValue | undefined, selected: readonly string[]) {
   const targets = list(row).map(String).sort();
@@ -24,8 +24,7 @@ export function useSpellTravel(gameId: string, view: ProjectedView | null, enabl
   const moving = useRef<HTMLDivElement>(null);
   const scope = JSON.stringify([gameId, view?.principal, view?.timeline]);
   const stack = list(view?.state.stack);
-  const current = flight && flight.scope === scope && enabled
-    && stack.some(card => record(card).id === flight.ref && !record(card).fd) ? flight : null;
+  const current = flight && flight.scope === scope && enabled && flight.view === view ? flight : null;
 
   function remember(source: string, targets: readonly string[]) {
     if (!enabled || !view?.principal.startsWith("pilot:") || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -58,7 +57,7 @@ export function useSpellTravel(gameId: string, view: ProjectedView | null, enabl
       const row = record(item);
       const origin = record(row.trace).origin;
       return row.kind === "spell" && typeof row.id === "string" && !saved.before.has(row.id)
-        && view.principal === "pilot:" + row.ctl && !row.fd && row.cid === saved.cid
+        && view.principal === "pilot:" + row.ctl && !row.fd && row.n !== "?" && row.cid === saved.cid
         && Number(row.face ?? 0) === saved.face && (origin == null || origin === "hand")
         && targetsMatch(row.targets, saved.targets);
     });
@@ -67,16 +66,22 @@ export function useSpellTravel(gameId: string, view: ProjectedView | null, enabl
     if (expected.length !== 1) return;
     const [card] = expected;
     const ref = String(record(card).id);
+    // The field already owns this cast. Retain the short rail flight only
+    // as a fallback for compact or crowded tables without a tableau.
+    if (document.querySelector('[data-tableau-ref="' + CSS.escape(ref) + '"]')) return;
     const destination = document.querySelector('[data-stack-ref="' + CSS.escape(ref) + '"] :is([data-stack-spell-anchor], .card-tile)');
     if (!destination) return;
     const to = destination.getBoundingClientRect();
     if (!to.width || !to.height || !saved.from.width || !saved.from.height) return;
-    setFlight({ scope, ref, card, from: saved.from, to });
+    setFlight({ scope, ref, card, view, from: saved.from, to });
   }, [enabled, scope, view, stack]);
 
   useLayoutEffect(() => {
     const node = moving.current;
-    if (!current || !node) return;
+    if (!current || !node) {
+      if (flight) setFlight(null);
+      return;
+    }
     const { from, to } = current;
     const animation = node.animate([
       { transform: "translate(" + (from.left - to.left) + "px," + (from.top - to.top) + "px) scale(" +
@@ -85,7 +90,7 @@ export function useSpellTravel(gameId: string, view: ProjectedView | null, enabl
     ], { duration: 235, easing: "cubic-bezier(.22,.78,.28,1)" });
     void animation.finished.then(() => setFlight(previous => previous === current ? null : previous), () => undefined);
     return () => animation.cancel();
-  }, [current]);
+  }, [current, flight]);
 
   return {
     remember,

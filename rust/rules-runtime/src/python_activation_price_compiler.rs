@@ -386,6 +386,48 @@ pub(crate) struct ActivationPriceCompiler;
 
 #[pymethods]
 impl ActivationPriceCompiler {
+    #[staticmethod]
+    fn equip_permission_text(line: &str) -> Option<&'static str> {
+        let normalized = line
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .replace('’', "'")
+            .to_lowercase();
+        match normalized.strip_suffix('.').unwrap_or(&normalized) {
+            "you may activate equip abilities any time you could cast an instant" =>
+                Some("activate_equip_at_instant_any_turn"),
+            "during your turn, you may activate equip abilities any time you could cast an instant"
+            | "as long as it's your turn, you may activate equip abilities any time you could cast an instant" =>
+                Some("activate_equip_at_instant"),
+            "you may pay {0} rather than pay the equip cost of the first equip ability you activate during each of your turns" =>
+                Some("first_equip_zero"),
+            _ => None,
+        }
+    }
+
+    /// CR 117.1b and 702.6a. Timing permissions leave the other Equip restrictions in force.
+    #[staticmethod]
+    fn equip_instant_timing<'py>(
+        host: &Value<'py>,
+        seat: &Value<'py>,
+        source: &Value<'py>,
+        ability: &Value<'py>,
+    ) -> PyResult<bool> {
+        if truth(&ability.getattr("reconfigure")?)?
+            || !Self::activation_matches_cost_scope(host, source, ability, "equip")?
+        {
+            return Ok(false);
+        }
+
+        let permissions = host.py().import("quorune.semantic_runtime.action_permissions")?;
+        let kind = permissions.getattr("ActionPermissionKind")?;
+        let check = permissions.getattr("controller_has_action_permission")?;
+        let own_turn = seat.eq(host.getattr("state")?.getattr("active_player")?)?;
+        Ok((own_turn && truth(&check.call1((host, seat, kind.getattr("ACTIVATE_EQUIP_AT_INSTANT")?))?)?)
+            || truth(&check.call1((host, seat, kind.getattr("ACTIVATE_EQUIP_AT_INSTANT_ANY_TURN")?))?)?)
+    }
+
     /// CR 119.4 and 702.29a. A fixed life price never offers a mana alternative.
     #[staticmethod]
     fn fixed_life_cycling_price(line: &str) -> Option<u8> {

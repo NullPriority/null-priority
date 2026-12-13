@@ -70,7 +70,12 @@ export function planZoneCues(previous: BoardMotion, next: BoardMotion, ownSeat: 
       || Object.values(before).some(player => includesRef(record(player).bf, ref))) continue;
     const origins = Object.values(before).flatMap(player => landOrigins.filter(zone => includesRef(record(player)[zone], ref)));
     const stillAtSource = Object.values(after).some(player => landOrigins.some(zone => includesRef(record(player)[zone], ref)));
-    if (origins.length === 1 && !stillAtSource) cues.push({ kind: "land", seat, ref, origin: origins[0] });
+    if (stillAtSource) continue;
+    if (origins.length === 1) cues.push({ kind: "land", seat, ref, origin: origins[0] });
+    else if (!origins.length && seat !== ownSeat) {
+      // Only the public destination is known. No private slot or zone is inferred.
+      cues.push({ kind: "land", seat, ref, origin: "arrival" });
+    }
   }
   return cues.length > 8 ? [] : cues;
 }

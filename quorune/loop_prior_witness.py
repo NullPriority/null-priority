@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from .characteristic_read_frames import characteristic_read_frame
 from .death_history_names import DEATH_RULES_NAMES_FIELD, capture_departure_rules_names
-from .loop_shortcut import _actions, _at_boundary
+from .loop_shortcut import _actions, _at_boundary, _detached_session
 from .loop_turn_fact_program import LoopTurnFactProgram, prior_native_cycle
 from .shared_creature_type_model import canonical_creature_types
 
@@ -30,8 +30,43 @@ def checked_prior_witness(session: CommanderSession, pattern: _Pattern) -> LoopT
 
     actions = {offer["id"]: offer for offer in _actions(session, pattern.proposer)}
     ping, sacrifice = actions.get(pattern.ping_action), actions.get(pattern.sacrifice_action)
-    if ping is None or sacrifice is None:
+    if not _fixed_action_pair(engine, pattern, moving, feeder, ping, sacrifice):
         return None
+    return witness if current_witness_facts_match(session, pattern, witness) else None
+
+
+def actions_after_departure_match(session: CommanderSession, pattern: _Pattern) -> bool:
+    """Rebuild the next pair against the surviving board without minting a decision."""
+    from .rules.activation.proposal import build_activation_offer
+
+    # Pricing and targeting may update decision diagnostics. Rechecking a
+    # projected segment must not change the ordinary journal or replay hash.
+    engine = _detached_session(session).engine
+    state = engine.state
+    moving, feeder = state.cards[pattern.ballista], state.cards[pattern.feeder]
+    offers = []
+    with characteristic_read_frame(engine):
+        for source, action in ((moving, pattern.ping_action), (feeder, pattern.sacrifice_action)):
+            if source.zone != "battlefield" or source.controller != pattern.proposer or source.phased_out:
+                return False
+            abilities = engine._activated_abilities(source)
+            ability = next((row for row in abilities if f"activate:{source.ref}:{row.ability_id}" == action), None)
+            if ability is None:
+                return False
+            result = build_activation_offer(engine, pattern.proposer, source, ability, _catalog=abilities)
+            if result.status != "payable" or result.offer is None:
+                return False
+            offers.append(result.offer.to_dict())
+        return _fixed_action_pair(engine, pattern, moving, feeder, *offers)
+
+
+def _fixed_action_pair(engine, pattern, moving, feeder, ping, sacrifice) -> bool:
+    if ping is None or sacrifice is None:
+        return False
+    groups = (ping.get("target_schema") or {}).get("groups") or ()
+    if not any(group.get("id") == pattern.target_group and pattern.target in group.get("legal_refs", ())
+               for group in groups):
+        return False
     price = ping.get("cost_summary") or {}
     removal = price.get("remove_source_counter") or {}
     cost = sacrifice.get("cost_summary") or {}
@@ -40,7 +75,7 @@ def checked_prior_witness(session: CommanderSession, pattern: _Pattern) -> LoopT
             or removal.get("counter_name") != "+1/+1" or set(cost) != {"choose_cost"} or len(choices) != 1
             or choices[0].get("k") != "sacrifice_one" or choices[0].get("n") != 1
             or moving.ref not in (choices[0].get("legal_refs") or [])):
-        return None
+        return False
     with characteristic_read_frame(engine):
         for source, offer, effect in (
             (moving, ping, {"op": "damage", "source": "$source", "target": "$target.0", "amount": 1}),
@@ -53,8 +88,8 @@ def checked_prior_witness(session: CommanderSession, pattern: _Pattern) -> LoopT
             if (ability is None or ability.activation_limit is not None or ability.activation_conditions
                     or ability.sorcery_speed or any(ability.mana.values())
                     or program is None or program.effects != [effect] or not engine.semantic_program_is_current_trusted(program)):
-                return None
-    return witness if current_witness_facts_match(session, pattern, witness) else None
+                return False
+    return True
 
 
 def current_witness_facts_match(session: CommanderSession, pattern: _Pattern, witness: LoopTurnFactProgram) -> bool:

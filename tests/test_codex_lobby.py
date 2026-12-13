@@ -529,6 +529,7 @@ class CodexLobbyTests(TestCase):
         _, used, _, generation = store.reserve_codex_call(game_id, "B")
         with store._connection(write=True):
             store.remember_codex_thread(game_id, "B", old_id, used, generation)
+            store.remember_codex_thread(game_id, "B", old_id, used, generation, bind_if_missing=False)
             with self.assertRaises(StoreConflict):
                 store.remember_codex_thread(game_id, "B", new_id, used, generation)
             with self.assertRaises(StoreConflict):
@@ -538,6 +539,8 @@ class CodexLobbyTests(TestCase):
         self.assertEqual((old_id, used + 1, True, generation), store.reserve_codex_call(game_id, "B"))
         store.forget_codex_thread(game_id, "B", old_id, used + 1, generation)
         self.assertEqual((None, used + 2, True, generation + 1), store.reserve_codex_call(game_id, "B"))
+        with self.assertRaises(StoreConflict):
+            store.remember_codex_thread(game_id, "B", old_id, used + 2, generation + 1, bind_if_missing=False)
         with self.assertRaises(StoreConflict):
             store.remember_codex_thread(game_id, "B", old_id, used + 2, generation)
         store.remember_codex_thread(game_id, "B", new_id, used + 2, generation + 1)

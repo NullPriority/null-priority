@@ -41,6 +41,7 @@ export type SceneSeat = Readonly<{
   name: string;
   life: number;
   hand: number;
+  knownHandCount?: number;
   counterSummary?: string;
   accent: string;
   active?: boolean;
@@ -156,6 +157,34 @@ const opponentZones = ["cmd", "ex", "lib", "gy"] as const;
 export function layoutBoard(
   size: Size, seats: readonly SceneSeat[], localSeat: string, pages: Readonly<Record<string, number>>, perspective = true, playWidth = size.width, bottomInset = 0, topInset = 0,
 ): BoardLayout {
+  // Pack one logical table at every desktop resolution. Scale placements,
+  // guides and hit regions together, before they reach the perspective camera.
+  const scale = Math.max(1, Math.min(size.width / 1250, size.height / 832, 3));
+  if (scale <= 1) return arrangeBoard(size, seats, localSeat, pages, perspective, playWidth, bottomInset, topInset);
+  const logical = { width: size.width / scale, height: size.height / scale };
+  const layout = arrangeBoard(logical, seats, localSeat, pages, perspective, playWidth / scale, bottomInset / scale, topInset / scale);
+  // Card thickness and the outer nine-pixel inset stay in screen units.
+  const baseline = (box: Size, inset: number) => {
+    const bottom = { x: 0, y: box.height - inset - 9 };
+    return perspective ? unprojectPoint(bottom, box, faceHeight + 2).y : bottom.y;
+  };
+  const adjustment = baseline(size, bottomInset) - scale * baseline(logical, bottomInset / scale);
+  const lower = layout.seats.find(seat => seat.local)?.y ?? logical.height;
+  const point = (p: Point) => ({ x: p.x * scale, y: p.y * scale + (p.y >= lower ? adjustment : 0) });
+  const rect = <T extends Rect>(r: T): T => ({ ...r, ...point(r), width: r.width * scale, height: r.height * scale });
+  return {
+    seats: layout.seats.map(row => ({ ...rect(row), avatar: rect(row.avatar), header: rect(row.header),
+      zoneDock: row.zoneDock && { ...rect(row.zoneDock), compact: row.zoneDock.compact.map(rect) } })),
+    lanes: layout.lanes.map(rect),
+    cards: layout.cards.map(rect),
+    guides: layout.guides.map(row => ({ ...row, from: point(row.from), to: point(row.to) })),
+  };
+}
+
+function arrangeBoard(
+  size: Size, seats: readonly SceneSeat[], localSeat: string, pages: Readonly<Record<string, number>>,
+  perspective: boolean, playWidth: number, bottomInset: number, topInset: number,
+): BoardLayout {
   const result: BoardLayout = { seats: [], cards: [], lanes: [], guides: [] };
   if (size.width < 20 || size.height < 20 || !seats.length) return result;
   const local = seats.find(seat => seat.id === localSeat) ?? seats[0];
@@ -183,7 +212,9 @@ export function layoutBoard(
     const avatarSize = Math.min(own ? 87 : 74, Math.max(28, height * (own ? 0.26 : 0.22)), width * 0.22);
     const space = Math.max(6, Math.min(12, size.width * 0.007));
     const rows = own ? 2 : 3;
-    const wellLimit = (height - avatarSize - 48 - (rows - 1) * space) / (1.38 * rows);
+    // Allow the life plinth and anonymous hand to clear even the first
+    // opponent's projected command zone on a compact phone.
+    const wellLimit = (height - avatarSize - (own ? 55 : 66) - (rows - 1) * space) / (1.38 * rows);
     const well = Math.floor(Math.max(20, Math.min(width * (own ? 0.075 : 0.155), wellLimit, own ? 102 : 79)));
     const wellHeight = Math.floor(well * 1.38);
     const headerHeight = Math.min(own ? 37 : 48, Math.max(28, height * 0.12));
@@ -349,7 +380,7 @@ export function perspectivePoint(point: Point, size: Size, height: number): Poin
   };
 }
 
-function unprojectPoint(point: Point, size: Size, height: number): Point {
+export function unprojectPoint(point: Point, size: Size, height: number): Point {
   const distance = perspectiveDistance(size.height);
   const dy = point.y - size.height / 2;
   const depth = dy * (distance - height / Math.cos(pitch)) / (distance + dy * Math.tan(pitch));

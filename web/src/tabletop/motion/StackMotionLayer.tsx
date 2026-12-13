@@ -122,7 +122,8 @@ function mount(layer: HTMLElement, owner: Window, root: HTMLElement, origin: DOM
   }
   layer.append(node);
   let flight: Animation | undefined;
-  if (landing && cue.arrival) {
+  const slammed = cue.arrival?.zone === "bf" && root.querySelector('[data-slam-ref="' + CSS.escape(cue.ref) + '"]');
+  if (landing && cue.arrival && !slammed) {
     const from = reduced ? undefined : slot?.artwork;
     const end = position(landing.box);
     const outline = owner.document.createElement("span");
@@ -177,7 +178,12 @@ export function StackMotionLayer({ motion, renderer }: { motion?: BoardMotion; r
       root.removeEventListener("scroll", remeasure, true);
       owner.document.removeEventListener("visibilitychange", clear);
       media.removeEventListener("change", clear);
-      clear();
+      // Switching from the fallback board to WebGL invalidates pixel anchors,
+      // not the just-announced stack result. Keep its view watermark so the
+      // next layout can remeasure without clearing or replaying the notice.
+      for (const item of active.current.values()) remove(owner, item);
+      active.current.clear();
+      presented.current?.slots.clear();
     };
   }, [renderer]);
 

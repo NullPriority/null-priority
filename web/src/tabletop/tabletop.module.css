@@ -1,11 +1,11 @@
 .anchor {
   position: absolute;
   inset: auto 0 0;
-  height: min(85dvh, 920px);
+  height: min(85dvh, max(920px, 72dvh));
   z-index: 6;
   pointer-events: none;
-  --command-position: clamp(116px, 16.5%, 248px);
-  --offer-size: clamp(87px, 8.06vw, 134px);
+  --command-position: max(116px, 16.5%);
+  --offer-size: clamp(87px, 8.06vw, max(134px, 13.6dvh));
   --zone-rail-width: min(45%, calc(var(--zone-card-count) * (var(--offer-size) + 6px) + 7px));
   --command-rail-width: min(25%, calc(var(--commander-card-count) * (var(--offer-size) + 6px) + 7px));
 }
@@ -15,7 +15,13 @@
 .anchor[data-zone-offers] .hand { inset-inline-end: calc(var(--zone-rail-width) + 9px); }
 
 @media (max-width: 900px) {
-  .anchor[data-command-offers] .hand, .anchor[data-zone-offers] .hand { inset-inline: 0; }
+  .anchor {
+    --offer-size: clamp(54px, 15vw, 82px);
+    --zone-rail-width: min(25%,calc(var(--offer-size) + 8px));
+    --command-rail-width: min(25%,calc(var(--offer-size) + 8px));
+  }
+  .anchor[data-command-offers] .hand { inset-inline-start: calc(7px + var(--command-rail-width)); }
+  .anchor[data-zone-offers] .hand { inset-inline-end: calc(7px + var(--zone-rail-width)); }
 }
 
 :global(.game-shell[data-tabletop]) :global(.hand-panel[data-tabletop-fan]) {

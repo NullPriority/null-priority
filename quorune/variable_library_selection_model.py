@@ -20,6 +20,7 @@ DEVOTION_LIBRARY_WIN_VERSION = 5
 COMBAT_DAMAGE_CREATURE_LAND_VERSION = 6
 KICKED_LAND_COUNT_SELECTION_VERSION = 7
 COMBAT_DAMAGE_SUBTYPE_CREATURE_ENTRY_VERSION = 8
+PRIVATE_DAMAGE_WINDOW_TO_HAND_VERSION = 9
 DEVOTION_LIBRARY_WIN_CAPABILITY = "library.select.devotion_top_then_win"
 DEVOTION_LIBRARY_WIN_TEMPLATE = "devotion-library-top-then-win-v1"
 _FIELDS = {'op','schema_version','player','look_count','public_reveal','selected_reveal',
@@ -229,7 +230,49 @@ def _validate_devotion_library_win(effect, *, resolved):
         raise ValueError("Devotion selection requires the original private top selection and win comparison")
 
 
+def private_damage_window_to_hand_effect(subtype, count=None, *, player="$controller"):
+    from .rules.library_selection_capability_shapes import revealed_to_hand_random_bottom_selection
+    from .scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+
+    if count is None:
+        count = ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT).to_dict()
+    return {
+        **revealed_to_hand_random_bottom_selection(count, subtype, player=player),
+        "op": VARIABLE_LIBRARY_SELECTION_OPERATION,
+        "schema_version": PRIVATE_DAMAGE_WINDOW_TO_HAND_VERSION,
+    }
+
+
+def uses_private_damage_window_to_hand(effect):
+    return isinstance(effect, Mapping) and (
+        effect.get("op"), effect.get("schema_version")
+    ) == (VARIABLE_LIBRARY_SELECTION_OPERATION, PRIVATE_DAMAGE_WINDOW_TO_HAND_VERSION)
+
+
+def _damage_window_planeswalker_subtype(effect):
+    from .rules.library_selection_capability_shapes import closed_damage_window_subtype
+
+    return closed_damage_window_subtype(effect)
+
+
+def _validate_private_damage_window_to_hand(effect, *, resolved):
+    subtype = _damage_window_planeswalker_subtype(effect)
+    count, player = effect.get("look_count"), effect.get("player")
+    if (type(player) is not str or not player or player.strip() != player
+            or resolved and (type(count) is not int or count < 0 or player.startswith("$"))
+            or not resolved and player != "$controller"
+            or type(effect.get("schema_version")) is not int
+            or effect.get("public_reveal") is not False or effect.get("selected_reveal") is not True
+            or any(type(effect.get(field)) is not int for field in ("minimum", "maximum"))
+            or FrozenMap(effect) != FrozenMap(private_damage_window_to_hand_effect(
+                subtype, count if resolved else None, player=player))):
+        raise ValueError("The private damage window requires the original committed amount and eligible take")
+
+
 def validate_variable_library_selection(effect,*,resolved=False):
+    if uses_private_damage_window_to_hand(effect):
+        _validate_private_damage_window_to_hand(effect, resolved=resolved)
+        return
     if uses_kicked_land_count_selection(effect):
         _validate_kicked_land_count_selection(effect, resolved=resolved)
         return
@@ -287,6 +330,12 @@ def fixed_selection_for_resolved_count(effect):
     validate_variable_library_selection(effect,resolved=True)
     count=effect['look_count']
     if count==0:return None
+    if uses_private_damage_window_to_hand(effect):
+        from .rules.library_selection_capability_shapes import revealed_to_hand_random_bottom_selection
+
+        return revealed_to_hand_random_bottom_selection(
+            count, _damage_window_planeswalker_subtype(effect), player=effect["player"],
+        )
     if uses_combat_damage_creature_land_selection(effect):
         from .library_battlefield_model import revealed_creature_and_land_entry_effect
 
@@ -328,6 +377,10 @@ def variable_library_selection_payload_dependencies(value):
     if not isinstance(value,Mapping) or value.get('op')!=VARIABLE_LIBRARY_SELECTION_OPERATION:return ()
     validate_variable_library_selection(value)
     exact = (VARIABLE_LIBRARY_SELECTION_CAPABILITY, 'library.select.fixed_controller')
+    if uses_private_damage_window_to_hand(value):
+        from .scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
+
+        return (*exact, SCALAR_AMOUNT_CAPABILITY)
     if uses_kicked_land_count_selection(value):
         return (*exact, "casting.kicker.fixed_mana", "quantity_expression.public_query_effect_amount")
     if uses_combat_damage_creature_land_selection(value):

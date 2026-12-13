@@ -95,6 +95,17 @@ function seatName(seat: SceneSeat) {
   return seat.name === label ? label : label + ", " + seat.name;
 }
 
+function PanelLabel({ text, short, icon }: { text: string; short: string; icon: string }) {
+  return <>
+    <span className={styles.panelName}>{text}</span>
+    <span className={styles.glyph} aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
+        strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d={icon} /></svg>
+      {short}
+    </span>
+  </>;
+}
+
 export function CompactTableControls({ seats, out, local, opponent, onSeat, panel, onPanel, onHand }: {
   seats: readonly SceneSeat[];
   out?: readonly OutSeat[];
@@ -118,12 +129,12 @@ export function CompactTableControls({ seats, out, local, opponent, onSeat, pane
     </div>
     {onPanel && <div className={styles.panels} role="group" aria-label="Table panels">
       <button type="button" aria-controls="meridian-table-panel" aria-expanded={panel === "viewer"}
-        onClick={event => onPanel("viewer", event.currentTarget)}>Card viewer</button>
+        onClick={event => onPanel("viewer", event.currentTarget)} aria-label="Card viewer"><PanelLabel text="Card viewer" short="View" icon="M2 12Q12 -2 22 12Q12 26 2 12Z M15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12" /></button>
       <button type="button" aria-controls="meridian-table-panel" aria-expanded={panel === "activity"}
-        onClick={event => onPanel("activity", event.currentTarget)}>Activity and stack</button>
+        onClick={event => onPanel("activity", event.currentTarget)} aria-label="Activity and stack"><PanelLabel text="Activity and stack" short="Log" icon="M3 6H6 M9 6H21 M3 12H6 M9 12H18 M3 18H6 M9 18H21" /></button>
       <button type="button" aria-controls="meridian-table-panel" aria-expanded={panel === "zones"}
-        onClick={event => onPanel("zones", event.currentTarget)}>Zones</button>
-      {onHand && <button type="button" onClick={onHand}>Hand</button>}
+        onClick={event => onPanel("zones", event.currentTarget)} aria-label="Zones"><PanelLabel text="Zones" short="Zones" icon="M3 3H10V10H3Z M14 3H21V10H14Z M3 14H10V21H3Z M14 14H21V21H14Z" /></button>
+      {onHand && <button type="button" onClick={onHand} aria-label="Hand"><PanelLabel text="Hand" short="Hand" icon="M8 5H16V20H8Z M5 8L2 9L5 20 M19 8L22 9L19 20" /></button>}
     </div>}
   </div>;
 }

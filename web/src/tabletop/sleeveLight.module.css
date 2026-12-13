@@ -1,0 +1,37 @@
+.light {
+  --strength: .27;
+  --size: 38%;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  opacity: 0;
+  animation: pulse 1.28s .12s ease-out;
+}
+.light[data-rank="1"] { --strength: .48; --size: 48%; }
+.light[data-rank="2"] { --strength: .72; --size: 58%; }
+.light[data-rank="3"] { --strength: .95; --size: 70%; }
+.light::before {
+  content: "";
+  position: absolute;
+  width: var(--size);
+  aspect-ratio: 1;
+  top: 36.4%;
+  left: 50%;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: conic-gradient(transparent 5%,#95fffd, #fffde6 32%, transparent 40% 76%, #ffe499, transparent);
+  mask-image: radial-gradient(closest-side, transparent 38%, black 55%, transparent);
+  animation: orbit 1.28s .12s ease-out;
+}
+.light[data-sleeve="Nightbloom"]::before {
+  top: 45.8%;
+  background: repeating-conic-gradient(#ffe299, #f980fa 8deg, transparent 17deg 30deg);
+  mask-image: radial-gradient(closest-side, transparent 12%, black 33%, transparent 95%);
+  animation-name: bloom;
+}
+@keyframes pulse { 28% { opacity: var(--strength); } }
+@keyframes orbit { from { transform: rotate(-205deg); } }
+@keyframes bloom { from { transform: scale(.42); } to { transform: scale(1.6); } }
+@media (prefers-reduced-motion: reduce) { .light, .light::before { display: none; animation: none; } }

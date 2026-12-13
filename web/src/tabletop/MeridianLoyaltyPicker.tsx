@@ -1,66 +1,116 @@
 import { useLayoutEffect, useRef } from "react";
-import { asList, asRecord, cardName } from "../CardSurface";
+import { asRecord, cardName } from "../CardSurface";
 import { LoyaltyIcon, loyaltyRule, ManaText, type LoyaltyCost } from "../ManaText";
 import type { JsonValue, LegalAction } from "../generated/protocol";
 import type { ProjectedView } from "../protocol";
-import { actionTitle } from "../tablePresentation";
-import styles from "./meridianFrame.module.css";
+import { AbilityResources } from "./AbilitySummary";
+import { activationText, activationCosts } from "../tablePresentation";
+import { visibleCardRules } from "../table/inspection/visibleCardRules";
 
-function offeredLoyalty(action: LegalAction): LoyaltyCost | undefined {
-  if (action.action !== "activate") return;
-  const price = asRecord(action.cost_summary as JsonValue | undefined);
-  if (price.loyalty_x === true) return "-X";
-  return typeof price.loyalty === "number" ? price.loyalty : undefined;
-}
+type Row = { price: string; effect: string; loyalty?: LoyaltyCost; action?: LegalAction };
 
-function abilitiesFor(card: JsonValue, view: ProjectedView, actions: readonly LegalAction[]) {
+function printedRows(card: JsonValue, view: ProjectedView): Row[] {
   const value = asRecord(card);
-  const name = cardName(card);
-  const definition = typeof value.cid === "string" ? view.definitions[value.cid] : undefined;
-  const face = asRecord(asList(definition?.faces)[Number(value.face ?? 0)]);
-  const oracle = String(value.o ?? face.o ?? definition?.o ?? "");
-  const printed = oracle.split(/\r?\n| \/ /).map(line => loyaltyRule(line.trim())).filter(rule => rule !== undefined);
-  const available = actions.flatMap(action => {
-    const cost = offeredLoyalty(action);
-    return cost === undefined ? [] : [{ cost, text: actionTitle(action).replace(name + " — ", ""), action }];
-  });
-  const rows = printed.map(rule => {
-    const sameCost = available.filter(offer => offer.cost === rule.cost);
-    const matching = sameCost.find(offer => offer.text === rule.text)
-      ?? (sameCost.length === 1 && printed.filter(ability => ability.cost === rule.cost).length === 1 ? sameCost[0] : undefined);
-    if (matching) available.splice(available.indexOf(matching), 1);
-    return { ...rule, action: matching?.action };
-  });
-  return [...rows, ...available];
+  if (value.fd || value.n === "?") return [];
+  const definition = view.definitions[String(value.cid ?? "")];
+  const { oracle, display } = visibleCardRules(value, definition);
+  const live = display.text_mode === "override" ? display.text : display.text_mode ? undefined : oracle;
+  if (typeof live !== "string" || !live.trim()) return [];
+  const lines = live.split(/\r?\n| \/ /).map(line => line.trim());
+  const rows: Row[] = [];
+  for (const [index, line] of lines.entries()) {
+    const loyalty = loyaltyRule(line);
+    if (loyalty) {
+      rows.push({ loyalty: loyalty.cost, price: "", effect: loyalty.text });
+      continue;
+    }
+    const match = /^(?:[^{}:]+ — )?([^:]+):\s+(.+)$/.exec(line);
+    if (!match || !/^(?:\{|Pay |Sacrifice |Remove |Discard |Exile |Tap |Return |Put |Mill |[Ll]evel up )/.test(match[1])) continue;
+    const level = /^Level \d+$/i.test(match[2]) && lines[index + 1];
+    rows.push({ price: match[1], effect: level ? match[2] + " · " + level : match[2] });
+  }
+  return rows;
 }
 
-export function MeridianLoyaltyPicker({ card, view, actions, choose, close }: {
+export function hasAbilityMenu(card: JsonValue, view: ProjectedView) {
+  return printedRows(card, view).length > 1;
+}
+
+export function canPreviewAbilities(card: JsonValue, view: ProjectedView) {
+  return printedRows(card, view).some(row => row.loyalty !== undefined || !/^Add (?:\{|one mana)/.test(row.effect));
+}
+
+// Printed text is only a preview. Never fabricate a command or substitute a
+// same-cost ability. Use the current scoped offer for both price and effect.
+function rowsFor(card: JsonValue, view: ProjectedView, actions: readonly LegalAction[]) {
+  const name = cardName(card);
+  const offers: Row[] = actions.map(action => {
+    const price = asRecord(action.cost_summary as JsonValue | undefined);
+    const loyalty = price.loyalty_x ? "-X" : typeof price.loyalty === "number" ? price.loyalty : undefined;
+    const { effect } = activationText(action, name);
+    const cost = activationCosts(action).filter(item => loyalty === undefined || !item.endsWith(" loyalty"))
+      .map(item => item === "Tap this card" ? "{T}" : item).join(" · ").replace(/\} · \{/g, "}{");
+    return { price: cost, effect, loyalty, action };
+  });
+  const printed = printedRows(card, view);
+  const rows: Row[] = [];
+  for (const hint of printed) {
+    const found = offers.findIndex(row => row.loyalty === hint.loyalty && (row.effect === hint.effect
+      || (/^Level \d+$/i.test(row.effect) && hint.effect.startsWith(row.effect + " · "))));
+    if (found >= 0) {
+      const row = offers.splice(found, 1)[0];
+      rows.push({ ...row, effect: hint.effect });
+    } else {
+      rows.push(hint);
+    }
+  }
+  return [...rows, ...offers];
+}
+
+export function PermanentAbilities({ card, view, actions, choose, close, waiting }: {
   card: JsonValue;
   view: ProjectedView;
   actions: readonly LegalAction[];
-  choose: (action: LegalAction) => void;
+  choose: (action: LegalAction, button: HTMLButtonElement) => void;
   close: () => void;
+  waiting: boolean;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => { dialog.current?.showModal(); }, []);
+  const panel = useRef<HTMLDivElement>(null);
   const name = cardName(card);
   const loyalty = asRecord(asRecord(card).ctr).loyalty;
-  const abilities = abilitiesFor(card, view, actions);
-  const otherActions = actions.filter(action => offeredLoyalty(action) === undefined);
-  return <dialog ref={dialog} className={styles.loyaltyPicker} aria-label={name + " loyalty abilities"}
-    onCancel={event => { event.preventDefault(); close(); }}>
+  const rows = rowsFor(card, view, actions);
+  const walker = typeof loyalty === "number" || rows.some(row => row.loyalty !== undefined);
+  useLayoutEffect(() => {
+    const prior = document.activeElement;
+    const node = panel.current;
+    node?.focus({ preventScroll: true });
+    return () => {
+      if (prior instanceof HTMLElement && prior.isConnected && node?.contains(document.activeElement)) {
+        prior.focus({ preventScroll: true });
+      }
+    };
+  }, [name]);
+  return <div ref={panel} role="dialog" tabIndex={-1} data-ability="picker"
+    aria-label={name + (walker ? " loyalty abilities" : " abilities")}
+    onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } }}>
     <header>
       <h2>{name}</h2>
-      {typeof loyalty === "number" && <LoyaltyIcon value={loyalty} current />}
-      <button type="button" className="secondary-button" onClick={close}>Close</button>
+      <AbilityResources source={card} actions={actions} view={view} />
+      <span role="status" className="ability-window" data-ready={actions.length > 0 || undefined}>
+        {waiting ? "Will hold when available" : actions.length ? "Priority held" : "No ability available"}
+      </span>
     </header>
-    {abilities.length === 0 && <p>No loyalty abilities are available.</p>}
-    {abilities.map(({ cost, text, action }, index) => <button type="button" key={action?.id ?? index}
-      disabled={!action} onClick={() => { if (action) choose(action); }}>
-      <LoyaltyIcon value={cost} /><ManaText text={text} />
-    </button>)}
-    {otherActions.map(action => <button type="button" key={action.id} onClick={() => choose(action)}>
-      <ManaText text={actionTitle(action)} />
-    </button>)}
-  </dialog>;
+    <div className="ability-options">
+      {rows.map(({ price, effect, loyalty, action }, index) => {
+        const long = price.replace(/\{[^{}]+\}|[, ]/g, "").length > 0 || price.length > 12;
+        return <button type="button" key={action?.id ?? "preview-" + index} data-long-cost={long || undefined}
+          disabled={!action} onClick={event => { if (action) choose(action, event.currentTarget); }}>
+          {loyalty !== undefined && <LoyaltyIcon value={loyalty} />}
+          {price && <ManaText text={price} className="ability-row-cost" />}
+          <ManaText text={effect} className="ability-row-effect" />
+        </button>;
+      })}
+    </div>
+    <button type="button" className="secondary-button" onClick={close}>Cancel</button>
+  </div>;
 }

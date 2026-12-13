@@ -21,6 +21,11 @@
   font: 650 11px/1.2 system-ui, sans-serif;
   pointer-events: none;
 }
+.values[data-outcome-damage]:not([data-outcome-ref]):not([data-outcome-commander]) {
+  translate: -50% calc(-100% - clamp(5px, .55vh, 12px));
+  font-size: clamp(11px, .87vh, 19px);
+  padding: .09em .36em;
+}
 .values span { white-space: nowrap; }
 .values [data-life-change="loss"] { color: #ffab93; }
 .values [data-life-change="gain"] { color: #a9efd1; }

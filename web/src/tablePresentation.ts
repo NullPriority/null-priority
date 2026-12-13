@@ -88,6 +88,14 @@ export function publicEventSummary(
   event: Pick<PublicGameEvent, "code" | "summary">,
   cardLabel?: (ref: string) => string | undefined,
 ): string {
+  if (event.code === "replacement.apply") {
+    const change = /^S\d+ replaced the zone change for ([ABCDT]\d+)\.$/.exec(event.summary);
+    if (change) {
+      const name = cardLabel?.(change[1]);
+      const visible = name && name !== change[1] && name !== "?" && name !== "Unavailable object";
+      return `A replacement effect changed where ${visible ? name : "the card"} moved.`;
+    }
+  }
   if (event.code === "step.begin") {
     const step = /^(\d+):(\w+)\/(\w+)\.$/.exec(event.summary);
     if (!step) return "The turn advanced.";
@@ -227,10 +235,88 @@ export function manaCostOptionLabels(action: LegalAction): Record<string, string
   }));
 }
 
-export function activationCostLabel(action: LegalAction): string {
+function counterPayment(value: JsonValue, verb: "Remove" | "Put"): string {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+  if (value.schema_version === 2 && value.counter_name === null && (value.amount === 1 || value.amount === 2))
+    return value.amount === 1 ? "Remove a counter" : "Remove 2 counters";
+  const count = verb === "Put" && value.schema_version === 1 && value.recipient_scope === "source" ? 1
+    : value.schema_version === 3 && value.amount === 0 ? "X" : value.amount;
+  if ((!count || (count !== "X" && typeof count !== "number")) || typeof value.counter_name !== "string") return "";
+  return `${verb} ${count} ${value.counter_name} counter${count === 1 ? "" : "s"}${verb === "Put" ? " on this card" : ""}`;
+}
+
+export function paymentPrompt(action: LegalAction, label: string, count: number) {
+  const price = (action.cost_summary ?? {}) as Record<string, JsonValue>;
+  const raw = Array.isArray(price.choose_cost) ? price.choose_cost[0] : undefined;
+  const choice = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const query = choice.q && typeof choice.q === "object" && !Array.isArray(choice.q) ? choice.q : {};
+  const required = Array.isArray(query.types_all) && query.types_all.length ? query.types_all : query.types_any;
+  const exact = !choice.predicate_union && Array.isArray(required) && required.length === 1 ? required[0] : "";
+  const kind = /\b(creature|artifact|enchantment|planeswalker|land|permanent|token|battle|instant|sorcery|card)s?\b/i.exec(String(choice.t || exact || label))?.[1]?.toLowerCase();
+  const outside = choice.z ? choice.z !== "battlefield" : /^(Discard\b|Exile from your (?:hand|graveyard))/.test(label);
+  const noun = kind && kind !== "card" ? kind + (outside ? " card" : "")
+    : !outside && (choice.z === "battlefield" || /^(Sacrifice|Tap)\b/.test(label)) ? "permanent" : "card";
+  const another = choice.other || (query.exclude_ref && query.exclude_ref === action.source);
+  const article = another ? "another" : /^[aeiou]/.test(noun) ? "an" : "a";
+  const plural = noun + (count === 1 ? "" : "s");
+  const amount = count === 1 ? `${article} ${noun}` : `${count} ${another ? "other " : ""}${plural}`;
+  const payment = /^(Sacrifice|Discard|Tap|Exile|Return)(?:$| (?:from |to owner's hand))/.test(label)
+    ? label.replace(/^\w+/, verb => verb + " " + amount) : label;
+  return { payment, prompt: `Choose ${count} ${plural}` };
+}
+
+// Only the server's explicit attachment payment identifies a granting object.
+// The engine appends its public name and reference to the effect label.
+export function activationText(action: LegalAction, name?: string) {
+  const label = actionTitle(action);
+  const prefix = name && name + " — ";
+  const effect = prefix && label.startsWith(prefix) ? label.slice(prefix.length) : label;
+  const price = (action.cost_summary ?? {}) as Record<string, JsonValue>;
+  const grant = price.granting_attachment;
+  if (grant && typeof grant === "object" && !Array.isArray(grant)
+    && typeof grant.kind === "string" && typeof grant.card === "string") {
+    const verb = grant.kind.charAt(0).toUpperCase() + grant.kind.slice(1);
+    const start = effect.lastIndexOf(" — " + verb + " ");
+    const suffix = " (" + grant.card + ")";
+    if (start >= 0 && effect.endsWith(suffix)) {
+      return { effect: effect.slice(0, start), attachment: effect.slice(start + 3, -suffix.length) };
+    }
+    return { effect, attachment: verb + " the granting attachment" };
+  }
+  return { effect, attachment: "" };
+}
+
+// Activation prices are scoped to exact, grouped target assignments on the
+// action. A cast instead gets its price clauses from its chosen form variant.
+export function activationTargetQuote(action: LegalAction, groups: Record<string, JsonValue>, modes: JsonValue[], option?: JsonValue) {
+  const costs = action.target_costs as JsonValue | undefined;
+  if (!costs || typeof costs !== "object" || Array.isArray(costs) || !Array.isArray(costs.prices)) return;
+  const same = (a: JsonValue, b: JsonValue) => {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    const sorted = [...b].sort();
+    return [...a].sort().every((ref, i) => ref === sorted[i]);
+  };
+  const quotes = new Set<string>();
+  for (const row of costs.prices) {
+    if (!row || typeof row !== "object" || Array.isArray(row) || !same(row.modes ?? [], modes)) continue;
+    if (row.cost_option !== undefined && row.cost_option !== option) continue;
+    const targets = row.targets;
+    if (!targets || typeof targets !== "object" || Array.isArray(targets)) continue;
+    const keys = new Set([...Object.keys(groups), ...Object.keys(targets)]);
+    if (![...keys].every(key => same(groups[key] ?? [], targets[key] ?? [])) || typeof row.label !== "string") continue;
+    quotes.add([row.label, row.life_payment ? `${row.life_payment} life` : "",
+      row.snow_payment ? `${row.snow_payment} snow mana` : ""].filter(Boolean).join(", "));
+  }
+  // A sparse witness set or multiple reduction orders cannot supply one exact quote.
+  return quotes.size === 1 ? [...quotes][0] : undefined;
+}
+
+export function activationCosts(action: LegalAction, includeCardChoice = true, quote?: string): string[] {
   const price = (action.cost_summary ?? {}) as Record<string, JsonValue>;
   const loyalty = typeof price.loyalty === "number" ? price.loyalty : null;
-  const symbols = manaRequirementSymbols(price.m);
+  const x = typeof price.announced_x_symbols === "number" ? Math.min(20, Math.max(0, price.announced_x_symbols)) : 0;
+  const symbols = action.target_costs && !quote ? "Mana varies by target"
+    : "{X}".repeat(x) + (quote?.replace(/^Pay (?=\{)/, "") || manaRequirementSymbols(price.m));
   const selectedCost = action.form?.fields.find((field) => field.name === "cost_cards");
   const options = action.form?.variants?.options;
   const choices = Array.isArray(options) ? options.map((option) =>
@@ -238,15 +324,28 @@ export function activationCostLabel(action: LegalAction): string {
   return [
     symbols || choices.join(" / "),
     price.tap ? "Tap this card" : "",
+    price.exert_source ? "Exert this card" : "",
+    activationText(action).attachment,
     price.sac_self ? "Sacrifice this card" : "",
     price.discard_self ? "Discard this card" : "",
     price.exile_self ? "Exile this card" : "",
     price.life ? `Pay ${price.life} life` : "",
-    price.energy ? `Pay ${price.energy} energy` : "",
-    loyalty === null ? "" : `${loyalty > 0 ? "+" : loyalty < 0 ? "−" : ""}${Math.abs(loyalty)} loyalty`,
+    price.announced_energy_reanimation ? "Pay X energy" : price.energy ? `Pay ${price.energy} energy` : "",
+    price.discard_hand ? "Discard your hand" : "",
+    price.loyalty_x ? "−X loyalty" : loyalty === null ? "" : `${loyalty > 0 ? "+" : loyalty < 0 ? "−" : ""}${Math.abs(loyalty)} loyalty`,
     price.random_discard ? `Discard ${price.random_discard} ${price.random_discard === 1 ? "card" : "cards"} at random` : "",
-    selectedCost?.label ? String(selectedCost.label) : "",
-  ].filter(Boolean).join(" · ");
+    counterPayment(price.remove_source_counter, "Remove"),
+    counterPayment(price.place_source_counter, "Put"),
+    price.return_self_to_hand ? "Return this card to hand" : "",
+    price.bottom_library_self ? "Put this card on the bottom of your library" : "",
+    price.exile_library_top ? "Exile the top card of your library" : "",
+    price.mill_library ? `Mill ${price.mill_library}` : "",
+    includeCardChoice && selectedCost?.label ? paymentPrompt(action, String(selectedCost.label), Number(selectedCost.maximum ?? 1)).payment : "",
+  ].filter(Boolean);
+}
+
+export function activationCostLabel(action: LegalAction): string {
+  return activationCosts(action).join(" · ");
 }
 
 export function needsActivationConfirmation(action: LegalAction): boolean {
@@ -321,6 +420,13 @@ export const MACRO_PHASES = [
 ] as const;
 
 export type MacroPhase = typeof MACRO_PHASES[number]["id"];
+
+// Sequence numbers identify engine transitions, including extra turns. Never
+// divide them by the pod size to infer how many turns a seat has taken.
+export function personalTurnNumber(projected: unknown, turnsBegun: unknown): number | undefined {
+  return [projected, turnsBegun].find((value): value is number =>
+    typeof value === "number" && Number.isSafeInteger(value) && value > 0);
+}
 
 export type TurnPresentationInput = {
   turnSequence: number;

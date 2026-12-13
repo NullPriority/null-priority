@@ -134,7 +134,10 @@ export function AdaptiveDecisionSurface({ decisionKey, mode, label, suspended, m
       // A nested modal can temporarily suspend review without closing it.
       if (opener.key === decisionKey && reviewKey === decisionKey) return;
       reviewOpener.current = null;
-      if (opener.key === decisionKey && opener.button.isConnected) opener.button.focus({ preventScroll: true });
+      if (opener.key === decisionKey) {
+        const trigger=opener.button.isConnected ? opener.button : surface.querySelector<HTMLButtonElement>("[data-library-review]");
+        trigger?.focus({preventScroll:true});
+      }
       return;
     }
     if (focused instanceof HTMLElement && surface.contains(focused)) {

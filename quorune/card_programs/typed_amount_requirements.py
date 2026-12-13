@@ -86,6 +86,13 @@ def _typed_amount_value_runtime_requirements(program, values, required, blockers
         required.update(granted_land_program_dependencies(program))
         required.update(granted_match_protection_program_dependencies(program))
         amounts = typed_result_amount_runtime_dependencies(values, mechanics=tuple(program.coverage))
+        from ..query_effect_amount_model import SOURCE_EQUIPMENT_COUNT_CAPABILITY
+        from ..rules.source_equipment_quantity import source_equipment_token_program_is_closed
+
+        if ((SOURCE_EQUIPMENT_COUNT_CAPABILITY in amounts
+             or SOURCE_EQUIPMENT_COUNT_CAPABILITY in program.capability_dependencies)
+                and not source_equipment_token_program_is_closed(program)):
+            raise ValueError("Source Equipment quantity requires one controller-upkeep token instruction")
         _validate_paid_sacrifice_mana_value_scope(program, values, amounts)
         from ..rules.reflexive_payment_shapes import validate_reflexive_paid_power_scope
         validate_reflexive_paid_power_scope(program.effects, values, amounts)

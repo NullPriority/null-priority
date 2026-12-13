@@ -1,7 +1,28 @@
 :global(.game-shell[data-tabletop]) > :global(.game-topbar):has(.hud) {
+  --bar-base: #101f2b;
+  --bar-text: #e5ece9;
+  --bar-muted: #d3dee0;
+  --bar-gold: #edc88b;
+  --bar-stop: #8ce4d0;
+  --bar-line: #617b81;
+  --bar-panel: #142732;
+  --bar-shadow: #08141ed0;
+  --bar-ink: #1b292f;
+  --bar-hover: #294253;
+  --bar-wash: color-mix(in srgb, var(--bar-gold) 12%, transparent);
+  --bar-bright: color-mix(in srgb, var(--bar-gold) 70%, white);
   padding: 0;
   border: 0;
-  background: #101f2b;
+  background: var(--bar-base);
+}
+
+/* The selected table theme can supply the whole strip, including popovers. */
+:global(.game-shell[data-tabletop][data-custom-colors="true"]) > :global(.game-topbar):has(.hud) {
+  --bar-base: var(--surface);
+  --bar-panel: var(--surface-raised);
+  --bar-hover: var(--surface-soft);
+  --bar-line: var(--line-strong);
+  --bar-gold: var(--table-highlight);
 }
 
 .hud {
@@ -10,13 +31,12 @@
   min-height: 42px;
   width: 100%;
   min-width: 0;
-  color: #e5ece9;
+  color: var(--bar-text);
   font: 600 13px/1.3 system-ui, sans-serif;
 }
 
 .toolbar {
   flex: 0 0 auto;
-  margin-inline-start: auto;
 }
 
 .hud :global(.table-header-tools) {
@@ -52,7 +72,7 @@
   white-space: nowrap;
 }
 
-.turnInfo strong { color: #edc88b; }
+.turnInfo strong { color: var(--bar-gold); }
 .turnInfo small { display: none; }
 
 .phases {
@@ -78,13 +98,16 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: #d3dee0;
+  color: var(--bar-muted);
+  /* Gold changes the required text contrast. Switch fill and ink together. */
+  transition-property: box-shadow, border-color;
   font: inherit;
 }
+.hud .scopes button { transition-property: box-shadow, border-color; }
 
 .hud .phases button[aria-current] {
-  color: #edc88b;
-  box-shadow: inset 0 -2px #edc88b;
+  color: var(--bar-gold);
+  box-shadow: inset 0 -2px var(--bar-gold);
 }
 
 .phases button[data-held-phase]::after {
@@ -93,7 +116,7 @@
   height: 5px;
   margin-inline-start: 4px;
   border-radius: 50%;
-  background: #8ce4d0;
+  background: var(--bar-stop);
   content: "";
 }
 
@@ -103,11 +126,11 @@
   inset: auto;
   margin: 0;
   padding: 9px;
-  border: 1px solid #6d8a91;
+  border: 1px solid var(--bar-line);
   border-radius: 6px;
-  background: #142732;
-  color: #f2e8d4;
-  box-shadow: 0 10px 28px #08141ed0;
+  background: var(--bar-panel);
+  color: var(--bar-text);
+  box-shadow: 0 10px 28px var(--bar-shadow);
 }
 
 .phaseMenu:popover-open {
@@ -116,6 +139,17 @@
   gap: 8px;
 }
 
+.phaseMenu > button.advance {
+  width: 100%;
+  min-height: max(36px, 2.5em);
+  border: 1px solid var(--bar-line);
+  background: var(--bar-hover);
+  color: var(--bar-gold);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 650;
+}
+.phaseMenu > button.advance:hover { filter: brightness(1.2); }
 .phaseMenu > div {
   display: grid;
   gap: 5px;
@@ -132,19 +166,19 @@
 .scopes button, .automation button {
   min-height: 27px;
   padding: 2px 6px;
-  border: 1px solid #617b81;
+  border: 1px solid var(--bar-line);
   border-radius: 4px;
-  color: #dbe9e7;
-  background: #142632;
+  color: var(--bar-text);
+  background: var(--bar-panel);
   font: 650 12px/1.2 system-ui, sans-serif;
 }
 
 .scopes button[aria-pressed="true"],
 .scopes button[aria-pressed="mixed"],
 .automation button[aria-pressed="true"] {
-  color: #1b292f;
-  border-color: #edc88b;
-  background: #edc88b;
+  color: var(--bar-ink);
+  border-color: var(--bar-gold);
+  background: var(--bar-gold);
 }
 
 .hud button:hover:not(:disabled) {
@@ -154,15 +188,15 @@
 @media (forced-colors: none) {
   .hud .phases button:hover:not(:disabled),
   .hud .scopes button[aria-pressed="false"]:hover:not(:disabled) {
-    background: #294253;
-    color: #f3f1e7;
+    background: var(--bar-hover);
+    color: var(--bar-text);
   }
 
   .hud .phases button[aria-expanded="true"]:not(:disabled),
   .hud .scopes button[aria-pressed="true"]:hover,
   .hud .scopes button[aria-pressed="mixed"]:hover {
-    background: #edc88b;
-    color: #1b292f;
+    background: var(--bar-gold);
+    color: var(--bar-ink);
   }
 
   .hud .phases button[aria-expanded="true"]::after { background: currentColor; }
@@ -173,8 +207,149 @@
   .hud .phases button:disabled { opacity: 1; }
 }
 
-.hud .automation button[aria-pressed="true"]:hover { background: #ffe0a5; }
-.hud .automation button[aria-pressed="false"]:hover { background: #294253; }
+.hud .automation button[aria-pressed="true"]:hover { background: var(--bar-bright); }
+.hud .automation button[aria-pressed="false"]:hover { background: var(--bar-hover); }
+
+@media (min-width: 1200px) and (min-height: 521px) {
+  .hud {
+    --bar-unit: var(--meridian-unit, 1px);
+    --bar-control: calc(33 * var(--bar-unit));
+    --bar-gap: calc(5 * var(--bar-unit));
+    font-size: calc(13 * var(--bar-unit));
+    min-height: calc(42 * var(--bar-unit));
+  }
+
+  .timeline { align-self: stretch; padding-left: 1em; gap: 1em; }
+  .turnInfo { font-size: 1.08em; font-variant-numeric: tabular-nums; }
+  .phases { flex: 1; gap: .15em; }
+  .hud .phases button { padding-inline: .5em; letter-spacing: .035em; }
+  .hud .phases button[aria-current] {
+    background: linear-gradient(transparent, var(--bar-wash));
+    box-shadow: inset 0 calc(-2 * var(--bar-unit)) var(--bar-gold);
+  }
+  .hud .phases button[data-held-phase]::after {
+    position: absolute;
+    inset: auto auto .35em 50%;
+    transform: translateX(-50%);
+    width: .38em;
+    height: .38em;
+    margin: 0;
+  }
+  .hud :global([data-meridian-volume]) { color: var(--bar-gold); margin-inline: .4em; }
+  .hud :global([data-meridian-volume][data-muted]) { color: var(--bar-muted); }
+  .hud :global([data-meridian-volume] input) { accent-color: var(--bar-gold); }
+  .hud :global([data-meridian-volume] button:hover) { color: var(--bar-bright); background: var(--bar-hover); }
+  .hud :global(.table-header-tools) { padding: 0 .7em 0 0; gap: .8em; }
+  .hud :global(.connection-group) { font: 550 .9em/1.2 system-ui, sans-serif; color: var(--bar-muted); }
+  .hud :global(.connection.live) {
+    width: .62em;
+    height: .62em;
+    background: var(--bar-stop);
+    box-shadow: 0 0 .6em color-mix(in srgb, var(--bar-stop) 42%, transparent);
+  }
+  .hud .automation, .hud :global(.routine-table-actions), .hud :global(.game-status-line) {
+    gap: var(--bar-gap);
+  }
+
+  /* Keep style changes on the triggers, outside the contents of Chat and Game menu. */
+  .hud .toolbar :global(:is(.rewind-toggle, .game-status-line > details > summary, [data-priority-stops])),
+  .hud .automation > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .52em;
+    min-height: var(--bar-control);
+    padding: .25em .68em;
+    border: 1px solid var(--bar-line);
+    border-radius: .4em;
+    background: var(--bar-panel);
+    color: var(--bar-text);
+    font: 620 calc(12.5 * var(--bar-unit))/1.2 system-ui, sans-serif;
+    letter-spacing: normal;
+    text-transform: none;
+    list-style: none;
+    cursor: pointer;
+  }
+  .hud .toolbar :global(.priority-controls > summary[data-priority-stops]) { min-height: var(--bar-control); }
+  .hud .toolbar :global(.game-status-line > details > summary) {
+    border-color: transparent;
+    background: transparent;
+  }
+  .hud .toolbar :global(.game-status-line > details > summary)::after,
+  .hud .toolbar :global([data-priority-stops])::after {
+    content: "";
+    width: .41em;
+    height: .41em;
+    margin: -.18em .12em 0 0;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+  }
+  .hud .toolbar :global(.game-status-line > details[open] > summary)::after,
+  .hud .toolbar :global(details[open] > [data-priority-stops])::after {
+    transform: rotate(225deg);
+    margin-block-start: .18em;
+  }
+  .hud .automation > button[aria-pressed="true"]:not(:hover) {
+    background: var(--bar-gold);
+    color: var(--bar-ink);
+    border-color: var(--bar-gold);
+  }
+  .hud .automation > button[aria-pressed="true"]:hover { color: var(--bar-ink); }
+  .hud .toolbar :global(:is(.game-status-line > details > summary, .rewind-toggle, [data-priority-stops]):hover) {
+    background: var(--bar-hover);
+    border-color: var(--bar-line);
+  }
+  .hud .toolbar :global(.game-status-line > details[open] > summary),
+  .hud .toolbar :global(details[open] > [data-priority-stops]) {
+    background: var(--bar-wash);
+    color: var(--bar-gold);
+    border-color: currentColor;
+  }
+  .hud .toolbar :global([data-priority-stops]:has(.priority-stop-count)) {
+    color: var(--bar-stop);
+    border-color: currentColor;
+  }
+  .hud :global(.priority-stop-count) {
+    min-width: 1.45em;
+    margin: 0;
+    padding-inline: .3em;
+    border-radius: 1em;
+    background: var(--bar-stop);
+    color: var(--bar-ink);
+    font: 750 .92em/1.45 system-ui, sans-serif;
+    text-align: center;
+  }
+  .hud :global(.priority-controls-panel) {
+    background: var(--bar-panel);
+    color: var(--bar-text);
+    border-color: var(--bar-line);
+    font: 560 max(13px, .8rem)/1.4 system-ui, sans-serif;
+    white-space: normal;
+  }
+  .hud :global(.priority-controls-panel > label) { align-items: center; font: inherit; cursor: pointer; }
+  .hud :global(.priority-controls-panel > label > input) { margin: 0; accent-color: var(--bar-stop); }
+  .hud :global(.priority-controls-panel small) { max-width: none; color: var(--bar-muted); font: inherit; text-align: start; }
+  .hud :global(.priority-compact-shortcuts) { border-top: 1px solid var(--bar-line); padding-top: .5em; }
+  .hud .toolbar :global(.priority-controls-panel :is(.loop-controls > summary, .table-control-toggle, .secondary-button)) {
+    padding: .45em .65em;
+    min-height: var(--bar-control);
+    background: var(--bar-base);
+    color: var(--bar-text);
+    border: 1px solid var(--bar-line);
+    border-radius: .4em;
+    font: inherit;
+    text-transform: none;
+    letter-spacing: normal;
+  }
+  .hud .toolbar :global(.priority-controls-panel :is(.loop-controls > summary, button):hover:not(:disabled)) {
+    background: var(--bar-hover);
+  }
+  .hud .toolbar :global(.priority-controls-panel button[aria-pressed="true"]) {
+    color: var(--bar-stop);
+    border-color: currentColor;
+  }
+}
 
 @media (max-width: 1199px) {
   .hud {
@@ -186,7 +361,7 @@
     min-width: 0;
     padding-inline: 6px;
   }
-  .toolbar { margin: 0; min-width: 0; }
+  .toolbar { margin: 0; min-width: 0; grid-column: 1 / -1; }
   .hud :global(.table-header-tools), .hud :global(.game-status-line), .hud :global(.routine-table-actions) {
     flex-wrap: wrap;
     min-width: 0;
@@ -265,4 +440,93 @@
   .hud .toolbar :global(.routine-table-actions) {
     flex: 0 0 auto;
   }
+}
+
+@media (max-width: 650px), (max-height: 520px) {
+  :global(.game-shell[data-tabletop]) > :global(.game-topbar):has(.hud) {
+    border-radius: 0;
+    box-shadow: inset 0 -1px var(--bar-line);
+  }
+  .hud { display:flex; gap:0; min-height:44px; }
+  .timeline { flex:1 1 0; min-width:0; padding:0; gap:0; }
+  .turnInfo { flex:none; padding:0; justify-content:center; min-width:44px; }
+  .turnInfo strong { font-size:0; padding:0 4px; }
+  .turnInfo strong::after { content:attr(data-short); font:700 12px/1.1 system-ui; letter-spacing:-.22px; }
+  .phases { flex:1; scrollbar-width:none; gap:0; }
+  .phases > li { flex:1 0 44px; }
+  .hud .phases button {
+    font-size:clamp(11px,3vw,13px); padding:0 1px; min-width:44px; min-height:44px;
+    letter-spacing:-.2px; text-transform:none; white-space:nowrap;
+  }
+  .hud .phases button[aria-current] { background:linear-gradient(0deg,var(--bar-wash),transparent); }
+  .hud .toolbar :global(.table-header-tools) { display:flex; padding:0; gap:0; }
+  .hud .toolbar :global(.connection-group:has(.connection.live)) { display:none; }
+  .hud .toolbar :global(.game-status-line) { flex-wrap:nowrap; gap:0; }
+  .hud :global(.game-menu > summary) {
+    display:grid; place-content:center; padding:0; list-style:none;
+    min-width:44px; min-height:44px; font-size:0; border:0; background:none;
+  }
+  .hud :global(.game-menu > summary)::-webkit-details-marker { display:none; }
+  .hud :global(.game-menu > summary)::after {
+    display:block; width:18px; height:2px; border-radius:2px; background:var(--bar-gold);
+    box-shadow:0 -6px var(--bar-gold), 0 6px var(--bar-gold); content:"";
+  }
+  .hud :global(.game-menu[open] > summary) { background:var(--bar-hover); }
+  .hud :global([data-mobile-match-tools]) {
+    width:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px;
+  }
+  .hud :global([data-mobile-match-tools] > .routine-table-actions) {
+    grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;
+  }
+  .hud :global([data-mobile-match-tools]) .automation { flex:1 1 100%; min-width:0; gap:7px; }
+  .hud :global([data-mobile-match-tools]) .automation > button { flex:1; min-height:44px; padding:2px 4px; }
+  .hud :global([data-mobile-match-tools] > .turn-yield-dock) { justify-content:flex-start; }
+  .hud :global([data-mobile-match-tools] summary) { min-height:44px; padding:12px 5px; white-space:nowrap; }
+  .hud .toolbar :global(.game-status-line > :is(.game-status,.codex-seat-wait)),
+  .hud .toolbar :global(.connection-group:not(:has(.connection.live))) {
+    font-size:11px; max-width:30vw; white-space:normal; line-height:1.2;
+  }
+}
+
+@media (max-width:650px), (max-height:520px) {
+  .hud .toolbar :global(.game-status-line > .game-menu > summary) {
+    display:grid; height:44px; min-height:44px; inline-size:44px; text-indent:0; place-content:center; line-height:0;
+    font-size:0; padding:0; grid-template-rows:2px; grid-template-columns:18px;
+  }
+  .hud :global(.game-menu > summary)::after { grid-area:1/1; }
+  .hud .toolbar :global(.game-menu-content [data-mobile-match-tools]) {
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr);
+    gap:7px;align-items:start;
+  }
+  .hud .toolbar :global(.game-menu [data-mobile-match-tools] .routine-table-actions) {display:contents;}
+  .hud .toolbar :global(.game-menu [data-mobile-match-tools]) .automation {grid-column:1/-1;}
+  .hud .toolbar :global(.game-menu [data-mobile-match-tools] .rewind-toggle),
+  .hud .toolbar :global(.game-menu [data-mobile-match-tools] [data-priority-stops]),
+  .hud .toolbar :global(.game-menu [data-mobile-match-tools] details > summary.link-button) {
+    display:flex; min-width:0; align-items:center; justify-content:center;
+    min-block-size:44px; inline-size:100%; border:1px solid var(--bar-line); border-radius:6px;
+    background:var(--bar-panel); color:var(--bar-text); padding:3px; font:600 12px/1.2 system-ui; white-space:normal;
+  }
+  .hud :global([data-mobile-match-tools] .priority-controls) {flex:1; min-width:0;}
+}
+
+/* Share the turn label's 44px column with the volume button so the End
+   phase remains visible on a phone. The label itself has no action. */
+@media (max-width: 410px) {
+  .hud { position: relative; }
+  .turnInfo { align-items: flex-start; padding-block-start: 5px; }
+  .turnInfo strong { padding-inline: 2px; }
+  .turnInfo strong::after { font-size: 11px; }
+  .hud > :global([data-meridian-volume]) {
+    position: absolute;
+    inset: 0 auto 0 0;
+    margin: 0;
+  }
+  .hud > :global([data-meridian-volume]) > button { padding-block-start: 18px; }
+  .hud > :global([data-meridian-volume]) > button:hover { background: var(--bar-wash); }
+  .hud > :global([data-meridian-volume]) > button svg { width: 16px; height: 16px; }
+}
+@media (max-width: 359px) {
+  .phases > li { flex: 1 1 auto; }
+  .hud .phases button { min-width: max-content; }
 }

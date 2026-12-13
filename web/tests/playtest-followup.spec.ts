@@ -31,7 +31,7 @@ test("@browser-rules match artwork preloads the whole pack and reuses it across 
   const replacementWebp = "UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQpEZ0q/+BiOh/AAA=";
   const card = { name: "Preloaded card", type_line: "Creature", artwork_kind: "full_card" };
   const warmed = new Set<string>();
-  const checked: string[] = [];
+  const checked: Array<{ ref: string; known: string | null }> = [];
   let revision = 1;
   let originalRequests = 0;
   await page.route("**/api/v1/games/*/artwork/status", (route) => route.fulfill({
@@ -55,7 +55,7 @@ test("@browser-rules match artwork preloads the whole pack and reuses it across 
   await page.route("**/api/v1/games/*/artwork/image?**", (route) => {
     const params = new URL(route.request().url()).searchParams;
     const known = params.get("known");
-    checked.push(params.get("reference")!);
+    checked.push({ ref: params.get("reference")!, known });
     const asset = revision === 2 ? replacementAsset : expected.asset;
     return route.fulfill({ json: known === asset ? { asset, png: null } : {
       asset, webp: revision === 2 ? replacementWebp : webp, card,
@@ -86,7 +86,10 @@ test("@browser-rules match artwork preloads the whole pack and reuses it across 
   await expect(permanent).toHaveAttribute("data-tap-check", "same-image");
   await page.getByRole("button", { name: "Move card to graveyard" }).click();
   await expect(page.getByTestId("graveyard-artwork").locator("img")).toHaveAttribute("src", /^data:image\/webp/);
-  expect(checked).toEqual(["A425", "S425"]);
+  // The hand and battlefield can share an object reference, but they are
+  // separate authorizations. All three reads should reuse the pack pixels.
+  // Tapping and moving between public zones need no additional requests.
+  expect(checked).toEqual(["A425", "S425", "A425"].map(ref => ({ ref, known: expected.asset })));
   expect(originalRequests).toBe(0);
 
   revision = 2;

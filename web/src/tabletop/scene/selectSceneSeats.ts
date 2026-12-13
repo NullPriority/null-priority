@@ -122,6 +122,8 @@ function selectSceneSeats(
     return {
       id, name: typeof row.name === "string" ? row.name : "Seat " + id,
       life: Number(row.life ?? 0), hand: Number(row.hand_n ?? 0), accent: palette[id] ?? "#edc88b",
+      // Deliberately separate the visible subset from the anonymous count.
+      knownHandCount: list(row.known_hand).length || undefined,
       counterSummary: Object.entries({ ...record(row.counters), poison: row.poison, energy: row.energy })
         .flatMap(([kind, amount]) => typeof amount === "number" && amount > 0
           ? [`${amount} ${kind} ${amount === 1 ? "counter" : "counters"}`] : []).join(", "),

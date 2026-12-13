@@ -26,6 +26,11 @@ ARTIFACT_MANA_OR_BASIC_LAND_QUALIFICATION_VERSION = 4
 ARTIFACT_MANA_OR_BASIC_LAND_SEARCH_CAPABILITY = "library.search.artifact_mana_ability_or_basic_land"
 _LIBRARY_CREATURE_QUERY = ObjectQuerySpec(zones=("library",), types_all=("creature",))
 _TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "land", "planeswalker"})
+_CREATURE_STAT_BOUNDS = frozenset({
+    TargetNumericCharacteristicSpec(TargetNumericCharacteristic.POWER, TargetNumericComparison.AT_MOST, 2),
+    TargetNumericCharacteristicSpec(TargetNumericCharacteristic.TOUGHNESS, TargetNumericComparison.AT_MOST, 2),
+    TargetNumericCharacteristicSpec(TargetNumericCharacteristic.POWER_OR_TOUGHNESS, TargetNumericComparison.AT_LEAST, 6),
+})
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,11 +62,7 @@ class QualifiedLibrarySearchSpec:
         if self.stat_bound is not None:
             if (
                 not isinstance(self.stat_bound, TargetNumericCharacteristicSpec)
-                or self.stat_bound.characteristic not in (
-                    TargetNumericCharacteristic.POWER, TargetNumericCharacteristic.TOUGHNESS,
-                )
-                or self.stat_bound.comparison is not TargetNumericComparison.AT_MOST
-                or self.stat_bound.value != 2
+                or self.stat_bound not in _CREATURE_STAT_BOUNDS
                 or q != _LIBRARY_CREATURE_QUERY
                 or self.destination != "hand"
                 or self.reveal is not True

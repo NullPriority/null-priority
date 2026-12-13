@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import math
 from threading import Lock
 from time import monotonic
-from typing import Annotated, Any, Literal, Protocol, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, Protocol, TypedDict
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response
@@ -22,7 +22,9 @@ from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _
 from .store import ServerStore, StoreForbidden, StoreNotFound
 
 
-EmotePreset = Literal["hello", "nice_play", "thanks", "good_game"]
+EmotePreset = Literal[
+    "hello", "nice_play", "thanks", "good_game", "taunt", "laugh", "surprise", "think", "celebrate", "challenge",
+]
 _COOLDOWN_SECONDS = 3
 _TTL_SECONDS = 12
 _MAX_LIVE = 1_024
@@ -47,6 +49,13 @@ LiveEmoteEligibility = Callable[[_EmoteRuntime, str, str, Mapping[str, Any]], bo
 
 class _EmotePost(StrictModel):
     preset: EmotePreset
+
+
+Figure = Literal["keeper", "rook", "golem", "goblin", "elf", "hart", "moth", "drake", "ram", "owl", "lynx", "fox", "sprout"]
+
+
+class _FigurePost(StrictModel):
+    figure: Figure
 
 
 class _TalkPost(StrictModel):
@@ -141,6 +150,7 @@ class _EmoteFeed(TypedDict):
     available: bool
     can_send: bool
     emotes: list[_EmoteView]
+    figures: NotRequired[dict[str, Figure]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,6 +171,7 @@ class _TableEmotes:
     def __init__(self, clock: Callable[[], float]) -> None:
         self._clock = clock
         self._live: deque[_Emote] = deque()
+        self._figures: dict[HumanGameSeat, Figure] = {}
         self._lock = Lock()
 
     def _expire(self, now: float) -> None:
@@ -194,6 +205,16 @@ class _TableEmotes:
             emote = _Emote(uuid4().hex, sender, preset, now)
             self._live.append(emote)
             return emote.view(now)
+
+    def select(self, sender: HumanGameSeat, figure: Figure) -> None:
+        with self._lock:
+            if len(self._figures) >= _MAX_LIVE and sender not in self._figures:
+                del self._figures[next(iter(self._figures))]
+            self._figures[sender] = figure
+
+    def public_figures(self, seats) -> dict[str, Figure]:
+        with self._lock:
+            return {player.seat: self._figures[player] for player in seats if player in self._figures}
 
     def list(self, game_id: str) -> list[_EmoteView]:
         with self._lock:
@@ -315,22 +336,21 @@ def register_table_emote_routes(
         guest_id = guest["guest_id"]
         try:
             membership = runtime.store.game_membership(game_id, guest_id)
-            # Eligibility precedes any access to the live sidecar or lifecycle.
-            if not receives(runtime, game_id, guest_id, membership):
+            if not receives(runtime, game_id, guest_id, membership) or runtime.store.game_row(game_id)["status"] != "active":
                 return {"available": False, "can_send": False, "emotes": []}
-            if runtime.store.game_row(game_id)["status"] != "active":
-                return {"available": False, "can_send": False, "emotes": []}
+            figures = emotes.public_figures(current_human_game_seats(runtime.store, game_id))
             return {
                 "available": True,
                 "can_send": _human_sender(runtime.store, game_id, guest_id, membership) is not None,
                 "emotes": emotes.list(game_id),
+                **({"figures": figures} if figures else {}),
             }
         except (StoreForbidden, StoreNotFound) as exc:
             raise _translate_store_error(exc) from exc
 
     @app.post(_GAME_PATH, status_code=201, dependencies=[Depends(_csrf)])
     async def send_table_emote(
-        game_id: _GameID, body: _EmotePost, request: Request, response: Response,
+        game_id: _GameID, body: _EmotePost | _FigurePost, request: Request, response: Response,
         guest: dict[str, Any] = Depends(_guest), runtime: _EmoteRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
         response.headers["Cache-Control"] = "private, no-store"
@@ -341,7 +361,8 @@ def register_table_emote_routes(
             if not receives(runtime, game_id, guest_id, membership):
                 raise StoreForbidden("Table emotes are unavailable for this viewer.")
             sender = _require_sender(store, game_id, guest_id, membership)
-            emotes.check_cooldown(sender)
+            if isinstance(body, _EmotePost):
+                emotes.check_cooldown(sender)
             actor = runtime.manager.get(game_id)
             principal = f"pilot:{sender.seat}"
             cursor_key = f"table-emote:{uuid4().hex}"
@@ -358,6 +379,9 @@ def register_table_emote_routes(
                     raise StoreForbidden("The table emote seat changed.")
                 if runtime.manager.get(game_id) is not actor:
                     raise HTTPException(409, "Table emotes require an active game.")
+                if isinstance(body, _FigurePost):
+                    emotes.select(sender, body.figure)
+                    return {"figure": body.figure}
                 return {"emote": emotes.send(sender, body.preset), "cooldown_ms": _COOLDOWN_SECONDS * 1000}
             finally:
                 with suppress(GameActorClosed, GameActorUnavailable):

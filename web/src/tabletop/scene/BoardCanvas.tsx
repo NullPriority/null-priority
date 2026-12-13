@@ -1,11 +1,35 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import type { Volley } from "../../useLoopPlayback";
+import { LoopVolley } from "./LoopVolley";
+import { WaterContact } from "./WaterContact";
+import { PermanentBody, Pucks, usePermanentClock, usePuckKit } from "./PermanentBody";
+import {Daylight, Terrain} from "./atlas/Terrain";
+import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
-import { CanvasTexture, Color, Float32BufferAttribute, type Group, MeshBasicMaterial, MeshStandardMaterial, OrthographicCamera, PCFShadowMap, PerspectiveCamera, PlaneGeometry, RepeatWrapping, SRGBColorSpace, Texture } from "three";
+import { BufferGeometry, CanvasTexture, Color, Float32BufferAttribute, type Group, MeshBasicMaterial, MeshStandardMaterial, OrthographicCamera, PCFShadowMap, PerspectiveCamera, PlaneGeometry, RepeatWrapping, SRGBColorSpace } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { meridianCardBack } from "../cardBack";
+import type { Sleeves } from "../sleeveArt";
+import { useBoardTextures } from "./useBoardTextures";
 import { mainBoardTextureBudget, rgbaTextureBytes, samplePrintedFace } from "./cardTextures";
 import type { TableObjectSelection } from "../../PublicActionDraft";
-import { SeatAvatar, type AvatarPose } from "./SeatAvatar";
+import type { AvatarPose } from "./SeatAvatar";
+import type { Loadout } from "../motion/effectLibrary";
+import { useResolution } from "../motion/useResolution";
+import { ResolutionEffects } from "./ResolutionEffects";
+import {useSlabDrop} from "./useSlabDrop";
+import { GroveWatcher } from "./atlas/GroveWatcher";
+import { FoxWalker } from "./atlas/FoxWalker";
+import { ResidentWatcher } from "./atlas/ResidentWatcher";
+import { RelicStage } from "./atlas/RelicStage";
+import { DriftingStone } from "./atlas/DriftingStone";
+import { OrbitRocks } from "./atlas/OrbitRocks";
+import { WorldVisitors } from "./atlas/WorldVisitors";
+import type { Visit } from "./atlas/visitPath";
+import { WorldLife } from "./WorldLife";
+import type { World } from "./worlds";
+import { useWorldFloor, type LifeRef } from "./useWorldFloor";
+import { FaceClearance } from "./FaceClearance";
+import { RosterAvatar } from "./characters/RosterAvatar";
+import { defaultFigure, isFigure } from "../motion/figureCatalog";
 import type { SeatAvatarObservation } from "../motion/seatAvatarMotion";
 import type { BoardMotion } from "../motion/planCues";
 import { useTapMotion } from "./useTapMotion";
@@ -15,10 +39,21 @@ import type { ActiveArrival } from "../motion/usePermanentArrivals";
 import { useCombatContacts, type CombatContactDriver } from "./CombatContacts";
 import { fieldOfView, guideHeight, perspectiveDistance, pitch, placementFace, placementHasAction, placementLayers, placementThickness, rectCenter, sceneArtworkKey, screenToWorld, tableSurface, type BoardLayout, type CardPlacement, type SceneCard, type Size } from "./boardLayout";
 
+const defaultEffects: Loadout = {};
+
 type BoardCanvasProps = {
+  volley?: Volley;
+  candidates?: readonly string[];
+  payment?: { eligible: readonly string[]; selected: readonly string[] };
+  sleeves: Sleeves;
+  matches?:ReadonlyMap<string,import("../../MatchArtwork").BoardPrint>;
+  world?: World;
+  effects?: Loadout;
+  exploring?: boolean;
   size: Size;
   layout: BoardLayout;
   highlighted?: string;
+  cardTargets?: readonly string[];
   stackSource?: string;
   sourceSeat?: string;
   combatSelection?: TableObjectSelection;
@@ -35,112 +70,6 @@ type BoardCanvasProps = {
   perspective?: boolean;
   contactDriver?: RefObject<CombatContactDriver | null>;
 };
-
-type Lease = { image: HTMLImageElement; texture?: Texture; bytes?: number; failed?: boolean };
-function useTextures(
-  cards: readonly CardPlacement[], anisotropy: number, budget: number, maxDimension: number,
-  unavailable: () => void, onArtworkFailures: (keys: ReadonlySet<string>) => void,
-) {
-  const keep = useRef(new Map<string, Lease>());
-  const [, paint] = useState(0);
-  const sources = new Map<string, { art: string; fallbackArt?: string }>();
-  for (const row of cards) for (const card of [row.card, row.partner]) {
-    const key = sceneArtworkKey(card);
-    if (key && card?.art) sources.set(key, { art: card.art, fallbackArt: card.fallbackArt });
-  }
-  const signature = JSON.stringify([...sources.keys()].sort());
-
-  useLayoutEffect(() => {
-    const leases = keep.current;
-    const requested = new Set(JSON.parse(signature) as string[]);
-    function reportArtworkFailures() {
-      const failures = new Set<string>();
-      for (const [key, lease] of leases) if (lease.failed) failures.add(key);
-      onArtworkFailures(failures);
-    }
-    let removedFailure = false;
-    for (const [key, lease] of leases) {
-      if (!requested.has(key)) {
-        lease.image.onload = null;
-        lease.image.onerror = null;
-        lease.image.removeAttribute("src");
-        lease.texture?.dispose();
-        leases.delete(key);
-        removedFailure ||= Boolean(lease.failed);
-      }
-    }
-    if (removedFailure) reportArtworkFailures();
-    let bytes = [...leases.values()].reduce((total, lease) => total + (lease.bytes ?? 0), 0);
-    let stopped = false;
-    let loading = 0;
-    const queue = [...requested].filter(key => !leases.has(key));
-    function fill() {
-      while (!stopped && loading < 4 && queue.length) {
-        const key = queue.shift()!;
-        const { art, fallbackArt } = sources.get(key)!;
-        let source = art;
-        const image = new Image();
-        const lease: Lease = { image };
-        leases.set(key, lease);
-        loading++;
-        image.decoding = "async";
-        image.onload = () => {
-          if (stopped || leases.get(key) !== lease) return;
-          const { naturalWidth, naturalHeight } = image;
-          const size = rgbaTextureBytes(naturalWidth, naturalHeight);
-          if (bytes + size > budget || Math.max(naturalWidth, naturalHeight) > maxDimension) {
-            stopped = true;
-            unavailable();
-            return;
-          }
-          const texture = new Texture(image);
-          texture.colorSpace = SRGBColorSpace;
-          texture.anisotropy = anisotropy;
-          texture.needsUpdate = true;
-          lease.texture = texture;
-          lease.bytes = size;
-          bytes += size;
-          paint(value => value + 1);
-          loading--;
-          fill();
-        };
-        image.onerror = () => {
-          if (stopped || leases.get(key) !== lease) return;
-          if (fallbackArt && source !== fallbackArt) {
-            source = fallbackArt;
-            image.src = source;
-            return;
-          }
-          lease.failed = true;
-          image.onload = null;
-          image.onerror = null;
-          reportArtworkFailures();
-          paint(value => value + 1);
-          loading--;
-          fill();
-        };
-        image.src = source;
-      }
-    }
-    fill();
-    return () => {
-      stopped = true;
-      for (const [url, lease] of leases) {
-        if (lease.texture || lease.failed) continue;
-        lease.image.onload = null;
-        lease.image.onerror = null;
-        lease.image.removeAttribute("src");
-        leases.delete(url);
-      }
-    };
-  }, [signature, anisotropy, budget, maxDimension, unavailable, onArtworkFailures]);
-
-  useLayoutEffect(() => () => {
-    for (const lease of keep.current.values()) lease.texture?.dispose();
-    keep.current.clear();
-  }, []);
-  return keep.current;
-}
 
 function createSurface(kind: "cloth" | "shadow") {
   const canvas = document.createElement("canvas");
@@ -176,6 +105,7 @@ function createSurface(kind: "cloth" | "shadow") {
 }
 
 const noPicking = () => undefined;
+const skipMeasurement = () => undefined;
 
 function createCardSlab(palette: readonly string[]) {
   const slab = new RoundedBoxGeometry(1, 1, 1, 1, .045);
@@ -218,22 +148,40 @@ function commandHalf(side: 0 | 1) {
   return geometry;
 }
 
-function Field({ size, layout, highlighted, stackSource, sourceSeat, combatSelection, inspect, activate, seatObservation, boardMotion, traveling, arrivals, arrivalStyle, ready, unavailable, onArtworkFailures, perspective, contactDriver }: BoardCanvasProps) {
+function Field({ size, candidates, payment, volley, sleeves, world, effects, matches, exploring, wake, layout, highlighted, cardTargets, stackSource, sourceSeat, combatSelection, inspect, activate, seatObservation, boardMotion, traveling, arrivals, arrivalStyle, ready, unavailable, onArtworkFailures, perspective, contactDriver }: BoardCanvasProps & { wake: LifeRef }) {
   const camera = useThree(state => state.camera) as OrthographicCamera | PerspectiveCamera;
   const gl = useThree(state => state.gl);
   const invalidate = useThree(state => state.invalidate);
-  const materials = useMemo(() => {
-    const back = new CanvasTexture(meridianCardBack());
-    back.colorSpace = SRGBColorSpace;
-    return { cloth: createSurface("cloth"), shadow: createSurface("shadow"), back };
-  }, []);
-  const sceneTextureBytes = Object.values(materials).reduce((total, texture) => {
+  const physical = tableSurface(size, perspective);
+  const depth = physical.height / Math.cos(pitch);
+  const surfaceCenter = screenToWorld(rectCenter(physical), size, 0);
+  const gaze=useRef<Visit|undefined>(undefined);
+  const floor = useWorldFloor(world, size, physical.width, depth, surfaceCenter[2], wake,
+    Boolean(boardMotion), layout, seatObservation?.turn, Boolean(exploring));
+  const materials = useMemo(() => ({ cloth: createSurface("cloth"), shadow: createSurface("shadow") }), []);
+  const backs = useMemo(() => {
+    const bySeat = new Map<string, CanvasTexture>();
+    const prints = new Map<HTMLCanvasElement, CanvasTexture>();
+    for (const [seat, { canvas }] of sleeves) {
+      const texture = prints.get(canvas) ?? new CanvasTexture(canvas);
+      texture.colorSpace = SRGBColorSpace;
+      prints.set(canvas, texture);
+      bySeat.set(seat, texture);
+    }
+    return { bySeat, textures: [...prints.values()] };
+  }, [sleeves]);
+  useEffect(() => () => { for (const texture of backs.textures) texture.dispose(); }, [backs]);
+  const sceneTextureBytes = floor.budget + [...Object.values(materials), ...backs.textures].reduce((total, texture) => {
     const canvas = texture.image as HTMLCanvasElement;
     return total + rgbaTextureBytes(canvas.width, canvas.height);
   }, 0);
-  const textures = useTextures(layout.cards, Math.max(1, Math.min(8, gl.capabilities.getMaxAnisotropy())),
+  const resolved = useResolution(boardMotion,layout,size,effects ?? defaultEffects,!world || Boolean(floor.image),matches);
+  const textures = useBoardTextures(layout.cards, resolved.extras, Math.max(1, Math.min(8, gl.capabilities.getMaxAnisotropy())),
     mainBoardTextureBudget - sceneTextureBytes, gl.capabilities.maxTextureSize, unavailable, onArtworkFailures);
   const rig = useMemo(() => ({ avatars: new Map<string, AvatarPose>(), cards: new Map<string, Group>() }), []);
+  const kit = usePuckKit(layout.cards);
+  const clock = usePermanentClock(Boolean(boardMotion) && layout.cards.some(row =>
+    !row.zone && !row.relation && row.card?.abilities?.some(a=>["flying","shroud","hexproof"].includes(a.keyword))));
   const contacts = useCombatContacts({ layout, size, rig, driver: contactDriver, artFor: row => {
     const key = sceneArtworkKey(row.card);
     return key ? textures.get(key)?.texture : undefined;
@@ -248,22 +196,42 @@ function Field({ size, layout, highlighted, stackSource, sourceSeat, combatSelec
   const hitPlane = useMemo(() => new PlaneGeometry(1, 1), []);
   const hitMaterial = useMemo(() => new MeshBasicMaterial({ visible: false }), []);
   const tapNodes = useTapMotion({ motion: boardMotion, layout, size, perspective });
+  // A lease may finish between this React render and the next useFrame.
+  // Move only the texture already bound to the committed mesh, never a
+  // pending lease whose material is still a blank slab.
+  const bound = new Map([...textures].map(([key, { texture, failed }]) => [key, { texture, failed }]));
+  const drops=useSlabDrop(layout,size,Boolean(perspective),rig.cards,bound);
   const arrivalSlabs = useMemo(() => new Map<string, Group>(), []);
+  const painted = useRef(new Map<string, string>());
+  function noteEarlyDraw() {
+    gl.domElement.dataset.unreadyPrintDraws = String(Number(gl.domElement.dataset.unreadyPrintDraws ?? 0) + 1);
+  }
+  function notePaint(card: SceneCard) {
+    if (painted.current.get(card.id) === card.artKey) return;
+    painted.current.set(card.id, card.artKey!);
+    gl.domElement.dataset.paintedPrints = [...painted.current.keys()].join(" ");
+  }
   useLayoutEffect(() => {
-    if (!import.meta.env.DEV) return;
+    if (!import.meta.env.DEV && import.meta.env.VITE_TABLETOP_METRICS !== "1") return;
+    const current = new Map(layout.cards.flatMap(row => [row.card, row.partner])
+      .flatMap(card => card?.artKey?.startsWith("approved:") ? [[card.id, card.artKey] as const] : []));
+    for (const [ref, key] of painted.current) {
+      if (current.get(ref) !== key || !textures.get(key)?.texture) painted.current.delete(ref);
+    }
+    gl.domElement.dataset.paintedPrints = [...painted.current.keys()].join(" ");
     const required = new Set(layout.cards.flatMap(row => [sceneArtworkKey(row.card), sceneArtworkKey(row.partner)].filter(Boolean)));
     const ready = [...textures.values()].filter(lease => lease.texture).length;
     gl.domElement.dataset.textureTarget = String(required.size);
     gl.domElement.dataset.textureReady = String(ready);
     gl.domElement.dataset.approvedTextures = String([...textures.entries()]
       .filter(([key, lease]) => key.startsWith("approved:") && lease.texture).length);
-    gl.domElement.dataset.textureWidth = String(Math.max(0, ...[...textures.values()].map(lease => lease.image.naturalWidth)));
+    gl.domElement.dataset.textureWidth = String(Math.max(0, ...[...textures.values()].map(lease => lease.sourceWidth)));
+    const widths = [...textures.values()].filter(lease => lease.texture).map(lease => lease.width);
+    gl.domElement.dataset.textureMinWidth = String(widths.length ? Math.min(...widths) : 0);
+    gl.domElement.dataset.textureMaxWidth = String(Math.max(0, ...widths));
     gl.domElement.dataset.textureBytes = String(sceneTextureBytes + [...textures.values()]
       .reduce((total, lease) => total + (lease.bytes ?? 0), 0));
   });
-  const physical = tableSurface(size, perspective);
-  const depth = physical.height / Math.cos(pitch);
-  const surfaceCenter = screenToWorld(rectCenter(physical), size, 0);
   const pressed = useRef<string | null>(null);
   const hoveredMember = useRef<{ well: string; ref: string } | null>(null);
 
@@ -293,6 +261,7 @@ function Field({ size, layout, highlighted, stackSource, sourceSeat, combatSelec
 
   const notifiedReady = useRef(false);
   function printSettled(card: SceneCard | undefined) {
+    if (card?.artKey === "waiting-for-print") return false;
     const key = sceneArtworkKey(card);
     if (!key) return true;
     const lease = textures.get(key);
@@ -309,7 +278,6 @@ function Field({ size, layout, highlighted, stackSource, sourceSeat, combatSelec
     for (const face of commandFaces) face.dispose();
     hitPlane.dispose();
     hitMaterial.dispose();
-    materials.back.dispose();
     materials.shadow.dispose();
     materials.cloth.dispose();
   }, [slabs, commandFaces, hitPlane, hitMaterial, materials]);
@@ -326,54 +294,77 @@ function Field({ size, layout, highlighted, stackSource, sourceSeat, combatSelec
         colors.push(color.r, color.g, color.b);
       }
     }
-    return { positions: new Float32Array(positions), colors: new Float32Array(colors) };
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
+    return geometry;
   }, [layout.guides, size]);
+  // Dispose the old geometry with both attributes still attached so Three
+  // releases both GPU buffers when the guide positions change.
+  useEffect(() => () => guides.dispose(), [guides]);
 
   return <>
     <color attach="background" args={["#10232e"]} />
-    <ambientLight intensity={.82} color="#d9eeef" />
-    <directionalLight position={[-physical.width * .34, 570, -280]} intensity={1.82} color="#f8d8ad" castShadow
-      shadow-mapSize={[1024, 1024]} shadow-camera-left={-physical.width * .68} shadow-camera-right={physical.width * .68}
-      shadow-camera-top={depth * .69} shadow-camera-bottom={-depth * .69} shadow-camera-far={2000}
-      shadow-bias={-.00015} />
-    <directionalLight position={[400, 360, 450]} intensity={.37} color="#b7dfef" />
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[surfaceCenter[0], -.48, surfaceCenter[2]]}
-      raycast={noPicking} receiveShadow onAfterRender={revealScene}>
-      <planeGeometry args={[physical.width, depth]} />
-      <meshStandardMaterial map={materials.cloth} color="#e1e4dc" roughness={.95} />
-    </mesh>
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -.4, 0]} raycast={noPicking}>
+    {boardMotion && <LoopVolley volley={volley} layout={layout} size={size} />}
+    <Daylight width={physical.width} depth={depth} world={world} />
+    <Terrain width={physical.width} depth={depth} center={surfaceCenter} world={world}
+      ready={revealScene} compile={floor.compile} texture={floor.image} cloth={materials.cloth} />
+    {world && floor.image && <WorldLife phase={floor.splash} world={world} unit={Math.min(3, size.height/830)} />}
+    {!floor.image && <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -.4, 0]} raycast={noPicking}>
       <ringGeometry args={[ring, ring + .7, 96]} />
       <meshBasicMaterial color="#a08256" transparent opacity={.46} />
-    </mesh>
+    </mesh>}
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -.38, 0]} raycast={noPicking}>
       <ringGeometry args={[ring * .96, ring * .96 + .4, 96]} />
       <meshBasicMaterial color="#a08256" transparent opacity={.2} />
     </mesh>
-    <lineSegments raycast={noPicking}>
-      <bufferGeometry>
-        <bufferAttribute attach="attributes-position" args={[guides.positions, 3]} />
-        <bufferAttribute attach="attributes-color" args={[guides.colors, 3]} />
-      </bufferGeometry>
+    <lineSegments raycast={noPicking} geometry={guides}>
       <lineBasicMaterial vertexColors transparent opacity={.36} depthWrite={false} />
     </lineSegments>
-    {layout.seats.map(seat => <SeatAvatar key={seat.seat.id} anchor={seat} size={size}
-      motion={Boolean(seatObservation) && !seat.seat.retiring} observation={seatObservation}
-      illuminated={!seat.seat.retiring && sourceSeat === seat.seat.id} register={pose => {
-        if (pose && !seat.seat.retiring) rig.avatars.set(seat.seat.id, pose); else rig.avatars.delete(seat.seat.id);
-      }} />)}
+    {(world==="library"||world==="transit")&&floor.image&&size.width>=750&&
+      <ResidentWatcher key={"resident:"+world} world={world} size={size} layout={layout} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)}/>}
+    {world==="grove" && floor.image && size.width>=750 && <GroveWatcher size={size} layout={layout} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)} />}
+    {world==="tide" && floor.image && <DriftingStone world={world} layout={layout} size={size} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)}/>}
+    {world==="eclipse" && floor.image && <OrbitRocks world={world} layout={layout} size={size} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)}/>}
+    {world && floor.image && <RelicStage key={"relic:"+world} world={world} layout={layout} size={size} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)}/>}
+    {world==="maple" && floor.image && <FoxWalker size={size} layout={layout} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)}/>}
+    {world && floor.image && <WorldVisitors exploring={Boolean(exploring)} gaze={gaze} size={size} world={world} layout={layout} motion={boardMotion} perspective={Boolean(perspective)} />}
+    {layout.seats.map(seat => {
+      const choice = seatObservation?.figures?.[seat.seat.id];
+      const model = isFigure(choice) ? choice : defaultFigure(seat.seat.id);
+      return <RosterAvatar gaze={gaze} displayWidth={seat.avatar.width} key={seat.seat.id + model} model={model} anchor={seat} size={size}
+        motion={Boolean(seatObservation) && !seat.seat.retiring} observation={seatObservation}
+        illuminated={!seat.seat.retiring && sourceSeat === seat.seat.id} register={pose => {
+          if (pose && !seat.seat.retiring) rig.avatars.set(seat.seat.id, pose); else rig.avatars.delete(seat.seat.id);
+        }} />;
+    })}
     {contacts}
+    <ResolutionEffects acts={resolved.acts} textures={textures}/>
+    <FaceClearance />
     <ArrivalEffects active={arrivals} size={size} style={arrivalStyle} slabs={arrivalSlabs} />
     {layout.cards.map(row => {
       const width = row.width;
       const length = row.height / Math.cos(pitch);
       const firstKey = sceneArtworkKey(row.card), secondKey = sceneArtworkKey(row.partner);
-      const face = firstKey && !(row.card && traveling?.has(row.card.id)) ? textures.get(firstKey)?.texture : undefined;
+      // Do not draw a second copy on the pile while the visible source
+      // or its departing target is still travelling across the table.
+      const inFlight = Boolean(row.zone && row.card && resolved.acts.some(act=>
+        act.hero?.to?.ref===row.card?.id || act.marks.some(mark=>mark.picture?.to?.ref===row.card?.id)));
+      const face = firstKey && !inFlight ? textures.get(firstKey)?.texture : undefined;
       const second = secondKey ? textures.get(secondKey)?.texture : undefined;
+      const awaitingPrint = !printSettled(row.card) || !printSettled(row.partner);
+      const measure = import.meta.env.DEV || import.meta.env.VITE_TABLETOP_METRICS === "1";
+      // R3F ignores undefined prop updates. Explicitly retire the pending
+      // callback when an ordinary print becomes ready on the same mesh.
+      const noReceipt = measure ? skipMeasurement : undefined;
+      const paintedFirst = measure && awaitingPrint ? noteEarlyDraw
+        : measure && face && row.card?.artKey?.startsWith("approved:") ? () => notePaint(row.card!) : noReceipt;
+      const paintedSecond = measure && second && row.partner?.artKey?.startsWith("approved:") ? () => notePaint(row.partner!) : noReceipt;
+      const sleeve = backs.bySeat.get(row.seat) ?? null;
       const split = Boolean(row.partner);
       const partnerWidth = (width - 3) / 2;
       const back = row.card?.faceDown || Boolean(row.zone && row.count && !row.card);
-      const empty = row.zone && !row.count;
+      const empty = row.zone && (!row.count || inFlight && row.count === 1);
       const show = row.key === highlighted;
       const source = row.key === stackSource;
       const ref = row.card?.id;
@@ -385,6 +376,12 @@ function Field({ size, layout, highlighted, stackSource, sourceSeat, combatSelec
       const elevation = placementFace(row);
       const sideways = row.card?.tapped && !row.zone && !row.relation;
       const center = screenToWorld(rectCenter(row), size, elevation);
+      const candidate = !row.zone && ref && candidates?.includes(ref);
+      const payer = !row.zone && ref && payment?.selected.includes(ref);
+      const eligible = !row.zone && ref && payment?.eligible.includes(ref);
+      const targeted = Boolean(!row.zone && ref && cardTargets?.includes(ref));
+      const airborne = !row.zone && !row.relation && row.card?.abilities?.some(a=>a.keyword==="flying");
+      const water = !airborne && (world==="lido" || world==="tide") && !row.zone && !row.relation;
       const lift = show && !row.zone && !row.relation ? 5 : 0;
       function inspectFace(event: ThreeEvent<PointerEvent>) {
         stop(event);
@@ -407,14 +404,15 @@ function Field({ size, layout, highlighted, stackSource, sourceSeat, combatSelec
             if (event.delta < 7 && pressed.current === row.key) activate(row);
             pressed.current = null;
           }} />
-        <group ref={ref && !row.zone && !row.relation ? node => {
+        {/* The motion rig controls visibility inside this guard. Cancelling
+            an old drop must never unmask a replacement before its texture. */}
+        <group visible={!awaitingPrint && !(row.card?.artKey === "withheld-print" && !split)}>
+        <group visible={!(row.zone && !row.count) && (!ref || row.zone !== undefined || !traveling?.has(ref) || Boolean(face&&drops.current.has(ref)))} ref={ref && !row.zone && !row.relation ? node => {
           if (node) tapNodes.set(row.key, node); else tapNodes.delete(row.key);
         } : undefined}>
-          {(combat || source || placementHasAction(row)) && <mesh position={[0, elevation + lift - .32, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={noPicking}>
-            <planeGeometry args={[width + (source ? 8 : 3), length + (source ? 8 : 3)]} />
-            <meshBasicMaterial color={staged ? "#b0f3e8" : combat ? "#78b9b6" : source ? "#ffe5a4" : "#edc88b"} />
-          </mesh>}
-          {!empty && <mesh position={[2, -.2, 3]} rotation={[-Math.PI / 2, 0, 0]} raycast={noPicking}>
+          {water && ref && !traveling?.has(ref) && !show &&
+            <WaterContact width={width} length={length} layers={layers} time={floor.time}/>}
+          {(!world || airborne) && !empty && <mesh position={[2, -.2, airborne ? 4 + .055 * width : 3]} rotation={[-Math.PI / 2, 0, 0]} raycast={noPicking}>
             <planeGeometry args={[width + 16, length + 17]} />
             <meshBasicMaterial map={materials.shadow} transparent depthWrite={false} opacity={lift ? .52 : .66} />
           </mesh>}
@@ -424,33 +422,42 @@ function Field({ size, layout, highlighted, stackSource, sourceSeat, combatSelec
             <group ref={ref && !row.zone && !row.relation ? node => {
               if (node) arrivalSlabs.set(row.key, node); else arrivalSlabs.delete(row.key);
             } : undefined}>
+              <PermanentBody row={row} width={width} depth={length} elevation={elevation+lift} clock={clock}
+                enabled={!ref || !traveling?.has(ref)} target={targeted}>
+              {(candidate || payer || eligible || combat || source || placementHasAction(row)) && <mesh position={[0, elevation + lift - .32, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={noPicking}>
+                <planeGeometry args={[width + (source || payer ? 8 : eligible || candidate ? 5 : 3), length + (source || payer ? 8 : eligible || candidate ? 5 : 3)]} />
+                <meshBasicMaterial color={payer ? "#ff9266" : eligible ? "#ffd76a" : candidate ? "#6cddfa" : staged ? "#b0f3e8" : combat ? "#78b9b6" : source ? "#ffe5a4" : "#edc88b"} />
+              </mesh>}
               {Array.from({ length: layers }, (_, index) => <mesh key={index} geometry={slabGeometry} material={slabs.material}
                 position={[(index - layers + 1) * 2, thickness / 2 + index + lift, (layers - index - 1) * 1.8]}
                 scale={[width, empty ? 1.3 : thickness, length]} raycast={noPicking} castShadow receiveShadow />)}
               <group position={[0, elevation + lift, 0]}>
-                <mesh rotation={faceRotation} raycast={noPicking}>
+                <mesh rotation={faceRotation} raycast={noPicking} onAfterRender={split ? noReceipt : paintedFirst}>
                   <planeGeometry args={faceSize} />
-                  <meshBasicMaterial key={face?.uuid ?? (back ? "card-back" : "plain")} map={!split ? face ?? (back ? materials.back : null) : null}
+                  <meshBasicMaterial key={face?.uuid ?? (back ? "card-back" : "plain")} map={!split ? face ?? (back ? sleeve : null) : null}
                     toneMapped={false} onBeforeCompile={samplePrintedFace}
                     color={split ? "#122630" : face || back ? "#ffffff" : empty ? "#193238" : "#43585d"} />
                 </mesh>
+                <Pucks row={row} width={width} depth={length} kit={kit} />
                 {split && <group>
-                  <mesh geometry={commandFaces[0]} scale={[partnerWidth - 0.5, length - 3, 1]}
+                  <mesh geometry={commandFaces[0]} onAfterRender={paintedFirst} scale={[partnerWidth - 0.5, length - 3, 1]}
                     position={[-partnerWidth / 2, .08, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={noPicking}>
                     <meshBasicMaterial key={face?.uuid ?? (row.card?.faceDown ? "back" : "plain")}
-                      map={face ?? (row.card?.faceDown ? materials.back : null)}
+                      map={face ?? (row.card?.faceDown ? sleeve : null)}
                       color={face || row.card?.faceDown ? "#ffffff" : "#43585d"} toneMapped={false} onBeforeCompile={samplePrintedFace} />
                   </mesh>
-                  <mesh geometry={commandFaces[1]} scale={[partnerWidth - 0.5, length - 3, 1]}
+                  <mesh geometry={commandFaces[1]} onAfterRender={paintedSecond} scale={[partnerWidth - 0.5, length - 3, 1]}
                     position={[partnerWidth / 2, .08, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={noPicking}>
                     <meshBasicMaterial key={second?.uuid ?? (row.partner?.faceDown ? "back" : "plain")}
-                      map={second ?? (row.partner?.faceDown ? materials.back : null)}
+                      map={second ?? (row.partner?.faceDown ? sleeve : null)}
                       color={second || row.partner?.faceDown ? "#ffffff" : "#43585d"} toneMapped={false} onBeforeCompile={samplePrintedFace} />
                   </mesh>
                 </group>}
               </group>
+              </PermanentBody>
             </group>
           </group>
+        </group>
         </group>
       </group>;
     })}
@@ -458,12 +465,13 @@ function Field({ size, layout, highlighted, stackSource, sourceSeat, combatSelec
 }
 
 export default function BoardCanvas(props: BoardCanvasProps) {
+  const wake = useRef<LifeRef["current"]>(undefined);
   const pixels = Math.max(1, props.size.width * props.size.height);
   const dpr = Math.max(1, Math.min(1.5, Math.sqrt(4_000_000 / pixels)));
   return <Canvas orthographic={!props.perspective} shadows={{ type: PCFShadowMap }} frameloop="demand" dpr={dpr}
     camera={{ near: 1, far: 4000, position: [0, 1000, 0] }}
-    gl={{ antialias: true, powerPreference: "low-power" }} onPointerMissed={() => undefined}
+    gl={{ antialias: true, powerPreference: "low-power" }} onPointerMissed={event => wake.current?.(event)}
     fallback={<span>3D board unavailable</span>}>
-    <Field {...props} />
+    <Field {...props} wake={wake} />
   </Canvas>;
 }

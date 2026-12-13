@@ -1,4 +1,4 @@
-import { useContext, useId, useMemo, useRef, useState, type DragEvent } from "react";
+import { useContext, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { ChoiceDockContext } from "./AdaptiveDecisionSurface";
 import { CardChoiceGrid, projectedChoiceCards } from "./CardChoiceGrid";
 import { CardArtworkThumbnail, cardName, CardInspector, CardTile, FloatingTablePreview } from "./CardSurface";
@@ -339,6 +339,97 @@ export function OrderedPartition({
     const rect = event.currentTarget.getBoundingClientRect();
     const insertAfter = event.clientY >= rect.top + rect.height / 2;
     moveBetween(ref, group, rowIndex < 0 ? undefined : rowIndex + Number(insertAfter));
+  }
+
+  const meridian=useContext(ChoiceDockContext).meridian;
+  const rearranged=useRef<{ref:string;action:"select"|"up"|"down"}|null>(null);
+  const organizer=useRef<HTMLDivElement>(null);
+  const [openRef,setOpenRef]=useState("");
+  useLayoutEffect(()=>{
+    if(!rearranged.current||!organizer.current)return;
+    const {ref,action}=rearranged.current;
+    rearranged.current=null;
+    const row=Array.from(organizer.current.querySelectorAll<HTMLElement>("[data-pile-card]")).find(el=>el.dataset.pileCard===ref);
+    const control=row?.querySelector<HTMLElement>('[data-pile-action="'+action+'"]:not(:disabled)')??row?.querySelector("select");
+    control?.focus({preventScroll:true});
+    row?.scrollIntoView({block:"nearest",inline:"nearest"});
+  },[value]);
+  if(meridian && visual && view){
+    const previewed=new Map(options.map((o,i)=>[text(o.value),i]));
+    const top=groups.find(([,desc])=>desc.order==="top_to_bottom");
+    const firstRef=top&&groupRefs(top[0])[0];
+    const first=firstRef&&options[previewed.get(firstRef)??-1]?.available!==false&&previewed.has(firstRef)?firstRef:undefined;
+    const show=(ref:string)=>{
+      const item=visible?.get(ref);
+      if(item!==undefined)onInspect?.(item);
+    };
+    return <div className="np-piles" ref={organizer} role="group" aria-label={text(field.label)||"Card order"}>
+      {groups.map(([group,desc])=>{
+        const content=groupRefs(group);
+        const title=groupLabel(group,desc);
+        const note=desc.order==="bottom_to_top"?"Bottommost first":desc.order==="graveyard_top_to_bottom"?"Top card first":
+          desc.order==="top_to_bottom"?"Draw in this order":"In order";
+        return <section key={group} className="np-pile" onDragOver={allowCardDrop} onDrop={e=>dropCard(e,group)}>
+          <div className="np-pile-title"><strong>{title}</strong><span>{content.length}</span>
+            {content.length>1&&<small>{note}</small>}</div>
+          {!content.length&&<div className="np-pile-empty">Drop a card here or choose its destination.</div>}
+          <ol aria-label={title+" group order. "+note}>
+            {content.map((ref,index)=>{
+              const optionIndex=previewed.get(ref);
+              if(optionIndex===undefined)return null;
+              const allowed=options[optionIndex].available!==false;
+              const projected=allowed?visible?.get(ref):undefined;
+              const card=record(projected);
+              const def=typeof card.cid==="string"&&card.n!=="?"&&!card.fd?view.definitions[card.cid]:undefined;
+              const label=allowed?cardLabel(ref):"Unavailable card";
+              const mana=String(card.m??def?.m??"");
+              const type=String(card.t??def?.t??"");
+              const rules=String(card.o??def?.o_full??def?.o??"");
+              const expanded=ref===openRef;
+              return <li key={ref} data-pile-card={ref} data-card-ref={ref} draggable={allowed}
+                  onDragStart={event=>{
+                    draggedCard.current=ref;
+                    event.dataTransfer.effectAllowed="move";event.dataTransfer.setData(orderedCardDragType,"card");
+                  }}
+                  onDragEnd={()=>{draggedCard.current=""}}
+                  onDragOver={allowCardDrop} onDrop={event=>dropCard(event,group,ref)}
+                  onFocus={()=>{if(allowed)show(ref)}} onMouseEnter={()=>{if(allowed)show(ref)}}>
+                <button type="button" className="np-pile-print" disabled={!projected} aria-expanded={expanded}
+                    aria-label={(expanded?"Collapse ":"Inspect ")+label} onClick={()=>setOpenRef(expanded?"":ref)}>
+                  {projected&&<CardArtworkThumbnail value={projected} view={view} size="normal"/>}
+                  {!projected&&<span>{label}</span>}
+                </button>
+                <div className="np-pile-meta">
+                  <div className="np-pile-kicker">
+                    {ref===first?<b>Next draw</b>:<span>{index+1} of {content.length}</span>}
+                    {mana&&<ManaText text={mana}/>}
+                  </div>
+                  <strong>{label}</strong>
+                  {type&&<span className="np-pile-type">{type}</span>}
+                  {rules&&<div className="np-pile-rules" data-expanded={expanded||undefined}><ManaText text={rules}/></div>}
+                  <div className="np-pile-actions">
+                    <select data-testid={`choice-${text(field.name)}-${testValue(ref)}`} data-pile-action="select" disabled={!allowed}
+                        aria-label={`Choose a destination for ${label}, looked-at card ${optionIndex+1} of ${options.length}`}
+                        value={group} onChange={event=>{
+                          rearranged.current={ref,action:"select"};moveBetween(ref,event.target.value);
+                        }}>
+                      {groups.map(([id,descriptor])=><option key={id} value={id}>{groupLabel(id,descriptor)}</option>)}
+                    </select>
+                    {content.length>1&&([-1,1] as const).map(move=><button key={move} type="button"
+                      data-pile-action={move<0?"up":"down"} disabled={!allowed||index+move<0||index+move>=content.length}
+                      aria-label={`Move ${label}, item ${index+1} of ${content.length}, ${move<0?"earlier":"later"} in ${title}`}
+                      onClick={()=>{rearranged.current={ref,action:move<0?"up":"down"};reorder(group,index,move)}}>
+                      {move<0?"↑":"↓"}
+                    </button>)}
+                  </div>
+                </div>
+              </li>
+            })}
+          </ol>
+        </section>
+      })}
+      <span className="np-order-readout" role="status">{first?"Next draw from this group is "+cardLabel(first):"No cards left on top"}</span>
+    </div>;
   }
 
   function orderedGroup(

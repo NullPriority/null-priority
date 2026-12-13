@@ -1,0 +1,8 @@
+.rim{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:1;contain:strict}
+.rim *{pointer-events:none}
+/* A response may cross the play area. Duck only the middle of the stage.
+   The edge animation retains its original timeline and opacity. */
+:global(#meridian-battlefield:has([data-tableau-ref], [data-physical-drop], [data-resolution], [data-dragging], [data-stack-flight])) .rim:not([data-surge="elimination"]) {
+  mask-image: linear-gradient(to right, #000 9%, transparent 22%, transparent 78%, #000 91%);
+}
+@media(prefers-reduced-motion:reduce),(forced-colors:active){.rim{display:none}}

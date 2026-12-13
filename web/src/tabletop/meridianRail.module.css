@@ -14,6 +14,64 @@
   display: none;
 }
 
+/* Reserve the actual menu height. Extra padding at the end of a list
+   doesn't stop its first few rows from landing underneath the buttons. */
+:global(.game-shell[data-tabletop]:has(.table-bottom-dock [data-ability]))
+  :global([data-meridian-frame]:not([data-compact-table])) .split {
+  margin-block-end: var(--meridian-dock-height, 0px);
+  --meridian-rail-clearance: 0px;
+}
+:global(.game-shell[data-tabletop]:has(.table-bottom-dock [data-ability]))
+  :global([data-meridian-frame]:not([data-compact-table])) .split:has(.viewer > :global(.table-card-viewer)):has(:global(.stack-panel)) {
+  grid-template-rows: min(var(--meridian-live-viewer-height, var(--meridian-viewer-height)), 46%) 8px minmax(0, 1fr);
+}
+
+:global(.game-shell[data-tabletop] .meridian-volley-banner) {
+  position: absolute;
+  z-index: 9;
+  inset: auto 0 0 auto;
+  width: var(--meridian-rail);
+  box-sizing: border-box;
+  padding: .76em;
+  background: linear-gradient(155deg,#22313a,#0c1c25);
+  color: #ece7d7;
+  border-block-start: 1px solid #e8c389;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr auto;
+  gap: .5em;
+  font-size: calc(14 * var(--meridian-unit,1px));
+}
+:global(.meridian-volley-banner) strong { font: bold 1.1em Georgia,serif; color:#f8dba7; }
+:global(.meridian-volley-banner) progress { width:100%; grid-column: span 2; height:.5em; accent-color:#ffc576; }
+:global(.meridian-volley-banner) button { font-size:.8em; padding:.45em; letter-spacing:0; }
+:global([data-volley-target]) strong { box-shadow: 0 0 .7em #ff9a418c, inset 0 0 .34em #ff914367; color: #ffe5b3; }
+
+.volley {
+  display: flex;
+  flex-direction: column;
+  gap: .62em;
+  padding: .85em;
+  overflow: auto;
+  margin-bottom: calc(136 * var(--meridian-unit, 1px));
+  font-size: calc(14 * var(--meridian-unit, 1px));
+  font-variant-numeric: tabular-nums;
+}
+.volley > img {
+  object-fit: contain;
+  max-height: 31dvh;
+  min-height: 0;
+  margin-inline: auto;
+  max-width: 100%;
+  border-radius: 6px;
+}
+.volley h2 { margin: 0; color: #edcb93; font: bold 1.21em Georgia,serif; }
+.volley p { margin: 0 0 .5em; line-height: 1.43; color: #d5e1e4; }
+.volley > div { display: grid; grid-template-columns: 1fr auto; gap: .36em; color:#adc2cd; }
+.volley > div[aria-current] { color: #ffdb94; }
+.volley progress { width:100%; height:.45em; grid-column: span 2; accent-color:#78c9bb; }
+.volley [aria-current] progress { accent-color:#ffc76b; }
+
 .viewer, .lower {
   min-height: 0;
   overflow: hidden;
@@ -58,6 +116,12 @@
   --meridian-print-height: calc(clamp(68px, calc(100cqh - 134px), 430px) * var(--meridian-portrait-scale, 1));
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
+}
+
+/* Keep room for the cost, type line and a short effect beneath a full print.
+   Compact sheets, manually sized viewers and card-only mode keep their fit. */
+:global(.game-shell[data-tabletop]) :global([data-meridian-frame]:not([data-compact-table])) .split[data-short-stack] .viewer > :global(.table-card-viewer) > :global(.card-inspector-panel:not([data-viewer-contents])) {
+  --meridian-print-height: calc(clamp(68px, 100cqh - 13.5rem, 130cqw) * var(--meridian-portrait-scale, 1));
 }
 
 .viewer > :global(.table-card-viewer) > :global(.card-inspector-panel:not([data-viewer-contents])) :global(.inspector-art) {
@@ -177,3 +241,19 @@
 }
 
 :global([data-meridian-sheet="zones"]) > .split { display: none; }
+
+/* A phone's activity sheet has room for the top print and the stack
+   together. Respect a detached inspector and retain room for long stacks. */
+:global([data-meridian-sheet="activity"]) > .split:has(.viewer > :global(.table-card-viewer)):has(:global(.stack-items > .stack-row)) {
+  grid-template-rows:minmax(0,56%) minmax(0,1fr);
+}
+:global([data-meridian-sheet="activity"]) > .split:has(:global(.stack-items > .stack-row)) > .viewer:has(> :global(.table-card-viewer)) {
+  display:flex;
+  border-block-end:1px solid #536b71;
+}
+:global([data-meridian-sheet="activity"]) > .split:has(.viewer > :global(.table-card-viewer)):has(:global(.stack-items > .stack-row:nth-child(4))) {
+  grid-template-rows:minmax(0,38%) minmax(0,1fr);
+}
+:global([data-meridian-sheet="activity"]) > .split:has(.viewer > :global(.table-card-viewer)):has(:global(.stack-items > .stack-row:only-child)) {
+  grid-template-rows:minmax(0,1fr) minmax(min(184px,43%),auto);
+}

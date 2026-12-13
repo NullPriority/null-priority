@@ -23,7 +23,7 @@ from quorune.carddb import PrintedCardFace
 
 MAX_ARTWORK_BYTES = 5 * 1024 * 1024
 ArtworkPreviewWidth = Literal[488, 976]
-_PREVIEW_CACHE_LIMIT = 96 * 1024 * 1024
+_PREVIEW_CACHE_LIMIT = 192 * 1024 * 1024
 _preview_cache: OrderedDict[tuple[str, ArtworkPreviewWidth], bytes] = OrderedDict()
 _preview_cache_size = 0
 _preview_cache_lock = Lock()
@@ -35,6 +35,11 @@ PRINT_TRIM_PROMPT = (
     "Use the entire canvas as the card, without a taller inset, mat, or surrounding mockup. "
 )
 _SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def preview_cached(asset: str, width: ArtworkPreviewWidth) -> bool:
+    with _preview_cache_lock:
+        return (asset, width) in _preview_cache
 
 
 def artwork_preview_webp(png: bytes, digest: str | None = None, *, width: ArtworkPreviewWidth = 976) -> bytes:

@@ -2147,6 +2147,21 @@ class ServerApplicationTests(unittest.TestCase):
                 projector=StateProjector(database, state), engine=object(),
             )
             subject = lambda ref, face: visible_match_artwork_subject(session, ref, face)
+            card.zone = "library"
+            state.players["A"].zones = {"library": [card.object_id]}
+            self.assertIsNone(subject(card.ref, 0))
+            session.projector.library_top_visibility_resolver = lambda seat, viewer: viewer == "A"
+            self.assertIsNone(visible_match_artwork_subject(session, card.ref, 0, "A"))
+            self.assertIsNone(subject(card.ref, 0))
+            session.projector.library_top_visibility_resolver = lambda seat, viewer: seat == "A"
+            self.assertEqual(MatchArtworkSubject("A", definition.oracle_id, 0), subject(card.ref, 0))
+            self.assertIsNone(subject(card.ref, 1))
+            state.players["A"].zones["library"].append("new-top")
+            self.assertIsNone(subject(card.ref, 0))
+            state.players["A"].zones["library"].pop()
+            session.projector.library_top_visibility_resolver = None
+            self.assertIsNone(subject(card.ref, 0))
+            card.zone = "battlefield"
             self.assertEqual(MatchArtworkSubject("A", definition.oracle_id, 0), subject(card.ref, 0))
             self.assertIsNone(subject(card.ref, 1))
             card.active_face = "Valakut Stoneforge"

@@ -1,6 +1,8 @@
 import { ChoiceDockContext } from "./AdaptiveDecisionSurface";
 import { type CSSProperties, type KeyboardEvent, memo, useContext, useDeferredValue, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { asList, asRecord, cardName, CardInspector, CardTile, printingLabel, useCardArtworkWarmup } from "./CardSurface";
+import {LibraryResults} from "./tabletop/LibraryResults";
+import "./tabletop/libraryChoices.css";
 import { CardPages } from "./CardPages";
 import { useArtworkPreload } from "./cardArtworkPreload";
 import { list, record, type ChoiceField } from "./choices";
@@ -168,6 +170,13 @@ export function CardChoiceGrid({
   const selected = singleChoice && typeof value === "string" && value ? [value] : list(value).map(String);
   const max = singleChoice ? 1 : Number(field.maximum ?? options.length);
   const min = singleChoice ? Number(Boolean(field.required)) : Number(field.minimum ?? 0);
+  const [panelMode,setPanelMode]=useState<"list"|"cards">(()=>options.length>24?"list":"cards");
+  const [wideResults,setWideResults]=useState(false);
+  const [filtersOpen,setFiltersOpen]=useState(false);
+  const [peek,setPeek]=useState(false);
+  const [jump,setJump]=useState<{ref:string;nonce:number}|null>(null);
+  const libraryRoot=useRef<HTMLDivElement>(null);
+  const narrowFilters=useId();
   const [previewed, setPreviewed] = useState("");
   const [query, setQuery] = useState("");
   const [color, setColor] = useState("");
@@ -284,9 +293,11 @@ export function CardChoiceGrid({
   const { rows, copies } = useMemo(() => {
     const prior = meridian && copyHistory.current?.key === choiceKey ? copyHistory.current.copies : undefined;
     const copies = new Map(prior ? [...prior].map(([name, refs]) => [name, new Map(refs)] as const) : []);
-    const rows = options.map((option) => {
-      const ref = String(option.value);
-      const available = option.available !== false;
+    const allowed=meridian&&Array.isArray(field.legal_refs)?new Set(field.legal_refs):null;
+    const rows = options.map((candidate) => {
+      const ref = String(candidate.value);
+      const available = candidate.available !== false && (!allowed||allowed.has(ref));
+      const option=available?candidate:{...candidate,available:false};
       const card = !meridian || available ? cards.get(ref) : undefined;
       const name = meridian && !available ? "Unavailable card" : card ? cardName(card)
         : option.label && option.label !== ref ? String(option.label) : ref;
@@ -297,7 +308,7 @@ export function CardChoiceGrid({
       return { option, card, ref, copy, metadata: searchCardMetadata(card, name, view.definitions) };
     });
     return { rows, copies };
-  }, [options, cards, view.definitions, choiceKey, meridian]);
+  }, [options, cards, view.definitions, choiceKey, meridian,field.legal_refs]);
   useLayoutEffect(() => { copyHistory.current = { key: choiceKey, copies }; }, [choiceKey, copies]);
   const owners = [...new Set(rows.flatMap(row => {
     const owner = row.card && locations?.get(row.ref)?.owner;
@@ -335,6 +346,102 @@ export function CardChoiceGrid({
     ?? results.find(row => row.card)?.card;
   const canReview = Boolean(reviewCards && rows.some(row => row.card));
   const count = <p className="card-choice-count" aria-live="polite">{countLabel}</p>;
+  if (docked && !reviewingCards && meridian && search && mayInspectSearch) {
+    const narrowTools=Boolean(color||type||manaValue||sort!=="available");
+    const clearFilters=()=>{setQuery("");setColor("");setType("");setManaValue("");setOwnerFilter("");};
+    const headingFor=(ref:string)=>{
+      const row=rows.find(entry=>entry.ref===ref);
+      if(!row || row.option.available===false)return "Unavailable card";
+      const base=row.metadata.name===ref?labelFor(ref):row.metadata.name;
+      return (copies.get(row.metadata.name)?.size??1)>1?base+" · Copy "+row.copy:base;
+    };
+    const jumpTo=(ref:string)=>{
+      if(!results.some(item=>item.ref===ref))clearFilters();
+      setPeek(false);
+      setPreviewed(ref);
+      setJump(previous=>({ref,nonce:(previous?.nonce??0)+1}));
+    };
+    const inspection=peek && !!displayedPreview;
+    const queryText=query.trim();
+    const hasFilter=Boolean(queryText||filtering);
+    function pick(ref:string) {
+      const active=selected.includes(ref);
+      if (singleChoice) onValue(active && min===0?"":ref);
+      else onValue(active?selected.filter(item=>item!==ref):max===1?[ref]:[...selected,ref]);
+    }
+    return <div role="group" aria-label="Available cards" ref={libraryRoot}
+      className="card-choice card-choice-search np-library" data-library-picker="" data-meridian-card-choices="">
+      <div className="np-library-tools">
+        <div className="np-library-query">
+          <input type="search" aria-label="Filter cards by name" placeholder="Find a card" value={query}
+            onChange={event=>{setPeek(false);setQuery(event.target.value)}}
+            onKeyDown={event=>{
+              if(event.nativeEvent.isComposing)return;
+              if(event.key==="Enter")event.preventDefault();
+              if(event.key==="ArrowDown"){
+                event.preventDefault();
+                libraryRoot.current?.querySelector<HTMLButtonElement>('[data-result]:not(:disabled)')?.focus();
+              }
+            }}/>
+          {hasFilter&&<button type="button" className="np-reset" onClick={clearFilters}>Reset</button>}
+        </div>
+        <button type="button" className="np-filter-toggle" aria-expanded={filtersOpen} aria-controls={narrowFilters}
+            onClick={()=>setFiltersOpen(!filtersOpen)}>Filters{narrowTools&&!filtersOpen?" •":""}</button>
+        <div className="np-layout-switch" role="group" aria-label="Results layout">
+          {(["list","cards"] as const).map(mode=><button key={mode} type="button" aria-pressed={mode===panelMode&&!inspection}
+            onClick={()=>{setPanelMode(mode);setPeek(false);}}>{mode==="list"?"List":"Cards"}</button>)}
+        </div>
+      </div>
+      <div className="np-library-filters" id={narrowFilters} data-open={filtersOpen||undefined}>
+        <label>Color<select value={color} onChange={e=>setColor(e.currentTarget.value)}>
+          <option value="">Any color</option>
+          {cardColors.map(([key,name])=><option key={key} value={key}>{name}</option>)}
+        </select></label>
+        <label>Card type<select value={type} onChange={e=>setType(e.currentTarget.value)}>
+          <option value="">Any type</option>
+          {searchTypes.map(name=><option key={name}>{name}</option>)}
+        </select></label>
+        <label>Mana value<select value={manaValue} onChange={e=>setManaValue(e.currentTarget.value)}>
+          <option value="">Any value</option>
+          {["0","1","2","3","4","5","6","7+"].map(n=><option key={n}>{n}</option>)}
+        </select></label>
+        <label>Sort order<select value={sort} onChange={e=>setSort(e.currentTarget.value)}>
+          <option value="available">Default order</option>
+          <option value="name">Name A–Z</option><option value="reverse-name">Name Z–A</option>
+          <option value="mana-low">Mana value, low first</option><option value="mana-high">Mana value, high first</option>
+        </select></label>
+      </div>
+      <div className="np-result-status">
+        <span role="status">{hasFilter?results.length+" of ":""}{options.length} cards</span>
+        <button type="button" className="link-button np-preview-switch" disabled={!displayedPreview} aria-pressed={inspection}
+          onClick={()=>setPeek(!peek)}>{inspection?"Back to cards":"Preview"}</button>
+        <button type="button" className="link-button np-fit-toggle" aria-pressed={wideResults}
+          onClick={()=>setWideResults(!wideResults)}>{wideResults?"Show preview":"Hide preview"}</button>
+        {canReview&&<button type="button" data-library-review="" className="link-button" onClick={e=>reviewCards?.(e.currentTarget)}>Review cards</button>}
+      </div>
+      <LibraryResults wide={wideResults} field={String(field.name)} choices={options.length} mode={panelMode} view={view} selected={selected} max={max}
+        items={results.map(({option,card,ref,metadata,copy:number})=>{
+          const name=visibleObjectLabel(metadata.name===ref ? labelFor(ref) : metadata.name,labelFor);
+          const count=copies.get(metadata.name)?.size??1;
+          const copy=count>1?"Copy "+number+" of "+count:"";
+          const printing=card?printingLabel(card):"";
+          const description=[name,copy,printing,"Library"].filter(Boolean).join(", ");
+          return {card,ref,label:name,copy,description,available:option.available!==false};
+        })}
+        onPick={pick} onInspect={inspect} onEnd={endInspection} preview={displayedPreview} showPreview={inspection}
+        onNavigate={moveCardChoiceFocus} focusKey={JSON.stringify([filter,color,type,manaValue,sort,panelMode])} jump={jump}
+        empty={<div className="np-no-cards"><strong>{hasFilter?"No matching cards":"No eligible cards"}</strong>
+          {hasFilter&&<button type="button" onClick={clearFilters}>Clear filters</button>}</div>}
+        tools={<div className="np-selection" aria-label="Selected cards">
+          <span className="np-selection-count" aria-live="polite">{max===1?selected.length+" / 1 selected":countLabel}</span>
+          {selected.length>0&&<div className="np-picked-list">
+            {selected.map(ref=><button key={ref} type="button" className="np-picked"
+              onClick={()=>jumpTo(ref)} title={"Show "+headingFor(ref)}>{headingFor(ref)}</button>)}
+          </div>}
+          {selected.length>0 && <button type="button" className="link-button np-clear-selection" onClick={()=>{setPeek(false);onValue(singleChoice?"":[]);}}>Clear selection</button>}
+        </div>}/>
+    </div>;
+  }
   const selectedLabels = reviewingCards ? selected.map(ref => {
     const row = rows.find(candidate => candidate.ref === ref);
     if (!row?.card) return "Unavailable card";

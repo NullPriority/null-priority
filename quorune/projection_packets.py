@@ -8,7 +8,7 @@ from typing import Any
 
 from .event_log_projection import (
     EntryHistoryBoundary, PublicSpellPosition, PublicZonePosition, attach_permanent_entries,
-    attach_public_zone_transfers, attach_stack_arrivals, entry_history_boundary,
+    attach_public_zone_transfers, attach_resolved_damage, attach_stack_arrivals, entry_history_boundary,
     public_spell_positions, public_zone_positions,
 )
 from .protocol import PROTOCOL_VERSION, detach_projection, snapshot_json_patch, view_hash
@@ -140,6 +140,7 @@ class ProjectionPacketOwner:
                     and cursor.snapshot["rev"] + 1 == snapshot["rev"]):
                 attach_public_zone_transfers(self.state, events, cursor.public_zone_positions, positions)
                 attach_stack_arrivals(self.state, events, cursor.public_spell_positions, positions)
+                attach_resolved_damage(self.state, events, cursor.public_zone_positions, positions, cursor.public_spell_positions)
                 attach_permanent_entries(self.state, events, cursor.entry_history, cursor.public_zone_positions, positions)
         activity_cards = [card for row in events for card in row.get("cards", ())]
         views = (previews, activity_cards) if cached and not full else (snapshot, previews, activity_cards)

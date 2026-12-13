@@ -1,199 +1,371 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import type { Group, MeshBasicMaterial, Texture } from "three";
+import { Vector3, type Group, type Texture } from "three";
 import type { CombatCue } from "../motion/planCues";
-import { cardContactEdge, contactArrival, contactLength, contactRecoil, sampleContactPose, type ContactPoint } from "../motion/contactPose";
-import { pitch, placementFace, rectCenter, screenToWorld, type BoardLayout, type CardPlacement, type Size } from "./boardLayout";
+import {
+  cardContactEdge,
+  contactArrival,
+  contactLength,
+  contactRecoil,
+  lateContactLimit,
+  strikeTransform,
+  type ContactPoint,
+  type ContactTiming,
+} from "../motion/contactPose";
+import {
+  pitch,
+  placementFace,
+  rectCenter,
+  screenToWorld,
+  type BoardLayout,
+  type CardPlacement,
+  type Size,
+} from "./boardLayout";
 import { avatarFaceSocket, type AvatarPose } from "./SeatAvatar";
-
-export type CombatContactDriver = {
-  launch: (cue: CombatCue) => boolean;
-  cancel: (key: string) => void;
-};
-
-type Rig = {
-  avatars: Map<string, AvatarPose>;
-  cards: Map<string, Group>;
-};
+import { ContactSparks } from "./ContactSparks";
 
 type Flight = {
   cue: CombatCue;
+  key: string;
+  source: string;
+  art: Texture;
   from: ContactPoint;
-  to: ContactPoint;
   target: ContactPoint;
-  yaw: number;
-  restingYaw: number;
+  rest: Group;
   width: number;
   length: number;
-  art: Texture;
-  startedAt: number;
-  ghost: Group | null;
-  face: MeshBasicMaterial | null;
-  edge: MeshBasicMaterial | null;
-  burst: MeshBasicMaterial | null;
+  tapped: boolean;
+  wait: number;
+  speed: number;
+  time: number;
+  touched: boolean;
+  arrived: () => void;
+  anchor: HTMLElement;
+  readout?: HTMLElement | null;
 };
-
-const noPicking = () => undefined;
-const degrees = Math.PI / 180;
-
-function boardObject(layout: BoardLayout, ref: string) {
-  return layout.cards.find(row => !row.zone && !row.relation && row.card?.id === ref && !row.card.faceDown);
+type Rig = { avatars: Map<string, AvatarPose>; cards: Map<string, Group> };
+type Scene = { layout: BoardLayout; size: Size; artFor: (row: CardPlacement) => Texture | undefined };
+export type CombatContactDriver = {
+  launch: (cue: CombatCue, timing: ContactTiming, arrived: () => void) => boolean;
+  cancel: (key: string) => void;
+};
+function object(layout: BoardLayout, ref: string) {
+  return layout.cards.find(
+    (r) => !r.zone && !r.relation && r.card?.id === ref && !r.card?.faceDown && (r.stack?.length ?? 0) < 2,
+  );
 }
-
-function cardContactPoint(row: CardPlacement, size: Size) {
-  return screenToWorld(rectCenter(row), size, placementFace(row) + .8);
+function center(row: CardPlacement, size: Size) {
+  return screenToWorld(rectCenter(row), size, placementFace(row));
 }
-
-function recipientPoint(layout: BoardLayout, size: Size, recipient: CombatCue["recipient"], from: ContactPoint) {
-  if (recipient.kind === "seat") {
-    const seat = layout.seats.find(candidate => candidate.seat.id === recipient.ref);
+function point({ layout, size }: Scene, endpoint: CombatCue["recipient"], from: ContactPoint) {
+  if (endpoint.kind === "seat") {
+    const seat = layout.seats.find((s) => s.seat.id === endpoint.ref && !s.seat.retiring);
     return seat ? avatarFaceSocket(seat, size) : undefined;
   }
-  const row = boardObject(layout, recipient.ref);
-  if (!row) return undefined;
-  const width = row.width / 2;
-  const length = row.height / Math.cos(pitch) / 2;
-  return cardContactEdge(from, cardContactPoint(row, size), row.card?.tapped ? length : width, row.card?.tapped ? width : length);
+  const row = object(layout, endpoint.ref);
+  // Placements already contain the projected width of a sideways card.
+  return row
+    ? cardContactEdge(from, center(row, size), row.width / 2, row.height / Math.cos(pitch) / 2)
+    : undefined;
 }
-
-function orientation(from: number, to: number, age: number) {
-  const difference = Math.atan2(Math.sin(to - from), Math.cos(to - from));
-  const weight = age <= contactArrival ? Math.max(0, age / contactArrival)
-    : Math.max(0, (contactLength - age) / (contactLength - contactArrival));
-  return from + difference * Math.min(1, weight);
+function compatible(a: ContactPoint, b: ContactPoint) {
+  return a.every((n, i) => Math.abs(n - b[i]) < 1.5);
 }
-
+function reset(node: Group) {
+  node.position.set(0, 0, 0);
+  node.rotation.set(0, 0, 0);
+  node.scale.setScalar(1);
+}
 export function useCombatContacts({
-  layout, size, rig, driver, artFor,
-}: {
-  layout: BoardLayout;
-  size: Size;
+  layout,
+  size,
+  artFor,
+  rig,
+  driver,
+}: Scene & {
   rig: Rig;
   driver?: RefObject<CombatContactDriver | null>;
-  artFor: (row: CardPlacement) => Texture | undefined;
 }) {
-  const invalidate = useThree(state => state.invalidate);
-  const world = useRef({ layout, size, artFor });
-  const tracks = useRef(new Map<string, Flight>());
-  const posed = useRef(new Map<string, () => void>());
-  const [flights, setFlights] = useState<Flight[]>([]);
+  const invalidate = useThree((s) => s.invalidate);
+  const canvas = useThree((s) => s.gl.domElement);
+  const world = useRef<Scene>({ layout, size, artFor });
+  const running = useRef(new Map<string, Flight>());
+  const last = useRef(0);
+  const counter = useRef(0);
+  const posed = useRef(new Set<Group>());
+  const covered = useRef(new Set<HTMLElement>());
+  const tucked = useRef(new Set<HTMLElement>());
+  const labels = useRef<{ element: HTMLElement; x: number; z: number; width: number; length: number }[]>([]);
 
+  function settleFrame() {
+    for (const node of posed.current) reset(node);
+    posed.current.clear();
+    for (const label of covered.current) label.removeAttribute("data-contact-under");
+    covered.current.clear();
+    for (const el of tucked.current) el.removeAttribute("data-card-near");
+    tucked.current.clear();
+  }
+  function conceal(el: HTMLElement) {
+    if (covered.current.has(el)) return;
+    el.setAttribute("data-contact-under", "");
+    covered.current.add(el);
+  }
+  const owner = canvas.ownerDocument.defaultView!;
+  const field = () => canvas.closest<HTMLElement>("[data-testid=meridian-field]");
   useLayoutEffect(() => {
     world.current = { layout, size, artFor };
   }, [layout, size, artFor]);
-
   useLayoutEffect(() => {
     if (!driver) return;
-    const active = tracks.current;
-    const motion = posed.current;
+    const tracks = running.current;
+    const doc = canvas.ownerDocument,
+      media = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    const stop = () => {
+      tracks.clear();
+      settleFrame();
+      labels.current = [];
+      last.current = 0;
+      delete canvas.dataset.cardStrike;
+      canvas.dispatchEvent(new CustomEvent("meridian-strike-reset"));
+      invalidate();
+    };
+    const input = (e: Event) => {
+      const element = e.target;
+      if (!(element instanceof Element) || !tracks.size) return;
+      let source = element.closest("[data-card-ref]")?.getAttribute("data-card-ref");
+      if (!source && element === canvas && e instanceof PointerEvent) {
+        // WebGL owns pointer picking. Its stationary HTML counterpart
+        // remains the keyboard and geometry reference during the rush.
+        for (const active of tracks.values()) {
+          const box = active.anchor.getBoundingClientRect();
+          if (e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom) {
+            source = active.source;
+            break;
+          }
+        }
+      }
+      if (!source) return;
+      for (const [key, item] of tracks)
+        if (item.source === source || item.cue.recipient.ref === source) {
+          if (!item.touched) item.arrived();
+          tracks.delete(key);
+        }
+      if (!tracks.size) stop();
+      else invalidate();
+    };
+    const root = field();
+    doc.addEventListener("visibilitychange", stop);
+    media.addEventListener("change", stop);
+    owner.addEventListener("resize", stop);
+    root?.addEventListener("pointerdown", input, true);
+    root?.addEventListener("keydown", input, true);
     driver.current = {
-      launch(cue) {
-        if (active.size >= 3 || active.has(cue.key) || cue.source?.kind !== "card") return false;
-        const current = world.current;
-        const row = boardObject(current.layout, cue.source.ref);
-        const art = row && current.artFor(row);
-        if (!row || !art) return false;
-        const { recipient } = cue;
-        const from = cardContactPoint(row, current.size);
-        const target = recipientPoint(current.layout, current.size, recipient, from);
-        const receiver = recipient.kind === "seat" ? rig.avatars.get(recipient.ref) : rig.cards.get(recipient.ref);
-        if (!target || !receiver) return false;
-        const dx = target[0] - from[0], dz = target[2] - from[2];
-        const distance = Math.hypot(dx, dz);
-        const length = row.height / Math.cos(pitch) - 3;
-        if (distance < length * .55) return false;
-        const reach = length * .46;
-        const to: ContactPoint = [target[0] - dx / distance * reach, target[1], target[2] - dz / distance * reach];
-        const flight: Flight = {
-          cue, from, to, target, yaw: Math.atan2(dx, dz), restingYaw: row.card?.tapped ? Math.PI / 2 : 0,
-          width: row.width - 3, length, art, startedAt: performance.now(), ghost: null, face: null, edge: null, burst: null,
-        };
-        active.set(cue.key, flight);
-        setFlights([...active.values()]);
+      launch(cue, timing, arrived) {
+        if (doc.hidden || media.matches || tracks.size >= 12 || tracks.has(cue.key) || cue.source?.kind !== "card")
+          return false;
+        const model = world.current;
+        const source = cue.source.ref;
+        const row = object(model.layout, source),
+          attacker = rig.cards.get(source);
+        const art = row && model.artFor(row);
+        if (!row || !art || !attacker) return false;
+        const from = center(row, model.size),
+          target = point(model, cue.recipient, from);
+        const receiver =
+          cue.recipient.kind === "seat" ? rig.avatars.get(cue.recipient.ref) : rig.cards.get(cue.recipient.ref);
+        if (!target || !receiver || receiver === attacker) return false;
+        const tapped = Boolean(row.card?.tapped);
+        const width = (tapped ? row.height / Math.cos(pitch) : row.width) - 3;
+        const length = (tapped ? row.width : row.height / Math.cos(pitch)) - 3;
+        if (Math.hypot(from[0] - target[0], from[2] - target[2]) < length * 0.55) return false;
+        const anchor = root?.querySelector<HTMLElement>(
+          '[data-scene-key][data-card-ref="' + CSS.escape(source) + '"]:not([data-zone-well])',
+        );
+        if (!anchor) return false;
+        let wait = timing.stagger;
+        for (const other of tracks.values()) {
+          if (other.source !== source) continue;
+          if (other.cue.step >= cue.step || other.cue.event >= cue.event) return false;
+          wait = Math.max(wait, other.wait + (contactLength - other.time) / other.speed + 34);
+        }
+        if (!tracks.size) {
+          last.current = owner.performance.now();
+          labels.current = model.layout.cards.flatMap((well) => {
+            if (!well.zone) return [];
+            const element = root?.querySelector<HTMLElement>('[data-scene-key="' + CSS.escape(well.key) + '"]');
+            const [x, , z] = center(well, model.size);
+            return element ? [{ element, x, z, width: well.width, length: well.height / Math.cos(pitch) }] : [];
+          });
+        }
+        const readout =
+          cue.recipient.kind === "seat"
+            ? root?.querySelector<HTMLElement>(
+                '[data-meridian-plinth][data-player-ref="' + CSS.escape(cue.recipient.ref) + '"]',
+              )
+            : undefined;
+        tracks.set(cue.key, {
+          cue,
+          key: cue.key,
+          source,
+          art,
+          from,
+          target,
+          readout,
+          rest: attacker,
+          width,
+          length,
+          tapped,
+          wait,
+          speed: timing.speed,
+          time: 0,
+          touched: false,
+          arrived,
+          anchor,
+        });
         invalidate();
         return true;
       },
       cancel(key) {
-        const flight = active.get(key);
-        if (!flight) return;
-        active.delete(key);
-        if (flight.ghost) flight.ghost.visible = false;
-        if (flight.burst) flight.burst.opacity = 0;
-        setFlights([...active.values()]);
-        invalidate();
+        if (!tracks.delete(key)) return;
+        if (!tracks.size) stop();
+        else invalidate();
       },
     };
     return () => {
       driver.current = null;
-      active.clear();
-      for (const reset of motion.values()) reset();
-      motion.clear();
+      stop();
+      doc.removeEventListener("visibilitychange", stop);
+      media.removeEventListener("change", stop);
+      owner.removeEventListener("resize", stop);
+      root?.removeEventListener("pointerdown", input, true);
+      root?.removeEventListener("keydown", input, true);
     };
-  }, [driver, invalidate, rig]);
-
+  }, [driver, rig, invalidate, owner, canvas]);
   useFrame(() => {
-    for (const reset of posed.current.values()) reset();
-    posed.current.clear();
-    if (!tracks.current.size) return;
-    let retired = false;
-    const current = world.current;
-    const now = performance.now();
-    for (const flight of tracks.current.values()) {
-      const age = now - flight.startedAt;
-      const row = flight.cue.source && boardObject(current.layout, flight.cue.source.ref);
-      const { recipient } = flight.cue;
-      const receiver = recipient.kind === "seat" ? rig.avatars.get(recipient.ref) : rig.cards.get(recipient.ref);
-      const target = recipientPoint(current.layout, current.size, recipient, flight.from);
-      const moved = target?.some((value, index) => Math.abs(value - flight.target[index]) > 2);
-      if (age >= contactLength || !row || current.artFor(row) !== flight.art || !receiver || !target || moved) {
-        if (flight.ghost) flight.ghost.visible = false;
-        if (flight.burst) flight.burst.opacity = 0;
-        tracks.current.delete(flight.cue.key);
-        retired = true;
+    settleFrame();
+    const tracks = running.current;
+    if (!tracks.size) return;
+    const model = world.current;
+    const now = owner.performance.now();
+    const elapsed = now - last.current;
+    last.current = now;
+    const dt = Math.min(64, Math.max(0, elapsed));
+    const moving = new Set<string>();
+    let stage = "";
+    for (const item of tracks.values()) {
+      const { source, cue, rest, art, from, target, width, length, tapped, anchor } = item;
+      const row = object(model.layout, source),
+        current = point(model, cue.recipient, from);
+      const receiver =
+        cue.recipient.kind === "seat" ? rig.avatars.get(cue.recipient.ref) : rig.cards.get(cue.recipient.ref);
+      if (
+        !row ||
+        !current ||
+        elapsed > lateContactLimit ||
+        !compatible(target, current) ||
+        !compatible(from, center(row, model.size)) ||
+        rig.cards.get(source) !== rest ||
+        !receiver ||
+        model.artFor(row) !== art ||
+        !anchor.isConnected ||
+        Boolean(row.card?.tapped) !== tapped
+      ) {
+        if (!item.touched) item.arrived();
+        tracks.delete(item.key);
         continue;
       }
-      const pose = sampleContactPose(flight.from, flight.to, flight.width, age);
-      if (flight.ghost) {
-        flight.ghost.position.set(...pose.point);
-        flight.ghost.rotation.set(0, orientation(flight.restingYaw, flight.yaw, age), pose.bank);
-        flight.ghost.scale.set(pose.compression, 1, pose.compression);
+      const waiting = item.wait;
+      item.wait = Math.max(0, waiting - dt);
+      if (item.wait > 0) continue;
+      item.time += Math.max(0, dt - waiting) * item.speed;
+      if (item.time >= contactLength) {
+        tracks.delete(item.key);
+        continue;
       }
-      if (flight.face) flight.face.opacity = pose.opacity;
-      if (flight.edge) flight.edge.opacity = pose.opacity;
+      if (moving.has(source)) continue;
+      moving.add(source);
+      // Ensure a real frame at contact even if a slow frame crossed it.
+      const impact = !item.touched && item.time >= contactArrival;
+      const age = impact ? contactArrival : item.time;
+      const pose = strikeTransform(from, target, width, length, tapped, age);
+      const [x, y, z] = pose.point;
+      rest.position.set(x - from[0], y - from[1], z - from[2]);
+      rest.rotation.set(0, pose.yaw, pose.bank);
+      rest.scale.set(pose.compression, 1, pose.compression);
+      posed.current.add(rest);
+      conceal(anchor);
+      for (const well of labels.current) {
+        if (
+          Math.abs(well.x - x) < well.width * 0.5 + length * 0.49 &&
+          Math.abs(well.z - z) < well.length * 0.5 + length * 0.49
+        )
+          conceal(well.element);
+      }
+      if (
+        item.readout &&
+        from[2] > target[2] &&
+        Math.abs(z - target[2]) < length * 1.24 &&
+        Math.abs(x - target[0]) < length * 0.95
+      ) {
+        tucked.current.add(item.readout);
+        item.readout.setAttribute("data-card-near", "");
+      }
+      if (impact) {
+        item.touched = true;
+        item.arrived();
+        const seat = cue.recipient.kind === "seat" ? cue.recipient.ref : undefined;
+        const angle = Math.atan2(target[2] - from[2], target[0] - from[0]);
+        const id = ++counter.current;
+        if (seat) {
+          canvas.dispatchEvent(
+            new CustomEvent("meridian-card-contact", {
+              detail: {
+                id,
+                seat,
+                step: cue.step,
+                source,
+                speed: item.speed,
+                direction: Math.sign(Math.cos(angle)),
+                contact: target,
+              },
+            }),
+          );
+        }
+        // Sample the actual printed tip, including parent transforms. This
+        // also lets the renderer check alignment after the tap animation.
+        const tip = rest.localToWorld(
+          new Vector3(tapped ? -length / 2 : 0, placementFace(row), tapped ? 0 : -length / 2),
+        );
+        const error = Math.hypot(tip.x - target[0], tip.y - target[1], tip.z - target[2]);
+        canvas.dispatchEvent(
+          new CustomEvent("meridian-impact-sparks", {
+            detail: {
+              key: cue.key,
+              point: target,
+              angle,
+              width,
+              id,
+              seat,
+              error,
+              ref: cue.recipient.ref,
+              source,
+              step: cue.step,
+            },
+          }),
+        );
+      }
       const force = contactRecoil(age);
-      if (flight.burst) flight.burst.opacity = force * .9;
-      if (!force) continue;
-      const key = recipient.kind + ":" + recipient.ref;
-      if ("head" in receiver) {
-        receiver.interruptCue();
-        receiver.torso.rotation.x = Math.min(receiver.torso.rotation.x, -3 * degrees * force);
-        receiver.head.rotation.x = Math.min(receiver.head.rotation.x, -5 * degrees * force);
-        posed.current.set(key, () => { receiver.torso.rotation.x = 0; receiver.head.rotation.x = 0; });
-      } else {
-        receiver.position.y = Math.min(receiver.position.y, -4 * force);
-        receiver.rotation.x = Math.max(receiver.rotation.x, 5 * degrees * force);
-        posed.current.set(key, () => { receiver.position.y = 0; receiver.rotation.x = 0; });
+      if (force && !("head" in receiver) && !moving.has(cue.recipient.ref)) {
+        receiver.position.y = -3.8 * force;
+        receiver.rotation.x = ((5.1 * Math.PI) / 180) * force;
+        posed.current.add(receiver);
       }
+      const moment = age < contactArrival ? "advance" : age < contactArrival + 82 ? "contact" : "return";
+      if (!stage || moment === "contact") stage = moment;
     }
-    if (retired) setFlights([...tracks.current.values()]);
-    if (tracks.current.size) invalidate();
+    if (!tracks.size) labels.current = [];
+    if (canvas.dataset.cardStrike !== (stage || "settled")) canvas.dataset.cardStrike = stage || "settled";
+    if (tracks.size) invalidate();
   });
-
-  return <>{flights.map(flight => <group key={flight.cue.key}>
-    <group position={flight.from} ref={node => { flight.ghost = node; }}>
-      <mesh position={[0, -.45, 0]} raycast={noPicking}>
-        <boxGeometry args={[flight.width + 2, 1, flight.length + 2]} />
-        <meshBasicMaterial color="#21303b" transparent ref={node => { flight.edge = node; }} />
-      </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={noPicking}>
-        <planeGeometry args={[flight.width, flight.length]} />
-        <meshBasicMaterial map={flight.art} toneMapped={false} transparent ref={node => { flight.face = node; }} />
-      </mesh>
-    </group>
-    <mesh position={flight.target} rotation={flight.cue.recipient.kind === "seat" ? [0, 0, 0] : [-Math.PI / 2, 0, 0]}
-      raycast={noPicking}>
-      <ringGeometry args={[flight.width * .11, flight.width * .155, 16]} />
-      <meshBasicMaterial color="#fff0c5" transparent opacity={0} depthWrite={false} ref={node => { flight.burst = node; }} />
-    </mesh>
-  </group>)}</>;
+  return <ContactSparks />;
 }

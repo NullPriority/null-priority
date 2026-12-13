@@ -7,6 +7,7 @@ export type FanBounds = Readonly<{
   rightInset?: number;
   preferredCenter?: number;
   maximumSlots?: number;
+  desktop?: boolean;
 }>;
 
 type Point = Readonly<{ x: number; y: number }>;
@@ -32,7 +33,7 @@ export function layoutFan(bounds: FanBounds, total: number, cursor: number, star
   const width = Math.max(0, bounds.width - left - (bounds.rightInset ?? 0));
   const bottom = Math.max(0, bounds.height - (bounds.bottomInset ?? 0));
   const narrow = width < 600;
-  const height = Math.min(narrow ? 158 : bounds.referenceHeight > 1200 ? 300 : 282, bounds.referenceHeight * 0.279, bottom * 0.58, width * 0.58);
+  const height = Math.min(narrow && !bounds.desktop ? 158 : Math.max(282, bounds.referenceHeight * .262), bounds.referenceHeight * 0.279, bottom * 0.58, width * 0.58);
   const cardWidth = height * 0.715;
   const span = Math.max(0, (narrow ? 0.94 : 0.71) * width - cardWidth - (narrow ? 16 : 40));
   const capacity = Math.min(total, Math.max(1, 1 + Math.floor(span / (narrow ? 36 : 48))), narrow ? 7 : total,
@@ -69,6 +70,60 @@ export function layoutFan(bounds: FanBounds, total: number, cursor: number, star
   return { slots, first, capacity, bottom, height, width: cardWidth, engagedRise: Math.min(36, height * 0.13) };
 }
 
+// Keep the original arc as the stable rest pose. The lifted card owns the
+// space covered by its face. Distribute the remaining width independently
+// on each side, so a short side never crowds the neighboring offer tray.
+export function spreadFan(base:ReturnType<typeof layoutFan>, width:number, selected:number) {
+  const slots=base.slots;
+  const index=slots.findIndex(value=>value.index===selected);
+  if(index<0 || slots.length<2 || base.width<=0)return base;
+  const active=slots[index],half=base.width/2,radius=half*active.liftScale;
+  const pad=Math.min(11,width*.024);
+  const pitch=slots[1].x-slots[0].x;
+  const minHit=Math.max(1,Math.min(width<630?27:42,pitch*.84,(width-2*(radius+pad))/(slots.length-1)));
+  const liftX=clamp(active.liftX,pad+radius+minHit*index,width-pad-radius-minHit*(slots.length-1-index));
+  const centers=slots.map(s=>s.x);
+  centers[index]=liftX;
+  for(const direction of [-1,1]) {
+    const count=direction<0?index:slots.length-index-1;
+    if(!count)continue;
+    const extent=(direction<0?liftX:width-liftX)-pad;
+    const space=extent-radius;
+    if(space<count*minHit+half*1.25){
+      // On a phone the far edge can show only part of a resting card.
+      // Keep the exposed stripes distributed instead of stacking them on
+      // the same pixel. The lifted face stays wholly within the viewport.
+      const step=Math.min(pitch,space/count);
+      for(let i=1;i<=count;i++)centers[index+direction*i]=liftX+direction*(radius+(i-.37)*step);
+      continue;
+    }
+    const far=extent-half-base.height*.045;
+    const stride=count>1?Math.min(pitch,Math.max(1,(far-radius-half*.52)/(count-1))):0;
+    const near=Math.max(radius+minHit*.42,Math.min(radius+half*.92+base.width*.045,far-(count-1)*stride));
+    const spacing=count>1?Math.max(1,Math.min(pitch,(far-near)/(count-1))):0;
+    for(let i=1;i<=count;i++)centers[index+direction*i]=liftX+direction*(near+(i-1)*spacing);
+  }
+  const cuts=Array.from({length:slots.length+1},(_,k)=>{
+    if(k===index)return index===0?Math.min(active.hitLeft,liftX-radius):liftX-radius;
+    if(k===index+1)return index===slots.length-1?Math.max(active.hitRight,liftX+radius):liftX+radius;
+    if(k===0)return Math.max(0,centers[0]-half-base.height*.06);
+    if(k===slots.length)return Math.min(width,centers.at(-1)!+half+base.height*.06);
+    return (centers[k-1]+centers[k])/2;
+  });
+  // In the tightest layouts retain an actual, non-overlapping pointer
+  // target for every visible card, even if its edges are under another.
+  for(let k=index-1;k>=0;k--)cuts[k]=Math.max(k*minHit,Math.min(cuts[k],cuts[k+1]-minHit));
+  for(let k=index+2;k<cuts.length;k++)cuts[k]=Math.min(width-(slots.length-k)*minHit,Math.max(cuts[k],cuts[k-1]+minHit));
+  return {...base,slots:slots.map((slot,i)=>{
+    const distance=Math.abs(i-index);
+    const rise=distance===0?0:base.engagedRise*(distance===1?1.4:distance===2?1:.66);
+    return {...slot,x:centers[i],top:slot.top-rise,
+      angle:distance?Math.sign(i-index)*Math.min(15,2.8+distance*2.05):0,
+      liftX:i===index?liftX:slot.liftX,
+      hitTop:slot.hitTop-rise,hitLeft:cuts[i],hitRight:cuts[i+1]};
+  })};
+}
+
 export function pickFanSlot(layout: ReturnType<typeof layoutFan>, point: Point, previousIndex: number | undefined) {
   const { x, y } = point;
   if (y > layout.bottom) return undefined;
@@ -88,4 +143,36 @@ export function pickFanSlot(layout: ReturnType<typeof layoutFan>, point: Point, 
     if (x >= left && x <= right) return previous.index;
   }
   return undefined;
+}
+
+// In a long hand the pointer addresses the whole collection. Only the cards
+// around that position need a mounted image. Drawing and hit testing use
+// independent spaces so the opening around a card never moves its hit band.
+export function sweepIndex(x: number, left: number, right: number, count: number) {
+  return clamp(Math.floor((x-left) * count / Math.max(1,right-left)), 0, count-1);
+}
+
+export function sweepFan(base: ReturnType<typeof layoutFan>, left: number, right: number, count: number, index: number, lifted: boolean) {
+  const width = right - left;
+  const step = width / count;
+  const half = base.width / 2;
+  const radius = lifted ? half * base.slots[0].liftScale : half;
+  const cursor = (index + .5) / count;
+  const centre = clamp(left + cursor * width, left + radius + 8, right - radius - 8);
+  const stride = clamp(base.width * .39, 32, 104);
+  const gap = lifted ? radius + half * .70 : stride;
+  const pitch = (side: number) => stride * (1 - .32 * Math.pow(side < 0 ? cursor : 1-cursor, 3));
+  const start = Math.max(0,index-Math.ceil((centre-left+half)/pitch(-1))-2);
+  const end = Math.min(count-1,index+Math.ceil((right-centre+half)/pitch(1))+2);
+  const slots: FanSlot[] = [];
+  for (let i=start; i<=end; ++i) {
+    const d = i - index;
+    const x = d === 0 ? centre : centre + Math.sign(d) * (gap + (Math.abs(d)-1)*pitch(d));
+    const arc = clamp((x - left) / width * 2 - 1, -1, 1);
+    const rise = lifted && d ? base.engagedRise * (Math.abs(d)===1 ? 1.2 : .65) : 0;
+    const top = base.bottom - base.height * (.272 - .051*arc*arc) - rise;
+    slots.push({ ...base.slots[0], index:i, x, top, liftX:centre, angle:arc*10,
+      hitLeft:left+i*step, hitRight:left+(i+1)*step, hitTop:base.bottom-base.height*.31 });
+  }
+  return {...base, first:start, slots};
 }

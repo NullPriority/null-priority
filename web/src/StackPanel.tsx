@@ -63,11 +63,12 @@ function visibleStackTargetCards(players: JsonValue | undefined): Map<string, st
   return labels;
 }
 
-export function StackPanel({ stack, view, labelFor, positions, targets, onFocusItem, onMinimize, onInspect, onOpenInspector,
+export function StackPanel({ stack, view, labelFor, rowLabel = labelFor, positions, targets, onFocusItem, onMinimize, onInspect, onOpenInspector,
   selection, traceRef, onTraceItem, compact = false }: {
   stack: JsonValue[];
   view: ProjectedView;
   labelFor: (ref: string) => string;
+  rowLabel?: (ref: string) => string;
   positions: ReadonlyMap<string, number>;
   targets: string[];
   onFocusItem: (ref: string) => void;
@@ -184,6 +185,21 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
     </Fragment>);
   }
 
+  function phoneDetails(value:JsonValue,id:string,refs:string[]) {
+    const trace=asRecord(asRecord(value).trace);
+    const cost=paidCosts(trace.paid);
+    const source=asRecord(trace.source);
+    const from=typeof source.label==="string"?source.label:
+      typeof trace.origin==="string"?originNames[trace.origin]:undefined;
+    if(!refs.length && !cost.length && !from && !trace.copied)return null;
+    return <dl className={compactStyles.mobileTargets} data-public-stack-detail>
+      {!!refs.length && <><dt>{refs.length===1?"Target":"Targets"}</dt><dd>{links(refs,id)}</dd></>}
+      {from && <><dt>From</dt><dd>{from}</dd></>}
+      {trace.copied===true ? <><dt>Cost</dt><dd>Copied</dd></>
+        : !!cost.length && <><dt>Paid</dt><dd>{cost.join(" · ")}</dd></>}
+    </dl>;
+  }
+
   function renderTrace() {
     if (traced === undefined || !traceRef || !onTraceItem) return null;
     const row = asRecord(traced);
@@ -251,12 +267,13 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
               <span className={compactStyles.art} data-stack-spell-anchor aria-hidden="true">
                 <CardArtworkThumbnail value={item} view={view} size="small" />
               </span>
-              <span>{labelFor(id)}</span>
+              <span>{rowLabel(id)}</span>
             </button>
             {controllers.has(id) && <span className="seat-label" data-seat={controllers.get(id)}
               aria-label={`Seat ${controllers.get(id)}`}>{controllers.get(id)}</span>}
             {onTraceItem && <button type="button" className="link-button" aria-label={`Trace ${labelFor(id)}`}
               aria-pressed={traceRef === id} onClick={() => onTraceItem(traceRef === id ? "" : id)}>Trace</button>}
+            {index===0 && !traced && phoneDetails(item,id,refs)}
           </div> : <>
           <div className="stack-row-caption">
             <span className="stack-position">#{index + 1}</span>

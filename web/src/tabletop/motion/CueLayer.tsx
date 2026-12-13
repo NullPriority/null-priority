@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import type { ProjectedView } from "../../protocol";
 import type { CombatContactDriver } from "../scene/CombatContacts";
-import { contactArrival, lateContactLimit } from "./contactPose";
+import { strikeTiming, lateContactLimit } from "./contactPose";
 import { combatCueEntities, combatCueEntity, planCombatCues, type CombatCue } from "./planCues";
 import styles from "./combatCues.module.css";
-import { combatContactEnabled } from "../renderingOptions";
+import { combatContactEnabled, type CombatMotion } from "../renderingOptions";
 
 const cueLifetime = 560;
 const cueDeadline = 900;
@@ -21,20 +21,33 @@ type MountedCue = {
 
 function anchorFor(field: HTMLElement, endpoint: CombatCue["recipient"]) {
   const ref = CSS.escape(endpoint.ref);
-  return field.querySelector<HTMLElement>(endpoint.kind === "seat"
-    ? `[data-meridian-face="${ref}"]`
-    : `[data-scene-key][data-card-ref="${ref}"]:not([data-zone-well])`);
+  return field.querySelector<HTMLElement>(
+    endpoint.kind === "seat"
+      ? `[data-meridian-face="${ref}"]`
+      : `[data-scene-key][data-card-ref="${ref}"]:not([data-zone-well])`,
+  );
 }
 
 function position(anchor: HTMLElement, layer: DOMRect) {
   const box = anchor.getBoundingClientRect();
-  return box.width && box.height ? {
-    x: box.left + box.width / 2 - layer.left, y: box.top + box.height / 2 - layer.top,
-  } : undefined;
+  return box.width && box.height
+    ? {
+        x: box.left + box.width / 2 - layer.left,
+        y: box.top + box.height / 2 - layer.top,
+      }
+    : undefined;
 }
 
-export default function CueLayer({ view, driver, motionEnabled }: {
-  view: ProjectedView; driver: RefObject<CombatContactDriver | null>; motionEnabled: boolean;
+export default function CueLayer({
+  view,
+  driver,
+  motionEnabled,
+  combatMotion,
+}: {
+  view: ProjectedView;
+  driver: RefObject<CombatContactDriver | null>;
+  motionEnabled: boolean;
+  combatMotion: CombatMotion;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const seen = useRef<number | undefined>(undefined);
@@ -54,19 +67,22 @@ export default function CueLayer({ view, driver, motionEnabled }: {
       active.current = [];
     }
 
+    const media = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    media.addEventListener("change", clear);
     owner.addEventListener("resize", clear);
     owner.addEventListener("pagehide", clear);
     owner.document.addEventListener("visibilitychange", clear);
     const field = layer.closest("[data-testid=meridian-field]");
     field?.addEventListener("webglcontextlost", clear, true);
     return () => {
+      media.removeEventListener("change", clear);
       owner.removeEventListener("resize", clear);
       owner.removeEventListener("pagehide", clear);
       owner.document.removeEventListener("visibilitychange", clear);
       field?.removeEventListener("webglcontextlost", clear, true);
       clear();
     };
-  }, [driver, motionEnabled]);
+  }, [driver, motionEnabled, combatMotion]);
 
   useLayoutEffect(() => {
     const layer = root.current;
@@ -76,9 +92,14 @@ export default function CueLayer({ view, driver, motionEnabled }: {
     const planned = planCombatCues(seen.current, view, entities);
     seen.current = planned.seen;
     if (!layer || !owner || !field) return;
-    active.current = active.current.filter(item => {
-      if (!planned.reset && item.anchor.isConnected && entities.has(combatCueEntity(item.cue.recipient))
-          && (!item.origin || item.origin.isConnected && item.cue.source && entities.has(combatCueEntity(item.cue.source)))) {
+    active.current = active.current.filter((item) => {
+      if (
+        !planned.reset &&
+        item.anchor.isConnected &&
+        entities.has(combatCueEntity(item.cue.recipient)) &&
+        (!item.origin ||
+          (item.origin.isConnected && item.cue.source && entities.has(combatCueEntity(item.cue.source))))
+      ) {
         return true;
       }
       owner.clearTimeout(item.expire);
@@ -86,24 +107,80 @@ export default function CueLayer({ view, driver, motionEnabled }: {
       item.node.remove();
       return false;
     });
-    if (owner.document.visibilityState === "hidden" || !planned.cues.length
-      || view.receivedAt !== undefined && owner.performance.now() - view.receivedAt > cueDeadline) return;
+    if (
+      owner.document.visibilityState === "hidden" ||
+      !planned.cues.length ||
+      (view.receivedAt !== undefined && owner.performance.now() - view.receivedAt > cueDeadline)
+    )
+      return;
 
     const rect = layer.getBoundingClientRect();
     const offsets = new Map<string, number>();
     const residual = new Map<string, MountedCue>();
-    const animate = motionEnabled && !owner.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const allowContact = combatContactEnabled && animate
-      && (view.receivedAt === undefined || owner.performance.now() - view.receivedAt <= lateContactLimit);
+    const animate =
+      motionEnabled && combatMotion !== "amount" && !owner.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const allowContact =
+      combatContactEnabled &&
+      animate &&
+      (view.receivedAt === undefined || owner.performance.now() - view.receivedAt <= lateContactLimit);
+    const sources = new Set(planned.cues.flatMap((c) => (c.source?.kind === "card" ? [c.source.ref] : [])));
+    const singleDestination = sources.size === planned.cues.length;
+    const limit = singleDestination || planned.cues.every((c) => c.recipient.kind === "seat") ? 6 : 3;
+    const next = new Map<number, number>();
+    const chain = new Map<string, { amount: HTMLElement; sum: number; hits: number }>();
+    // Across a simultaneous wave, alternate the two halves of the row.
+    // Keep the event and step boundaries intact. Only visual slots change.
+    const ranks = new Map<string, number>();
+    if (limit === 6 && sources.size >= 4 && allowContact) {
+      const locations = [...sources]
+        .flatMap((ref) => {
+          const a = anchorFor(field, { ref, kind: "card" });
+          return a ? [{ ref, x: a.getBoundingClientRect().left }] : [];
+        })
+        .sort((a, b) => a.x - b.x)
+        .slice(0, limit);
+      const split = Math.ceil(locations.length / 2);
+      locations.forEach(({ ref }, i) => ranks.set(ref, i < split ? 2 * i : 2 * (i - split) + 1));
+    }
     for (const cue of planned.cues) {
       const anchor = anchorFor(field, cue.recipient);
       const to = anchor && position(anchor, rect);
       if (!anchor || !to) continue;
       const origin = cue.source ? anchorFor(field, cue.source) : null;
       const from = origin && position(origin, rect);
-      const launched = Boolean(allowContact && from && driver.current?.launch(cue));
       const recipientKey = combatCueEntity(cue.recipient);
-      const group = cue.event + ":" + recipientKey;
+      const group = cue.event + ":" + cue.step + ":" + recipientKey;
+      let mounted: MountedCue;
+      const strike = () => {
+        if (!mounted?.node.isConnected) return;
+        const { amount, node } = mounted;
+        const prior = chain.get(group);
+        if (prior) prior.amount.hidden = true;
+        const sum = (prior?.sum ?? 0) + mounted.total;
+        const hits = (prior?.hits ?? 0) + 1;
+        chain.set(group, { amount, sum, hits });
+        if (hits > 1) {
+          amount.textContent = "−" + sum;
+          amount.dataset.hitCount = String(hits);
+          amount.style.top = prior!.amount.style.top;
+        }
+        amount.hidden = false;
+        node.dataset.damageShownAt = String(owner.performance.now());
+        owner.clearTimeout(mounted.expire);
+        mounted.expire = owner.setTimeout(expireCue, cueLifetime);
+      };
+      const index = next.get(cue.event) ?? 0;
+      const rank = cue.source ? ranks.get(cue.source.ref) : undefined;
+      const timing = strikeTiming(rank ?? index, Math.min(limit, sources.size));
+      const launched = Boolean(
+        allowContact &&
+        from &&
+        index < limit &&
+        (!ranks.size || rank !== undefined) &&
+        driver.current?.launch(cue, timing, strike),
+      );
+      if (launched) next.set(cue.event, index + 1);
+
       const aggregate = !launched ? residual.get(group) : undefined;
       if (aggregate) {
         aggregate.total += cue.amount;
@@ -142,21 +219,42 @@ export default function CueLayer({ view, driver, motionEnabled }: {
       const amount = owner.document.createElement("span");
       amount.className = styles.amount;
       amount.textContent = "−" + cue.amount;
-      amount.style.left = `${to.x + (cue.recipient.kind === "seat" ? 18 : 0)}px`;
-      amount.style.top = `${to.y - offset * 16}px`;
-      if (launched) amount.style.animationDelay = contactArrival + "ms";
+      const unit = Math.min(2.6, Math.max(1, rect.height / 840));
+      const seat = cue.recipient.kind === "seat";
+      const line = launched ? 0 : offset;
+      const side = seat ? 27 * unit : 0;
+      amount.style.left = Math.max(23, Math.min(rect.width - 23, to.x + side)) + "px";
+      amount.style.top = Math.max(34 * unit, to.y - line * 18 * unit) + "px";
+      amount.style.fontSize = Math.round(13 * unit) + "px";
+      if (launched) amount.hidden = true;
       node.append(amount);
       layer.append(node);
-      const expire = owner.setTimeout(() => {
+      function expireCue() {
         node.remove();
-        active.current = active.current.filter(item => item.node !== node);
-      }, cueLifetime + (launched ? contactArrival : 0));
-      const mounted = { cue, node, anchor, origin: from ? origin ?? undefined : undefined, expire, amount, total: cue.amount };
+        active.current = active.current.filter((item) => item.node !== node);
+      }
+      const expire = owner.setTimeout(expireCue, launched ? 3400 : cueLifetime);
+      mounted = {
+        cue,
+        node,
+        anchor,
+        origin: from ? (origin ?? undefined) : undefined,
+        expire,
+        amount,
+        total: cue.amount,
+      };
       active.current.push(mounted);
       if (!launched) residual.set(group, mounted);
     }
-  }, [view, driver, motionEnabled]);
+  }, [view, driver, motionEnabled, combatMotion]);
 
-  return <div ref={root} className={styles.cues} aria-hidden="true" data-testid="meridian-combat-cues"
-    data-static={!motionEnabled || undefined} />;
+  return (
+    <div
+      ref={root}
+      className={styles.cues}
+      aria-hidden="true"
+      data-testid="meridian-combat-cues"
+      data-static={!motionEnabled || combatMotion === "amount" || undefined}
+    />
+  );
 }

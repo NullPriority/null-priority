@@ -41209,6 +41209,87 @@
       "test_modules": [
         "test_energy_paid_mana"
       ]
+    },
+    {
+      "id": "defender-land-reveal-contract",
+      "patterns": [
+        "quorune/card_programs/runtime_requirements.py",
+        "quorune/compiler/trigger_result_templates.py",
+        "quorune/rules/defender_land_reveal.py",
+        "quorune/rules/library_selection_capability_shapes.py",
+        "quorune/semantic_choices/engine_coordination.py",
+        "quorune/semantic_choices/fixed_library_selection.py",
+        "rust/rules-runtime/src/revealed_land_or_draw.rs",
+        "tests/fixtures/defending-land-reveal-cards.json",
+        "tests/test_defender_land_reveal.py"
+      ],
+      "test_modules": [
+        "test_defender_land_reveal"
+      ]
+    },
+    {
+      "id": "revealed-library-windows-contract",
+      "patterns": [
+        "quorune/compiler/fixed_library_selection_templates.py",
+        "quorune/compiler/source_self_effect_templates.py",
+        "quorune/compiler/trigger_result_templates.py",
+        "quorune/compiler/variable_library_selection_templates.py",
+        "quorune/rules/library_selection.py",
+        "quorune/rules/library_selection_capability_shapes.py",
+        "quorune/semantic_choices/fixed_library_selection.py",
+        "quorune/semantic_choices/library_selection_intent_commit.py",
+        "quorune/semantic_runtime/library_selection_intent.py",
+        "quorune/variable_library_selection_model.py",
+        "rust/rules-runtime/src/three_subtype_library.rs",
+        "tests/fixtures/revealed-library-window-cards.json",
+        "tests/test_revealed_library_windows.py"
+      ],
+      "test_modules": [
+        "test_revealed_library_windows"
+      ]
+    },
+    {
+      "id": "tutorial-named-and-stat-triggers-contract",
+      "patterns": [
+        "quorune/card_programs/event_subscription_requirements.py",
+        "quorune/compiler/public_trigger_conditions.py",
+        "quorune/compiler/qualified_library_search_templates.py",
+        "quorune/compiler/source_self_effect_templates.py",
+        "quorune/qualified_library_search_model.py",
+        "quorune/rules/event_subscriptions.py",
+        "quorune/rules/library_search_capability_shapes.py",
+        "quorune/rules/named_creature_entry_condition.py",
+        "quorune/rules/qualified_library_search.py",
+        "rust/rules-runtime/src/python_power_aggregate.rs",
+        "rust/rules-runtime/src/python_qualified_destruction.rs",
+        "tests/fixtures/tutorial-named-and-stat-trigger-cards.json",
+        "tests/test_tutorial_named_and_stat_triggers.py"
+      ],
+      "test_modules": [
+        "test_tutorial_named_and_stat_triggers"
+      ]
+    },
+    {
+      "id": "source-equipment-quantity-contract",
+      "patterns": [
+        "quorune/attachment_information.py",
+        "quorune/card_programs/typed_amount_requirements.py",
+        "quorune/compiler/action_permission_templates.py",
+        "quorune/compiler/public_query_effect_amounts.py",
+        "quorune/query_effect_amount_model.py",
+        "quorune/rules/activation/equip_permissions.py",
+        "quorune/rules/source_equipment_quantity.py",
+        "quorune/rules/trigger_source_information.py",
+        "quorune/semantic_runtime/action_permissions.py",
+        "quorune/semantic_runtime/query_effect_amounts.py",
+        "rust/rules-runtime/src/equipped_attacker_power_damage.rs",
+        "rust/rules-runtime/src/python_activation_price_compiler.rs",
+        "tests/fixtures/source-equipment-quantity-cards.json",
+        "tests/test_source_equipment_quantity.py"
+      ],
+      "test_modules": [
+        "test_source_equipment_quantity"
+      ]
     }
   ],
   "risk_rules": [

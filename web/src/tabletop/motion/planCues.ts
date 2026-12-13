@@ -27,7 +27,8 @@ export function recentPublicEvents(previous: BoardMotion, current: BoardMotion) 
 export function departedRef(event: Record<string, JsonValue>) {
   const facts = record(event.motion);
   return facts.v === 1 && facts.kind === "depart" && typeof facts.ref === "string"
-    && (event.c === "zone.move" || event.c === "permanent.destroyed") ? facts.ref : undefined;
+    && (event.c === "zone.move" || event.c === "permanent.destroyed" ||
+      (event.c === "permanent.exile" && facts.to === "ex")) ? facts.ref : undefined;
 }
 
 type Endpoint = { kind: "seat" | "card"; ref: string };

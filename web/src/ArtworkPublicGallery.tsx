@@ -4,6 +4,10 @@ import { recipeFamilies } from "./artworkCuratedRecipes";
 import { ArtworkTemplateGrid, ArtworkTemplateImage, ArtworkTemplateSearch, matchesTemplate, type TemplateCollection } from "./ArtworkTemplateGallery";
 import { templateImage, useArtworkGalleryCatalog } from "./artworkGalleryManagement";
 import "./artwork-public-gallery.css";
+import nullMark from "../../docs/design/tabletop-ui-v2/null-mark.svg";
+import { tableRendererMode } from "./tabletop/tabletopRoute";
+
+const meridian = tableRendererMode(import.meta.env.VITE_TABLETOP_ENABLED, import.meta.env.VITE_TABLETOP_DUAL_RENDERER) !== "classic";
 
 export default function ArtworkPublicGallery() {
   const [query, setQuery] = useState("");
@@ -32,9 +36,11 @@ export default function ArtworkPublicGallery() {
     if (next) setActiveId(next.id);
   }
 
-  return <main className="public-artwork-gallery">
+  return <main className="public-artwork-gallery" data-meridian-lobby={meridian || undefined}>
     <header>
-      <a href="/">Null Priority</a>
+      <a className={meridian ? "lobby-brand" : undefined} href="/">
+        {meridian && <img className="meridian-lobby-mark" src={nullMark} alt="" />}Null Priority
+      </a>
       <h1>Artwork template gallery</h1>
       <p>Browse {presets.length} card treatments. Open a card to see the artwork and its recipe.</p>
       <div className="public-artwork-filters">

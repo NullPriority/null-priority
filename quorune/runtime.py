@@ -18,7 +18,7 @@ from .loop_priority_witness import loop_certification_holds
 from .loop_native_forecast import NativeForecastBoundary, NativeLoopForecast
 from .loop_shortcut import (
     LoopIntervention, LoopShortcut, _BlinkCycle, _BounceCycle, _CombatCycle, _CounterTokenCycle, _DrawCycle, _ExtraTurnCopyCycle, _KnownTopTurnCycle, _LifeCycle, _LinkedSpellCycle, _ManaCycle, _MillCycle, _RechargeCycle,
-    _DeferredDamageCycle, _Proposal, _TokenCycle, _TokenSpellCopyCycle, _detached_session, _repeated_action_suffix,
+    _DeferredDamageCycle, _Pattern, _Proposal, _TokenCycle, _TokenSpellCopyCycle, _detached_session, _repeated_action_suffix,
 )
 from .match_artwork_subject import (
     MatchArtworkSubject, projected_token_art_keys, public_token_art_keys, visible_match_artwork_subject,
@@ -28,7 +28,7 @@ from .permissions import current_turn_controller
 from .priority_hold_sync import PriorityPolicyBoundary, PriorityPolicyEdit, PriorityPolicySnapshot, SeatPriorityPolicy
 from .record_checkpoint import approved_shortcut_checkpoint
 from .service import CommandEnvelope, CommandReceipt, GameService
-from .turn_priority_model import PriorityWindowHolds
+from .turn_priority_model import PriorityWindowHolds, manual_main_priority
 from .turn_priority_owner import passed_activation_digests
 
 
@@ -92,6 +92,17 @@ class _LoopPreparation:
     task: asyncio.Task[CompactLoopPreparation | None]
 
 
+@dataclass(frozen=True, slots=True)
+class PilotPriorityWindow:
+    """Ephemeral admission guard. Never serialized into a projection or command."""
+
+    seat: str
+    revision: int
+    events: int
+    policy_epoch: object
+    loop_version: int
+
+
 @dataclass(slots=True)
 class _ActorMessage:
     kind: Literal[
@@ -121,6 +132,7 @@ class _ActorMessage:
     cursor_key: str | None = None
     include_lifecycle: bool = False
     include_token_art: bool = False
+    include_pilot_priority: bool = False
     envelope: CommandEnvelope | None = None
     reason: str | None = None
     pause_kind: GamePauseKind = "administrative_stop"
@@ -189,6 +201,7 @@ class GameActor:
             if record_response_time is not None and persistence is not None else None
         )
         self._priority_window_holds = dict(priority_window_holds or {})
+        self._pilot_priority_epoch = object()
         self._seat_priority_policies: dict[str, SeatPriorityPolicy] = {}
         self._mailbox: asyncio.Queue[_ActorMessage] = asyncio.Queue(
             maxsize=queue_limit
@@ -237,6 +250,7 @@ class GameActor:
         return effective
 
     def set_priority_window_holds(self, seat: str, holds: PriorityWindowHolds) -> None:
+        self._pilot_priority_epoch = object()
         if holds.steps or holds.seat_steps or holds.preserve_empty or holds.resume_turn_after is not None:
             self._priority_window_holds[seat] = holds
         else:
@@ -286,6 +300,9 @@ class GameActor:
 
     def _handle_priority_holds(self, message: _ActorMessage) -> PriorityPolicySnapshot | None:
         seat, owner, edit = message.display_seat, message.priority_owner, message.priority_edit
+        if edit is not None or message.holds is not None:
+            # Even a conflicting edit or an edit back to prior settings ends a temporary pass.
+            self._pilot_priority_epoch = object()
         holds = message.holds
         if edit is None and holds is not None:
             self._configure_priority_holds(seat, holds, message.save_priority_holds)
@@ -338,6 +355,7 @@ class GameActor:
         cursor_key: str | None = None,
         include_lifecycle: bool = False,
         include_token_art: bool = False,
+        include_pilot_priority: bool = False,
     ) -> dict[str, Any]:
         loop = asyncio.get_running_loop()
         return await self._request(
@@ -349,6 +367,7 @@ class GameActor:
                 cursor_key=cursor_key,
                 include_lifecycle=include_lifecycle,
                 include_token_art=include_token_art,
+                include_pilot_priority=include_pilot_priority,
             )
         )
 
@@ -375,6 +394,39 @@ class GameActor:
         capability = self.service.session.engine.permissions.capability_for(principal)
         return (capability is not None and capability.token == token
                 and capability.actor == principal.removeprefix("pilot:"))
+
+    def _pilot_priority_window(self, seat: str) -> PilotPriorityWindow | None:
+        state = self.service.session.state
+        decision = state.pending_decision
+        holds = self.priority_window_holds.get(seat)
+        proposal = self._loop_shortcut.proposal
+        if (self._game_status() != "active" or decision is None or decision.kind != "priority"
+                or state.priority_player != seat or seat not in decision.actors or state.stack
+                or not state.config.auto_pass_empty_priority or manual_main_priority(state, seat)
+                or any(current_turn_controller(state, player) is not None for player in state.players)
+                or proposal is not None and proposal.stage != "finished"
+                or holds is not None and (holds.matches(state, seat) or holds.resume_turn_after is not None)):
+            return None
+        return PilotPriorityWindow(seat, state.revision, len(state.events), self._pilot_priority_epoch, self.loop_version)
+
+    def pilot_pass_is_current(self, window: PilotPriorityWindow, previous: PilotPriorityWindow) -> bool:
+        """Only for a command's admission callback, while the actor owns this boundary."""
+        if (asyncio.current_task() is not self._worker or self._pilot_priority_window(window.seat) != window
+                or previous.seat != window.seat or previous.policy_epoch is not window.policy_epoch
+                or previous.loop_version != window.loop_version):
+            return False
+        if previous == window:
+            return True
+        # A fresh empty stack and identical offers cannot rule out intervening activity.
+        # Consult journal codes privately. Only a bounded run of quiet passes can continue.
+        if not (previous.revision < window.revision and 0 < window.events - previous.events <= 128):
+            return False
+        events = self.service.session.state.events[previous.events:window.events]
+        return all(
+            event.code in {"priority.pass", "step.begin", "combat.end"}
+            or event.code == "decision.response" and event.details.get("action") == "pass"
+            for event in events
+        )
 
     async def drop_projection_cursor(self, cursor_key: str) -> None:
         loop = asyncio.get_running_loop()
@@ -543,6 +595,15 @@ class GameActor:
                 segments.append({"seat": part.target, "starting_life": starting_life[part.target], "repeats": repeats})
                 remaining -= repeats
             self._last_loop_result["playback"] = segments
+            # Link only a verified, public damage sequence to its physical
+            # sources. No private choice, deck or general event inference.
+            if isinstance(proposal.pattern, _Pattern):
+                cards = self.service.session.state.cards
+                source = cards.get(proposal.pattern.ballista)
+                feeder = cards.get(proposal.pattern.feeder)
+                if all(card is not None and card.zone == "battlefield"
+                       and not card.face_down and not card.phased_out for card in (source, feeder)):
+                    self._last_loop_result["damage_motion"] = {"source": source.ref, "feeder": feeder.ref}
         if isinstance(proposal.pattern, _TokenCycle) and proposal.pattern.outcome is not None:
             per_repeat = len(proposal.pattern.outcome.names)
             expected = per_repeat * proposal.completed_repeats
@@ -1174,6 +1235,7 @@ class GameActor:
                     "A fidelity or rules pause cannot be replaced by an administrative stop"
                 )
             return {**self._lifecycle_summary(), "changed": False}
+        self._pilot_priority_epoch = object()
         session.pause(
             {
                 "kind": kind,
@@ -1205,6 +1267,8 @@ class GameActor:
             packet["decision"] = None
         if message.include_lifecycle:
             capture = {"packet": packet, "lifecycle": self._lifecycle_summary()}
+            if message.include_pilot_priority and principal.startswith("pilot:"):
+                capture["pilot_priority"] = self._pilot_priority_window(principal.removeprefix("pilot:"))
             if message.include_token_art:
                 if self._token_art_epoch is not self._observation_epoch:
                     self._token_art = public_token_art_keys(self.service.session)

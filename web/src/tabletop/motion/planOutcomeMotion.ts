@@ -58,7 +58,7 @@ function effectDamage(events: ReadonlyArray<Record<string, JsonValue>>) {
   for (const event of events) {
     const motion = record(event.motion);
     const hits = list(motion.hits);
-    if (event.c !== "effect.damage" || motion.v !== 1 || motion.kind !== "effect_damage" || hits.length > 32) continue;
+    if ((event.c !== "effect.damage" && event.c !== "effect.damage.fixed_set") || motion.v !== 1 || motion.kind !== "effect_damage" || hits.length > 32) continue;
     for (const entry of hits) {
       const hit = record(entry), recipient = record(hit.recipient);
       const amount = numberOf(hit.amount);

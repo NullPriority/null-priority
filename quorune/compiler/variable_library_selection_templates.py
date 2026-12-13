@@ -57,6 +57,26 @@ def combat_damage_creature_land_selection_template(binding, body):
     return template, (effect,), None, (VARIABLE_LIBRARY_SELECTION_MECHANIC, SCALAR_AMOUNT_MECHANIC)
 
 
+def private_damage_window_to_hand_template(binding, body):
+    from ..native_rules import native
+    from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC
+    from ..variable_library_selection_model import private_damage_window_to_hand_effect
+    from .fixed_library_selection_templates import _PLANESWALKER_SUBTYPES
+    from .fixed_public_action_event_bindings import fixed_source_combat_damage_recipient_condition
+
+    if ((binding.event.value, binding.variant, binding.active_zone) !=
+            ("damage.dealt", "source_combat_damage_player_or_planeswalker", "battlefield")
+            or binding.body != body
+            or binding.event_condition != fixed_source_combat_damage_recipient_condition("planeswalker")):
+        return None
+    subtype = native.native_damage_window_planeswalker_subtype(" ".join(body.split()))
+    if subtype not in _PLANESWALKER_SUBTYPES:
+        return None
+    effect = private_damage_window_to_hand_effect(subtype)
+    return ("private-combat-damage-reveal-matching-to-hand-v1", (effect,), None,
+            (VARIABLE_LIBRARY_SELECTION_MECHANIC, SCALAR_AMOUNT_MECHANIC))
+
+
 def devotion_library_win_template(body):
     """Recognize the complete effect for the unqualified source-entry owner."""
     if " ".join(body.split()).casefold() != _DEVOTION_LIBRARY_WIN:

@@ -41,8 +41,20 @@ function useCardPages(count: number, layout: PageLayout, focusKey: string, portr
       const gap = parseFloat(style.columnGap) || 0;
       const rowGap = parseFloat(style.rowGap) || 0;
       if (portraitGrid) {
-        const base = Number.parseFloat(style.getPropertyValue("--zone-gallery-min-width")) || 100;
-        const max = Number.parseFloat(style.getPropertyValue("--zone-gallery-max-width")) || 166;
+        // Custom properties retain their CSS units. Convert the responsive
+        // rem values to the same pixels used by the measured card track.
+        const galleryWidth = (property: string, fallback: number) => {
+          const value = style.getPropertyValue(property).trim();
+          const numeric = Number.parseFloat(value);
+          if (value.endsWith("rem")) {
+            const doc = viewport.ownerDocument;
+            const root = doc.defaultView!.getComputedStyle(doc.documentElement);
+            return numeric * Number.parseFloat(root.fontSize) || fallback;
+          }
+          return numeric || fallback;
+        };
+        const base = galleryWidth("--zone-gallery-min-width", 100);
+        const max = galleryWidth("--zone-gallery-max-width", 166);
         const scale = Number.parseFloat(style.getPropertyValue("--zone-card-scale")) || 1;
         const limit = (value: number) => Math.max(1, Math.min(Math.floor(horizontal), Math.round(value * scale)));
         const capacityAt = (width: number) => fits(horizontal, width, gap) * fits(vertical, Math.ceil(width * 88 / 63), rowGap);

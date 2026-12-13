@@ -567,6 +567,20 @@ def _private_library_take_all_template(
     )
 
 
+def private_reveal_to_top_template(text):
+    from ..native_rules import native
+    from ..rules.library_selection_capability_shapes import revealed_top_random_bottom_selection
+
+    count_text = native.native_reveal_to_top_library_window(" ".join(text.split()))
+    if count_text is None or re.fullmatch(FIXED_COUNT_PATTERN, count_text, re.I) is None:
+        return None
+    count = fixed_number(count_text)
+    if count < 2:
+        return None
+    return ("private-reveal-matching-to-top-v1", (revealed_top_random_bottom_selection(count),),
+            None, (FIXED_LIBRARY_SELECTION_MECHANIC,))
+
+
 def fixed_library_selection_effect_template(
     text: str,
 ) -> (FixedLibrarySelectionEffectTemplate | ChosenTypeLibrarySelectionEffectTemplate

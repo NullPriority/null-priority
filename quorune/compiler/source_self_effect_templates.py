@@ -161,6 +161,7 @@ def commander_battlefield_entry_result(body):
 
 def _source_death_result(body, *, card_name, effect_template):
     from .library_search_templates import creature_subset_mana_value_search_template
+    from .qualified_library_search_templates import creature_stat_library_search_template
     from ..rules.revival_return import revival_death_result
 
     if source_return := source_death_hand_return_template(body) or source_death_enchantment_return_template(body):
@@ -183,7 +184,9 @@ def _source_death_result(body, *, card_name, effect_template):
         )
         if sequence is not None:
             return (*sequence.compiled(), None)
-    if search := creature_subset_mana_value_search_template(body):
+    search = (creature_subset_mana_value_search_template(body)
+              or creature_stat_library_search_template(body, source_death=True))
+    if search is not None:
         return (*search, None)
     random_damage = _RANDOM_OPPONENT_CREATURE_DAMAGE.fullmatch(body.strip())
     if random_damage is not None:
@@ -381,7 +384,10 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
 
         if condition is None:
             from ..rules.black_devotion_library_search import black_devotion_search_result
+            from .fixed_library_selection_templates import private_reveal_to_top_template
 
+            if reveal_to_top := private_reveal_to_top_template(body):
+                return (*reveal_to_top, None)
             if devotion_search := black_devotion_search_result(body):
                 return (*devotion_search, None)
             if devotion_win := devotion_library_win_template(body):

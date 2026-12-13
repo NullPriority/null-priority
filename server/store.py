@@ -1628,7 +1628,7 @@ class ServerStore(DeckLibraryStore):
             )
 
     def remember_codex_thread(
-        self, game_id: str, seat: str, thread_id: str, used_count: int, generation: int,
+        self, game_id: str, seat: str, thread_id: str, used_count: int, generation: int, *, bind_if_missing: bool = True,
     ) -> None:
         # The usual result verifies an existing binding. An unchanged thread does
         # not need to wait for unrelated writes to the shared control database.
@@ -1641,10 +1641,10 @@ class ServerStore(DeckLibraryStore):
                 """,
                 (game_id, seat, used_count, generation),
             ).fetchone()
-        if bound is None or bound["thread_id"] not in (None, thread_id):
-            raise StoreConflict("Codex changed its assigned seat session")
-        if bound["thread_id"] == thread_id:
+        if bound is not None and bound["thread_id"] == thread_id:
             return
+        if not bind_if_missing or bound is None or bound["thread_id"] is not None:
+            raise StoreConflict("Codex changed its assigned seat session")
 
         # The first result still binds the thread in a conditional transaction,
         # including when a different runner changed the reservation after the read.

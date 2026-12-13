@@ -7,6 +7,7 @@ body:has([data-meridian-lobby]) {
 }
 
 [data-meridian-lobby] {
+  --canvas: #0b161a;
   --ink: #f4f0e6;
   --muted: #a7b8b8;
   --faint: #809696;
@@ -32,7 +33,163 @@ body:has([data-meridian-lobby]) {
 }
 
 [data-meridian-lobby] .lobby-header h1 {
-  font-size: clamp(2rem, 4vw, 3.35rem);
+  font-size: clamp(2rem, 3.3vw, 3rem);
+}
+
+[data-meridian-lobby] :is(.setup-card, .entry-form) {
+  background: linear-gradient(130deg, #12272d, #0d1e24);
+}
+
+[data-meridian-lobby] .setup-card h1 {
+  font-size: clamp(2rem, 4.2vw, 3.3rem);
+  line-height: 1.08;
+}
+
+[data-meridian-lobby] :is(.hero-copy, .community-tables, .replay-playlists, .profile-directory,
+    .ai-match-history, .profile-community, .panel:not(.deck-workspace, .deck-discovery, .deck-artwork-page)) a:not([class]) {
+  color: var(--accent);
+  text-underline-offset: .16em;
+}
+
+[data-meridian-lobby] .admin-page {
+  --admin-border: var(--line);
+  --admin-panel: var(--surface);
+}
+
+[data-meridian-lobby] .admin-nav a:hover { background: var(--surface-soft); }
+[data-meridian-lobby] .admin-permissions thead th { background: var(--surface-raised); }
+
+/* In the lobby a pending invitation must never cover the account controls.
+   The table's separate, in-game notifications keep their own placement. */
+#root:has(> [data-meridian-lobby] ~ .social-invite-toast) {
+  display: flex;
+  flex-direction: column;
+}
+
+#root > [data-meridian-lobby] ~ .social-invite-toast {
+  position: static;
+  order: -1;
+  width: min(76rem, calc(100% - 3rem));
+  margin: .9rem auto 0;
+  padding: .65rem 1rem;
+  background: #192f31;
+  border: 1px solid #a48858;
+  color: #fff0d3;
+  box-shadow: none;
+  --muted: #bfd2d1;
+  --line-strong: #829896;
+  --surface-soft: #324b50;
+}
+
+#root > [data-meridian-lobby] ~ .social-invite-toast :is(.social-invite-prompt, .social-toast-content) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .55rem;
+}
+
+#root > [data-meridian-lobby] ~ .social-invite-toast .secondary-button {
+  background: #edc88b;
+  color: #102329;
+  border-color: #edc88b;
+}
+
+@media (min-width: 68rem) {
+  .lobby-shell[data-meridian-lobby] {
+    padding-block-start: 1.55rem;
+    --lobby-gap: 1rem;
+  }
+  [data-meridian-lobby] .lobby-header { gap: 1.2rem; align-items: center; }
+  [data-meridian-lobby] .lobby-header > :first-child { flex: none; }
+  [data-meridian-lobby] .lobby-identity { gap: .37rem .58rem; padding: .47rem .66rem; justify-content: end; }
+  [data-meridian-lobby] .lobby-identity :is(button.quiet-button, button.secondary-button) { padding: .58rem .64rem; }
+  [data-meridian-lobby] .meridian-resume {
+    display: grid;
+    grid-template-columns: auto minmax(0,1fr);
+    align-items: center;
+    gap: 1.25rem;
+  }
+  [data-meridian-lobby] .meridian-resume :is(h2, ul, li) { margin: 0; padding: 0; border: 0; }
+  [data-meridian-lobby] .meridian-resume h2 { font-size: 1.25rem; }
+  [data-meridian-lobby] .meridian-resume li > div { display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap; }
+  [data-meridian-lobby] .meridian-table-actions .stack-form :is(input, select) { padding-block: .68rem; }
+  [data-meridian-lobby] .meridian-table-directory .meridian-table-actions > .lobby-entry-panel {
+    padding-block: .75rem;
+    gap: .15rem;
+  }
+  [data-meridian-lobby] .meridian-table-actions .lobby-entry-actions { gap: .6rem; }
+  [data-meridian-lobby] .meridian-host-panel .lobby-field-help { margin-block: .12rem; }
+  [data-meridian-lobby] :is(.room-deck-picker, .deck-ready-card) { padding: 1.1rem 1.35rem; }
+
+  /* Size the list, selected printing and statistics from the space left
+     between the two library rails. The viewport can be much wider. */
+  .lobby-shell[data-meridian-lobby]:has(.deck-library-workspace) { max-inline-size: 120rem; }
+  [data-meridian-lobby] .deck-library-workspace { --deck-rail-width: clamp(13rem, 14vw, 18rem); }
+  [data-meridian-lobby] .deck-rail { container: deck-rail / inline-size; }
+  @container deck-rail (width < 13.5rem) {
+    [data-meridian-lobby] .deck-rail-filters { grid-template-columns: minmax(0, 1fr); }
+  }
+  [data-meridian-lobby] .deck-workspace-main { container: deck-main / inline-size; }
+  [data-meridian-lobby] .deck-library-workspace .deck-editor-browse-list { container-type: inline-size; }
+  [data-meridian-lobby] .deck-library-workspace .deck-workspace-content:not([data-overview="false"]) {
+    grid-template-columns: minmax(0, 1fr) clamp(12rem, 21%, 18rem);
+  }
+  [data-meridian-lobby] .deck-library-workspace .deck-workspace-content .deck-editor-body {
+    grid-template-columns: minmax(0, 1fr) clamp(15rem, 41%, 30rem);
+  }
+  @container deck-main (width < 51rem) {
+    [data-meridian-lobby] .deck-library-workspace .deck-workspace-content:not([data-overview="false"]) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
+
+@media (min-width: 68rem) and (max-height: 51rem) {
+  .lobby-shell[data-meridian-lobby] { --lobby-gap: .75rem; padding-block-start: 1rem; }
+  [data-meridian-lobby] .meridian-table-actions .lobby-entry-panel h2 { margin-bottom: .25rem; }
+  [data-meridian-lobby] .meridian-table-actions .lobby-entry-panel .stack-form { gap: .36rem .55rem; }
+  [data-meridian-lobby] .meridian-table-actions .lobby-field-help { line-height: 1.35; }
+}
+
+[data-meridian-lobby] .deck-editor-list li > button:hover:not(:disabled),
+[data-meridian-lobby] .deck-editor-list li > button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--surface-soft);
+  border-color: var(--accent);
+}
+
+[data-meridian-lobby] .deck-rail-tile::before {
+  background: linear-gradient(180deg, #0b1b2545, #0a171edb 66%, #08151bf7);
+}
+
+[data-meridian-lobby].public-artwork-gallery {
+  --gallery-ink: var(--ink);
+  --gallery-muted: var(--muted);
+  --gallery-rule: var(--line);
+  --template-focus: var(--accent);
+  --template-image-bg: #0e2028;
+  color-scheme: dark;
+  background: transparent;
+  padding-block-start: clamp(1.4rem, 2.5vw, 2.5rem);
+}
+
+[data-meridian-lobby].public-artwork-gallery header > .lobby-brand { color: var(--accent); }
+[data-meridian-lobby].public-artwork-gallery h1 { font-size: clamp(2rem, 3.5vw, 3.1rem); }
+[data-meridian-lobby].public-artwork-gallery section { margin-top: 1.55rem; }
+[data-meridian-lobby].public-artwork-gallery dialog { background: var(--surface); border-radius: var(--radius); }
+[data-meridian-lobby].public-artwork-gallery .public-artwork-filters :is(input, select) {
+  background: var(--canvas);
+  color: var(--ink);
+}
+[data-meridian-lobby] .public-artwork-dialog-actions button {
+  color: var(--ink);
+  border-color: var(--line-strong);
+  background: var(--surface-raised);
+}
+[data-meridian-lobby] .public-artwork-dialog-actions button:hover:not(:disabled) {
+  color: var(--accent-ink);
+  background: var(--accent);
 }
 
 [data-meridian-lobby] :is(.lobby-brand, .meridian-room-title) {
@@ -60,6 +217,45 @@ body:has([data-meridian-lobby]) {
 
 [data-meridian-lobby] .lobby-tabs {
   border-radius: var(--radius-sm);
+}
+
+/* Match the deck, room and practice controls to the table’s ink, felt and
+   brass. Preserve the semantic colors on warnings, costs and legality. */
+[data-meridian-lobby] :is(.panel, .deck-ready-card, .solo-practice, .deck-rail, .hero-form) {
+  border-color: var(--line);
+  background: linear-gradient(145deg, var(--surface), #102127);
+}
+[data-meridian-lobby] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea) {
+  background-color: #0d1d22;
+  border-color: var(--line);
+}
+[data-meridian-lobby] :is(input, select, textarea):focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px #e2be7f30;
+}
+[data-meridian-lobby] :is(.deck-workspace-header, .deck-rail, .solo-practice-fields, .lobby-entry-panel, .room-deck-picker) label {
+  color: #b5c9c8;
+  letter-spacing: .045em;
+}
+[data-meridian-lobby] .deck-workspace-artwork-link {
+  font-size: .86rem;
+  font-weight: 650;
+  min-height: 2.5rem;
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+[data-meridian-lobby] .deck-workspace-artwork-link:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+[data-meridian-lobby] .hero-copy {
+  background: radial-gradient(ellipse at 13% 20%, #27606465, transparent 70%);
+}
+[data-meridian-lobby] :is(.lobby-header, .room-header, .deck-ready-actions, .workspace-actions, .solo-practice-fields) button:not(.icon-button, .link-button) {
+  letter-spacing: .018em;
+  text-transform: none;
+  font-size: .85rem;
+  font-weight: 650;
 }
 
 [data-meridian-lobby] :focus-visible {
@@ -337,6 +533,17 @@ body:has([data-meridian-lobby]) {
 }
 
 .meridian-invite-switch:hover {
+  border-color: var(--accent);
+}
+
+[data-meridian-lobby] .meridian-invite-switch:hover:not(:disabled) {
+  background: #254044;
+  color: var(--ink);
+}
+
+[data-meridian-lobby] :is(.quiet-button, .deck-focus-control button, .deck-editor-display button, .deck-rail-library-tabs button):hover:not(:disabled) {
+  color: var(--ink);
+  background-color: var(--surface-soft);
   border-color: var(--accent);
 }
 

@@ -247,6 +247,37 @@ class TableEmoteTests(unittest.TestCase):
         self.assertIn((game, host[0], "A", False), seen)
         self.assertIn((game, delayed[0], None, True), seen)
 
+    def test_private_roster_and_public_gestures_are_seat_scoped(self):
+        host, second, observer = (self.guest() for _ in range(3))
+        game = "7" * 32
+        self.game(game, host, other_seats=(second,), observers=(observer,))
+        url = self.path(game)
+        with TestClient(self.app()) as client:
+            for invalid in ({"figure": "unknown"}, {"figure": "keeper", "preset": "taunt"}, {"figure": "rook", "seat": "B"}):
+                self.assertEqual(422, client.post(url, headers=self.auth(host), json=invalid).status_code)
+            self.assertEqual(403, client.post(url, headers=self.auth(observer), json={"figure": "ram"}).status_code)
+            self.assertEqual(403, client.post(url, headers=self.auth(observer), json={"preset": "taunt"}).status_code)
+            for figure in ("keeper", "rook", "golem", "goblin", "elf", "hart", "moth", "drake", "ram", "owl", "lynx", "fox", "sprout"):
+                result = client.post(url, headers=self.auth(host), json={"figure": figure})
+                self.assertEqual(201, result.status_code, result.text)
+                self.assertEqual({"figure": figure}, result.json())
+                read = client.get(url, headers=self.auth(second)).json()
+                self.assertEqual({"A": figure}, read["figures"])
+                self.assertEqual([], read["emotes"])
+            self.assertEqual(201, client.post(url, headers=self.auth(second), json={"figure": "rook"}).status_code)
+            for preset in ("hello", "nice_play", "thanks", "good_game", "taunt", "laugh", "surprise", "think", "celebrate", "challenge"):
+                self.now += 4
+                response = client.post(url, headers=self.auth(host), json={"preset": preset})
+                self.assertEqual(201, response.status_code, response.text)
+                event = response.json()["emote"]
+                self.assertEqual("A", event["seat"])
+                self.assertEqual(preset, event["preset"])
+                feed = client.get(url, headers=self.auth(second)).json()
+                self.assertEqual({"A":"sprout", "B":"rook"}, feed["figures"])
+                self.assertEqual(event, feed["emotes"][-1])
+                self.assertEqual(429, client.post(url, headers=self.auth(host), json={"preset": "taunt"}).status_code)
+        self.assertEqual([cursor for _, cursor, _ in self.probe.observations], self.probe.dropped)
+
     def test_cooldown_is_atomic_and_independent_per_sender_and_game(self):
         host, pilot = (self.guest() for _ in range(2))
         game, other_game = "c" * 32, "d" * 32

@@ -1,0 +1,116 @@
+.bar {
+  position: absolute;
+  z-index: 3;
+  inset-inline: 5px;
+  bottom: 3px;
+  margin-inline: auto;
+  width: min(590px, calc(100% - 10px));
+  display: flex;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #091a24f7;
+  box-shadow: 0 2px 6px #0007;
+  pointer-events: auto;
+}
+.bar[data-with-hand] {
+  bottom: calc(var(--compact-reserve, 112px) - 46px);
+}
+.bar button {
+  min-width: 0;
+  min-height: 44px;
+  flex: 1 1 0;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  padding: 3px 6px;
+  text-transform: none;
+  letter-spacing: 0;
+  color: #f6f2e4;
+  font:
+    650 12px/1.2 system-ui,
+    sans-serif;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.bar button:first-child {
+  flex-grow: 1.11;
+}
+.bar button:hover,
+.bar button:active {
+  transform: none;
+  background: #1b3943;
+}
+.bar button:focus-visible {
+  outline: 2px solid #ffd579;
+  outline-offset: -3px;
+}
+.bar::after {
+  content: "";
+  inset: 0;
+  position: absolute;
+  border: 1px solid #b99b66;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.count,
+.bar b {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.count {
+  color: #f6d08b;
+}
+.bar b {
+  color: var(--accent);
+  border: 1px solid;
+  border-radius: 5px;
+  min-width: 18px;
+  height: 19px;
+}
+.name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.arrow {
+  color: #94ddf4;
+  font-size: 20px;
+  line-height: 1;
+}
+.bar .target {
+  padding-left: 0;
+}
+@media (max-width: 370px) {
+  .bar button {
+    font-size: 11px;
+    gap: 3px;
+  }
+  .count svg {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .bar b,
+  .arrow,
+  .count {
+    color: ButtonText;
+  }
+  .bar::after {
+    border-color: ButtonText;
+  }
+}
+
+/* The fan navigator uses the left end of this same gutter. Reserve it
+   even while the user is moving between pages. */
+:global([data-compact-table] [data-testid="meridian-field"]:has([data-fan-navigation="pages"])) .bar {
+  inset-inline-start: 78px;
+  width: min(590px, calc(100% - 83px));
+}

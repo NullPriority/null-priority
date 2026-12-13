@@ -1157,13 +1157,17 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   const savedPrimerResult = { markdown: generatedMarkdown, visibility: "public" };
   const reviewJob = "4".repeat(32);
   const primerJob = "5".repeat(32);
-  await page.route("**/api/v1/me/deck-editor/codex/models", (route) => route.fulfill({ json: {
-    models: [
-      { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", reasoning_efforts: ["medium", "high"] },
-      { id: "gpt-6.2-astra", label: "GPT-6.2 Astra", reasoning_efforts: ["medium", "xhigh"] },
-    ],
-    defaults: { model: "gpt-6.2-sol", reasoning_effort: "medium" },
-  } }));
+  let modelReads = 0;
+  await page.route("**/api/v1/me/deck-editor/codex/models", (route) => {
+    if (++modelReads === 1) return route.fulfill({ status: 503, json: { detail: "Catalog unavailable." } });
+    return route.fulfill({ json: {
+      models: [
+        { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", reasoning_efforts: ["medium", "high"] },
+        { id: "gpt-6.3-astra", label: "GPT-6.3-Astra", reasoning_efforts: ["low", "medium", "xhigh"] },
+      ],
+      defaults: { model: "gpt-6.2-sol", reasoning_effort: "medium" },
+    } });
+  });
   await page.route("**/api/v1/me/deck-editor/codex/jobs/active**", (route) => {
     const deckId = new URL(route.request().url()).searchParams.get("deck_id");
     const instance = route.request().headers()["x-deck-editor-instance"];
@@ -1193,7 +1197,7 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
       } });
     }
     expect(request.review_revision).toBe(request.previous_id);
-    expect(request).toMatchObject({ model: "gpt-6.2-astra", reasoning_effort: "xhigh",
+    expect(request).toMatchObject({ model: "gpt-6.3-astra", reasoning_effort: "xhigh",
       review_bracket: 2, playstyle: "Goblin combat and recovery" });
     expect(route.request().headers()["prefer"]).toBe("respond-async");
     editorInstance = route.request().headers()["x-deck-editor-instance"];
@@ -1209,7 +1213,7 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   await page.route("**/api/v1/me/deck-editor/codex/primer", (route) => {
     expect(route.request().headers()["prefer"]).toBe("respond-async");
     const request = route.request().postDataJSON();
-    expect(request).toMatchObject({ model: "gpt-6.2-sol", reasoning_effort: "high", keep_primer_as_draft: false });
+    expect(request).toMatchObject({ model: "gpt-6.3-astra", reasoning_effort: "low", keep_primer_as_draft: false });
     expect(request.primer_draft_key).toMatch(/^[a-f0-9]{64}$/);
     const instance = route.request().headers()["x-deck-editor-instance"];
     expect(instance).toBe(editorInstance);
@@ -1237,6 +1241,9 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   await workspace.getByLabel("Deck name", { exact: true }).fill("Goblin march");
   await expect(workspace.getByRole("button", { name: "Review deck with Codex", exact: true })).toBeDisabled();
   await expect(workspace.getByText("Select a commander in the deck editor to continue.")).toBeVisible();
+  await expect(workspace.getByText(/Couldn’t load Codex models/)).toBeVisible();
+  await expect(workspace.getByRole("button", { name: "Generate primer draft" })).toBeDisabled();
+  await workspace.getByRole("button", { name: "Refresh models" }).click();
   await workspace.getByRole("button", { name: "Deck text or JSON" }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON").fill("1 " + commander.name + " *CMDR*");
   await workspace.getByRole("button", { name: "Review import" }).click();
@@ -1259,11 +1266,14 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   const primerThought = workspace.getByRole("combobox", { name: "Primer thought level" });
   await expect(reviewModel).toHaveValue("gpt-6.2-sol");
   await expect(reviewThought).toHaveValue("medium");
-  await reviewModel.selectOption("gpt-6.2-astra");
+  await reviewModel.selectOption("gpt-6.3-astra");
   await reviewThought.selectOption("xhigh");
   await workspace.getByLabel("Target bracket").selectOption("2");
   await workspace.getByLabel("Playstyle (optional)").fill("Goblin combat and recovery");
-  await primerThought.selectOption("high");
+  const primerModel = workspace.getByRole("combobox", { name: "Primer model" });
+  await expect(primerModel).toHaveValue("gpt-6.2-sol");
+  await primerModel.selectOption("gpt-6.3-astra");
+  await primerThought.selectOption("low");
   if (process.env.QUORUNE_REVIEW_VISUAL_DIR) {
     await mkdir(process.env.QUORUNE_REVIEW_VISUAL_DIR, { recursive: true });
     await workspace.getByRole("region", { name: "Codex deck tools" }).screenshot({
@@ -1276,8 +1286,10 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   await expect(workspace.getByRole("button", { name: "Generate primer", exact: true })).toBeEnabled();
   await page.reload();
   await expect(workspace.getByRole("button", { name: "Reviewing deck…" })).toBeDisabled();
-  await expect(reviewModel).toHaveValue("gpt-6.2-astra");
-  await expect(primerThought).toHaveValue("high");
+  await expect(reviewModel).toHaveValue("gpt-6.3-astra");
+  await expect(reviewThought).toHaveValue("xhigh");
+  await expect(primerModel).toHaveValue("gpt-6.3-astra");
+  await expect(primerThought).toHaveValue("low");
   await workspace.getByRole("button", { name: "Generate primer", exact: true }).click();
   await expect(workspace.getByRole("button", { name: "Generating primer…" })).toBeDisabled();
   releaseReview = true;

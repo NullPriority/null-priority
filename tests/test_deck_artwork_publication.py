@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
@@ -26,7 +27,8 @@ from quorune.match_artwork_subject import MatchArtworkSubject
 from scripts.build_test_database import build_fixture_database
 from server.artwork_template_management import register_artwork_template_management
 from server.deck_artwork import ArtworkCarry, ArtworkDeck, ArtworkStore
-from server.deck_artwork_media import artwork_preview_webp, clean_artwork_png, fit_generated_portrait, portrait_face_digest, portrait_rules_symbols
+from server.room_artwork_warmup import RoomArtworkWarmup
+from server.deck_artwork_media import preview_cached, artwork_preview_webp, clean_artwork_png, fit_generated_portrait, portrait_face_digest, portrait_rules_symbols
 from server.deck_artwork_queue import ArtworkRenderQueue
 from server.deck_artwork_routes import load_reviewed_portrait_proofs, register_deck_artwork_routes
 from server.deck_tokens import resolve_saved_deck_card
@@ -295,6 +297,21 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         frozen = DeckDefinition("Frozen seat", self.deck.entries, self.deck.commanders)
         self.store.save_deck(self.owner_id, room_id, frozen, fingerprint=deck_list_fingerprint(frozen),
                              preflight={}, saved_source_id=self.id)
+        lobby = f"/api/v1/rooms/{room_id}/artwork/preload"
+        manifest = self.owner.get(lobby).raise_for_status().json()
+        self.assertEqual([oracle], [row["oracle"] for row in manifest["faces"]])
+        self.assertEqual(976, manifest["faces"][0]["preview_width"])
+        self.assertTrue(all("preview_width=976" in path for path in manifest["originals"]))
+        self.assertEqual([], self.visitor.get(lobby).raise_for_status().json()["faces"])
+        self.assertEqual([], self.visitor.get(lobby).raise_for_status().json()["originals"])
+        warmer = RoomArtworkWarmup(self.store, self.app.state.match_artwork)
+        digest = sha256(first_png).hexdigest()
+        self.assertIn(digest, warmer._assets(room_id))
+        asyncio.run(warmer.warm(room_id))
+        self.assertTrue(preview_cached(digest, 976))
+        with patch.object(warmer, "_encode") as encode:
+            asyncio.run(warmer.warm(room_id))
+            encode.assert_not_called()
         game = "a" * 32
         with self.store._connection(write=True) as db:
             db.execute("""INSERT INTO games(game_id, room_id, status, record_path, state_revision, created_at, updated_at)

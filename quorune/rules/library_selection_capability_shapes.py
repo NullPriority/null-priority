@@ -37,6 +37,9 @@ TOP_RANDOM_BOTTOM_VERSIONS = (FIXED_TOP_RANDOM_BOTTOM_VERSION, RESOLVED_TOP_RAND
 FIXED_UP_TO_TWO_HAND_SELECTION_VERSION = 12
 REVEALED_TOP_HAND_LIFE_VERSION = 13
 REVEALED_TOP_CREATURE_OR_GRAVEYARD_VERSION = 44
+REVEALED_TOP_RANDOM_BOTTOM_VERSION = 45
+REVEALED_TO_HAND_RANDOM_BOTTOM_VERSION = 46
+REVEALED_SELECTION_RANDOM_BOTTOM_VERSIONS = (REVEALED_TOP_RANDOM_BOTTOM_VERSION, REVEALED_TO_HAND_RANDOM_BOTTOM_VERSION)
 REVEALED_TOP_CREATURE_OR_GRAVEYARD_CAPABILITY = "library.reveal.top_creature_or_optional_graveyard"
 REVEALED_TOP_HAND_OPPONENT_LIFE_VERSION = 31
 REVEALED_TOP_HAND_OPPONENT_LIFE_CAPABILITY = "library.reveal.top_mana_value_opponent_life"
@@ -217,6 +220,74 @@ def validate_fixed_top_random_bottom_selection(effect, *, player="$controller"):
             or effect.get("public_reveal") is not False or effect.get("selected_reveal") is not False
             or thaw_value(effect) != fixed_top_random_bottom_selection(count, player=player, version=version)):
         raise ValueError("A private top selection keeps at most one card and randomly bottoms the rest")
+
+
+REVEALED_TO_TOP_QUERY = ObjectQuerySpec(zones=("library",), types_any=("creature", "land"))
+
+
+def revealed_top_random_bottom_selection(look_count, *, player="$controller"):
+    return {
+        **fixed_top_random_bottom_selection(look_count, player=player, version=REVEALED_TOP_RANDOM_BOTTOM_VERSION),
+        "selected_reveal": True,
+        "selection_policy": "up_to_matching",
+        "predicate_groups": [[REVEALED_TO_TOP_QUERY.to_dict()]],
+    }
+
+
+def validate_revealed_top_random_bottom_selection(effect, *, player="$controller"):
+    from ..replacement.immutable import thaw_value
+
+    count = effect.get("look_count")
+    if (type(count) is not int or count < 2
+            or any(type(effect.get(field)) is not int for field in ("schema_version", "minimum", "maximum"))
+            or effect.get("public_reveal") is not False or effect.get("selected_reveal") is not True
+            or thaw_value(effect) != revealed_top_random_bottom_selection(count, player=player)):
+        raise ValueError("Keep at most one revealed creature or land on top and randomly bottom the rest")
+    return REVEALED_TO_TOP_QUERY
+
+
+def closed_damage_window_subtype(effect):
+    from ..compiler.fixed_library_selection_templates import _PLANESWALKER_SUBTYPES
+
+    try:
+        ((_, planeswalker),) = effect["predicate_groups"]
+        (subtype,) = ObjectQuerySpec.from_dict(planeswalker).subtypes_any
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("A damage window requires one represented planeswalker subtype") from exc
+    if subtype not in _PLANESWALKER_SUBTYPES:
+        raise ValueError("The library window planeswalker subtype is unrepresented")
+    return subtype
+
+
+def revealed_to_hand_random_bottom_selection(look_count, subtype, *, player="$controller"):
+    creature = ObjectQuerySpec(zones=("library",), types_any=("creature",))
+    planeswalker = ObjectQuerySpec(zones=("library",), types_any=("planeswalker",), subtypes_any=(subtype,))
+    return {
+        "op": "fixed_library_selection",
+        "schema_version": REVEALED_TO_HAND_RANDOM_BOTTOM_VERSION,
+        "player": player,
+        "look_count": look_count,
+        "public_reveal": False,
+        "selected_reveal": True,
+        "selection_policy": "up_to_matching",
+        "minimum": 0,
+        "maximum": 1,
+        "predicate_groups": [[creature.to_dict(), planeswalker.to_dict()]],
+        "remainder_destination": "library_bottom",
+        "remainder_order": "random",
+    }
+
+
+def validate_revealed_to_hand_random_bottom_selection(effect, *, player="$controller"):
+    from ..replacement.immutable import thaw_value
+
+    count, subtype = effect.get("look_count"), closed_damage_window_subtype(effect)
+    if (type(count) is not int or count < 1
+            or any(type(effect.get(field)) is not int for field in ("schema_version", "minimum", "maximum"))
+            or effect.get("public_reveal") is not False or effect.get("selected_reveal") is not True
+            or thaw_value(effect) != revealed_to_hand_random_bottom_selection(count, subtype, player=player)):
+        raise ValueError("Keep at most one revealed creature or matching planeswalker and randomly bottom the rest")
+    return tuple(ObjectQuerySpec.from_dict(query) for query in effect["predicate_groups"][0])
 
 
 CHOSEN_TYPE_LIBRARY_SELECTION_VERSION = 5
@@ -429,6 +500,42 @@ def _characteristic_predicate(value: object, *, allow_unrestricted: bool = False
     )
 
 
+def _fixed_hand_and_top_capabilities(effect):
+    if effect.get("schema_version") == REVEALED_TOP_HAND_OPPONENT_LIFE_VERSION:
+        try:
+            validate_revealed_top_hand_opponent_life(effect)
+        except (TypeError, ValueError):
+            return ()
+        return (FIXED_LIBRARY_SELECTION_CAPABILITY, REVEALED_TOP_HAND_OPPONENT_LIFE_CAPABILITY, "life.change.effect")
+    if effect.get("schema_version") == REVEALED_TOP_HAND_LIFE_VERSION:
+        try:
+            validate_revealed_top_hand_life(effect)
+        except (TypeError, ValueError):
+            return ()
+        return (FIXED_LIBRARY_SELECTION_CAPABILITY, "life.change.effect")
+    if effect.get("schema_version") == FIXED_UP_TO_TWO_HAND_SELECTION_VERSION:
+        try:
+            validate_fixed_up_to_two_hand_selection(effect)
+        except (TypeError, ValueError):
+            return ()
+        return (FIXED_LIBRARY_SELECTION_CAPABILITY,)
+    if effect.get("schema_version") in REVEALED_SELECTION_RANDOM_BOTTOM_VERSIONS:
+        try:
+            if effect.get("schema_version") == REVEALED_TOP_RANDOM_BOTTOM_VERSION:
+                validate_revealed_top_random_bottom_selection(effect)
+            else:
+                validate_revealed_to_hand_random_bottom_selection(effect)
+        except (TypeError, ValueError):
+            return ()
+        return (FIXED_LIBRARY_SELECTION_CAPABILITY,)
+    if effect.get("schema_version") == FIXED_TOP_RANDOM_BOTTOM_VERSION:
+        try:
+            validate_fixed_top_random_bottom_selection(effect)
+        except (TypeError, ValueError):
+            return ()
+        return (FIXED_LIBRARY_SELECTION_CAPABILITY,)
+
+
 def fixed_library_selection_node_capabilities(
     *,
     effects: Sequence[Mapping[str, object]],
@@ -445,6 +552,13 @@ def fixed_library_selection_node_capabilities(
     ):
         return ()
     effect = effects[0]
+    from .defender_land_reveal import is_reveal, reveal_dependencies
+
+    if is_reveal(effect):
+        try:
+            return reveal_dependencies(effect)
+        except (TypeError, ValueError):
+            return ()
     if effect.get("schema_version") == REVEALED_TOP_CREATURE_OR_GRAVEYARD_VERSION:
         try:
             validate_revealed_top_creature_or_graveyard_effect(effect)
@@ -519,30 +633,9 @@ def fixed_library_selection_node_capabilities(
 
     if effect.get("schema_version") == PRIVATE_LOOK_LAND_OR_HAND_VERSION:
         return private_land_hand_capabilities(effect)
-    if effect.get("schema_version") == REVEALED_TOP_HAND_OPPONENT_LIFE_VERSION:
-        try:
-            validate_revealed_top_hand_opponent_life(effect)
-        except (TypeError, ValueError):
-            return ()
-        return (FIXED_LIBRARY_SELECTION_CAPABILITY, REVEALED_TOP_HAND_OPPONENT_LIFE_CAPABILITY, "life.change.effect")
-    if effect.get("schema_version") == REVEALED_TOP_HAND_LIFE_VERSION:
-        try:
-            validate_revealed_top_hand_life(effect)
-        except (TypeError, ValueError):
-            return ()
-        return (FIXED_LIBRARY_SELECTION_CAPABILITY, "life.change.effect")
-    if effect.get("schema_version") == FIXED_UP_TO_TWO_HAND_SELECTION_VERSION:
-        try:
-            validate_fixed_up_to_two_hand_selection(effect)
-        except (TypeError, ValueError):
-            return ()
-        return (FIXED_LIBRARY_SELECTION_CAPABILITY,)
-    if effect.get("schema_version") == FIXED_TOP_RANDOM_BOTTOM_VERSION:
-        try:
-            validate_fixed_top_random_bottom_selection(effect)
-        except (TypeError, ValueError):
-            return ()
-        return (FIXED_LIBRARY_SELECTION_CAPABILITY,)
+    selected = _fixed_hand_and_top_capabilities(effect)
+    if selected is not None:
+        return selected
     if effect.get("schema_version") == CHOSEN_TYPE_LIBRARY_SELECTION_VERSION:
         try:
             validate_chosen_type_library_selection(effect)

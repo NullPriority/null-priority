@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import "./game-menu.css";
 import { FullscreenToggle } from "./FullscreenToggle";
 import { BugReport } from "./BugReport";
@@ -35,6 +35,20 @@ export function GameMenu({ system, lifecycle, decision, move, disabled, priority
 }) {
   const [section, setSection] = useState<"match" | "display" | "about">("match");
   const trigger = useRef<HTMLElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  useLayoutEffect(() => {
+    const item = trigger.current;
+    const bar = item?.closest<HTMLElement>(".game-shell[data-tabletop] .game-topbar");
+    if (!expanded || !bar || !item) return;
+    const owner = item.ownerDocument.defaultView!;
+    const place = () => item.parentElement?.style.setProperty("--meridian-menu-top",
+      Math.max(0, Math.ceil(bar.getBoundingClientRect().bottom) + 4) + "px");
+    const changes = new ResizeObserver(place);
+    changes.observe(bar);
+    owner.addEventListener("resize", place);
+    place();
+    return () => { changes.disconnect(); owner.removeEventListener("resize", place); };
+  }, [expanded]);
   const client = __QUORUNE_CLIENT_BUILD__;
   const server = system?.build ?? "Unavailable";
   const database = system?.card_data.database;
@@ -59,7 +73,7 @@ export function GameMenu({ system, lifecycle, decision, move, disabled, priority
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  return <details className="game-menu" onKeyDown={(event) => {
+  return <details className="game-menu" onToggle={event => setExpanded(event.currentTarget.open)} onKeyDown={(event) => {
     const disclosure = event.currentTarget;
     if (event.key !== "Escape" || event.defaultPrevented || !disclosure.open
       || !(event.target instanceof Node) || !disclosure.contains(event.target)) return;

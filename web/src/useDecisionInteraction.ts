@@ -25,13 +25,14 @@ type Submission = { scope: string } & (
 );
 
 export function useDecisionInteraction({
-  view, gameId, timeline, enabled, onNotice, actionObserver, preserveEquivalentDraft, castSources,
+  view, gameId, timeline, enabled, onNotice, actionObserver, preserveEquivalentDraft, chooseAbilityPayer, castSources,
 }: {
   view: ProjectedView | null;
   gameId: string;
   timeline?: string;
   enabled: boolean;
   preserveEquivalentDraft?: boolean;
+  chooseAbilityPayer?: boolean;
   castSources?: ReadonlyMap<string, { incarnation: string }>;
   onNotice: (message: string) => void;
   actionObserver?: RefObject<((result: ObservedTableAction) => void) | null>;
@@ -120,12 +121,18 @@ export function useDecisionInteraction({
 
   function openDraft(action: LegalAction) {
     if (!enabled || !view?.decision || commitment.current?.scope === scope) return;
+    const values = action.form ? initialChoices(action.form) : {};
+    // A sole legal sacrifice is still an explicit table choice. Preserve
+    // server defaults, ordered costs and non-activation form behavior.
+    if (chooseAbilityPayer && action.action === "activate" && Array.isArray(values.cost_cards)
+      && action.form?.fields.some(field => field.name === "cost_cards" && field.control === "refs"
+        && !field.ordered && field.default === undefined)) values.cost_cards = [];
     setDraft({
       action,
       decisionId: view.decision.id,
       viewRevision: view.viewRevision,
       scope,
-      values: action.form ? initialChoices(action.form) : {},
+      values,
       errors: [],
     });
   }

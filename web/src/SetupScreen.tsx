@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { api, type SystemStatus } from "./api";
 import { BuildIdentity } from "./GameMenu";
+import nullMark from "../../docs/design/tabletop-ui-v2/null-mark.svg";
 
-export function SetupScreen({ initial, onReady }: { initial: SystemStatus; onReady: () => void }) {
+export function SetupScreen({ initial, onReady, meridian = false }: { initial: SystemStatus; onReady: () => void; meridian?: boolean }) {
   const [status, setStatus] = useState(initial);
 
   useEffect(() => {
@@ -33,9 +34,10 @@ export function SetupScreen({ initial, onReady }: { initial: SystemStatus; onRea
     error: "Card library needs attention",
   };
   return (
-    <main className="setup-shell" data-testid="setup-screen">
+    <main className="setup-shell" data-testid="setup-screen" data-meridian-lobby={meridian || undefined}>
       <section className="setup-card" aria-live="polite">
-        <div className="brand-mark" aria-hidden="true">Q</div>
+        {meridian ? <div className="lobby-brand"><img className="meridian-lobby-mark" src={nullMark} alt="" />Null Priority</div>
+          : <div className="brand-mark" aria-hidden="true">Q</div>}
         <div>
           <h1>{stage[data.phase] ?? "Preparing the card library"}</h1>
           {data.phase === "error" && <p>{data.automatic_updates

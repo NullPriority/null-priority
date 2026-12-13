@@ -97,6 +97,7 @@ from .deck_artwork_routes import (
 )
 from .artwork_template_management import register_artwork_template_management
 from .match_artwork_routes import register_match_artwork_routes
+from .room_artwork_warmup import RoomArtworkWarmup
 from .openai_artwork_provider import OpenAIArtworkProvider, OpenAIArtworkSettings
 from .practice import practice_game_view
 from .practice_routes import register_practice_routes
@@ -511,6 +512,7 @@ class ServerRuntime:
         self._recovering_games: dict[str, dict[str, PriorityWindowHolds]] = {}
         self._invalid_recovery: set[str] = set()
         self._background: set[asyncio.Task[Any]] = set()
+        self.room_artwork: RoomArtworkWarmup | None = None
         self._warming_spectator_games: set[str] = set()
         self._starting_games: set[asyncio.Task[tuple[GameService, BinaryIO]]] = set()
 
@@ -518,6 +520,10 @@ class ServerRuntime:
         task = asyncio.create_task(coroutine, name=name)
         self._background.add(task)
         task.add_done_callback(self._background.discard)
+
+    def warm_room_artwork(self, room_id: str) -> None:
+        if self.room_artwork is not None:
+            self.spawn(self.room_artwork.warm(room_id), name="room-artwork-warmup")
 
     async def recover_shortcut_reviews(self) -> None:
         for game_id in await asyncio.to_thread(self.records.pending_terminal_review_game_ids):
@@ -551,6 +557,7 @@ class ServerRuntime:
         use_reviewed_card_data: bool,
         token: str | None = None,
     ) -> CommanderSession:
+        self.warm_room_artwork(room_id)
         prepared = (
             None if use_reviewed_card_data else await self.room_rules.for_start(room_id, spec)
         )
@@ -1266,6 +1273,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
             async with runtime_lock:
                 if app.state.runtime is None:
                     runtime = ServerRuntime(resolved)
+                    runtime.room_artwork = RoomArtworkWarmup(runtime.store, app.state.match_artwork)
                     app.state.runtime = runtime
                     runtime.profile_metrics.start()
                     runtime.spawn(maintain_lobby_leases(runtime.store), name="room-lobby-leases")
@@ -1411,7 +1419,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
         runtime: ServerRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
         try:
-            room = runtime.store.room(room_id, guest["guest_id"])
+            room = await asyncio.to_thread(runtime.store.room, room_id, guest["guest_id"])
             runtime.room_rules.schedule(room)
             return {"room": runtime.spectator_room_status(room, guest["guest_id"])}
         except (StoreForbidden, StoreNotFound) as exc:
@@ -1504,9 +1512,8 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
     ) -> dict[str, Any]:
         try:
             options = body or RoomStartRequest()
-            start_spec = runtime.store.start_spec(
-                room_id,
-                guest["guest_id"],
+            start_spec = await asyncio.to_thread(
+                runtime.store.start_spec, room_id, guest["guest_id"],
                 use_reviewed_card_data=options.use_reviewed_card_data,
             )
             if start_spec.codex_seats:

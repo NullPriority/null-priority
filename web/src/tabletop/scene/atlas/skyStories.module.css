@@ -1,0 +1,200 @@
+.sky {
+  isolation:isolate;
+  pointer-events:none;
+}
+.sky g, .sky use, .sky path, .sky circle {
+  transform-box:view-box;
+  transform-origin:0 0;
+}
+.breathe {animation:breathe 5s ease-in-out infinite}
+.haze {animation:mist 14s ease-in-out infinite alternate}
+@keyframes mist{0%{transform:translate(-37px,-10px);opacity:.12}77%{opacity:.36}100%{transform:translate(41px,24px);opacity:.18}}
+.lustre {animation:lustre 4.8s ease both}
+@keyframes lustre{0%,100%{opacity:0}23%,58%{opacity:.75}39%{opacity:.42}}
+.plume{animation:plume 4.51s cubic-bezier(.21,.58,.19,.97) both}
+@keyframes plume{0%{transform:scale(.18) rotate(34deg);opacity:0}22%{transform:scale(1.02) rotate(2deg);opacity:1}61%{transform:scale(.98) rotate(-4deg)}83%{opacity:.73}100%{transform:translateY(-51px) scale(.92) rotate(5deg);opacity:0}}
+@keyframes breathe {0%,100%{opacity:.32}57%{opacity:.89}}
+.spin {animation:spin 46s linear infinite}
+@keyframes spin {to{transform:rotate(360deg)}}
+.travel {animation:travel 18s linear infinite}
+@keyframes travel {from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+.snap {animation:snap 1.37s ease-out both}
+@keyframes snap {0%{opacity:0;transform:scale(.24)}21%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1.4)}}
+.afterimage {animation:afterimage 4.8s ease both}
+@keyframes afterimage {0%{opacity:0}8%,61%{opacity:1}100%{opacity:0}}
+.appear {animation:appear .72s cubic-bezier(.18,.92,.24,1.27) both}
+@keyframes appear {0%{opacity:0;transform:scale(.12)}to{opacity:1;transform:scale(1)}}
+
+/* The rail always conducts, while the etched stone only lights briefly.
+   Main charge and return use separate timing. No full-frame white flash. */
+.edgeArc {animation:edgeArc 8s ease-in-out infinite}
+@keyframes edgeArc {0%,32%,41%,100%{opacity:.06}35%{opacity:.75}38%{opacity:.42}}
+.distant {animation:atmosphere 27s ease-in-out infinite}
+@keyframes atmosphere {
+  0%,66%{opacity:0;stroke-dashoffset:18}
+  68%{opacity:.5}
+  73%{opacity:.72;stroke-dashoffset:-99}
+  77%{opacity:0;stroke-dashoffset:-99}
+  100%{opacity:0;stroke-dashoffset:-99}
+}
+.tempest {animation:afterimage 3.8s both}
+.charge {animation:charge 3.2s ease both}
+@keyframes charge {0%{opacity:.3;transform:scale(1)}14%,81%{opacity:.9;transform:scale(2)}40%,100%{opacity:0;transform:scale(.67)}}
+.discharge {animation:discharge 2.95s ease both}
+@keyframes discharge {
+  0%{opacity:0;stroke-dashoffset:100}
+  15%{opacity:.94;stroke-dashoffset:72}
+  33%{opacity:1;stroke-dashoffset:0}
+  47%{opacity:.49;stroke-dashoffset:0}
+  61%{opacity:.95;stroke-dashoffset:0}
+  90%{opacity:.78;stroke-dashoffset:92}
+  100%{opacity:0;stroke-dashoffset:100}
+}
+.heat {animation:heat 7s ease infinite}
+@keyframes heat {0%,100%{opacity:.26}31%{opacity:.7}48%{opacity:.5}64%{opacity:.76}}
+.ember {animation:ember 5.5s ease infinite}
+@keyframes ember {
+  0%,95%,100%{transform:translate(0,20px) scale(.01);opacity:0}
+  19%{transform:translate(18px,-4px) scale(.4);opacity:.92}
+  42%{transform:translate(36px,-63px) scale(.18);opacity:.87}
+  82%{transform:translate(79px,-151px) scale(.1);opacity:0}
+}
+.weld {animation:weld 3.8s ease-in-out both}
+@keyframes weld {
+  0%{opacity:0;stroke-dashoffset:100}
+  12%{opacity:1}
+  43%,56%{stroke-dashoffset:0;opacity:.83}
+  100%{opacity:0;stroke-dashoffset:-98}
+}
+.eject {animation:eject 1.64s ease-out both}
+@keyframes eject {
+  0%{transform:scale(.01);opacity:0}
+  21%{transform:translateY(-53px) scale(.8);opacity:1}
+  56%{transform:translateY(-100px) scale(.58) rotate(114deg);opacity:.8}
+  100%{transform:translateY(25px) scale(.2) rotate(276deg);opacity:0}
+}
+.wink {animation:wink 8s ease-in-out infinite}
+@keyframes wink {0%,100%{opacity:.22;transform:scale(.65)}44%{opacity:.97;transform:scale(1)}66%{opacity:.53;transform:scale(.84)}}
+.chart {animation:chart 1.62s cubic-bezier(.18,.32,.47,.98) both}
+.constellate {animation:form 3.85s ease-in-out both}
+@keyframes form {0%,19%{opacity:0}53%,71%{opacity:1}100%{opacity:0}}
+@keyframes chart {from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+.umbra {animation:umbra 3s ease both}
+@keyframes umbra {0%{opacity:0;transform:scale(.87)}34%{opacity:1;transform:scale(1.12)}100%{opacity:0;transform:scale(1.64)}}
+.flare {animation:flare 3.7s ease both}
+@keyframes flare {
+  0%,14%{opacity:0;transform:scale(.05,.28)}
+  27%{opacity:1;transform:scale(1,1)}
+  41%{opacity:.95;transform:scale(1.06,.56)}
+  100%{opacity:0;transform:scale(1.22,.08)}
+}
+.shard {animation:shard 2s ease-out both}
+@keyframes shard {0%{opacity:0;transform:translateY(-156px) scale(.2)}31%{opacity:.93;transform:translateY(-234px)}100%{opacity:0;transform:translateY(-427px) scale(.33)}}
+.shooting {animation:shoot 15s ease-in-out infinite}
+@keyframes shoot {0%,81%{opacity:0;transform:translateX(-335px) scaleX(.13)}87%{opacity:.72;transform:translateX(-58px) scaleX(1)}98%,100%{opacity:0;transform:translateX(340px) scaleX(.13)}}
+.migrate {animation:migrate 4.6s linear both}
+@keyframes migrate {
+  0%{opacity:0;transform:translate(-131px,0)}
+  13%{opacity:.68} 50%{transform:translate(816px,-33px)}
+  82%{opacity:.62} 100%{opacity:0;transform:translate(1815px,-43px)}
+}
+.glide {animation:glide 2.74s ease-in-out infinite}
+@keyframes glide {0%,100%{transform:translateY(17px) rotate(-4deg)}50%{transform:translateY(-33px) rotate(5deg)}}
+.beat {animation:beat 1.63s ease-in-out infinite}
+@keyframes beat {0%,100%{transform:scaleY(.57) skewX(5deg)}47%{transform:scaleY(1.04) skewX(-4deg)}}
+.pendulum {animation:swing 3.8s ease-in-out infinite}
+@keyframes swing {0%,100%{transform:rotate(-13deg)}50%{transform:rotate(12deg)}}
+.step {animation:spin 60s steps(60,end) infinite}
+.clockwork {animation:clockwork 4.3s cubic-bezier(.65,.05,.2,1) both}
+@keyframes clockwork {0%{transform:rotate(-27.69deg)}68%{transform:rotate(364deg)}84%{transform:rotate(357deg)}100%{transform:rotate(360deg)}}
+.medal {animation:medal 4.9s ease both}
+@keyframes medal {0%,47%{opacity:0;transform:scale(.2)}59%{opacity:1;transform:scale(1.1)}78%{transform:scale(1);opacity:1}100%{transform:scale(.89);opacity:0}}
+.wisp {animation:wisp 6s ease infinite}
+@keyframes wisp {
+  0%{opacity:0;transform:translateY(32px)}
+  29%{opacity:.92;transform:translate(17px,-12px)}
+  54%{transform:translate(2px,-65px)}
+  100%{opacity:0;transform:translate(41px,-137px)}
+}
+.phantomTrace {animation:trace 4.2s ease-in-out both}
+@keyframes trace {0%{opacity:0;stroke-dashoffset:8}21%,77%{opacity:.81}100%{opacity:0;stroke-dashoffset:-100}}
+.pilgrimage {animation:pilgrimage 4.6s cubic-bezier(.29,.01,.28,1) both}
+@keyframes pilgrimage {
+  0%{opacity:0;transform:translate(0,0) scale(.23) rotate(-12deg)}
+  23%{opacity:.91;transform:translate(128px,-169px) scale(.85) rotate(12deg)}
+  44%{opacity:.78;transform:translate(330px,-148px) rotate(32deg)}
+  73%{opacity:.93;transform:translate(536px,-377px) scale(1.09) rotate(7deg)}
+  100%{opacity:0;transform:translate(638px,-609px) scale(.19) rotate(26deg)}
+}
+.bookFlight {animation:bookFlight 4.7s ease-in-out both}
+@keyframes bookFlight {
+  0%{transform:translate(-151px,0) scale(.22);opacity:0}
+  18%{transform:translate(148px,-47px) scale(.84) rotate(-11deg);opacity:.96}
+  49%{transform:translate(607px,-103px) scale(.94) rotate(8deg)}
+  79%{opacity:1;transform:translate(1030px,-158px) scale(.86) rotate(-7deg)}
+  100%{opacity:0;transform:translate(1261px,-221px) scale(.31)}
+}
+.pageBeat {animation:pageBeat .89s ease-in-out infinite}
+@keyframes pageBeat {0%,100%{transform:scaleX(.91) skewY(17deg)}50%{transform:scaleX(.53) skewY(-12deg)}}
+.unbound {animation:unbound 2.94s ease-in-out both}
+@keyframes unbound {
+  0%{opacity:0;transform:translate(0,0) scale(.2)}
+  27%{opacity:1;transform:translate(22px,-104px) rotate(22deg)}
+  61%{transform:translate(-16px,-182px) rotate(-36deg)}
+  100%{opacity:0;transform:translate(36px,-332px) rotate(48deg)}
+}
+
+/* Elimination is local and settles before the next long-form encounter. */
+.exit {animation:exit 2.18s ease both}
+@keyframes exit {0%,100%{opacity:0}10%,67%{opacity:1}}
+.drain {animation:drain 1.65s ease both}
+@keyframes drain {from{stroke-dashoffset:46}to{stroke-dashoffset:-100}}
+.shortOut {animation:shortOut 1.96s ease both}
+@keyframes shortOut {0%{transform:scale(.35)}27%{transform:scale(1.27)}97%,100%{transform:scale(.04) rotate(-66deg)}}
+.cinder {animation:cinder 1.72s ease-out both}
+@keyframes cinder {
+  0%{opacity:0;transform:scale(.04)}
+  26%{opacity:1;transform:translateY(-81px) rotate(8deg) scale(.94)}
+  55%{opacity:.95;transform:translateY(-119px) rotate(24deg) scale(.82)}
+  100%{opacity:0;transform:translateY(-161px) rotate(139deg) scale(.4)}
+}
+.collapse {animation:collapse 1.8s ease both}
+@keyframes collapse {0%{transform:scale(.27)}38%{transform:scale(1.27)}100%{transform:scale(.07) rotate(-56deg);opacity:0}}
+.noon {animation:noon 1.12s ease both}
+@keyframes noon {0%{opacity:0}22%{opacity:1;transform:scale(1.1)}100%{opacity:0;transform:scale(.29)}}
+.infall {animation:infall 1.62s ease both}
+@keyframes infall {from{transform:translateY(141px) scale(.71)}to{transform:translateY(0) scale(.06) rotate(-201deg)}}
+.lastStar {animation:lastStar 2s ease-in both}
+@keyframes lastStar {0%{transform:translateX(-54px) scale(.25)}34%{transform:translateX(20px) scale(.91)}100%{transform:translate(326px,-87px) rotate(-35deg) scale(.13)}}
+.unwind {animation:unwind 1.76s ease-in both}
+@keyframes unwind {0%{transform:rotate(0) scale(.27)}28%{transform:translate(-7px,-12px) rotate(113deg)}100%{transform:translate(-76px,112px) rotate(470deg) scale(.5)}}
+.release {animation:release 1.68s ease-in both}
+@keyframes release {0%{transform:scale(.21)}22%{transform:rotate(-82deg)}100%{transform:translate(92px,126px) rotate(-312deg) scale(.36)}}
+.farewell {animation:farewell 2.1s ease both}
+@keyframes farewell {0%{transform:scale(.24)}41%{transform:translate(42px,7px) rotate(19deg)}100%{transform:translate(169px,-133px) rotate(-9deg) scale(.34)}}
+.bind {animation:bind 1.42s ease both}
+@keyframes bind {0%{transform:scale(.38)}29%{transform:scale(1.12)}100%{transform:scale(.015,.83) skewY(34deg)}}
+
+/* Keep the centre open for the winner's name. */
+.victory {animation:victory 5.94s ease both}
+@keyframes victory {0%,100%{opacity:0}9%,77%{opacity:1}}
+.rise {animation:rise 1.44s cubic-bezier(.19,.87,.55,1.15) both}
+@keyframes rise {from{transform:translateY(157px) scale(.41)}to{transform:translateY(0) scale(1)}}
+.coronation {animation:coronation 5.9s cubic-bezier(.24,.79,.32,1) both}
+@keyframes coronation {0%{transform:rotate(-96deg) scale(.37)}76%{transform:rotate(16deg) scale(1.04)}100%{transform:rotate(33deg) scale(1.13)}}
+.sunrise {animation:sunrise 5.55s ease both}
+@keyframes sunrise {0%{transform:scale(.47) rotate(-14deg)}68%{transform:scale(1.09) rotate(16deg)}100%{transform:scale(1.23) rotate(24deg)}}
+.shadow {animation:shadow 4.72s ease both}
+@keyframes shadow {0%{transform:translateX(0)}76%,100%{transform:translateX(512px);opacity:0}}
+.fleet {animation:fleet 4.72s linear both}
+@keyframes fleet {0%{transform:translate(-80px,0) scale(.86)}55%{transform:translate(1069px,-52px)}100%{transform:translate(2014px,37px)}}
+.ascend {animation:ascend 3.15s ease both}
+@keyframes ascend {0%{opacity:0;transform:scale(.15)}24%{opacity:1;transform:translate(33px,-164px)}56%{transform:translate(-34px,-424px)}100%{opacity:0;transform:translate(16px,-729px) scale(.27)}}
+.open {animation:open 1.84s ease both}
+@keyframes open {0%,24%{transform:scaleX(.02)}87%{transform:scaleX(1.1)}100%{transform:scaleX(1)}}
+.quill {animation:quill 3.37s ease-in-out both}
+@keyframes quill {0%{opacity:0;transform:scale(.28)}30%{opacity:.8;transform:translate(127px,-149px) rotate(-39deg)}70%{transform:translate(22px,-283px) rotate(44deg)}100%{opacity:0;transform:translate(213px,-521px) rotate(108deg)}}
+@media (prefers-reduced-motion:reduce), (forced-colors:active) {
+  .sky * {animation:none!important}
+  .exit,.victory,.afterimage,.tempest,.shooting,.weld,.snap,.eject,.ember,.wisp,.pilgrimage,.phantomTrace,.bookFlight,.unbound,.migrate,.shard,.flare,.umbra,.distant {display:none}
+}

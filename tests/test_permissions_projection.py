@@ -427,6 +427,105 @@ class ProjectionCollectionTests(unittest.TestCase):
         self.assertNotIn(8, history)
         self.assertEqual("A changed the targets of Marker to Exposed spell.", history[9]["summary"])
 
+    def test_mass_damage_motion_requires_public_consecutive_incarnations(self):
+        from quorune.event_log_projection import (
+            PublicSpellPosition, PublicZonePosition, attach_resolved_damage,
+        )
+
+        spell = PublicSpellPosition("real-spell", "A05", "A", 2)
+        before = {
+            key: PublicZonePosition(ref, "B", "battlefield", 4)
+            for key, ref in (("survived", "B01"), ("died", "B02"), ("hidden", "B03"),
+                             ("returned", "B04"), ("stale", "B05"), ("missing-depart", "B06"))
+        }
+        after = {
+            "survived": before["survived"],
+            "died": PublicZonePosition("B02", "B", "graveyard", 5),
+            "returned": PublicZonePosition("B04", "B", "battlefield", 6),
+            "stale": before["stale"],
+            "missing-depart": PublicZonePosition("B06", "B", "graveyard", 5),
+        }
+        batch = [{
+            "source": spell.ref, "source_object_id": spell.object_id,
+            "source_logical_object_id": "real-spell@2", "source_zone": "stack",
+            "target_kind": "permanent", "target": position.ref, "target_object_id": key,
+            "target_logical_object_id": key + ("@3" if key == "stale" else "@4"),
+            "combat": False, "damage_step": None, "first_strike_step": False,
+            "amount": 1 if key == "survived" else 2, "assigned_amount": 2,
+        } for key, position in before.items()]
+        event = Event(1, 5, 2, "A", "precombat_main", "main", "A", "effect.damage.fixed_set", "Damage",
+                      {"damage_events": batch}, changed_objects=list(before),
+                      visibility=["A", "B", "spectator"], importance=2)
+        state = GameState("damage-visual", GameConfig(), {seat: PlayerState(seat, seat) for seat in "AB"},
+                          {}, {}, {}, list("AB"), None, None, events=[event], event_sequence=1, revision=5)
+        rows = [
+            {"id": 1, "c": event.code, "pub": True},
+            {"id": 2, "c": "stack.resolve", "pub": True, "motion": {
+                "v": 1, "kind": "stack", "ref": "S1",
+                "arrival": {"ref": spell.ref, "zone": "gy", "seat": "A"},
+            }},
+            {"id": 3, "c": "permanent.destroyed", "pub": True, "motion": {
+                "v": 1, "kind": "depart", "ref": "B02", "seat": "B", "to": "gy",
+            }},
+        ]
+
+        def read(*, events=rows, spells=None):
+            projected = [dict(row) for row in events]
+            attach_resolved_damage(state, projected, before, after,
+                                   {"S1": spell} if spells is None else spells)
+            return projected[0].get("motion")
+
+        expected = {"v": 1, "kind": "effect_damage", "hits": [
+            {"recipient": {"kind": "card", "ref": "B01"}, "amount": 1},
+            {"recipient": {"kind": "card", "ref": "B02"}, "amount": 2},
+        ]}
+        self.assertEqual(expected, read())
+        self.assertEqual(expected["hits"][:1], read(events=rows[:2])["hits"])
+        self.assertIsNone(read(spells={}))
+        self.assertIsNone(read(spells={"S1": spell._replace(counter=1)}))
+        self.assertIsNone(read(events=[{**rows[0], "pub": False}, *rows[1:]]))
+        self.assertIsNone(read(events=[rows[0], {**rows[1], "pub": False}, rows[2]]))
+        self.assertIsNone(read(events=[{**rows[0], "id": 7}, *rows[1:]]))
+        # Neither the source object nor any hidden or stale reference is public.
+        self.assertNotIn("real-spell", json.dumps(expected))
+        self.assertNotIn("A05", json.dumps(expected))
+        self.assertEqual(expected, read())
+
+    def test_copy_resolution_only_links_public_damage_by_exact_incarnation(self):
+        from quorune.event_log_projection import PublicSpellPosition, attach_resolved_damage
+
+        copy = PublicSpellPosition("private-copy-key", "O11", "A", 2, copied=True)
+        hit = {
+            "source": "O11", "source_object_id": copy.object_id, "source_zone": "stack",
+            "source_logical_object_id": "private-copy-key@2", "target_kind": "player",
+            "target": "B", "player": "B", "amount": 3, "combat": False, "first_strike_step": False,
+        }
+        def read(*, details=None, public=True, previous=True, actor="A", stack="S11", revision=5):
+            seats = ["A", "B", "spectator"]
+            damage = Event(12, 5, 2, "A", "precombat_main", "main", "A", "effect.damage", "Damage",
+                           {"damage_event": details or hit}, changed_players=["B"], visibility=seats)
+            resolve = Event(13, revision, 2, "A", "precombat_main", "main", actor, "stack.resolve", "Resolved",
+                            {"stack": stack}, visibility=seats if public else ["A"])
+            state = GameState("copy", GameConfig(), {s: PlayerState(s, s) for s in "AB"},
+                              {}, {}, {}, list("AB"), None, None, events=[damage, resolve],
+                              event_sequence=13, revision=5)
+            rows = [{"id": 12, "c": "effect.damage", "pub": True},
+                    {"id": 13, "c": "stack.resolve", "pub": True,
+                     "motion": {"v": 1, "kind": "stack", "ref": "S11"}}]
+            attach_resolved_damage(state, rows, {}, {}, {"S11": copy} if previous else {})
+            return rows
+
+        linked = read()
+        self.assertEqual([12], linked[1]["motion"].get("damage_events"))
+        self.assertEqual({"v": 1, "kind": "effect_damage",
+                          "hits": [{"amount": 3, "recipient": {"kind": "seat", "ref": "B"}}]}, linked[0]["motion"])
+        self.assertNotIn("private-copy-key", json.dumps(linked))
+        self.assertNotIn("O11", json.dumps(linked))
+        for rows in (read(public=False), read(previous=False), read(actor="B"), read(stack="S12"),
+                     read(revision=4), read(details={**hit, "source_logical_object_id": "private-copy-key@3"}),
+                     read(details={**hit, "source": "O10"}), read(details={**hit, "amount": 0})):
+            self.assertNotIn("damage_events", rows[1]["motion"])
+
     def test_effect_damage_motion_exports_dealt_amounts_without_sources_or_combat(self):
         def permanent(obj, ref, **kwargs):
             return CardInstance(obj, ref, "11" * 16, obj, "A", "A", "battlefield",
@@ -731,6 +830,9 @@ class ProjectionCollectionTests(unittest.TestCase):
             event(7, "zone.move", {"from": "battlefield", "to": "exile"}, "hidden"),
             event(8, "card.mill", {"player": "A", "count": 2, "objects": ["A11", "A13"]}),
             event(9, "zone.move", {"object": "A16", "from": "battlefield", "to": "exile"}, "returned"),
+            event(10, "permanent.exile", {"object": "A12", "requested_destination": "exile", "destination": "exile"}, "exiled"),
+            event(11, "permanent.exile", {"object": "A13", "requested_destination": "exile", "destination": "exile"}, "hidden"),
+            event(12, "permanent.exile", {"object": "A11", "requested_destination": "exile", "destination": "graveyard"}, "moved"),
         ]
         from quorune.model import TurnHistory, TurnHistoryEvent
 
@@ -740,7 +842,7 @@ class ProjectionCollectionTests(unittest.TestCase):
         ])
         state = GameState("departure-cues", GameConfig(), {seat: PlayerState(seat, seat) for seat in "AB"},
                           {card.object_id: card for card in (gone, exiled, hidden, stale, returned)}, {}, {}, list("AB"),
-                          None, None, events=events, event_sequence=9, turn_sequence=2, turn_history=history)
+                          None, None, events=events, event_sequence=12, turn_sequence=2, turn_history=history)
         before = authoritative_state_hash(state)
         projector = StateProjector(None, state)
         for principal in ("pilot:A", "pilot:B", "spectator"):
@@ -753,7 +855,14 @@ class ProjectionCollectionTests(unittest.TestCase):
                     5: {"v": 1, "kind": "depart", "ref": "A15"},
                     8: {"v": 1, "kind": "mill", "count": 2, "seat": "A"},
                     9: {"v": 1, "kind": "depart", "ref": "A16"},
+                    10: {"v": 1, "kind": "depart", "ref": "A12", "to": "ex", "seat": "B"},
                 }, motion)
+                # A hidden exile is not a public destruction. Suppress the
+                # destination, object and face rather than issuing a bare cue.
+                self.assertNotIn(11, motion)
+                self.assertNotIn(12, motion)
+                hidden_row = next(row for row in projector._events(principal, 0) if row["id"] == 11)
+                self.assertNotIn("Concealed Relic", json.dumps(hidden_row))
         self.assertEqual(before, authoritative_state_hash(state))
 
     def test_live_draw_and_land_motion_reduce_proof_to_per_viewer_card_refs(self):

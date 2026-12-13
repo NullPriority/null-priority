@@ -3,10 +3,83 @@ import test from "node:test";
 import { activityAction, activityRowSummary, activityTurns } from "../src/activityPresentation.ts";
 import { deckSubmissionNotice } from "../src/deckSubmissionNotice.ts";
 import type { LegalAction } from "../src/generated/protocol.ts";
+import { activationCosts, activationTargetQuote, activationText } from "../src/tablePresentation.ts";
 
-import { actionTitle, activationCostLabel, battlefieldStackShape, cardActionCost, projectedKeywords, decisionDetail, isMandatorySelection, needsActivationConfirmation, orderedTableSeats, manaCostOptionLabels, presentTurn, publicEventSummary, summarizeTableActivity, visibleActionLabel, visibleObjectLabel } from "../src/tablePresentation.ts";
+import { paymentPrompt, actionTitle, activationCostLabel, battlefieldStackShape, cardActionCost, projectedKeywords, decisionDetail, isMandatorySelection, needsActivationConfirmation, orderedTableSeats, personalTurnNumber, manaCostOptionLabels, presentTurn, publicEventSummary, summarizeTableActivity, visibleActionLabel, visibleObjectLabel } from "../src/tablePresentation.ts";
 
 const pass = { id: "pass", action: "pass", label: "Pass priority" };
+
+test("activation quotes match both target group and mode and only replace the mana component", () => {
+  const offer: LegalAction = {
+    id: "paid", source: "A1", action: "activate", cost_summary: {
+      tap: 1, m: { GENERIC: 1 }, life: 2, choose_cost: [{ z: "battlefield", q: { types_any: ["creature"], exclude_ref: "A1" } }],
+    },
+    form: { v: 1, submit_label: "Activate", fields: [{ name: "cost_cards", label: "Sacrifice", maximum: 1 }] },
+    target_costs: { prices: [
+      { targets: { to: ["A2"], from: ["A3"] }, modes: ["move"], label: "Pay {1}" },
+      { targets: { to: ["A3"], from: ["A2"] }, modes: ["move"], label: "Pay {3}{B}" },
+    ] },
+  };
+  const selected = { from: ["A2"], to: ["A3"] };
+  assert.equal(activationTargetQuote(offer, selected, []), undefined);
+  assert.equal(activationCosts(offer)[0], "Mana varies by target");
+  assert.equal(activationTargetQuote(offer, { from: ["A2"] }, ["move"]), undefined);
+  const quote = activationTargetQuote(offer, selected, ["move"]);
+  assert.equal(quote, "Pay {3}{B}");
+  assert.deepEqual(activationCosts(offer, true, quote), ["{3}{B}", "Tap this card", "Pay 2 life", "Sacrifice another creature"]);
+  const alternatives = { ...offer, target_costs: { prices: [
+    { targets: selected, cost_option: "mana", label: "Pay {4}" },
+    { targets: selected, cost_option: "life", label: "Pay {2}", life_payment: 2 },
+  ] } };
+  assert.equal(activationTargetQuote(alternatives, selected, [], "life"), "Pay {2}, 2 life");
+  assert.equal(activationTargetQuote(alternatives, selected, []), undefined);
+});
+
+test("ability price labels keep grant payments, energy X and off-board card scope", () => {
+  const offer = { id: "power", source: "A1", action: "activate" };
+  const attachment = { ...offer, label: "Source — Draw a card. — Unattach Gear (A2)",
+    cost_summary: { granting_attachment: { kind: "unattach", card: "A2" } } };
+  assert.deepEqual(activationText(attachment, "Source"), { effect: "Draw a card.", attachment: "Unattach Gear" });
+  assert.equal(activationCostLabel(attachment), "Unattach Gear");
+  assert.equal(activationCostLabel({ ...offer, cost_summary: { announced_energy_reanimation: true } }), "Pay X energy");
+  assert.equal(activationCostLabel({ ...offer, cost_summary: { announced_x_symbols: 2, m: { R: 1 } } }), "{X}{X}{R}");
+  const hand = { ...offer, cost_summary: { choose_cost: [{ z: "hand", q: { types_any: ["Creature"] } }] } };
+  assert.deepEqual(paymentPrompt(hand, "Discard", 1), { payment: "Discard a creature card", prompt: "Choose 1 creature card" });
+  const graveyard = { ...offer, cost_summary: { choose_cost: [{ z: "graveyard", n: 2, q: { types_any: ["creature"] } }] } };
+  assert.deepEqual(paymentPrompt(graveyard, "Exile from your graveyard", 2),
+    { payment: "Exile 2 creature cards from your graveyard", prompt: "Choose 2 creature cards" });
+});
+
+test("replacement summaries stay complete when the source and card refs are unavailable", () => {
+  const event = { code: "replacement.apply", summary: "S15 replaced the zone change for A18." };
+  assert.equal(publicEventSummary(event), "A replacement effect changed where the card moved.");
+  assert.equal(publicEventSummary(event, ref => ref === "A18" ? "Walking Ballista" : undefined),
+    "A replacement effect changed where Walking Ballista moved.");
+});
+
+test("ability costs include source counters and payments without duplicating card picks", () => {
+  const offer = { id: "activate", action: "activate" };
+  const sacrifice = { ...offer, cost_summary: { choose_cost: [{ z: "battlefield", t: "Creature", other: 1 }] } };
+  assert.deepEqual(paymentPrompt(sacrifice, "Sacrifice", 1), { payment: "Sacrifice another creature", prompt: "Choose 1 creature" });
+  const filter = { ...offer, cost_summary: { choose_cost: [{ z: "battlefield", q: { types_any: ["creature"], types_all: [] } }] } };
+  assert.deepEqual(paymentPrompt(filter, "Sacrifice", 1), { payment: "Sacrifice a creature", prompt: "Choose 1 creature" });
+  assert.equal(paymentPrompt(offer, "Discard a creature card", 1).prompt, "Choose 1 creature card");
+  assert.equal(activationCostLabel({ ...offer, cost_summary: { loyalty_x: true } }), "−X loyalty");
+  assert.equal(activationCostLabel({ ...offer, cost_summary: {
+    remove_source_counter: { schema_version: 3, counter_name: "charge", amount: 0 },
+  } }), "Remove X charge counters");
+  assert.equal(activationCostLabel({ ...offer, cost_summary: {
+    place_source_counter: { schema_version: 1, counter_name: "-1/-1", recipient_scope: "source" },
+  } }), "Put 1 -1/-1 counter on this card");
+  assert.equal(activationCostLabel({ ...offer, cost_summary: {
+    remove_source_counter: { counter_name: "+1/+1", amount: 1 },
+  } }), "Remove 1 +1/+1 counter");
+  assert.equal(activationCostLabel({ ...offer, cost_summary: { tap: 1, life: 1, sac_self: 1 } }),
+    "Tap this card · Sacrifice this card · Pay 1 life");
+  assert.equal(activationCostLabel({ ...offer, cost_summary: {
+    remove_source_counter: { counter_name: "charge", amount: 2 },
+  } }), "Remove 2 charge counters");
+});
 
 test("verified deck cards get the green success message independently of the format audit", () => {
   const preflight = { trusted_only_ready: false, card_rules_ready: true };
@@ -240,6 +313,14 @@ test("the opening table describes mulligans before there is an active seat", () 
   assert.ok(value.rail.every((phase) => phase.state === "future"));
 });
 
+test("personal turn numbers prefer the active projection and never guess a round", () => {
+  assert.equal(personalTurnNumber(2, 1), 2);
+  assert.equal(personalTurnNumber(undefined, 3), 3);
+  assert.equal(personalTurnNumber(0, 2), 2);
+  assert.equal(personalTurnNumber(null, 0), undefined);
+  assert.equal(personalTurnNumber(-1, 1.5), undefined);
+});
+
 test("recent activity labels each seat's own completed turn starts, including extra turns", () => {
   const events = [
     { id: 5, code: "turn.begin", summary: "Turn 7 began for A." },
@@ -253,6 +334,7 @@ test("recent activity labels each seat's own completed turn starts, including ex
   assert.deepEqual([...turns.starts], [
     [24, { number: 3, extra: false }], [18, { number: 4, extra: true }], [11, { number: 3, extra: false }],
   ]);
+  assert.deepEqual([...turns.labels], [[11, "Turn 3 · C"], [10, "Turn 4 · B (extra)"], [9, "Turn 3 · B"]]);
   assert.equal(turns.byEvent.get(19), 10);
   assert.equal(turns.byEvent.has(6), false);
   assert.equal(activityAction("mana.ability"), "mana");

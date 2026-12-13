@@ -22,6 +22,11 @@ from .shared_type_doors import (
 PUBLIC_QUERY_AMOUNT_KIND = "public_query_effect_amount"
 PUBLIC_QUERY_AMOUNT_CAPABILITY = "quantity_expression.public_query_effect_amount"
 SOURCE_RELATIVE_EFFECT_COUNT_CAPABILITY = "quantity_expression.source_relative_effect_count"
+SOURCE_EQUIPMENT_COUNT_CAPABILITY = "quantity_expression.source_equipment_attachment_count"
+SOURCE_EQUIPMENT_COUNT_QUANTITY = CharacteristicQuantitySpec(
+    scope=CharacteristicQuantityScope.ATTACHED_TO_SOURCE,
+    query=ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",), subtypes_all=("equipment",)),
+)
 CAST_X_AMOUNT_KIND = "cast_x_effect_amount"
 DECLARED_AMOUNT_CAPABILITY = "quantity_expression.declared_effect_amount"
 CAST_X_HALF_LIFE_DRAW_VERSION = 5
@@ -185,6 +190,9 @@ class PublicQueryAmountSpec:
         elif self.schema_version == ENTRY_SHARED_TYPE_AMOUNT_VERSION:
             if self.quantity != _ENTRY_SHARED_TYPE_QUANTITY or self.coefficient != 1:
                 raise PublicQueryAmountError("Shared entrant type amounts require one controlled creature count")
+        elif self.quantity == SOURCE_EQUIPMENT_COUNT_QUANTITY:
+            if self.schema_version != 1 or self.coefficient <= 0:
+                raise PublicQueryAmountError("Source Equipment counts require an independent positive amount")
         elif not _quantity_is_public_amount_closed(self.quantity):
             raise PublicQueryAmountError(
                 "Public query effect amount requires a cycle-safe public zone query"
@@ -267,6 +275,8 @@ def entry_shared_type_amount_spec() -> PublicQueryAmountSpec:
 
 def public_query_amount_runtime_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
     spec = PublicQueryAmountSpec.from_dict(value)
+    if spec.quantity == SOURCE_EQUIPMENT_COUNT_QUANTITY:
+        return (PUBLIC_QUERY_AMOUNT_CAPABILITY, SOURCE_EQUIPMENT_COUNT_CAPABILITY)
     if isinstance(spec.quantity, RoomDoorQuantity):
         declaration = (DECLARED_AMOUNT_CAPABILITY,) if spec.schema_version == 2 else ()
         return (PUBLIC_QUERY_AMOUNT_CAPABILITY, ROOM_DOOR_AMOUNT_CAPABILITY,
@@ -346,6 +356,10 @@ def cast_x_runtime_dependencies(value: Any) -> tuple[str,...]:
 
 def source_relative_count_capabilities(value: Mapping[str, Any]) -> tuple[str, ...]:
     quantity = value.get("quantity")
+    if isinstance(quantity, Mapping) and quantity.get("scope") == CharacteristicQuantityScope.ATTACHED_TO_SOURCE:
+        spec = PublicQueryAmountSpec.from_dict(value)
+        if spec.quantity == SOURCE_EQUIPMENT_COUNT_QUANTITY:
+            return (SOURCE_EQUIPMENT_COUNT_CAPABILITY,)
     named_source = (isinstance(quantity, Mapping) and quantity.get("schema_version") == 7
         and quantity.get("exclude_source") is True)
     if value.get("schema_version") != 3 and not named_source:

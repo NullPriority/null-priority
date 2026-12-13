@@ -44,7 +44,10 @@ export function selectHandFan(
     if (typeof row.id !== "string" || used.has(row.id)) return;
     used.add(row.id);
     const costs = [...new Set(actions.map(action => cardActionCost([action])).filter(Boolean))];
-    const offeredCost = offer ? cardActionCost(actions) : "";
+    const faces=actions.length===2 && actions.every(action=>action.action==="cast" && typeof action.face==="string")
+      && actions[0].face!==actions[1].face && actions[0].card===actions[1].card;
+    const offeredCost = !offer ? "" : faces && costs.length && costs.every(value=>/^(?:\{[\w/]+\})+$/.test(value))
+      ? costs.join(" / ") : cardActionCost(actions);
     const availability = offeredCost ? undefined : actions.length === 0 ? "No action available"
       : actions.length > 1 ? "Choose an action" : costs[0] ?? "Action available";
     const definition = typeof row.cid === "string" ? definitions[row.cid] : undefined;

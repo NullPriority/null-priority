@@ -1,0 +1,137 @@
+/* Board projections use native pixels. Only typography and control sizes
+   scale here so pointer, drag, camera and inspection coordinates still agree. */
+@media (min-width: 1550px) and (min-height: 880px) {
+  :root:has(.game-shell[data-tabletop]) {
+    font-size: max(100%, min(1.02vw, 1.78dvh, 44px));
+  }
+  .game-shell[data-tabletop] {
+    --meridian-unit: clamp(1px, min(.065vw, .114dvh), 3px);
+    --meridian-rail: clamp(255px, 17.35vw, 940px);
+  }
+  .game-shell[data-tabletop] [data-meridian-turn] .table-header-tools :is(.game-menu-content, .table-emotes, .priority-controls-panel) :is(button,summary):not([role="menuitem"]) {
+    font-size: calc(11 * var(--meridian-unit));
+    min-height: calc(28 * var(--meridian-unit));
+    padding-inline: calc(6 * var(--meridian-unit));
+  }
+  .game-shell[data-tabletop] [data-meridian-frame] [data-seat-target] { font-size: calc(14 * var(--meridian-unit)); }
+  .game-shell[data-tabletop] [data-meridian-frame] [data-meridian-plinth] strong {
+    font-size: calc(21 * var(--meridian-unit));
+    padding: .12em .28em;
+    border-width: max(1px, var(--meridian-unit));
+  }
+  [data-meridian-frame] [data-meridian-plinth] small { font-size: calc(12 * var(--meridian-unit)); }
+  [data-meridian-frame] [data-zone-well] :is(span[data-short],b) { font-size: calc(11 * var(--meridian-unit)); }
+  [data-meridian-frame] [data-zone-well] > b { padding-inline: .2em; }
+  .game-shell[data-tabletop] .meridian-board-controls > button { font-size: calc(11 * var(--meridian-unit)); }
+  .game-shell[data-tabletop] [data-meridian-frame] [data-fan-face] .mana-text { font-size: calc(15 * var(--meridian-unit)); }
+  .game-shell[data-tabletop] [data-meridian-rail] .table-viewer-tools :is(summary,button,select) {
+    font-size: calc(10.8 * var(--meridian-unit));
+    min-height: calc(23 * var(--meridian-unit));
+  }
+  .game-shell[data-tabletop] [data-meridian-rail] .table-viewer-tools { padding: .2rem .35rem; }
+  .game-shell[data-tabletop] [data-meridian-rail] .card-inspector-panel {
+    --meridian-print-height: calc(clamp(68px, 100cqh - 8.5rem, 31rem) * var(--meridian-portrait-scale, 1));
+  }
+  .game-shell[data-tabletop]:has([data-meridian-action-cluster]) { --meridian-actions: calc(48 * var(--meridian-unit)); }
+  .game-shell[data-tabletop]:has([data-meridian-secondary-actions], [data-meridian-attack-controls]) {
+    --meridian-actions: calc(86 * var(--meridian-unit));
+  }
+  .game-shell[data-tabletop]:has([data-meridian-opening-actions]) { --meridian-actions: calc(154 * var(--meridian-unit) + 2.9rem); }
+  .game-shell[data-tabletop]:has(.decision-dock[data-decision-presentation="inline"] .x-target-draft) {
+    --meridian-actions: calc(214 * var(--meridian-unit));
+  }
+  .game-shell[data-tabletop] :is([data-meridian-action-cluster],[data-meridian-opening-actions],[data-meridian-attack-controls]) button {
+    font-size: calc(13 * var(--meridian-unit));
+    min-height: calc(35 * var(--meridian-unit));
+  }
+  .game-shell[data-tabletop] .decision-dock .x-target-draft :is(.x-target-actions button,.x-target-summary button,.x-target-summary p) {
+    font-size: calc(11 * var(--meridian-unit));
+    min-height: calc(28 * var(--meridian-unit));
+    padding: .16em .3em;
+  }
+  .game-shell[data-tabletop] .meridian-draft-source > img { width: calc(36 * var(--meridian-unit)); }
+}
+
+/* Manual zone inspection opens from the action side and leaves the current
+   board in place. The existing dialog keeps Escape and focus restoration. */
+.game-shell[data-tabletop] .choice-overlay:has(> .zone-browser) {
+  padding: 0;
+  place-items: stretch end;
+  background: linear-gradient(to right, #030c142b, #030c14a6);
+  backdrop-filter: none;
+}
+.game-shell[data-tabletop] .choice-overlay > .choice-dialog.zone-browser {
+  width: min(100vw, max(58vw, min(59rem, 74vw)));
+  height: 100dvh;
+  max-height: 100dvh;
+  max-width: none;
+  min-width: 0;
+  border-radius: 0;
+  padding: .75rem;
+  gap: .55rem;
+  border: 0;
+  border-inline-start: 1px solid var(--line-strong);
+  background: var(--surface);
+  box-shadow: -15px 0 40px #040c1580;
+}
+.game-shell[data-tabletop] .zone-browser > header {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding-bottom: .5rem;
+}
+.game-shell[data-tabletop] .zone-browser > header > div {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  flex-wrap: wrap;
+}
+.game-shell[data-tabletop] .zone-browser > header h2 { font-size: 1.04rem; }
+.game-shell[data-tabletop] .zone-browser > header button { min-height: 40px; }
+.game-shell[data-tabletop] .zone-card-pages {
+  --zone-gallery-min-width: 5.4rem;
+  --zone-gallery-max-width: 10.4rem;
+}
+@media (min-width: 901px) {
+  .game-shell[data-tabletop] .choice-overlay > .zone-browser[data-few-known] {
+    width: min(85vw, 33rem);
+  }
+  .game-shell[data-tabletop] .zone-browser[data-few-known] > .zone-browser-layout {
+    grid-template-columns: minmax(7rem, 30%) minmax(0, 1fr);
+  }
+  .game-shell[data-tabletop] .zone-browser-layout > .card-inspector-panel .inspector-art:has(> img) {
+    flex: none;
+    align-self: center;
+    width: min(100%, 40dvh);
+    aspect-ratio: 63 / 88;
+  }
+  .game-shell[data-tabletop] .zone-browser-layout > .card-inspector-panel > .inspector-text {
+    max-height: none;
+    flex: 1 0 auto;
+  }
+  .game-shell[data-tabletop] .zone-browser-layout {
+    grid-template-columns: minmax(0,1fr) minmax(15rem, 32%);
+    gap: .55rem;
+  }
+}
+@media (max-width: 900px) {
+  .game-shell[data-tabletop] .choice-overlay > .choice-dialog.zone-browser {
+    width: min(100vw, 45rem);
+    padding: .45rem .5rem max(.45rem, env(safe-area-inset-bottom));
+  }
+  .game-shell[data-tabletop] .zone-browser-layout {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-rows: minmax(0,1fr) auto;
+    gap: .45rem;
+  }
+  .game-shell[data-tabletop] .zone-card-pages {
+    --zone-gallery-min-width: 4.5rem;
+    --zone-gallery-max-width: 7.3rem;
+  }
+  .game-shell[data-tabletop] .zone-browser-layout > .card-inspector-panel {
+    order: 0;
+    max-height: 24dvh;
+    overflow-y: auto;
+  }
+  .game-shell[data-tabletop] .zone-browser-layout .inspector-art { display: none; }
+}

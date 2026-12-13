@@ -1,5 +1,6 @@
 import type { Rect } from "../scene/boardLayout";
 import type { ActiveArrival } from "./usePermanentArrivals";
+import { arrivalContact } from "./planPermanentArrivals";
 import styles from "./arrivalOverlay.module.css";
 
 export function ArrivalOverlay({ active, project }: {
@@ -14,6 +15,8 @@ export function ArrivalOverlay({ active, project }: {
         return <div key={cue.key} className={styles.note} data-arrival-ref={cue.ref} data-arrival-count={cue.count}
           data-arrival-mode={cue.still ? "still" : "scene"} data-arrival-style={cue.style}
           style={{ left: x, top: y, width, height }}>
+          {!cue.still && cue.delay > 0 && cue.started < performance.now()+1000 && <i className={styles.contact}
+            style={{ animationDelay: cue.delay + arrivalContact + "ms" }} />}
           {(cue.still || cue.count > 1) && <span>{text(cue)}</span>}
         </div>;
       })}

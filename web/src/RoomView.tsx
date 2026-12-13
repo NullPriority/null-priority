@@ -1,6 +1,9 @@
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { inviteLink } from "./lobbyRoutes";
+import { warmLobbyPrints } from "./MatchArtwork";
 import { api, ApiError, type EditableDeckEntry, type DeckCardSummary, type FollowedDeck, type Guest, type LegalityConfirmationRequired, type Room, type SavedDeck, type StartingPlayer } from "./api";
+import { dressRoom, rememberSource, sourceDeck } from "./tabletop/deckAppearance";
+import { DeckAppearance } from "./tabletop/DeckStyleStudio";
 import type { DeckEditorPayload, RoomRuleZero as RuleZeroChecklist } from "./api";
 import { DeckEditor, deckEditorText } from "./DeckEditor";
 import { DeckReadiness } from "./DeckReadiness";
@@ -50,6 +53,25 @@ export function RoomView({
   initialSavedDeck?: SavedDeckSelection;
 }) {
   const [room, setRoom] = useState(initial);
+  const roomActions = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const actions = roomActions.current;
+    if (!actions || !meridian) return;
+    const owner = actions.ownerDocument;
+    const closeOtherPanels = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      for (const panel of actions.querySelectorAll<HTMLDetailsElement>(":scope > details[open]")) {
+        if (!panel.contains(target)) panel.open = false;
+      }
+    };
+    owner.addEventListener("pointerdown", closeOtherPanels, true);
+    owner.addEventListener("focusin", closeOtherPanels);
+    return () => {
+      owner.removeEventListener("pointerdown", closeOtherPanels, true);
+      owner.removeEventListener("focusin", closeOtherPanels);
+    };
+  }, [meridian]);
   useLayoutEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
   }, [initial.room_id]);
@@ -89,6 +111,9 @@ export function RoomView({
   const [startingLifeInput, setStartingLifeInput] = useState("");
   const [codexConnectionRefresh, setCodexConnectionRefresh] = useState(0);
   const mine = room.seats.find((seat) => seat.mine);
+  useEffect(() => {
+    if (meridian && mine?.ready && !room.game_id && !room.spectator) return warmLobbyPrints(room.room_id);
+  }, [meridian, room.room_id, room.game_id, room.spectator, mine?.ready, mine?.seat]);
   const owner = room.owner_guest_id === guest.guest_id;
   const occupiedSeats = room.seats.filter((seat) => seat.codex || seat.guest_id !== null);
   const hasOpenSeat = occupiedSeats.length < room.seat_count || occupiedSeats.some(seat => seat.codex_replaceable);
@@ -266,7 +291,10 @@ export function RoomView({
           if (!stopped) onLeave();
         } else if (!stopped) {
           setRoom(result.room);
-          if (result.room.game_id) onGame(result.room.game_id);
+          if (result.room.game_id) {
+            dressRoom(guest.guest_id, result.room);
+            onGame(result.room.game_id);
+          }
         }
       } catch (caught) {
         if (caught instanceof ApiError && (caught.status === 403 || caught.status === 404)) {
@@ -290,7 +318,7 @@ export function RoomView({
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [room.room_id, onGame, onLeave]);
+  }, [room.room_id, onGame, onLeave, guest.guest_id]);
 
   async function makeNewRoom() {
     setBusy(true);
@@ -386,6 +414,7 @@ export function RoomView({
         visualEditor && editor ? { entries: editor.entries, edited_deck_id: editor.id } : undefined,
         submittedFollow,
       );
+      rememberSource(guest.guest_id, "submitted", result.deck.deck_id, savedSource ?? (visualEditor ? editor?.id : undefined));
       setLegalityReview(null);
       if (imported) {
         const { deck_id: id, name, commanders } = result.deck;
@@ -469,6 +498,7 @@ export function RoomView({
         starting_life: startingLife,
         use_reviewed_card_data: useReviewedCardData,
       });
+      dressRoom(guest.guest_id, room, result.game_id);
       onGame(result.game_id);
     } catch (caught) {
       if (hasCodex && caught instanceof ApiError && caught.status === 403) {
@@ -537,7 +567,14 @@ export function RoomView({
           </h1>
           <p className="room-visibility">{room.visibility === "public" ? "Public lobby and spectators" : "Invite only"}</p>
         </div>
-        <div className="room-header-actions">
+        <div className="room-header-actions" ref={roomActions} onKeyDown={event => {
+          if (!meridian || event.defaultPrevented || event.key !== "Escape") return;
+          const panel = event.currentTarget.querySelector<HTMLDetailsElement>(":scope > details[open]");
+          if (!panel) return;
+          event.preventDefault();
+          panel.open = false;
+          panel.querySelector("summary")?.focus({ preventScroll: true });
+        }}>
           {owner && <button type="button" className="quiet-button" data-testid="room-library" disabled={busy}
             onClick={onLeave}>Home</button>}
           {owner && currentInvite && (
@@ -615,6 +652,7 @@ export function RoomView({
             <DeckReadiness deck={mine.deck} />
           </div>
           <div className="deck-ready-actions">
+            {meridian && !mine.deck.followed && <DeckAppearance guest={guest.guest_id} deck={sourceDeck(guest.guest_id, "submitted", mine.deck.deck_id)!} name={mine.deck.name} />}
             {mine.ready || mine.deck.followed ? <button type="button" className="quiet-button" data-testid="unready-deck" disabled={busy} onClick={unready}>Change deck</button>
               : <button type="button" className="quiet-button" disabled={busy} onClick={() => void loadDeckForEditing()}>Edit saved draft</button>}
           </div>

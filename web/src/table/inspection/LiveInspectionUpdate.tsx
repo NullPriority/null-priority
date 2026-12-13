@@ -56,12 +56,7 @@ export function LiveInspectionUpdate({ value, view }: { value: JsonValue | null;
   }, [channel, fields, id, key]);
 
   const current = update?.key === key ? update : undefined;
-  return <>
-    <span className="table-viewer-update" hidden={!current} aria-hidden="true">
-      {current && <>Updated {current.text}</>}
-    </span>
-    <span ref={marker} className="table-viewer-update-announcement" role="status" aria-label="Card updates">
-      {current?.announce && <span key={current.sequence}>Updated {current.text}.</span>}
-    </span>
-  </>;
+  return <span ref={marker} className="table-viewer-update-announcement" role="status" aria-label="Card updates">
+    {current?.announce && <span key={current.sequence}>Updated {current.text}.</span>}
+  </span>;
 }

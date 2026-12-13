@@ -10,6 +10,7 @@ from ..query_effect_amount_model import (
     PublicQueryAmountError,
     PublicQueryAmountSpec,
     ATTACK_SHARED_TYPE_AMOUNT_VERSION,
+    SOURCE_EQUIPMENT_COUNT_QUANTITY,
 )
 from ..live_battlefield_quantity_model import LiveBattlefieldQuantitySpec
 from ..characteristic_fragments import CharacteristicQuantitySpec
@@ -503,7 +504,9 @@ def public_query_effect_amount_template(
         return None
     effect = deepcopy(dict(effects[0]))
     operation = str(effect.get("op") or "")
-    if amount.uses_source_relative_count and (operation != "create_token" or target_schema is not None):
+    if (amount.uses_source_relative_count or amount.quantity == SOURCE_EQUIPMENT_COUNT_QUANTITY) and (
+        operation != "create_token" or target_schema is not None
+    ):
         return None
     field = _AMOUNT_FIELDS.get(operation)
     if field is None or type(effect.get(field)) is not int:
@@ -764,6 +767,13 @@ def public_query_amount_program_is_closed(program: Any, *, required_dependencies
         return False
     effects, mechanics = context
     required = set(required_dependencies)
+    from ..query_effect_amount_model import SOURCE_EQUIPMENT_COUNT_CAPABILITY
+    from ..rules.source_equipment_quantity import source_equipment_token_program_is_closed
+
+    if ((SOURCE_EQUIPMENT_COUNT_CAPABILITY in required
+         or SOURCE_EQUIPMENT_COUNT_CAPABILITY in program.capability_dependencies)
+            and not source_equipment_token_program_is_closed(program)):
+        return False
     amount_owners = {
         capability
         for mechanic, capability in (
@@ -866,6 +876,16 @@ def public_query_amount_shape_context(
     except (TypeError,ValueError):return None
 
     if SCALAR_AMOUNT_MECHANIC in mechanics:
+        from ..rules.variable_library_selection_shapes import variable_library_selection_node_capabilities
+        from ..variable_library_selection_model import uses_private_damage_window_to_hand
+
+        if len(effects) == 1 and uses_private_damage_window_to_hand(effects[0]):
+            # The library shape owner validates the committed receipt itself.
+            if not variable_library_selection_node_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+            ):
+                return None
+            return tuple(effects), set(mechanics)
         scalar=scalar_amount_shape_context(effects, mechanics)
         if scalar is None:return None
         if PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC in scalar[1]:

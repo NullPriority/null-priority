@@ -20,6 +20,40 @@
   color: var(--ink);
 }
 
+.table-settings[data-meridian-settings] > summary {
+  color: var(--ink);
+  background: var(--surface-raised);
+  border-color: var(--line-strong);
+  font-size: .8rem;
+  font-weight: 650;
+}
+.table-settings[data-meridian-settings][open] > summary { border-color: var(--accent); }
+[data-meridian-settings] .table-settings-grid {
+  background: var(--surface);
+  border-color: var(--line);
+  box-shadow: none;
+}
+[data-meridian-settings] .table-settings-grid label {
+  font-size: .74rem;
+  color: var(--ink);
+  text-transform: none;
+  letter-spacing: .01em;
+  font-weight: 600;
+}
+[data-meridian-settings] .table-settings-grid :is(select, input[type="text"]) {
+  color: var(--ink);
+  background: var(--surface-raised);
+  border-color: var(--line-strong);
+  width: 100%;
+  min-width: 0;
+}
+[data-meridian-settings] .table-settings-grid input[type=checkbox] { accent-color: var(--accent); }
+[data-meridian-settings] .table-settings-grid button[aria-pressed]:hover:not(:disabled) {
+  background: var(--surface-soft);
+  color: var(--ink);
+  border-color: var(--accent);
+}
+
 .saved-table-layouts {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);

@@ -1,0 +1,181 @@
+import { Quaternion } from "three";
+import type { Arm } from "./body";
+import type { Rig } from "./motion";
+
+const inverse = new Quaternion(), local = new Quaternion();
+
+export type Timing={
+  name:string; time:number; a:number; late:number; prep:number; nod:number;
+  swing:number; giggle:number; lead:number; side:number; hit:number; claps:number;
+};
+const pulse=(u:number)=>Math.sin(Math.max(0,Math.min(1,u))*Math.PI)**2;
+
+function pointLimbs(arm:Arm, shoulder:number, out:number, elbow:number, span:number, tip:number, curl:number) {
+  const {upper,lower,palm,s}=arm;
+  upper.rotation.set(shoulder,0,out*s,"ZXY");
+  lower.rotation.set(elbow,0,span*s,"ZXY");
+  inverse.copy(lower.quaternion).invert();
+  lower.quaternion.premultiply(local.copy(upper.quaternion).invert());
+  palm.rotation.set(tip,.135*s,curl*s,"ZXY");
+  palm.quaternion.premultiply(inverse);
+}
+
+// The bird's wing opens from the carpal joint, then the primaries follow.
+// Its feathers stay on the same three linked sections throughout the fold.
+function wingbeat(arm:Arm,p:Timing) {
+  const {a,late,time,name,giggle,hit,prep,nod,swing}=p;
+  const s=arm.s;
+  const stroke=(.5+.5*Math.cos((time-.31)*Math.PI*5.1));
+  let lift=0,bank=0,open=0;
+  switch(name){
+    case "hello": lift=s===1?.91*a:.24*a;bank=.17*swing*a;open=.74*lift;break;
+    case "nice_play":lift=.34*a+.56*p.claps;open=.42*a+.46*p.claps;break;
+    case "thanks":lift=.224*a;bank=-.08*nod;open=-.21*a;break;
+    case "good_game":lift=.91*a;open=.98*late;break;
+    case "taunt":lift=s===-1?.715*a:.31*a;open=.32*a;bank=.25*late*swing;break;
+    case "laugh":lift=(.42+.175*giggle)*a;open=.31*late;break;
+    case "surprise":lift=pulse(time/.83)*.83;open=.79*a;bank=.11*a;break;
+    case "think":lift=(s===1?.22:.139)*a;bank=.069*a;open=.115*a;break;
+    case "celebrate":lift=(.48+.59*stroke)*a;open=(.41+.53*stroke)*late;bank=.16*a;break;
+    case "challenge":lift=.67*a;open=.63*late;bank=-.176*nod;break;
+    case "hit":lift=hit*(s===p.side?.24:.56);open=.41*hit;bank=-.13*hit;break;
+  }
+  // Fold the wing root closer to the sides between gestures.
+  const drag=(late-a)*.24;
+  const fold=1-Math.max(a,late,hit);
+  arm.upper.rotation.set(-.683+.379*lift,0,s*(1.192+1.081*lift+bank-.032*prep-(s>0?.492:.369)*fold),"ZXY");
+  arm.lower.rotation.set(-.32+.191*lift,s*.065,s*(-.482+.174*open+drag+.103*fold));
+  arm.palm.rotation.set(.138-.165*lift,s*.071,s*(-.683+.414*open+drag-.063*bank-.35*fold));
+  arm.curl.rotation.x=.118*lift;
+  arm.mantle.rotation.z=.182*s*lift;
+  arm.socket.position.y=arm.anchor+.051*lift;
+}
+
+// Long forelegs have a carpus and fetlock. Weight shifts on the planted side,
+// while the free hoof draws an arc or stamps down after a short suspension.
+function foreleg(arm:Arm,p:Timing) {
+  const {name,a,late,prep,time,hit,nod,swing,giggle}=p;
+  const stag=arm.id==="hart", free=arm.s===p.lead;
+  const weight=stag?.91:1.11;
+  const spring=pulse((time-.142)/.618);
+  let paw=0,stride=0;
+  switch(name) {
+    case "hello":paw=free?a*(.85+.136*swing):.063*a;stride=.29*late;break;
+    case "nice_play":paw=(free?.16:.07)*a+(free?.64:.43)*p.claps;stride=.103*late;break;
+    case "thanks":paw=free?.24*late:.13*a;stride=-.205*a;break;
+    case "good_game":paw=free?.41*a:.79*late;stride=.239*a;break;
+    case "taunt":paw=free?a*(.67+.246*swing):.059*a;stride=.106*a;break;
+    case "laugh":paw=a*(.34+.12*giggle)*(free?1:.63);stride=.16*late;break;
+    case "surprise":paw=(free?.98:.69)*spring;stride=.341*a;break;
+    case "think":paw=(free?.09:.47)*late;stride=-.134*late;break;
+    case "celebrate":{
+      if(stag){paw=(free?1:.63)*a;stride=.46*a;break;}
+      const first=pulse((time-.122-(free?0:.028))/.475);
+      const second=pulse((time-.446-(free?.021:0))/.436);
+      paw=(free?1.11:.862)*first+(free?.9:1.116)*second+.15*late;
+      stride=.45*(first+second)+.142*late;
+      break;
+    }
+    case "challenge":paw=free?.78*pulse((time-.04)/.413):.29*spring;stride=.109*late;break;
+    case "hit":paw=(arm.s===p.side?.28:.55)*hit;stride=.13*hit;break;
+  }
+  arm.socket.position.y=arm.anchor+.031*paw+.013*nod;
+  arm.mantle.rotation.z=arm.s*.146*paw;
+  const rest=1-Math.max(a,late,hit);
+  // One foreleg bends under the chest. Its partner carries the weight,
+  // slightly wider and closer to the viewer, with the hoof under the knee.
+  const elbow=-1.021-1.556*paw+(free?.211:-.173)*rest;
+  // At peak extension the hoof passes outside the curl of the horn.
+  const clearHorn=!stag && name==="celebrate" ? Math.max(0,paw-.68)*.69 : 0;
+  pointLimbs(arm,(stag?-.716:-.808)-.25*paw+.055*prep-(free?.124:.036)*rest,
+    (stag?-.047:.21)+stride*.866+clearHorn*.59+(free?.083:-.114)*rest,elbow,
+    (stag?-1.579:-1.675)+(stag?1.077:1.276)*paw-clearHorn+(free?-.212:.154)*rest,
+    .108-.931*paw+(free?.394:-.343)*rest,.119-.522*paw*weight-(free?.264:.049)*rest);
+  arm.curl.rotation.x=.132+.294*paw;
+}
+
+function claws(arm:Arm,p:Timing){
+  const {a,late,name,hit,nod,lead,giggle,prep,swing}=p;
+  const main=arm.s===lead;
+  let snatch=0,fan=0;
+  switch(name){
+    case "hello":snatch=main?.823*a:.145*late;fan=.391*a;break;
+    case "nice_play":snatch=.18*a+.5*p.claps;fan=.29*a-.34*p.claps;break;
+    case "thanks":snatch=.171*late;fan=-.106*nod;break;
+    case "good_game":snatch=main?.32*late:.9*a;fan=.1*a;break;
+    case "taunt":snatch=(main?.81:.21)*late;fan=.193*late;break;
+    case "laugh":snatch=(.46+.101*giggle)*a;fan=.171*late;break;
+    case "surprise":snatch=.731*a;fan=.397*late;break;
+    case "think":snatch=main?.655*late:.072*a;fan=-.019*late;break;
+    case "celebrate":snatch=(main?1:.721)*late;fan=.478*a;break;
+    case "challenge":snatch=.941*nod+.376*late;fan=.36*late;break;
+    case "hit":snatch=.34*hit;fan=.124*hit;break;
+  }
+  const fold=1-Math.max(a,late,hit);
+  pointLimbs(arm,-.721-.569*snatch+(main?.158:-.081)*fold,.121+fan-.17*fold,
+    -1.4-.883*snatch+(main?.272:.656)*fold,-.652+.785*snatch-(main?.736:1.322)*fold,
+    .153-.572*snatch+(main?-.118:.286)*fold,fan*.833-(main?.041:.352)*fold);
+  arm.curl.rotation.x=.165+.471*snatch+.067*swing*late;
+  arm.mantle.rotation.z=arm.s*(.171*snatch-.061*prep);
+  arm.socket.position.y=arm.anchor+.037*snatch;
+}
+
+export function creatureArm(arm:Arm,p:Timing){
+  if(arm.id==="owl")wingbeat(arm,p);
+  else if(arm.id==="hart"||arm.id==="ram")foreleg(arm,p);
+  else if(arm.id==="drake")claws(arm,p);
+  else return false;
+  return true;
+}
+
+export function secondary(rig:Rig,t:Timing){
+  const {name,a,late,time,hit,swing,giggle,nod}=t;
+  const axis=rig.id==="goblin"?1:-1;
+  const wind=pulse((time-.098)/.814);
+  const contact=name==="hit"?hit:0;
+  if(rig.id==="golem"){
+    const reach=name==="challenge"?1.11:name==="celebrate"?1.27:name==="think"?.13:.66;
+    const sweep=reach*late+.312*contact;
+    for(const rock of rig.stones) {
+      const s=rock.userData.side;
+      switch(rock.name){
+        case "heartstone":
+          rock.scale.setScalar(1+.119*sweep+.042*swing*a-.177*contact);
+          rock.rotation.y=.643*sweep;
+          break;
+        case "moonstone":
+          rock.position.x=s*(.222+.047*sweep);
+          rock.position.y=.041*s*wind+.064*contact;
+          rock.rotation.z=-.201*s*sweep;
+          break;
+        case "astrolabe":
+          rock.rotation.z=1.39*sweep;
+          rock.rotation.y=.364*late;
+          break;
+        case "satellite":{
+          const orbit=.33+(name==="celebrate"?2.15:1.113)*sweep*(s===1?.659:.41);
+          rock.position.set(s*.457*Math.cos(orbit),.417*Math.sin(orbit),-.168+.083*late);
+          rock.rotation.z=s*orbit;
+          break;
+        }
+      }
+    }
+  }
+  if(rig.spell){
+    const flourish=name==="challenge"||name==="celebrate"||name==="good_game"||name==="hello";
+    const bright=name==="challenge"?.967:name==="good_game"?.737:name==="celebrate"?1.08:name==="hello"?.41:.214;
+    rig.spell.position.set(.026*swing*late,.079+.109*a,.127+.063*a);
+    const reveal=Math.max(0,(a-.545)/.455);
+    rig.spell.visible=flourish && reveal>0;
+    rig.spell.scale.setScalar(Math.max(.001,(.482+.584*bright)*reveal*reveal*(3-2*reveal)));
+    rig.spell.rotation.set(.212*late,1.196*wind,.677*late);
+  }
+  for(const brow of rig.brows){
+    const s=Math.sign(brow.position.x);
+    const quirk=name==="taunt"||name==="think";
+    const suspicion=name==="challenge"?-.015*a:0;
+    const lift=quirk?.016*s*late:name==="surprise"?.031*a:name==="laugh"?.008*giggle*late:.011*nod;
+    brow.position.y=(rig.id==="elf"?.059:.07)+axis*lift+suspicion-.011*contact;
+    brow.rotation.z=(quirk?.223:0)*late+s*(.218*contact+(name==="challenge"?.195*late:0));
+  }
+}

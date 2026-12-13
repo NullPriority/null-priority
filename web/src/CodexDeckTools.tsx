@@ -72,6 +72,10 @@ export function CodexDeckTools({
 }) {
   const [access, setAccess] = useState<{ review: boolean; primer: boolean }>();
   const [catalog, setCatalog] = useState<DeckAdviceModels>();
+  const [catalogState, setCatalogState] = useState<"loading" | "ready" | "failed">("loading");
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
+  const canGenerate = access?.review || access?.primer;
+  const modelsReady = catalogState === "ready";
   const settingsKey = "quorune:codex-deck-advice:" + guestId;
   const [choices, setChoices] = useState(() => readAdviceChoices(settingsKey));
   const [brief, setBrief] = useState("");
@@ -117,11 +121,6 @@ export function CodexDeckTools({
       ]);
       if (controller.signal.aborted) return;
       setAccess(available);
-      if (available.review || available.primer) {
-        void api.deckAdviceModels(controller.signal).then((models) => {
-          if (!controller.signal.aborted) setCatalog(models);
-        }).catch(() => {});
-      }
       for (const job of active.jobs) {
         if (running.current[job.purpose] || !available[job.purpose]) continue;
         running.current[job.purpose] = controller;
@@ -178,6 +177,25 @@ export function CodexDeckTools({
     toolsHeading.current?.focus({ preventScroll: true });
   }, [replacement]);
 
+  // Refreshing the catalog must leave running review and primer jobs alone.
+  useEffect(() => {
+    if (archived || !canGenerate) return;
+    const controller = new AbortController();
+    setCatalogState("loading");
+    void api.deckAdviceModels(controller.signal).then((models) => {
+      if (controller.signal.aborted) return;
+      if (!models.defaults || !models.models.some(({ id }) => id === models.defaults?.model)) {
+        setCatalogState("failed");
+        return;
+      }
+      setCatalog(models);
+      setCatalogState("ready");
+    }).catch(() => {
+      if (!controller.signal.aborted) setCatalogState("failed");
+    });
+    return () => controller.abort();
+  }, [archived, canGenerate, catalogAttempt, guestId]);
+
   async function loadMore() {
     if (!draft.previous_id || next === null || historyLoading) return;
     setHistoryLoading(true);
@@ -194,7 +212,7 @@ export function CodexDeckTools({
   }
 
   async function run(purpose: DeckAdvicePurpose) {
-    if (disabled || !eligible || busy[purpose] || running.current[purpose] || (purpose === "review" && !hasCommander)) return;
+    if (!modelsReady || disabled || !eligible || busy[purpose] || running.current[purpose] || (purpose === "review" && !hasCommander)) return;
     const controller = new AbortController();
     running.current[purpose] = controller;
     setBusy((previous) => ({ ...previous, [purpose]: true }));
@@ -245,7 +263,6 @@ export function CodexDeckTools({
   const primer = generated?.snapshot === snapshot && generated.markdown !== primerMarkdown ? generated.markdown : undefined;
   const outdated = (review && review.snapshot !== requestSnapshot) || (generated && generated.snapshot !== snapshot);
   const selected = history.find(({ id }) => id === viewing) ?? history[0];
-  const canGenerate = access?.review || access?.primer;
   const approvals = Object.values(selected?.decisions ?? {}).filter((choice) => choice === "approved").length;
 
   async function decide(report: SavedDeckReview, index: number, choice: ReviewDecision | null) {
@@ -319,10 +336,17 @@ export function CodexDeckTools({
     {!archived && <section className="deck-primer-panel deck-codex-tools" aria-labelledby={toolsTitle}>
       <header>
         <h3 id={toolsTitle} ref={toolsHeading} tabIndex={-1}>Codex deck tools</h3>
+        {eligible && canGenerate && <button type="button" className="link-button" disabled={catalogState === "loading"}
+          onClick={() => setCatalogAttempt(previous => previous + 1)}>
+          {catalogState === "loading" ? "Loading models…" : "Refresh models"}
+        </button>}
         {eligible && canGenerate && <span>{savedRevision && !replacement ? "Saved revision " + (revisionNumber ?? "") : "Draft analysis"}</span>}
       </header>
       {!eligible ? <p>Codex deck review and primer generation currently support Commander.</p>
         : canGenerate ? <>
+          {catalogState === "failed" && <p role="alert" className="deck-workspace-error">
+            Couldn’t load Codex models. Refresh models to continue.
+          </p>}
           {replacement && <p>Replacement target <strong>{replacement.name}</strong> <button type="button" className="link-button"
             disabled={busy.review} onClick={onClearReplacement}>Review the whole deck</button></p>}
           <label>Deck brief (optional)
@@ -343,7 +367,7 @@ export function CodexDeckTools({
                   placeholder="e.g. creature combat with few tutors" onChange={(event) => setPlaystyle(event.currentTarget.value)} /></label>
               </div>
               {renderSettings("review")}
-              <button type="button" disabled={!hasCommander}
+              <button type="button" disabled={!hasCommander || !modelsReady}
                 aria-describedby={!hasCommander ? commanderHint : undefined} onClick={() => void run("review")}>
                 {busy.review ? (commanderOnly ? "Building deck…" : "Reviewing deck…")
                   : replacement ? "Ask Codex for a replacement"
@@ -356,7 +380,7 @@ export function CodexDeckTools({
             {access?.primer && <fieldset disabled={disabled || busy.primer} aria-busy={Boolean(busy.primer)}>
               <legend>Primer</legend>
               {renderSettings("primer")}
-              <button type="button" className="secondary-button" onClick={() => void run("primer")}>
+              <button type="button" className="secondary-button" disabled={!modelsReady} onClick={() => void run("primer")}>
                 {busy.primer ? "Generating primer…" : primerCanAutoSave ? "Generate primer" : "Generate primer draft"}
               </button>
               {busy.primer && <p role="status">Codex is writing a primer.</p>}

@@ -2,7 +2,7 @@ import { list, record } from "../../choices.ts";
 import type { JsonValue } from "../../generated/protocol.ts";
 import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } from "./planCues.ts";
 
-export const tapDuration = 135;
+export const tapDuration = 385;
 
 type TapState = { seat: string; face: string; tapped: boolean };
 export type TapPose = { x: number; z: number; yaw: number };

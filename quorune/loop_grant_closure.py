@@ -7,17 +7,20 @@ from copy import copy
 from typing import Any
 
 from .ability_fragments import (
-    GrantedTriggeredAbilitySpec, StaticComponentSpec, ability_fragment_from_dict,
+    GrantedActivatedAbilitySpec, GrantedTriggeredAbilitySpec, StaticComponentSpec, ability_fragment_from_dict,
     canonical_ability_fragments,
 )
 from .characteristic_read_frames import CharacteristicReadHost, characteristic_read_frame
 from .continuous_effects import ContinuousEffect, ContinuousEffectDuration, Layer
 from .enchant_spec import LinkedGraveyardCreatureEnchantSpec
 from .entry_copy import copiable_oracle_id
+from .fixed_mana_abilities import FIXED_MANA_HANDLER_ID
 from .rules.nonhuman_undying_anthem import (
     _nonhuman_undying_anthem_fragment, nonhuman_undying_anthem_linkage_blockers,
     nonhuman_undying_anthem_runtime_dependencies,
 )
+from .rules.saga_chapter_grants import validate_saga_chapter_grant
+from .semantic_runtime.activated_abilities import ACTIVATED_ABILITY_CATALOG_HANDLER_ID
 from .semantic_runtime.attached_continuous import AttachedFixedCharacteristicsHandler
 from .semantic_runtime.continuous_components import AddBasicLandTypeHandler, FixedQueryKeywordGrantHandler
 
@@ -72,11 +75,37 @@ def _validate_other_program(program: Any, *, source: Any, moving: str) -> None:
             continue
         elif handler == attached.handler_id:
             node = attached.validate(descriptor)
+            # The handler has no recipient, and this segment never attaches anything.
+            if source.attached_to is None and source.object_id != moving:
+                continue
             if (source.attached_to != moving
                     and not (node.add_abilities or node.remove_abilities or node.remove_all_abilities
                              or node.add_rules_text or node.add_ability_fragments or node.quantity is not None)):
                 continue
         raise ValueError("A potential characteristic program is outside the proved loop domain.")
+
+
+def _stationary_mana_grant(host: Any, source: Any, raw: Any) -> bool:
+    """A granted tap for mana cannot run during the two mana-free activations."""
+    if not isinstance(raw, list) or len(raw) != 1:
+        return False
+    grant = ability_fragment_from_dict(raw[0])
+    if not isinstance(grant, GrantedActivatedAbilitySpec) or not grant.mana_ability or not grant.fixed_mana_outputs:
+        return False
+    child = host.semantics.get(grant.semantic_key)
+    if (child is None or child.oracle_id != source.oracle_id or child.ability_id != grant.ability_id
+            or child.event != "activate" or child.active_zone != "battlefield" or child.effects
+            or child.provenance.get("granted_only") is not True or not host.semantic_program_is_current_trusted(child)
+            or tuple(row.get("handler_id") for row in child.handlers)
+            != (FIXED_MANA_HANDLER_ID, ACTIVATED_ABILITY_CATALOG_HANDLER_ID)):
+        return False
+    return any(
+        program.event.startswith("saga.chapter.") and len(program.effects) == 1
+        and program.effects[0].get("op") == "grant_ability_fragment"
+        and validate_saga_chapter_grant(program.effects[0]) == grant
+        and host.semantic_program_is_current_trusted(program)
+        for program in host.semantics.programs_for_oracle(source.oracle_id, active_zone="battlefield")
+    )
 
 
 def certify_loop_undying_grant(
@@ -107,7 +136,9 @@ def certify_loop_undying_grant(
     for card in state.cards.values():
         if card.zone != "battlefield" or card.controller not in host.active_seats:
             continue
-        if card.permanent_composition is not None or card.face_down or card.annotations.get("granted_ability_fragments"):
+        grants = card.annotations.get("granted_ability_fragments")
+        if (card.permanent_composition is not None or card.face_down
+                or (grants and not _stationary_mana_grant(host, card, grants))):
             raise ValueError("A battlefield source can introduce an unsealed characteristic program.")
         for oracle in dict.fromkeys((card.oracle_id, copiable_oracle_id(card))):
             for program in host.semantics.runtime_handler_programs_for_oracle(

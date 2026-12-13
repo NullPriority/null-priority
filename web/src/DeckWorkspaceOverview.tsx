@@ -27,13 +27,14 @@ function ManaHistogram({ label, rows, unit }: {
   </ul>;
 }
 
-export function DeckWorkspaceOverview({ entries, details, check, checking = false, checkProblem, onReviewRow }: {
+export function DeckWorkspaceOverview({ entries, details, check, checking = false, checkProblem, onReviewRow, onSample }: {
   entries: EditableDeckEntry[];
   details: Record<string, DeckCardSummary>;
   check?: WorkspaceDeckCheck | null;
   checking?: boolean;
   checkProblem?: string;
   onReviewRow?: (index: number) => void;
+  onSample?: (hand: EditableDeckEntry[]) => void;
 }) {
   const starting = entries.filter(({ board }) => board === "commander" || board === "mainboard");
   const count = starting.reduce((total, entry) => total + entry.quantity, 0);
@@ -103,7 +104,7 @@ export function DeckWorkspaceOverview({ entries, details, check, checking = fals
     </> : <p>No mana sources listed in known card details.</p>}
     {missingSources > 0 && <small>{missingSources} {missingSources === 1 ? "copy needs" : "copies need"} mana source details.</small>}
     {unclassified > 0 && <small>{unclassified} {unclassified === 1 ? "card needs" : "cards need"} catalog details.</small>}
-    <DeckOpeningHand entries={entries} details={details} />
+    <DeckOpeningHand entries={entries} details={details} onSample={onSample} />
     {onReviewRow && <>
     <h4>Current checks</h4>
     {check ? <>

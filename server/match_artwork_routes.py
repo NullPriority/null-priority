@@ -17,7 +17,7 @@ from .deck_artwork import ArtworkDeck
 from .deck_artwork_media import FULL_CARD_KIND, artwork_pixels
 from .deck_artwork_publication import public_artwork_version, published_match_revision
 from .deck_artwork_routes import _ID, _private, apply_artwork_presentation
-from .match_artwork import MatchArtworkStore, match_artwork_decks
+from .match_artwork import MatchArtworkStore, match_artwork_decks, room_artwork_decks
 from .match_artwork_tokens import catalog_token_art_key, match_token_artwork
 from .deck_tokens import resolve_saved_deck_card
 from .request_auth import RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error
@@ -50,11 +50,16 @@ def saved_artwork_version(revisions: dict[str, str]) -> str | None:
 def _match_preload(runtime: MatchArtworkRuntime, store: MatchArtworkStore, game_id: str, owner: str):
     decks = match_artwork_decks(runtime.store, game_id)
     revisions = store.selected_revisions(game_id, decks)
+    return _preload(runtime, store, owner, decks, revisions)
+
+
+def _preload(runtime, store, owner, decks, revisions):
     faces = store.preload_faces(decks, revisions, owner)
     alternate_faces = {(face["seat"], face["oracle"], face["face"]) for face in faces}
     originals = set()
     catalog = runtime.card_db
     for face in faces:
+        face["preview_width"] = 976
         try:
             record = catalog.by_oracle_id(face["oracle"])
         except KeyError:
@@ -79,7 +84,7 @@ def _match_preload(runtime: MatchArtworkRuntime, store: MatchArtworkStore, game_
             for face in range(len(record.faces) or 1):
                 if (seat, record.oracle_id, face) in alternate_faces:
                     continue
-                query = {"size": "normal", "face": str(face), "preview": "true"}
+                query = {"size": "png", "face": str(face), "preview": "true", "preview_width": "976"}
                 if entry.printing and entry.printing.set_code and entry.printing.collector_number:
                     query.update(edition=entry.printing.set_code, collector=entry.printing.collector_number)
                     if entry.printing.language:
@@ -177,6 +182,7 @@ async def _match_artwork_image(store, runtime, member, game_id, owner, reference
 def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
     router = APIRouter(prefix="/api/v1/games/{game_id}/artwork")
     store = MatchArtworkStore(storage)
+    app.state.match_artwork = store
 
     def member(runtime: MatchArtworkRuntime, game: str, guest: str) -> dict:
         try:
@@ -225,6 +231,19 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
             choices.append(option)
         return _private({"choices": choices, "selected": store.current(game_id, seat),
                          **store.own_preference(game_id, seat, attached)})
+
+    @app.get("/api/v1/rooms/{room_id}/artwork/preload")
+    def lobby_preload(room_id: _ID, guest: dict = Depends(_guest),
+                      runtime: MatchArtworkRuntime = Depends(_runtime)):
+        owner = guest["guest_id"]
+        try:
+            seat = runtime.store.guest_seat(room_id, owner)
+        except (StoreForbidden, StoreNotFound) as exc:
+            raise _translate_store_error(exc) from exc
+        # Keep every other seat's manifest, including bots, off this client.
+        deck = room_artwork_decks(runtime.store, room_id).get(seat)
+        decks = {seat: deck} if deck is not None and deck.owner == owner else {}
+        return _preload(runtime, store, owner, decks, store.selected_revisions("", decks))
 
     @router.get("/preload")
     def preload(game_id: _ID, guest: dict = Depends(_guest), runtime: MatchArtworkRuntime = Depends(_runtime)):

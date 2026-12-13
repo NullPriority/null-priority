@@ -1008,11 +1008,12 @@ class StateProjector(ProjectionPacketOwner):
         player: Any,
         player_seat: str,
         view_seats: set[str],
+        public_top: bool,
     ) -> list[Any]:
         permission_visible = bool(
             self.library_top_visibility_resolver is not None
             and (
-                self.library_top_visibility_resolver(player_seat, None)
+                public_top
                 or any(
                     self.library_top_visibility_resolver(player_seat, seat)
                     for seat in view_seats
@@ -1120,12 +1121,19 @@ class StateProjector(ProjectionPacketOwner):
                         )
                     ]
             summary.update(self._hand_summary(player_seat, principal, view_seats))
+            # A permission to look at your own top card is private. Only
+            # mark a continuing public reveal, never a remembered identity.
+            public_top = bool(p.zones["library"] and self.library_top_visibility_resolver is not None
+                              and self.library_top_visibility_resolver(player_seat, None))
             known_top = self._known_library_top(
+                public_top=public_top,
                 player=p,
                 player_seat=player_seat,
                 view_seats=view_seats,
             )
             if known_top:
+                if public_top:
+                    summary["public_top"] = True
                 summary["known_top"] = [
                     self._obj(card, principal, known_library_top=True) for card in known_top[:5]
                 ]
@@ -1333,7 +1341,7 @@ class StateProjector(ProjectionPacketOwner):
                 if duration == "until your next turn." and event.actor in self.state.players:
                     duration = f"until Seat {event.actor}'s next turn."
                 return f"{names[:1].upper()}{names[1:]} changed characteristics {duration}"
-        if event.code in {"zone.move", "permanent.destroyed", "state.creatures_died", "choice.sacrifice", "cost.sacrifice"}:
+        if event.code in {"zone.move", "permanent.destroyed", "permanent.exile", "state.creatures_died", "choice.sacrifice", "cost.sacrifice"}:
             return self._zone_event_summary(event)
         if event.code in {"mana.produce", "mana.undo"}:
             return public_mana_summary(event, self._cast_target_label) or event.summary
@@ -1343,7 +1351,7 @@ class StateProjector(ProjectionPacketOwner):
                 return attack
         if event.code == "combat.block":
             return public_block_summary(event, self._cast_target_label) or event.summary
-        if event.code in {"combat.damage", "effect.damage"}:
+        if event.code in {"combat.damage", "effect.damage", "effect.damage.fixed_set"}:
             return public_damage_summary(event, self._cast_target_label) or event.summary
         if event.code == "player.eliminated":
             return self._departure_event_summary(event)
@@ -1362,6 +1370,10 @@ class StateProjector(ProjectionPacketOwner):
                       "command": "the command zone", "stack": "the stack"}
         destination = details.get("destination") or details.get("to")
         zone = zone_names.get(destination)
+        if event.code == "permanent.exile":
+            if destination != "exile" or details.get("requested_destination") != "exile":
+                return event.summary
+            return f"{name} was exiled."
         if event.code == "zone.move":
             origin = zone_names.get(details.get("from"))
             if not origin or not zone:

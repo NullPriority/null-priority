@@ -9,7 +9,7 @@ import { ProfileDirectory, PublicPlayerProfile } from "./ProfileCommunity";
 import { InvitationAvailability, InvitationInbox } from "./RoomSocial";
 import { PublicRooms } from "./RoomSocialViews";
 import { BuildIdentity } from "./GameMenu";
-import { ARTWORK_GALLERY_PATH, isDeckRoute, parseLobbyRoute, readInviteCode, type LobbyNavigationGuard } from "./lobbyRoutes";
+import { ARTWORK_GALLERY_PATH, isDeckRoute, parseLobbyRoute, readInviteCode, type LobbyNavigationGuard, type LobbyRoute } from "./lobbyRoutes";
 import { RecentGames, type SavedDeckSelection } from "./PlayLibrary";
 import { ReplayChapterPage } from "./ReplayClipPanel";
 import { ReplayPlaylists, SharedReplayPlaylist } from "./ReplayPlaylists";
@@ -22,7 +22,23 @@ import nullMark from "../../docs/design/tabletop-ui-v2/null-mark.svg";
 
 const loadDeckLibrary = () => import("./DeckLibraryWorkspace").then(({ DeckLibraryWorkspace }) => ({ default: DeckLibraryWorkspace }));
 const DeckLibraryWorkspace = lazy(loadDeckLibrary);
+const TutorialHub = lazy(() => import("./tutorials/TutorialHub"));
+const TutorialCourse = lazy(() => import("./tutorials/TutorialCourse"));
 const warmDeckLibrary = () => { void loadDeckLibrary().catch(() => {}); };
+
+const meridianPageNames: Partial<Record<LobbyRoute["kind"], string>> = {
+  "ai-games": "Match history",
+  "practice": "Practice",
+  "tutorials": "Tutorials",
+  "profile": "Your profile",
+  "profiles": "Find players",
+  "player": "Player profile",
+  "replay-playlists": "Replay library",
+  "shared-replay-playlist": "Shared playlist",
+  "replay-chapter": "Replay chapter",
+  "recap": "Match recap",
+  "watch": "Watch a table",
+};
 
 export function Lobby({ guest, system, onRoom, onGame, onSignOut, meridian = false }: {
   meridian?: boolean;
@@ -198,8 +214,17 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, meridian = fal
     }
   }
 
+  if (meridian && route.kind === "tutorials" && route.course) {
+    return <Suspense fallback={<main className="loading-screen" role="status">Opening tutorial…</main>}>
+      <TutorialCourse key={guest.guest_id + route.course} guestId={guest.guest_id} course={route.course}
+        permission={access?.permissions.includes("match.codex") ?? (access === null ? false : undefined)}
+        onRoom={onRoom} navigate={(fragment) => navigate.current(fragment, true)} />
+    </Suspense>;
+  }
+
   if (route.kind === "administration") {
-    return <AdministrationPage guest={guest} access={access} section={route.section} refreshAccess={refreshAccess} />;
+    const page = <AdministrationPage guest={guest} access={access} section={route.section} refreshAccess={refreshAccess} />;
+    return meridian ? <div data-meridian-lobby>{page}</div> : page;
   }
 
   const joinPanel = <section className="panel lobby-entry-panel meridian-invite-panel" aria-labelledby="join-table-title">
@@ -279,7 +304,8 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, meridian = fal
       <header className="lobby-header">
         <div>
           <a className="lobby-brand" href="#">{meridian && <img className="meridian-lobby-mark" src={nullMark} alt="" />}Null Priority</a>
-          <h1>{invited ? "You’re invited" : browsingDecks ? "Decks" : "Find your table"}</h1>
+          <h1>{invited ? "You’re invited" : browsingDecks ? "Decks"
+            : meridian ? meridianPageNames[route.kind] ?? "Find your table" : "Find your table"}</h1>
         </div>
         <div className="lobby-identity">
           <div className="lobby-account-name">
@@ -297,16 +323,17 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, meridian = fal
         </div>
       </header>
       <nav aria-label="Lobby" className="lobby-tabs">
-        <a href={meridian ? "#" : "#/public"} aria-current={(meridian ? tables : games) ? "page" : undefined}>
+        <a href={meridian ? "#" : "#/public"} aria-current={(meridian ? tables || route.kind === "watch" : games) ? "page" : undefined}>
           {meridian ? "Tables" : "Games"}
         </a>
         {meridian && <>
           <a href="#/games/ai" aria-current={showingAi ? "page" : undefined}>AI games</a>
-          <a href="#/replay-playlists" aria-current={route.kind === "replay-playlists" ? "page" : undefined}>Replay playlists</a>
+          <a href="#/replay-playlists" aria-current={showingPlaylists || route.kind === "replay-chapter" ? "page" : undefined}>Replay playlists</a>
         </>}
         <a href="#/decks" aria-current={browsingDecks ? "page" : undefined}
           onPointerEnter={warmDeckLibrary} onFocus={warmDeckLibrary}>Decks</a>
         <a href={ARTWORK_GALLERY_PATH} target="_blank" rel="noreferrer">Artwork gallery</a>
+        {meridian && <a href="#/tutorials" aria-current={route.kind === "tutorials" ? "page" : undefined}>Tutorials</a>}
         <a href="#/practice" aria-current={route.kind === "practice" ? "page" : undefined}>Practice</a>
         <a href="#/profile" aria-current={route.kind === "profile" ? "page" : undefined}>Your profile</a>
         <a href="#/profiles" aria-current={route.kind === "profiles" || route.kind === "player" ? "page" : undefined}>Find players</a>
@@ -316,7 +343,10 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, meridian = fal
         <DeckLibraryWorkspace key={guest.guest_id} guest={guest} route={route} tableSize={playerCount}
           onRoom={onRoom} navigate={(fragment, replace) => navigate.current(fragment, replace)} navigationGuard={deckGuard} />
       </Suspense>}
-      {route.kind === "practice" && <SoloPractice onGame={onGame} />}
+      {meridian && route.kind === "tutorials" && <Suspense fallback={<p role="status">Loading tutorials…</p>}>
+        <TutorialHub guestId={guest.guest_id} />
+      </Suspense>}
+      {route.kind === "practice" && <SoloPractice guest={guest.guest_id} onGame={onGame} />}
       {route.kind === "profile" && <PlayerProfileView onGame={onGame} />}
       {route.kind === "profiles" && <ProfileDirectory />}
       {route.kind === "player" && <PublicPlayerProfile key={route.id} id={route.id} />}

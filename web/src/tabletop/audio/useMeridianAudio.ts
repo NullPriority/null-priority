@@ -1,0 +1,237 @@
+import { useEffect, useRef, type RefObject } from "react";
+import type { World } from "../scene/worlds";
+import type { BoardMotion } from "../motion/planCues";
+import type { SeatAvatarObservation } from "../motion/seatAvatarMotion";
+import { combatContactEnabled, combatHitCuesEnabled } from "../renderingOptions";
+import { audible, channels, getMix, onPreview, subscribeMix } from "./mix";
+import { defaultFigure, isFigure } from "../motion/figureCatalog";
+import { styleFor } from "../motion/effectLibrary";
+import { Instruments } from "./instruments";
+import { warmMaterials } from "./foley";
+import { barLength, musicalSignal, Score } from "./score";
+import { consecutiveMotion } from "../motion/planCues";
+import { record } from "../../choices";
+import { sound, type Cue } from "./effects";
+import { contactQueue } from "./syncFX";
+import { budget, planAudio, volleyAccent, type Hearing } from "./planAudio";
+
+type Input = Omit<Hearing, "board" | "observation"> & {
+  field: RefObject<HTMLElement | null>;
+  hit?: {id: string; count: number; seat: string; end: boolean};
+  world?: World;
+  board?: BoardMotion;
+  observation?: SeatAvatarObservation;
+};
+
+function listen(field: HTMLElement | null) {
+  let context: AudioContext | undefined, rack: Instruments | undefined;
+  let prior: Hearing | undefined;
+  let world: World | undefined;
+  let timer: number | undefined;
+  let score: Score | undefined;
+  let musicEnabled = false;
+  let consent = false, online = false, serial = 0;
+  let focused = document.hasFocus();
+  const choose = budget();
+  let lastPing = "";
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  const contacts = contactQueue(field, cue => {
+    if (!rack || !online || !focused || document.hidden || context?.state !== "running" || !getMix()[cue.bus]) return;
+    sound(rack, cue, context.currentTime + .004, ++serial);
+  });
+  const cancelContacts = () => contacts.clear();
+  reduced.addEventListener("change", cancelContacts);
+
+  function clearScore() {
+    window.clearTimeout(timer);
+    timer = undefined;
+    score = undefined;
+  }
+  function startScore(downbeat?: number) {
+    if (!rack || !world || timer !== undefined) return;
+    let at = downbeat ?? rack.ctx.currentTime + .04, index = 0;
+    score = new Score(rack, world, at);
+    const tick = () => {
+      timer = undefined;
+      const mix = getMix();
+      if (!rack || !world || !score || (!mix.music && !mix.ambience)) return;
+      const now = rack.ctx.currentTime;
+      // Do not replay bars missed during long main-thread stalls.
+      if (at < now - .08) {
+        at = now + .016;
+        score = new Score(rack, world, at - index * barLength(world));
+      }
+      score.bar(index++, !!mix.music, !!mix.ambience);
+      at += barLength(world);
+      timer = window.setTimeout(tick, Math.max(150, (at - now - .49) * 1000));
+    };
+    tick();
+  }
+  function silence() {
+    contacts.clear();
+    clearScore();
+    rack?.stop();
+    rack = undefined;
+    if (context && context.state !== "closed") void context.suspend().catch(() => {});
+  }
+  function refresh() {
+    const mix = getMix();
+    if (!online || !focused || document.hidden || !consent || !audible(mix)) {
+      if (rack) silence();
+      return;
+    }
+    try {
+      context ??= new AudioContext({ latencyHint: "interactive" });
+      if (!rack || context.state !== "running") void context.resume().catch(() => {});
+      if (!rack) {
+        rack = new Instruments(context, mix);
+        void warmMaterials(context);
+      } else rack.update(mix);
+      for (const c of channels) if (!mix[c]) {
+        if (c !== "music" && c !== "ambience") contacts.clear(c);
+        rack.stop(c);
+      }
+      if (mix.music && !musicEnabled && score) {
+        const downbeat = score.transition(context.currentTime);
+        clearScore();
+        startScore(downbeat);
+      }
+      musicEnabled = !!mix.music;
+      if (!mix.music && !mix.ambience) clearScore();
+      else startScore();
+    } catch {
+      // Unsupported audio hardware and blocked autoplay must leave play intact.
+      silence();
+    }
+  }
+  function unlock(event: Event) {
+    if (!event.isTrusted || !(event.target instanceof Element) || !event.target.closest(".game-shell")) return;
+    if (event instanceof KeyboardEvent && (event.repeat || event.metaKey || event.ctrlKey || event.altKey)) return;
+    if (consent && context?.state === "running") return;
+    consent = true;
+    focused = document.hasFocus();
+    refresh();
+  }
+  const blur = () => { focused = false; refresh(); };
+  const focus = () => { focused = document.hasFocus(); refresh(); };
+  const unsubscribe = subscribeMix(refresh);
+  const counts = { voices: 0, spells: 0, combat: 0, cards: 0 };
+  let lastTest = -Infinity;
+  const stopPreview = onPreview(bus => {
+    const now = performance.now();
+    if (!rack || !prior || !getMix()[bus] || !focused || document.hidden || now - lastTest < 305) return;
+    lastTest = now;
+    const n = counts[bus]++;
+    let cue: Cue;
+    if (bus === "voices") {
+      const seat = prior.layout.seats.find(s => s.local)?.seat.id ?? "A";
+      const id = prior.observation.figures?.[seat];
+      cue = { bus, delay: 0, pan: 0, figure: isFigure(id) ? id : defaultFigure(seat),
+        word: (["hello", "hurt", "laugh", "think", "celebrate"] as const)[n % 5] };
+    } else if (bus === "spells") {
+      const reel = ["damage", "cast", "exile", "destroy", "sweep", "fizzle", "restore", "counter", "banish", "blast"] as const;
+      const family = reel[n % reel.length];
+      cue = { bus, delay: 0, pan: .12, family, skin: styleFor(family, prior.effects),
+        targetPan: family === "cast" ? -.38 : undefined };
+    } else if (bus === "combat") {
+      cue = { bus, delay: 155, pan: .29, from: -.29, firstStrike: !!(n % 2), amount: 3 + n % 5 };
+    } else {
+      const reel = ["draw", "tap", "land", "enter", "sacrifice", "enter", "mill"] as const;
+      const commander = n % reel.length === 5;
+      cue = { bus, pan: -.14, delay: 0, action: reel[n % reel.length], commander, weight: commander ? 1.55 : .87, mana: "G" };
+    }
+    sound(rack, cue, rack.ctx.currentTime + .01, ++serial);
+  });
+  window.addEventListener("pointerup", unlock, true);
+  window.addEventListener("keydown", unlock, true);
+  window.addEventListener("click", unlock, true);
+  window.addEventListener("blur", blur);
+  window.addEventListener("focus", focus);
+  window.addEventListener("pagehide", blur);
+  window.addEventListener("pageshow", focus);
+  document.addEventListener("visibilitychange", focus);
+
+  return {
+    update(input: Input) {
+      const { board, observation } = input;
+      const live = !!board && !!observation?.online;
+      if (input.world !== world) {
+        const downbeat = rack && score?.transition(rack.ctx.currentTime);
+        clearScore();
+        world = input.world;
+        startScore(downbeat);
+      }
+      if (online !== live) {
+        online = live;
+        refresh();
+      }
+      if (!board || !observation || !live) { prior = undefined; return; }
+      const old = prior;
+      prior = { ...input, board, observation, animated: input.animated && !reduced.matches,
+        contacts: input.contacts && combatContactEnabled && combatHitCuesEnabled };
+      if (!old || !rack || context?.state !== "running" || !focused || document.hidden) return;
+      const hit = input.hit;
+      if (hit && !reduced.matches && volleyAccent(hit.count, hit.end) && old.board.scope === board.scope
+        && lastPing !== hit.id + "/" + hit.count
+        && (old.board.view === board.view || consecutiveMotion(old.board, board))) {
+        lastPing = hit.id + "/" + hit.count;
+        const target = input.layout.seats.find(row => row.seat.id === hit.seat);
+        const pan = target ? Math.max(-.8, Math.min(.8, (target.avatar.x / Math.max(1,input.width) - .5) * 1.6)) : 0;
+        const at = context.currentTime + .01;
+        if (getMix().spells) {
+          const rate = 1.1 + (hit.count % 5) * .064;
+          rack.contact("spells", at, "spark", rate, .097, pan);
+          if (hit.end) rack.contact("spells", at, "hide", .84, .188, pan);
+        }
+      }
+      if (old.animated && !prior.animated) contacts.clear();
+      if (old.board.scope === board.scope && old.board.view === board.view && old.observation.emotes === observation.emotes) return;
+      if (old.board.scope !== board.scope || (old.board.view !== board.view && !consecutiveMotion(old.board, board))) {
+        contacts.clear();
+        for (const c of ["spells", "voices", "combat", "cards"] as const) rack.stop(c);
+        return;
+      }
+      const now = performance.now(), mix = getMix();
+      const cues = planAudio(old, prior, now);
+      const at = context.currentTime + .009;
+      if (score && mix.music && consecutiveMotion(old.board, board)
+        && (board.view.receivedAt === undefined || now - board.view.receivedAt <= 400)) {
+        const from = record(old.board.view.state.turn).seq;
+        const turn = record(board.view.state.turn);
+        const newTurn = typeof from === "number" && turn.seq === from + 1 && typeof turn.active === "string"
+          && Object.hasOwn(record(board.view.state.players), turn.active);
+        const signal = musicalSignal(cues, newTurn);
+        if (signal) score.respond(signal, at);
+      }
+      for (const cue of choose(cues.filter(c => mix[c.bus] > 0), now)) contacts.send(cue);
+    },
+    dispose() {
+      contacts.dispose();
+      reduced.removeEventListener("change", cancelContacts);
+      unsubscribe();
+      stopPreview();
+      window.removeEventListener("pointerup", unlock, true);
+      window.removeEventListener("keydown", unlock, true);
+      window.removeEventListener("click", unlock, true);
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("focus", focus);
+      window.removeEventListener("pagehide", blur);
+      window.removeEventListener("pageshow", focus);
+      document.removeEventListener("visibilitychange", focus);
+      silence();
+      if (context) void context.close().catch(() => {});
+    },
+  };
+}
+
+// One listener for the mounted board. Scene fallback and reduced motion affect
+// the contact delay, never the player's independent audio preferences.
+export function useMeridianAudio(input: Input) {
+  const listener = useRef<ReturnType<typeof listen> | undefined>(undefined);
+  useEffect(() => {
+    listener.current = listen(input.field.current);
+    return () => listener.current?.dispose();
+  }, []);
+  useEffect(() => listener.current?.update(input));
+}

@@ -74,7 +74,7 @@ def visible_match_artwork_subject(
         card = next((item for item in state.cards.values() if item.ref == reference), None)
     else:
         card = state.cards.get(stack_item.card_object_id or stack_item.source_object_id)
-    if (card is None or card.zone not in {"hand", "battlefield", "command", "exile", "graveyard", "stack"}
+    if (card is None or card.zone not in {"hand", "battlefield", "command", "exile", "graveyard", "stack", "library"}
             or card.face_down or card.phased_out or card.permanent_composition is not None or card.shared_type_doors is not None
             or card.annotations.get("copy_overrides") or card.annotations.get("hidden_after_owner_left")):
         return None
@@ -95,7 +95,17 @@ def visible_match_artwork_subject(
     projector = session.projector
     projector.state = state
     own_hand = card.zone == "hand" and viewer_seat == card.owner
-    public = not own_hand and projector._card_visible(card, "spectator")
+    if card.zone == "library":
+        # Match the public_top projection exactly. Private looks, remembered
+        # cards and a formerly revealed card below the top grant no access.
+        library = state.players[card.owner].zones["library"]
+        resolver = projector.library_top_visibility_resolver
+        if (stack_item is not None or not library or library[-1] != card.object_id
+                or resolver is None or not resolver(card.owner, None)):
+            return None
+        public = True
+    else:
+        public = not own_hand and projector._card_visible(card, "spectator")
     viewer = (
         state.players.get(viewer_seat)
         if viewer_seat is not None and card.zone == "hand" and not own_hand and not public

@@ -1,0 +1,19 @@
+Meridian tabletop sound effects
+
+The local mono sound bank contains 19 original edits. Raw sounds are from
+Kenney (Kenney Vleugels), released under Creative Commons Zero (CC0 1.0).
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Casino Audio 1.1
+https://kenney.nl/assets/casino-audio
+card-fan-1, card-place-2, card-place-4, card-shove-1, card-shove-3,
+card-shove-4, card-slide-7, cards-pack-open-1
+
+RPG Audio
+https://kenney.nl/assets/rpg-audio
+bookClose, bookFlip2, bookOpen, bookPlace2, chop, cloth2, clothBelt,
+doorClose_1, doorClose_3, dropLeather, handleCoins2, handleSmallLeather2,
+metalClick, metalLatch, metalPot1, metalPot3
+
+The sounds were cut, retuned, layered and filtered. Spell tails also use
+reversed and granular copies, generated textures and room reflections.

@@ -8,7 +8,8 @@ import { tableSeat } from "./SeatLabel";
 import { newStackStops } from "./tabletop/priorityActivity.ts";
 import "./priority-controls.css";
 
-export function PriorityControls({ priority, preferences, activations, onToggleStop, onClearStops, onChange, loopControls, opponentSeats = [], compact = false, accountDefaults }: {
+export function PriorityControls({ priority, personalTurn, preferences, activations, onToggleStop, onClearStops, onChange, loopControls, opponentSeats = [], compact = false, accountDefaults }: {
+  personalTurn?: number;
   priority: ReturnType<typeof useTablePriority>;
   preferences: TablePreferences;
   activations: LegalAction[];
@@ -23,11 +24,11 @@ export function PriorityControls({ priority, preferences, activations, onToggleS
   const [scope, setScope] = useState("all");
   const [open, setOpen] = useState(false);
   const [savingDefaults, setSavingDefaults] = useState(false);
-  const summary = useRef<HTMLElement>(null);
+  const summary = priority.stopSummary;
   const panel = useRef<HTMLDivElement>(null);
   const seat = tableSeat(scope);
   const selected = seat ? preferences.seatPriorityStops[seat] ?? [] : preferences.priorityStops;
-  const count = preferences.priorityStops.length + Object.values(preferences.seatPriorityStops).flat().length;
+  const count = priority.phaseStopCount;
   const stackStops = newStackStops(preferences);
   const hasActivityStops = preferences.holdCounterableSpells || preferences.holdGraveyard || (compact
     ? stackStops.spells || stackStops.abilities || preferences.holdTargetedCreatures || preferences.holdOpponentAttacks
@@ -57,15 +58,26 @@ export function PriorityControls({ priority, preferences, activations, onToggleS
     observer.observe(anchor);
     if (header) observer.observe(header);
     if (dock) observer.observe(dock);
+    const doc = anchor.ownerDocument;
+    const details = anchor.closest("details");
+    function dismissOutside(event: Event) {
+      if (details?.open && !event.composedPath().includes(details)) details.open = false;
+    }
+    if (compact) {
+      doc.addEventListener("pointerdown", dismissOutside, true);
+      doc.addEventListener("focusin", dismissOutside, true);
+    }
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
     place();
     return () => {
       observer.disconnect();
+      doc.removeEventListener("pointerdown", dismissOutside, true);
+      doc.removeEventListener("focusin", dismissOutside, true);
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [open]);
+  }, [open, summary, compact]);
 
   function toggle(stop: PriorityStop) {
     if (!seat) { onToggleStop(stop); return; }
@@ -115,7 +127,7 @@ export function PriorityControls({ priority, preferences, activations, onToggleS
     </small>}
     {phaseStop && (phaseStop.released || priority.held === phaseStop.label) &&
       <small role="status" data-testid="priority-stop-visit">
-        {phaseStop.released ? "Released" : "Priority held"} · Seat {phaseStop.seat} · Turn {phaseStop.turn} · {phaseStop.label}
+        {phaseStop.released ? "Released" : "Priority held"} · Seat {phaseStop.seat} · Turn {personalTurn ?? phaseStop.turn} · {phaseStop.label}
       </small>}
     {priority.held ? (!phaseStop || priority.held !== phaseStop.label) && <small role="status">Priority held · {priority.held}</small>
       : priority.armed && <small role="status">{priority.waitingOnRequiredChoice ? "A decision is required" : "Passing priority until your turn"}</small>}
@@ -130,16 +142,24 @@ export function PriorityControls({ priority, preferences, activations, onToggleS
       title="Pass your priority on the current stack. Stop for a new response or required choice.">
       {priority.resolvingStack ? "Cancel resolve stack" : "Resolve stack"}</button>}
     {priority.turnNumber > 0 && <button type="button" className="table-control-toggle" aria-pressed={priority.turnYieldSelected}
-      disabled={!priority.armed && !priority.canArmPassTurn && !priority.scheduledConcession}
-      title={priority.protectionHeld ? "Continue passing past this threat" : "Pass until your turn, pausing for possible protection"}
+      disabled={!priority.routineYield && !priority.armed && !priority.canArmPassTurn && !priority.scheduledConcession}
+      title={priority.routineYield ? "Stop passing and hold your next priority"
+        : priority.protectionHeld ? "Continue passing past this threat" : "Pass until your turn, pausing for possible protection"}
       onClick={priority.toggleTurnYield}>{priority.scheduledConcession ? "Cancel scheduled concession"
-        : priority.armed ? "Cancel pass turn"
+        : priority.armed || priority.routineYield ? "Cancel pass turn"
         : (priority.advancingToFirstMain || priority.advancingPhase) && !priority.held ? "Cancel advance"
           : priority.turnYieldSelected && priority.held ? "Pass turn anyway" : "Pass turn"}</button>}
   </>;
   return <div className="turn-yield turn-yield-dock">
     {!compact && loopControls}
-    <details className="priority-controls" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details className="priority-controls" onToggle={(event) => setOpen(event.currentTarget.open)}
+      onKeyDown={event => {
+        if (!compact || event.key !== "Escape" || !event.currentTarget.open || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.currentTarget.open = false;
+        summary.current?.focus({ preventScroll: true });
+      }}>
       <summary ref={summary} data-priority-stops>Priority stops{count > 0 &&
         <span className="priority-stop-count" aria-label={`${count} selected`}>{count}</span>}</summary>
       <div className="priority-controls-panel" ref={panel}>
@@ -179,7 +199,7 @@ export function PriorityControls({ priority, preferences, activations, onToggleS
           {phaseEditor}
           {otherStops}
         </details> : otherStops}
-        {compact && <div className="priority-compact-shortcuts">{loopControls}{shortcuts}</div>}
+        {compact && <div className="priority-compact-shortcuts">{shortcuts}</div>}
       </div>
     </details>
     {!compact && shortcuts}

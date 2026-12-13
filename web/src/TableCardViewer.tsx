@@ -162,7 +162,7 @@ export function TableCardViewer({ value, view, collapsed, onToggle, onExpand, on
     {meridian && <div className="table-viewer-tools">{contentsControl}{sizeControl}{lockStatus}</div>}
     {liveUpdate}
     {reader || <CardInspector value={value} view={view} expanded showCurrentKeywords={meridian}
-      contents={contents} onShowDetails={showDetails} boardPrint={boardPrint} />}
+      contents={contents} onShowDetails={showDetails} boardPrint={boardPrint} artworkWidth={meridian ? 976 : 488} />}
   </main>, host);
   if (meridian && host) return popup;
 
@@ -185,7 +185,7 @@ export function TableCardViewer({ value, view, collapsed, onToggle, onExpand, on
     {liveUpdate}
     {reader || ((meridian || !collapsed) && (!host || Boolean(onPin)) && hasCard &&
       <CardInspector value={value} view={view} onExpand={onExpand} showCurrentKeywords={meridian} scrollable={meridian}
-        contents={contents} onShowDetails={showDetails} boardPrint={boardPrint} />)}
+        contents={contents} onShowDetails={showDetails} boardPrint={boardPrint} artworkWidth={meridian ? 976 : 488} />)}
     {popup}
   </section>;
 }

@@ -3,7 +3,7 @@ import {
   type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode,
 } from "react";
 import { overOwnBattlefield } from "./handDrop";
-import { layoutFan, pickFanSlot } from "./fanLayout";
+import { layoutFan, pickFanSlot, spreadFan, sweepFan, sweepIndex } from "./fanLayout";
 import { ManaText, spokenMana } from "../ManaText";
 import styles from "./fan.module.css";
 
@@ -66,8 +66,25 @@ export function Fan<Entry extends FanEntry>({
 
   const retained = entries.findIndex(entry => entry.id === cursor.id);
   const activeIndex = retained < 0 ? Math.min(cursor.index, entries.length - 1) : retained;
-  const layout = layoutFan({ ...size, bottomInset }, entries.length, activeIndex, start);
+  const initial = layoutFan({ ...size, leftInset:0, bottomInset, desktop:!showSummary && size.maximumSlots===undefined }, entries.length, activeIndex, start);
+  const sweeping = !showSummary && initial.capacity > 0 && entries.length > initial.capacity;
   const hot = offset ? drag.current?.id : hovered ?? focused;
+  const hotIndex=hot ? entries.findIndex(entry=>entry.id===hot) : -1;
+  const spread=!showSummary && hotIndex>=0 && !offset;
+  const left = size.leftInset ?? 0;
+  const right = size.width - 3;
+  const position = hotIndex < 0 ? activeIndex : hotIndex;
+  const layout = sweeping ? sweepFan(initial, left, right, entries.length, position, hotIndex>=0) : initial;
+  const presented=sweeping ? layout : spread ? spreadFan(layout,size.width,hotIndex) : layout;
+  const stripTop = layout.bottom-layout.height*.31;
+  const touchSweep = useRef<number | undefined>(undefined);
+  function scrub(x: number) {
+    const index = sweepIndex(x, left, right, entries.length);
+    if (hovered !== entries[index].id) {
+      setCursor({ id:entries[index].id, index });
+      setHovered(entries[index].id);
+    }
+  }
   const offerIndex = entries.findIndex(entry => entry.offered);
   const crowdedNarrow = size.width < 760 && layout.capacity < entries.length;
   const navigationBottom = (bottomInset ?? 0) + 8 + (!showSummary || crowdedNarrow ? Math.ceil(layout.height * 0.35) : 0);
@@ -79,6 +96,7 @@ export function Fan<Entry extends FanEntry>({
     const entry = entries[next];
     if (!entry) return;
     requestedFocus.current = entry.id;
+    if (sweeping) setFocused(entry.id);
     setCursor({ id: entry.id, index: next });
     setStart(requestedStart);
     setHovered(undefined);
@@ -108,11 +126,18 @@ export function Fan<Entry extends FanEntry>({
     const viewportWidth = field.ownerDocument.defaultView?.innerWidth;
     const preferredCenter = showSummary || viewportWidth === undefined ? undefined : viewportWidth / 2 - field.getBoundingClientRect().left;
     const maximumSlots = !showSummary && viewportWidth !== undefined && viewportWidth <= 1000 ? 7 : undefined;
-    if (width === size.width && height === size.height && referenceHeight === size.referenceHeight
+    const local = field.closest("#meridian-battlefield")?.querySelector("[data-local-seat] [data-zone-well='gy']");
+    const extent = (local?.getBoundingClientRect().right ?? 0) - field.getBoundingClientRect().left;
+    const screen = field.closest("#meridian-battlefield")?.getBoundingClientRect();
+    const inset = field.getBoundingClientRect().left - (screen?.left ?? 0);
+    const reserved = (screen?.width ?? width) * .166 - inset;
+    const leftInset = !showSummary && (screen?.width ?? width) > 700
+      ? Math.max(4, Math.min(width * .29, Math.max(reserved, extent + 8))) : 3;
+    if (size.leftInset === leftInset && width === size.width && height === size.height && referenceHeight === size.referenceHeight
       && preferredCenter === size.preferredCenter && maximumSlots === size.maximumSlots) return;
     if (drag.current?.moved) stopDrag(true);
     if (!drag.current) setHovered(undefined);
-    setSize({ width, height, referenceHeight, preferredCenter, maximumSlots });
+    setSize({ width, height, referenceHeight, preferredCenter, maximumSlots, leftInset });
   });
 
   const handlePointerMove = useEffectEvent((event: PointerEvent) => {
@@ -152,8 +177,17 @@ export function Fan<Entry extends FanEntry>({
       return;
     }
     const rect = field.getBoundingClientRect();
+    if (sweeping) {
+      const x = now.x - rect.left, y = now.y - rect.top;
+      if (x>=left && x<right && y>=stripTop && y<=layout.bottom) scrub(x);
+      else {
+        const slot = presented.slots.find(item=>item.index===hotIndex);
+        if (!slot || y<slot.liftTop-12 || y>layout.bottom || Math.abs(x-slot.liftX)>layout.width*slot.liftScale/2+6) setHovered(undefined);
+      }
+      return;
+    }
     const previous = entries.findIndex(entry => entry.id === (hovered ?? focused));
-    const index = pickFanSlot(layout, { x: now.x - rect.left, y: now.y - rect.top }, previous);
+    const index = pickFanSlot(presented, { x: now.x - rect.left, y: now.y - rect.top }, previous);
     setHovered(index == null ? undefined : entries[index]?.id);
   });
 
@@ -163,6 +197,13 @@ export function Fan<Entry extends FanEntry>({
     const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
     if (!delta) return;
     const step = Math.max(1, Math.min(5, Math.round(Math.abs(delta) / 40)));
+    if (sweeping) {
+      event.preventDefault();
+      const index=Math.max(0,Math.min(entries.length-1, position+Math.sign(delta)*(Math.abs(delta)>=100 ? Math.max(1,layout.capacity-1) : step)));
+      setHovered(entries[index].id);
+      setCursor({id:entries[index].id,index});
+      return;
+    }
     const nextStart = Math.max(0, Math.min(entries.length - layout.capacity, layout.first + Math.sign(delta) * step));
     if (nextStart === layout.first) return;
     event.preventDefault();
@@ -179,6 +220,10 @@ export function Fan<Entry extends FanEntry>({
   });
 
   const handleDocumentKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (event.key === "Escape" && sweeping && !drag.current) {
+      setHovered(undefined);
+      setFocused(undefined);
+    }
     if (event.key !== "Escape" || !drag.current) return;
     event.preventDefault();
     event.stopPropagation();
@@ -239,6 +284,7 @@ export function Fan<Entry extends FanEntry>({
   });
 
   useLayoutEffect(() => {
+    if (sweeping) {previousPositions.current.clear();return;}
     const mediaMotion = root.current?.ownerDocument.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const nextPositions = new Map<string, { x: number; top: number }>();
     for (const slot of layout.slots) {
@@ -262,7 +308,7 @@ export function Fan<Entry extends FanEntry>({
     }
     previousPositions.current = nextPositions;
     // Read visual coordinates only when slots moved, or when reduced motion changes.
-  }, [size, windowKey, bottomInset, reducedMotion]);
+  }, [size, windowKey, bottomInset, reducedMotion, sweeping]);
 
   const inspected = entries.find(entry => entry.id === hot);
   const reportInspection = useEffectEvent(() => {
@@ -323,9 +369,29 @@ export function Fan<Entry extends FanEntry>({
     }
   }
 
-  return <div ref={root} className={styles.fan} data-live-hand={!showSummary || undefined} data-reduced-motion={reducedMotion || undefined}>
-    <div role="group" aria-label={showSummary ? "Hand and playable offers" : "Hand cards"} className={styles.slots} data-engaged={hot ? "true" : undefined}>
-      {layout.slots.map((slot, index) => {
+  return <div ref={root} className={styles.fan} data-sweeping={sweeping || undefined}
+    onPointerDownCapture={event=>{
+      if (!sweeping || !event.isPrimary || event.pointerType!=="touch") return;
+      const area=event.currentTarget.getBoundingClientRect();
+      if(event.clientY-area.top<stripTop) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      touchSweep.current=event.pointerId;
+      setFocused(undefined);
+      scrub(event.clientX-area.left);
+    }}
+    onPointerMove={event=>{
+      if(sweeping && touchSweep.current===event.pointerId) scrub(event.clientX-event.currentTarget.getBoundingClientRect().left);
+    }}
+    onLostPointerCapture={event=>{if(touchSweep.current===event.pointerId) touchSweep.current=undefined;}}
+    data-live-hand={!showSummary || undefined} data-reduced-motion={reducedMotion || undefined}>
+    <div role="group" style={sweeping && !offset ? {clipPath:"inset(0 0 0 "+left+"px)"} : undefined}
+      aria-label={showSummary ? "Hand and playable offers" : "Hand cards"} className={styles.slots} data-engaged={hot ? "true" : undefined}>
+      {sweeping && <span className={styles.sweepTrack} data-sweep-track aria-hidden="true"
+        style={{left, width:right-left, top:stripTop, height:layout.bottom-stripTop}}/>}
+      {presented.slots.map((slot, index) => {
+        const rest=sweeping ? {...slot, x:0, top:stripTop} : layout.slots[index];
         const entry = entries[slot.index];
         const raised = hot === entry.id;
         const dragging = raised && !!offset;
@@ -334,13 +400,13 @@ export function Fan<Entry extends FanEntry>({
         const style = {
           left: slot.hitLeft, width: slot.hitRight - slot.hitLeft,
           top: Math.max(0, slot.hitTop), height: layout.bottom - Math.max(0, slot.hitTop),
-          zIndex: raised ? layout.slots.length + 1 : index + 1,
-          "--face-x": `${slot.x - slot.hitLeft}px`,
-          "--face-y": `${slot.top - Math.max(0, slot.hitTop)}px`,
+          zIndex: raised ? layout.slots.length + 2 : sweeping ? layout.slots.length-Math.abs(slot.index-position) : spread ? layout.slots.length-Math.abs(slot.index-hotIndex) : index+1,
+          "--face-x": `${rest.x - slot.hitLeft}px`,
+          "--face-y": `${rest.top - Math.max(0, slot.hitTop)}px`,
           "--face-width": `${layout.width}px`,
           "--face-height": `${layout.height}px`,
-          "--shift-x": `${raised ? slot.liftX - slot.x + (offset?.x ?? 0) : 0}px`,
-          "--shift-y": `${raised ? slot.liftTop - slot.top + (offset?.y ?? 0) : hot ? -layout.engagedRise : 0}px`,
+          "--shift-x": `${raised ? slot.liftX - rest.x + (offset?.x ?? 0) : slot.x-rest.x}px`,
+          "--shift-y": `${raised ? slot.liftTop - rest.top + (offset?.y ?? 0) : spread || sweeping ? slot.top-rest.top : hot ? -layout.engagedRise : 0}px`,
           "--angle": `${raised ? 0 : slot.angle}deg`,
           "--scale": raised ? slot.liftScale : 1,
         } as CSSProperties;
@@ -357,6 +423,8 @@ export function Fan<Entry extends FanEntry>({
           data-fan-entry={entry.id}
           data-playable={highlightPlayable && entry.playable || undefined}
           data-castable={highlightPlayable && entry.castable || undefined}
+          aria-description={highlightPlayable && entry.castable ? "Castable now" : undefined}
+          data-shoulder={spread && Math.abs(slot.index-hotIndex)===1 || undefined}
           data-raised={raised || undefined}
           data-dragging={dragging || undefined}
           data-drop-ready={ready ? "true" : undefined}
@@ -400,8 +468,11 @@ export function Fan<Entry extends FanEntry>({
         </button>;
       })}
     </div>
-    <div className={styles.navigation} style={{ bottom: navigationBottom }} data-fan-occluder data-fan-compact={!showSummary || undefined}
-      data-fan-navigation={layout.capacity > 0 && entries.length > layout.capacity ? "pages" : offerIndex >= 0 ? "offers" : "summary"}>
+    {sweeping && hotIndex>=0 && !offset && <span aria-hidden="true" className={styles.tally} style={{
+      left:layout.slots[hotIndex-layout.first].liftX, top:layout.bottom-22,
+    }}>{hotIndex+1} / {entries.length}</span>}
+    <div className={styles.navigation} style={{bottom:navigationBottom}} data-fan-occluder data-fan-compact={!showSummary || undefined}
+      data-fan-navigation={sweeping ? "summary" : layout.capacity > 0 && entries.length > layout.capacity ? "pages" : offerIndex >= 0 ? "offers" : "summary"}>
       <div aria-hidden="true" className={showSummary ? undefined : styles.screenReaderOnly}>
         {physicalCount} in hand{offerIndex >= 0 && ` + ${entries.length - offerIndex} offers`}
       </div>
@@ -410,10 +481,10 @@ export function Fan<Entry extends FanEntry>({
         {layout.capacity > 0 && entries.length > layout.capacity
           && ` Showing ${layout.first + 1} through ${visibleEnd} of ${entries.length}.`}
       </span>
-      {layout.capacity > 0 && entries.length > layout.capacity && <div className={styles.sectors}>
+      {!sweeping && layout.capacity > 0 && entries.length > layout.capacity && <div className={styles.sectors}>
         <button type="button" aria-label="Earlier fan" disabled={layout.first === 0}
           onClick={() => moveTo(layout.first - layout.capacity, layout.first - layout.capacity)}>←</button>
-        <span aria-hidden="true" className={showSummary ? undefined : styles.screenReaderOnly}>{layout.first + 1}–{visibleEnd} / {entries.length}</span>
+        <span aria-hidden="true">{layout.first + 1}–{visibleEnd} / {entries.length}</span>
         <button type="button" aria-label="Later fan" disabled={visibleEnd === entries.length}
           onClick={() => moveTo(visibleEnd, visibleEnd)}>→</button>
         {offerIndex >= 0 && <button type="button" onClick={() => moveTo(offerIndex, offerIndex)}>Jump to offers</button>}

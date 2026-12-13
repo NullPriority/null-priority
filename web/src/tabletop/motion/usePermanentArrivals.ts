@@ -1,14 +1,18 @@
 import { useLayoutEffect, useState, useRef, type RefObject } from "react";
-import type { ArrivalStyle } from "../arrivalAppearance";
+import { styleLanding, type ArrivalStyle } from "../arrivalAppearance";
 import type { BoardLayout } from "../scene/boardLayout";
 import { consecutiveMotion, type BoardMotion } from "./planCues";
 import {
-  arrivalDuration, placementContainsArrival, planPermanentArrivals, type PermanentArrival,
+  arrivalContact, arrivalLifetime, placementContainsArrival, planPermanentArrivals, type PermanentArrival,
 } from "./planPermanentArrivals";
 
 const emptyArrivals: ActiveArrival[] = [];
 
-export type ActiveArrival = PermanentArrival & Readonly<{ style: ArrivalStyle; started: number; still: boolean }>;
+export type ActiveArrival = PermanentArrival & Readonly<{
+  style: ArrivalStyle; started: number; still: boolean;
+  // The deck studio can sample a single, stationary frame.
+  sampleAt?: number;
+}>;
 
 export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, motion: BoardMotion | undefined,
   layout: BoardLayout, style: ArrivalStyle, renderer: "scene" | "flat", paused: boolean) {
@@ -20,6 +24,12 @@ export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, mo
     const root = field.current, owner = root?.ownerDocument.defaultView;
     if (!root || !owner || !enabled) return;
     const reduced = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    function contact(e: Event){
+      const ref=(e as CustomEvent<string>).detail;
+      const now=owner!.performance.now();
+      setActive(current=>current.map(c=>c.ref===ref&&!c.still ? {...c,started:now-arrivalContact,delay:0} : c));
+    }
+    root.addEventListener("meridian-touchdown",contact);
     function cancelVisual() { setActive(emptyArrivals); }
     function clear() {
       presented.current = undefined;
@@ -39,6 +49,7 @@ export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, mo
     reduced.addEventListener("change", clear);
     return () => {
       observer.disconnect();
+      root.removeEventListener("meridian-touchdown",contact);
       root.removeEventListener("pointerdown", cancelVisual, true);
       root.removeEventListener("keydown", cancelVisual, true);
       owner.document.removeEventListener("visibilitychange", clear);
@@ -61,7 +72,8 @@ export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, mo
     const still = renderer === "flat" || owner.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const fresh = advanced && (motion.view.receivedAt === undefined || now - motion.view.receivedAt <= 400);
     const added: ActiveArrival[] = fresh ? planPermanentArrivals(previous, motion, layout).map(cue => ({
-      ...cue, style, still, started: now + (still ? 0 : cue.delay),
+      ...cue, landing: cue.landing && styleLanding(cue.landing, style), style, still,
+      started: now + (still ? 0 : field.current?.querySelector('[data-landing-destination="'+CSS.escape(cue.ref)+'"]') ? 1600 : cue.delay),
     })) : [];
     setActive(current => {
       const carry = current.filter(item => {
@@ -78,9 +90,9 @@ export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, mo
     if (!active.length) return;
     const owner = field.current?.ownerDocument.defaultView;
     if (!owner) return;
-    const end = Math.min(...active.map(cue => cue.started + arrivalDuration));
+    const end = Math.min(...active.map(cue => cue.started + arrivalLifetime(cue)));
     const id = owner.setTimeout(() => setActive(current =>
-      current.filter(cue => cue.started + arrivalDuration > owner.performance.now())), Math.max(0, end - owner.performance.now()) + 1);
+      current.filter(cue => cue.started + arrivalLifetime(cue) > owner.performance.now())), Math.max(0, end - owner.performance.now()) + 1);
     return () => owner.clearTimeout(id);
   }, [active, field]);
 

@@ -1,3 +1,4 @@
+import {useState} from "react";
 import type { JsonValue } from "./generated/protocol";
 import { ManaText, OracleText } from "./ManaText";
 import { projectedKeywords } from "./tablePresentation";
@@ -113,7 +114,25 @@ export function effectiveCardKeywords(card: Record<string, JsonValue>, printed?:
   return record(card.display_v1).keywords ?? card.k ?? (card.fd ? undefined : printed);
 }
 
-export function InspectionRules({ display, oracle, printed, loyalty, expandPrinted = false }: {
+// In a compact picker omit only whole, unqualified lines that are already
+// visible in the keyword summary. Never abbreviate changed text, costs,
+// reminders or keyword parameters. Keep the full Oracle text one tap away.
+function PickerRules({oracle,keywords}:{oracle:string;keywords:JsonValue}){
+  const [complete,setComplete]=useState(false);
+  const labels=new Set(projectedKeywords(keywords).map(label=>label.toLowerCase()));
+  const paragraphs=oracle.split(/\r?\n| \/ /).map(line=>line.trim());
+  const kept=paragraphs.filter(line=>!line.split(/,\s*/).every(part=>
+    /^[a-z ]+$/i.test(part)&&labels.has(part.toLowerCase())));
+  if(kept.length===paragraphs.length) return <OracleText text={oracle} loyalty={false}/>;
+  return <>
+    {(complete||kept.length>0)&&<OracleText text={complete?oracle:kept.join("\n")} loyalty={false}/>}
+    <button type="button" className="link-button np-full-rules" aria-expanded={complete}
+      onClick={()=>setComplete(!complete)}>{complete?"Condense keywords":"Full Oracle text"}</button>
+  </>;
+}
+
+export function InspectionRules({ display, oracle, printed, loyalty, expandPrinted = false,summarized }: {
+  summarized?:JsonValue;
   display: Record<string, JsonValue>; oracle: string; printed: string; loyalty: boolean; expandPrinted?: boolean;
 }) {
   if (display.text_mode === "override" && typeof display.text === "string") return <>
@@ -128,6 +147,7 @@ export function InspectionRules({ display, oracle, printed, loyalty, expandPrint
     <small>Current rules text is incomplete.</small>
     <OracleText text={printed || "Printed rules are unavailable."} loyalty={loyalty} label="Printed Oracle text" />
   </>;
+  if(!loyalty&&Array.isArray(summarized)&&summarized.length)return <PickerRules oracle={oracle} keywords={summarized}/>;
   return <OracleText text={oracle} loyalty={loyalty} />;
 }
 
@@ -141,14 +161,14 @@ export function InspectorCardBadges({ keywords, counters, stats }: {
 }) {
   const badges = battlefieldAbilities(keywords, true);
   const activeCounters = projectedCounters(counters);
-  const columnBreak = Math.max(3, Math.ceil(badges.length / 2));
+  const columnBreak = Math.max(3, Math.ceil(Math.min(12,badges.length) / 2));
   return <div className="inspector-card-badges" aria-hidden="true">
     {[badges.slice(0, columnBreak), badges.slice(columnBreak)].map((side, index) => side.length > 0 &&
       <div key={index} className={index === 0 ? "inspector-keywords-left" : "inspector-keywords-right"}>
-        {side.slice(0, side.length > 5 ? 4 : 5).map(({ keyword, glyph, label }) => <span key={keyword} data-ability={keyword} title={label}>
+        {side.slice(0, side.length > 6 ? 5 : 6).map(({ keyword, glyph, label }) => <span key={keyword} data-ability={keyword} title={label}>
           {glyph ? <i className={`ms ms-ability-${glyph}`} /> : label}
         </span>)}
-        {side.length > 5 && <span title={side.slice(4).map(({ label }) => label).join(", ")}>+{side.length - 4}</span>}
+        {side.length > 6 && <span title={side.slice(5).map(({ label }) => label).join(", ")}>+{side.length - 5}</span>}
       </div>)}
     {activeCounters.length > 0 && <div className="inspector-print-counters">
       {activeCounters.slice(0, 3).map(([name, count]) => <b key={name} data-printed-counter={name}>{count} × {name}</b>)}

@@ -1033,6 +1033,7 @@ def _dynamic_reference_runtime_requirements(program):
     from ..rules.fixed_counter_movement import fixed_counter_movement_program_dependencies
     from ..rules.departure_counter_transfer import departure_counter_transfer_program_dependencies
     from ..rules.targeted_opponent_library_top import opponent_top_exile_program_dependencies
+    from ..rules.defender_land_reveal import program_dependencies as defender_land_dependencies
     from ..rules.defending_player_top_exile import defending_player_top_exile_program_dependencies
     from ..rules.impulse_access_capability_shapes import shuffled_top_free_play_runtime_dependencies
     from ..rules.land_entry_library_exile import land_entry_top_exile_program_dependencies
@@ -1040,6 +1041,7 @@ def _dynamic_reference_runtime_requirements(program):
     from ..rules.loyalty_permission_programs import additional_loyalty_program_dependencies
 
     for owner, resolver in (
+        ("defender_land_reveal", defender_land_dependencies),
         ("defending_player_top_exile", defending_player_top_exile_program_dependencies),
         ("land_entry_top_exile", land_entry_top_exile_program_dependencies),
         ("combat_damage_library_access", combat_damage_library_program_dependencies),

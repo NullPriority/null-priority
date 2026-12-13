@@ -8,7 +8,7 @@ import {
 } from "../motion/seatAvatarMotion";
 import { rectCenter, screenToWorld, type SeatPlacement, type Size } from "./boardLayout";
 
-export type AvatarPose = { torso: Group; head: Group; interruptCue: () => void };
+export type AvatarPose = { handlesRecoil?: boolean; torso: Group; head: Group; interruptCue: () => void };
 const noPicking = () => undefined;
 const faceTilt = -.68;
 const facePivot = .32;

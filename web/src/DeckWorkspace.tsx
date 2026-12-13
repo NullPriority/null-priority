@@ -8,6 +8,8 @@ import { deckEditorText, DeckEditor } from "./DeckEditor";
 import { readDeckArtworkRows, selectDeckArtworkFace, type DeckArtworkRow, type DeckArtworkRows } from "./deckArtworkWorkspace";
 import { blankDeckImport, DeckWorkspaceImport, workspaceDeckOrigin, type DeckImportInput } from "./DeckWorkspaceImport";
 import { DeckExport } from "./DeckExport";
+import { DeckAppearance } from "./tabletop/DeckStyleStudio";
+import { readLook, saveLook } from "./tabletop/deckAppearance";
 import { DeckWorkspaceOverview } from "./DeckWorkspaceOverview";
 import { DeckRevisionSummary } from "./DeckWorkspaceComparison";
 import { DeckWorkspaceShare } from "./DeckWorkspaceShare";
@@ -280,6 +282,10 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
     const message = artwork_carry ? savedMessage + " · " + carryResult(artwork_carry) : savedMessage;
     onSaved({ summary: deck, deck: definition, card_details: details, primer: committedPrimer }, revision, message);
     writeLocalDraft(localKey);
+    if (revision && revision.id !== deck.id && !Object.values(readLook(guestId, deck.id)).some(Boolean)) {
+      const previous = readLook(guestId, revision.id);
+      if (Object.values(previous).some(Boolean)) saveLook(guestId, deck.id, previous);
+    }
     setRevision(deck);
     setName(definition.name);
     setEntries(definition.entries);
@@ -451,6 +457,7 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
           </span>}
         </div>
         <div className="deck-workspace-heading-actions">
+          {artworkDeckId && <DeckAppearance key={artworkDeckId} deck={artworkDeckId} name={name} guest={guestId} />}
           {artworkDeckId && <a className="deck-workspace-artwork-link" href={artworkPath(artworkDeckId)}>Alternate artwork</a>}
           {revision && !focused && <a className="deck-workspace-library-link" href="#/decks/owned">Back to Your decks</a>}
         </div>

@@ -859,6 +859,15 @@ def public_state_intervening_actual(
         from .attached_greatest_power_condition import (
             AttachedGreatestPowerCondition, current_attached_greatest_power_holds, is_attached_greatest_power,
         )
+        from .named_creature_entry_condition import (
+            NamedCreatureEntryCondition, is_named_creature_entry_condition, named_creature_entry_holds,
+        )
+
+        if is_named_creature_entry_condition(raw_condition):
+            return named_creature_entry_holds(
+                host, NamedCreatureEntryCondition.from_dict(raw_condition), context,
+                controller=source.controller, source_object_id=source.object_id,
+            )
         if is_attached_greatest_power(raw_condition):
             AttachedGreatestPowerCondition.from_dict(raw_condition)
             return current_attached_greatest_power_holds(host, source)
@@ -1222,6 +1231,15 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
         if OTHER_SPELL_CAST_MECHANIC in program.coverage:
             return recheck_other_spell_self_cast(
                 host.state, context, controller=controller, source_object_id=source_object_id,
+            )
+        from .named_creature_entry_condition import named_creature_entry_condition, named_creature_entry_holds
+
+        named_creature = named_creature_entry_condition(program.event_condition)
+        if named_creature is not None:
+            if context.get("event") != "permanent.enter":
+                raise ValueError("Named-creature entry lost its original occurrence")
+            return named_creature_entry_holds(
+                host, named_creature, context, controller=controller, source_object_id=source_object_id,
             )
         if attached_greatest_power_event_condition(program.event_condition) is not None:
             return recheck_attached_greatest_power(

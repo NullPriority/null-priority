@@ -14,6 +14,7 @@ from ..query_effect_amount_model import (
     ATTACK_SHARED_TYPE_AMOUNT_VERSION,
     SOURCE_SHARED_TYPE_AMOUNT_VERSION,
     ENTRY_SHARED_TYPE_AMOUNT_VERSION,
+    SOURCE_EQUIPMENT_COUNT_QUANTITY,
 )
 
 
@@ -96,6 +97,10 @@ def _current_shared_type_count(host, item, spec, controller):
 
 
 def _current_public_amount_count(host, item, spec, controller, stack_ref):
+    if spec.quantity == SOURCE_EQUIPMENT_COUNT_QUANTITY:
+        from ..rules.source_equipment_quantity import resolve_source_equipment_count
+
+        return resolve_source_equipment_count(host, item, controller)
     if isinstance(spec.quantity, RoomDoorQuantity):
         from ..card_program_faces import controlled_unlocked_room_door_count
 

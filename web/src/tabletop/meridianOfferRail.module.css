@@ -65,8 +65,8 @@
 }
 
 .offer[data-castable] .window {
-  border-color: #7cd6fa;
-  box-shadow: 0 0 6px #328dc9bb;
+  border-color: #8deaff;
+  box-shadow: 0 0 0 var(--meridian-unit, 1px) #8deaff, 0 0 5px 2px #16aaff, 0 -4px 14px #007cffee;
 }
 
 .offer:hover:not(:disabled), .offer:focus-visible {
@@ -122,8 +122,8 @@
 }
 
 .lifted[data-castable] .liftedFace {
-  border-color: #79d7fc;
-  box-shadow: 0 0 13px #4aabeccc, 0 12px 24px #02060bc9;
+  border-color: #8deaff;
+  box-shadow: 0 0 7px 2px #29bcff, 0 0 20px #0089ffbf, 0 12px 24px #02060bc9;
 }
 
 .lifted[data-offer-lift="lowering"] { pointer-events: none; }
@@ -235,4 +235,7 @@
 
 @media (max-width: 900px) {
   .command { left: 5px; }
+  .zone { font-size:10px; padding:1px 0; }
+  .expand { font-size:10px; padding:2px; inline-size:var(--offer-size); min-height:28px; }
+  .offer { min-height:46px; }
 }

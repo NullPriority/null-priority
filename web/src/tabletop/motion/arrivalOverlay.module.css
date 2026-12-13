@@ -13,6 +13,39 @@
   pointer-events: none;
 }
 
+/* The travelling print meets the floor here. A brief edge reflection
+   clears before the existing material-specific fragments settle. */
+.contact {
+  position: absolute;
+  inset: 0;
+  border-radius: 6%;
+  color: #ffdb96;
+  box-shadow: 0 0 2px 1px #fff7c7, 0 0 9px 3px currentColor;
+  animation: contact 236ms cubic-bezier(.13,.67,.24,1) both;
+}
+.note[data-arrival-style="frost"] .contact { color: #aef6ff; }
+.note[data-arrival-style="shatter"] .contact { color: #ff9147; }
+.contact::before, .contact::after {
+  content: "";
+  position: absolute;
+  inset: 28% auto auto -25%;
+  width: 36%;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, currentColor, #fff8cd);
+  transform: rotate(16deg);
+  clip-path: polygon(0 46%, 100% 0, 100% 100%);
+}
+.contact::after {
+  inset: auto -25% 28% auto;
+  transform: rotate(196deg);
+}
+@keyframes contact {
+  0% { opacity: 0; transform: scale(.96); }
+  12% { opacity: .88; transform: scale(1.03); }
+  100% { opacity: 0; transform: scale(1.31, 1.22); }
+}
+@media (prefers-reduced-motion: reduce) { .contact { display: none; } }
+
 .note[data-arrival-mode="still"] {
   outline: 1px solid #e7cd99;
   outline-offset: 3px;

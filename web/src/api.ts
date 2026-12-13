@@ -611,6 +611,7 @@ export interface LoopResult {
   completed: number;
   reason: string | null;
   playback?: readonly { seat: string; starting_life: number; repeats: number }[];
+  damage_motion?: { source: string; feeder: string };
   turn_playback?: { seat: string; per_repeat: number; advances?: boolean };
   life_playback?: readonly { seat: string; starting_life: number; delta: number }[];
   mana_playback?: { seat: string; gain: Record<string, number> };

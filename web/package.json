@@ -8,7 +8,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "npm run test:protocol && npm run test:deck-print && tsc -b && vite build",
     "typecheck": "tsc -b --pretty false",
-    "test:protocol": "node --test --experimental-strip-types unit/protocol.test.ts unit/choices.test.ts unit/tableAutomation.test.ts unit/tablePreferences.test.ts unit/tablePresentation.test.ts unit/tabletop.test.ts unit/tabletop-routing.test.ts",
+    "test:protocol": "node --test --experimental-strip-types unit/protocol.test.ts unit/choices.test.ts unit/tableAutomation.test.ts unit/tablePreferences.test.ts unit/tablePresentation.test.ts unit/tabletop.test.ts unit/figureMotion.test.ts unit/meridianAudio.test.ts unit/tutorials.test.ts unit/editorTutorial.test.ts unit/gameplayTutorial.test.ts unit/tabletop-routing.test.ts",
     "test:deck-print": "node --test --experimental-strip-types unit/deckPrintPdf.test.ts",
     "generate:types": "json2ts -i ../schemas/decision-packet.schema.json -o src/generated/decision-packet.ts && json2ts -i ../schemas/command-envelope.schema.json -o src/generated/command-envelope.ts",
     "e2e": "playwright test",

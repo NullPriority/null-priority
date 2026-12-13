@@ -1,6 +1,7 @@
 """Exact-source rematch reuse with fresh room membership and normal per-game copies."""
 import asyncio
 import unittest
+from threading import Event, Lock
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -107,3 +108,154 @@ class ColdRoomSeedTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNot(first, second)
         self.assertIsNone(await self.warmer.for_start("another-room", self.spec))
         self.assertIs(second, await self.warmer.for_start("third-room", other))
+
+    async def test_five_full_tables_start_from_their_own_prepared_rosters(self):
+        rooms = []
+        for i in range(5):
+            roster = tuple((seat, f"owner{i}{seat}", f"deck{i}{seat}", 1) for seat in "ABCD")
+            for _, _, checked, _ in roster:
+                self.warmer.remember_deck(checked, checked)
+            rooms.append(SimpleNamespace(roster=roster, decks={seat: self.deck for seat in "ABCD"}))
+
+        results = await asyncio.gather(*(self.warmer.for_start(str(i), room) for i, room in enumerate(rooms)))
+        self.assertTrue(all(isinstance(seed, PreparedSessionRules) for seed in results))
+        self.assertCountEqual(
+            [tuple(row[2] for row in room.roster) for room in rooms],
+            [call.kwargs["submitted_decks"] for call in self.compiles.call_args_list],
+        )
+
+    async def test_poll_and_start_share_only_the_exact_room_without_blocking_other_rooms(self):
+        entered, release = Event(), Event()
+        self.warmer._store.start_spec = lambda room_id, owner: self.spec
+        self.warmer.remember_deck("deck-one", object())
+        self.spec.roster += (("B", "guest-two", "deck-two", 1),)
+        room = dict(room_id="slow", owner_guest_id="host", status="open", spectator=False, seat_count=2,
+                    seats=[dict(seat=seat, guest_id=guest, ready=True, deck={"deck_id": deck})
+                           for seat, guest, deck, _ in self.spec.roster])
+        self.warmer.remember_deck("deck-two", object())
+
+        def slow_first(*args, **kwargs):
+            if not entered.is_set():
+                entered.set()
+                if not release.wait(8):
+                    raise AssertionError("Second room did not progress")
+            return self.build(*args, **kwargs)
+
+        self.compiles.side_effect = slow_first
+        self.warmer.schedule(room)
+        try:
+            self.assertTrue(await asyncio.to_thread(entered.wait, 3))
+            first = asyncio.create_task(self.warmer.for_start("slow", self.spec))
+            self.warmer.schedule(room)
+            self.assertIsNotNone(await asyncio.wait_for(self.warmer.for_start("fast", self.spec), 3))
+            self.assertFalse(first.done())
+        finally:
+            release.set()
+        self.assertIsNotNone(await first)
+        self.warmer.schedule(room)
+        await self.warmer.close()
+        self.assertEqual(2, self.compiles.call_count)
+
+    async def test_duplicate_owned_submissions_share_work_only_while_valid_and_never_share_reports(self):
+        started, release = Event(), Event()
+        source = SimpleNamespace(capability_fingerprints=self.capabilities, matches_runtime_inputs=lambda *_: True)
+
+        def review(*args, **kwargs):
+            if not started.is_set():
+                started.set()
+                if not release.wait(8):
+                    raise AssertionError("Independent submission did not progress")
+            return {"cards": [{"name": "fixture"}]}, source
+
+        async def submit(owner, deck=None):
+            return await self.warmer.review_submission(
+                deck or self.deck, retained_snapshots=tuple, checked_revision=(owner, "one"),
+            )
+
+        with patch.object(self.warmer, "review_deck", side_effect=review) as reviews:
+            a = asyncio.create_task(submit("a"))
+            try:
+                self.assertTrue(await asyncio.to_thread(started.wait, 3))
+                duplicate = asyncio.create_task(submit("a"))
+                changed = DeckDefinition.from_dict({**self.deck.to_dict(), "name": "new"})
+                await asyncio.wait_for(asyncio.gather(submit("b"), submit("a", changed)), 3)
+                self.assertFalse(duplicate.done())
+                self.assertEqual(3, reviews.call_count)
+            finally:
+                release.set()
+            (left, _), (right, _) = await asyncio.gather(a, duplicate)
+            left["cards"].clear()
+            self.assertEqual([{"name": "fixture"}], right["cards"])
+            self.assertEqual(3, reviews.call_count)
+            await submit("a")
+            self.assertEqual(4, reviews.call_count)
+
+    async def test_cancelled_review_keeps_its_worker_and_exact_waiter_rechecks_catalog(self):
+        started, release = Event(), Event()
+        source = SimpleNamespace(capability_fingerprints=self.capabilities, matches_runtime_inputs=lambda *_: True)
+
+        def review(*args, **kwargs):
+            if not started.is_set():
+                started.set()
+                if not release.wait(8):
+                    raise AssertionError("Review not released")
+            return {"ok": True}, source
+
+        async def submit():
+            return await self.warmer.review_submission(
+                self.deck, retained_snapshots=tuple, checked_revision=("host", "one"),
+            )
+
+        with patch.object(self.warmer, "review_deck", side_effect=review) as jobs:
+            first = asyncio.create_task(submit())
+            try:
+                self.assertTrue(await asyncio.to_thread(started.wait, 3))
+                follower = asyncio.create_task(submit())
+                await asyncio.sleep(0)
+                first.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await first
+                self.assertFalse(follower.done())
+                self.db.path.with_name("catalog-wal").write_bytes(b"changed")
+            finally:
+                release.set()
+            self.assertEqual({"ok": True}, (await follower)[0])
+            self.assertEqual(2, jobs.call_count)
+
+    async def test_busy_reviews_yield_worker_capacity_and_drain_on_shutdown(self):
+        from server.room_rules import MAX_PARALLEL_REVIEWS
+        entered, release, lock = Event(), Event(), Lock()
+        running = 0
+        peak = 0
+
+        def review(*args, **kwargs):
+            nonlocal running, peak
+            with lock:
+                running += 1
+                peak = max(peak, running)
+                if running == MAX_PARALLEL_REVIEWS:
+                    entered.set()
+            try:
+                if not release.wait(8):
+                    raise AssertionError("Review workers were not released")
+                return {}, None
+            finally:
+                with lock:
+                    running -= 1
+
+        with patch.object(self.warmer, "review_deck", side_effect=review):
+            jobs = [asyncio.create_task(self.warmer.review_submission(self.deck, retained_snapshots=tuple))
+                    for _ in range(20)]
+            try:
+                self.assertTrue(await asyncio.to_thread(entered.wait, 3))
+                self.assertTrue(await asyncio.wait_for(asyncio.to_thread(lambda: True), 2))
+                draining = asyncio.create_task(self.warmer.close())
+                await asyncio.sleep(0)
+                self.assertFalse(draining.done())
+            finally:
+                release.set()
+            await draining
+            self.assertEqual([({}, None)] * 20, await asyncio.gather(*jobs))
+            self.assertEqual(MAX_PARALLEL_REVIEWS, peak)
+            self.assertEqual(0, running)
+            self.assertFalse(self.warmer._reviews)

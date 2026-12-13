@@ -27,6 +27,7 @@ class LibrarySelectionIntent:
     require_graveyard_order: bool = False
     graveyard_orders: GraveyardArrivalOrders | None = None
     committed_graveyard_treasure: bool = False
+    announce_selection: bool = False
 
     def __post_init__(self) -> None:
         if any(

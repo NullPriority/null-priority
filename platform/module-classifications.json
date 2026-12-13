@@ -20143,6 +20143,22 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/event_motion_projection.py",
+      "layer": "application",
+      "owning_subsystem": "legacy_application",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "read_only",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "quorune/event_player_modifier_model.py",
       "layer": "domain",
       "owning_subsystem": "legacy_domain",
@@ -31842,6 +31858,20 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/rules/defender_land_reveal.py",
+      "layer": "rules",
+      "owning_subsystem": "rules_capabilities",
+      "allowed_dependency_layers": [
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
       "file": "quorune/rules/defender_permission_effect.py",
       "layer": "rules",
       "owning_subsystem": "combat_declaration",
@@ -37090,6 +37120,20 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/rules/named_creature_entry_condition.py",
+      "layer": "rules",
+      "owning_subsystem": "rules_capabilities",
+      "allowed_dependency_layers": [
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
       "file": "quorune/rules/named_sacrifice_cost_model.py",
       "layer": "rules",
       "owning_subsystem": "rules_capabilities",
@@ -41207,6 +41251,20 @@
     },
     {
       "file": "quorune/rules/source_entry_discard_exile.py",
+      "layer": "rules",
+      "owning_subsystem": "rules_capabilities",
+      "allowed_dependency_layers": [
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
+      "file": "quorune/rules/source_equipment_quantity.py",
       "layer": "rules",
       "owning_subsystem": "rules_capabilities",
       "allowed_dependency_layers": [
@@ -56848,6 +56906,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/room_artwork_warmup.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/room_codex_backfill.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -57205,5 +57280,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "37ee13796688c833c806af1eb753fd8e4fbebe27e17a3e4df6955279bb9cbbce"
+  "fingerprint": "a796914951a35845046b0eea2059b8f2c3c09577201677110c1637f517abbc3c"
 }

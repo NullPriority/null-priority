@@ -118,8 +118,8 @@ def register_room_deck_routes(app: FastAPI) -> None:
                     "confirmation_fingerprint": legality_confirmation,
                     "issues": legality_issues,
                 }
-            preflight, prepared = await asyncio.to_thread(
-                runtime.room_rules.review_deck, deck, retained_snapshots=runtime.retained_card_databases,
+            preflight, prepared = await runtime.room_rules.review_submission(
+                deck, retained_snapshots=runtime.retained_card_databases,
                 checked_revision=(guest["guest_id"], body.saved_deck_id) if body.saved_deck_id else None,
             )
             saved = await asyncio.to_thread(
@@ -133,6 +133,7 @@ def register_room_deck_routes(app: FastAPI) -> None:
             )
             runtime.room_rules.remember_deck(saved["deck_id"], prepared)
             if not has_integrity_blocker(preflight):
+                runtime.warm_room_artwork(room_id)
                 entries = [entry for entry in deck.entries
                            if entry.board in {"mainboard", "commander"} and entry.quantity > 0]
                 cards = await asyncio.to_thread(

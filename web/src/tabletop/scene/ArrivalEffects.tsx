@@ -7,12 +7,12 @@ import {
 import frost from "../../assets/tabletop/arrival-frost.webp";
 import shatter from "../../assets/tabletop/arrival-shatter.webp";
 import { arrivalDuration, sampleArrivalPose } from "../motion/planPermanentArrivals";
-import type { ArrivalStyle } from "../arrivalAppearance";
+import { entries, type ArrivalStyle } from "../arrivalAppearance";
 import type { ActiveArrival } from "../motion/usePermanentArrivals";
-import { pitch, rectCenter, screenToWorld, type Size } from "./boardLayout";
+import { pitch, placementFace, rectCenter, screenToWorld, type Size } from "./boardLayout";
 
+import { ManaImpact } from "./ManaImpact";
 const decalUrls = { shatter, frost } as const;
-const rimColors = { neutral: "#e9c98f", shatter: "#f4a64d", frost: "#9de6ff" };
 const neverHit = () => undefined;
 
 const vertexShader = [
@@ -33,7 +33,7 @@ const fragmentShader = [
   "void main() {",
   "  vec2 d = abs(vUv - 0.5) * 2.0;",
   "  float edge = max(d.x, d.y);",
-  "  float rim = smoothstep(0.59, 0.638, edge) * (1.0 - smoothstep(0.65, 0.74, edge));",
+  "  float rim = exp(-abs(edge - 0.621) * 32.0) * smoothstep(0.22, 0.61, min(d.x, d.y));",
   "  vec4 image = texture2D(decal, vUv);",
   "  float reveal = 1.0 - smoothstep(spread - 0.12, spread + 0.06, edge);",
   "  float cover = textured * image.a * reveal * 0.8;",
@@ -43,10 +43,12 @@ const fragmentShader = [
   "}",
 ].join("\n");
 
+export const arrivalProgram = { vertexShader, fragmentShader };
+
 function useDecal(style: ArrivalStyle) {
   const [loaded, setLoaded] = useState<{ style: ArrivalStyle; texture: Texture }>();
   useEffect(() => {
-    if (style === "neutral") return;
+    if (style !== "frost" && style !== "shatter") return;
     let current = true;
     const texture = new TextureLoader().load(decalUrls[style], value => {
       if (!current) { value.dispose(); return; }
@@ -76,13 +78,13 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
   const slab = useRef<Group | undefined>(undefined);
   const cache = useMemo(() => new Object3D(), []);
   const uniform = useMemo(() => ({
-    decal: { value: null as Texture | null }, tint: { value: new Color(rimColors[cue.style]) },
+    decal: { value: null as Texture | null }, tint: { value: new Color(entries[cue.style].tint) },
     fade: { value: 0 }, spread: { value: 0 }, textured: { value: 0 },
   }), [cue.style]);
-  const center = screenToWorld(rectCenter(row), size, 0);
+  const center = screenToWorld(rectCenter(row), size, placementFace(row));
   const width = row.width, depth = row.height / Math.cos(pitch);
-  const count = cue.style === "neutral" ? 0 : cue.style === "shatter" ? 8 : 5;
-  const tilt = row.card?.tapped ? Math.PI / 2 : 0;
+  const count = cue.style === "shatter" ? 16 : cue.style === "frost" ? 11 : cue.landing?.kind === "permanent" ? 0 : 13;
+  // Placement dimensions already include the tapped orientation.
 
   useLayoutEffect(() => {
     const target = cue.delay === 0 && cue.count === 1 && (row.stack?.length ?? 1) === 1
@@ -110,7 +112,7 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
   useFrame(() => {
     const clock = gl.domElement.ownerDocument.defaultView?.performance;
     if (!clock) return;
-    const age = clock.now() - cue.started;
+    const age = cue.sampleAt ?? clock.now() - cue.started;
     const pose = sampleArrivalPose(age);
     if (shader.current) {
       shader.current.uniforms.fade.value = age < 0 ? 0 : pose.glow;
@@ -124,12 +126,13 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
       material.opacity = pose.fragments * .9;
       if (mesh.visible) {
         for (let index = 0; index < count; index++) {
-          const angle = (index / count + (cue.seed % 97) / 97) * Math.PI * 2;
-          const range = .57 + pose.spread * .15;
+          const sx = index & 1 ? 1 : -1, sz = index & 2 ? 1 : -1;
           const jitter = ((cue.seed + index * 73) % 19) / 19;
-          const scale = width * (.036 + jitter * .021);
-          cache.position.set(Math.cos(angle) * width * range, pose.arc * width * (.11 + jitter * .13),
-            Math.sin(angle) * depth * range);
+          const range = .48 + pose.spread * (.21 + .38 * jitter);
+          const angle = jitter * 6.28 + sz;
+          const scale = width * (cue.style==="neutral"?.019 + jitter*.017:.035 + jitter*.024);
+          cache.position.set(sx * width * range, pose.arc * width * (.17 + jitter * .19),
+            sz * depth * (.31 + .17 * jitter + pose.spread * .15));
           cache.rotation.set(angle + pose.spread, angle - pose.arc, pose.spread * 1.4);
           cache.scale.set(scale, scale * (cue.style === "frost" ? 1.9 : .86), scale * .82);
           cache.updateMatrix();
@@ -138,10 +141,11 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
         mesh.instanceMatrix.needsUpdate = true;
       }
     }
-    if (age >= 0 && age < arrivalDuration) invalidate();
+    if (cue.sampleAt === undefined && age >= 0 && age < arrivalDuration) invalidate();
   });
 
-  return <group position={[center[0], .12, center[2]]} rotation={[0, tilt, 0]}>
+  return <group position={[center[0], .12, center[2]]}>
+    {cue.landing?.kind==="permanent"&&<ManaImpact cue={cue} width={width} depth={depth}/>}
     <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={neverHit}>
       <planeGeometry args={[width * 1.6, depth * 1.6]} />
       <shaderMaterial ref={shader} uniforms={uniform} vertexShader={vertexShader} fragmentShader={fragmentShader}
@@ -149,7 +153,7 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
     </mesh>
     {geometry && count > 0 && <instancedMesh ref={shards} args={[geometry, undefined, count]} visible={false} frustumCulled={false} raycast={neverHit}>
       <meshStandardMaterial ref={shardMaterial} transparent depthWrite={false} roughness={cue.style === "frost" ? .34 : .72}
-        metalness={.18} color={cue.style === "frost" ? "#c5efff" : "#77624c"} emissive={rimColors[cue.style]}
+        metalness={.18} color={cue.style === "frost" ? "#c5efff" : "#77624c"} emissive={entries[cue.style].tint}
         emissiveIntensity={cue.style === "frost" ? .38 : .23} />
     </instancedMesh>}
   </group>;
@@ -163,10 +167,11 @@ export function ArrivalEffects({ active, size, style, slabs }: {
 }) {
   const texture = useDecal(style);
   const geometry = useMemo(() => ({
+    neutral: new OctahedronGeometry(1),
     shatter: new IcosahedronGeometry(1),
     frost: new OctahedronGeometry(1),
   }), []);
   useEffect(() => () => { Object.values(geometry).forEach(asset => asset.dispose()); }, [geometry]);
   return <>{active.filter(cue => !cue.still).map(cue => <ArrivalBurst key={cue.key} cue={cue} size={size}
-    texture={texture} slabs={slabs} geometry={cue.style === "neutral" ? undefined : geometry[cue.style]} />)}</>;
+    texture={texture} slabs={slabs} geometry={geometry[cue.style === "shatter" || cue.style === "frost" ? cue.style : "neutral"]} />)}</>;
 }

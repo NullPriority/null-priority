@@ -121,12 +121,13 @@ function tokenOracle(entry: EditableDeckEntry, artwork?: DeckArtworkRow): string
 
 export function DeckEditor({
   entries: savedEntries, cardRefs, cardDetails, onChange, onDiscover, rowArtwork, onArtwork, onSelectArtwork, artworkPending = false, rulesReviewRows, rulesFocus, onRulesFocused,
-  browseControls = false, selectionStorageKey, sharedArtwork, sharedArtworkCache, reviewTags, onSuggestReplacement,
+  browseControls = false, selectionStorageKey, sharedArtwork, sharedArtworkCache, reviewTags, onSuggestReplacement, practiceCatalog,
 }: {
   entries: EditableDeckEntry[];
   cardRefs: Record<string, string>;
   cardDetails?: Record<string, DeckCardSummary>;
   browseControls?: boolean;
+  practiceCatalog?: readonly CatalogDeckCard[];
   selectionStorageKey?: string;
   sharedArtwork?: readonly SharedArtworkFace[];
   sharedArtworkCache?: DeckArtworkCache;
@@ -146,7 +147,7 @@ export function DeckEditor({
   const [selectedIndex, setSelectedIndex] = useState(restoredIndex ?? 0);
   const [rememberSelection, setRememberSelection] = useState(restoredIndex !== undefined);
   const [selectedToken, setSelectedToken] = useState<string>();
-  const related = useRelatedDeckTokens(savedEntries, browseControls);
+  const related = useRelatedDeckTokens(savedEntries, browseControls && !practiceCatalog);
   const tokenDetails = useMemo(() => new Map(related.data.tokens.map((token) => [token.oracle_id, token])), [related.data]);
   const automaticTokens = useMemo(() => {
     const represented = new Set(savedEntries.map((entry, index) => tokenOracle(entry, rowArtwork?.get(index))));
@@ -241,7 +242,7 @@ export function DeckEditor({
   const tokenOracleId = entry ? tokenOracle(entry, rowArtwork?.get(selected)) : undefined;
   const printingIdentity = tokenOracleId ?? sourceName;
   const relatedToken = tokenOracleId ? tokenDetails.get(tokenOracleId) : undefined;
-  const printingSearchName = onChange ? sourceName : "";
+  const printingSearchName = onChange && !practiceCatalog ? sourceName : "";
   const includeOtherLanguages = alternateLanguageCard === printingIdentity;
   const pageKey = JSON.stringify([printingIdentity, page, includeOtherLanguages, printingSet]);
   const requestKey = JSON.stringify([pageKey, retry]);
@@ -506,7 +507,8 @@ export function DeckEditor({
   }
 
   return <section className="visual-deck-editor wide" aria-label="Visual deck editor" onKeyDown={navigateCards}>
-    {onChange && onDiscover && <DeckCardSearch boards={boards} onAdd={addCatalogCard} />}
+    {onChange && (onDiscover || practiceCatalog) &&
+      <DeckCardSearch boards={boards} onAdd={addCatalogCard} practiceCatalog={practiceCatalog} />}
     <header className="deck-editor-header">
       <div className="deck-editor-title">
         <h3>Deck editor</h3>
@@ -518,7 +520,9 @@ export function DeckEditor({
               <div><dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></dt><dd>Choose a nearby card</dd></div>
               <div><dt><kbd>Home</kbd> <kbd>End</kbd></dt><dd>Jump to the first or last card</dd></div>
               <div><dt><kbd>/</kbd></dt><dd>Filter this deck</dd></div>
-              {onChange && <div><dt><kbd>A</kbd> / <kbd>P</kbd></dt><dd>Find a card to add / Browse printings</dd></div>}
+              {onChange && (practiceCatalog
+                ? <div><dt><kbd>A</kbd></dt><dd>Find a card to add</dd></div>
+                : <div><dt><kbd>A</kbd> / <kbd>P</kbd></dt><dd>Find a card to add / Browse printings</dd></div>)}
               {onChange && <div><dt><kbd>+</kbd> <kbd>−</kbd> <kbd>Q</kbd></dt><dd>Adjust copies or edit the quantity directly</dd></div>}
               {onChange && <div><dt><kbd>Enter</kbd> / <kbd>Esc</kbd></dt><dd>Choose the focused result / Close the dialog</dd></div>}
             </dl>
@@ -576,7 +580,7 @@ export function DeckEditor({
             <option value="type">Card type</option><option value="quantity">Most copies first</option>
           </>}
         </select></label>
-        {onChange && !onDiscover && <button type="button" onClick={() => {
+        {onChange && !onDiscover && !practiceCatalog && <button type="button" onClick={() => {
           commitEntries([...savedEntries, { name: "", quantity: 1, board: "mainboard", tags: [] }]);
           setQuery("");
           revealBoard("mainboard");
@@ -678,7 +682,7 @@ export function DeckEditor({
           && <p>Unresolved token variants: {related.data.unresolved.join(", ")}.</p>}
       </div>
       {entry && <section className="deck-entry-editor" aria-label="Selected card">
-        <div className="deck-editor-printing">
+        {!practiceCatalog && <div className="deck-editor-printing">
           <div className="deck-editor-art">
             <DeckCardArtwork source={originalPreview ? undefined : activeCustomArt} label={entry.name}
               pending={!originalPreview && artworkPending} cache={artworkCache} fallback={image && !failedImages.includes(image)
@@ -736,7 +740,7 @@ export function DeckEditor({
               onSelect={(printing) => { setOriginalPreview(true); change({ printing }); }} />
             </>}
           </div>
-        </div>
+        </div>}
         {onChange && !tokenOracleId && <>
         <div className="deck-entry-fields">
           <label>Card name<input value={entry.name} required onChange={(event) => {

@@ -1,4 +1,6 @@
-export type SeatEmote = { id: string; seat: string };
+import type { Figure, Preset } from "./figureCatalog";
+export type { Figure, Preset } from "./figureCatalog";
+export type SeatEmote = { id: string; seat: string; preset?: Preset; captionUntil?: number };
 
 export type SeatAvatarObservation = {
   scope: string;
@@ -8,6 +10,7 @@ export type SeatAvatarObservation = {
   online: boolean;
   receivedAt?: number;
   emotes?: readonly SeatEmote[];
+  figures?: Record<string, Figure>;
 };
 
 type SeatAppearance = { id: string; active: boolean; priority: boolean; emote?: SeatEmote };
@@ -16,7 +19,7 @@ export type SeatAvatarVisit = SeatAvatarObservation & SeatAppearance;
 
 export const nodLength = 220;
 export const glintLength = 200;
-export const emoteLength = 260;
+export const emoteLength = 790;
 
 export function planSeatAvatar(previous: SeatAvatarVisit | undefined, next: SeatAvatarVisit, now: number) {
   const live = Boolean(previous && previous.scope === next.scope && previous.online && next.online

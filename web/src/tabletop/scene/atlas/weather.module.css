@@ -1,0 +1,45 @@
+.rain,.water,.heat,.motes,.snow,.sand,.mist,.cloud,.stars,.petal {
+  animation: drift linear infinite;
+  transform-origin: 0 0;
+}
+.rain { animation-name: shower }
+.water { animation-name: swell }
+.heat { animation-name: cinders }
+.stars { animation-name: orbit }
+.sand,.cloud,.mist { animation-name: wind }
+.snow,.petal { animation-direction: reverse }
+@keyframes drift {
+  0% { transform: translate(-8px,105px); opacity:0 }
+  26% { transform: translate(26px,60px); opacity:.74 }
+  64% { transform: translate(-6px,-6px); opacity:.91 }
+  100% { transform: translate(33px,-71px); opacity:0 }
+}
+@keyframes shower {
+  0% { transform:translate(26px,-182px); opacity:0 }
+  18%,73% { opacity:.9 }
+  100% { transform:translate(-28px,196px); opacity:0 }
+}
+@keyframes swell {
+  0% { transform:scale(.16); opacity:0 }
+  18% { opacity:.87 }
+  100% { transform:translate(28px,8px) scale(2.8,2.2); opacity:0 }
+}
+@keyframes cinders {
+  0% { transform:translate(-12px,52px); opacity:0 }
+  25% { transform:translate(12px,8px); opacity:.95 }
+  60% { transform:translate(-4px,-59px); opacity:.63 }
+  100% { transform:translate(35px,-133px); opacity:0 }
+}
+@keyframes orbit {
+  0% { transform:translate(-40px,91px); opacity:0 }
+  28%,53% { opacity:.84 }
+  100% { transform:translate(92px,-82px) rotate(86deg); opacity:0 }
+}
+@keyframes wind {
+  0% { transform: translate(-60px,18px); opacity:0 }
+  30%,48% { opacity:.7 }
+  100% { transform: translate(180px,-28px) rotate(-40deg); opacity:0 }
+}
+@media (prefers-reduced-motion:reduce) {
+  .rain,.water,.heat,.motes,.snow,.sand,.mist,.cloud,.stars,.petal { animation:none; display:none }
+}

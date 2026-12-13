@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { projectedChoiceCards } from "./CardChoiceGrid";
-import { asRecord, CardTile } from "./CardSurface";
+import { asRecord, CardInspector, CardTile } from "./CardSurface";
 import { OrderedPartition } from "./ChoiceForm";
 import {
   choiceCompatibilityErrors, initialChoices, list, orderedPartitionNames,
@@ -87,7 +87,7 @@ export function LibraryLookDecision({
   </form>;
 
   const formBody = (
-    <form className="library-look-form" data-testid="contextual-decision" aria-label={title}
+    <form className="library-look-form" data-single-inspection={docked&&oneCard||undefined} data-testid="contextual-decision" aria-label={title}
       hidden={hidden || undefined} inert={hidden || undefined} style={hidden ? { display: "none" } : undefined}
       onSubmit={(event) => { event.preventDefault(); if (!oneCard) commit(values); }}>
       <header>
@@ -100,7 +100,8 @@ export function LibraryLookDecision({
       </header>
       <div className="library-look-body">
         {oneCard ? <div className="scry-preview library-look-single">
-          {singleCard !== undefined ? <CardTile value={singleCard} view={view} compact onInspect={onInspect} />
+          {singleCard !== undefined ? docked ? <CardInspector value={singleCard} view={view} imageSize="normal" showCurrentKeywords/> :
+            <CardTile value={singleCard} view={view} compact onInspect={onInspect} />
             : <strong>{String(singleOption.label ?? labelFor(singleRef))}</strong>}
         </div> : <OrderedPartition field={field} value={values.cards} labelFor={labelFor} view={view} visual onInspect={onInspect}
           onValue={(cards) => { setValues({ cards }); setErrors([]); }} />}

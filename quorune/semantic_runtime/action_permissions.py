@@ -43,6 +43,7 @@ SOURCE_LOYALTY_INSTANT_CAPABILITY = "activation.permission.self_loyalty_instant"
 CONTROLLED_LOYALTY_TWICE_HANDLER_ID = "permission.action.controlled-planeswalker-loyalty-twice.v1"
 CONTROLLED_LOYALTY_TWICE_CAPABILITY = "activation.permission.controlled_planeswalker_loyalty_twice"
 EQUIP_INSTANT_CAPABILITY = "activation.permission.own_turn_equip_instant"
+ANY_TURN_EQUIP_INSTANT_CAPABILITY = "activation.permission.equip_instant"
 FIRST_EQUIP_ZERO_CAPABILITY = "activation.price.first_equip_zero"
 LIBRARY_TOP_VISIBILITY_HANDLER_ID = (
     "permission.action.library-top-visibility.v1"
@@ -90,6 +91,7 @@ class ActionPermissionKind(StrEnum):
     ACTIVATE_CONTROLLED_LOYALTY_TWICE = "activate_controlled_loyalty_twice"
     ACTIVATE_ENTERED_SOURCE_LOYALTY_AT_INSTANT = "activate_entered_source_loyalty_at_instant"
     ACTIVATE_EQUIP_AT_INSTANT = "activate_equip_at_instant"
+    ACTIVATE_EQUIP_AT_INSTANT_ANY_TURN = "activate_equip_at_instant_any_turn"
     FIRST_EQUIP_ZERO = "first_equip_zero"
     LIBRARY_TOP_VISIBILITY = "library_top_visibility"
     LIBRARY_TOP_ACTION = "library_top_action"
@@ -107,6 +109,10 @@ SOURCE_LOYALTY_INSTANT_HANDLERS = {
 EQUIP_ACTION_PERMISSION_HANDLERS = {
     ActionPermissionKind.ACTIVATE_EQUIP_AT_INSTANT: (
         "permission.action.own-turn-equip-instant.v1", EQUIP_INSTANT_CAPABILITY,
+        ("101.1", "117.1b", "602.5d", "611.3a", "702.6a"),
+    ),
+    ActionPermissionKind.ACTIVATE_EQUIP_AT_INSTANT_ANY_TURN: (
+        "permission.action.equip-instant.v1", ANY_TURN_EQUIP_INSTANT_CAPABILITY,
         ("101.1", "117.1b", "602.5d", "611.3a", "702.6a"),
     ),
     ActionPermissionKind.FIRST_EQUIP_ZERO: (

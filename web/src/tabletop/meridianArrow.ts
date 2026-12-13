@@ -1,4 +1,4 @@
-export type Bounds = { left: number; top: number; right: number; bottom: number; portrait?: boolean };
+export type Bounds = { left: number; top: number; right: number; bottom: number; stackRow?: boolean; portrait?: boolean; fieldCard?: boolean };
 type Point = { x: number; y: number };
 
 export function center(bounds: Bounds): Point {
@@ -28,6 +28,7 @@ export function drawMeridianArrow(
   color?: string,
   direct = false,
   kind: LinkStyle = "target",
+  joined = false,
 ) {
   const height = ctx.canvas.clientHeight;
   const unit = Math.max(1, Math.min(3.4, viewportWidth / 1366, height / 768));
@@ -88,6 +89,16 @@ export function drawMeridianArrow(
       c2 = { x: to.x + side * reach * 0.43, y: to.y - 8 * unit };
     }
   }
+  if (from.stackRow && !stackLink && !direct && target.right < from.left) {
+    // Leave the row through its left edge so the viewer and its text stay clear.
+    start = { x: from.left - 3.7 * unit, y: o.y };
+    const run = Math.min(160 * unit, Math.abs(to.x - start.x) * .38);
+    c1 = { x: start.x - run, y: start.y };
+    if (target.portrait) c2 = { x: to.x + run * .72, y: to.y + (to.y < o.y ? 1 : -1) * run * .44 };
+  }
+  // Trace and combat links still meet the border. Spell and ability tips
+  // point at the artwork, even for sideways cards and adjacent permanents.
+  if (kind === "target" && target.fieldCard && !stackLink) to=end;
   const length = Math.hypot(to.x - start.x, to.y - start.y);
   if (length < 6) return false;
   const compact = direct || stackLink;
@@ -201,6 +212,7 @@ export function drawMeridianArrow(
   ctx.fill();
   ctx.restore();
 
+  if(joined)return true;
   ctx.save();
   ctx.translate(start.x, start.y);
   ctx.scale(size, size);
@@ -215,5 +227,66 @@ export function drawMeridianArrow(
   ctx.fillStyle = white;
   ctx.fillRect(-1.8, -1.8, 3.6, 3.6);
   ctx.restore();
+  return true;
+}
+
+// For a full attacking rank, keep each source leg distinct but converge
+// into one short arrow at the receiving portrait. Nearby or split rows
+// retain the individual routes.
+export function drawAttackGroup(ctx:CanvasRenderingContext2D, cards:Bounds[], target:Bounds, width:number, obstructions:Bounds[]){
+  if(cards.length<3 || !target.portrait)return false;
+  const height=ctx.canvas.clientHeight;
+  const unit=Math.max(1,Math.min(3.4,width/1366,height/768));
+  const end=center(target);
+  const starts=cards.map(center);
+  const ySign=end.y<height*.32?1:-1;
+  if(starts.some(a=>(a.y-end.y)*ySign<125*unit))return false;
+  const xSign=starts.reduce((sum,a)=>sum+a.x-end.x,0)<0?-1:1;
+  const radius=(target.right-target.left)*.5+2.8*unit;
+  const reach=Math.min(62*unit,Math.min(...starts.map(a=>Math.abs(a.y-end.y)))*.27);
+  const rise=ySign>0?.47:-.71;
+  const tip={x:end.x+xSign*radius*Math.sqrt(1-rise*rise),y:end.y+radius*rise};
+  const open=(p:Point)=>p.x>18*unit&&p.x<width-18*unit&&p.y>12*unit&&p.y<height-12*unit&&obstructions.every(b=>
+    p.x<b.left-unit*8||p.x>b.right+unit*8||p.y<b.top-unit*8||p.y>b.bottom+unit*8);
+  let joint:Point|undefined;
+  for(const scale of [1,1.35,.77,.52,1.67]){
+    for(const tilt of [rise,ySign*.41,ySign*.86,ySign*.23,ySign*.96]){
+      const candidate={x:tip.x+xSign*reach*scale*Math.sqrt(1-tilt*tilt),y:tip.y+tilt*reach*scale};
+      if(open(candidate)&&open({x:candidate.x*.66+tip.x*.34,y:candidate.y*.66+tip.y*.34})){
+        joint=candidate;
+        break;
+      }
+    }
+    if(joint)break;
+  }
+  if(!joint)return false;
+  const anchors=cards.map((bounds,i)=>({x:starts[i].x,y:ySign>0?bounds.top-unit*4.6:bounds.bottom+unit*4.6}));
+  if(anchors.some(p=>(p.y-joint!.y)*ySign<42*unit))return false;
+  const path=new Path2D();
+  for(const p of anchors){
+    path.moveTo(p.x,p.y);
+    path.bezierCurveTo(p.x,p.y+(joint.y-p.y)*.44,
+      joint.x+(p.x-joint.x)*.24,joint.y+(p.y-joint.y)*.18,joint.x,joint.y);
+  }
+  const ink=ctx.createLinearGradient(joint.x,joint.y,joint.x,anchors[0].y);
+  ink.addColorStop(0,"#ffedaa");ink.addColorStop(.72,"#ffab51");ink.addColorStop(1,"#ffe1a3");
+  ctx.save();
+  ctx.lineCap="round";ctx.lineJoin="round";
+  ctx.shadowColor="#8d481c";ctx.shadowBlur=4*unit;
+  ctx.strokeStyle="#301708e8";ctx.lineWidth=4.1*unit;ctx.stroke(path);
+  ctx.shadowBlur=0;
+  ctx.strokeStyle=ink;ctx.lineWidth=2.05*unit;ctx.stroke(path);
+  for(const p of anchors){
+    ctx.beginPath();ctx.arc(p.x,p.y,3.8*unit,0,2*Math.PI);
+    ctx.fillStyle="#16252a";ctx.strokeStyle="#ffe095";ctx.lineWidth=1.65*unit;
+    ctx.fill();ctx.stroke();
+  }
+  ctx.restore();
+  // Continue into the arrowhead without a second source-circle on the
+  // merge point, which would otherwise look like another attacking card.
+  const length=Math.hypot(joint.x-tip.x,joint.y-tip.y);
+  const x=joint.x+(joint.x-tip.x)*4.2*unit/length;
+  const y=joint.y+(joint.y-tip.y)*4.2*unit/length;
+  drawMeridianArrow(ctx,{left:x,right:x,top:y,bottom:y},target,false,false,width,"#ffcb76",true,"attack",true);
   return true;
 }

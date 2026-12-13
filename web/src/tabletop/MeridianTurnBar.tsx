@@ -5,6 +5,8 @@ import { PRIORITY_STOPS, type PriorityStop } from "../tableAutomation";
 import type { OpponentView, TablePreferences } from "../tablePreferences";
 import type { TableRenderer } from "../table/session/tablePort";
 import styles from "./meridianTurnBar.module.css";
+import { beforePriorityDestination, type PriorityDestination } from "./priorityAdvance";
+import { MasterVolume } from "./audio/AudioControls";
 
 type Seat = Exclude<OpponentView, "all">;
 type StopColumn = Readonly<{ label: string; steps: readonly PriorityStop[] }>;
@@ -50,20 +52,33 @@ function toggleStops(preferences: TablePreferences, steps: readonly PriorityStop
   return { ...preferences, priorityStops: [...global], seatPriorityStops: scoped };
 }
 
-export function MeridianTurnBar({ value, toolbar, preferences, seats, onUpdate, holding }: {
+const jumpTo: Partial<Record<MacroPhase, PriorityDestination>> = {
+  main1: "precombat_main", combat: "combat", main2: "postcombat_main", end: "ending",
+};
+
+export function MeridianTurnBar({ value, toolbar, preferences, seats, onUpdate, holding, onAdvance }: {
   value: TurnPresentationInput;
   toolbar: ReactNode;
   preferences: TablePreferences;
   seats: readonly string[];
   onUpdate?: (update: (before: TablePreferences) => TablePreferences) => void;
   holding?: string;
+  onAdvance?: (target: PriorityDestination) => void;
 }) {
   const turn = presentTurn(value);
+  const seat = tableSeat(value.activeSeat);
+  const opening = value.turnSequence === 0;
+  const number = value.personalTurn ?? (value.turnSequence === 1 ? 1 : undefined);
+  const label = opening ? "Opening hands" : number ? `Turn ${number} · ${seat ?? "Table"}`
+    : seat ? `Seat ${seat}’s turn` : "Turn";
+  const short = opening ? "Start" : number ? `T${number} · ${seat ?? "–"}` : seat ?? "–";
   const availableSeats = seats.flatMap(seat => tableSeat(seat) ?? []);
   const launcher = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<MacroPhase>();
   const stops = open ? columns(open) : [];
+  const future = open && jumpTo[open];
+  const destination = future && beforePriorityDestination(value.phase, future) ? future : undefined;
 
   useLayoutEffect(() => {
     const button = launcher.current;
@@ -79,8 +94,8 @@ export function MeridianTurnBar({ value, toolbar, preferences, seats, onUpdate, 
   return <section className={styles.hud} data-testid="turn-status" data-meridian-turn aria-label="Current turn and priority">
     <div className={styles.timeline}>
       <div className={styles.turnInfo}>
-        <strong data-testid="active-turn-label" data-seat={tableSeat(value.activeSeat)}>{value.turnSequence > 0
-          ? "Turn " + value.turnSequence + " · " + (value.activeSeat || "Table") : "Opening hands"}</strong>
+        <strong data-testid="active-turn-label" data-seat={seat} data-turn-sequence={value.turnSequence}
+          data-short={short}>{label}</strong>
         <small data-testid="priority-label" data-seat={tableSeat(value.prioritySeat)}>{holding ?? turn.priority}</small>
       </div>
       <ol className={styles.phases} data-testid="phase-rail" aria-label="Turn phases">
@@ -92,6 +107,7 @@ export function MeridianTurnBar({ value, toolbar, preferences, seats, onUpdate, 
             <button type="button" disabled={!onUpdate} data-held-phase={marked || undefined}
               aria-current={phase.state === "current" ? "step" : undefined}
               aria-expanded={onUpdate ? open === phase.id : undefined}
+              aria-description={onUpdate ? "Set priority stops for " + phase.label : undefined}
               title={phase.state === "current" ? turn.exactStep : undefined}
               onClick={event => {
                 if (open === phase.id) menu.current?.hidePopover();
@@ -102,6 +118,7 @@ export function MeridianTurnBar({ value, toolbar, preferences, seats, onUpdate, 
       </ol>
       <small hidden data-testid="exact-step-label">{turn.exactStep}</small>
     </div>
+    <MasterVolume />
     <div className={styles.toolbar}>{toolbar}</div>
     {open && onUpdate && <div ref={menu} className={styles.phaseMenu} data-testid="meridian-phase-stops"
       aria-label={(open === "combat" ? "Combat" : turn.rail.find(phase => phase.id === open)?.label) + " priority stops"}
@@ -123,6 +140,10 @@ export function MeridianTurnBar({ value, toolbar, preferences, seats, onUpdate, 
             onClick={() => onUpdate(before => toggleStops(before, steps, availableSeats))}>Every</button>
         </div>
       </div>)}
+      {onAdvance && destination && <button className={styles.advance} type="button"
+        onClick={() => { menu.current?.hidePopover(); launcher.current?.focus({preventScroll:true}); onAdvance(destination); }}>
+        Pass to {turn.rail.find(item => item.id === open)?.label}
+      </button>}
     </div>}
   </section>;
 }

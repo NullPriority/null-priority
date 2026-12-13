@@ -10,6 +10,37 @@ from typing import Literal, NamedTuple, NotRequired, TypedDict
 
 from .carddb import CardDatabase
 from .discard_effect_origin import DiscardEffectOrigin
+from .event_motion_projection import (
+    CombatMotionEndpoint as CombatMotionEndpoint,
+    DamageMotionHit as DamageMotionHit,
+    CombatMotionHit as CombatMotionHit,
+    EffectDamageMotion as EffectDamageMotion,
+    CombatMotion as CombatMotion,
+    _public_damage_permanent as _public_damage_permanent,
+    public_effect_damage_motion as public_effect_damage_motion,
+    public_combat_motion as public_combat_motion,
+    StackArrival as StackArrival,
+    StackMotion as StackMotion,
+    public_stack_motion as public_stack_motion,
+    DrawMotion as DrawMotion,
+    LandMotion as LandMotion,
+    _motion_incarnations as _motion_incarnations,
+    project_draw_motion as project_draw_motion,
+    project_land_motion as project_land_motion,
+    MillMotion as MillMotion,
+    DepartureMotion as DepartureMotion,
+    PublicZonePosition as PublicZonePosition,
+    PublicSpellPosition as PublicSpellPosition,
+    public_spell_positions as public_spell_positions,
+    public_zone_positions as public_zone_positions,
+    EntryHistoryBoundary as EntryHistoryBoundary,
+    entry_history_boundary as entry_history_boundary,
+    attach_permanent_entries as attach_permanent_entries,
+    attach_stack_arrivals as attach_stack_arrivals,
+    attach_resolved_damage as attach_resolved_damage,
+    attach_public_zone_transfers as attach_public_zone_transfers,
+    project_departure_motion as project_departure_motion,
+)
 from .model import CardInstance, Event, GameState, StackItem
 from .permissions import is_public_visibility
 from .turn_history_model import DRAWN_HAND_CARD_EVENT, LAND_PLAY_HISTORY_EVENT, TurnHistoryEvent
@@ -305,481 +336,6 @@ def committed_damage_hits(event: Event) -> list[tuple[str, str, int]]:
     ]
 
 
-class CombatMotionEndpoint(TypedDict):
-    kind: Literal["seat", "card"]
-    ref: str
-
-
-class DamageMotionHit(TypedDict):
-    recipient: CombatMotionEndpoint
-    amount: int
-
-
-class CombatMotionHit(DamageMotionHit):
-    source: NotRequired[CombatMotionEndpoint]
-
-
-class EffectDamageMotion(TypedDict):
-    v: Literal[1]
-    kind: Literal["effect_damage"]
-    hits: list[DamageMotionHit]
-
-
-class CombatMotion(TypedDict):
-    v: Literal[1]
-    kind: Literal["hits"]
-    turn: int
-    step: int
-    firstStrike: bool
-    hits: list[CombatMotionHit]
-
-
-def _public_damage_permanent(
-    state: GameState, hit: Mapping[str, Any], role: Literal["source", "target"],
-    public_card: Callable[[CardInstance], bool],
-) -> CardInstance | None:
-    identity = hit.get(f"{role}_object_id")
-    card = state.cards.get(identity) if isinstance(identity, str) else None
-    if (card is None or card.zone != "battlefield" or card.face_down or card.phased_out
-            or card.ref != hit.get(role) or card.logical_object_id != hit.get(f"{role}_logical_object_id")
-            or not public_card(card)):
-        return None
-    return card
-
-
-def _combat_motion_card(
-    state: GameState, hit: Mapping[str, Any], role: Literal["source", "target"],
-    public_card: Callable[[CardInstance], bool],
-) -> CombatMotionEndpoint | None:
-    card = _public_damage_permanent(state, hit, role, public_card)
-    return {"kind": "card", "ref": card.ref} if card is not None else None
-
-
-def _damage_motion_recipient(
-    state: GameState, event: Event, row: Mapping[str, Any], public_card: Callable[[CardInstance], bool],
-) -> CombatMotionEndpoint | None:
-    target = row.get("target")
-    if row.get("target_kind") == "player":
-        if (isinstance(target, str) and target in state.players and target in event.changed_players
-                and row.get("player") == target and row.get("target_object_id") is None
-                and row.get("target_logical_object_id") is None):
-            return {"kind": "seat", "ref": target}
-    elif row.get("target_kind") == "permanent" and row.get("target_object_id") in event.changed_objects:
-        return _combat_motion_card(state, row, "target", public_card)
-    return None
-
-
-def public_effect_damage_motion(
-    state: GameState, event: Event, public_card: Callable[[CardInstance], bool],
-) -> EffectDamageMotion | None:
-    """Project dealt amounts without identifying an effect's source or authority."""
-    if event.code != "effect.damage" or not is_public_visibility(event.visibility, state.players):
-        return None
-    rows = event.details.get("damage_events")
-    if rows is None:
-        rows = (event.details.get("damage_event"),)
-    if not isinstance(rows, (list, tuple)) or len(rows) > 32:
-        return None
-    hits: list[DamageMotionHit] = []
-    for row in rows:
-        if (not isinstance(row, Mapping) or row.get("combat") is not False
-                or row.get("damage_step") is not None or row.get("first_strike_step") is not False):
-            return None
-        amount = row.get("amount")
-        if type(amount) is not int or not 0 <= amount <= (1 << 53) - 1:
-            return None
-        if amount and (recipient := _damage_motion_recipient(state, event, row, public_card)):
-            hits.append({"recipient": recipient, "amount": amount})
-    return {"v": 1, "kind": "effect_damage", "hits": hits} if hits else None
-
-
-def public_combat_motion(
-    state: GameState, event: Event, public_card: Callable[[CardInstance], bool],
-) -> CombatMotion | None:
-    """Keep only committed damage to public seats and continuous public board objects."""
-    if event.code != "combat.damage" or not is_public_visibility(event.visibility, state.players):
-        return None
-    step = event.details.get("damage_step")
-    first = event.details.get("first_strike_step")
-    rows = event.details.get("damage_events")
-    if (type(step) is not int or step not in {1, 2} or type(first) is not bool
-            or not 1 <= event.turn_sequence <= (1 << 53) - 1
-            or not isinstance(rows, (list, tuple)) or len(rows) > 32):
-        return None
-    hits: list[CombatMotionHit] = []
-    for row in rows:
-        if (not isinstance(row, Mapping) or row.get("combat") is not True
-                or type(row.get("damage_step")) is not int or row["damage_step"] != step
-                or row.get("first_strike_step") is not first):
-            return None
-        amount = row.get("amount")
-        if type(amount) is not int or not 0 <= amount <= (1 << 53) - 1:
-            return None
-        if not amount:
-            continue
-        recipient = _damage_motion_recipient(state, event, row, public_card)
-        if recipient is None:
-            continue
-        source = (_combat_motion_card(state, row, "source", public_card)
-                  if row.get("source_zone") == "battlefield" else None)
-        hit: CombatMotionHit = {"recipient": recipient, "amount": amount}
-        if source is not None:
-            hit["source"] = source
-        hits.append(hit)
-    return {"v": 1, "kind": "hits", "turn": event.turn_sequence, "step": step, "firstStrike": first, "hits": hits} if hits else None
-
-
-class StackArrival(TypedDict):
-    ref: str
-    seat: str
-    zone: Literal["bf", "gy", "ex", "cmd"]
-
-
-class StackMotion(TypedDict):
-    v: Literal[1]
-    kind: Literal["stack"]
-    ref: str
-    did_not_resolve: NotRequired[Literal[True]]
-    arrival: NotRequired[StackArrival]
-
-
-_STACK_MOTION_ADDITIONS = {
-    "stack.cast": "spell",
-    "stack.activate": "activated_ability",
-    "stack.trigger": "triggered_ability",
-}
-_STACK_MOTION_REMOVALS = {"stack.resolve", "stack.counter"}
-
-
-def public_stack_motion(
-    state: GameState, event: Event, live: Mapping[str, StackItem],
-    stack_commit: Callable[[Event, object], Event | None], public_card: Callable[[CardInstance], bool],
-) -> StackMotion | None:
-    """Export only the public stack ref needed to match an observed row."""
-    code = event.code
-    if code not in _STACK_MOTION_ADDITIONS and code not in _STACK_MOTION_REMOVALS and code != "stack.copy":
-        return None
-    ref = event.details.get("copy_stack" if code == "stack.copy" else "stack")
-    if (not isinstance(ref, str) or not 2 <= len(ref) <= 24 or ref[0] != "S"
-            or not ref[1:].isascii() or not ref[1:].isdecimal()
-            or not is_public_visibility(event.visibility, state.players)):
-        return None
-    item = live.get(ref)
-    commit = stack_commit(event, ref)
-    if code in _STACK_MOTION_REMOVALS:
-        if item is not None or commit is None or commit.event_id >= event.event_id:
-            return None
-    else:
-        if (item is None or commit is not event or item.controller != event.actor
-                or not is_public_visibility(item.visibility, state.players)):
-            return None
-        matches_kind = (item.kind == "spell_copy" or bool(item.context.get("copied_from_stack"))
-                        if code == "stack.copy" else item.kind == _STACK_MOTION_ADDITIONS[code])
-        card = state.cards.get(item.card_object_id) if item.card_object_id else None
-        if not matches_kind or (item.card_object_id and (card is None or card.face_down or not public_card(card))):
-            return None
-    motion: StackMotion = {"v": 1, "kind": "stack", "ref": ref}
-    if code == "stack.counter" and event.details.get("reason") == "all targets illegal on resolution":
-        motion["did_not_resolve"] = True
-    return motion
-
-
-class DrawMotion(TypedDict):
-    v: Literal[1]
-    kind: Literal["draw"]
-    count: int
-    ref: NotRequired[str]
-
-
-class LandMotion(TypedDict):
-    v: Literal[1]
-    kind: Literal["land"]
-    ref: str
-
-
-def _motion_incarnations(state: GameState, event_kind: str) -> set[tuple[str | None, str | None]]:
-    history = state.turn_history
-    if history is None or history.schema_version != 1 or history.turn_sequence != state.turn_sequence:
-        return set()
-    return {(fact.actor, fact.object_incarnation) for fact in history.events if fact.kind == event_kind}
-
-
-def _movement_card(state: GameState, event: Event, ref: object, destination: str) -> CardInstance | None:
-    card = state.cards.get(event.changed_objects[0]) if len(event.changed_objects) == 1 else None
-    if card is not None and card.zone == destination and card.ref == ref and not card.face_down and not card.phased_out:
-        return card
-    return None
-
-
-def project_draw_motion(
-    state: GameState, event: Event, receipt: Event | None, principal: str,
-    drawn: set[tuple[str | None, str | None]],
-) -> DrawMotion | None:
-    count = event.details.get("count")
-    if event.actor not in state.players or type(count) is not int or not 1 <= count <= 64:
-        return None
-    motion: DrawMotion = {"v": 1, "kind": "draw", "count": count}
-    # The engine records the private receipt immediately after the public draw.
-    # Share a ref only with the drawer, and only while that incarnation is in hand.
-    if (count == 1 and principal == f"pilot:{event.actor}" and receipt is not None
-            and receipt.code == "card.draw.private" and receipt.event_id == event.event_id + 1
-            and receipt.actor == event.actor and receipt.revision == event.revision
-            and receipt.turn_sequence == event.turn_sequence == state.turn_sequence
-            and event.actor in receipt.visibility):
-        refs = receipt.details.get("objects")
-        card = _movement_card(state, receipt, refs[0], "hand") if isinstance(refs, (tuple, list)) and len(refs) == 1 else None
-        if card is not None and card.owner == event.actor and (event.actor, card.logical_object_id) in drawn:
-            motion["ref"] = card.ref
-    return motion
-
-
-def project_land_motion(
-    state: GameState, event: Event, played: set[tuple[str | None, str | None]],
-    public_card: Callable[[CardInstance], bool],
-) -> LandMotion | None:
-    if event.actor not in state.players or event.turn_sequence != state.turn_sequence:
-        return None
-    card = _movement_card(state, event, event.details.get("object"), "battlefield")
-    if (card is not None and card.controller == event.actor and (event.actor, card.logical_object_id) in played
-            and public_card(card)):
-        return {"v": 1, "kind": "land", "ref": card.ref}
-    return None
-
-
-class MillMotion(TypedDict):
-    v: Literal[1]
-    kind: Literal["mill"]
-    count: int
-    seat: str
-
-
-class DepartureMotion(TypedDict):
-    v: Literal[1]
-    kind: Literal["depart"]
-    ref: str
-    to: NotRequired[Literal["gy", "ex", "cmd"]]
-    seat: NotRequired[str]
-
-
-_MOTION_PUBLIC_PILES: dict[str, Literal["gy", "ex", "cmd"]] = {
-    "graveyard": "gy", "exile": "ex", "command": "cmd",
-}
-
-
-_MOTION_TRANSFER_ZONES = {**_MOTION_PUBLIC_PILES, "battlefield": "bf"}
-
-
-class PublicZonePosition(NamedTuple):
-    ref: str
-    seat: str
-    zone: str
-    counter: int
-
-
-class PublicSpellPosition(NamedTuple):
-    object_id: str
-    ref: str
-    controller: str
-    counter: int
-
-
-def public_spell_positions(
-    state: GameState, public_card: Callable[[CardInstance], bool],
-) -> dict[str, PublicSpellPosition]:
-    """Link an observed public spell row to its physical card on the cursor."""
-    return {
-        item.ref: PublicSpellPosition(card.object_id, card.ref, item.controller, card.zone_change_counter)
-        for item in state.stack if item.kind == "spell"
-        and is_public_visibility(item.visibility, state.players)
-        and (card := state.cards.get(item.card_object_id)) is not None and card.zone == "stack"
-        and card.is_card_object and not card.face_down and public_card(card)
-    }
-
-
-def public_zone_positions(
-    state: GameState, public_card: Callable[[CardInstance], bool],
-) -> dict[str, PublicZonePosition]:
-    """Keep incarnation facts on the delivery cursor, outside the wire snapshot."""
-    return {
-        object_id: PublicZonePosition(card.ref, seat, zone, card.zone_change_counter)
-        for seat, player in state.players.items() if player.in_game
-        for zone in _MOTION_TRANSFER_ZONES
-        for object_id in player.zones[zone]
-        if (card := state.cards.get(object_id)) is not None and card.zone == zone
-        and not card.face_down and not card.phased_out and public_card(card)
-    }
-
-
-def _committed_motion_event(state: GameState, row: dict[str, Any]) -> Event | None:
-    index = bisect_left(state.events, row["id"], key=lambda event: event.event_id)
-    if index == len(state.events):
-        return None
-    event = state.events[index]
-    if event.event_id == row["id"] and event.code == row["c"] and event.revision == state.revision:
-        return event
-    return None
-
-
-class EntryHistoryBoundary(NamedTuple):
-    turn: int
-    length: int
-    last: TurnHistoryEvent | None
-
-
-def entry_history_boundary(state: GameState) -> EntryHistoryBoundary | None:
-    history = state.turn_history
-    if history is None or history.schema_version != 1 or history.turn_sequence != state.turn_sequence:
-        return None
-    return EntryHistoryBoundary(history.turn_sequence, len(history.events), history.events[-1] if history.events else None)
-
-
-_ENTRY_CUE_EVENTS = {"land.play", "stack.resolve", "zone.move", "token.create"}
-
-
-def attach_permanent_entries(
-    state: GameState, rows: list[dict[str, Any]], previous: EntryHistoryBoundary | None,
-    before: Mapping[str, PublicZonePosition], current: Mapping[str, PublicZonePosition],
-) -> None:
-    """Only newly committed entry history can label a visible battlefield arrival."""
-    history = state.turn_history
-    if (previous is None or history is None or history.schema_version != 1
-            or history.turn_sequence != state.turn_sequence
-            or history.turn_sequence not in {previous.turn, previous.turn + 1}):
-        return
-    entries_row = next((row for row in reversed(rows)
-                        if row.get("pub") is True and row["c"] in _ENTRY_CUE_EVENTS
-                        and _committed_motion_event(state, row) is not None), None)
-    if entries_row is None:
-        return
-    start = previous.length if history.turn_sequence == previous.turn else 0
-    if (start > len(history.events) or len(history.events) - start > 256
-            or (start and history.events[start - 1] != previous.last)):
-        return
-    recent = history.events[start:]
-    departed = {fact.object_incarnation for fact in recent if fact.kind == "permanent_left"}
-    arrivals: dict[str, dict[str, str]] = {}
-    for fact in recent:
-        if fact.kind != "permanent_entered" or not fact.object_incarnation:
-            continue
-        object_id = fact.object_incarnation.rpartition("@")[0]
-        live = current.get(object_id)
-        if (live is None or live.zone != "battlefield" or fact.actor != live.seat
-                or fact.object_incarnation != f"{object_id}@{live.counter}"):
-            continue
-        old = before.get(object_id)
-        if old and old.zone == "battlefield" and (
-                old.counter == live.counter or f"{object_id}@{old.counter}" not in departed):
-            continue
-        arrivals[live.ref] = {"ref": live.ref, "seat": live.seat}
-    if 0 < len(arrivals) <= 64:
-        entries_row["entry_cues"] = {"v": 1, "cards": list(arrivals.values())}
-
-
-def attach_stack_arrivals(
-    state: GameState, rows: list[dict[str, Any]], previous: Mapping[str, PublicSpellPosition],
-    current: Mapping[str, PublicZonePosition],
-) -> None:
-    for row in rows:
-        code = row["c"]
-        if row.get("pub") is not True or code not in _STACK_MOTION_REMOVALS:
-            continue
-        motion = row.get("motion")
-        if motion is None or motion["kind"] != "stack":
-            continue
-        spell = previous.get(motion["ref"])
-        event = _committed_motion_event(state, row)
-        if (spell is None or event is None or event.details.get("stack") != motion["ref"]
-                or (code == "stack.resolve" and event.actor != spell.controller)):
-            continue
-        destination = current.get(spell.object_id)
-        if destination is None or destination.ref != spell.ref:
-            continue
-        # The engine preserves the cast incarnation on stack-to-battlefield
-        # entry. A move to a pile advances it once.
-        expected_counter = spell.counter + (destination.zone != "battlefield")
-        if destination.counter != expected_counter:
-            continue
-        motion["arrival"] = {
-            "ref": destination.ref, "seat": destination.seat, "zone": _MOTION_TRANSFER_ZONES[destination.zone],
-        }
-
-
-def attach_public_zone_transfers(
-    state: GameState, rows: list[dict[str, Any]],
-    previous: Mapping[str, PublicZonePosition], current: Mapping[str, PublicZonePosition],
-) -> None:
-    """Annotate live rows only when exactly one committed public move joins both views."""
-    for row in rows:
-        code = row["c"]
-        if row.get("pub") is not True or "motion" in row or code not in {"zone.move", "state.commander_zone"}:
-            continue
-        event = _committed_motion_event(state, row)
-        if event is None or len(event.changed_objects) != 1:
-            continue
-        object_id = event.changed_objects[0]
-        origin, destination = previous.get(object_id), current.get(object_id)
-        if (origin is None or destination is None or origin.zone not in _MOTION_PUBLIC_PILES
-                or destination.zone == origin.zone or destination.ref != origin.ref
-                or destination.counter != origin.counter + 1):
-            continue
-        details = event.details
-        if code == "state.commander_zone":
-            if (details.get("choice") != "command" or details.get("commander") != destination.ref
-                    or details.get("origin") != origin.zone or details.get("destination") != "command"
-                    or origin.zone not in {"graveyard", "exile"} or destination.zone != "command"
-                    or event.actor != origin.seat or event.actor != destination.seat
-                    or not state.cards[object_id].is_commander):
-                continue
-        elif (details.get("object") != destination.ref or details.get("from") != origin.zone
-                or details.get("to") != destination.zone):
-            continue
-        row["motion"] = {
-            "v": 1, "kind": "transfer", "ref": destination.ref,
-            "from": {"seat": origin.seat, "zone": _MOTION_TRANSFER_ZONES[origin.zone]},
-            "to": {"seat": destination.seat, "zone": _MOTION_TRANSFER_ZONES[destination.zone]},
-        }
-
-
-def project_departure_motion(
-    state: GameState, event: Event, departed: set[tuple[str | None, str | None]],
-    public_card: Callable[[CardInstance], bool],
-) -> DepartureMotion | None:
-    ref = event.details.get("object")
-    destroying = event.code == "permanent.destroyed"
-    destination = event.details.get("destination" if destroying else "to")
-    if (event.turn_sequence != state.turn_sequence or not isinstance(ref, str) or not ref
-            or len(event.changed_objects) != 1 or not isinstance(destination, str)
-            or destination == "battlefield" or (not destroying and event.details.get("from") != "battlefield")):
-        return None
-    object_id = event.changed_objects[0]
-    card = state.cards.get(object_id)
-    motion: DepartureMotion = {"v": 1, "kind": "depart", "ref": ref}
-    if card is None:
-        # A ceased token has no current pile or artwork. The committed
-        # destruction can still match its previously observed public row.
-        return motion if destroying and any(
-            incarnation is not None and incarnation.rpartition("@")[0] == object_id for _, incarnation in departed
-        ) else None
-    if card.ref != ref or card.zone_change_counter < 1:
-        return None
-    if card.zone == "battlefield":
-        # The physical ref can return during the same accepted update.
-        # Preserve the public continuity break without a destination.
-        returned = any(incarnation is not None and incarnation.rpartition("@")[0] == object_id
-                       and incarnation != card.logical_object_id for _, incarnation in departed)
-        return motion if returned and not card.face_down and public_card(card) else None
-    if card.zone != destination:
-        return None
-    previous = f"{object_id}@{card.zone_change_counter - 1}"
-    if not any(incarnation == previous for _, incarnation in departed):
-        return None
-    pile = _MOTION_PUBLIC_PILES.get(card.zone)
-    if pile is not None and not card.face_down and public_card(card) and card.owner in state.players:
-        motion["to"], motion["seat"] = pile, card.owner
-        return motion
-    return motion if destroying else None
-
-
 def live_event_tail(
     state: GameState, *, after: int, principal: str, visible_to_viewer: Callable[[Event], bool],
     is_public: Callable[[Event], bool], describe: Callable[[Event, bool], CardEventPresentation],
@@ -828,7 +384,7 @@ def live_event_tail(
                 if (isinstance(seat, str) and seat in state.players and seat in event.changed_players
                         and type(count) is int and 1 <= count <= (1 << 53) - 1):
                     motion = {"v": 1, "kind": "mill", "count": count, "seat": seat}
-            elif row.code == "permanent.destroyed" or row.code == "zone.move" and event.details.get("from") == "battlefield":
+            elif row.code in {"permanent.destroyed", "permanent.exile"} or row.code == "zone.move" and event.details.get("from") == "battlefield":
                 if departed is None:
                     departed = _motion_incarnations(state, "permanent_left")
                 motion = project_departure_motion(state, event, departed, public_card)
@@ -937,6 +493,19 @@ def public_attack_summary(event: Event, label_for: Callable[[str], str]) -> str:
 
 def public_damage_summary(event: Event, label_for: Callable[[str], str]) -> str:
     hits = committed_damage_hits(event)
+    if event.code == "effect.damage.fixed_set":
+        if not hits:
+            return "No damage was dealt."
+        counts = {target for _, target, _ in hits}
+        sources = {source for source, _, _ in hits}
+        amounts = {amount for _, _, amount in hits}
+        if len(sources) == 1 and len(counts) == len(hits) and len(counts) > 1:
+            subject = label_for(hits[0][0])
+            if subject == "an object":
+                subject = "A source"
+            if len(amounts) == 1:
+                return f"{subject} dealt {hits[0][2]} damage each to {len(counts)} recipients."
+            return f"{subject} dealt {sum(hit[2] for hit in hits)} damage across {len(counts)} recipients."
     if event.code == "combat.damage":
         totals: dict[str, int] = {}
         for _, target, amount in hits:
@@ -979,7 +548,7 @@ _STACK_SOURCE_KINDS: dict[str, ActivitySourceKind] = {
 _STACK_END_CODES = {"stack.resolve", "stack.counter", "stack.retarget"}
 _EFFECT_REASON_FIELDS = {
     "card.draw": "reason", "counter.add": "placement_reason", "effect.life": "cause",
-    "permanent.destroyed": "reason", "stack.counter": "reason", "token.create": "reason",
+    "permanent.destroyed": "reason", "permanent.exile": "reason", "stack.counter": "reason", "token.create": "reason",
 }
 _PUBLIC_MOVE_ZONES = {"battlefield", "command", "exile", "graveyard", "stack"}
 
@@ -1208,6 +777,8 @@ def public_activity_cards(
     elif event.code in {"combat.attack", "combat.block"}:
         assignments = public_attack_assignments(event) if event.code == "combat.attack" else public_block_assignments(event)
         refs = [ref for pair in assignments for ref in pair]
+    elif event.code == "permanent.exile" and details.get("destination") == "exile":
+        refs = [details.get("object")]
     elif event.code == "permanent.destroyed":
         refs = [details.get("object"), *(ref for ref, _ in combat_hits_before(event, details.get("object"))[:4])]
     elif event.code in {"state.creatures_died", "choice.sacrifice"}:
@@ -1455,7 +1026,7 @@ def _committed_damage_source(
     if zone != "stack":
         return None
     fallback = _activity_source("spell")
-    if not consistent or event.code != "effect.damage":
+    if not consistent or event.code not in {"effect.damage", "effect.damage.fixed_set"}:
         return fallback
     # The damage dealer can differ from the resolving spell. Require the
     # same public cast, card and object identity before using its label.
@@ -1557,7 +1128,7 @@ def public_event_source(
         return source
 
 
-    if code in {"combat.damage", "effect.damage"}:
+    if code in {"combat.damage", "effect.damage", "effect.damage.fixed_set"}:
         return _committed_damage_source(state, event, activity, following_public=following_public, public_card=public_card)
     if code in {"mana.ability", "mana.produce"} and isinstance(details.get("source"), str):
         return _activity_source("ability")

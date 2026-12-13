@@ -66,7 +66,7 @@ export default function TabletopHand({ entries, count, seat, selectedRef, epoch,
           <span>{String(asRecord(entry.card).t ?? "")}</span>
           {entry.costs.length === 1 && <ManaText text={entry.costs[0]} />}
         </span>
-        <CardArtworkThumbnail value={entry.card} view={view} size="normal" className={styles.image} />
+        <CardArtworkThumbnail value={entry.card} view={view} size="png" previewWidth={976} className={styles.image} />
       </span>} />
     </div>
     <MeridianOfferRail groups={command} command {...rail} />

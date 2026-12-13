@@ -5,7 +5,7 @@ import { acceptedSeatDepartures } from "./seatDeparture";
 
 type PublicSeat = Pick<SceneSeat, "id" | "name" | "accent">;
 type Presented = { motion: BoardMotion; seats: PublicSeat[]; local: string };
-const seatDimDuration = 180;
+const seatDimDuration = 900;
 
 function retiringSeat(seat: PublicSeat): SceneSeat {
   const empty = { count: 0 };

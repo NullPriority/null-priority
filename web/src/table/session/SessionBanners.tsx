@@ -6,10 +6,11 @@ import type { useLoopPlayback } from "../../useLoopPlayback";
 export function SessionBanners({
   connection, notice, reconnectAttempts, lifecycle, showInspection, statusLabel, codexPause,
   rewindPaused, rewindSeat, onReviewRewind, loopPlayback, returnToPractice, preparingRematch,
-  leavingRoom, playAgain, leaveGameRoom,
+  leavingRoom, playAgain, leaveGameRoom, sleeveNotice,
 }: {
   connection: string;
   notice: string;
+  sleeveNotice?: string;
   reconnectAttempts: number;
   lifecycle: GameLifecycle | null;
   showInspection: boolean;
@@ -62,10 +63,12 @@ export function SessionBanners({
     </div>
   )}
   {loopPlayback && (
-    <div className="game-over-banner" data-testid="loop-playback">
-      <strong>Loop playback</strong>
+    <div className={loopPlayback.meridian ? "meridian-volley-banner" : "game-over-banner"} data-testid="loop-playback">
+      <strong>{loopPlayback.volley ? "Damage loop" : "Loop playback"}</strong>
+      {loopPlayback.volley && <span>Seat {loopPlayback.volley.hits[Math.max(0,loopPlayback.played - 1)]?.seat}</span>}
       <progress aria-label="Loop repeats shown" value={loopPlayback.played} max={loopPlayback.total} />
       <span>{loopPlayback.played} / {loopPlayback.total} repeats</span>
+      {!loopPlayback.meridian && <>
       {loopPlayback.manaGain && (
         <span>Seat {loopPlayback.manaGain.seat} gained <ManaText text={loopPlayback.manaGain.text} /></span>
       )}
@@ -78,6 +81,7 @@ export function SessionBanners({
       {loopPlayback.millProgress && <span data-testid="loop-mill-counts">
         Seat {loopPlayback.millProgress.seat} · Library {loopPlayback.millProgress.library} · Graveyard {loopPlayback.millProgress.graveyard}
       </span>}
+      </>}
       <button type="button" className="secondary-button" onClick={loopPlayback.skip}>Skip to result</button>
     </div>
   )}
@@ -97,6 +101,7 @@ export function SessionBanners({
             ? `Seat ${lifecycle.winner} wins.`
             : "This match has ended."}
       </span>
+      {sleeveNotice && <small>{sleeveNotice}</small>}
       <div className="game-over-actions">
         {lifecycle.practice
           ? <button type="button" onClick={returnToPractice}>Return to practice</button>

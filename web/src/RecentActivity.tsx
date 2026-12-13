@@ -4,6 +4,7 @@ import { asRecord, cardName } from "./CardSurface";
 import type { JsonValue } from "./generated/protocol";
 import { type CSSProperties, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { impactRows, type FeedRow } from "./tabletop/impactRows";
 import { ActivityEventText } from "./ActivityEventText";
 import { TableResizeHandle } from "./TableResizeHandle";
 import {
@@ -23,6 +24,10 @@ export function isRoutineActivity(code: string) {
 
 function showActivity(event: PublicGameEvent, events: PublicGameEvent[]): boolean {
   if (isRoutineActivity(event.code)) return false;
+  // Omit only explicit zero declarations from the compact rail. Full history
+  // retains both the declaration and its turn and seat filters.
+  if (event.code === "combat.attack" && /^(?:[ABCD] )?attacked with 0 creature\(s\)\.$/i.test(event.summary)) return false;
+  if (event.code === "combat.block" && /^(?:[ABCD] )?declared (?:0 blocker\(s\)|no blockers)\.$/i.test(event.summary)) return false;
   // A cast from a keyword is already represented by its corresponding cast
   // entry. Keep the keyword's own outcome when it did not cast anything.
   if (["suspend.cast.resolve", "cascade.resolve"].includes(event.code) && event.summary.startsWith("Cast ")) return false;
@@ -33,9 +38,10 @@ function showActivity(event: PublicGameEvent, events: PublicGameEvent[]): boolea
   return !event.cards.every((card) => destroyed.includes(asRecord(card).id));
 }
 
-export function RecentActivity({ events, cards, describeEvent, seatTurns, latestTurn, onInspect, collapsed = false, onToggle,
+export function RecentActivity({ events, impactFacts, cards, describeEvent, seatTurns, latestTurn, onInspect, collapsed = false, onToggle,
   showPanel, fullScreen, onFullScreenChange, dialogHost, detachedHost, onDetach, choiceInterrupt, stack, history }: {
   events: ActivityEvent[];
+  impactFacts?: readonly Record<string, JsonValue>[];
   cards?: ReadonlyMap<string, JsonValue>;
   describeEvent: (event: PublicGameEvent) => string;
   seatTurns?: Record<string, JsonValue>;
@@ -130,9 +136,10 @@ export function RecentActivity({ events, cards, describeEvent, seatTurns, latest
     && (!actionFilter || activityAction(event.code) === actionFilter));
   function describe(event: ActivityEvent) {
     const turn = turns.starts.get(event.id);
-    const text = fullScreen ? describeEvent(event) : turn
-      ? "Turn " + turn.number + " began" + (turn.extra ? " (extra turn)." : ".")
-      : activityRowSummary(describeEvent(event), tableSeat(event.actor) || undefined);
+    const step = event.code === "step.begin" && turns.labels.get(turns.byEvent.get(event.id) ?? -1);
+    const text = turn ? "Turn " + turn.number + " began" + (turn.extra ? " (extra turn)." : ".")
+      : step ? describeEvent(event).replace(/^Turn \d+/, step)
+      : fullScreen ? describeEvent(event) : activityRowSummary(describeEvent(event), tableSeat(event.actor) || undefined);
     if (event.detail && !event.private) {
       return <details className="combat-activity-details">
         <summary>{text}</summary>
@@ -150,7 +157,7 @@ export function RecentActivity({ events, cards, describeEvent, seatTurns, latest
   const filters = <div id={filtersId} className="activity-filters" role="group" aria-label="Filter recent activity" hidden={!filtersOpen}>
     <label>Turn<select value={shownTurn} onChange={(event) => setTurnFilter(event.target.value)}>
       <option value="">All turns</option>
-      {turnOptions.map((turn) => <option value={turn} key={turn}>Turn {turn}</option>)}
+      {turnOptions.map((turn) => <option value={turn} key={turn}>{turns.labels.get(turn) ?? `Turn ${turn}`}</option>)}
     </select></label>
     <label>Seat<select value={shownSeat} onChange={(event) => setSeatFilter(event.target.value)}>
       <option value="">All seats</option>
@@ -161,20 +168,37 @@ export function RecentActivity({ events, cards, describeEvent, seatTurns, latest
       {Object.entries(activityActions).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
     </select></label>
   </div>;
+  const displayed: readonly FeedRow[] = fullScreen ? filtered
+    : (impactFacts && !shownTurn && !shownSeat && !actionFilter
+      ? impactRows(filtered,impactFacts) : filtered).slice(-30).reverse();
   const feed = <ol className="activity-event-list" aria-label={fullScreen ? "Game events" : "Recent activity"} tabIndex={0}
     ref={fullScreen ? fullFeed : undefined}
     onScroll={fullScreen ? (event) => {
       scrollAnchor.remember(event.currentTarget);
       if (autoLoadOlder && nearOlderLogEntries(event.currentTarget)) autoLoadOlder();
     } : undefined}>
-    {(fullScreen ? filtered : filtered.slice(-30).reverse()).map((event) => {
+    {displayed.map((event) => {
       const source = activitySourceLabel(event);
       return <li key={event.id} data-event-id={event.id} data-testid={fullScreen ? "public-log-entry" : undefined}>
         {(source || tableSeat(event.actor)) && <div className="activity-attribution">
           {source && <strong className="activity-source">{source}</strong>}
           <SeatLabel seat={event.actor} />
         </div>}
-        <div className="activity-description">{describe(event)}</div>
+        {event.impact ? <details className="impact-summary">
+          <summary>
+            <strong>{event.impact.damage} damage each</strong>
+            <span>{event.impact.affected} hit · {event.impact.destroyed.length} destroyed</span>
+          </summary>
+          <div className="impact-destinations">
+            <span>To graveyard</span>
+            {event.impact.destroyed.map(outcome =>
+              <div key={outcome.id} className="activity-description">
+                <SeatLabel seat={outcome.destinationSeat} />
+                <ActivityEventText text={cardName(outcome.cards![0])} cards={outcome.cards}
+                  onInspect={onInspect} />
+              </div>)}
+          </div>
+        </details> : <div className="activity-description">{describe(event)}</div>}
       </li>;
     })}
     {!filtered.length && <li className="empty-activity">{visibleEvents.length

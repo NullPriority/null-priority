@@ -5,7 +5,7 @@ import { savedDeckOptionLabel } from "./deckOptionLabel";
 
 const effortLabels = new Map([
   ["minimal", "Minimal"], ["low", "Low"], ["medium", "Medium"], ["high", "High"],
-  ["xhigh", "Extra high"], ["max", "Max"], ["ultra", "Ultra"],
+  ["xhigh", "Extra high"], ["max", "Max"], ["ultra", "Ultra"], ["persistent", "Persistent"],
 ]);
 
 type BatchSeats = "vacant" | "table";

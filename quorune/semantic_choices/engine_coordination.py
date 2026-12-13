@@ -19,6 +19,7 @@ from ..private_hand_entry_model import PRIVATE_HAND_COLLECTION_OPERATION
 from ..rules.hand_inspection import FIXED_HAND_INSPECTION_OPERATION
 from .optional_effect import optional_choice_uses_draw_permission
 from ..rules.target_library_inspection import scoped_target_library_inspection_libraries
+from ..rules.defender_land_reveal import scoped_defender_library
 from ..rules.opponent_library_shuffle import (
     admitted_opponent_shuffle_scope, scoped_opponent_shuffle_library,
 )
@@ -1012,6 +1013,7 @@ class SemanticChoiceCoordinationMixin:
         from .optional_effect import require_optional_choice_source
         from ..rules.event_player_result_shapes import require_opponent_creature_entry_loss_choice
 
+        scoped_defender_library(self, stack_item, actor, choice_effect)
         require_optional_choice_source(self, stack_item, actor, choice_effect)
         from ..rules.named_card_copy import remaining_names, uses_named_copy
 

@@ -87,6 +87,26 @@ function pack(items: readonly BattlefieldItem[], width: number, height: number, 
     });
     x += overlap && !item.tapped && !item.related?.length ? Math.max(18, Math.ceil(portrait * 0.6)) : footprint.width + gap;
   }
+  if(overlap)for(const page of pages){
+    if(page.length<2)continue;
+    const last=page[page.length-1];
+    const spare=width-last.x-footprints[last.index].width;
+    if(spare<=0)continue;
+    // Only borrow space when a land really covers another. Preserve the
+    // number of cards already packed per page. Small sets separate fully.
+    const extra=page.slice(0,-1).map((card,i)=>{
+      const pitch=page[i+1].x-card.x;
+      if(pitch>=card.width||items[card.index].tapped||items[card.index].related?.length)return 0;
+      const preferred=page.length<=4?card.width+gap:card.width*.88;
+      return Math.max(0,preferred-pitch);
+    });
+    const gain=Math.min(1,spare/Math.max(1,extra.reduce((sum,value)=>sum+value,0)));
+    let shift=0;
+    for(let i=1;i<page.length;i++){
+      shift+=extra[i-1]*gain;
+      page[i]={...page[i],x:page[i].x+Math.floor(shift)};
+    }
+  }
   return pages;
 }
 

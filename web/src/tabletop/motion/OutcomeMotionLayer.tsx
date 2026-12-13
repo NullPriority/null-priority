@@ -4,7 +4,7 @@ import { planOutcomeCues, zoneShowsTransferCard, type OutcomeCue } from "./planO
 import styles from "./outcomeMotion.module.css";
 
 type Transfer = Extract<OutcomeCue, { kind: "transfer" }>;
-type Previous = { motion: BoardMotion; layout: object; cards: Map<string, DOMRect>; wells: Map<string, DOMRect> };
+type Previous = { motion: BoardMotion; layout?: object; renderer: "scene" | "flat"; cards: Map<string, DOMRect>; wells: Map<string, DOMRect> };
 type Effect = { node: HTMLElement; animation: Animation; anchor?: HTMLElement; rect?: DOMRect; transfer?: Transfer };
 
 const transferNames = { bf: "the battlefield", gy: "the graveyard", ex: "exile", cmd: "the command zone" };
@@ -196,6 +196,18 @@ function play(layer: HTMLElement, root: HTMLElement, previous: Previous, cue: Ou
   return result;
 }
 
+// Geometry can be discarded when the WebGL scene takes over from the flat
+// table. It is still the same public event for the live region.
+function resetGeometry(previous: Previous | undefined, effects: Map<string, Effect>) {
+  for (const item of effects.values()) discard(item);
+  effects.clear();
+  if (previous) {
+    previous.layout = undefined;
+    previous.cards.clear();
+    previous.wells.clear();
+  }
+}
+
 export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled }: {
   motion?: BoardMotion; renderer: "scene" | "flat"; layout: object; motionEnabled: boolean;
 }) {
@@ -210,28 +222,34 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled }: 
     const owner = layer?.ownerDocument.defaultView;
     if (!root || !owner) return;
     function clear() {
+      resetGeometry(prior.current, effects.current);
       prior.current = undefined;
-      for (const item of effects.current.values()) discard(item);
-      effects.current.clear();
       if (announcement.current) announcement.current.textContent = "";
     }
     let width = root.clientWidth, height = root.clientHeight;
     const resize = new ResizeObserver(() => {
       if (root.clientWidth === width && root.clientHeight === height) return;
       width = root.clientWidth; height = root.clientHeight;
-      clear();
+      resetGeometry(prior.current, effects.current);
     });
     const reduced = owner.matchMedia("(prefers-reduced-motion: reduce)");
     resize.observe(root);
     owner.document.addEventListener("visibilitychange", clear);
-    reduced.addEventListener("change", clear);
+    // A new projection can arrive after matchMedia starts reporting reduced
+    // motion but before its change listener runs. Keep that announcement
+    // and the previous public totals for calculating the next delta.
+    function onPreferenceChange() {
+      resetGeometry(prior.current, effects.current);
+      if (motionEnabled && !reduced.matches && announcement.current) announcement.current.textContent = "";
+    }
+    reduced.addEventListener("change", onPreferenceChange);
     return () => {
       resize.disconnect();
       owner.document.removeEventListener("visibilitychange", clear);
-      reduced.removeEventListener("change", clear);
+      reduced.removeEventListener("change", onPreferenceChange);
       clear();
     };
-  }, [renderer, motionEnabled]);
+  }, [motionEnabled]);
 
   useLayoutEffect(() => {
     const layer = layerRef.current;
@@ -239,9 +257,10 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled }: 
     const owner = layer?.ownerDocument.defaultView;
     if (!layer || !root || !owner) return;
     const previous = prior.current;
+    if (previous && previous.renderer !== renderer) resetGeometry(previous, effects.current);
     const advanced = Boolean(motion && previous && previous.motion.view !== motion.view);
     if (!motion || !previous || advanced || previous.layout !== layout || previous.motion.scope !== motion.scope) {
-      prior.current = motion ? { motion, layout, cards: cardsInView(root), wells: wellsInView(root) } : undefined;
+      prior.current = motion ? { motion, layout, renderer, cards: cardsInView(root), wells: wellsInView(root) } : undefined;
     }
     if (!motion || !previous || previous.motion.scope !== motion.scope || owner.document.visibilityState !== "visible"
       || (advanced && !consecutiveMotion(previous.motion, motion))) {

@@ -1,0 +1,70 @@
+import { useLayoutEffect, useRef } from "react";
+import { list, record } from "../../choices";
+import type { BoardPrint } from "../../MatchArtwork";
+import { consecutiveMotion, type BoardMotion } from "./planCues";
+import { localCastOrigin, spellLanding, tableauSpells } from "./cardTravel";
+import { directPermanentDrops } from "./planPermanentArrivals";
+import { planStackCues } from "./planStackMotion";
+
+type Selection = {
+  edition: string;
+  prints: ReadonlyMap<string, BoardPrint>;
+  pending: ReadonlyMap<string, string>;
+  faces: ReadonlyMap<string, string>;
+};
+
+// Keep the existing face on a travelling card while the server authorizes
+// its new reference. Never infer a player's hand from an opponent's view.
+export function usePrintContinuity({edition, prints, pending, faces}: Selection, motion?: BoardMotion) {
+  const last = useRef<{motion: BoardMotion; edition: string; faces: ReadonlyMap<string,string>; prints: ReadonlyMap<string, BoardPrint>}>(undefined);
+  const old = last.current;
+  let result = prints;
+  if (old && motion && edition && old.edition === edition && pending.size &&
+      (old.motion.view === motion.view || consecutiveMotion(old.motion, motion))) {
+    const carry = new Map(prints);
+    function retain(from: string | undefined, to: string) {
+      const source = from && old?.prints.get(from);
+      if (source && !source.pending && pending.has(to)) carry.set(to, source);
+    }
+    for (const [ref, identity] of pending) if (old.faces.get(ref) === identity) retain(ref, ref);
+    if (old.motion.view !== motion.view) {
+      // Keep the face visible through a draw from the owner's revealed top.
+      // Never infer a hidden card by position, name, or an opponent's count.
+      const principal = motion.view.principal;
+      if (principal.startsWith("pilot:")) {
+        const seat = principal.slice(6);
+        const prior = record(record(old.motion.view.state.players)[seat]);
+        const top = record(list(prior.known_top)[0]);
+        const hand = list(record(record(motion.view.state.players)[seat]).hand).map(record);
+        if (prior.public_top === true && typeof top.id === "string" && typeof top.cid === "string"
+            && !top.fd && top.n !== "?" && hand.some(card => card.id === top.id && card.cid === top.cid
+              && !card.fd && card.n === top.n && Number(card.face ?? 0) === Number(top.face ?? 0))) {
+          retain(top.id, top.id);
+        }
+      }
+      for (const entry of directPermanentDrops(old.motion, motion)) if (entry.fromHand) retain(entry.ref, entry.ref);
+      for (const cue of planStackCues(old.motion, motion)) {
+        if (cue.kind === "enter") {
+          const spell = tableauSpells(motion).find(item => item.ref === cue.ref);
+          if (spell) retain(localCastOrigin(old.motion, motion, spell), spell.ref);
+        } else if (cue.kind === "resolve") {
+          const spell = tableauSpells(old.motion).find(item => item.ref === cue.ref);
+          const arrival = spell && spellLanding(spell, motion, cue);
+          if (arrival) retain(cue.ref, arrival.ref);
+        }
+      }
+    }
+    if (carry.size > prints.size) result = carry;
+  }
+  useLayoutEffect(() => {
+    last.current = motion && edition ? { motion, edition, faces, prints: result } : undefined;
+  }, [motion, edition, faces, result]);
+  // Pending is deliberately not an image. A sleeve here used to become an
+  // actual travelling face, and even a GPU texture, before the reply arrived.
+  if (!pending.size) return result;
+  const visible = new Map(result);
+  for (const ref of pending.keys()) if (!visible.has(ref)) {
+    visible.set(ref, { pending: true });
+  }
+  return visible;
+}

@@ -70,8 +70,9 @@ export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, vi
   const manaGain = Object.entries(loop.mana_gain ?? {}).map(([color, amount]) =>
     amount === 1 ? `{${color}}` : `${amount} × {${color}}`).join(" ");
 
-  return <div className="detected-loop" data-testid="detected-loop">
-    <div className="decision-copy loop-overview">
+  const waiting = loop.stage === "executing" || (loop.stage === "offer" ? !proposer : proposer || response !== undefined);
+  return <div className="detected-loop" data-testid="detected-loop" data-awaiting={meridian && waiting || undefined}>
+    {!(meridian && waiting) && <div className="decision-copy loop-overview">
       <h2>{sacrificeTokens ? "Sacrifice loop" : mill ? "Mill loop" : draw ? "Draw and damage loop" : extraTurns ? "Extra turn loop" : combat ? "Extra combat loop" : mana ? (loop.entry_damage ? "Blink and damage loop" : "Mana loop") : counterTokens ? "Token and counter loop" : tokens ? (loop.entry_damage ? "Token and damage loop" : "Token loop") : recast ? "Recast loop" : life ? "Life loop" : "Damage loop"}</h2>
       <p>{mana ? <>Seat {loop.proposer} adds <ManaText text={manaGain} /> per repeat{loop.casts_per_repeat ? ` over ${loop.casts_per_repeat} casts` : ""}.</>
         : tokens ? `Seat ${loop.proposer} creates ${loop.tokens?.join(", ")} tokens each repeat.`
@@ -105,8 +106,11 @@ export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, vi
           <li key={target}>Seat {target} · {repeats} {repeats === 1 ? "repeat" : "repeats"}</li>
         ))}</ol>
         : loop.target && <p>Target · Seat {loop.target}</p>}
-    </div>
+    </div>}
     <div className="loop-ballot-controls">
+    {meridian && waiting && <strong>{limit !== null ? `${limit} repeats` : "Loop proposal"}</strong>}
+    {meridian && waiting && Boolean(loop.segments?.length) && <div className="loop-targets">{loop.segments?.map(segment =>
+      <span key={segment.target}>Seat {segment.target} × {segment.repeats}</span>)}</div>}
     {error && <p role="alert">{error}</p>}
     {loop.stage === "executing" ? <p role="status">
       {stopInNextRepeat ? "Applying the approved sequence up to the requested window in repeat " + ((agreed ?? 0) + 1) + "..."

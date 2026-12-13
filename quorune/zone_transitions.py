@@ -550,6 +550,15 @@ class ZoneTransitionOwner:
         }:
             return card
         origin_identity_public = origin in PUBLIC_ZONES and not card.face_down
+        if (origin == LIBRARY_ZONE and requested_destination == "hand" and not card.face_down
+                and self.state.players[card.owner].zones[LIBRARY_ZONE][-1:] == [card.object_id]):
+            # Evaluate while this card is still on top. A controller-only
+            # look, or visibility of an unrelated library card, is insufficient.
+            from .semantic_runtime.action_permissions import LibraryTopVisibility, library_top_visibility
+            origin_identity_public = (
+                set(self.state.players).issubset(card.revealed_to)
+                or library_top_visibility(self.host, card.owner, "") is LibraryTopVisibility.PUBLIC
+            )
         if (
             card.is_token
             and card.has_left_battlefield

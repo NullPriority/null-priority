@@ -4,7 +4,7 @@ import { asList, asRecord } from "./CardSurface";
 import type { ProjectedView } from "./protocol";
 import type { CombatAim, CombatLink } from "./combatPresentation";
 import { markerId, type CompanionLink } from "./CompanionLinks";
-import { center, edge, drawMeridianArrow, type Bounds } from "./tabletop/meridianArrow";
+import { center, edge, drawAttackGroup, drawMeridianArrow, type Bounds } from "./tabletop/meridianArrow";
 import "./combat-presentation.css";
 
 type Point = { x: number; y: number };
@@ -64,15 +64,17 @@ function anchor(document: Document, ref: string, zone?: string, seat?: string, s
   const id = CSS.escape(ref);
   const selectors = [`[data-card-ref="${id}"]`, `[data-stack-ref="${id}"]`, `[data-player-ref="${id}"]`];
   if (source) selectors.unshift(
-    '[data-flight-ref="' + id + '"]', '[data-fan-face="' + id + '"]',
+    '[data-flight-ref="' + id + '"]', '[data-tableau-ref="' + id + '"]', '[data-compact-stack-source="' + id + '"]', '[data-fan-face="' + id + '"]',
 `[data-zone-offer][data-card-ref="${id}"].selected-card`);
   if (source) selectors.push(`[data-action-source="${id}"]`);
+  else selectors.unshift(`[data-scene-key][data-card-ref="${id}"]:not([data-zone-well])`);
   if (zone) selectors.push(`[data-target-zone="${CSS.escape(zone)}"]`);
   if (seat) selectors.push(`[data-seat-anchor="${CSS.escape(seat)}"]`);
   for (const selector of selectors) {
     for (const node of document.querySelectorAll(selector)) {
       const bounds = visibleBounds(node);
-      if (bounds) return bounds;
+      if (bounds && !source && node.matches("[data-scene-key]:not([data-zone-well])")) return {...bounds,fieldCard:true};
+      if (bounds) return source && node.closest("[data-stack-ref]") ? { ...bounds, stackRow: true } : bounds;
     }
   }
   return null;
@@ -202,6 +204,14 @@ export function TargetArrowLayer({
       }
       context.setTransform(scale, 0, 0, scale, 0, 0);
       context.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      // A compact sheet covers the board. Its public target list remains
+      // visible, but no board vector may be painted over that document.
+      if (meridian && !host && document.querySelector("[data-compact-table] [data-meridian-sheet]:not([hidden])")) {
+        surface.dataset.arrowCount = surface.dataset.attackArrowCount = surface.dataset.blockArrowCount = "0";
+        surface.dataset.stagedCombatArrowCount = "0";
+        surface.dataset.tracedSource = "";
+        return;
+      }
       const source = sourceRef ? boundsFor(sourceRef, true) : null;
       let attacks = 0;
       let blocks = 0;
@@ -222,7 +232,24 @@ export function TargetArrowLayer({
         else attacks++;
         if (link.staged) staged++;
       };
-      combatLinks.forEach(drawCombat);
+      const grouped=new Set<CombatLink>();
+      if(meridian&&!host&&!links?.length){
+        const bySeat=new Map<string,CombatLink[]>();
+        for(const link of combatLinks){
+          if(link.kind!=="attack"||!combatBounds(link.to)?.portrait||!combatBounds(link.from))continue;
+          const set=bySeat.get(link.to)??[];
+          set.push(link);bySeat.set(link.to,set);
+        }
+        let obstacles:Bounds[]|undefined;
+        for(const [seat,group] of bySeat){
+          if(group.length<3)continue;
+          obstacles??=Array.from(document.querySelectorAll("#meridian-battlefield :is([data-scene-key],[data-meridian-plinth])"),
+            element=>element.getBoundingClientRect()).filter(rect=>!!rect.width&&!!rect.height);
+          if(!drawAttackGroup(context,group.map(row=>combatBounds(row.from)!),combatBounds(seat)!,window.innerWidth,obstacles))continue;
+          for(const link of group){grouped.add(link);attacks++;if(link.staged)staged++;}
+        }
+      }
+      for(const link of combatLinks)if(!grouped.has(link))drawCombat(link);
       if (combatAim) {
         const point = pointer.current;
         const pointedAt = (point && document.elementFromPoint(point.x, point.y)) ?? document.activeElement;
@@ -305,7 +332,8 @@ export function TargetArrowLayer({
       // A raised hand card eases back after targeting starts. Track its CSS
       // transition only while it moves, including the final settled frame.
       const hand = meridian && sourceRef && document.querySelector('[data-fan-face="' + CSS.escape(sourceRef) + '"]');
-      if ((movingSource && movingSource === sourceRef) || (hand && hand.getAnimations().some(a => a instanceof CSSTransition && a.transitionProperty === "transform" && a.playState === "running"))) schedule();
+      const casting = meridian && sourceRef && document.querySelector('[data-flight-ref="' + CSS.escape(sourceRef) + '"]');
+      if (casting || (movingSource && movingSource === sourceRef) || (hand && hand.getAnimations().some(a => a instanceof CSSTransition && a.transitionProperty === "transform" && a.playState === "running"))) schedule();
     };
     function schedule() {
       if (!frame) frame = window.requestAnimationFrame(draw);
@@ -340,6 +368,9 @@ export function TargetArrowLayer({
       if (!table) return false;
       mounting.disconnect();
       pageChanges.observe(table, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-hidden", "hidden"] });
+      const frame = table.closest("[data-meridian-frame]");
+      if (frame) pageChanges.observe(frame, {subtree:true,childList:true,attributes:true,
+        attributeFilter:["hidden","aria-hidden","data-meridian-sheet","data-compact-stack-source"]});
       sizes.observe(table);
       for (const node of document.querySelectorAll(".player-board, .table-sidebar, .companion-links")) sizes.observe(node);
       schedule();

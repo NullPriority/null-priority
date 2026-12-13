@@ -20,6 +20,9 @@ from ..controller_creature_keyword_absence import (
 from ..creature_subtypes import canonical_creature_subtype
 from ..death_keyword_absence import DeathKeywordAbsence
 from ..object_predicate import ObjectQuerySpec
+from ..rules.named_creature_entry_condition import (
+    NAMED_CREATURE_ENTRY_CAPABILITIES, NAMED_CREATURE_ENTRY_TEMPLATE, NamedCreatureEntryCondition,
+)
 from ..rules.scheduled_player_shapes import SCHEDULED_PLAYER_CAPABILITY, is_upkeep_participant_schedule
 from ..rules.attached_greatest_power_condition import (
     ATTACHED_GREATEST_POWER_CAPABILITIES, AttachedGreatestPowerCondition,
@@ -36,6 +39,7 @@ FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY = 'trigger.condition.fixed_public_stat
 PublicTriggerCondition = (
     FixedPublicStateConditionSpec | UpkeepParticipantHandCondition
     | ControllerCreatureKeywordAbsence | DeathKeywordAbsence | AttachedGreatestPowerCondition
+    | NamedCreatureEntryCondition
 )
 PUBLIC_INTERVENING_IF_TRIGGER = re.compile(
     r'^(?P<prefix>.+?), if (?P<condition>[^,]+), (?P<body>.+)$', re.I,
@@ -50,6 +54,7 @@ _CREATURE_TOKEN_ABSENCE = re.compile(
 _OTHER_CONTROLLED_SUBTYPE_DEATH = re.compile(
     r"Whenever another (?P<subtype>[A-Z][A-Za-z'\-]*) you control dies", re.I,
 )
+_OTHER_NAMED_CREATURE = re.compile(r"you control another creature named (?P<name>[\w’' -]+)", re.I)
 _DECLARED_POWER_PREFIX = re.compile(r"(?:Pack tactics\s+[—-]\s+)?Whenever this creature attacks", re.I)
 _DECLARED_POWER_CONDITION = re.compile(
     r"you attacked with creatures with total power (?P<minimum>[1-9][0-9]{0,2}) or greater this combat",
@@ -141,6 +146,22 @@ def _zero_mana_cast_damage_binding(match, *, card_name, compile_binding):
     ):
         return None
     return _zero_mana_cast_binding(match, card_name=card_name, compile_binding=compile_binding)
+
+
+def _named_creature_entry_binding(match, *, card_name, compile_source_binding):
+    if match["prefix"].casefold() != "when this creature enters" or match["body"].casefold() != "draw a card.":
+        return None
+    condition = _OTHER_NAMED_CREATURE.fullmatch(match["condition"])
+    if condition is None:
+        return None
+    try:
+        named_creature = NamedCreatureEntryCondition(condition["name"])
+    except ValueError:
+        return None
+    base = compile_source_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+    if base is None or (base.event.value, base.active_zone) != ("permanent.enter.self", "battlefield"):
+        return None
+    return replace(base, public_state_condition=named_creature, public_template_id=NAMED_CREATURE_ENTRY_TEMPLATE)
 
 
 def _attached_greatest_power_trigger_condition(match) -> AttachedGreatestPowerCondition | None:
@@ -900,6 +921,8 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return kicked
     if other_spell := _other_spell_self_cast_binding(match, card_name=card_name, compile_binding=compile_binding):
         return other_spell
+    if named_creature := _named_creature_entry_binding(match, card_name=card_name, compile_source_binding=compile_source_binding):
+        return named_creature
     attached_maximum = _attached_greatest_power_trigger_condition(match)
     if attached_maximum is not None:
         text = f"{match['prefix']}, {match['body']}"
@@ -1043,6 +1066,8 @@ def public_trigger_condition_capabilities(condition: PublicTriggerCondition | No
         return (FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY, SCHEDULED_PLAYER_CAPABILITY, UPKEEP_HAND_COUNT_CAPABILITY)
     if isinstance(condition, AttachedGreatestPowerCondition):
         return ATTACHED_GREATEST_POWER_CAPABILITIES
+    if isinstance(condition, NamedCreatureEntryCondition):
+        return NAMED_CREATURE_ENTRY_CAPABILITIES
     if isinstance(condition, (ControllerCreatureKeywordAbsence, DeathKeywordAbsence)):
         return (FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY,)
     if condition.fact is FixedPublicStateFact.CONTROLS_A_GREATEST_MANA_VALUE_ARTIFACT:

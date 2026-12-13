@@ -1,0 +1,106 @@
+.master, .inline, .popup:popover-open, .bank > div, .bank > footer {
+  display: flex;
+  align-items: center;
+}
+.master {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+  color: #e6c993;
+}
+.master button, .bank button {
+  display: grid;
+  place-content: center;
+  min-width: 2.4em;
+  min-height: 2.4em;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: .4em;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+.master button:hover, .bank button:hover { background: #294253; color: #f7e5c5; }
+.master svg, .bank svg { width: 1.42em; height: 1.42em; }
+.master[data-muted] { color: #aebac3; }
+.master[data-muted] .level { opacity: .76; }
+.master .level, .settings .level {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4ch;
+  align-items: center;
+  gap: .5em;
+  min-width: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.level span:last-child { text-align: right; }
+.master .level input, .bank .level input {
+  cursor: pointer;
+  width: 100%;
+  min-width: 0;
+  height: 2.2em;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  accent-color: #edc88b;
+}
+.inline .level { width: 8em; font-size: .93em; }
+.master .compact { display: none; }
+.master .popup {
+  position: fixed;
+  inset: auto;
+  font-size: max(14px, .9rem);
+  margin: 0;
+  width: min(285px, 100vw - 16px);
+  box-sizing: border-box;
+  gap: .4em;
+  padding: .45em .85em .45em .35em;
+  background: #122530;
+  border: 1px solid #60818b;
+  border-radius: 9px;
+  color: #f3d59f;
+  box-shadow: 0 8px 32px #021018ae;
+}
+.popup .level, .bank > div .level { flex: 1; }
+.settings { margin: .5rem 0; }
+.settings > summary { cursor: pointer; padding-block: .5em; color: #edc88b; }
+.settings > summary span { float: right; }
+.bank {
+  display: grid;
+  gap: .22em;
+  padding: .6em .85em;
+  color: #e8efeb;
+  border: 1px solid #41616e;
+  background: #0b1a24;
+  border-radius: 7px;
+  font-size: max(13px, .8rem);
+}
+.bank > div { gap: .5em; border-bottom: 1px solid #34515e; color: #edc88b; }
+.bank .level { grid-template-columns: 6.2em minmax(0, 1fr) 4ch; }
+.bank > footer { gap: .8em; justify-content: space-between; flex-wrap: wrap; margin-top: .3em; }
+.bank > footer small { flex: 1 1 12em; line-height: 1.45; color: #b4c8ce; }
+.bank > footer button { padding: .32em .55em; border-color: #557383; }
+.bank .preview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(8em, 100%), 1fr));
+  gap: .4em;
+  margin-block: .45em;
+  border-block-start: 1px solid #34515e;
+  padding-top: .65em;
+}
+.preview small { grid-column: 1 / -1; color: #b4c8ce; }
+.bank .preview button { display: flex; gap: .35em; align-items: center; border-color: #41616e; }
+.bank .preview button:disabled { opacity: .5; }
+.bank .preview svg { width: .78em; height: .78em; color: #edc88b; }
+@media (max-width: 1499px), (max-height: 520px) {
+  .master .inline { display: none; }
+  .master .compact, .master .popup button { display: grid; min-width: 44px; min-height: 44px; }
+}
+@media (min-width: 651px) and (max-width: 1199px) and (min-height: 521px) {
+  .master { grid-column: 2; grid-row: 1; }
+}
+@media (forced-colors: active) {
+  .master, .master .popup, .bank, .bank > div, .bank > footer small { color: CanvasText; background: Canvas; }
+}

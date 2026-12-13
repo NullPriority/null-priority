@@ -143,10 +143,12 @@ export function ZoneBrowser({ dialogRef, onClose, ...content }: ZoneBrowserCards
     if (event.target === event.currentTarget) onClose();
   }}>
     <section ref={dialogRef} className="choice-dialog zone-browser" data-seat={seat} data-zone={zone} role="dialog"
+      data-few-known={zone === "known_hand" && cards.length <= 3 || undefined}
       aria-modal="true" aria-labelledby="zone-browser-title" data-testid="zone-browser">
       <header>
         <div>
           <SeatLabel seat={seat} /><h2 id="zone-browser-title">{title} · {count}</h2>
+          {zone === "known_hand" && typeof player.hand_n === "number" && <p>{count} known of {player.hand_n} cards</p>}
           {zone === "known_top" && cards.length > 0 && <p>Visible top cards</p>}
         </div>
         <button type="button" className="secondary-button" onClick={onClose}>{canChoose ? "Back to table" : "Close"}</button>

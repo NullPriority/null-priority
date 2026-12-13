@@ -288,6 +288,7 @@
       "quorune/emblem_programs.py": "closed current trusted command-zone emblem program reference validation and discovery",
       "quorune/energy_payment.py": "fixed energy cost coordinator delegates counter mutation to the canonical counter transaction",
       "quorune/event_log_projection.py": "read-only scoped event narration and historical preview identity projection",
+      "quorune/event_motion_projection.py": "read-only projection of authorized public movement, entry and damage cues with exact card incarnations",
       "quorune/face_down_characteristics_model.py": "pure optional status-characteristic version validation and current-mode read; no state mutation or coupling to unrelated copy semantics",
       "quorune/face_down_copy.py": "reads represented status-layer copy values and prepares anonymous copy/snapshot identity; no state, ref, zone, clock or projection mutation authority",
       "quorune/face_status_timestamp_model.py": "pure optional face-status timestamp version validation; no state mutation or timestamp allocation",

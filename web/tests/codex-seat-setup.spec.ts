@@ -499,6 +499,7 @@ for (const count of [1, 2, 3]) {
       return route.fulfill({ json: {
         enabled: true, connected: true, default_call_limit: 20, max_call_limit: 60,
         models: [
+          { id: "gpt-6.3-astra", label: "GPT-6.3-Astra", reasoning_efforts: ["low", "xhigh", "persistent"], ultrafast: false },
           { id: "gpt-6.2-astra", label: "GPT-6.2 Astra", reasoning_efforts: ["high"], ultrafast: false },
           { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", reasoning_efforts: ["high", "low"], ultrafast: false },
         ],
@@ -511,6 +512,11 @@ for (const count of [1, 2, 3]) {
     await setup.getByRole("button", { name: "Fill vacant seats with Codex" }).click();
     await expect(setup.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("gpt-6.2-sol");
     await expect(setup.getByRole("combobox", { name: "Reasoning effort", exact: true })).toHaveValue("low");
+    await setup.getByRole("combobox", { name: "Model", exact: true }).selectOption("gpt-6.3-astra");
+    const astraEffort = setup.getByRole("combobox", { name: "Reasoning effort", exact: true });
+    await expect(astraEffort.locator("option")).toHaveText(["Low", "Extra high", "Persistent"]);
+    await expect(astraEffort).toHaveValue("low");
+    await expect(setup.getByRole("checkbox", { name: /Ultrafast/ })).toBeDisabled();
     await expect(setup.getByRole("textbox", { name: "Playstyle instructions (optional)", exact: true })).toBeEmpty();
     await expect(setup.getByRole("combobox", { name: /^Seat [BCD] deck$/ })).toHaveCount(count);
     const proposal = setup.getByRole("button", { name: new RegExp("^Add " + count + " Codex player") });

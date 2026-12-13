@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { useTablePriority } from "../useTablePriority";
 import type { LegalAction } from "../generated/protocol";
 import { actionTitle, type ActionWindow } from "../tablePresentation";
 import { nextPriorityPhase, type PriorityDestination } from "./priorityAdvance";
@@ -32,11 +33,13 @@ export function MeridianOpeningHandActions({ actions, disabled, choose }: {
   return <PriorityButtonCluster layout="opening-hand" primary={keep && button(keep)} secondary={mulligan && button(mulligan)} />;
 }
 
-export function MeridianPriorityActions({ actions, window, disabled, canAdvance, advance, choose }: {
+export function MeridianPriorityActions({ actions, window, disabled, canAdvance, advance, turnPass, stopMenu, choose }: {
   actions: readonly LegalAction[];
   window: ActionWindow;
   disabled: boolean;
   canAdvance: boolean;
+  turnPass: ReturnType<typeof useTablePriority>["turnPassControl"];
+  stopMenu?: Pick<ReturnType<typeof useTablePriority>, "stopSummary" | "phaseStopCount">;
   advance: (target: PriorityDestination) => void;
   choose: (action: LegalAction, opener: HTMLButtonElement) => void;
 }) {
@@ -44,14 +47,31 @@ export function MeridianPriorityActions({ actions, window, disabled, canAdvance,
   const ownTurn = window.activeSeat !== "" && window.activeSeat === window.ownSeat;
   const next = ownTurn ? nextPriorityPhase(window.phase) : undefined;
   const label = pass ? window.stackDepth > 0 ? "Resolve" : "Pass priority" : "";
+  const untilTurn = turnPass && <>
+    {!turnPass.selected && stopMenu && <button type="button" data-testid="turn-action-stops"
+      title="Edit your priority stops without passing" onClick={() => {
+        const summary = stopMenu.stopSummary.current;
+        summary?.focus();
+        if (summary && !summary.closest("details")?.open) summary.click();
+      }}>Stops{stopMenu.phaseStopCount > 0 && " " + stopMenu.phaseStopCount}</button>}
+    <button type="button" data-turn-pass={turnPass.paused ? "paused" : turnPass.selected ? "passing" : "ready"}
+      disabled={turnPass.disabled} onClick={turnPass.onClick}
+      title={turnPass.selected ? "Cancel passing and hold your next priority."
+        : "Pass unchanged optional abilities until your next turn. Stop for new responses, selected stops and required choices."}>
+      {turnPass.selected ? turnPass.paused ? "Pass paused · Cancel" : "Passing until my turn · Cancel" : "Pass until my turn"}
+      {turnPass.paused && <small>{turnPass.paused}</small>}
+    </button>
+  </>;
+  if (!pass && untilTurn) return <PriorityButtonCluster primary={untilTurn} />;
   return <PriorityButtonCluster primary={
     <button type="button" data-testid={pass ? `action-${pass.id}` : "meridian-waiting-action"}
       data-resolve-pass={pass && window.stackDepth > 0 ? "true" : undefined}
       aria-label={label || "Waiting for priority"} disabled={disabled || !pass}
       onClick={event => { if (pass) choose(pass, event.currentTarget); }}>{label}</button>
-  } secondary={ownTurn && <>
+  } secondary={untilTurn ?? (ownTurn && <>
     <button type="button" disabled={disabled || !canAdvance || !next}
       onClick={() => { if (next) advance(next.target); }}>{next?.label ?? "Next phase"}</button>
-    <button type="button" disabled={disabled || !canAdvance} onClick={() => advance("next_turn")}>End turn</button>
-  </>} />;
+    <button type="button" disabled={disabled || !canAdvance} title="Pass through this turn only, skipping optional attacks."
+      onClick={() => advance("next_turn")}>End turn</button>
+  </>)} />;
 }

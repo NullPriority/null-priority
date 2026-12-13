@@ -60,6 +60,7 @@ export function activityTurns(
   }
   const starts = new Map<number, SeatTurn>();
   const byEvent = new Map<number, number>();
+  const labels = new Map<number, string>();
   const pending: number[] = [];
   let expected = latestTurn;
   for (const event of [...events].sort((a, b) => b.id - a.id)) {
@@ -71,11 +72,12 @@ export function activityTurns(
     const count = counts.get(match[2]);
     if (count !== undefined && count > 0) {
       starts.set(event.id, { number: count, extra: Boolean(match[3]) });
+      labels.set(expected, `Turn ${count} · ${match[2]}${match[3] ?? ""}`);
       counts.set(match[2], count - 1);
     }
     expected -= 1;
   }
-  return { starts, byEvent };
+  return { starts, byEvent, labels };
 }
 
 export const activityActions = {

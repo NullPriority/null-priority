@@ -1,0 +1,125 @@
+.rally {
+  min-height: 100dvh;
+  background: linear-gradient(155deg,#251a15a8,#112228df 56%,#09161d 96%),
+    url(/assets/table-surfaces/maple.webp) center/cover fixed, #14262b;
+  padding: clamp(.8rem, 2vw, 2rem);
+  color: var(--ink);
+}
+.rally-shell { max-width: 87rem; margin: auto; }
+.rally-shell > header, .rally-actions, .rally-portrait {
+  display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap;
+}
+.rally button { text-transform: none; letter-spacing: normal; }
+.rally-shell > header > span, .rally-portrait span {
+  color: var(--accent); font-size: .75rem; font-weight: 650; letter-spacing: .09em; text-transform: uppercase;
+}
+.rally-shell > header h1 { font-size: clamp(1.8rem,3vw,2.6rem); margin: 0; }
+.rally-path { display: grid; grid-template-columns: repeat(7,1fr); gap: .45rem; list-style: none; padding: 0; margin: 1.5rem 0; }
+.rally-path li {
+  color: var(--muted); text-align: center; padding-top: .5rem; font-size: .85rem;
+  border-top: .19rem solid var(--line);
+}
+.rally-path [data-done="true"] { border-color: #77baab; }
+.rally-path [aria-current] { color: var(--accent); font-weight: bold; border-color: currentColor; }
+.rally-lesson { display: grid; grid-template-columns: minmax(20rem, 31%) minmax(0,1fr); align-items: start; gap: 1.3rem; }
+.rally-guide, .rally-work {
+  min-width: 0; border: 1px solid var(--line); border-radius: 1rem;
+  background: linear-gradient(150deg,#14282e,#0f2027); padding: clamp(1rem,1.7vw,1.65rem);
+  box-shadow: 0 1rem 4rem #030d132b;
+}
+.rally-guide { position: sticky; top: .75rem; border-color: #8f684c; background: linear-gradient(150deg,#3f2c24,#112128 68%); }
+.rally-portrait { justify-content: start; margin-bottom: 1rem; }
+.rally-portrait img {
+  width: clamp(4rem,6.8vw,7rem); aspect-ratio: 1; object-fit: cover; border-radius: 50%; border: 1px solid #b1875c;
+  background: radial-gradient(circle,#8d462a,#402527);
+}
+.rally .rally-guide h2[tabindex] { font-size: clamp(1.65rem,2.3vw,2.3rem); line-height: 1.1; outline: 0; }
+.rally-guide p { margin-bottom: .65rem; line-height: 1.55; }
+.rally-guide small, .rally-guide ul { color: #c1d1d0; font-size: .88rem; line-height: 1.5; }
+.rally-guide ul { padding: 0; list-style: none; }
+.rally-guide li { margin: .42rem 0; }
+.rally-guide strong { color: var(--ink); }
+.rally-tip:not(:empty) { border-inline-start: 3px solid; margin-top: 1rem; padding: .35rem .8rem; color: #ffcc99; font-size: .92rem; line-height: 1.48; }
+.rally-tip[data-passed="true"] { color: #a2e4cc; }
+.rally-actions { margin-top: 1.2rem; justify-content: start; gap: .4rem; }
+.rally-actions button { padding: .65rem .85rem; font-size: .85rem; }
+.rally-actions > :last-child { margin-inline-start: auto; }
+.rally-work > h3, .rally-review h3, .rally-blueprint h3 { font: 600 1.4rem Georgia, serif; margin: 0 0 1rem; }
+.rally-choices { display: grid; gap: .75rem; }
+.rally-choices > button {
+  min-width: 0; display: grid; grid-template-columns: auto 1fr auto; align-items: center; text-align: start;
+  padding: 1.1rem; gap: .4rem 1rem; background: linear-gradient(100deg,#20383d,#15272d); border-color: var(--line);
+}
+.rally-choices > button > :first-child { grid-row: span 2; color: var(--accent); font: 1.25rem var(--mono); }
+.rally-choices strong { font: 600 clamp(1rem,1.6vw,1.32rem) Georgia,serif; color: var(--ink); }
+.rally-choices .mana-text { font-size: 1rem; }
+.rally-choices small { grid-column: 2 / -1; color: #bbcdcf; font: 400 .95rem/1.5 system-ui,sans-serif; }
+.rally-choices > button[aria-pressed="true"] { border-color: var(--accent); background: linear-gradient(90deg,#433729,#172c32); }
+.rally-note, .rally-blueprint p, .rally-review p { color: #b8c9ca; margin: .85rem 0 0; font-size: .94rem; }
+.rally-lesson[data-step="Game plan"] .rally-choices, .rally-review { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
+.rally-blueprint { margin-top: 1.4rem; }
+.rally-blueprint > div { display: flex; gap: .5rem; flex-wrap: wrap; }
+.rally-blueprint > div > div { background: #0a1c22; flex: 1; text-align: center; font-size: .84rem; padding: .7rem; border-radius: .5rem; }
+.rally-blueprint strong { display: block; color: var(--accent); font: 1.6rem Georgia,serif; margin-bottom: .3rem; }
+.rally-review > section { padding: 1rem; border-radius: .5rem; background: var(--canvas); min-width: 0; }
+.rally-review > :nth-child(n+3) { grid-column: 1 / -1; }
+.rally-review :is(button,label,details) { margin-top: .9rem; }
+.rally-review span[role="status"] { margin-inline-start: .55rem; }
+.rally-consent { display: flex; align-items: start; font-size: .85rem; letter-spacing: 0; text-transform: none; }
+.rally-consent input { width: 1.2rem; flex-shrink: 0; height: 1.2rem; }
+.rally summary { cursor: pointer; }
+.rally label { color: #c7d6d4; }
+.rally :is(input,select,textarea) { letter-spacing: normal; font-size: .92rem; padding: .6rem; font-weight: 500; }
+.rally .deck-editor-browse-list { max-height: min(42vh,28rem); overflow: auto; }
+.rally .deck-editor-list { max-height: none; }
+.rally .deck-editor-card-label strong { font-size: .92rem; }
+.rally .deck-entry-fields { grid-template-columns: repeat(6,minmax(0,1fr)); }
+.rally .deck-entry-fields > :first-child { grid-column: span 4; }
+.rally .deck-entry-fields > :nth-child(2) { grid-column: span 2; }
+.rally :is(.deck-tag-field, .deck-entry-fields label:has(select)) { grid-column: span 3; }
+.rally .deck-editor-display, .rally .deck-result-thumbnail { display: none; }
+.rally .deck-catalog-results button { grid-template-columns: 0 1fr auto auto; }
+.rally .deck-catalog-results .deck-result-name { grid-column: 2; }
+.rally .deck-workspace-overview { padding: 1rem; }
+.rally .deck-workspace-overview :is(small, p, ul, li, h4, summary) { font-size: .88rem; }
+.rally .deck-workspace-metrics { display: flex; gap: 1.6rem; flex-wrap: wrap; }
+.rally .deck-mana-curve li > div { width: 70%; }
+.rally .deck-opening-distributions { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 2rem; }
+.rally-lesson[data-step="Search"] .deck-catalog-search,
+.rally-lesson[data-step="Roles"] .deck-tag-presets,
+.rally-lesson[data-step="Repair"] :is(.deck-editor-controls input, [data-deck-quantity]),
+.rally .deck-opening-hand { outline: .1rem solid #edc88b; outline-offset: .18rem; border-radius: .45rem; }
+.rally .deck-opening-hand { margin-top: .65rem; }
+@media (min-width: 66.01rem) and (max-height: 53rem) {
+  .rally { padding-block: 1rem; }
+  .rally-path { margin: 1rem 0; }
+  .rally-work { padding: 1rem; }
+  .rally .deck-entry-editor { gap: .4rem; }
+  .rally .deck-editor-header { gap: .35rem; }
+  .rally .deck-editor-browse-list { max-height: 39vh; }
+}
+@media (max-width: 66rem) {
+  .rally-lesson { grid-template-columns: minmax(0,1fr); }
+  .rally-guide { display: contents; }
+  .rally-instructions { grid-row: 1; }
+  .rally-work { grid-row: 2; }
+  .rally-response { grid-row: 3; position: sticky; bottom: 0; z-index: 2; background: var(--canvas); padding: .6rem; }
+  .rally-response .rally-tip { margin-top: 0; }
+  .rally-actions { margin-top: .45rem; }
+  .rally-portrait { float: right; margin: 0 0 .4rem 1.2rem; }
+  .rally-portrait span { display: none; }
+}
+@media (max-width: 46rem) {
+  .rally-path li:not([aria-current]) span { display: none; }
+  .rally-path { display: flex; margin: 1rem 0; }
+  .rally-path li { flex: 1; white-space: nowrap; }
+  .rally-lesson[data-step="Game plan"] .rally-choices, .rally-review, .rally .deck-opening-distributions { grid-template-columns: minmax(0,1fr); }
+  .rally .deck-editor-header { min-width: 0; }
+  .rally .deck-editor-controls { flex-direction: column; align-items: stretch; }
+  .rally .deck-editor-controls > label { flex: auto; }
+  .rally-choices > button { padding: .8rem; gap: .45rem; }
+  .rally-actions button { padding-inline: .6rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rally button { transition: none; }
+}

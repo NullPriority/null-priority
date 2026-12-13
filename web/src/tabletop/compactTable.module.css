@@ -33,7 +33,12 @@
   text-transform: none;
 }
 
-.controls button:hover:not(:disabled) { transform: none; }
+.controls button:hover:not(:disabled), .controls button:active:not(:disabled) {
+  transform: none;
+  background: #234452;
+  color: #f7fffc;
+}
+.controls button[aria-pressed="true"] { background: #1c3741; color: #ffedcf; }
 .controls button[aria-pressed="true"], .controls button[aria-expanded="true"] {
   border-color: #edc88b;
   box-shadow: inset 0 -2px #edc88b;
@@ -52,6 +57,25 @@
 @media (max-width: 600px) {
   .seats, .panels { flex-basis: 100%; }
   .panels > button { flex: 1 1 0; }
+}
+
+.glyph { display: none; }
+
+/* Keep the entire seat switcher and four tools within a single row only
+   when each touch target can still be at least 44 CSS pixels. */
+@media (min-width: 352px) and (max-width: 600px) {
+  .controls { flex-wrap: nowrap; gap: 0; padding: 2px 0; }
+  .seats, .panels { flex: 1 1 auto; gap: 0; }
+  .controls :is(button, .out) { min-width: 44px; padding: 0; border-color: transparent; }
+  .seats button, .out { display: grid; justify-items: center; align-content: center; gap: 0; }
+  .seats strong { color: #a2bbcc; font-size: 10px; }
+  .seats button span { font-size: 15px; }
+  .seats button[aria-pressed="true"] strong { color: #ffd28f; }
+  .panels { flex: none; }
+  .panels button { width: clamp(44px, 11.8vw, 63px); }
+  .panelName { display: none; }
+  .glyph { display: grid; justify-items: center; gap: 2px; font-size: 10px; }
+  .glyph svg { color: #b3d8dd; }
 }
 
 @media (forced-colors: active) {
@@ -86,4 +110,20 @@
 
 :global(.game-shell[data-tabletop]:has([data-decision-presentation="wide-dock"] > .adaptive-decision-surface[open])) .panels {
   display: none;
+}
+
+@media (min-width:352px) and (max-width:650px) {
+  .controls { background:#0c1c25; padding:0; flex-wrap:nowrap; gap:0; }
+  .controls :is(button, .out) { min-height:44px; border:0; border-radius:0; background:transparent; }
+  .controls button[aria-pressed="true"], .controls button[aria-expanded="true"] {
+    box-shadow:none; border:0; background:#182f3a;
+  }
+  .seats button > strong { font-size:11px; line-height:14px; }
+  .seats button[aria-pressed="true"] > strong { color:#edc88b; }
+  .seats button > span { color:#f1eee6; line-height:18px; font-size:16px; }
+  .seats button[aria-pressed="true"] { box-shadow:inset 0 -2px #d5ae69; }
+  .panels { border-inline-start:1px solid #354750; }
+  .glyph { color:#bed0d6; gap:1px; }
+  .glyph svg { width:17px; height:17px; }
+  .controls button:focus-visible { outline-offset:-3px; }
 }

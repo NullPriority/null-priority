@@ -18,11 +18,26 @@ export function SpectatorBoardView({ seats, followedSeat, onFollowSeat }: {
   </label>;
 }
 
-export function SpectatorDecisionStatus({ pendingPrincipals }: { pendingPrincipals: readonly string[] }) {
-  const seats = pendingPrincipals.flatMap((principal) => {
+function waitingFor(pendingPrincipals: readonly string[]) {
+  return pendingPrincipals.flatMap((principal) => {
     const seat = principal.startsWith("pilot:") ? tableSeat(principal.slice("pilot:".length)) : undefined;
     return seat ? [`Seat ${seat}`] : [];
   });
+}
+
+export function WatchStatus({ pendingPrincipals, replaying }: { pendingPrincipals: readonly string[]; replaying: boolean }) {
+  const waiting = waitingFor(pendingPrincipals);
+  return <div className="meridian-watch-status" data-testid="watch-mode">
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <path d="M2 12 Q12 -3 22 12 Q12 27 2 12 Z" /><circle cx="12" cy="12" r="3.1" />
+    </svg>
+    <strong>Watching</strong>
+    <span role="status">{replaying ? "Loop playback" : waiting.length ? "Waiting for " + seatList.format(waiting) : "Public view"}</span>
+  </div>;
+}
+
+export function SpectatorDecisionStatus({ pendingPrincipals }: { pendingPrincipals: readonly string[] }) {
+  const seats = waitingFor(pendingPrincipals);
   return <div className="waiting-decision">
     <span className="status-dot muted" aria-hidden="true" />
     <div>

@@ -1118,6 +1118,16 @@ impl QualifiedDestruction {
     }
 
     #[staticmethod]
+    fn contains_literal_name(rows: &Value<'_>, name: &str) -> PyResult<bool> {
+        for row in rows.try_iter()? {
+            if row?.getattr("public_rules_names")?.contains(name)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    #[staticmethod]
     fn init_combat<'py>(
         instance: &Value<'py>,
         value: &Value<'py>,

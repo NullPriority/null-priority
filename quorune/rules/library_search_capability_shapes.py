@@ -422,12 +422,11 @@ def creature_stat_library_search_runtime_dependencies(program):
     ):
         return ()
     if (
-        (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
-        or program.target_schema is not None or program.cost_schema is not None
-        or program.event_condition is not None or program.trigger_limit is not None
-        or program.handlers or len(program.effects) != 1
+        program.active_zone != "battlefield" or program.target_schema is not None
+        or program.cost_schema is not None or program.event_condition is not None
+        or program.trigger_limit is not None or program.handlers or len(program.effects) != 1
     ):
-        raise ValueError("Creature stat search requires its exact untargeted source-entry trigger")
+        raise ValueError("Creature stat search requires its exact untargeted battlefield trigger")
     effect = program.effects[0]
     optional = effect.get("op") == "offer_optional_effect"
     if optional:
@@ -439,8 +438,13 @@ def creature_stat_library_search_runtime_dependencies(program):
             raise ValueError("The original resolving controller may accept the creature stat search")
         effect = children[0]
     spec = QualifiedLibrarySearchSpec.from_effect(effect)
-    if spec.stat_bound is None or optional != (spec.stat_bound.characteristic is TargetNumericCharacteristic.TOUGHNESS):
-        raise ValueError("Creature stat search requires its originally printed optional or mandatory instruction")
+    if spec.stat_bound is None:
+        raise ValueError("Creature stat search requires its inclusive numeric predicate")
+    characteristic = spec.stat_bound.characteristic
+    expected_event = ("creature.dies.self" if characteristic is TargetNumericCharacteristic.POWER_OR_TOUGHNESS
+                      else "permanent.enter.self")
+    if program.event != expected_event or optional != (characteristic is TargetNumericCharacteristic.TOUGHNESS):
+        raise ValueError("Creature stat search requires its printed occurrence and optionality")
     return (
         *spec.capabilities(), "trigger.event.normalized_zone_change",
         *(("effect.choice.optional_fixed",) if optional else ()),

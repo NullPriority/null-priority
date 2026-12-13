@@ -4,10 +4,11 @@ let image: string | undefined;
 export function meridianCardBack(): HTMLCanvasElement {
   if (surface) return surface;
   const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 360;
+  canvas.width = 512;
+  canvas.height = 720;
   const ctx = canvas.getContext("2d");
   if (!ctx) return canvas;
+  ctx.scale(2, 2);
 
   const field = ctx.createLinearGradient(0, 0, 256, 360);
   field.addColorStop(0, "#254451");

@@ -621,6 +621,17 @@ def _bound_step_blink_or_experience_result(binding, body):
     return None
 
 
+def _combat_damage_library_result(binding, body):
+    from .variable_library_selection_templates import (
+        combat_damage_creature_land_selection_template, private_damage_window_to_hand_template,
+    )
+
+    if combat_entry := combat_damage_creature_land_selection_template(binding, body):
+        return combat_entry, True
+    if private_damage_window := private_damage_window_to_hand_template(binding, body):
+        return private_damage_window, False
+
+
 def binding_effect_template(binding, body: str, *, card_name: str, effect_template, _allow_payment: bool = True, source_counter_variants=(), _allow_optional: bool = True):
     from ..rules import opponent_death_exile_counters
     from .event_counter_results import source_counter_keyword_result
@@ -700,10 +711,9 @@ def binding_effect_template(binding, body: str, *, card_name: str, effect_templa
         compile_result=lambda clause: effect_template(clause, card_name=card_name))
     if shared is not None:
         return shared, False
-    from .variable_library_selection_templates import combat_damage_creature_land_selection_template
-
-    if combat_entry := combat_damage_creature_land_selection_template(binding, body):
-        return combat_entry, True
+    window = _combat_damage_library_result(binding, body)
+    if window is not None:
+        return window
     if _allow_payment:
         paid = _bound_payment_result(
             binding, body, card_name=card_name, effect_template=effect_template,
@@ -1358,6 +1368,10 @@ def _bound_source_specific_result(binding, body, *, card_name, effect_template):
         return paid_mill, False
     if attack_food := attack_food_stats_trigger_result(binding, body):
         return attack_food, True
+    from ..rules.defender_land_reveal import attack_template
+
+    if defending_land := attack_template(binding, body):
+        return defending_land, True
     if defending_top := defending_player_top_exile_result(binding, body):
         return defending_top, True
     from .graveyard_return_choice_templates import defending_nonland_return_template

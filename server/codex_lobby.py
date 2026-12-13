@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+from functools import partial
 from hashlib import sha256
 import logging
 from pathlib import Path
@@ -276,6 +277,7 @@ class CodexLobby:
         task = asyncio.create_task(run_codex_seats(
             game_id=game_id, seats=seats, actor=actor, hub=self.hub, provider=self.provider,
             reserve_call=self.store.reserve_authorized_codex_call, remember_thread=self.store.remember_codex_thread,
+            require_thread=partial(self.store.remember_codex_thread, bind_if_missing=False),
             release_call=self.store.release_codex_call, forget_thread=self.store.forget_codex_thread,
             authorize=lambda: self.store.require_codex_host_permission(game_id),
             provider_slots=self._provider_slots,
@@ -499,8 +501,8 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
         )
         try:
             deck = await asyncio.to_thread(_prepare_deck, runtime, body, guest_id)
-            preflight, prepared = await asyncio.to_thread(
-                runtime.room_rules.review_deck, deck, retained_snapshots=runtime.retained_card_databases,
+            preflight, prepared = await runtime.room_rules.review_submission(
+                deck, retained_snapshots=runtime.retained_card_databases,
                 checked_revision=(guest_id, body.saved_deck_id) if body.saved_deck_id else None,
             )
             if has_integrity_blocker(preflight):
@@ -513,6 +515,7 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
                 token=_bearer(request) or "", backfill=body.backfill,
             )
             runtime.room_rules.remember_deck(deck_id, prepared)
+            runtime.warm_room_artwork(room_id)
             return {"room": await asyncio.to_thread(runtime.store.room, room_id, guest_id)}
         except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
             raise _translate_store_error(exc) from exc

@@ -460,41 +460,7 @@ def _log_library_selection(host, actor, player, arrangement, destination, reason
     )
 
 
-def commit_library_selection(
-    host: LibrarySelectionCommitHost,
-    *,
-    actor: str,
-    player: str,
-    arrangement: LibrarySelectionArrangement,
-    reason: str,
-    source_stack_ref: str,
-    looked_are_public: bool,
-    selected_are_public: bool,
-    replacement_selections: Sequence[
-        str | None | Mapping[str, Any]
-    ] = (),
-    entry_aura_target_ref: str | None = None,
-    require_graveyard_order: bool = False,
-    graveyard_orders=None,
-    committed_graveyard_treasure: bool = False,
-) -> tuple[str, ...] | CommittedQuantityFollowup:
-    """Commit one identity-pinned selection and remainder as one process."""
-
-    from ..zone_transitions import ZoneTransitionOwner
-
-    _validate_commit_metadata(actor, player, arrangement, reason, source_stack_ref, looked_are_public, selected_are_public)
-    from .private_damage_library_cast import damage_library_cast_arrangement
-
-    damage_cast = damage_library_cast_arrangement(arrangement)
-    if arrangement.silver_exile and (actor != player or not looked_are_public or not selected_are_public
-            or not any(item.ref == source_stack_ref and item.controller == actor and item.context.get("currently_resolving")
-                       for item in host.state.stack)):
-        raise LibrarySelectionError("Marked public library exile requires its resolving controller")
-    hand_partition = _validate_library_selection_commit(
-        actor=actor, player=player, arrangement=arrangement, reason=reason, source_stack_ref=source_stack_ref,
-        looked_are_public=looked_are_public, selected_are_public=selected_are_public, damage_cast=damage_cast,
-        require_graveyard_order=require_graveyard_order, graveyard_orders=graveyard_orders,
-    )
+def _validate_treasure_followup(host, actor, source_stack_ref, hand_partition, looked_are_public, require_graveyard_order, committed_graveyard_treasure):
     if type(committed_graveyard_treasure) is not bool:
         raise LibrarySelectionError("The committed graveyard follow-up flag must be boolean")
     if committed_graveyard_treasure:
@@ -513,6 +479,64 @@ def commit_library_selection(
         if (not required or not host.semantic_program_is_current_trusted(program)
                 or not set(required) <= set(program.capability_dependencies)):
             raise LibrarySelectionError("Committed graveyard Treasure requires its admitted fixed public selection")
+
+
+def _announce_public_selection(host, actor, player, cards, arrangement, looked_are_public, selected_are_public, announce_selection):
+    from ..zone_transitions import ZoneTransitionOwner
+
+    if type(announce_selection) is not bool or announce_selection and (
+        actor != player or looked_are_public or not selected_are_public
+        or len(arrangement.selected_refs) > 1
+        or arrangement.selected_destination not in {"hand", "library_top"}
+        or arrangement.remainder_destination != "library_bottom" or arrangement.remainder_order != "random"
+    ):
+        raise LibrarySelectionError("A selected-only reveal requires a private window and one optional public card")
+    if announce_selection and arrangement.selected_refs:
+        ZoneTransitionOwner(host).reveal_selected_library_cards(
+            player, tuple(cards[ref].object_id for ref in arrangement.selected_refs),
+        )
+
+
+def commit_library_selection(
+    host: LibrarySelectionCommitHost,
+    *,
+    actor: str,
+    player: str,
+    arrangement: LibrarySelectionArrangement,
+    reason: str,
+    source_stack_ref: str,
+    looked_are_public: bool,
+    selected_are_public: bool,
+    replacement_selections: Sequence[
+        str | None | Mapping[str, Any]
+    ] = (),
+    entry_aura_target_ref: str | None = None,
+    require_graveyard_order: bool = False,
+    graveyard_orders=None,
+    committed_graveyard_treasure: bool = False,
+    announce_selection: bool = False,
+) -> tuple[str, ...] | CommittedQuantityFollowup:
+    """Commit one identity-pinned selection and remainder as one process."""
+
+    from ..zone_transitions import ZoneTransitionOwner
+
+    _validate_commit_metadata(actor, player, arrangement, reason, source_stack_ref, looked_are_public, selected_are_public)
+    from .private_damage_library_cast import damage_library_cast_arrangement
+
+    damage_cast = damage_library_cast_arrangement(arrangement)
+    if arrangement.silver_exile and (actor != player or not looked_are_public or not selected_are_public
+            or not any(item.ref == source_stack_ref and item.controller == actor and item.context.get("currently_resolving")
+                       for item in host.state.stack)):
+        raise LibrarySelectionError("Marked public library exile requires its resolving controller")
+    hand_partition = _validate_library_selection_commit(
+        actor=actor, player=player, arrangement=arrangement, reason=reason, source_stack_ref=source_stack_ref,
+        looked_are_public=looked_are_public, selected_are_public=selected_are_public, damage_cast=damage_cast,
+        require_graveyard_order=require_graveyard_order, graveyard_orders=graveyard_orders,
+    )
+    _validate_treasure_followup(
+        host, actor, source_stack_ref, hand_partition, looked_are_public,
+        require_graveyard_order, committed_graveyard_treasure,
+    )
     cards = _validated_objects(
         host,
         actor=actor,
@@ -522,6 +546,9 @@ def commit_library_selection(
         allow_searched_split=looked_are_public and selected_are_public and require_graveyard_order,
         looked_are_public=looked_are_public,
         selected_are_public=selected_are_public,
+    )
+    _announce_public_selection(
+        host, actor, player, cards, arrangement, looked_are_public, selected_are_public, announce_selection,
     )
     if (
         arrangement.remainder_destination == PRIVATE_HAND_BOTTOM_EXILE_REMAINDER

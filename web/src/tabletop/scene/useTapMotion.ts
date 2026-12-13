@@ -3,9 +3,9 @@ import { useFrame, useThree } from "@react-three/fiber";
 import type { Group } from "three";
 import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } from "../motion/planCues";
 import { changedBattlefieldTaps, sampleTapPose, tapDuration, type TapPose } from "../motion/planTapMotion";
-import { placementFace, rectCenter, screenToWorld, type BoardLayout, type CardPlacement, type Size } from "./boardLayout";
+import { pitch, placementFace, rectCenter, screenToWorld, type BoardLayout, type CardPlacement, type Size } from "./boardLayout";
 
-type Track = { from: TapPose; to: TapPose; start: number; destination: string };
+type Track = { from: TapPose; to: TapPose; last: number; elapsed: number; destination: string; lift: number; sx: number; sz: number };
 type Presented = { motion?: BoardMotion; layout: BoardLayout; size: Size; perspective?: boolean };
 const maxTurningSlabs = 12;
 
@@ -30,9 +30,13 @@ function samePose(a: TapPose, b: TapPose) {
   return a.x === b.x && a.z === b.z && a.yaw === b.yaw;
 }
 
-function place(node: Group | undefined, at: TapPose, rest: TapPose) {
-  node?.position.set(at.x - rest.x, 0, at.z - rest.z);
-  if (node) node.rotation.y = at.yaw - rest.yaw;
+function place(node: Group | undefined, at: TapPose, rest: TapPose, track?: Track, progress = 1) {
+  if (!node) return;
+  const arc = track && progress < 1 ? Math.sin(progress * Math.PI) : 0;
+  const lift = arc * (track?.lift ?? 0);
+  node.position.set(at.x - rest.x, lift, at.z - rest.z - lift * .4);
+  node.rotation.set(-arc * .073, at.yaw - rest.yaw, arc * .09, "YXZ");
+  node.scale.set(1 + ((track?.sx ?? 1) - 1) * (1 - progress), 1, 1 + ((track?.sz ?? 1) - 1) * (1 - progress));
 }
 
 export function useTapMotion({ motion, layout, size, perspective }: Presented) {
@@ -50,6 +54,7 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
       previous.current = undefined;
       for (const [key, track] of tracks.current) place(nodes.current.get(key), track.to, track.to);
       tracks.current.clear();
+      delete canvas.dataset.turning;
       if (import.meta.env.DEV) delete canvas.dataset.tapMotion;
       invalidate();
     }
@@ -74,6 +79,7 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
     if (!continuous) {
       for (const [key, track] of tracks.current) place(nodes.current.get(key), track.to, track.to);
       tracks.current.clear();
+      delete canvas.dataset.turning;
       if (import.meta.env.DEV) delete canvas.dataset.tapMotion;
       return;
     }
@@ -94,9 +100,12 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
         // different positions, or merges with untouched cards, at their new slot.
         if (!source || !refs.every(ref => changed.get(ref) === Boolean(row.card?.tapped) && sources.get(ref) === source)) continue;
         const inFlight = tracks.current.get(source.key);
-        const from = inFlight ? sampleTapPose(inFlight.from, inFlight.to, now - inFlight.start) : pose(source, old.size);
+        const from = inFlight ? sampleTapPose(inFlight.from, inFlight.to, inFlight.elapsed) : pose(source, old.size);
         const to = pose(row, size);
-        if (!samePose(from, to)) starts.set(row.key, { from, to, start: now, destination: destinationKey(row) });
+        if (!samePose(from, to)) starts.set(row.key, {
+          from, to, last: now, elapsed: 0, destination: destinationKey(row), lift: Math.min(source.width, row.width) * .36,
+          sx: source.height / (Math.cos(pitch) * row.width), sz: source.width * Math.cos(pitch) / row.height,
+        });
       }
     }
 
@@ -112,25 +121,35 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
     }
     if (tracks.current.size + starts.size > maxTurningSlabs) starts.clear();
     for (const [key, track] of starts) {
-      place(nodes.current.get(key), track.from, track.to);
+      place(nodes.current.get(key), track.from, track.to, track, 0);
       tracks.current.set(key, track);
     }
     if (import.meta.env.DEV) {
       if (starts.size) canvas.dataset.tapMotion = JSON.stringify([...starts].map(([ref, track]) => ({ ref, from: track.from, to: track.to })));
       else if (!tracks.current.size) delete canvas.dataset.tapMotion;
     }
-    if (tracks.current.size) invalidate();
+    if (tracks.current.size) {
+      canvas.dataset.turning = String(tracks.current.size);
+      invalidate();
+    } else delete canvas.dataset.turning;
   }, [canvas, owner, invalidate, motion, layout, size, perspective]);
 
   useFrame(() => {
     if (!owner || !tracks.current.size) return;
     const now = owner.performance.now();
     for (const [key, track] of tracks.current) {
-      place(nodes.current.get(key), sampleTapPose(track.from, track.to, now - track.start), track.to);
-      if (now - track.start >= tapDuration) tracks.current.delete(key);
+      // A cold GPU frame should not consume the quarter-turn.
+      track.elapsed += Math.min(54, now - track.last);
+      track.last = now;
+      place(nodes.current.get(key), sampleTapPose(track.from, track.to, track.elapsed), track.to,
+        track, Math.min(1, track.elapsed / tapDuration));
+      if (track.elapsed >= tapDuration) tracks.current.delete(key);
     }
     if (tracks.current.size) invalidate();
-    else if (import.meta.env.DEV) delete canvas.dataset.tapMotion;
+    else {
+      delete canvas.dataset.turning;
+      if (import.meta.env.DEV) delete canvas.dataset.tapMotion;
+    }
   });
 
   return nodes.current;
