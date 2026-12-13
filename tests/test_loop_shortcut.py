@@ -602,6 +602,7 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
                 lifecycle = await actor.inspect()
                 self.assertEqual(["C"], lifecycle["loop_holds"])
                 self.assertEqual({"id": candidate["id"], "selected": 3, "completed": 1, "reason": None,
+                                  "damage_motion": {"source": ballista.ref, "feeder": feeder.ref},
                                   "playback": [{"seat": "B", "starting_life": 38, "repeats": 1}]},
                                  lifecycle["loop_result"])
                 self.assertTrue(actor.priority_window_holds["C"].preserve_empty)
