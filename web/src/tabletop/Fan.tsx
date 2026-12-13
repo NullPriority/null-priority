@@ -79,7 +79,8 @@ export function Fan<Entry extends FanEntry>({
   const retained = entries.findIndex(entry => entry.id === cursor.id);
   const activeIndex = retained < 0 ? Math.min(cursor.index, entries.length - 1) : retained;
   const initial = layoutFan({ ...size, leftInset:0, bottomInset, desktop:!showSummary && size.maximumSlots===undefined }, entries.length, activeIndex, start);
-  const sweeping = !showSummary && initial.capacity > 0 && entries.length > initial.capacity;
+  const sweeping = !showSummary && size.maximumSlots === undefined
+    && initial.capacity > 0 && entries.length > initial.capacity;
   const hot = offset ? drag.current?.id : hovered ?? focused ?? chosen;
   const hotIndex=hot ? entries.findIndex(entry=>entry.id===hot) : -1;
   const spread=!showSummary && hotIndex>=0 && !offset;
