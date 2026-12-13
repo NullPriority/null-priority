@@ -28,22 +28,34 @@ async function hoveredCardLabelContrast(card: Locator) {
   });
 }
 
-test("@browser-lifecycle the browser tab icon is a decodable PNG", async ({ page, request }) => {
+test("@browser-lifecycle the browser tab icon and its PNG fallback decode", async ({ page }) => {
   await page.goto("/");
-  const icon = page.locator('link[rel="icon"][type="image/png"]');
-  await expect(icon).toHaveCount(1);
-  const source = await icon.getAttribute("href");
-  expect(source).toBeTruthy();
-  const response = await request.get(source!);
-  expect(response.ok()).toBe(true);
-  expect(response.headers()["content-type"]).toMatch(/^image\/png\b/);
-  const size = await page.evaluate(async (url) => {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    return [image.naturalWidth, image.naturalHeight];
-  }, source!);
-  expect(size).toEqual([32, 32]);
+  for (const { type, sizes, href } of [
+    { type: "image/png", sizes: "32x32", href: "/favicon.png?v=gold-1" },
+    { type: "image/svg+xml", sizes: "any", href: "/assets/null-priority-icon.svg" },
+  ]) {
+    const icon = page.locator(`link[rel="icon"][type="${type}"]`);
+    await expect(icon).toHaveCount(1);
+    await expect(icon).toHaveAttribute("sizes", sizes);
+    await expect(icon).toHaveAttribute("href", href);
+    const { ok, mime, width, height } = await page.evaluate(async (url) => {
+      const response = await fetch(url);
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      return {
+        ok: response.ok,
+        mime: response.headers.get("content-type")?.split(";")[0],
+        width: image.naturalWidth,
+        height: image.naturalHeight,
+      };
+    }, href);
+    expect(ok).toBe(true);
+    expect(mime).toBe(type);
+    expect(width).toBeGreaterThan(0);
+    expect(height).toBe(width);
+    if (type === "image/png") expect(width).toBe(32);
+  }
 });
 
 test("@browser-lifecycle @browser-rules spectators can follow seats while a short private search stays usable", async ({ browser }, info) => {

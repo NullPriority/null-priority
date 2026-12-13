@@ -16,9 +16,10 @@ type Selection = {
 // Keep the existing face on a travelling card while the server authorizes
 // its new reference. Never infer a player's hand from an opponent's view.
 export function usePrintContinuity({edition, prints, pending, faces}: Selection, motion?: BoardMotion) {
-  const last = useRef<{motion: BoardMotion; edition: string; faces: ReadonlyMap<string,string>; prints: ReadonlyMap<string, BoardPrint>}>(undefined);
+  const last = useRef<{motion: BoardMotion; pending: ReadonlyMap<string,string>; edition: string; faces: ReadonlyMap<string,string>; prints: ReadonlyMap<string, BoardPrint>}>(undefined);
   const old = last.current;
   let result = prints;
+  let unresolved = pending;
   if (old && motion && edition && old.edition === edition && pending.size &&
       (old.motion.view === motion.view || consecutiveMotion(old.motion, motion))) {
     const carry = new Map(prints);
@@ -50,20 +51,33 @@ export function usePrintContinuity({edition, prints, pending, faces}: Selection,
         } else {
           const spell = tableauSpells(old.motion).find(item => item.ref === cue.ref);
           const arrival = spell && spellPrintDestination(spell, motion, cue);
-          if (arrival) retain(cue.ref, arrival.ref);
+          if (arrival) {
+            retain(cue.ref, arrival.ref);
+            // An approved deck can mix custom and ordinary printings. A
+            // completed lookup with no override means the public spell
+            // already showed its ordinary face. Keep exactly that face
+            // through resolution, but never lift an unresolved or withheld
+            // print. The destination lookup still runs independently.
+            if (pending.has(arrival.ref) && !prints.has(arrival.ref) &&
+                old.faces.has(cue.ref) && !old.pending.has(cue.ref) && !old.prints.has(cue.ref)) {
+              const rest = new Map(unresolved);
+              rest.delete(arrival.ref);
+              unresolved = rest;
+            }
+          }
         }
       }
     }
     if (carry.size > prints.size) result = carry;
   }
   useLayoutEffect(() => {
-    last.current = motion && edition ? { motion, edition, faces, prints: result } : undefined;
-  }, [motion, edition, faces, result]);
+    last.current = motion && edition ? { motion, edition, faces, pending, prints: result } : undefined;
+  }, [motion, edition, faces, pending, result]);
   // Pending is deliberately not an image. A sleeve here used to become an
   // actual travelling face, and even a GPU texture, before the reply arrived.
-  if (!pending.size) return result;
+  if (!unresolved.size) return result;
   const visible = new Map(result);
-  for (const ref of pending.keys()) if (!visible.has(ref)) {
+  for (const ref of unresolved.keys()) if (!visible.has(ref)) {
     visible.set(ref, { pending: true });
   }
   return visible;

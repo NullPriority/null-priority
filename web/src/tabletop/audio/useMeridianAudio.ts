@@ -43,7 +43,7 @@ function listen(field: HTMLElement | null) {
   // Losing focus or changing tabs keeps the mix and the musical clock alive.
   let pageActive = true;
   const choose = budget();
-  let activeVolley: { plan: Volley; cancel: () => void } | undefined;
+  let activeVolley: { plan: Volley; group: symbol; cancel: () => void } | undefined;
   function endVolley() {
     activeVolley?.cancel();
     activeVolley = undefined;
@@ -200,21 +200,23 @@ function listen(field: HTMLElement | null) {
         contacts: input.contacts && combatContactEnabled && combatHitCuesEnabled };
       if (!old || !rack || context?.state !== "running" || !pageActive) return;
       const plan = input.volley;
-      const connected = old.board.scope === board.scope &&
-        (old.board.view === board.view || consecutiveMotion(old.board, board));
-      if (!connected || plan !== activeVolley?.plan) endVolley();
-      if (connected && plan && !activeVolley && getMix().spells && !document.hidden && !reduced.matches) {
-        const cancel = startVolley(rack, plan, seat => {
+      // An approved loop can advance hundreds of revisions, followed by
+      // another packet at the same revision. Its public clock is explicit.
+      // Only ordinary inferred effects require two consecutive projections.
+      const sameScope = old.board.scope === board.scope;
+      if (!sameScope || plan !== activeVolley?.plan) endVolley();
+      if (sameScope && plan && !activeVolley && getMix().spells && !document.hidden && !reduced.matches) {
+        const playing = startVolley(rack, plan, seat => {
           const target = prior?.layout.seats.find(row => row.seat.id === seat);
           return target && prior ? Math.max(-.8, Math.min(.8, (target.avatar.x / Math.max(1, prior.width) - .5) * 1.6)) : 0;
         });
-        activeVolley = { plan, cancel };
+        activeVolley = { plan, ...playing };
       }
       if (old.animated && !prior.animated) contacts.clear();
-      if (old.board.scope === board.scope && old.board.view === board.view && old.observation.emotes === observation.emotes) return;
-      if (old.board.scope !== board.scope || (old.board.view !== board.view && !consecutiveMotion(old.board, board))) {
+      if (sameScope && old.board.view === board.view && old.observation.emotes === observation.emotes) return;
+      if (!sameScope || (old.board.view !== board.view && !consecutiveMotion(old.board, board))) {
         contacts.clear();
-        for (const c of ["spells", "voices", "combat", "cards"] as const) rack.stop(c);
+        for (const c of ["spells", "voices", "combat", "cards"] as const) rack.stop(c, activeVolley?.group);
         return;
       }
       const now = performance.now(), mix = getMix();

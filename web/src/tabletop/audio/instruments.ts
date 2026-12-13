@@ -432,7 +432,7 @@ export class Instruments {
     }
   }
 
-  stop(channel?: Channel) {
+  stop(channel?: Channel, preserve?: symbol) {
     if (channel === "music") {
       this.musicLevel.gain.cancelScheduledValues(this.ctx.currentTime);
       this.musicLevel.gain.setValueAtTime(1, this.ctx.currentTime);
@@ -440,6 +440,7 @@ export class Instruments {
     const now = this.ctx.currentTime;
     for (const [source, item] of this.sources) {
       if (channel && channel !== item.channel) continue;
+      if (preserve && item.group === preserve) continue;
       source.stop(now);
       this.sources.delete(source);
     }

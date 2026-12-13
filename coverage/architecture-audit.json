@@ -41886,7 +41886,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 722325,
+      "logical_lines": 722334,
       "methods": {
         "dunder": 1596,
         "private": 1499,
@@ -44719,8 +44719,8 @@
           "file": "web/src/tabletop/audio/instruments.ts",
           "functions_and_methods": null,
           "language": "web",
-          "logical_lines": 388,
-          "physical_lines": 448
+          "logical_lines": 389,
+          "physical_lines": 449
         },
         {
           "file": "quorune/delayed_object_actions.py",
@@ -46249,13 +46249,6 @@
           "physical_lines": 291
         },
         {
-          "file": "web/src/tabletop/audio/useMeridianAudio.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 263,
-          "physical_lines": 277
-        },
-        {
           "file": "web/src/tabletop/scene/worlds.ts",
           "functions_and_methods": null,
           "language": "web",
@@ -46282,6 +46275,13 @@
           "language": "web",
           "logical_lines": 262,
           "physical_lines": 278
+        },
+        {
+          "file": "web/src/tabletop/audio/useMeridianAudio.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 262,
+          "physical_lines": 279
         },
         {
           "file": "web/src/tabletop/scene/ResolutionCards.tsx",
@@ -59500,6 +59500,13 @@
           "physical_lines": 80
         },
         {
+          "file": "web/src/tabletop/motion/usePrintContinuity.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 71,
+          "physical_lines": 84
+        },
+        {
           "file": "quorune/card_programs/cost_runtime_requirements.py",
           "functions_and_methods": 1,
           "language": "python",
@@ -61542,13 +61549,6 @@
           "language": "web",
           "logical_lines": 62,
           "physical_lines": 65
-        },
-        {
-          "file": "web/src/tabletop/motion/usePrintContinuity.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 62,
-          "physical_lines": 70
         },
         {
           "file": "web/src/tabletop/scene/baseGrain.ts",
@@ -74089,7 +74089,7 @@
           "physical_lines": 1650
         }
       ],
-      "physical_lines": 821302,
+      "physical_lines": 821319,
       "python_file_count": 3990,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -131549,7 +131549,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "22c982b97b37a3a486d1703d262c1ef35c496d712916cf03d9615fad5bd314ba",
+      "fingerprint": "9c4f560681a63656142070976e27b181ef63d1e4b4f33964b9cec82144b6b08b",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -132376,7 +132376,7 @@
   },
   "tests": {
     "browser": {
-      "node_unit_cases": 230,
+      "node_unit_cases": 231,
       "playwright_e2e_journeys": 434
     },
     "mutation_testing": {

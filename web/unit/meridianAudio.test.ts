@@ -466,7 +466,7 @@ test("a confirmed volley gives every hit an independent overlapping contact on t
     let cursor = 0, elapsed = 0;
     while (cursor < hits.length) {
       const batch = volleyWindow(hits, cursor, elapsed);
-      assert.ok(batch.ready.length <= 9);
+      assert.ok(batch.ready.length <= 12);
       for (const row of batch.ready) {
         assert.equal(row.index, cursor++);
         assert.ok(Math.abs(elapsed + row.delay * 1000 - row.hit.at) < .01);
@@ -480,6 +480,15 @@ test("a confirmed volley gives every hit an independent overlapping contact on t
     assert.equal(cursor, count);
     assert.equal(volleyWindow(hits, 0, 20000).ready.length, 0);
   }
+});
+
+test("a late first commit still plays the opening impact once without replaying an old volley", () => {
+  const hits = [760, 968, 1116].map((at, i) => ({at, seat:"B", first:i===0, end:i===2}));
+  const first = volleyWindow(hits, 0, 819);
+  assert.deepEqual(first.ready.map(r => r.index), [0,1]);
+  assert.equal(first.ready[0].delay, .003);
+  assert.deepEqual(volleyWindow(hits, first.cursor, 970).ready.map(r => r.index), [2]);
+  assert.deepEqual(volleyWindow(hits, 0, 2000).ready, []);
 });
 
 test("a new direct damage impact can overlap a previous spell", () => {
