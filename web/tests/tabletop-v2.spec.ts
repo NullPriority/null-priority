@@ -565,6 +565,9 @@ test("@browser-rules @T03 @T05 drops a physical land and stages a targeted spell
   ["/tabletop", "/tabletop"]);
   const [caster, peer] = pages;
   const field = caster.getByTestId("own-battlefield");
+  // Keep the interactive fan animated. The other seat verifies public state,
+  // so it can use the reduced-motion renderer during the pointer sequence.
+  await peer.emulateMedia({ reducedMotion: "reduce" });
   const posts = () => counts.get(caster)!.posts;
   const casts: string[] = [];
   caster.on("request", request => {
@@ -586,14 +589,18 @@ test("@browser-rules @T03 @T05 drops a physical land and stages a targeted spell
     const to = (await destination.boundingBox())!;
     await caster.mouse.move(from.x + from.width * .5, from.y + from.height * .5);
     await caster.mouse.down();
-    await caster.mouse.move(to.x + to.width * .55, to.y + to.height * .4, { steps: 14 });
+    // Start vertically to play. A horizontal start now reorders the hand.
+    await caster.mouse.move(from.x + from.width * .5, from.y + from.height * .5 - 24);
+    await caster.mouse.move(to.x + to.width * .55, to.y + to.height * .4, { steps: 3 });
     await expect(entry).toHaveAttribute("data-dragging", "true", { timeout: 2_000 });
+    await expect(entry).not.toHaveAttribute("data-reordering", "true");
   }
   try {
     const land = fanOffer(caster, "Mountain");
     await driveTo(pages, land, info, "Wait for the first land play");
     const before = posts();
-    await drag(land, caster.getByTestId("battlefield-B"), true);
+    // The entire play surface now accepts drops. The adjacent rail must not.
+    await drag(land, caster.getByRole("complementary", { name: "Card viewer, stack and activity" }), true);
     await expect(caster.locator("[data-drop-ready]")).toHaveCount(0);
     await caster.mouse.up();
     await expect(land).toBeFocused();
@@ -621,7 +628,13 @@ test("@browser-rules @T03 @T05 drops a physical land and stages a targeted spell
     const hint = (await bolt.getByText("Release to cast").boundingBox())!;
     const face = (await bolt.locator("[data-fan-face]").boundingBox())!;
     expect(hint.y >= face.y + face.height || hint.y + hint.height <= face.y).toBeTruthy();
-    await expect(bolt.getByText("Release to cast")).toBeInViewport({ ratio: 1 });
+    // Chromium rounds the intersection ratio of this transformed label down
+    // even when all four edges are well inside the viewport.
+    const viewport = caster.viewportSize()!;
+    expect(hint.x).toBeGreaterThanOrEqual(0);
+    expect(hint.y).toBeGreaterThanOrEqual(0);
+    expect(hint.x + hint.width).toBeLessThanOrEqual(viewport.width);
+    expect(hint.y + hint.height).toBeLessThanOrEqual(viewport.height);
     await captureConnected(caster, info, "real-hand-cast-drop");
     await caster.mouse.up();
     await expect(caster.locator("[data-drop-ready]")).toHaveCount(0);

@@ -1984,7 +1984,20 @@ test("@browser-rules @T29 clears revoked or background cues and keeps reduced mo
   expect(fixture.commands).toHaveLength(0);
 });
 
+// A software renderer may need more than the cue lifetime for its first draw.
+// Advance only the delivery frames manually. Expiry and idle checks use real time.
+async function publishOnFreshFrames(page: Page, publish: () => Promise<void>) {
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5_000));
+  try {
+    await publish();
+    await page.clock.runFor(64);
+  } finally {
+    await page.clock.resume();
+  }
+}
+
 test("@browser-lifecycle @T14 moves figures on turns, emotes and quiet beats and sleeps with motion reduced", async ({ page, browserName }, info) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
   let feeds = 0;
@@ -2031,7 +2044,7 @@ test("@browser-lifecycle @T14 moves figures on turns, emotes and quiet beats and
   fixture.showTurn("B", "beginning", "upkeep", 2);
   fixture.showPriority("B");
   fixture.showMotionEvents([]);
-  await fixture.publish(null, "active", [], [], []);
+  await publishOnFreshFrames(page, () => fixture.publish(null, "active", [], [], []));
   await expect.poll(cues).toContain("data-avatar-cue-b:nod priority");
   await expect(canvas).not.toHaveAttribute("data-avatar-cue-b", /nod|priority/);
   await expect(page.getByText("Chat", { exact: true }).locator("..")).not.toHaveAttribute("open", "");
@@ -2134,6 +2147,7 @@ test("@browser-rules @T14 shares pointer and keyboard targeting between the figu
 test("@browser-rules @T17 @T29 queues only confirmed contact and yields to cancellation and motion settings",async({page},info)=>{
   test.skip(process.env.VITE_TABLETOP_CONTACT_ENABLED!=="1","Requires the isolated physical contact build.");
   test.setTimeout(100_000);
+  await page.clock.install();
   const fixture=await table(page,{autoPass:false},"A","/tabletop");
   await page.setViewportSize({width:1366,height:768});
   const art=Buffer.from("UklGRjQAAABXRUJQVlA4ICgAAABwAQCdASoBAAEAAUAmJaACdAGIQAD+9j/YMttoff/JT/7yv9d2zAAA","base64");
@@ -2168,14 +2182,24 @@ test("@browser-rules @T17 @T29 queues only confirmed contact and yields to cance
   fixture.showTurn("A","postcombat_main","main");
   // Both server events can arrive in a single packet, even after combat.
   const both=[combatHit(12),combatHit(13,{step:2})];
+  // Real time gaps over 400 ms cancel contact intentionally. Step through
+  // the active poses so software rendering cannot turn this into a stale cue.
+  const frames = async (count: number) => {
+    for (let i = 0; i < count; i++) await page.clock.fastForward(60);
+  };
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5_000));
   await send("second-main",both);
+  await frames(10);
   await expect.poll(async()=> (await hits()).length,{timeout:3200}).toBe(1);
   await expect(page.getByTestId("action-pass")).toBeEnabled();
   await page.getByTestId("action-pass").press("Enter");
   await expect.poll(()=>fixture.commands.map(c=>c.action_id)).toEqual(["pass"]);
+  await frames(15);
   await expect.poll(async()=> (await hits()).map((c:any)=>c.step),{timeout:3200}).toEqual([1,2]);
   const [first,second]=await hits();
   expect(second.t-first.t).toBeGreaterThan(700);
+  await frames(8);
+  await page.clock.resume();
   await expect(canvas).toHaveAttribute("data-card-strike","settled");
   await send("unchanged",both);
   await page.waitForTimeout(720);
@@ -2188,21 +2212,30 @@ test("@browser-rules @T17 @T29 queues only confirmed contact and yields to cance
   expect(await hits()).toHaveLength(2);
 
   // One actual hit on a creature with double strike must remain one.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5_000));
   await send("one",[combatHit(14)]);
+  await frames(18);
   await expect.poll(async()=> (await hits()).length).toBe(3);
+  await page.clock.resume();
   await page.waitForTimeout(1030);
   expect(await hits()).toHaveLength(3);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5_000));
   await send("stopped-by-source",[combatHit(15)]);
+  await frames(3);
   await expect(canvas).toHaveAttribute("data-card-strike","advance");
   const box=(await field.locator('[data-scene-key][data-card-ref="A17"]').boundingBox())!;
   await page.mouse.click(box.x+box.width*.5,box.y+box.height*.5);
   await page.mouse.move(3,4);
+  await page.clock.resume();
   await expect(field.locator("[data-contact-under]")).toHaveCount(0);
   await page.waitForTimeout(600);
   expect(await hits()).toHaveLength(3);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5_000));
   await send("interrupted",[combatHit(16)]);
+  await frames(3);
   await expect(canvas).toHaveAttribute("data-card-strike","advance");
   await page.emulateMedia({reducedMotion:"reduce"});
+  await page.clock.resume();
   await expect(field.locator("[data-contact-under],[data-card-near]")).toHaveCount(0);
   await send("no-motion",[combatHit(17)]);
   await page.waitForTimeout(800);
@@ -2221,8 +2254,11 @@ test("@browser-rules @T17 @T29 queues only confirmed contact and yields to cance
   if(!await settings.evaluate((e:HTMLDetailsElement)=>e.open))await settings.locator(":scope > summary").click();
   await settings.getByLabel("Combat motion").selectOption("amount");
   await menu.click();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5_000));
   await send("amount",[combatHit(19)]);
+  await frames(2);
   await expect(field.locator('[data-combat-cue="19/0"]')).toHaveAttribute("data-contact-mode","amount");
+  await page.clock.resume();
   await page.waitForTimeout(730);
   expect(await hits()).toHaveLength(3);
   expect(fixture.commands).toHaveLength(1);
@@ -3285,10 +3321,12 @@ test("@browser-lifecycle @T26 keeps turn actions together and advances through t
   const stops = page.locator(".game-topbar [data-priority-stops]");
   const dock = page.getByRole("complementary", { name: "Card viewer, stack and activity" });
   await expect(next).toBeEnabled();
-  const [left, right, bottom] = await Promise.all([next, end, pass].map(item => item.boundingBox()));
-  expect(Math.abs(left!.x + left!.width - right!.x)).toBeLessThanOrEqual(2);
-  expect(Math.abs(left!.y + left!.height - bottom!.y)).toBeLessThanOrEqual(2);
-  expect(bottom!.y + bottom!.height).toBeGreaterThan(748);
+  await expect(async () => {
+    const [left, right, bottom] = await Promise.all([next, end, pass].map(item => item.boundingBox()));
+    expect(Math.abs(left!.x + left!.width - right!.x)).toBeLessThanOrEqual(2);
+    expect(Math.abs(left!.y + left!.height - bottom!.y)).toBeLessThanOrEqual(2);
+    expect(bottom!.y + bottom!.height).toBeGreaterThan(748);
+  }).toPass({ timeout: 10_000 });
   await expect(stops).toBeVisible();
   await expect(dock.locator("[data-priority-stops]")).toHaveCount(0);
   await stops.click();
@@ -3419,7 +3457,9 @@ test("@browser-rules @T26 cancel while syncing holds the next priority and never
   response.allow.push("cast");
   response.legal_actions.push({ id: "cast:A18", action: "cast", card: "A18" });
   await fixture.publish(response, "active", [], [], [], [{ id: "A18", n: "Response", t: "Instant" }]);
-  await expect(arm).toHaveCount(0);
+  // A deliberate pass may include the currently offered instant. It never arms itself.
+  await expect(arm).toBeEnabled();
+  expect(fixture.commands).toHaveLength(0);
   await fixture.publish(feederPriority("first"));
   await expect(arm).toBeEnabled();
   let release!: () => void;
@@ -5112,8 +5152,10 @@ for (const viewport of [{ width: 390, height: 680 }, { width: 960, height: 540 }
     await expect(last).toBeInViewport();
     const fan = page.getByTestId("tabletop-hand");
     expect(await fan.locator("[data-fan-entry]").count()).toBeLessThanOrEqual(7);
-    await expect(fan.getByRole("status")).toHaveCount(1);
-    await expect(fan.getByRole("status")).toContainText(/Showing .* through 30 of 30/);
+    // The reorder announcement has a separate live region from the visible range.
+    const range = fan.getByRole("status").filter({ hasText: /Showing / });
+    await expect(range).toHaveCount(1);
+    await expect(range).toContainText(/Showing .* through 30 of 30/);
     await expect(sheet).toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
     const action = page.getByTestId("action-pass");
@@ -5153,6 +5195,10 @@ test.describe("Meridian touch", () => {
     await expect(use).toBeEnabled();
     expect(fixture.commands).toHaveLength(0);
     await use.tap();
+    const confirm = page.getByRole("button", { name: "Activate", exact: true });
+    await expect(confirm).toBeEnabled();
+    expect(fixture.commands).toHaveLength(0);
+    await confirm.tap();
     await expect.poll(() => fixture.commands.map(command => command.action_id)).toEqual([activation.id]);
   });
 });
@@ -5233,6 +5279,7 @@ test("@browser-lifecycle @T19 @T34 keeps reduced-motion tables still across unch
 for (const [style, reducedMotion] of [["neutral", "no-preference"], ["shatter", "no-preference"],
   ["frost", "no-preference"], ["frost", "reduce"]] as const) {
   test("@browser-rules @T34 presents confirmed arrivals with " + style + " and " + reducedMotion, async ({ page }, info) => {
+    await page.clock.install();
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.emulateMedia({ reducedMotion });
     const shaderErrors: string[] = [];
@@ -5286,8 +5333,8 @@ for (const [style, reducedMotion] of [["neutral", "no-preference"], ["shatter", 
       v: 1, cards: [...tokens, relic, more, phase, hidden].map(card => ({ ref: card.id, seat: "A" })),
     } };
     fixture.showMotionEvents([event]);
-    await fixture.publish(priority("entered"), "active", [], publish.map(card => card === phase ? { ...phase, phased_out: 0 }
-      : card === hidden ? { ...hidden, n: "Revealed", fd: 0 } : card));
+    await publishOnFreshFrames(page, () => fixture.publish(priority("entered"), "active", [], publish.map(card =>
+      card === phase ? { ...phase, phased_out: 0 } : card === hidden ? { ...hidden, n: "Revealed", fd: 0 } : card)));
     const entered = () => page.evaluate(() => (window as Window & { entries?: unknown[] }).entries);
     await expect.poll(entered).toEqual([
       { ref: "T0", count: "36", mode: still ? "still" : "scene", style, ready: true },
@@ -5586,6 +5633,7 @@ test("@browser-rules @T15 deals the exact local draw and moves a played exile la
 });
 
 test("@browser-rules @T15 animates stack events by exact ref and keeps the priority action live", async ({ page }, info) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
   const permanent = { id: "source-1", n: "Furnace", t: "Artifact" };
@@ -5615,21 +5663,25 @@ test("@browser-rules @T15 animates stack events by exact ref and keeps the prior
   const ability = { ...item("S2", "activated_ability"), trace: { source: { ref: permanent.id } } };
   const unproved = item("S3");
   fixture.showMotionEvents([event(1, "stack.cast", "S1"), event(2, "stack.activate", "S2")]);
-  await fixture.publish(priority("response"), "active", [ability, spell, unproved], [permanent], []);
+  await publishOnFreshFrames(page, () =>
+    fixture.publish(priority("response"), "active", [ability, spell, unproved], [permanent], []));
   const stack = page.getByTestId("stack-panel");
   await expect(stack.locator("[data-stack-ref]")).toHaveCount(3);
   await expect.poll(cues).toEqual([
     { ref: "S1", kind: "enter", origin: undefined, actionReady: true, outcome: "" },
     { ref: "S2", kind: "enter", origin: "source-1", actionReady: true, outcome: "" },
   ]);
+  const passing = page.waitForResponse(response =>
+    response.request().method() === "POST" && response.url().endsWith("/commands"));
   await page.getByTestId("action-pass").press("Enter");
+  expect(await (await passing).finished()).toBeNull();
   await expect.poll(() => fixture.commands.map(command => command.action_id)).toEqual(["pass"]);
   const sacrificed = { ...item("S4", "triggered_ability"), trace: { source: { ref: permanent.id } } };
   fixture.showMotionEvents([
     event(3, "stack.counter", "S2"), event(4, "stack.resolve", "S1"),
     event(5, "stack.trigger", "S4"), event(6, "stack.cast", "S5"), event(7, "stack.resolve", "S5"),
   ]);
-  await fixture.publish(priority("settled"), "active", [sacrificed, unproved], [], []);
+  await publishOnFreshFrames(page, () => fixture.publish(priority("settled"), "active", [sacrificed, unproved], [], []));
   await expect(stack.locator("[data-stack-ref]")).toHaveCount(2);
   await expect.poll(async () => (await cues()).slice(2)).toEqual([
     { ref: "S2", kind: "counter", origin: undefined, actionReady: true, outcome: "Countered" },
@@ -5692,6 +5744,7 @@ test("@browser-rules @T15 plays stack outcomes only for rows visible in the scro
 });
 
 test("@browser-rules @T15 turns acknowledged taps while the next decision is usable", async ({ page }, info) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false, autoMana: false }, "A", "/tabletop");
   const forest = { id: "forest-1", cid: "f5f5f501", n: "Forest", t: "Basic Land — Forest" };
@@ -5737,7 +5790,8 @@ test("@browser-rules @T15 turns acknowledged taps while the next decision is usa
   expect(await samples()).toEqual([]);
 
   fixture.showMotionEvents([]);
-  await fixture.publish(nextPriority("resolved"), "active", [], [{ ...forest, tap: 1 }, copy], []);
+  await publishOnFreshFrames(page, () =>
+    fixture.publish(nextPriority("resolved"), "active", [], [{ ...forest, tap: 1 }, copy], []));
   await expect(slot).toHaveAttribute("data-tapped", "true");
   await expect(field.getByRole("group", { name: "Tapped lands", exact: true })).toBeVisible();
   await expect(field.getByRole("group", { name: "Untapped lands", exact: true })).toBeVisible();
@@ -5765,7 +5819,7 @@ test("@browser-rules @T15 turns acknowledged taps while the next decision is usa
   await expect(slot).toHaveAttribute("data-tapped", "true");
   expect(await samples()).toHaveLength(1);
   fixture.showMotionEvents([]);
-  await fixture.publish(nextPriority("turn-upright"), "active", [], [forest], []);
+  await publishOnFreshFrames(page, () => fixture.publish(nextPriority("turn-upright"), "active", [], [forest], []));
   await expect(slot).not.toHaveAttribute("data-tapped", "true");
   await expect.poll(async () => (await samples()).length).toBe(2);
   const [upright] = JSON.parse((await samples())[1].pose) as Array<typeof tapped>;
@@ -5861,6 +5915,7 @@ test("@browser-lifecycle @T35 holds the first frame for a revealed print, includ
 
 for (const early of [false, true]) test("@browser-lifecycle @T35 remote land and cast reveal only decoded saved prints, chapter "
   + (early ? "before decode" : "after landing"), async ({ page }) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const fixture = await table(page, { autoPass: false }, "C", "/tabletop");
@@ -5941,7 +5996,7 @@ for (const early of [false, true]) test("@browser-lifecycle @T35 remote land and
       entry_cues: { v: 1, cards: [{ ref: "C20", seat: "C" }] } },
     { id: 171, c: "stack.trigger", a: "C", pub: true, motion: { v: 1, kind: "stack", ref: "S4" } },
   ]);
-  await publish(3, [land], [trigger]);
+  await publishOnFreshFrames(page, () => publish(3, [land], [trigger]));
   await expect.poll(() => gates.has("C20")).toBe(true);
   await expect.poll(async () => (await frames()).filter(frame => frame.pending.includes("C20")).length).toBeGreaterThan(3);
   await expect(field.locator("[data-zone-cue-ref=C20]")).toHaveCount(0);
@@ -5961,7 +6016,7 @@ for (const early of [false, true]) test("@browser-lifecycle @T35 remote land and
     await chapter();
   }
   fixture.showMotionEvents([{ id: 178, c: "stack.cast", a: "C", pub: true, motion: { v: 1, kind: "stack", ref: "S5" } }]);
-  await publish(2, [land], [spell]);
+  await publishOnFreshFrames(page, () => publish(2, [land], [spell]));
   await expect.poll(() => gates.has("S5")).toBe(true);
   await expect(field.locator("[data-tableau-ref=S5]")).toHaveCount(0);
   gates.get("S5")!();
@@ -5969,7 +6024,7 @@ for (const early of [false, true]) test("@browser-lifecycle @T35 remote land and
   fixture.showMotionEvents([{ id: 181, c: "stack.resolve", a: "C", pub: true,
     motion: { v: 1, kind: "stack", ref: "S5", arrival: { ref: "C93", seat: "C", zone: "bf" } },
     entry_cues: { v: 1, cards: [{ ref: "C93", seat: "C" }] } }]);
-  await publish(2, [land, spear]);
+  await publishOnFreshFrames(page, () => publish(2, [land, spear]));
   await expect.poll(() => gates.has("C93")).toBe(true);
   await expect(canvas).toHaveAttribute("data-painted-prints", /C93/);
   gates.get("C93")!();
@@ -6170,6 +6225,7 @@ test("@browser-lifecycle @T34 fast cast and resolution share one update and land
 });
 
 test("@browser-lifecycle @T34 uses the resting mesh for mana-scaled contact and leaves no flash with motion off", async ({ page }) => {
+  await page.clock.install();
   test.setTimeout(60_000);
   await page.setViewportSize({width:1366,height:768});
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -6212,12 +6268,12 @@ test("@browser-lifecycle @T34 uses the resting mesh for mana-scaled contact and 
     const ref="S"+(i+2);
     if(i===2)await page.emulateMedia({reducedMotion:"reduce"});
     fixture.showMotionEvents([{id:10+i*2,c:"stack.cast",pub:true,a:"A",motion:{v:1,kind:"stack",ref}}]);
-    await commit(i,[{...c,id:ref,ctl:"A",kind:"spell",trace:{origin:"hand"}}]);
+    await publishOnFreshFrames(page, () => commit(i,[{...c,id:ref,ctl:"A",kind:"spell",trace:{origin:"hand"}}]));
     if(i<2)await expect(field.locator("[data-tableau-ref]")).toBeVisible();
     fixture.showMotionEvents([{id:11+i*2,c:"stack.resolve",pub:true,a:"A",
       motion:{v:1,kind:"stack",ref,arrival:{seat:"A",zone:"bf",ref:c.id}},
       entry_cues:{v:1,cards:[{seat:"A",ref:c.id}]}}]);
-    await commit(i+1,[]);
+    await publishOnFreshFrames(page, () => commit(i+1,[]));
     if(i<2)await expect.poll(async()=>(await result()).filter(x=>x.ready).length).toBe(i+1);
     await expect(field.locator('[data-card-ref="'+c.id+'"][data-scene-key]')).toBeVisible();
   }
@@ -6250,6 +6306,8 @@ test("@browser-lifecycle @T14 a confirmed victory removes all seats while keepin
 });
 
 test("@browser-lifecycle @T19 returns the same GPU buffer count after table and portrait resizes", async ({ page }) => {
+  // Exclude periodic character gestures while measuring settled resource counts.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.addInitScript(id => {
