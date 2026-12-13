@@ -65,22 +65,25 @@ fn native_reveal_to_top_library_window(text: &str) -> Option<&str> {
 #[pyfunction]
 fn native_damage_window_planeswalker_subtype(text: &str) -> Option<String> {
     let normalized = text.to_ascii_lowercase();
-    let subtype = normalized.strip_prefix(concat!(
-        "look at that many cards from the top of your library. ",
-        "you may reveal a creature card or "
-    ))?.strip_suffix(concat!(
-        " planeswalker card from among them and put it into your hand. ",
-        "put the rest on the bottom of your library in a random order."
-    ))?;
+    let subtype = normalized
+        .strip_prefix(concat!(
+            "look at that many cards from the top of your library. ",
+            "you may reveal a creature card or "
+        ))?
+        .strip_suffix(concat!(
+            " planeswalker card from among them and put it into your hand. ",
+            "put the rest on the bottom of your library in a random order."
+        ))?;
     (!subtype.is_empty() && subtype.bytes().all(|value| value.is_ascii_lowercase()))
         .then(|| subtype.to_owned())
 }
 
 #[pyfunction]
 fn native_revealed_top_random_bottom_response(fields: Vec<String>, cards_are_list: bool) -> bool {
-    cards_are_list && fields.iter().all(|field| matches!(
-        field.as_str(), "action" | "choice_schema" | "cards"
-    ))
+    cards_are_list
+        && fields
+            .iter()
+            .all(|field| matches!(field.as_str(), "action" | "choice_schema" | "cards"))
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -108,8 +111,17 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         native_counted_search_library_depth,
         module
     )?)?;
-    module.add_function(wrap_pyfunction!(native_reveal_to_top_library_window, module)?)?;
-    module.add_function(wrap_pyfunction!(native_damage_window_planeswalker_subtype, module)?)?;
-    module.add_function(wrap_pyfunction!(native_revealed_top_random_bottom_response, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_reveal_to_top_library_window,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_damage_window_planeswalker_subtype,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_revealed_top_random_bottom_response,
+        module
+    )?)?;
     Ok(())
 }

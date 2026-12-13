@@ -39,19 +39,33 @@ fn get<'py>(map: &Object<'py>, name: &str) -> PyResult<Object<'py>> {
 fn native_source_equipment_count(host: &Object<'_>, source: &Object<'_>) -> PyResult<usize> {
     let py = host.py();
     let cards = host.getattr("state")?.getattr("cards")?;
-    let attached_identity = py.import("quorune.attachments")?.getattr("attached_object_identity")?;
-    let identity_type = py.import("quorune.continuous_effect_model")?.getattr("ContinuousObjectIdentity")?;
-    let identity = identity_type.call1((source.getattr("object_id")?, source.getattr("logical_object_id")?))?;
+    let attached_identity = py
+        .import("quorune.attachments")?
+        .getattr("attached_object_identity")?;
+    let identity_type = py
+        .import("quorune.continuous_effect_model")?
+        .getattr("ContinuousObjectIdentity")?;
+    let identity = identity_type.call1((
+        source.getattr("object_id")?,
+        source.getattr("logical_object_id")?,
+    ))?;
     let effective_data = host.getattr("_effective_card_data")?;
     let type_parts = host.getattr("_type_parts")?;
-    let layer = py.import("quorune.continuous_effect_model")?.getattr("Layer")?.getattr("TYPE")?;
+    let layer = py
+        .import("quorune.continuous_effect_model")?
+        .getattr("Layer")?
+        .getattr("TYPE")?;
     let options = PyDict::new(py);
     options.set_item("maximum_layer", layer)?;
     let matches = PySet::empty(py)?;
     for object_id in source.getattr("attachments")?.try_iter()? {
         let object_id = object_id?;
         let equipment = cards.call_method1("get", (&object_id,))?;
-        if equipment.is_none() || !attached_identity.call1((&cards, &equipment))?.eq(&identity)? {
+        if equipment.is_none()
+            || !attached_identity
+                .call1((&cards, &equipment))?
+                .eq(&identity)?
+        {
             continue;
         }
         let facts = effective_data.call((&equipment,), Some(&options))?;

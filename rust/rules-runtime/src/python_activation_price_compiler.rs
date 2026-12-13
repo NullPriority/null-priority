@@ -395,13 +395,16 @@ impl ActivationPriceCompiler {
             .replace('’', "'")
             .to_lowercase();
         match normalized.strip_suffix('.').unwrap_or(&normalized) {
-            "you may activate equip abilities any time you could cast an instant" =>
-                Some("activate_equip_at_instant_any_turn"),
+            "you may activate equip abilities any time you could cast an instant" => {
+                Some("activate_equip_at_instant_any_turn")
+            }
             "during your turn, you may activate equip abilities any time you could cast an instant"
-            | "as long as it's your turn, you may activate equip abilities any time you could cast an instant" =>
-                Some("activate_equip_at_instant"),
-            "you may pay {0} rather than pay the equip cost of the first equip ability you activate during each of your turns" =>
-                Some("first_equip_zero"),
+            | "as long as it's your turn, you may activate equip abilities any time you could cast an instant" => {
+                Some("activate_equip_at_instant")
+            }
+            "you may pay {0} rather than pay the equip cost of the first equip ability you activate during each of your turns" => {
+                Some("first_equip_zero")
+            }
             _ => None,
         }
     }
@@ -420,12 +423,19 @@ impl ActivationPriceCompiler {
             return Ok(false);
         }
 
-        let permissions = host.py().import("quorune.semantic_runtime.action_permissions")?;
+        let permissions = host
+            .py()
+            .import("quorune.semantic_runtime.action_permissions")?;
         let kind = permissions.getattr("ActionPermissionKind")?;
         let check = permissions.getattr("controller_has_action_permission")?;
         let own_turn = seat.eq(host.getattr("state")?.getattr("active_player")?)?;
-        Ok((own_turn && truth(&check.call1((host, seat, kind.getattr("ACTIVATE_EQUIP_AT_INSTANT")?))?)?)
-            || truth(&check.call1((host, seat, kind.getattr("ACTIVATE_EQUIP_AT_INSTANT_ANY_TURN")?))?)?)
+        Ok((own_turn
+            && truth(&check.call1((host, seat, kind.getattr("ACTIVATE_EQUIP_AT_INSTANT")?))?)?)
+            || truth(&check.call1((
+                host,
+                seat,
+                kind.getattr("ACTIVATE_EQUIP_AT_INSTANT_ANY_TURN")?,
+            ))?)?)
     }
 
     /// CR 119.4 and 702.29a. A fixed life price never offers a mana alternative.
