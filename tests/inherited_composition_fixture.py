@@ -79,6 +79,26 @@ class InheritedNativeFixture:
     def settle(self,session):
         self.until(session,lambda s:not s.state.stack and s.state.pending_decision is not None and s.state.pending_decision.kind=='priority')
 
+    def enter_owner_upkeep(self, session):
+        """Checkpoint a four-seat game before the transition from D's end step to A's upkeep."""
+        from dataclasses import replace
+        from quorune.turn_step_owner import TURN_STEPS
+
+        self.prepare(session, mana={})
+        session.engine.permissions.invalidate_current()
+        state = session.state
+        state.pending_decision = None
+        state.active_player = state.last_normal_turn_player = 'D'
+        if state.current_turn is not None:
+            state.current_turn = replace(state.current_turn, player='D')
+        state.phase_index = TURN_STEPS.index(('ending', 'end_step'))
+        state.phase, state.step = 'ending', 'end_step'
+        state.priority_passes = []
+        session.engine._grant_priority('D')
+        session.engine.pump()
+        self.checkpoint(session)
+        self.until(session, lambda game: game.state.active_player == 'A' and game.state.step == 'upkeep')
+
     def target(self,session,seat,refs):
         self.until(session,lambda s:s.state.pending_decision is not None and s.state.pending_decision.kind=='semantic.target')
         command={'action_id':'choose','targets':list(refs)};before=authoritative_state_hash(session.state)

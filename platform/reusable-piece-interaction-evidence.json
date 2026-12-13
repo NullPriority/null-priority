@@ -22486,17 +22486,18 @@
     },
     {
       "evidence_class": "interaction",
-      "assurance_kind": "fail_closed_runtime_admission",
-      "test_id": "tests.test_high_risk_interaction_assurance.HighRiskInteractionAssuranceTests.test_current_original_material_siblings_fail_closed_at_normal_admission",
+      "assurance_kind": "runtime_composition",
+      "test_id": "tests.test_targeted_mana_value_sacrifice.TargetedManaValueSacrificeTests.test_target_chooses_at_the_bound_or_has_no_eligible_creature",
       "piece_ids": [
-        "capability.zone.return.triggered_self_graveyard_hand",
-        "residual.target_or_choice.target-predicate"
+        "capability.choice.affected_player.fixed_sacrifice",
+        "capability.zone.return.triggered_self_graveyard_hand"
       ],
       "capability_ids": [
+        "choice.affected_player.fixed_sacrifice",
         "zone.return.triggered_self_graveyard_hand"
       ],
       "interaction_order": 2,
-      "assertion": "Pinned original records expose both declared pieces and reject normal strict and compatible complete-program admission for material unresolved siblings without construction failure. The same test normally admits a closed original control for each represented capability. This is admission-boundary evidence, not supported gameplay of the residual pair."
+      "assertion": "The original card returns from its owner's graveyard during upkeep, is cast from hand, and lets only the targeted player choose an eligible creature. Replay preserves the return and the bounded sacrifice."
     },
     {
       "evidence_class": "interaction",

@@ -50,15 +50,32 @@ class TargetedManaValueSacrificeTests(InheritedNativeFixture, unittest.TestCase)
         for eligible in (True, False):
             with self.subTest(eligible=eligible):
                 game = self.session(60826000 + eligible)
-                spell = self.add(game.engine, "Exile into Darkness", zone="hand")
+                spell = self.add(game.engine, "Exile into Darkness", zone="graveyard" if eligible else "hand")
                 large = self.add(game.engine, "Hill Giant", seat="B")
                 foreign = self.add(game.engine, "Grizzly Bears", seat="C", ref="foreign")
                 if eligible:
                     small = self.add(game.engine, "Grizzly Bears", seat="B", ref="small")
                     boundary = self.add(game.engine, "Trained Armodon", seat="B")
                 self.assert_closed(game, spell)
-                self.prepare(game, mana={"B": 1, "C": 4})
-                self.checkpoint(game)
+                if eligible:
+                    for seat in "BCD":
+                        for uid in tuple(game.state.players[seat].zones["hand"])[2:]:
+                            game.engine.move_card(uid, "library", log=False)
+                    for index in range(5):
+                        self.add(game.engine, "Swamp", ref=f"return-land-{index}")
+                    self.enter_owner_upkeep(game)
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    self.assertEqual(["pilot:A"], list(game.pending_principals()))
+                    answer = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
+                    self.assertTrue(answer.ok, answer.summary)
+                    self.assertIsNone(self.resolve(game))
+                    game = self.replay(game, load=True)
+                    spell = game.state.cards[spell.object_id]
+                    self.assertEqual("hand", spell.zone)
+                    self.until(game, lambda current: current.state.phase == "precombat_main")
+                else:
+                    self.prepare(game, mana={"B": 1, "C": 4})
+                    self.checkpoint(game)
                 self.cast(game, "A", spell, ["B"])
                 decision = self.resolve(game)
                 if eligible:
