@@ -21476,7 +21476,7 @@
           "module": "quorune.compiler.effect_template_composition"
         }
       ],
-      "internal_edges": 32151,
+      "internal_edges": 32152,
       "modules": [
         {
           "fan_in": 16,
@@ -23255,7 +23255,7 @@
         },
         {
           "fan_in": 3,
-          "fan_out": 6,
+          "fan_out": 7,
           "module": "quorune.compiler.commander_pairing_nodes"
         },
         {
@@ -25354,7 +25354,7 @@
           "module": "quorune.compiler.optional_target_result_templates"
         },
         {
-          "fan_in": 48,
+          "fan_in": 49,
           "fan_out": 5,
           "module": "quorune.compiler.oracle_source_text"
         },
@@ -41401,13 +41401,13 @@
       ]
     },
     "interaction_assurance_baseline": {
-      "applicable_high_risk_pairs": 1090,
-      "applicable_piece_pairs": 282407,
+      "applicable_high_risk_pairs": 1089,
+      "applicable_piece_pairs": 282406,
       "available": true,
-      "covered_high_risk_pairs": 622,
+      "covered_high_risk_pairs": 621,
       "covered_piece_pairs": 1956,
       "source": "coverage/reusable-piece-interactions.json.gz",
-      "source_fingerprint": "8cc2823b6e07af765fd5bf1b870c93a33904523b07c44a28e616c42933643746",
+      "source_fingerprint": "9dced936ad810a55fdbb1893d721fc6298c4dcccf64840f1d4ca22d5353e8618",
       "uncovered_high_risk_pairs": 468
     },
     "migration_queue": [],
@@ -41796,7 +41796,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 687069,
+      "logical_lines": 687076,
       "methods": {
         "dunder": 1594,
         "private": 1493,
@@ -45858,6 +45858,13 @@
           "physical_lines": 283
         },
         {
+          "file": "quorune/compiler/optional_effect_templates.py",
+          "functions_and_methods": 14,
+          "language": "python",
+          "logical_lines": 269,
+          "physical_lines": 317
+        },
+        {
           "file": "quorune/loop_observed_record.py",
           "functions_and_methods": 11,
           "language": "python",
@@ -45912,13 +45919,6 @@
           "language": "python",
           "logical_lines": 268,
           "physical_lines": 312
-        },
-        {
-          "file": "quorune/compiler/optional_effect_templates.py",
-          "functions_and_methods": 14,
-          "language": "python",
-          "logical_lines": 266,
-          "physical_lines": 314
         },
         {
           "file": "quorune/rules/stack_controller_payment_cost.py",
@@ -46733,6 +46733,13 @@
           "physical_lines": 268
         },
         {
+          "file": "quorune/compiler/commander_pairing_nodes.py",
+          "functions_and_methods": 3,
+          "language": "python",
+          "logical_lines": 223,
+          "physical_lines": 235
+        },
+        {
           "file": "quorune/composition_batch_order_model.py",
           "functions_and_methods": 17,
           "language": "python",
@@ -46808,13 +46815,6 @@
           "language": "python",
           "logical_lines": 220,
           "physical_lines": 249
-        },
-        {
-          "file": "quorune/compiler/commander_pairing_nodes.py",
-          "functions_and_methods": 3,
-          "language": "python",
-          "logical_lines": 219,
-          "physical_lines": 230
         },
         {
           "file": "quorune/compiler/temporary_player_rule_templates.py",
@@ -72494,7 +72494,7 @@
           "physical_lines": 1650
         }
       ],
-      "physical_lines": 783370,
+      "physical_lines": 783378,
       "python_file_count": 3984,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -90359,7 +90359,7 @@
         {
           "condition": "template_id is None or (len(effects) != 1 and not _optional_source_departure_pair_is_closed(effects, target_schema, mechanics)) or not mechanics or FIXED_OPTIONAL_EFFECT_MECHANIC in mechanics or any(effect.get(\"op\") == OPTIONAL_EFFECT_OPERA",
           "file": "quorune/compiler/optional_effect_templates.py",
-          "line": 290,
+          "line": 293,
           "string_literals": [
             "op"
           ],
@@ -124601,7 +124601,7 @@
             "visibility": "private"
           }
         ],
-        "primary_test_count": 2025,
+        "primary_test_count": 2009,
         "primary_tests": [
           "test_ability_kind_cost_modifiers",
           "test_ability_label_composition",
@@ -124639,8 +124639,6 @@
           "test_agent_of_treachery_native",
           "test_aggregated_zone_event_triggers",
           "test_airbender_ascension",
-          "test_airbender_reversal",
-          "test_akki_battle_squad",
           "test_akroma_will",
           "test_all_blocker_requirements",
           "test_all_colors",
@@ -124702,7 +124700,9 @@
           "test_assist_payment",
           "test_astarion_c10",
           "test_athreos_shroud_veiled",
-          "test_attached_artifact_copy_and_name_count"
+          "test_attached_artifact_copy_and_name_count",
+          "test_attached_attack_haste",
+          "test_attached_block_growth_life"
         ],
         "privacy_sensitivity": "not explicitly declared",
         "prohibited_runtime_oracle_text_accesses": 0,
@@ -127832,7 +127832,7 @@
         ],
         "oversized_symbol_count": 0,
         "oversized_symbols": [],
-        "primary_test_count": 83,
+        "primary_test_count": 82,
         "primary_tests": [
           "test_actual_card_play_and_fixed_cleanup_limit",
           "test_additional_beginning_phases",
@@ -127865,7 +127865,6 @@
           "test_global_unbounded_cleanup_limit",
           "test_goldberry_counter_movement",
           "test_granted_source_counter_cost",
-          "test_graveyard_self_return_triggers",
           "test_greatest_artifact_upkeep",
           "test_guarded_exert_combat",
           "test_hand_entry_followup",
@@ -129005,7 +129004,7 @@
     "compiler_module": "quorune/oracle_ir.py",
     "compiler_module_logical_lines": 1456,
     "compiler_module_physical_lines": 1527,
-    "compiler_version": "oracle-ir-v1263",
+    "compiler_version": "oracle-ir-v1264",
     "current_ir": "OracleCardIR lowered to canonical CardProgram V2 with a derived SemanticProgram compatibility index",
     "full_oracle": {
       "current_snapshot_complete": false,
@@ -129894,7 +129893,7 @@
         "contract_fingerprint": "c2236556b5e78c8bb3d8cadadc64138b6e677798b619cfb20ad49abbe70d670d",
         "exact_cards_with_template": 962,
         "exact_nodes": 1051,
-        "fingerprint": "8e18d563af17464e168a6565058bff9d08068df2fbcfc82d63daf301b1e7d0d3",
+        "fingerprint": "470f36935a3a6113479afd5a2266b8a7b5811cf7133b1eec66c0aca8ff83278a",
         "grammar_source_fingerprint": "9859a49b626f4375afd8302d44d7565a0c27fb204f802339f9fcf1d836c57b02",
         "identity_fingerprint": "b57efebfd9d5c5b2b798116852a84badc2d860e89fd0b4fe35d958ae14e8469c",
         "present": true,
@@ -129906,7 +129905,7 @@
         "contract_fingerprint": "c2236556b5e78c8bb3d8cadadc64138b6e677798b619cfb20ad49abbe70d670d",
         "exact_cards_with_template": 977,
         "exact_nodes": 1077,
-        "fingerprint": "c4b10058beaca47c5f41d4bf881ffad2ca679bd65679722ff7ad2486d014655a",
+        "fingerprint": "cf7e311c135c452070db73ed0bd6b454e856e79247ef05ba3e2ec9441e88f165",
         "grammar_source_fingerprint": "9859a49b626f4375afd8302d44d7565a0c27fb204f802339f9fcf1d836c57b02",
         "identity_fingerprint": "e5574606df8380d649a670f910126bc3688fa38a115e02d17c5b31261a7630cd",
         "present": true,
@@ -129925,7 +129924,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "eebec33de8b571fa8464e8f5d6a48303e3158beaee7b73dd50864455b36c2012",
+      "fingerprint": "636da8579a885467d00782447b8ca814b82aa0366dad5f1c19b8812ce02b92c2",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -130469,7 +130468,7 @@
       "generic-search-v1": 7,
       "generic-search-v2": 7,
       "interaction-kernel": 14,
-      "oracle-ir-v1263": 30,
+      "oracle-ir-v1264": 30,
       "replacement-choice-nested-events": 1,
       "reviewed-predefined-token-name-correction": 1,
       "v0.8-artifact-engine-family": 22,
@@ -130784,8 +130783,8 @@
       "named_deterministic_fuzz_cases": 1
     },
     "python": {
-      "conventional_ast_cases": 25438,
-      "discovered_total": 28747,
+      "conventional_ast_cases": 25439,
+      "discovered_total": 28748,
       "generated_rule_conformance_cases": 3309,
       "named_cross_cutting_counts": {
         "compiler_named": 531,

@@ -2,7 +2,7 @@
 title: "Reusable rules piece matrix"
 status: "generated"
 authoritative_source: "coverage/reusable-piece-matrix.json.gz"
-verified: "755a9d3bf770362f797e86751eac3d95b05ac9542b828b592a74f7020f9fd7e7"
+verified: "df02b721fcf75c64fcda445b8773d754ef6fb499d9d5069d956833254b25f167"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -22,7 +22,7 @@ Counts official ruling presence by Oracle ID. Ruling prose is not yet behavioral
 - Material abilities classified: 61,607
 - Unclassified material spans: 0
 - Mapped pinned rules: 2,093 / 3,309
-- Applicable piece pairs: 282,407
+- Applicable piece pairs: 282,406
 - Covered piece pairs: 1,956
 
 ## Ontology classes

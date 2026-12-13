@@ -2,7 +2,7 @@
 title: "Reusable rules piece delta"
 status: "generated"
 authoritative_source: "coverage/reusable-piece-delta.json"
-verified: "ecd19680acc26420058b994aab26567057c8fbba4feb3a345548eb7649ecb117"
+verified: "5e9bbecdd838f46d498c217660b19c2974e1575a022eaff5deb381e2f2feec5d"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
