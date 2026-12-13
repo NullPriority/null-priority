@@ -130,9 +130,11 @@ class SpellHistoryTransformationTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
         cls.registry_value = json.loads(REGISTRY.read_text(encoding="utf-8"))
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
         cls.temporary.cleanup()
 
@@ -144,6 +146,7 @@ class SpellHistoryTransformationTests(unittest.TestCase):
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine

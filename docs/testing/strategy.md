@@ -65,6 +65,16 @@ edited capability or evidence inputs use fresh invocations rather than that
 fixture snapshot. Production trust checks retain their existing validation
 scope.
 
+Repeated gameplay tests with fixed decks may pass a class-owned
+`prepared_rules_by_players` dictionary to `make_session`. Create it in
+`setUpClass` and clear it in `tearDownClass`. The normal session constructor
+checks the database, deck, profile, capability, evidence and pack identities
+before copying the prepared rules into a fresh registry. Keep tests that
+change those inputs or exercise deck compilation on the unprepared path.
+When measuring this optimization, include the first preparation for every
+seat count and compare identical initial identifiers, state hashes and
+command histories.
+
 An admission table that only registers cards and checks program binding may
 reuse one fixture game across its rows. Give each card a distinct object
 reference and retain every original's independent compilation, normal

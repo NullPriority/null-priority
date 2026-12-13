@@ -852,9 +852,11 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls) -> None:
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
         cls.temporary.cleanup()
 
@@ -866,6 +868,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine

@@ -305,14 +305,19 @@ class FixedControlGameplayTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
         del cls.capabilities
 
     def session(self, seed):
-        session = make_session(self.db, self.mishra, self.zimone, players=4, seed=seed)
+        session = make_session(
+            self.db, self.mishra, self.zimone, players=4, seed=seed,
+            prepared_rules_by_players=self.prepared_rules_by_players,
+        )
         keep_all(session)
         engine = session.engine
         engine.permissions.invalidate_current()

@@ -268,9 +268,11 @@ class ColorSetManaRuntimeTests(unittest.TestCase):
         )
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
         cls.temporary.cleanup()
 
@@ -281,6 +283,7 @@ class ColorSetManaRuntimeTests(unittest.TestCase):
             self.zimone,
             players=players,
             seed=seed,
+            prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
         return session

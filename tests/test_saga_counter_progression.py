@@ -105,14 +105,19 @@ class SagaCounterProgressionTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.capabilities = load_default_capability_registry()
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
         cls.temporary.cleanup()
 
     def session(self, seed: int, *, players: int = 2):
-        return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, seed=seed, players=players,
+            prepared_rules_by_players=self.prepared_rules_by_players,
+        )
 
     @staticmethod
     def card(engine, owner: str, name: str) -> CardInstance:
