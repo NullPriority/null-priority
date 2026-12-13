@@ -1289,6 +1289,8 @@ class DetainCompilerTests(unittest.TestCase):
 
 
 class GroupDeclarationRuntimeTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+
     @classmethod
     def setUpClass(cls):
         from quorune.deck import DeckDefinition, DeckEntry

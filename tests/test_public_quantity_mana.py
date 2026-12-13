@@ -269,6 +269,8 @@ class PublicQuantityManaCompilerTests(unittest.TestCase):
 
 
 class PublicQuantityManaRuntimeTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+
     @classmethod
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory()
