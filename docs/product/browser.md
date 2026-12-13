@@ -340,6 +340,9 @@ a reference for a quick preview, or select it to open the card viewer.
 
 When granted access to **Codex deck tools**, choose a review bracket and
 playstyle, or give a brief for this draft, and use **Review deck with Codex**.
+Review and Primer use separate model and reasoning selections. If the
+server cannot load its model list, use **Refresh models**. Each action
+still requires its own permission and an available model.
 A short Commander list receives suggestions to fill its open slots alongside
 swaps for existing cards. **Apply all changes** loads the validated packages
 into the editor. Save the draft when the new list is ready. The current brief
@@ -739,6 +742,16 @@ practice** to start a new run. Practice games stay out of the public directory
 and competitive results.
 
 ## Use the table
+
+In Meridian, open **Chat** and select **Preview** beside **Your figure**.
+Use **All figures** to compare the roster. Previewing a gesture sends
+nothing to other players. Choose **Use figure** to apply your selection.
+On a narrow screen, open the game menu to find the chat controls.
+
+The speaker control adjusts master volume and mute. Open **Audio** in
+the game settings for individual channels. To suppress movement, use
+reduced motion. The current turn, priority and results remain visible
+without the animation.
 
 The table renders only the current projected state:
 
