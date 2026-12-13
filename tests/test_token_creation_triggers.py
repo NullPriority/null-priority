@@ -42,6 +42,7 @@ class TokenCreationBindingTests(unittest.TestCase):
         )
         from quorune.rules.fixed_effect_clause_shapes import closed_effect_component_capabilities
         from quorune.rules.token_creation_capability_shapes import fixed_token_creation_node_capabilities
+        from quorune.query_effect_amount_model import CastXAmountSpec
 
         mechanics = {"investigate", "fixed-token-production", "cr-111-tokens"}
         effect = FixedInvestigateSpec(3).effect()
@@ -49,9 +50,19 @@ class TokenCreationBindingTests(unittest.TestCase):
         self.assertIn(INVESTIGATE_CAPABILITY_ID, closed_effect_component_capabilities(
             (effect,), target_schema=None, mechanics=mechanics,
         ))
+        announced = CastXAmountSpec().to_dict()
+        variable = {**effect, "count": announced}
+        self.assertEqual(announced, sequential_investigate_count(variable))
+        self.assertEqual((INVESTIGATE_CAPABILITY_ID,), fixed_token_creation_node_capabilities(
+            effects=(variable,), target_schema=None, mechanic_ids=mechanics | {"declared-effect-amount"},
+        ))
+        self.assertIn(INVESTIGATE_CAPABILITY_ID, typed_result_amount_runtime_dependencies(variable))
+        with self.assertRaises(FixedTokenProductionError):
+            sequential_investigate_count({**variable, "controller": "A"}, resolved_controller="A")
         for change in ({"controller": "$target.0"}, {"count": True}, {"count": 1},
                        {"count": 21}, {"schema_version": 2}, {"quantity": 3},
-                       {"count": {"kind": "cast_x_effect_amount", "schema_version": 1, "coefficient": 1}}):
+                       {"count": {**announced, "coefficient": 2}},
+                       {"count": {**announced, "coefficient": True}}):
             with self.subTest(change=change):
                 malformed = {**effect, **change}
                 self.assertEqual((), fixed_token_creation_node_capabilities(
