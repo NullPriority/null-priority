@@ -32,7 +32,9 @@ class OpponentDrawCompilerTests(unittest.TestCase):
         registry = load_default_capability_registry()
         for text, card_type in (
             ("Each opponent draws a card.", "Sorcery"),
+            ("Each other player draws a card.", "Sorcery"),
             ("{2}: Each opponent draws two cards.", "Artifact"),
+            ("{2}: Each other player draws two cards.", "Artifact"),
             ("At the beginning of your upkeep, each opponent draws a card.", "Creature"),
         ):
             with self.subTest(text=text):
@@ -48,10 +50,11 @@ class OpponentDrawCompilerTests(unittest.TestCase):
             "count": 1, "controller_count": 2},), shared[1])
         self.assertEqual(({"op": "draw_each_player", "count": 1},),
             fixed_draw_effect_template("Each player draws a card.")[1])
-        for text in ("Each other player draws a card.", "Each opponent may draw a card.",
+        for text in ("Each other player may draw a card.", "Each opponent may draw a card.",
                 "Each opponent draws X cards.", "Each opponent draws a card. Rewrite history."):
-            self.assertNotEqual("exact", compile_oracle_card(
-                replace(query_record(text), type_line="Sorcery"), capability_registry=registry).status)
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", compile_oracle_card(
+                    replace(query_record(text), type_line="Sorcery"), capability_registry=registry).status)
 
     def test_new_scope_shapes_are_closed_and_do_not_grant_targets(self):
         def capabilities(effect, target=None):
