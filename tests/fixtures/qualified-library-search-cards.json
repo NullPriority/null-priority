@@ -1180,6 +1180,7 @@
       "layout": "normal",
       "loyalty": null,
       "mana_cost": "{1}{G}",
+      "legalities": {"commander": "legal"},
       "name": "Wall of Blossoms",
       "oracle_id": "ef4d5fb3-70a3-433d-a9d3-18b2beb8d79f",
       "oracle_text": "Defender\nWhen this creature enters, draw a card.",
