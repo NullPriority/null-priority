@@ -56464,6 +56464,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/guided_practice.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/lobby_lifecycle.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -57280,5 +57297,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "a796914951a35845046b0eea2059b8f2c3c09577201677110c1637f517abbc3c"
+  "fingerprint": "cedf989e8a65e311471b9bd2ab296a4f98745cbd1523bb1d7370ccda0c47b9b9"
 }

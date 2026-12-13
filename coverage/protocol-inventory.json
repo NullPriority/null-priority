@@ -526,7 +526,7 @@
       "method": "POST",
       "operation_id": "send_table_emote_api_v1_games__game_id__emotes_post",
       "path": "/api/v1/games/{game_id}/emotes",
-      "request_schema": "#/components/schemas/_EmotePost",
+      "request_schema": "#/components/schemas/_EmotePost | #/components/schemas/_FigurePost",
       "response_statuses": [
         "201",
         "422"
@@ -1934,6 +1934,17 @@
     },
     {
       "method": "POST",
+      "operation_id": "guided_game_api_v1_me_practice_learn__lesson__post",
+      "path": "/api/v1/me/practice/learn/{lesson}",
+      "request_schema": null,
+      "response_statuses": [
+        "201",
+        "422"
+      ],
+      "summary": "Guided Game"
+    },
+    {
+      "method": "POST",
       "operation_id": "new_practice_setup_api_v1_me_practice_setups_post",
       "path": "/api/v1/me/practice/setups",
       "request_schema": "#/components/schemas/_NewSetup",
@@ -2442,6 +2453,17 @@
         "422"
       ],
       "summary": "Get Room"
+    },
+    {
+      "method": "GET",
+      "operation_id": "lobby_preload_api_v1_rooms__room_id__artwork_preload_get",
+      "path": "/api/v1/rooms/{room_id}/artwork/preload",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Lobby Preload"
     },
     {
       "method": "GET",
@@ -3279,7 +3301,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "c4b40236aacdde7740034a1ed28239765bf951f233eb78a11f691a406258d236",
+  "source_fingerprint": "6856dd47453422a74b9cdd003c34344dd245f0482dc627738d6c3e59aa6d54c9",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

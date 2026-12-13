@@ -2,7 +2,7 @@
 title: "Reusable rules piece matrix"
 status: "generated"
 authoritative_source: "coverage/reusable-piece-matrix.json.gz"
-verified: "df02b721fcf75c64fcda445b8773d754ef6fb499d9d5069d956833254b25f167"
+verified: "c2a534bbc22164ca3052dc56db156e5be41f0c859028dc9402077b6856f4c016"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -17,23 +17,23 @@ Counts official ruling presence by Oracle ID. Ruling prose is not yet behavioral
 
 - Profile: `commander_review`
 - Ontology: `reusable-pieces-v1`
-- Pieces: 8,879
+- Pieces: 8,885
 - Cards indexed: 32,643
 - Material abilities classified: 61,607
 - Unclassified material spans: 0
 - Mapped pinned rules: 2,093 / 3,309
-- Applicable piece pairs: 282,406
+- Applicable piece pairs: 282,480
 - Covered piece pairs: 1,956
 
 ## Ontology classes
 
 | Class | Pieces |
 |---|---:|
-| `actions_permissions` — Actions, permissions, and prohibitions | 1,259 |
+| `actions_permissions` — Actions, permissions, and prohibitions | 1,261 |
 | `card_forms` — Card types and specialized forms | 25 |
 | `choices_continuations` — Modes, targets, choices, and continuations | 54 |
 | `combat` — Combat | 75 |
-| `compiler_cardprogram` — Compiler and CardProgram pieces | 4,423 |
+| `compiler_cardprogram` — Compiler and CardProgram pieces | 4,426 |
 | `continuous_effects` — Static abilities and continuous effects | 349 |
 | `costs_mana` — Costs and mana | 81 |
 | `events_mutations` — Typed events and mutations | 458 |
@@ -42,7 +42,7 @@ Counts official ruling presence by Oracle ID. Ruling prose is not yet behavioral
 | `object_identity` — Object identity and lifetime | 321 |
 | `one_shot_effects` — One-shot semantic effects | 369 |
 | `players_format` — Players, relationships, and format state | 7 |
-| `proposals` — Casting and activation proposals | 142 |
+| `proposals` — Casting and activation proposals | 143 |
 | `quantities` — Quantity and value expressions | 2 |
 | `references` — References | 1 |
 | `replacement_prevention` — Replacement and prevention | 57 |
@@ -52,7 +52,7 @@ Counts official ruling presence by Oracle ID. Ruling prose is not yet behavioral
 
 | System | Status | Pieces | Blocking pieces |
 |---|---|---:|---:|
-| `action_legality_casting_activation_costs_mana` | `inventoried` | 1,482 | 7 |
+| `action_legality_casting_activation_costs_mana` | `inventoried` | 1,485 | 7 |
 | `combat` | `compositional` | 75 | 0 |
 | `derived_characteristics_static_layers` | `inventoried` | 349 | 7 |
 | `generic_triggers_stack_placement` | `inventoried` | 3 | 3 |
@@ -67,10 +67,10 @@ Counts official ruling presence by Oracle ID. Ruling prose is not yet behavioral
 
 | Piece | Class | Residuals | Sole blockers | Expected cards | Runtime | Assurance |
 |---|---|---:|---:|---:|---|---|
-| `residual.continuous_layer.continuous-effect-layers-and-dependencies` | `continuous_effects` | 1,629 | 684 | 684 | `absent` | `untested` |
-| `residual.effect_clause.unparsed-clause-grammar` | `one_shot_effects` | 1,725 | 73 | 73 | `absent` | `untested` |
+| `residual.continuous_layer.continuous-effect-layers-and-dependencies` | `continuous_effects` | 1,628 | 683 | 683 | `absent` | `untested` |
+| `residual.effect_clause.unparsed-clause-grammar` | `one_shot_effects` | 1,724 | 73 | 73 | `absent` | `untested` |
 | `residual.activated_effect.unparsed-clause-grammar` | `one_shot_effects` | 600 | 49 | 49 | `absent` | `untested` |
-| `residual.effect_clause.create-token` | `one_shot_effects` | 541 | 14 | 14 | `absent` | `untested` |
+| `residual.effect_clause.create-token` | `one_shot_effects` | 539 | 14 | 14 | `absent` | `untested` |
 | `residual.effect_clause.return` | `one_shot_effects` | 571 | 12 | 12 | `absent` | `untested` |
 | `residual.effect_clause.exile` | `one_shot_effects` | 771 | 9 | 9 | `absent` | `untested` |
 | `residual.effect_clause.put-onto-battlefield` | `one_shot_effects` | 315 | 7 | 7 | `absent` | `untested` |
@@ -85,7 +85,7 @@ Counts official ruling presence by Oracle ID. Ruling prose is not yet behavioral
 | `residual.effect_clause.add-mana` | `one_shot_effects` | 50 | 3 | 3 | `absent` | `untested` |
 | `residual.activated_effect.gain-control` | `one_shot_effects` | 22 | 3 | 3 | `absent` | `untested` |
 | `residual.effect_clause.variable-nonmana-repeated-granted-instances-and-permanent-spells` | `one_shot_effects` | 5 | 3 | 3 | `absent` | `untested` |
-| `residual.effect_clause.look-reveal` | `one_shot_effects` | 419 | 2 | 2 | `absent` | `untested` |
+| `residual.effect_clause.look-reveal` | `one_shot_effects` | 416 | 2 | 2 | `absent` | `untested` |
 | `residual.effect_clause.sacrifice` | `one_shot_effects` | 289 | 2 | 2 | `absent` | `untested` |
 | `residual.activated_effect.exile` | `one_shot_effects` | 169 | 2 | 2 | `absent` | `untested` |
 | `residual.activated_effect.put-counter` | `one_shot_effects` | 164 | 2 | 2 | `absent` | `untested` |
