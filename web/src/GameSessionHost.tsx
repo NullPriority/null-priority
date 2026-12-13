@@ -18,7 +18,7 @@ import type { JsonValue, LegalAction } from "./generated/protocol";
 import { asList, asRecord, cardName, CardInspector, FloatingCardPreview, GameCardImageWarmup } from "./CardSurface";
 import type { ProjectedView } from "./protocol";
 import { useSessionSettings } from "./table/session/useSessionSettings";
-import { actionTitle, canMinimizeChoice, decisionDetail, decisionHeading, isCardDropAction, isRoutineCast, needsActivationConfirmation, orderedTableSeats, personalTurnNumber, publicEventSummary, visibleActionLabel } from "./tablePresentation";
+import { actionTitle, actionTone, groupTableActions, canMinimizeChoice, decisionDetail, decisionHeading, isCardDropAction, isRoutineCast, needsActivationConfirmation, orderedTableSeats, personalTurnNumber, publicEventSummary, visibleActionLabel } from "./tablePresentation";
 import { AutomationControls, ManaHelp, ManaPoolStatus } from "./TableStatus";
 import { CardSizeSlider, TableSettings } from "./TableSettings";
 import { RewindControl, useRestoredBattlefields, useRewindRecovery } from "./RewindControl";
@@ -84,7 +84,7 @@ import { SubmittedDeckViewer } from "./SubmittedDeckViewer";
 import { sameTableEpoch, tableEpoch, type TableEpoch, type TableRenderer } from "./table/session/tablePort";
 import { selectTableSnapshot } from "./table/session/selectTableSnapshot";
 import { startTableStream } from "./table/session/tableStream";
-import { watchBoardDrag } from "./table/session/boardDrag";
+import { createCardDropHandler, watchBoardDrag } from "./table/session/boardDrag";
 import { SessionBanners, SessionConnection, SessionStatus } from "./table/session/SessionBanners";
 import { ActionChoiceButtons } from "./table/session/ActionChoiceButtons";
 import { ClassicActionDialog, SessionInspectionDialog } from "./table/session/SessionDialogs";
@@ -125,13 +125,6 @@ const MeridianFrame = lazy(() => import("./tabletop/MeridianFrame"));
 type AccountTableSettings = ReturnType<typeof useAccountTableSettings>;
 const noStackTargets: string[] = [];
 const noCombatPriorityRefs: ReadonlySet<string> = new Set();
-
-function actionTone(action: LegalAction): string {
-  const value = `${action.id} ${action.action} ${action.kind ?? ""}`.toLowerCase();
-  if (value.includes("pass") || value.includes("decline") || value.includes("cancel")) return "quiet";
-  if (value.includes("concede")) return "danger";
-  return "primary";
-}
 
 export function GameSessionHost({ gameId, guest, accountTable, system, onExit, onRoom, renderer, onRendererChange }: {
   gameId: string; guest: Guest; system: SystemStatus | null; onExit: () => void;
@@ -176,6 +169,8 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   const { updatePreferences: setTablePreferences, colors: tableColors, updateColors: setTableColors } = accountTable;
   const { preferences: normalPreferences, change: changeStops } = useGameStops(gameId, guest.guest_id, tabletop, accountTable.preferences);
   const compactBoards = useCompactBoards();
+  // Keep the preview's React owner mounted when resizing across the menu breakpoint.
+  const [previewCompact, setPreviewCompact] = useState<boolean | null>(null);
   const [compactOwnBoard, setCompactOwnBoard] = useState(true);
   const [followedSeat, setFollowedSeat] = useState("");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -451,29 +446,11 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
     }
   }
 
-  function projectedUnavailableMessage(ref: string): string {
-    const projectedState = asRecord(viewRef.current?.state);
-    const explanations = asRecord(projectedState.action_explanations);
-    const explanation = asRecord(explanations[ref]);
-    return typeof explanation.message === "string"
-      ? explanation.message
-      : "No server-authorized action is available for this card in the current decision window.";
-  }
-
-  function handleCardDrop(ref: string) {
-    if (battlefieldAttacks || lastDroppedCardRef.current === ref) return;
-    lastDroppedCardRef.current = ref;
-    window.setTimeout(() => {
-      if (lastDroppedCardRef.current === ref) lastDroppedCardRef.current = "";
-    }, 250);
-    draggedCardRef.current = "";
-    const actions = actionsForCard(ref).filter(isCardDropAction);
-    if (!actions.length) {
-      setNotice(projectedUnavailableMessage(ref));
-      return;
-    }
-    chooseCardAction(actions);
-  }
+  const handleCardDrop = createCardDropHandler({
+    blocked: Boolean(battlefieldAttacks), lastDroppedCardRef, draggedCardRef,
+    state: () => viewRef.current?.state, actions: ref => actionsForCard(ref),
+    choose: chooseCardAction, notify: setNotice,
+  });
   cardDropHandlerRef.current = handleCardDrop;
   const { priorityPreferences, updatePriorityStops, setTablePreference, togglePriorityStop, manualHandWidth,
     resizeHandWidth, toggleHandWidthFit, resetTablePreferences } = useSessionSettings(guest.guest_id,
@@ -570,27 +547,9 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   const describeEvent = (event: PublicGameEvent) => publicEventSummary(event, (ref) => labels.get(ref));
   const latestPublicEvent = logHistory.events[0] ?? projectedPublicEvents(currentView).at(-1);
   const logStartLabel = lifecycle?.spectator_delay_seconds ? "Oldest released event" : "Beginning of game";
-  const legalActions = (isSpectator ? [] : view.decision?.legal_actions ?? []).map((action) => {
-    if (action.action !== "undo_mana" || typeof action.source !== "string") return action;
-    const source = labels.get(action.source);
-    return { ...action, label: source ? `Undo mana from ${source}` : "Undo mana" };
-  });
-  const cardActions = legalActions.filter((action) =>
-    typeof (action.card ?? action.source) === "string",
-  );
-  const manaActions = legalActions.filter((action) =>
-    action.action === "activate" && action.mana_ability === true,
-  );
-  const manaUndoActions = legalActions.filter((action) =>
-    action.action === "undo_mana",
-  );
-  const handActionIds = new Set(handManuallyCollapsed ? [] : Array.from(zoneOffers.values())
-    .filter((offer) => offer.zone !== "cmd").flatMap((offer) => offer.actions.map((action) => action.id)));
-  const displayActions = legalActions.filter((action) =>
-    action.action !== "concede" && !handActionIds.has(action.id) && (action.mana_ability !== true || manualMana),
-  );
-  const concedeAction = legalActions.find((action) => action.action === "concede");
-  const optionalActivations = legalActions.filter((action) => action.action === "activate" && action.mana_ability !== true);
+  const { legalActions, cardActions, manaActions, manaUndoActions, displayActions, concedeAction, optionalActivations } =
+    groupTableActions(isSpectator ? [] : view.decision?.legal_actions ?? [], labels, zoneOffers,
+      handManuallyCollapsed, manualMana);
   const showContextual = liveDecision && actionChoices.length === 0
     && !((selectedAction && showPublicDraft) || meridianCombat?.confirm || battlefieldAttacks || (showStagedForm && !confirmConcession));
   const separateLibraryLook = contextualAction?.form && libraryLookOperation(view.decision?.ctx.operation, contextualAction.form);
@@ -895,7 +854,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
       setNotice(current => current === blockedNotice ? "" : current);
       return true;
     }} />;
-  const foldTools = tabletop && compactBoards && !isTerminal;
+  const foldTools = tabletop && (previewCompact ?? compactBoards) && !isTerminal;
   const playTools = <>
         {!isTerminal && (!isSpectator || lifecycle?.seat) && <div className="routine-table-actions" aria-label="Match controls">
           {!isSpectator && (tabletop ? <MeridianAutomation autoMana={tablePreferences.autoMana} holdPriority={!priorityAutomation.autoPass}
@@ -912,6 +871,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   const talkTools = <>
         {tabletop && priorityTools}
         <TableEmotes key={gameId} gameId={gameId} viewerId={guest.guest_id} meridian={tabletop}
+          compact={foldTools} onPreviewLayout={setPreviewCompact}
           deckFigure={tabletop ? deckLook?.figure : undefined}
           active={connection === "LIVE" && (lifecycle?.status === "active" || lifecycle?.status === "paused")}
           seat={isSpectator ? undefined : lifecycle?.seat ?? undefined} seats={orderedPlayers.map(([seat]) => seat)}

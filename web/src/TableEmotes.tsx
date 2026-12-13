@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import "./tabletop/figure-studio.css";
 const FigureStudio = lazy(() => import("./tabletop/scene/FigureStudio"));
@@ -29,6 +29,8 @@ type TableEmoteProps = {
   onSeatEmotes?: (cues: readonly SeatEmote[]) => void;
   onFigures?: (figures: Record<string, Figure>) => void;
   deckFigure?: Figure;
+  compact?: boolean;
+  onPreviewLayout?: (compact: boolean | null) => void;
 };
 
 function storedMutes(key: string): Set<string> {
@@ -127,7 +129,8 @@ function TableTalk({ gameId }: { gameId: string }) {
   </div>;
 }
 
-function ActiveTableEmotes({ gameId, viewerId, seat, seats, meridian, onSeatEmotes, onFigures, deckFigure }: TableEmoteProps) {
+function ActiveTableEmotes({ gameId, viewerId, seat, seats, meridian, onSeatEmotes, onFigures, deckFigure,
+  compact, onPreviewLayout }: TableEmoteProps) {
   const url = "/api/v1/games/" + gameId + "/emotes";
   const muteKey = "quorune:muted-table-emotes:" + viewerId + ":" + gameId;
   const [muted, setMuted] = useState(() => storedMutes(muteKey));
@@ -207,6 +210,12 @@ function ActiveTableEmotes({ gameId, viewerId, seat, seats, meridian, onSeatEmot
 
   const figureKey = feed?.available ? JSON.stringify(feed.figures ?? {}) : undefined;
   useEffect(() => { if (figureKey) onFigures?.(JSON.parse(figureKey)); }, [figureKey, onFigures]);
+  const previewOpen = Boolean(studio && seat && feed?.available && feed.can_send);
+  useLayoutEffect(() => {
+    if (!previewOpen || !onPreviewLayout) return;
+    onPreviewLayout(Boolean(compact));
+    return () => onPreviewLayout(null);
+  }, [previewOpen, compact, onPreviewLayout]);
   if (!feed?.available) return null;
   const canSend = Boolean(seat && feed.can_send);
   const choice=seat ? feed.figures?.[seat] : undefined;
@@ -277,7 +286,7 @@ function ActiveTableEmotes({ gameId, viewerId, seat, seats, meridian, onSeatEmot
       <select aria-label="Your figure" value={figure} disabled={sending} onChange={event=>void selectFigure(event.target.value)}>
         {figures.map(id=><option value={id} key={id}>{roster[id].name}</option>)}
       </select><button type="button" className="link-button" onClick={()=>setStudio(true)}>Preview</button></label>}
-    {studio && figure && canSend && createPortal(<Suspense fallback={null}><FigureStudio current={figure}
+    {previewOpen && figure && createPortal(<Suspense fallback={null}><FigureStudio current={figure}
       choose={selectFigure} close={()=>setStudio(false)}/></Suspense>,
       document.querySelector(".game-shell") ?? document.body)}
     <details className="table-emote-menu">

@@ -1,6 +1,14 @@
+import type { HandZoneOffer } from "./handZoneOffers.ts";
 import type { PublicGameEvent } from "./api";
 import type { Decision, JsonValue, LegalAction } from "./generated/protocol";
 import { nativeMandatorySelection, nativeOrderedTableSeats } from "./nativeBrowserRules.ts";
+
+export function actionTone(action: LegalAction): string {
+  const value = `${action.id} ${action.action} ${action.kind ?? ""}`.toLowerCase();
+  if (value.includes("pass") || value.includes("decline") || value.includes("cancel")) return "quiet";
+  if (value.includes("concede")) return "danger";
+  return "primary";
+}
 
 const actionNames: Record<string, string> = {
   activate: "Activate ability", attack: "Declare attackers", block: "Declare blockers",
@@ -539,4 +547,36 @@ export function visibleActionLabel(
     if (window.phase === "postcombat_main") return "End turn";
   }
   return actionTitle(action);
+}
+
+/** Derive all control groups from the same set of currently issued actions. */
+export function groupTableActions(
+  offers: readonly LegalAction[],
+  labels: ReadonlyMap<string, string>,
+  zoneOffers: ReadonlyMap<string, HandZoneOffer>,
+  handManuallyCollapsed: boolean,
+  manualMana: boolean,
+) {
+  const legalActions = offers.map((action) => {
+    if (action.action !== "undo_mana" || typeof action.source !== "string") return action;
+    const source = labels.get(action.source);
+    return { ...action, label: source ? `Undo mana from ${source}` : "Undo mana" };
+  });
+  const cardActions = legalActions.filter((action) =>
+    typeof (action.card ?? action.source) === "string",
+  );
+  const manaActions = legalActions.filter((action) =>
+    action.action === "activate" && action.mana_ability === true,
+  );
+  const manaUndoActions = legalActions.filter((action) =>
+    action.action === "undo_mana",
+  );
+  const handActionIds = new Set(handManuallyCollapsed ? [] : Array.from(zoneOffers.values())
+    .filter((offer) => offer.zone !== "cmd").flatMap((offer) => offer.actions.map((action) => action.id)));
+  const displayActions = legalActions.filter((action) =>
+    action.action !== "concede" && !handActionIds.has(action.id) && (action.mana_ability !== true || manualMana),
+  );
+  const concedeAction = legalActions.find((action) => action.action === "concede");
+  const optionalActivations = legalActions.filter((action) => action.action === "activate" && action.mana_ability !== true);
+  return { legalActions, cardActions, manaActions, manaUndoActions, displayActions, concedeAction, optionalActivations };
 }
