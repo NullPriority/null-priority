@@ -53,8 +53,7 @@ function reach(arm:Arm,lift:number,swing:number,bend:number,spread:number,
   const rest=1-ease(lift/.87);
   const wrist=1-ease(lift/.91);
   arm.socket.position.y=arm.anchor+.027*Math.min(1,lift);
-  arm.mantle.rotation.z=s*.128*lift;
-  arm.mantle.rotation.x=-.105*lift;
+  arm.mantle.rotation.set(-.105*lift,0,s*.128*lift);
   const long=arm.id==="keeper"||arm.id==="rook"||arm.id==="golem"||arm.id==="goblin"||arm.id==="elf";
   const longArc=long?.228*lift:0;
   upper.rotation.set(-.38-1.12*lift+(ux+.38)*rest+longArc,0,s*(.041+.721*swing+(uz-.041)*rest),"ZXY");
@@ -219,11 +218,16 @@ export function perform(rig:Rig,name:string,t:number,side=1) {
       lean=.175*a;pitch=.18*late;roll=-.056*late;blink=rise(time,.21,.34,.56,.725);ear=-.27*late;
       lift=.757*a;wide=-.046*a;bend=.81*a;spread=1.88*a;twist=-.47*a;wrist=.213*a;curl=-1.08*late;
       break;
-    case "good_game":
-      lean=.066*nod;pitch=.091*nod;bank=.039*a;blink=beat(time,.172,.296);ear=.19*late;
-      yaw=-.146*late;turn=.28*a;
-      lift=1.1*a;wide=.326*a;bend=.371*a;spread=.868*a;twist=-.818*late;wrist=-.498*a;curl=-1.22*late;
+    case "good_game": {
+      // A two-handed open salute with a measured bow, palms out to the table.
+      const bow=beat(time,.21,.73);
+      const offer=rise(time,.057,.34,.67,.973);
+      lean=.151*bow;pitch=.204*bow-.036*follow;blink=beat(time,.337,.542);ear=-.083*late;
+      both=true;lift=.815*offer;wide=1.01*offer;
+      bend=.492*offer-.139*bow;spread=.576*offer;
+      twist=.603*offer;wrist=-1.78*offer;curl=-1.32*offer;
       break;
+    }
     case "taunt":
       lean=-.061*a+.054*prep;pitch=-.154*late;roll=-.196*a;yaw=-.24*late;bank=.054*late;
       ear=-.34*a;open=.46*late;blink=.46*a;
@@ -259,12 +263,17 @@ export function perform(rig:Rig,name:string,t:number,side=1) {
       wrist=-1.54*jump;twist=.46*jump;curl=-(id==="moth"||id==="owl"?1.26:.13)*jump;
       break;
     }
-    case "challenge":
-      turn=.227*a;pitch=.116*late;roll=-.097*late;yaw=-.172*a;lean=.107*late;
-      ear=-.44*late;blink=.47*late;open=.47*beat(time,.337,.55);
-      lift=1.194*a;wide=.24*a;bend=.44*a;spread=1.1*a;
-      twist=-.667*a;wrist=-.385*a;curl=-.629*beat(time,.11,.52);
+    case "challenge": {
+      // Reach with one arm, then pull the fingertips inward twice.
+      const pull=beat(time,.2,.56)+.87*beat(time,.48,.851);
+      const grip=beat(time,.241,.603)+.93*beat(time,.543,.89);
+      turn=.271*a-.139*pull;pitch=.104*late+.063*pull;roll=-.093*late;yaw=-.183*a;lean=.146*late;
+      ear=-.44*late;blink=.39*late;open=.47*beat(time,.337,.55);
+      lift=.826*a+.154*pull;wide=.862*a-.26*pull;
+      bend=.621*a+.686*pull;spread=.533*a+.418*pull;
+      twist=.491*a-.25*pull;wrist=-1.53*a+.624*pull;curl=-1.32*a+1.49*grip;
       break;
+    }
     case "hit": {
       const hit=beat(time,.002,.338);
       const rebound=beat(time,.23,.728), ripple=beat(time,.53,.959);
@@ -286,17 +295,20 @@ export function perform(rig:Rig,name:string,t:number,side=1) {
   const expression=name!=="hit" && name!=="idle" && name!=="nod";
   if(expression)switch(id) {
     case "golem":
-      turn+=.107*late;pitch*=.47;roll*=.56;both=name!=="think";
+      turn+=.107*late;pitch*=.47;roll*=.56;both=name!=="think" && name!=="hello" && name!=="challenge";
       twist+=.315*late;wrist+=.061*late;curl*=.391;spread+=.232*late;wide*=.719;
-      if(name==="hello"){wrist+=.21*late;spread+=.158*a;}
+      if(name==="hello"){wrist+=.21*late;spread+=.158*a+.304*late*swing;curl=-1.24*a;wide+=.413*a;}
+      if(name==="good_game"){curl=-1.24*late;spread-=.24*late;}
       break;
     case "goblin":
       yaw+=.181*swing*late;bank+=.147*late;roll-=.182*late;open+=.513*late;ear+=.173*giggle*a;
       if(name==="taunt"){wrist+=.233*swing*a;curl-=.133*a;}
       break;
     case "elf":
-      bank-=.086*late;turn+=.214*a;wrist-=.36*late;twist+=.311*late;curl=-1.219*late;
-      if(name==="challenge"||name==="good_game"){bend+=.621*late;spread-=.342*late;}
+      bank-=.086*late;turn+=.214*a;wrist-=.36*late;twist+=.311*late;
+      if(name!=="challenge")curl=-1.219*late;
+      if(name==="good_game"){turn*=.19;bank*=.23;wrist+=.285*late;}
+      if(name==="challenge"){wrist+=.31*late;turn-=.213*a;}
       if(name==="hello" || name==="surprise"){wrist+=.557*late;spread+=.273*a;wide*=.875;}
       if(name==="celebrate"){wrist+=.415*late;spread+=.146*a;}
       if(name==="think"){
@@ -339,12 +351,13 @@ export function perform(rig:Rig,name:string,t:number,side=1) {
         wrist=-1.55*advance+.871*pull;curl=-1.32*advance+1.67*fist;
       }
       if(lifted){wrist+=.14*late;curl*=.57;bank*=.34;}
-      if(respect){both=false;turn-=.122*late;curl*=.31;spread+=.2*late;}
+      if(name==="thanks"){turn-=.122*late;curl*=.31;spread+=.2*late;}
       break;
     case "hart":
       if(respect || name==="nice_play"){both=name!=="good_game";lean+=.049*late;pitch+=.052*nod;}
       if(name==="hello")roll-=.114*a;
-      if(respect){lean+=.075*nod;pitch+=.08*late;}
+      if(name==="thanks"){lean+=.075*nod;pitch+=.08*late;}
+      if(name==="challenge"){lean+=.111*late;pitch+=.136*release;}
       break;
     case "moth":
       if(name==="hello"){
@@ -365,6 +378,7 @@ export function perform(rig:Rig,name:string,t:number,side=1) {
       break;
     case "drake":
       if(name==="challenge" || name==="taunt"){both=true;open=a;lean+=.109*late;}
+      if(name==="challenge"){pitch-=.225*release;bob+=.036*release;}
       if(lifted){wide+=.158*a;pitch-=.123*late;}
       break;
     case "ram":
@@ -384,6 +398,8 @@ export function perform(rig:Rig,name:string,t:number,side=1) {
     case "owl":
       if(name==="hello" || name==="laugh"){both=true;wide+=.338*late;wrist-=.19*a;}
       if(name==="think"){yaw+=.368*release;roll-=.071*late;}
+      if(name==="good_game"){pitch+=.145*nod;blink=rise(time,.281,.403,.515,.675);}
+      if(name==="challenge"){roll-=.178*release;blink*=.72;}
       break;
     case "lynx":
       if(name==="challenge" || name==="taunt"){turn+=.116*a;pitch+=.046*release;ear-=.142*release;}
@@ -428,9 +444,9 @@ export function perform(rig:Rig,name:string,t:number,side=1) {
   }
   for(const earNode of rig.ears) earNode.rotation.set(0,0,ear*Math.sign(earNode.position.x));
   for(const wing of rig.wings) {
-    wing.rotation.y=-Math.sign(wing.position.x)*((id==="drake"?.68:.33)*late+.23*ear);
+    const foldAngle=-Math.sign(wing.position.x)*((id==="drake"?.68:.33)*late+.23*ear);
     const fan=id==="drake"?.374*late+.178*swing*a:id==="fox"?.207*swing*a+.117*late:.074*late;
-    wing.rotation.z=Math.sign(wing.position.x)*(fan+.19*ear);
+    wing.rotation.set(0,foldAngle,Math.sign(wing.position.x)*(fan+.19*ear));
     if(id==="moth" && name==="hello" && Math.sign(wing.position.x)===lead){
       // The near wing folds back before the palm rises into its silhouette.
       const fold=rise(time,0,.245,.752,1);
@@ -439,8 +455,7 @@ export function perform(rig:Rig,name:string,t:number,side=1) {
     }
   }
   for(const item of rig.fringe) {
-    item.rotation.z=-.27*roll+.27*ear;
-    item.rotation.x=-.48*pitch-.154*ear;
+    item.rotation.set(-.48*pitch-.154*ear,0,-.27*roll+.27*ear);
   }
   if(rig.jaw)rig.jaw.rotation.x=(id==="drake"?.35:id==="goblin"?.219:.28)*open;
   return Math.max(open,Math.abs(lean)*3,a*.52);

@@ -69,6 +69,19 @@ export function readEffects(value: unknown): Loadout {
   return Object.fromEntries(slots.map((slot) => [slot, styleFor(slot, value as Loadout)]));
 }
 
+// World X/Z distances normalized to the table diagonal. The same three
+// metrics are used in SweepFront, so a card reacts when its local front
+// reaches it, including at off-centre seats and in orthographic view.
+export function waveDistance(family: Family, x: number, z: number): number {
+  if (family === "sweep") return .78 * Math.abs(x) + .63 * Math.abs(z);
+  if (family === "banish") return Math.abs(x + .23 * z) + .31 * Math.abs(z);
+  return Math.hypot(x, z);
+}
+
+export function waveReach(size: {width:number; height:number}) {
+  return Math.hypot(size.width, size.height) * .69;
+}
+
 // One shared clock governs the visible print, wave front and pile landings.
 export const pacing = {
   takeoff: 360,
@@ -80,7 +93,10 @@ export const pacing = {
   spacing: 42,
   interrupt: 560,
   crumble: 394,
+  // Individual sparks and fracture paths have a separate budget from the
+  // already visible faces that must stay put until the front reaches them.
   maxRows: 24,
+  maxFaces: 72,
   maxRays: 5,
   copySpeed: 2.96,
   sweepStart: 460,

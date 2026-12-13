@@ -104,6 +104,7 @@
   font: 700 clamp(9px, 8cqw, 22px)/1.2 system-ui, sans-serif;
   white-space: nowrap;
 }
+:global([data-compact-table]) .held[data-tableau-depth="0"]::after { display: none; }
 .held[data-flight-ref]::after, .held[data-from-fan]::before { visibility: hidden; }
 .held[data-from-fan] {
   background: transparent;
@@ -129,4 +130,5 @@
   clip-path: inset(50%);
 }
 :global([data-fan-face][data-dealing]) { opacity: 0; }
+:global([data-print-in-flight]:not(:focus-visible):not(:hover)),
 :global([data-print-in-flight]:not(:focus-visible) > span) { opacity: 0; }

@@ -15,6 +15,7 @@
 .lesson-entry footer { font-size:.92rem; color:#afc7c4; }
 .live-lesson {
   display:grid; grid-template-columns:minmax(9em,.61fr) minmax(15em,1.8fr) minmax(14em,1.35fr) auto;
+  box-sizing:border-box; block-size:6.5em; overflow-y:auto;
   gap:1em; align-items:center; flex:none; padding:.75em 1.25em; border-block-end:1px solid #ad8952;
   background:linear-gradient(110deg,#112930,#0d1d28 55%,#12342f);
   font:500 clamp(14px,1.03vw,26px)/1.38 system-ui,sans-serif; color:#e5eeeb;
@@ -23,19 +24,32 @@
 .live-lesson p { margin:0; }
 .live-lesson strong { color:#baffeb; border-inline-start:2px solid #65dfbc; padding-left:1em; }
 .live-lesson button { background:transparent; border:1px solid #668586; padding:.52em .85em; color:#f1ddad; font:inherit; text-transform:none; }
-.live-lesson[data-folded] {grid-template-columns:minmax(11em,auto) 1fr auto;}
+.live-lesson button:hover:not(:disabled) {background:#1a3a46; color:#fff5df; transform:none;}
+.live-lesson .lesson-complete { display:flex; justify-content:end; gap:.5em;}
+.live-lesson .lesson-complete button:first-child {background:#edc88a; color:#092029; font-weight:bold;}
+@media(max-width:1150px) { .live-lesson {block-size:8.5em;} }
+.live-lesson[data-folded] {grid-template-columns:minmax(11em,auto) 1fr auto; block-size:4.8em;}
+.game-shell:has([data-guide="commander"]) [data-local-seat] [data-zone-well="cmd"],
+.game-shell:has([data-guide="attack"],[data-guide="block"]) [data-scene-key][data-combat-choice="available"],
+.game-shell:has([data-guide="land"],[data-guide="cast"],[data-guide="bear"]) [data-fan-entry][data-playable] [data-fan-face],
 .game-shell:has([data-guide="auto"]) [data-testid="auto-mana-top-toggle"],
 .game-shell:has([data-guide="tap"]) [data-card-ref][data-playable][data-scene-key]:not([data-zone-well]),
 .game-shell:has([data-guide="keep"]) [data-testid="action-keep"],
-.game-shell:has([data-guide="pass"]) [data-testid="action-pass"],
+.game-shell:has([data-guide="end"],[data-guide="combat"],[data-guide="pass"]) [data-testid="action-pass"],
 .game-shell:has([data-guide="forest"]) [data-fan-entry][aria-label^="Forest,"] [data-fan-face],
 .game-shell:has([data-guide="elf"]) [data-fan-entry][aria-label^="Llanowar Elves,"] [data-fan-face] {
   outline:2px solid #a3ffe0; outline-offset:2px; box-shadow:0 0 14px #38f3b990;
 }
 @media(max-width: 850px) {
   .live-lesson,.live-lesson[data-folded] { grid-template-columns:1fr auto; gap:.4em; padding:.6em .8em; font-size:13px; }
+  .live-lesson {block-size:12.6em;}
+  .live-lesson[data-folded] {block-size:8.5em;}
+  .live-lesson .lesson-complete {grid-column:1 / -1; justify-content:start;}
   .live-lesson > div {display:flex; flex-wrap:wrap; align-items:baseline; gap:.5em;}
   .live-lesson p,.live-lesson strong {grid-column:1 / -1;}
-  .live-lesson button {grid-column:2;grid-row:1;}
+  .live-lesson > button {grid-column:2;grid-row:1;}
   .live-lesson h2 {font-size:1.18em;}
+}
+@media(max-width:375px) {
+  .live-lesson {block-size:14.5em;}
 }

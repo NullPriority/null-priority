@@ -4,6 +4,7 @@ import { CardArtworkThumbnail } from "../CardSurface";
 import { ManaText, spokenMana } from "../ManaText";
 import type { ProjectedView } from "../protocol";
 import type { HandFanEntry } from "./selectHandFan";
+import { overPlayArea } from "./handDrop";
 import { MeridianOfferPicker } from "./MeridianOfferPicker";
 import styles from "./meridianOfferRail.module.css";
 
@@ -102,12 +103,13 @@ export function MeridianOfferRail({ groups, command, view, enabled, selectedRef,
   return <section className={command ? styles.command : styles.zones} data-fan-occluder
     aria-label={command ? "Commander offers" : "Playable cards outside your hand"}>
     <div ref={rail} className={styles.strip}>
-      {groups.map(group => <div key={group.key} className={styles.group} role="group" aria-label={group.title}>
+      {groups.map(group => <div key={group.key} className={styles.group} role="group" aria-label={group.title}
+        data-long-cost={command && group.entries.some(entry => entry.offeredCost && !/^(?:\{[\w/]+\}){1,4}$/.test(entry.offeredCost)) || undefined}>
       <span className={styles.zone}>{group.title}</span>
       <div className={styles.cards}>
         {group.entries.map(entry => <OfferButton key={entry.id} entry={entry} view={view} enabled={enabled}
           raised={active?.id === entry.id} selected={entry.id === selectedRef} onActivate={onActivate}
-          lift={lift} lower={lower} />)}
+          lift={lift} lower={lower} onDrop={onDrop} />)}
       </div>
       </div>)}
     </div>
@@ -178,29 +180,87 @@ function LiftedOffer({ lift, view, enabled, onEnter, onLeave, onActivate, onLowe
   </div>;
 }
 
-function OfferButton({ entry, view, enabled, raised, selected, onActivate, lift, lower }: {
+function OfferButton({ entry, view, enabled, raised, selected, onActivate, onDrop, lift, lower }: {
   entry: HandFanEntry;
   view: Pick<ProjectedView, "tokenArt">;
   enabled: boolean;
   raised: boolean;
   selected: boolean;
   onActivate: (entry: HandFanEntry) => void;
+  onDrop: (entry: HandFanEntry, x: number, y: number) => boolean;
   lift: (entry: HandFanEntry, anchor: HTMLButtonElement) => void;
   lower: (anchor: HTMLButtonElement, wait?: boolean) => void;
 }) {
+  const command = entry.zone === "cmd";
+  const gesture = useRef<{ pointer: number; x: number; y: number; drop: typeof onDrop; moved: boolean } | undefined>(undefined);
+  const suppressClick = useRef(false);
+  const armed = useRef(false);
+  const [drag, setDrag] = useState<{ x: number; y: number; ready: boolean }>();
+  useLayoutEffect(() => { if (!raised) armed.current = false; }, [raised]);
+
+  function cancel() {
+    gesture.current = undefined;
+    setDrag(undefined);
+  }
+
   return <button type="button" className={styles.offer} data-zone-offer={entry.zone}
     data-card-ref={entry.id} data-castable={enabled && entry.castable || undefined}
     data-playable={enabled && entry.playable || undefined}
     data-raised={raised || undefined}
     aria-pressed={selected}
     aria-label={[entry.name, entry.origin, entry.offeredCost && spokenMana(entry.offeredCost)].filter(Boolean).join(", ")}
-    onClick={event => { lift(entry, event.currentTarget); onActivate(entry); }}
+    data-dragging={Boolean(drag) || undefined}
+    onPointerDown={event => {
+      if (!command || !enabled || !event.isPrimary || event.button !== 0) return;
+      const anchor = event.currentTarget;
+      suppressClick.current = false;
+      lift(entry, anchor);
+      anchor.setPointerCapture(event.pointerId);
+      // Retain the original decision's drop handler so a new priority
+      // window cannot accept a gesture started against an old offer.
+      gesture.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, drop: onDrop, moved: false };
+    }}
+    onPointerMove={event => {
+      const press = gesture.current;
+      if (!press || event.pointerId !== press.pointer) return;
+      const x = event.clientX, y = event.clientY;
+      if (!press.moved && Math.hypot(x - press.x, y - press.y) < 8) return;
+      press.moved = suppressClick.current = true;
+      armed.current = false;
+      setDrag({ x, y, ready: enabled && Boolean(entry.dropHint) && overPlayArea(event.currentTarget.ownerDocument, x, y) });
+    }}
+    onPointerUp={event => {
+      const press = gesture.current;
+      if (!press || event.pointerId !== press.pointer) return;
+      cancel();
+      if (press.moved && enabled) press.drop(entry, event.clientX, event.clientY);
+    }}
+    onPointerCancel={cancel} onLostPointerCapture={cancel}
+    onKeyDown={event => {
+      if (command && event.key === "Escape") {
+        suppressClick.current = true;
+        armed.current = false;
+        cancel();
+        lower(event.currentTarget);
+      }
+    }}
+    onClick={event => {
+      if (command && event.detail && suppressClick.current) return;
+      lift(entry, event.currentTarget);
+      if (command && event.detail && !armed.current) { armed.current = true; return; }
+      armed.current = false;
+      onActivate(entry);
+    }}
     onFocus={event => { if (event.currentTarget.matches(":focus-visible")) lift(entry, event.currentTarget); }}
     onBlur={event => lower(event.currentTarget)}
     onMouseEnter={event => lift(entry, event.currentTarget)}
     onMouseLeave={event => {
       if (!event.currentTarget.matches(":focus-visible")) lower(event.currentTarget, true);
     }}>
+    {drag && createPortal(<div className={styles.draggedOffer} style={{ left: drag.x, top: drag.y }} aria-hidden="true">
+      <OfferArt entry={entry} view={view} />
+      {drag.ready && <b data-drop-ready>{entry.dropHint}</b>}
+    </div>, document.body)}
     {entry.offeredCost && <span className={styles.cost} data-testid="card-offer-cost"><ManaText text={entry.offeredCost} /></span>}
     <span className={styles.window} data-offer-face>
       <span className={styles.face} data-fan-face={raised ? undefined : entry.id}><OfferArt entry={entry} view={view} /></span>

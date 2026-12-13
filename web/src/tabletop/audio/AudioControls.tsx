@@ -44,9 +44,14 @@ export function MasterVolume() {
     const node = panel.current;
     if (!box || !node) return;
     if (!box.width) { node.hidePopover(); return; }
-    const left = Math.max(8, Math.min(innerWidth - node.offsetWidth - 8, box.left + box.width / 2 - node.offsetWidth / 2));
+    // Stay in the phase row if there is room. Covering the next row
+    // traps the pointer over the slider when moving to a seat or the log.
+    const room = node.offsetWidth + 8;
+    const beside = box.left >= room || box.right + room <= innerWidth;
+    const left = box.left >= room ? box.left - node.offsetWidth + 1
+      : beside ? box.right - 1 : Math.max(8, Math.min(innerWidth - room, box.left + (box.width - node.offsetWidth) / 2));
     node.style.left = left + "px";
-    node.style.top = Math.min(innerHeight - node.offsetHeight - 8, box.bottom - 1) + "px";
+    node.style.top = Math.max(0, Math.min(innerHeight - node.offsetHeight - 8, beside ? box.top : box.bottom - 1)) + "px";
   }
   useEffect(() => {
     const resized = () => { if (panel.current?.matches(":popover-open")) position(); };
@@ -112,7 +117,7 @@ export function AudioSettings() {
           </button>)}
       </section>
       <footer>
-        <small>On this device · Pauses when the game loses focus</small>
+        <small>Saved on this device · Audio continues in the background</small>
         <button type="button" onClick={() => setMix({ ...defaults, muted: quiet(mix) })}>Reset mix</button>
       </footer>
     </div>

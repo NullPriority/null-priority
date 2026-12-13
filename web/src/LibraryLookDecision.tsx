@@ -100,7 +100,7 @@ export function LibraryLookDecision({
       </header>
       <div className="library-look-body">
         {oneCard ? <div className="scry-preview library-look-single">
-          {singleCard !== undefined ? docked ? <CardInspector value={singleCard} view={view} imageSize="normal" showCurrentKeywords/> :
+          {singleCard !== undefined ? docked ? <CardInspector value={singleCard} view={view} imageSize="normal" showCurrentKeywords foldRepeatedKeywords/> :
             <CardTile value={singleCard} view={view} compact onInspect={onInspect} />
             : <strong>{String(singleOption.label ?? labelFor(singleRef))}</strong>}
         </div> : <OrderedPartition field={field} value={values.cards} labelFor={labelFor} view={view} visual onInspect={onInspect}

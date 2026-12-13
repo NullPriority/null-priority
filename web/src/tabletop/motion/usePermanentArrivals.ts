@@ -1,4 +1,7 @@
+import type { BoardPrint } from "../../MatchArtwork";
 import { useLayoutEffect, useState, useRef, type RefObject } from "react";
+import { sceneryGesture } from "../scene/atlas/sceneryHit";
+import { landContact, spellContact } from "./cardTravel";
 import { landArtWait } from "./landFlights";
 import { styleLanding, type ArrivalStyle } from "../arrivalAppearance";
 import type { BoardLayout } from "../scene/boardLayout";
@@ -13,10 +16,12 @@ export type ActiveArrival = PermanentArrival & Readonly<{
   style: ArrivalStyle; started: number; still: boolean;
   // The deck studio can sample a single, stationary frame.
   sampleAt?: number;
+  awaitingContact?: boolean;
 }>;
 
 export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, motion: BoardMotion | undefined,
-  layout: BoardLayout, style: ArrivalStyle, renderer: "scene" | "flat", paused: boolean) {
+  layout: BoardLayout, style: ArrivalStyle, renderer: "scene" | "flat", paused: boolean,
+  prints: ReadonlyMap<string, BoardPrint>) {
   const [active, setActive] = useState<ActiveArrival[]>(emptyArrivals);
   const presented = useRef<BoardMotion | undefined>(undefined);
   const enabled = import.meta.env.VITE_TABLETOP_ARRIVALS_ENABLED !== "0";
@@ -28,10 +33,12 @@ export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, mo
     function contact(e: Event){
       const ref=(e as CustomEvent<string>).detail;
       const now=owner!.performance.now();
-      setActive(current=>current.map(c=>c.ref===ref&&!c.still ? {...c,started:now-arrivalContact,delay:0} : c));
+      setActive(current=>current.map(c=>c.ref===ref&&!c.still ? {...c,started:now-arrivalContact,delay:0,awaitingContact:false} : c));
     }
     root.addEventListener("meridian-touchdown",contact);
-    function cancelVisual() { setActive(emptyArrivals); }
+    function cancelVisual(event:Event) {
+      if (!sceneryGesture(event)) setActive(emptyArrivals);
+    }
     function clear() {
       presented.current = undefined;
       setActive(emptyArrivals);
@@ -72,10 +79,15 @@ export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, mo
     const now = owner.performance.now();
     const still = renderer === "flat" || owner.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const fresh = advanced && (motion.view.receivedAt === undefined || now - motion.view.receivedAt <= 400);
-    const added: ActiveArrival[] = fresh ? planPermanentArrivals(previous, motion, layout).map(cue => ({
-      ...cue, landing: cue.landing && styleLanding(cue.landing, style), style, still,
-      started: now + (still ? 0 : field.current?.querySelector('[data-landing-destination="'+CSS.escape(cue.ref)+'"]') ? cue.landing?.kind === "land" ? landArtWait + 1400 : 1600 : cue.delay),
-    })) : [];
+    const added: ActiveArrival[] = fresh ? planPermanentArrivals(previous, motion, layout).map(cue => {
+      // The destination can be waiting for its authorized face before
+      // a flight marker exists. Do not spend the effect's lifetime then.
+      const flying = field.current?.querySelector('[data-landing-destination="' + CSS.escape(cue.ref) + '"]');
+      const drop = cue.delay === landContact - arrivalContact || cue.delay === spellContact - arrivalContact;
+      const awaitingContact = !still && Boolean(flying || (drop && prints.get(cue.ref)?.pending));
+      const started = now + (still ? 0 : awaitingContact ? landArtWait + 1400 : cue.delay);
+      return { ...cue, landing: cue.landing && styleLanding(cue.landing, style), style, still, started, awaitingContact };
+    }) : [];
     setActive(current => {
       const carry = current.filter(item => {
         const next = layout.cards.find(row => row.key === item.row.key);
@@ -85,15 +97,18 @@ export function usePermanentArrivals(field: RefObject<HTMLDivElement | null>, mo
       });
       return !added.length && carry.length === current.length ? current : [...added, ...carry].slice(0, 2);
     });
-  }, [enabled, field, layout, motion, paused, renderer, style]);
+  }, [enabled, field, layout, motion, paused, renderer, style, prints]);
 
   useLayoutEffect(() => {
     if (!active.length) return;
     const owner = field.current?.ownerDocument.defaultView;
     if (!owner) return;
-    const end = Math.min(...active.map(cue => cue.started + arrivalLifetime(cue)));
+    // Expiry cancels a missing flight silently. Only a matching physical
+    // contact starts its impact, including when artwork takes extra frames.
+    const expiry = (cue: ActiveArrival) => cue.awaitingContact ? cue.started : cue.started + arrivalLifetime(cue);
+    const end = Math.min(...active.map(expiry));
     const id = owner.setTimeout(() => setActive(current =>
-      current.filter(cue => cue.started + arrivalLifetime(cue) > owner.performance.now())), Math.max(0, end - owner.performance.now()) + 1);
+      current.filter(cue => expiry(cue) > owner.performance.now())), Math.max(0, end - owner.performance.now()) + 1);
     return () => owner.clearTimeout(id);
   }, [active, field]);
 

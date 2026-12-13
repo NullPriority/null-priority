@@ -13,7 +13,7 @@
   pointer-events: auto;
 }
 .bar[data-with-hand] {
-  bottom: calc(var(--compact-reserve, 112px) - 46px);
+  bottom: var(--fan-page-bottom);
 }
 .bar button {
   min-width: 0;
@@ -111,6 +111,6 @@
 /* The fan navigator uses the left end of this same gutter. Reserve it
    even while the user is moving between pages. */
 :global([data-compact-table] [data-testid="meridian-field"]:has([data-fan-navigation="pages"])) .bar {
-  inset-inline-start: 78px;
-  width: min(590px, calc(100% - 83px));
+  inset-inline-start: calc(var(--fan-page-width) + 9px);
+  width: min(590px, calc(100% - var(--fan-page-width) - 14px));
 }

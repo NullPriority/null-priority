@@ -28,17 +28,25 @@ export function eye(head:Sculpt,s:number,center:V,w:number,h:number,hue:string,a
   const mesh=eye.close().children[0] as Mesh;
   const geometry=mesh.geometry;
   const base=geometry.getAttribute("position");
-  const closed=base.clone();
+  const narrow=base.clone(),closed=base.clone();
   for(let i=0;i<base.count;i++){
     const x=base.getX(i),y=base.getY(i),z=base.getZ(i);
     const arc=h*(.316*(x/w)**2-.168);
     const edge=i<lidVertices;
+    // The iris stays in front while the lids narrow. Retreat only in
+    // the last fifth of a blink so a squint still has a visible pupil.
+    narrow.setXYZ(i,x,.8*arc+.28*y,z);
     closed.setXYZ(i,x,arc+y*(edge?.097:.033),edge?z+.46*depth:z*.19);
   }
-  geometry.morphAttributes.position=[closed];
+  geometry.morphAttributes.position=[narrow,closed];
   geometry.computeBoundingSphere();
   mesh.updateMorphTargets();
-  eye.bone.userData.closeLid=(amount:number)=>{mesh.morphTargetInfluences![0]=amount;};
+  eye.bone.userData.closeLid=(amount:number)=>{
+    eye.bone.userData.blink=amount;
+    const close=Math.max(0,5*amount-4);
+    mesh.morphTargetInfluences![0]=Math.min(amount/.8,1)-close;
+    mesh.morphTargetInfluences![1]=close;
+  };
 }
 export function earBlade(head:Sculpt,s:number,base:V,outline:V[],inside:V[],coat:Paint,tint:Paint){
   const ear=head.branch("ear",[base[0]*s,base[1],base[2]]);

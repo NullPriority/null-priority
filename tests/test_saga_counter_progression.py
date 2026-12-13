@@ -903,6 +903,9 @@ class SagaCounterProgressionTests(unittest.TestCase):
         item = engine.state.pending_trigger_batches[-1].items[0]
         self.assertEqual("saga.chapter.1", engine.semantics.get(item.source_ability_id).event)
         self.assertIn(" — I — ", item.label)
+        for viewer in ("pilot:A", "pilot:B", "spectator"):
+            events = session.projector.event_page(viewer)["events"]
+            self.assertIn("Urza's Saga entered with 1 lore counter.", [event["summary"] for event in events])
         engine.state.pending_trigger_batches.clear()
         engine.state.stack.clear()
 

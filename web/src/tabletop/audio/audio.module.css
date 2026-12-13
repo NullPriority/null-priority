@@ -63,6 +63,7 @@
   color: #f3d59f;
   box-shadow: 0 8px 32px #021018ae;
 }
+.master .popup:popover-open { padding-block: 0; }
 .popup .level, .bank > div .level { flex: 1; }
 .settings { margin: .5rem 0; }
 .settings > summary { cursor: pointer; padding-block: .5em; color: #edc88b; }

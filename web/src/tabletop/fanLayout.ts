@@ -7,6 +7,8 @@ export type FanBounds = Readonly<{
   rightInset?: number;
   preferredCenter?: number;
   maximumSlots?: number;
+  pageWidth?: number;
+  liftInset?: number;
   desktop?: boolean;
 }>;
 
@@ -33,20 +35,32 @@ export function layoutFan(bounds: FanBounds, total: number, cursor: number, star
   const width = Math.max(0, bounds.width - left - (bounds.rightInset ?? 0));
   const bottom = Math.max(0, bounds.height - (bounds.bottomInset ?? 0));
   const narrow = width < 600;
-  const height = Math.min(narrow && !bounds.desktop ? 158 : Math.max(282, bounds.referenceHeight * .262), bounds.referenceHeight * 0.279, bottom * 0.58, width * 0.58);
+  const height = Math.min(narrow && !bounds.desktop ? 158 : Math.max(282, bounds.referenceHeight * .262), bounds.referenceHeight * (bounds.pageWidth ? .36 : .279), bottom * 0.58, width * 0.58);
   const cardWidth = height * 0.715;
   const span = Math.max(0, (narrow ? 0.94 : 0.71) * width - cardWidth - (narrow ? 16 : 40));
   // Before measurement there is no fan, including no virtual sweep
   // window. Its first non-empty layout is the opening transition.
   const capacity = cardWidth <= 0 ? 0 : Math.min(total, Math.max(1, 1 + Math.floor(span / (narrow ? 36 : 48))), narrow ? 7 : total,
     bounds.maximumSlots ?? total);
-  const pitch = Math.min(cardWidth * 0.56, span / Math.max(1, capacity - 1));
+  const normalPitch = Math.min(cardWidth * 0.56, span / Math.max(1, capacity - 1));
+  // The top edge pivots about its centre. Only that edge and the
+  // first quarter are visible while a desktop card is resting.
+  const overhang = bounds.desktop ? 0 : height * .44 * Math.sin(14 * Math.PI / 180);
+  const cornerWidth = cardWidth / 2 + overhang;
+  // Spend spare overlap before shifting the hand away from screen centre.
+  // Keep a useful strip of each card even with offers on both sides.
+  const room = bounds.desktop && bounds.preferredCenter !== undefined
+    ? Math.min(bounds.preferredCenter - left, left + width - bounds.preferredCenter) : Infinity;
+  const centeredPitch = (room - cornerWidth) * 2 / Math.max(1, capacity - 1);
+  const pitch = Math.min(normalPitch, Math.max(centeredPitch, cardWidth * .25, 36));
   const lastStart = Math.max(0, total - capacity);
   const active = clamp(cursor, 0, total - 1);
   const first = clamp(start, Math.max(0, active - capacity + 1), Math.min(active, lastStart));
-  const scale = Math.min(1.68, Math.max(0, width - 24) / cardWidth, Math.max(0, bottom - 44) / height);
-  const liftedTop = bottom - 24 - height * scale;
-  const restingHalfWidth = cardWidth / 2 + height * .44 * Math.sin(14 * Math.PI / 180) + pitch * Math.max(0, capacity - 1) / 2;
+  const liftInset = Math.max(24, bounds.liftInset ?? 0);
+  const scale = cardWidth > 0 ? Math.min(1.68, Math.max(0, width - 24) / cardWidth,
+    Math.max(0, bottom - liftInset - (bounds.maximumSlots ? 32 : 20)) / height) : 1;
+  const liftedTop = bottom - liftInset - height * scale;
+  const restingHalfWidth = cornerWidth + pitch * Math.max(0, capacity - 1) / 2;
   const center = bounds.preferredCenter === undefined ? left + width * (narrow ? 0.5 : 0.525)
     : clamp(bounds.preferredCenter, left + restingHalfWidth, left + width - restingHalfWidth);
   const slots: FanSlot[] = [];
@@ -58,7 +72,7 @@ export function layoutFan(bounds: FanBounds, total: number, cursor: number, star
       const x = center + pitch * u;
       const angle = 14 * t;
       const top = bottom - height * (0.27 - 0.065 * t * t);
-      const corner = cardWidth / 2 + height * 0.44 * Math.sin(Math.abs(angle) * Math.PI / 180);
+      const corner = bounds.desktop ? cornerWidth : cardWidth / 2 + height * 0.44 * Math.sin(Math.abs(angle) * Math.PI / 180);
       const hitLeft = Math.max(left, x - (offset === 0 ? corner : pitch / 2));
       const hitRight = Math.min(left + width, x + (offset === capacity - 1 ? corner : pitch / 2));
       const liftX = clamp(x, left + 12 + cardWidth * scale / 2, left + width - 12 - cardWidth * scale / 2);
@@ -87,21 +101,21 @@ export function fanOpening(layout: ReturnType<typeof layoutFan>, slot: FanSlot) 
 // Keep the original arc as the stable rest pose. The lifted card owns the
 // space covered by its face. Distribute the remaining width independently
 // on each side, so a short side never crowds the neighboring offer tray.
-export function spreadFan(base:ReturnType<typeof layoutFan>, width:number, selected:number) {
+export function spreadFan(base:ReturnType<typeof layoutFan>, width:number, selected:number, left = 0) {
   const slots=base.slots;
   const index=slots.findIndex(value=>value.index===selected);
   if(index<0 || slots.length<2 || base.width<=0)return base;
   const active=slots[index],half=base.width/2,radius=half*active.liftScale;
   const pad=Math.min(11,width*.024);
   const pitch=slots[1].x-slots[0].x;
-  const minHit=Math.max(1,Math.min(width<630?27:42,pitch*.84,(width-2*(radius+pad))/(slots.length-1)));
-  const liftX=clamp(active.liftX,pad+radius+minHit*index,width-pad-radius-minHit*(slots.length-1-index));
+  const minHit=Math.max(1,Math.min(width<630?27:42,pitch*.84,(width-left-2*(radius+pad))/(slots.length-1)));
+  const liftX=clamp(active.liftX,left+pad+radius+minHit*index,width-pad-radius-minHit*(slots.length-1-index));
   const centers=slots.map(s=>s.x);
   centers[index]=liftX;
   for(const direction of [-1,1]) {
     const count=direction<0?index:slots.length-index-1;
     if(!count)continue;
-    const extent=(direction<0?liftX:width-liftX)-pad;
+    const extent=(direction<0?liftX-left:width-liftX)-pad;
     const space=extent-radius;
     if(space<count*minHit+half*1.25){
       // On a phone the far edge can show only part of a resting card.
@@ -120,13 +134,13 @@ export function spreadFan(base:ReturnType<typeof layoutFan>, width:number, selec
   const cuts=Array.from({length:slots.length+1},(_,k)=>{
     if(k===index)return index===0?Math.min(active.hitLeft,liftX-radius):liftX-radius;
     if(k===index+1)return index===slots.length-1?Math.max(active.hitRight,liftX+radius):liftX+radius;
-    if(k===0)return Math.max(0,centers[0]-half-base.height*.06);
+    if(k===0)return Math.max(left,centers[0]-half-base.height*.06);
     if(k===slots.length)return Math.min(width,centers.at(-1)!+half+base.height*.06);
     return (centers[k-1]+centers[k])/2;
   });
   // In the tightest layouts retain an actual, non-overlapping pointer
   // target for every visible card, even if its edges are under another.
-  for(let k=index-1;k>=0;k--)cuts[k]=Math.max(k*minHit,Math.min(cuts[k],cuts[k+1]-minHit));
+  for(let k=index-1;k>=0;k--)cuts[k]=Math.max(left+k*minHit,Math.min(cuts[k],cuts[k+1]-minHit));
   for(let k=index+2;k<cuts.length;k++)cuts[k]=Math.min(width-(slots.length-k)*minHit,Math.max(cuts[k],cuts[k-1]+minHit));
   return {...base,slots:slots.map((slot,i)=>{
     const distance=Math.abs(i-index);

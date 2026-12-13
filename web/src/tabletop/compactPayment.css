@@ -5,11 +5,21 @@
   color: #e6f4f5;
 }
 .game-shell[data-tabletop] .impact-summary summary::marker { color: var(--accent); }
-.game-shell[data-tabletop] .impact-summary summary span {
+.game-shell[data-tabletop] .impact-summary summary > span {
   display: block;
   color: var(--muted);
   font-size: .95em;
 }
+.game-shell[data-tabletop] .impact-summary summary > .impact-tally {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .18em clamp(.45em, .85vw, 1em);
+  color: var(--ink);
+  margin-block-start: .23em;
+}
+.game-shell[data-tabletop] .impact-tally b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.game-shell[data-tabletop] .impact-summary[data-mass-move="gy"] summary strong {color: #ffcf96;}
+.game-shell[data-tabletop] .impact-summary[data-mass-move="ex"] summary strong {color: #dbbaff;}
 .game-shell[data-tabletop] .impact-destinations {
   padding-top: .24rem;
   border-block-start: 1px solid var(--line);

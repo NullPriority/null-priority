@@ -336,6 +336,26 @@ def committed_damage_hits(event: Event) -> list[tuple[str, str, int]]:
     ]
 
 
+def _same_counter_placement(placed: Event, applied: Event) -> bool:
+    """A replacement and its counter placement may describe one public change."""
+    if (placed.code != "counter.add" or applied.code != "replacement.apply"
+            or applied.event_id != placed.event_id + 1 or placed.revision != applied.revision
+            or len(placed.changed_objects) != 1 or placed.changed_objects != applied.changed_objects):
+        return False
+    before, after = placed.details, applied.details
+    changes = after.get("counters")
+    return bool(
+        after.get("destination") == "battlefield"
+        and str(after.get("effect_id", "")).startswith("replacement.effect-entry-counter:")
+        and before.get("source") and before["source"] == after.get("source")
+        and before.get("object") and before["object"] == after.get("object")
+        and isinstance(changes, (list, tuple)) and len(changes) == 1 and isinstance(changes[0], Mapping)
+        and type(before.get("placed")) is int and before["placed"] > 0
+        and before["placed"] == changes[0].get("amount")
+        and before.get("counter") and before["counter"] == changes[0].get("name")
+    )
+
+
 def live_event_tail(
     state: GameState, *, after: int, principal: str, visible_to_viewer: Callable[[Event], bool],
     is_public: Callable[[Event], bool], describe: Callable[[Event, bool], CardEventPresentation],
@@ -390,6 +410,9 @@ def live_event_tail(
                 motion = project_departure_motion(state, event, departed, public_card)
             else:
                 motion = public_stack_motion(state, event, live_stack, stack_commit, public_card)
+        if (public and receipt is not None and result and result[-1].get("pub") is True
+                and result[-1]["id"] == receipt.event_id and _same_counter_placement(event, receipt)):
+            result[-1]["counter_event"] = event.event_id
         result.append({
             "id": event.event_id,
             "c": row.code,
@@ -548,6 +571,7 @@ _STACK_SOURCE_KINDS: dict[str, ActivitySourceKind] = {
 _STACK_END_CODES = {"stack.resolve", "stack.counter", "stack.retarget"}
 _EFFECT_REASON_FIELDS = {
     "card.draw": "reason", "counter.add": "placement_reason", "effect.life": "cause",
+    "effect.public_zone_move_set": "reason", "effect.permanent.destroy_set": "reason",
     "permanent.destroyed": "reason", "permanent.exile": "reason", "stack.counter": "reason", "token.create": "reason",
 }
 _PUBLIC_MOVE_ZONES = {"battlefield", "command", "exile", "graveyard", "stack"}
@@ -651,7 +675,8 @@ class TargetActivity:
         ref = resolution.details.get("stack")
         commit = self.stack_commit(event, ref)
         if (commit is None or commit.event_id >= event.event_id or commit.actor != resolution.actor
-                or event.code == "stack.counter" and event.actor != resolution.actor
+                or event.code in {"stack.counter", "effect.public_zone_move_set", "effect.permanent.destroy_set"}
+                and event.actor != resolution.actor
                 or resolution.summary != f"Resolved {ref} {reason}."):
             return None
         source = self.stack_source(resolution, ref)
@@ -823,10 +848,13 @@ def library_placement_presentation(state: GameState, event: Event) -> CardEventP
             or type(looked) is not int or type(moved) is not int or not 0 <= moved <= looked):
         return None
     top = looked - moved
-    if event.code == "library.scry":
-        summary = f"Seat {player} scried. Kept {top} on top and put {moved} on the bottom."
-    else:
-        summary = f"Seat {player} surveilled. Kept {top} on top and chose {moved} for the graveyard."
+    scry = event.code == "library.scry"
+    summary = f"Seat {player} {'scried' if scry else 'surveilled'}."
+    if looked:
+        parts = [f"kept {top} on top"] if top else []
+        if moved:
+            parts.append(f"put {moved} on the bottom" if scry else f"chose {moved} for the graveyard")
+        summary += " " + " and ".join(parts).capitalize() + "."
     return CardEventPresentation(event.code, player, summary)
 
 
@@ -868,6 +896,20 @@ def public_outcome_summary(
     state: GameState, event: Event, label_for: Callable[[str], str],
 ) -> str:
     details = event.details
+    if event.code == "replacement.apply" and details.get("destination") == "battlefield":
+        ref = details.get("object")
+        changes = details.get("counters")
+        if (isinstance(ref, str) and isinstance(changes, (list, tuple)) and len(changes) == 1
+                and isinstance(changes[0], Mapping)
+                and str(details.get("effect_id", "")).startswith((
+                    "replacement.intrinsic-entry-counter:", "replacement.effect-entry-counter:",
+                ))):
+            counter, count = changes[0].get("name"), changes[0].get("amount")
+            if isinstance(counter, str) and counter and type(count) is int and count > 0:
+                label = label_for(ref)
+                subject = "A permanent" if label == "an object" else label
+                unit = "counter" if count == 1 else "counters"
+                return f"{subject} entered with {count} {counter} {unit}."
     if event.code == "counter.add":
         ref = details.get("object") or details.get("player")
         counter, count = details.get("counter"), details.get("placed")

@@ -85,7 +85,16 @@ function useIdlePrograms(enabled: boolean, family: "arrival" | "spell") {
       retained.current = release;
       // The live scene supplies the actual lights, shadow settings and color space.
       // Use normal lazy compilation on unsupported devices or on a lost context.
-      void gl.compileAsync(group, camera, scene).catch(() => {
+      // compileAsync waits for linking, but Three still queries the driver
+      // synchronously for logs, uniforms and attributes on the first draw.
+      // Finish that discovery here, while these materials are already warm.
+      void gl.compileAsync(group, camera, scene).then(() => {
+        if (retained.current !== release || owner.document.hidden || media.matches || gl.getContext().isContextLost()) return;
+        for (const material of materials) {
+          const state = gl.properties.get(material) as { currentProgram?: { getUniforms?: () => unknown } };
+          state.currentProgram?.getUniforms?.();
+        }
+      }).catch(() => {
         if (retained.current === release) {
           release();
           retained.current = undefined;

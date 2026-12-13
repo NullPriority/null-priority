@@ -2,6 +2,7 @@ import { list, record } from "../../choices.ts";
 import type { JsonValue } from "../../generated/protocol.ts";
 import { consecutiveMotion, recentPublicEvents, type BoardMotion } from "./planCues.ts";
 import { planOutcomeCues, zoneShowsTransferCard, type TransferEndpoint } from "./planOutcomeMotion.ts";
+import { departureSet } from "./publicDepartures.ts";
 import { planStackCues } from "./planStackMotion.ts";
 import { type Family, pacing } from "./effectLibrary.ts";
 
@@ -57,19 +58,21 @@ function matches(a: PublicCard, b: PublicCard) {
 
 // Reserve a sample for each affected seat before spending the remaining
 // visual budget. The announcement always retains the full confirmed count.
-function sample(targets: Target[]) {
-  if (targets.length <= pacing.maxRows) return targets;
+function sample(targets: Target[], slots?: ReadonlySet<string>) {
+  const candidates = slots ? targets.filter(t => t.kind !== "card" || slots.has(t.ref)) : targets;
+  if (candidates.length <= pacing.maxRows) return candidates;
   const ordered = new Map<string, Target[]>();
-  for (const target of targets) {
+  for (const target of candidates) {
     const queue = ordered.get(target.seat) ?? [];
     queue.push(target);
     ordered.set(target.seat, queue);
   }
   const result: Target[] = [];
-  for (let i = 0; result.length < pacing.maxRows; i++) {
+  const limit = Math.min(candidates.length, slots ? pacing.maxFaces : pacing.maxRows);
+  for (let i = 0; result.length < limit; i++) {
     for (const queue of ordered.values()) if (queue[i]) result.push(queue[i]);
   }
-  return result.slice(0, pacing.maxRows);
+  return result.slice(0, limit);
 }
 
 function familyOf(targets: Target[]): Family {
@@ -105,13 +108,13 @@ function publicDamage(event: PublicCard) {
   });
 }
 
-export function resolutionPlan(previous: BoardMotion, current: BoardMotion): Sequence[] {
+export function resolutionPlan(previous: BoardMotion, current: BoardMotion, slots?: ReadonlySet<string>): Sequence[] {
   if (!consecutiveMotion(previous, current)) return [];
   const publicRows = recentPublicEvents(previous, current);
   const ended = planStackCues(previous, current).filter((cue) => cue.kind !== "enter");
   if (
     !ended.length &&
-    !publicRows.some((e) => record(e.motion).kind === "depart" || e.c === "life.gain" || e.c === "counter.add")
+    !publicRows.some((e) => e.departure_cues || record(e.motion).kind === "depart" || e.c === "life.gain" || e.c === "counter.add")
   )
     return [];
   const before = field(previous.view),
@@ -203,7 +206,7 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion): Seq
       }
     }
     if(marks.length)result.push({key:key(cue.ref),family:familyOf(marks),sourceRef:cue.ref,source:old,
-      seat:old.ctl,copy:true,targets:sample(marks),total:marks.length});
+      seat:old.ctl,copy:true,targets:sample(marks, slots),total:marks.length});
   }
   for (const { old, card, to, cue } of spells.filter((row) => row.cue.kind === "resolve")) {
     const refs = list(old.targets).filter((ref): ref is string => typeof ref === "string");
@@ -224,12 +227,14 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion): Seq
     // The projected event must credit this exact public spell unambiguously.
     if (stack.filter((row) => row.n === old.n).length === 1) {
       const credited = (s: PublicCard) => s.v === 1 && s.kind === "spell" && s.label === old.n;
+      const batch = new Set(publicRows.flatMap(row => row.departure_cues && credited(record(row.source))
+        ? departureSet(row, current.view.state.players).map(move => move.ref) : []));
       for (const target of objects.values()) {
         if (used.has(target.ref)) continue;
         const pertinent = hits.filter((hit) => hit.ref === target.ref && hit.kind === target.kind);
         const attributed = pertinent.length
           ? pertinent.every((row) => credited(row.source))
-          : publicRows.some(
+          : batch.has(target.ref) || publicRows.some(
               (row) =>
                 record(row.motion).kind === "depart" &&
                 record(row.motion).ref === target.ref &&
@@ -249,7 +254,7 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion): Seq
       to,
       family: familyOf(targets),
       total: targets.length,
-      targets: sample(targets),
+      targets: sample(targets, slots),
     });
   }
   for (const { old, card, to, cue } of spells) {
@@ -279,7 +284,7 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion): Seq
     result.push({
       key: key(effect),
       sourceRef: "",
-      targets: sample(targets),
+      targets: sample(targets, slots),
       total: targets.length,
       seat: targets[0].seat,
       family: familyOf(targets),

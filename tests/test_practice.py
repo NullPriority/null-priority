@@ -22,7 +22,10 @@ from quorune.service import CommandEnvelope
 from scripts.build_test_database import build_fixture_database
 from server.app import ProjectionHub, ServerSettings, create_app
 from server.community_games import pending_profile_outcomes, profile_game_history, public_game_rows, save_profile_outcomes
-from server.guided_practice import DUEL, TABLE, SEED, lesson_action_allowed, opponent_decks, student_deck
+from server.guided_practice import (
+    DUEL, TABLE, SEED, guided_decision, lesson_action_allowed, lesson_assignment, lesson_priority_holds, lesson_step,
+    opponent_decks, student_deck,
+)
 from server.practice import (
     PracticeScript, create_practice_room, hold_practice_decision, initialize_practice,
     practice_game_view, practice_library, practice_opponent_deck, practice_script_for_game,
@@ -50,6 +53,115 @@ def offered(kind, action, context=None, *, seat="B", principal="pilot:B", revisi
         "decision": {"actor": seat, "kind": kind, "id": "actual-boundary", "cap": "opaque",
                      "ctx": context or {}, "allow": [action], "legal_actions": [{"id": action, "action": action}]},
     }
+
+
+class GuidedTurnTests(unittest.TestCase):
+    def setUp(self):
+        self.records = {}
+        self.db = SimpleNamespace(by_oracle_id=self.records.__getitem__)
+        self.student = SimpleNamespace(turns_begun=2, mana_pool={}, land_plays_remaining=0)
+        self.state = SimpleNamespace(
+            players={"A": self.student}, active_player="A", cards={}, pending_decision=None,
+            phase="precombat_main", step="precombat_main", stack=[],
+        )
+        self.add("elves", "Llanowar Elves")
+        self.add("bear", "Runeclaw Bear")
+        self.add("guard", "Goreclaw, Terror of Qal Sisma")
+        self.add("piker", "Goblin Piker", seat="B")
+
+    def add(self, ref, name, seat="A", zone="battlefield"):
+        self.records[ref] = SimpleNamespace(
+            type_line="Basic Land — Forest" if name == "Forest" else "Creature",
+            mana_cost={"elves": "{G}", "bear": "{1}{G}", "piker": "{1}{R}"}.get(ref, ""),
+        )
+        self.state.cards[ref] = SimpleNamespace(ref=ref, owner=seat, controller=seat, zone=zone,
+                                               is_token=False, is_commander=ref == "guard", oracle_id=ref,
+                                               printed_name=name, tapped=False)
+
+    def test_fast_priority_stops_for_teaching_but_releases_after_the_block(self):
+        self.student.turns_begun = 0
+        first = lesson_priority_holds(self.state)
+        for step in ("upkeep", "draw"):
+            self.state.phase, self.state.step = "beginning", step
+            self.assertTrue(first.matches(self.state, "A"))
+        self.student.turns_begun = 2
+        self.assertFalse(lesson_priority_holds(self.state).matches(self.state, "A"))
+        self.state.phase, self.state.step = "precombat_main", "main"
+        self.assertTrue(lesson_priority_holds(self.state).matches(self.state, "A"))
+        self.state.active_player = "B"
+        self.assertIsNone(lesson_priority_holds(self.state))
+        self.student.turns_begun = 3
+        self.state.phase, self.state.step = "combat", "declare_blockers"
+        after_block = lesson_priority_holds(self.state)
+        self.state.step = "combat_damage"
+        self.state.combat = SimpleNamespace(first_strike_step=False)
+        self.assertTrue(after_block.matches(self.state, "A"))
+        self.assertIsNone(lesson_priority_holds(self.state))
+        self.student.turns_begun, self.state.active_player = 4, "A"
+        self.assertIsNone(lesson_priority_holds(self.state))
+
+    def test_combat_has_a_separate_declaration_and_a_real_legal_pair(self):
+        self.add("forest1", "Forest")
+        self.add("forest2", "Forest")
+        self.assertEqual("combat", lesson_step(self.state, "priority", card_db=self.db))
+        self.state.phase, self.state.step = "combat", "beginning_combat"
+        self.assertEqual("pass", lesson_step(self.state, "priority", card_db=self.db))
+        for turn, active, kind, action, actor, target in (
+            (2, "A", "combat.attackers", "attack", "elves", "B"),
+            (3, "A", "combat.attackers", "attack", "bear", "B"),
+            (3, "B", "combat.blockers", "block", "guard", "piker"),
+        ):
+            with self.subTest(turn=turn, action=action):
+                self.student.turns_begun, self.state.active_player = turn, active
+                ctx = {"declaration_constraints": {"domains": {actor: [target, "other"]}}}
+                decision = offered(kind, action, ctx, seat="A", principal="pilot:A")["decision"]
+                field = {"allow_none": True, "rows": [
+                    {"value": actor, "options": [{"value": target}, {"value": "other"}]},
+                    {"value": "different", "options": [{"value": target}]},
+                ]}
+                decision["legal_actions"][0]["form"] = {"fields": [field]}
+                result = guided_decision(self.state, decision, card_db=self.db)
+                self.assertEqual(action, result["ctx"]["lesson_step"])
+                self.assertEqual({actor: target}, lesson_assignment(self.state, action, ctx, card_db=self.db))
+                restricted = result["legal_actions"][0]["form"]["fields"][0]
+                self.assertFalse(restricted["allow_none"])
+                self.assertEqual([{"value": actor, "options": [{"value": target}]}], restricted["rows"])
+                self.assertTrue(field["allow_none"])
+                self.assertEqual(2, len(field["rows"]))
+                ctx["declaration_constraints"]["domains"][actor] = ["other"]
+                self.assertIsNone(lesson_assignment(self.state, action, ctx, card_db=self.db))
+                self.assertEqual("complete", guided_decision(self.state, decision, card_db=self.db)["ctx"]["lesson_step"])
+        self.state.step = "combat_damage"
+        self.assertEqual("complete", lesson_step(self.state, "priority", card_db=self.db))
+
+    def test_reconnect_rederives_cast_from_the_current_board_and_legal_actions(self):
+        self.add("forest1", "Forest")
+        self.add("forest2", "Forest")
+        self.state.cards["bear"].zone = "hand"
+        decision = offered("priority", "pass", seat="A", principal="pilot:A")["decision"]
+        offers = decision["legal_actions"]
+        offers.extend([{"id": "cast:bear", "action": "cast", "card": "bear"},
+                       {"id": "cast:other", "action": "cast", "card": "other"}])
+        self.state.pending_decision = SimpleNamespace(payload_by_actor={"A": {"legal": {"actions": offers}}})
+        result = guided_decision(self.state, decision, card_db=self.db)
+        self.assertEqual("bear", result["ctx"]["lesson_step"])
+        self.assertEqual([offers[1]], result["legal_actions"])
+        self.assertFalse(lesson_action_allowed(self.state, "priority", offers[0], card_db=self.db))
+        self.assertFalse(lesson_action_allowed(self.state, "priority", offers[2], card_db=self.db))
+        # A divergent saved lesson cannot require casting a card the engine no longer offers.
+        del offers[1]
+        self.assertEqual("complete", guided_decision(self.state, decision, card_db=self.db)["ctx"]["lesson_step"])
+        self.assertTrue(lesson_action_allowed(self.state, "priority", offers[0], card_db=self.db))
+        only_concede = offered("priority", "concede", seat="A", principal="pilot:A")["decision"]
+        self.assertNotIn("lesson_step", guided_decision(self.state, only_concede, card_db=self.db)["ctx"])
+
+    def test_lesson_opponent_can_continue_after_its_preferred_defender_is_eliminated(self):
+        packet = offered("combat.attackers", "attack", {
+            "defenders": ["A"], "declaration_constraints": {
+                "domains": {"merfolk": ["A"]}, "maximum_requirements": 0, "restrictions": [],
+            },
+        }, seat="D", principal="pilot:D")
+        self.assertEqual(("attack", {"attackers": {"merfolk": "A"}}), _lesson_action(packet))
 
 
 class PracticeStoreTests(unittest.TestCase):
@@ -99,8 +211,8 @@ class PracticeStoreTests(unittest.TestCase):
                 self.assertTrue(hold_practice_decision(self.store, bot, 7, "choice-" + seat))
 
     def test_guided_opening_and_opponent_offers_are_narrowed(self):
-        self.assertTrue(lesson_action_allowed(None, "mulligan.declare", {"action": "keep"}))
-        self.assertFalse(lesson_action_allowed(None, "mulligan.declare", {"action": "mulligan"}))
+        self.assertTrue(lesson_action_allowed(None, "mulligan.declare", {"action": "keep"}, card_db=None))
+        self.assertFalse(lesson_action_allowed(None, "mulligan.declare", {"action": "mulligan"}, card_db=None))
         packet = offered("priority", "pass")
         packet["decision"]["allow"].append("cast")
         card = {"action": "cast", "from": "hand", "id": "cast:B11",
@@ -122,14 +234,16 @@ class PracticeStoreTests(unittest.TestCase):
         db = SimpleNamespace(by_oracle_id=records.__getitem__)
         cards = {key: SimpleNamespace(oracle_id=key, ref=key, owner="A", controller="A", is_token=False,
                                       zone="hand") for key in records}
-        state = SimpleNamespace(cards=cards, stack=[], turn_sequence=1, active_player="A",
-                                phase="precombat_main", players={"A": SimpleNamespace(mana_pool={})})
+        state = SimpleNamespace(cards=cards, stack=[], turn_sequence=1, active_player="A", pending_decision=None,
+                                phase="precombat_main", players={"A": SimpleNamespace(mana_pool={}, turns_begun=1,
+                                                                                     land_plays_remaining=1)})
 
         def allowed(action, **fields):
             return lesson_action_allowed(state, "priority", {"action": action, **fields}, card_db=db)
 
         self.assertTrue(allowed("play_land"))
         self.assertFalse(allowed("pass"))
+        state.players["A"].land_plays_remaining = 0
         cards["mana"].zone = "battlefield"
         self.assertTrue(allowed("activate", mana_ability=True))
         self.assertFalse(allowed("activate", mana_ability=False))

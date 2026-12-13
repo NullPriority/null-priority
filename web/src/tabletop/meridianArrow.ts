@@ -18,6 +18,33 @@ export function edge(bounds: Bounds, towards: Point, padding: number): Point {
 }
 
 type LinkStyle = "attack" | "block" | "target" | "trace";
+// A phone may show two seats in either direction. Score alternative
+// curves across a label's entire extent, retaining both card anchors.
+function clearLabels(start: Point, end: Point, original: number, vertical: boolean,
+  labels: readonly Bounds[], padding: number) {
+  const a = vertical ? start.y : start.x, b = vertical ? end.y : end.x;
+  const offset = vertical ? start.x : start.y, reach = vertical ? end.x : end.y;
+  if (a === b) return original;
+  let best = original, widest = -Infinity;
+  for (const scale of [1, -.32, .32, 0, -.65, .65, -1, 1.55, -1.55]) {
+    const bow = original * scale;
+    let gap = Infinity;
+    for (const box of labels) {
+      const low = vertical ? box.top : box.left, high = vertical ? box.bottom : box.right;
+      if (high < Math.min(a,b) || low > Math.max(a,b)) continue;
+      for (const axis of [low, (low + high) / 2, high]) {
+        const t = Math.min(1, Math.max(0, (axis - a) / (b - a)));
+        const cross = offset + (reach-offset)*t + 3*t*(1-t)*bow;
+        gap = Math.min(gap, vertical ? Math.max(box.left-cross, cross-box.right)
+          : Math.max(box.top-cross, cross-box.bottom));
+      }
+    }
+    if (gap >= padding) return bow;
+    if (gap > widest) { best = bow; widest = gap; }
+  }
+  return best;
+}
+
 export function drawMeridianArrow(
   ctx: CanvasRenderingContext2D,
   from: Bounds,
@@ -29,6 +56,8 @@ export function drawMeridianArrow(
   direct = false,
   kind: LinkStyle = "target",
   joined = false,
+  protectedLabels: readonly Bounds[] = [],
+  combat?: { start: Point; c1: Point; c2: Point; to: Point },
 ) {
   const height = ctx.canvas.clientHeight;
   const unit = Math.max(1, Math.min(3.4, viewportWidth / 1366, height / 768));
@@ -96,9 +125,24 @@ export function drawMeridianArrow(
     c1 = { x: start.x - run, y: start.y };
     if (target.portrait) c2 = { x: to.x + run * .72, y: to.y + (to.y < o.y ? 1 : -1) * run * .44 };
   }
+  // The projected rectangle of a tilted permanent can overlap its
+  // neighbor. Start inside the source so the tail belongs to the right card.
+  if (kind === "target" && from.fieldCard && !stackLink) {
+    const rim = edge(from, c1, 0);
+    start = { x: o.x + (rim.x - o.x) * .52, y: o.y + (rim.y - o.y) * .52 };
+  }
   // Trace and combat links still meet the border. Spell and ability tips
   // point at the artwork, even for sideways cards and adjacent permanents.
-  if (kind === "target" && target.fieldCard && !stackLink) to=end;
+  if (kind === "target" && target.fieldCard && !stackLink) {
+    to = end;
+    if (from.fieldCard && !adjacent && bend && protectedLabels.length) {
+      const bow = clearLabels(start, end, vertical ? xBow : yBow, vertical, protectedLabels, 7 * unit);
+      const run = (end.x - start.x) / 3, rise = (end.y - start.y) / 3;
+      c1 = { x: start.x + run + (vertical ? bow : 0), y: start.y + rise + (vertical ? 0 : bow) };
+      c2 = { x: end.x - run + (vertical ? bow : 0), y: end.y - rise + (vertical ? 0 : bow) };
+    }
+  }
+  if (combat) ({start,c1,c2,to} = combat);
   const length = Math.hypot(to.x - start.x, to.y - start.y);
   if (length < 6) return false;
   const compact = direct || stackLink;

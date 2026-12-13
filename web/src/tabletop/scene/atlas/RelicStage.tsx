@@ -1,3 +1,4 @@
+import {ShoulderLife} from "./ShoulderLife";
 import { SanctuaryBanks } from "./SanctuaryBanks";
 import {buildSkyRelic} from "./SkyRelics";
 import {buildWaterRelic} from "./WaterRelics";
@@ -117,7 +118,18 @@ export function RelicStage({world,layout,size,perspective,enabled}:Props){
     const begin=(kind:string)=>{
       if(!enabled||!location.current||owner.document.hidden||media.matches)return;
       const now=owner.performance.now();
-      if(started.current>=0 && now-started.current<duration.current)return;
+      if(started.current>=0 && now-started.current<duration.current){
+        // Approaching the model can start its greeting just before a press.
+        // Preserve its pose while stretching that greeting into the full response.
+        if(kind==="edge"){
+          const progress=(now-started.current)/duration.current;
+          duration.current=3220;
+          // Reverse a fading response on the same pose, without a snap.
+          started.current=now-Math.min(progress,1-progress)*duration.current;
+          canvas.dataset.relicActive=kind;
+        }
+        return;
+      }
       if(kind==="pass"&&now-lastGesture<6000)return;
       lastGesture=now;
       started.current=now;last.current=now;
@@ -126,6 +138,7 @@ export function RelicStage({world,layout,size,perspective,enabled}:Props){
       invalidate();
     };
     const event=(evt:Event)=>begin(String((evt as CustomEvent).detail).split("/")[0]);
+    const answer=()=>begin("resonance");
     const pass=(e:PointerEvent)=>{
       const p=location.current;
       if(!p||e.buttons||e.target!==canvas||started.current>=0)return;
@@ -133,11 +146,13 @@ export function RelicStage({world,layout,size,perspective,enabled}:Props){
       if(Math.hypot(e.clientX-rect.left-p.x,e.clientY-rect.top-p.y)<p.radius)begin("pass");
     };
     field?.addEventListener("meridian-rim",event);
+    canvas.addEventListener("meridian-resonate",answer);
     canvas.addEventListener("pointermove",pass,{passive:true});
     media.addEventListener("change",stop);
     owner.document.addEventListener("visibilitychange",stop);
     return ()=>{
       field?.removeEventListener("meridian-rim",event);
+      canvas.removeEventListener("meridian-resonate",answer);
       canvas.removeEventListener("pointermove",pass);
       media.removeEventListener("change",stop);
       owner.document.removeEventListener("visibilitychange",stop);
@@ -183,6 +198,7 @@ export function RelicStage({world,layout,size,perspective,enabled}:Props){
     else{started.current=-1;delete canvas.dataset.relicActive;}
   });
   return <>
+    {size.width>=680 && size.height>=430 && enabled&&<ShoulderLife world={world} size={size} perspective={perspective} enabled/>}
     {size.width>=680 && size.height>=430 &&
       <SanctuaryBanks world={world} size={size} layout={layout} perspective={perspective} enabled={enabled} relic={place}/>}
     {item&&place&&<group position={place.base} scale={place.unit}>

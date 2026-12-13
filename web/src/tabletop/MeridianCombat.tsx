@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { executableChoices, initialChoices, record, validateChoices, type ChoiceValues } from "../choices";
+import { executableChoices, initialChoices, list, record, validateChoices, type ChoiceValues } from "../choices";
 import { combatAssignmentRows, combatLinks, toggleCombatAssignment, type CombatAim } from "../combatPresentation";
 import type { JsonValue, LegalAction } from "../generated/protocol";
 import type { ProjectedView } from "../protocol";
@@ -7,12 +7,19 @@ import type { TableObjectSelection } from "../PublicActionDraft";
 import type { useBattlefieldAttacks } from "../BattlefieldAttacks";
 
 type Blocks = Record<string, JsonValue>;
+export type CombatGuide = Readonly<{
+  kind: "attack" | "block";
+  source: string;
+  visible: readonly string[];
+  focus: readonly string[];
+  assigned: readonly string[];
+}>;
 
 export function useMeridianCombat(
   view: ProjectedView | null, attack: ReturnType<typeof useBattlefieldAttacks>, enabled: boolean,
   submit: (action: LegalAction, choices: ChoiceValues) => boolean,
 ) {
-  const [draft, setDraft] = useState<{ key: string; source: string; blocks: Blocks; error?: string }>();
+  const [draft, setDraft] = useState<{ key: string; source: string; blocks: Blocks; last?: readonly string[]; error?: string }>();
   const decision = view?.decision;
   const action = decision?.kind === "combat.blockers" && view?.principal === "pilot:" + decision.actor
     && decision.legal_actions.length === 1 ? decision.legal_actions[0] : undefined;
@@ -33,11 +40,11 @@ export function useMeridianCombat(
     const options = source?.options ?? [];
     const selection: TableObjectSelection = {
       refs: [...new Set([...rows.keys(), ...options])],
-      selected: state.source ? [state.source] : [],
+      selected: [...new Set([...Object.keys(blocks), ...(source ? [source.ref] : [])])],
       select(ref) {
         if (!enabled) return;
         const next = toggleCombatAssignment(source, blocks, ref);
-        if (next) setDraft({ key, source: "", blocks: next });
+        if (next) setDraft({ key, source: "", blocks: next, last: [source!.ref, ref] });
         else if (rows.has(ref)) setDraft({ key, source: ref === state.source ? "" : ref, blocks });
       },
     };
@@ -49,7 +56,18 @@ export function useMeridianCombat(
       else submit(action!, executableChoices(form!, choices));
     }
     const aim: CombatAim | undefined = source ? { source: source.ref, destinations: options, kind: "block" } : undefined;
-    return { selection, blocks, aim, confirm, error: state.error };
+    // An attacker can be relevant before it becomes a legal destination.
+    // Visible references guide the camera only. Selection still uses rows.
+    const incoming = new Set(list(decision?.ctx.attackers).filter((id): id is string => typeof id === "string"));
+    for (const row of rows.values()) for (const ref of row.options) incoming.add(ref);
+    const assigned = combatLinks(undefined, {}, blocks).flatMap(link => [link.from, link.to]);
+    const guide: CombatGuide = {
+      kind: "block", source: source?.ref ?? "",
+      visible: [...rows.keys(), ...(source ? options : incoming)],
+      focus: source ? [source.ref, ...options] : state.last ?? [],
+      assigned,
+    };
+    return { selection, blocks, aim, guide, confirm, error: state.error };
   }
 
   if (!view || !attack) return undefined;
@@ -62,7 +80,14 @@ export function useMeridianCombat(
       else if (attack.isSource(ref)) attack.choose(ref);
     },
   };
-  return { selection, blocks: undefined, aim: undefined, confirm: undefined, error: undefined };
+  const last = Object.keys(attack.staged).at(-1);
+  const guide: CombatGuide = {
+    kind: "attack", source: attack.source,
+    visible: selection.refs,
+    focus: attack.source ? [attack.source, ...targets] : last ? [last, attack.staged[last]] : [],
+    assigned: Object.entries(attack.staged).flatMap(([from,to]) => to ? [from,to] : []),
+  };
+  return { selection, guide, blocks: undefined, aim: undefined, confirm: undefined, error: undefined };
 }
 
 export function ConfirmMeridianBlockers({ confirm, disabled, error, blocks, labelFor }: {

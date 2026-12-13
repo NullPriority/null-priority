@@ -106,6 +106,7 @@ def _state_projector(
     engine: CommanderEngine,
 ) -> StateProjector:
     from .stack_trace_projection import offered_counterable_stack
+    from .haste import summoning_sickness_prohibits_attack
     from .adventure import present_exile_cast_areas
     from .rules.activation.mana_group import annotate_mana_offers
 
@@ -140,6 +141,7 @@ def _state_projector(
         stack_program_resolver=engine.semantics.get,
         counterable_stack_resolver=lambda actions: offered_counterable_stack(engine, actions),
         goading_players_resolver=lambda card: active_goading_players(engine, card),
+        summoning_sickness_resolver=lambda card: summoning_sickness_prohibits_attack(engine, card),
         land_play_count_resolver=lambda seat: len(
             land_play_permission_options(engine, seat)
         ),

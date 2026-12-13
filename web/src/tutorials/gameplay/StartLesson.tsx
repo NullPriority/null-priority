@@ -30,13 +30,13 @@ export default function StartLesson({onGame, onExit}: {
   return <main className="lesson-entry" data-meridian-lobby="">
     <header><span>Commander practice</span><button type="button" onClick={onExit}>← Tutorials</button></header>
     <h1>Learn to play</h1>
-    <p>Learn with a green deck led by Goreclaw. Your opponents play their own turns and pass priority automatically. You can take as long as you like.</p>
+    <p>Learn with a green deck led by Goreclaw. For three turns, only the moves in the lesson are available. Your opponents play automatically. Take as long as you like.</p>
     <div className="lesson-tables">
       {(["duel","table"] as const).map(kind=><article key={kind}>
         <img src={"/assets/figures/"+(kind==="duel"?"keeper":"drake")+".webp"} alt=""/>
         <small>{kind==="duel"?"01 · One opponent":"02 · Three opponents"}</small>
         <h2>{kind==="duel"?"Your first duel":"Four-player table"}</h2>
-        <p>{kind==="duel"?"Inspect your opening hand, make mana, cast a creature and follow a spell through the stack. Then play out the match.":"Practice the opening with three opponents. Learn when to pass, who to attack and how to keep a blocker ready."}</p>
+        <p>{kind==="duel"?"Make mana, cast your commander and learn to attack and block. After your first block, keep playing the match or come back here.":"Practice the opening with three opponents. Learn when to pass, who to attack and how to keep a blocker ready."}</p>
         <button type="button" disabled={!!pending} onClick={()=>void start(kind)}>
           {pending===kind?"Preparing the table…":kind==="duel"?"Start guided duel":"Start four-player lesson"}
         </button>

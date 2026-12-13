@@ -1,9 +1,11 @@
 import type { Volley } from "../../useLoopPlayback";
 import { LoopVolley } from "./LoopVolley";
 import { WaterContact } from "./WaterContact";
+import { SummoningVortex } from "./SummoningVortex";
 import { PermanentBody, Pucks, usePermanentClock, usePuckKit } from "./PermanentBody";
+import { InitialPrograms } from "./InitialPrograms";
 import {Daylight, Terrain} from "./atlas/Terrain";
-import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { BufferGeometry, CanvasTexture, Color, Float32BufferAttribute, type Group, MeshBasicMaterial, MeshStandardMaterial, OrthographicCamera, PCFShadowMap, PerspectiveCamera, PlaneGeometry, RepeatWrapping, SRGBColorSpace } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -20,8 +22,6 @@ import { GroveWatcher } from "./atlas/GroveWatcher";
 import { FoxWalker } from "./atlas/FoxWalker";
 import { ResidentWatcher } from "./atlas/ResidentWatcher";
 import { RelicStage } from "./atlas/RelicStage";
-import { DriftingStone } from "./atlas/DriftingStone";
-import { OrbitRocks } from "./atlas/OrbitRocks";
 import { WorldVisitors } from "./atlas/WorldVisitors";
 import type { Visit } from "./atlas/visitPath";
 import { WorldLife } from "./WorldLife";
@@ -66,7 +66,7 @@ type BoardCanvasProps = {
   arrivalStyle: ArrivalStyle;
   ready?: () => void;
   unavailable: () => void;
-  onArtworkFailures: (keys: ReadonlySet<string>) => void;
+  onArtworkFallbacks: (keys: ReadonlySet<string>) => void;
   perspective?: boolean;
   contactDriver?: RefObject<CombatContactDriver | null>;
 };
@@ -148,7 +148,7 @@ function commandHalf(side: 0 | 1) {
   return geometry;
 }
 
-function Field({ size, candidates, payment, volley, sleeves, world, effects, matches, exploring, wake, layout, highlighted, cardTargets, stackSource, sourceSeat, combatSelection, inspect, activate, seatObservation, boardMotion, traveling, arrivals, arrivalStyle, ready, unavailable, onArtworkFailures, perspective, contactDriver }: BoardCanvasProps & { wake: LifeRef }) {
+function Field({ size, candidates, payment, volley, sleeves, world, effects, matches, exploring, wake, layout, highlighted, cardTargets, stackSource, sourceSeat, combatSelection, inspect, activate, seatObservation, boardMotion, traveling, arrivals, arrivalStyle, ready, unavailable, onArtworkFallbacks, perspective, contactDriver }: BoardCanvasProps & { wake: LifeRef }) {
   const camera = useThree(state => state.camera) as OrthographicCamera | PerspectiveCamera;
   const gl = useThree(state => state.gl);
   const invalidate = useThree(state => state.invalidate);
@@ -177,11 +177,11 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
   }, 0);
   const resolved = useResolution(boardMotion,layout,size,effects ?? defaultEffects,!world || Boolean(floor.image),matches);
   const textures = useBoardTextures(layout.cards, resolved.extras, Math.max(1, Math.min(8, gl.capabilities.getMaxAnisotropy())),
-    mainBoardTextureBudget - sceneTextureBytes, gl.capabilities.maxTextureSize, unavailable, onArtworkFailures);
+    mainBoardTextureBudget - sceneTextureBytes, gl.capabilities.maxTextureSize, unavailable, onArtworkFallbacks, candidates ?? payment?.eligible ?? combatSelection?.refs);
   const rig = useMemo(() => ({ avatars: new Map<string, AvatarPose>(), cards: new Map<string, Group>() }), []);
   const kit = usePuckKit(layout.cards);
   const clock = usePermanentClock(Boolean(boardMotion) && layout.cards.some(row =>
-    !row.zone && !row.relation && row.card?.abilities?.some(a=>["flying","shroud","hexproof"].includes(a.keyword))));
+    !row.zone && !row.relation && (row.card?.summoningSick || row.card?.abilities?.some(a=>["flying","shroud","hexproof"].includes(a.keyword)))));
   const contacts = useCombatContacts({ layout, size, rig, driver: contactDriver, artFor: row => {
     const key = sceneArtworkKey(row.card);
     return key ? textures.get(key)?.texture : undefined;
@@ -268,6 +268,7 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
     return Boolean(lease?.texture || lease?.failed);
   }
   function revealScene() {
+    floor.painted();
     if (notifiedReady.current || layout.cards.some(({ card, partner }) => !printSettled(card) || !printSettled(partner))) return;
     notifiedReady.current = true;
     ready?.();
@@ -307,9 +308,9 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
     <color attach="background" args={["#10232e"]} />
     {boardMotion && <LoopVolley volley={volley} layout={layout} size={size} />}
     <Daylight width={physical.width} depth={depth} world={world} />
-    <Terrain width={physical.width} depth={depth} center={surfaceCenter} world={world}
-      ready={revealScene} compile={floor.compile} texture={floor.image} cloth={materials.cloth} />
-    {world && floor.image && <WorldLife phase={floor.splash} world={world} unit={Math.min(3, size.height/830)} />}
+    <Terrain breeze={Boolean(boardMotion)} width={physical.width} depth={depth} center={surfaceCenter} world={world}
+      ready={revealScene} compile={floor.compile} texture={floor.image} cloth={materials.cloth} signal={floor.splash} light={floor.light} />
+    {world && world!=="voyage" && floor.image && <WorldLife phase={floor.splash} world={world} unit={Math.min(3, size.height/830)} />}
     {!floor.image && <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -.4, 0]} raycast={noPicking}>
       <ringGeometry args={[ring, ring + .7, 96]} />
       <meshBasicMaterial color="#a08256" transparent opacity={.46} />
@@ -324,8 +325,6 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
     {(world==="library"||world==="transit")&&floor.image&&size.width>=750&&
       <ResidentWatcher key={"resident:"+world} world={world} size={size} layout={layout} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)}/>}
     {world==="grove" && floor.image && size.width>=750 && <GroveWatcher size={size} layout={layout} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)} />}
-    {world==="tide" && floor.image && <DriftingStone world={world} layout={layout} size={size} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)}/>}
-    {world==="eclipse" && floor.image && <OrbitRocks world={world} layout={layout} size={size} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)}/>}
     {world && floor.image && <RelicStage key={"relic:"+world} world={world} layout={layout} size={size} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)}/>}
     {world==="maple" && floor.image && <FoxWalker size={size} layout={layout} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)}/>}
     {world && floor.image && <WorldVisitors exploring={Boolean(exploring)} gaze={gaze} size={size} world={world} layout={layout} motion={boardMotion} perspective={Boolean(perspective)} />}
@@ -424,7 +423,7 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
             } : undefined}>
               <PermanentBody row={row} width={width} depth={length} elevation={elevation+lift} clock={clock}
                 enabled={!ref || !traveling?.has(ref)} target={targeted}>
-              {(candidate || payer || eligible || combat || source || placementHasAction(row)) && <mesh position={[0, elevation + lift - .32, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={noPicking}>
+              {(!ref || !traveling?.has(ref)) && (candidate || payer || eligible || combat || source || placementHasAction(row)) && <mesh position={[0, elevation + lift - .32, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={noPicking}>
                 <planeGeometry args={[width + (source || payer ? 8 : eligible || candidate ? 5 : 3), length + (source || payer ? 8 : eligible || candidate ? 5 : 3)]} />
                 <meshBasicMaterial color={payer ? "#ff9266" : eligible ? "#ffd76a" : candidate ? "#6cddfa" : staged ? "#b0f3e8" : combat ? "#78b9b6" : source ? "#ffe5a4" : "#edc88b"} />
               </mesh>}
@@ -438,6 +437,9 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
                     toneMapped={false} onBeforeCompile={samplePrintedFace}
                     color={split ? "#122630" : face || back ? "#ffffff" : empty ? "#193238" : "#43585d"} />
                 </mesh>
+                {row.card && !row.card.faceDown && !row.zone && !row.relation && !traveling?.has(row.card.id) &&
+                  <SummoningVortex key={row.card.id} clock={clock} size={faceSize} rotation={faceRotation}
+                    active={!!row.card.summoningSick} animate={Boolean(boardMotion)} id={row.card.id} />}
                 <Pucks row={row} width={width} depth={length} kit={kit} />
                 {split && <group>
                   <mesh geometry={commandFaces[0]} onAfterRender={paintedFirst} scale={[partnerWidth - 0.5, length - 3, 1]}
@@ -467,11 +469,26 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
 export default function BoardCanvas(props: BoardCanvasProps) {
   const wake = useRef<LifeRef["current"]>(undefined);
   const pixels = Math.max(1, props.size.width * props.size.height);
-  const dpr = Math.max(1, Math.min(1.5, Math.sqrt(4_000_000 / pixels)));
-  return <Canvas orthographic={!props.perspective} shadows={{ type: PCFShadowMap }} frameloop="demand" dpr={dpr}
+  // CPU WebGL can spend seconds rasterising a full extra shadow pass per
+  // frame. Bound just that renderer, with hit testing and DOM text in CSS
+  // pixels and the same card textures, gestures and contact animation.
+  const [software, setSoftware] = useState(false);
+  const dpr = software ? Math.max(.5, Math.min(1, Math.sqrt(850_000 / pixels)))
+    : Math.max(1, Math.min(1.5, Math.sqrt(4_000_000 / pixels)));
+  // Use the same whole CSS pixels as the field layout, even with a fractional rail.
+  return <Canvas orthographic={!props.perspective} shadows={software ? false : { type: PCFShadowMap }} frameloop="demand" dpr={dpr}
+    onCreated={({gl}) => {
+      const context = gl.getContext();
+      const info = context.getExtension("WEBGL_debug_renderer_info");
+      if (info && /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(context.getParameter(info.UNMASKED_RENDERER_WEBGL))) {
+        setSoftware(true);
+      }
+    }}
+    resize={{ offsetSize: true }}
     camera={{ near: 1, far: 4000, position: [0, 1000, 0] }}
     gl={{ antialias: true, powerPreference: "low-power" }} onPointerMissed={event => wake.current?.(event)}
     fallback={<span>3D board unavailable</span>}>
     <Field {...props} wake={wake} />
+    <InitialPrograms />
   </Canvas>;
 }

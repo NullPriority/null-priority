@@ -17,7 +17,7 @@ function visibleFields(card: Record<string, JsonValue>, definition: Record<strin
     "abilities": [...new Set(abilities.map(ability => ability.toLowerCase()))].sort(),
     "rules text": [display.text_mode ?? "printed", display.text ?? oracle],
     "counters": Object.entries(record(card.ctr)).sort(([left], [right]) => left.localeCompare(right)),
-    "status": [Boolean(card.tap), Number(card.dmg ?? 0), Boolean(card.phased_out), card.ctl, card.owner, card.at],
+    "status": [Boolean(card.tap), Number(card.dmg ?? 0), Boolean(card.phased_out), Boolean(card.summoning_sick), card.ctl, card.owner, card.at],
   };
 }
 

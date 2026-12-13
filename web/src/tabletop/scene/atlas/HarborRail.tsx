@@ -48,8 +48,10 @@ function hawser(m:Sculpt) {
     points.push([.8,y,z]);
     braid.push([.8+1.22*Math.sin(j*2.55),y+1.27*Math.cos(j*2.55),z]);
   }
-  m.line("#775536",points,2.1,1,7,1);
-  m.line(cord,braid,.84,1,5,1);
+  // The tangent at the low point runs along Z. Use the transverse axis
+  // as the sweep reference so the centre of the rope keeps its diameter.
+  m.sweep("#775536",points.map(p=>[...p,2.1]),1,7,[1,0,0],1);
+  m.sweep(cord,braid.map(p=>[...p,.84]),1,5,[1,0,0],1);
 }
 function assemble(material:MeshStandardMaterial, make:(m:Sculpt)=>void) {
   const model=new Sculpt(new Group(),material,"table");

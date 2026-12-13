@@ -15,8 +15,48 @@
   scrollbar-color: #628181 #0b1c24;
 }
 
-.command { left: var(--command-position); max-width: var(--command-rail-width); }
+.command {
+  --offer-size: var(--command-card-size);
+  left: calc(var(--command-position) + var(--to-hand, 0px));
+  max-width: var(--command-rail-width);
+}
+@media (min-width: 901px) {
+  [data-hand-count="0"] .command {
+    left: clamp(var(--command-position), calc(50vw - var(--command-rail-width) / 2),
+      calc(100% - var(--command-rail-width) - var(--zone-rail-width) - 9px));
+  }
+  .command .group { position: relative; gap: 0; }
+  .command .zone {
+    position: absolute;
+    inset: 0 0 auto auto;
+    z-index: 1;
+    font-size: clamp(10px, 1.32dvh, 22px);
+    color: #ffda93;
+    pointer-events: none;
+  }
+  .command .offer { --offer-cost-height: clamp(21px, 2.7dvh, 52px); }
+  .command .cost { font-size: clamp(11px, 1.7dvh, 32px); padding: 0; }
+  .command [data-long-cost] .zone { inset-block: auto 0; }
+  .command .offer:has(+ .offer) > .cost { max-width: 50%; overflow: hidden; }
+  .command .offer > .cost { max-width: 100%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+}
 .zones { right: 5px; max-width: var(--zone-rail-width); }
+.command .offer { touch-action: pan-x; }
+:global(#meridian-hand):has(.command [data-dragging]) .lifted { visibility: hidden; pointer-events: none; }
+.draggedOffer b {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  padding: .25em .55em;
+  background: #102630;
+  color: #a7f4ff;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+@media (min-width: 901px) {
+  .zones .zone { font-size: clamp(11px, 1.32dvh, 22px); }
+  .zones .offer { --offer-cost-height: clamp(22px, 2.7dvh, 52px); }
+  .zones .cost { font-size: clamp(11px, 1.7dvh, 32px); padding: 0; }
+}
 .group { display: grid; flex: none; min-width: 0; gap: 4px; }
 .cards { display: flex; }
 .cards .offer + .offer { margin-inline-start: calc(var(--offer-size) * -.5); }
@@ -90,7 +130,7 @@
 }
 
 .offer .face { bottom: auto; height: calc(var(--offer-size) / .715); }
-.offer[data-raised] .face, .offer[data-raised] > .cost { visibility: hidden; }
+.offer[data-raised] .window, .offer[data-raised] > .cost { visibility: hidden; }
 
 .lifted {
   position: absolute;
@@ -218,7 +258,7 @@
   z-index: 1000;
   display: grid;
   place-items: center;
-  width: 100px;
+  width: clamp(100px, 15dvh, 260px);
   aspect-ratio: .715;
   transform: translate(-50%, -50%);
   border: 1px solid #79d7fc;

@@ -31,13 +31,23 @@ function wingbeat(arm:Arm,p:Timing) {
     case "hello": lift=s===1?.91*a:.24*a;bank=.17*swing*a;open=.74*lift;break;
     case "nice_play":lift=.34*a+.56*p.claps;open=.42*a+.46*p.claps;break;
     case "thanks":lift=.224*a;bank=-.08*nod;open=-.21*a;break;
-    case "good_game":lift=.91*a;open=.98*late;break;
+    case "good_game":{
+      // Dip the primaries to flank the breast, then unfurl on the way up.
+      const bow=pulse((time-.133)/.703);
+      lift=.386*a-.544*bow;open=.567*late-.95*bow;
+      break;
+    }
     case "taunt":lift=s===-1?.715*a:.31*a;open=.32*a;bank=.25*late*swing;break;
     case "laugh":lift=(.42+.175*giggle)*a;open=.31*late;break;
     case "surprise":lift=pulse(time/.83)*.83;open=.79*a;bank=.11*a;break;
     case "think":lift=(s===1?.22:.139)*a;bank=.069*a;open=.115*a;break;
     case "celebrate":lift=(.48+.59*stroke)*a;open=(.41+.53*stroke)*late;bank=.16*a;break;
-    case "challenge":lift=.67*a;open=.63*late;bank=-.176*nod;break;
+    case "challenge": {
+      const sweep=pulse((time-.188)/.39)+pulse((time-.492)/.386);
+      lift=(s===1?.68:.21)*a+(s===1?.22:-.21)*sweep;
+      open=.38*late+.37*sweep;bank=-.075*nod;
+      break;
+    }
     case "hit":lift=hit*(s===p.side?.24:.56);open=.41*hit;bank=-.13*hit;break;
   }
   // Fold the wing root closer to the sides between gestures.
@@ -63,7 +73,7 @@ function foreleg(arm:Arm,p:Timing) {
     case "hello":paw=free?a*(.85+.136*swing):.063*a;stride=.29*late;break;
     case "nice_play":paw=(free?.16:.07)*a+(free?.64:.43)*p.claps;stride=.103*late;break;
     case "thanks":paw=free?.24*late:.13*a;stride=-.205*a;break;
-    case "good_game":paw=free?.41*a:.79*late;stride=.239*a;break;
+    case "good_game":paw=free?.326*a:.578*late;stride=.325*a;break;
     case "taunt":paw=free?a*(.67+.246*swing):.059*a;stride=.106*a;break;
     case "laugh":paw=a*(.34+.12*giggle)*(free?1:.63);stride=.16*late;break;
     case "surprise":paw=(free?.98:.69)*spring;stride=.341*a;break;
@@ -76,7 +86,12 @@ function foreleg(arm:Arm,p:Timing) {
       stride=.45*(first+second)+.142*late;
       break;
     }
-    case "challenge":paw=free?.78*pulse((time-.04)/.413):.29*spring;stride=.109*late;break;
+    case "challenge":{
+      // Stamp with the lead hoof twice before settling the weight.
+      const stamp=pulse((time-.082)/.402)+.82*pulse((time-.412)/.395);
+      paw=free?.96*stamp:.128*spring;stride=(free?.323:.1)*late;
+      break;
+    }
     case "hit":paw=(arm.s===p.side?.28:.55)*hit;stride=.13*hit;break;
   }
   arm.socket.position.y=arm.anchor+.031*paw+.013*nod;
@@ -102,7 +117,7 @@ function claws(arm:Arm,p:Timing){
     case "hello":snatch=main?.823*a:.145*late;fan=.391*a;break;
     case "nice_play":snatch=.18*a+.5*p.claps;fan=.29*a-.34*p.claps;break;
     case "thanks":snatch=.171*late;fan=-.106*nod;break;
-    case "good_game":snatch=main?.32*late:.9*a;fan=.1*a;break;
+    case "good_game":snatch=.286*late;fan=.529*a;break;
     case "taunt":snatch=(main?.81:.21)*late;fan=.193*late;break;
     case "laugh":snatch=(.46+.101*giggle)*a;fan=.171*late;break;
     case "surprise":snatch=.731*a;fan=.397*late;break;
@@ -149,8 +164,7 @@ export function secondary(rig:Rig,t:Timing){
           rock.rotation.z=-.201*s*sweep;
           break;
         case "astrolabe":
-          rock.rotation.z=1.39*sweep;
-          rock.rotation.y=.364*late;
+          rock.rotation.set(0,.364*late,1.39*sweep);
           break;
         case "satellite":{
           const orbit=.33+(name==="celebrate"?2.15:1.113)*sweep*(s===1?.659:.41);
@@ -162,8 +176,8 @@ export function secondary(rig:Rig,t:Timing){
     }
   }
   if(rig.spell){
-    const flourish=name==="challenge"||name==="celebrate"||name==="good_game"||name==="hello";
-    const bright=name==="challenge"?.967:name==="good_game"?.737:name==="celebrate"?1.08:name==="hello"?.41:.214;
+    const flourish=name==="celebrate"||name==="hello";
+    const bright=name==="celebrate"?1.08:name==="hello"?.41:.214;
     rig.spell.position.set(.026*swing*late,.079+.109*a,.127+.063*a);
     const reveal=Math.max(0,(a-.545)/.455);
     rig.spell.visible=flourish && reveal>0;

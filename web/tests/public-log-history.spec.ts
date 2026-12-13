@@ -211,6 +211,8 @@ test("@browser-rules @T11 shows actual plays, the target, and the counter outcom
     }
     await driveTo(pages, counter, info, "Reach the issued counterspell offer");
     await counter.click();
+    await expect(counter).toHaveAttribute("data-latched", "true");
+    await counter.click();
     await responder.getByTestId("stack-panel").getByRole("button", { name: "Select Sol Ring" }).click();
     const draft = responder.getByTestId("public-action-draft");
     await clickMove(responder, draft.getByTestId("submit-choice"));
@@ -242,7 +244,7 @@ test("@browser-rules @T11 shows actual plays, the target, and the counter outcom
     const created = log.getByTestId("public-log-entry").filter({ hasText: "Created 2 Treasure tokens." });
     await expect(created.locator(".activity-source")).toHaveText("An Offer You Can't Refuse");
     await expect(created.getByText("Seat A", { exact: true })).toBeVisible();
-    await expect(log.getByText(/Turn \d+ · Main Phase 1/)).toHaveCount(0);
+    await expect(log.getByText(/Turn \d+ · [AB] · Main Phase 1/)).toHaveCount(0);
     await expect(log.getByText(/combat phase ended|completed cleanup/i)).toHaveCount(0);
     const evidence = process.env.MTG_TABLETOP_EVIDENCE_DIR;
     if (evidence) {
@@ -250,7 +252,7 @@ test("@browser-rules @T11 shows actual plays, the target, and the counter outcom
       await log.screenshot({ path: [evidence, info.project.name + "-complete-log.png"].join("/"), animations: "disabled" });
     }
     await routine.check();
-    await expect(log.getByText(/Turn \d+ · Main Phase 1/).first()).toBeVisible();
+    await expect(log.getByText(/Turn \d+ · [AB] · Main Phase 1/).first()).toBeVisible();
     await expect(log.getByText(/combat phase ended|completed cleanup/i).first()).toBeVisible();
     await expect(log.getByText(/\d+:[a-z_]+\/[a-z_]+\./)).toHaveCount(0);
   } finally {

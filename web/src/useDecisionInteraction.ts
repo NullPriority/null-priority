@@ -42,6 +42,7 @@ export function useDecisionInteraction({
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [lastMove, setLastMove] = useState<MoveFeedback | null>(null);
   const commitment = useRef<Submission | null>(null);
+  const answered = useRef<{ scope: string; decision: string; revision: number } | null>(null);
   const current = useRef(view);
   const scope = JSON.stringify([gameId, view?.principal, timeline]);
   const currentScope = useRef(scope);
@@ -113,6 +114,7 @@ export function useDecisionInteraction({
   }, [currentSubmission, view]);
 
   useEffect(() => {
+    answered.current = null;
     updateSubmission(null);
     setDraft(null);
     setParked(null);
@@ -199,6 +201,10 @@ export function useDecisionInteraction({
           : receipt.summary);
         return;
       }
+      // A receipt can arrive while the old offers are still on screen. An
+      // accepted action has already answered that priority window, even
+      // when the receipt carries no state change to wait for.
+      answered.current = { scope, decision: envelope.decision_id, revision: envelope.expected_view_revision };
       closeDraft();
       onNotice("");
       updateSubmission(receipt.state_changed && (current.current?.viewRevision ?? -1) < receipt.state_revision
@@ -212,6 +218,8 @@ export function useDecisionInteraction({
 
   function act(action: LegalAction, choices: ChoiceValues = {}, automatic = false): boolean {
     if (!enabled || !view?.decision || commitment.current?.scope === scope) return false;
+    if (automatic && answered.current?.scope === scope && answered.current.decision === view.decision.id
+      && answered.current.revision === view.viewRevision) return false;
     const currentAction = view.decision.legal_actions.find((row) => row.id === action.id);
     if (!currentAction) return false;
     const errors = currentAction.form ? validateChoices(currentAction.form, choices) : [];

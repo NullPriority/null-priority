@@ -33,6 +33,7 @@ interface FanProps<Entry extends FanEntry> {
   reorderable?: boolean;
   shortcutsEnabled?: boolean;
   immediateSelection?: boolean;
+  leadingSpace?: (width: number) => void;
   renderFace: (entry: Entry) => ReactNode;
   onInspect?: (entry: Entry | null, source?: HTMLButtonElement) => void;
   onActivate: (entry: Entry) => void;
@@ -56,11 +57,11 @@ type Drag = {
 export function Fan<Entry extends FanEntry>({
   entries: hand, physicalCount, selectedId, epoch, bottomInset, reducedMotion, highlightPlayable, showSummary = true, renderFace,
   reorderable = false, shortcutsEnabled = true, immediateSelection = false,
-  onInspect, onActivate, onPin, onDrop,
+  onInspect, onActivate, onPin, onDrop, leadingSpace,
 }: FanProps<Entry>) {
   const [order, setOrder] = useState<readonly string[]>([]);
   const entries = orderedHand(hand, order);
-  const [latched, latch] = useState<{ id: string; epoch?: string }>();
+  const [latched, latch] = useState<{ id: string; epoch?: string; pointerType: string }>();
   const chosen = !immediateSelection && latched?.epoch === epoch ? latched?.id : undefined;
   const [announcement, announce] = useState("");
   const root = useRef<HTMLDivElement>(null);
@@ -78,7 +79,11 @@ export function Fan<Entry extends FanEntry>({
 
   const retained = entries.findIndex(entry => entry.id === cursor.id);
   const activeIndex = retained < 0 ? Math.min(cursor.index, entries.length - 1) : retained;
-  const initial = layoutFan({ ...size, leftInset:0, bottomInset, desktop:!showSummary && size.maximumSlots===undefined }, entries.length, activeIndex, start);
+  const bounds = { ...size, leftInset: 0, bottomInset, desktop: !showSummary && size.maximumSlots === undefined };
+  const full = layoutFan(bounds, entries.length, activeIndex, start);
+  // Only a paged landscape hand shares its row with the arrow buttons.
+  const gutter = entries.length > full.capacity ? size.pageWidth ?? 0 : 0;
+  const initial = gutter ? layoutFan({ ...bounds, leftInset: gutter }, entries.length, activeIndex, start) : full;
   const sweeping = !showSummary && size.maximumSlots === undefined
     && initial.capacity > 0 && entries.length > initial.capacity;
   const hot = offset ? drag.current?.id : hovered ?? focused ?? chosen;
@@ -88,7 +93,11 @@ export function Fan<Entry extends FanEntry>({
   const right = size.width - 3;
   const position = hotIndex < 0 ? activeIndex : hotIndex;
   const layout = sweeping ? sweepFan(initial, left, right, entries.length, position, hotIndex>=0) : initial;
-  const presented=sweeping ? layout : spread ? spreadFan(layout,size.width,hotIndex) : layout;
+  // Anchor the command strip to the resting fan. Moving a pointer through
+  // the hand should never move a second cast target under that pointer.
+  const space = leadingSpace && bounds.desktop && !sweeping ? Math.max(0, (initial.slots[0]?.hitLeft ?? 0) - 6) : 0;
+  useLayoutEffect(() => { leadingSpace?.(space); }, [leadingSpace, space]);
+  const presented=sweeping ? layout : spread ? spreadFan(layout,size.width,hotIndex,Math.max(space,gutter)) : layout;
   const stripTop = layout.bottom-layout.height*.31;
   const touchSweep = useRef<number | undefined>(undefined);
   function scrub(x: number) {
@@ -117,13 +126,14 @@ export function Fan<Entry extends FanEntry>({
     if (from !== destination) announce(`${entries[from].name} moved to ${destination + 1} of ${entries.length}.`);
   }
 
-  function moveTo(index: number, requestedStart = layout.first) {
+  function moveTo(index: number, requestedStart = layout.first, focusCard = true) {
     latch(undefined);
     const next = Math.max(0, Math.min(index, entries.length - 1));
     const entry = entries[next];
     if (!entry) return;
-    requestedFocus.current = entry.id;
-    if (sweeping) setFocused(entry.id);
+    requestedFocus.current = focusCard ? entry.id : undefined;
+    if (!focusCard) setFocused(undefined);
+    else if (sweeping) setFocused(entry.id);
     setCursor({ id: entry.id, index: next });
     setStart(requestedStart);
     setHovered(undefined);
@@ -151,8 +161,13 @@ export function Fan<Entry extends FanEntry>({
     const width = field.clientWidth;
     const height = field.clientHeight;
     const viewportWidth = field.ownerDocument.defaultView?.innerWidth;
+    const compact = !showSummary && field.closest<HTMLElement>("[data-compact-table]");
+    const pair = compact && compact.hasAttribute("data-player-pair");
+    const pageWidth = pair ? Math.min(width * .36, 104) : undefined;
+    const liftInset = compact && !pair ? Math.min(height * .35,
+      (parseFloat(compact.style.getPropertyValue("--compact-reserve")) || 0) + 10) : undefined;
     const preferredCenter = showSummary || viewportWidth === undefined ? undefined : viewportWidth / 2 - field.getBoundingClientRect().left;
-    const maximumSlots = !showSummary && viewportWidth !== undefined && viewportWidth <= 1000 ? 7 : undefined;
+    const maximumSlots = compact ? 7 : undefined;
     const local = field.closest("#meridian-battlefield")?.querySelector("[data-local-seat] [data-zone-well='gy']");
     const extent = (local?.getBoundingClientRect().right ?? 0) - field.getBoundingClientRect().left;
     const screen = field.closest("#meridian-battlefield")?.getBoundingClientRect();
@@ -161,10 +176,11 @@ export function Fan<Entry extends FanEntry>({
     const leftInset = !showSummary && (screen?.width ?? width) > 700
       ? Math.max(4, Math.min(width * .29, Math.max(reserved, extent + 8))) : 3;
     if (size.leftInset === leftInset && width === size.width && height === size.height && referenceHeight === size.referenceHeight
-      && preferredCenter === size.preferredCenter && maximumSlots === size.maximumSlots) return;
+      && preferredCenter === size.preferredCenter && maximumSlots === size.maximumSlots
+      && pageWidth === size.pageWidth && liftInset === size.liftInset) return;
     if (drag.current?.moved) stopDrag(true);
     if (!drag.current) setHovered(undefined);
-    setSize({ width, height, referenceHeight, preferredCenter, maximumSlots, leftInset });
+    setSize({ width, height, referenceHeight, preferredCenter, maximumSlots, pageWidth, liftInset, leftInset });
   });
 
   const handlePointerMove = useEffectEvent((event: PointerEvent) => {
@@ -262,7 +278,7 @@ export function Fan<Entry extends FanEntry>({
     setStart(nextStart);
     const rect = root.current?.getBoundingClientRect();
     const point = rect && { x: event.clientX - rect.left, y: event.clientY - rect.top };
-    const nextLayout = layoutFan({ ...size, bottomInset }, entries.length, index, nextStart);
+    const nextLayout = layoutFan({ ...bounds, leftInset: gutter }, entries.length, index, nextStart);
     const picked = point && pickFanSlot(nextLayout, point, undefined);
     setHovered(picked === undefined ? undefined : entries[picked]?.id);
   });
@@ -293,7 +309,14 @@ export function Fan<Entry extends FanEntry>({
     stopDrag(true);
   });
 
-  const clearPointer = useEffectEvent(() => {
+  const clearPointer = useEffectEvent((exiting?: string) => {
+    // A stationary mouse can leave the viewport when a touch device
+    // rotates. Its hover is separate from the touch selection.
+    if (exiting && latched && latched.pointerType !== exiting && !drag.current) {
+      pointer.current = undefined;
+      setHovered(undefined);
+      return;
+    }
     stopDrag(false);
     pointer.current = undefined;
     latch(undefined);
@@ -310,12 +333,17 @@ export function Fan<Entry extends FanEntry>({
     const move = (event: PointerEvent) => handlePointerMove(event);
     const sweep = (event: WheelEvent) => handleWheel(event);
     const leave = (event: PointerEvent) => {
-      if (!event.relatedTarget) clearPointer();
+      // Touch sends pointerout with no relatedTarget after every tap.
+      // Preserve the first selection until a second tap or an actual exit.
+      if (!event.relatedTarget && event.pointerType !== "touch") clearPointer(event.pointerType);
     };
     const key = (event: globalThis.KeyboardEvent) => handleDocumentKey(event);
     const blur = () => clearPointer();
     const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !field.contains(event.target)) latch(undefined);
+      if (event.target instanceof Node && !field.contains(event.target)) {
+        latch(undefined);
+        if (event.pointerType === "touch") { setHovered(undefined); setFocused(undefined); }
+      }
     };
     const resize = () => measure();
     observer.observe(field);
@@ -481,7 +509,7 @@ export function Fan<Entry extends FanEntry>({
         !hit.closest("[data-fan-occluder], dialog[open]")) {
       setHovered(entry.id);
       if (reorderable && !immediateSelection && chosen !== entry.id) {
-        latch({id: entry.id, epoch});
+        latch({id: entry.id, epoch, pointerType: event.pointerType});
         gesture.source.focus({preventScroll: true});
       } else {
         latch(undefined);
@@ -602,7 +630,7 @@ export function Fan<Entry extends FanEntry>({
     {sweeping && hotIndex>=0 && !offset && <span aria-hidden="true" className={styles.tally} style={{
       left:layout.slots[hotIndex-layout.first].liftX, top:layout.bottom-22,
     }}>{hotIndex+1} / {entries.length}</span>}
-    <div className={styles.navigation} style={{bottom:navigationBottom}} data-fan-occluder data-fan-compact={!showSummary || undefined}
+    <div className={styles.navigation} style={{bottom:size.maximumSlots === undefined ? navigationBottom : "var(--fan-page-bottom, " + navigationBottom + "px)"}} data-fan-occluder data-fan-compact={!showSummary || undefined}
       data-fan-navigation={sweeping ? "summary" : layout.capacity > 0 && entries.length > layout.capacity ? "pages" : offerIndex >= 0 ? "offers" : "summary"}>
       <div aria-hidden="true" className={showSummary ? undefined : styles.screenReaderOnly}>
         {physicalCount} in hand{offerIndex >= 0 && ` + ${entries.length - offerIndex} offers`}
@@ -614,10 +642,10 @@ export function Fan<Entry extends FanEntry>({
       </span>
       {!sweeping && layout.capacity > 0 && entries.length > layout.capacity && <div className={styles.sectors}>
         <button type="button" aria-label="Earlier fan" disabled={layout.first === 0}
-          onClick={() => moveTo(layout.first - layout.capacity, layout.first - layout.capacity)}>←</button>
+          onClick={event => moveTo(layout.first - layout.capacity, layout.first - layout.capacity, event.detail === 0)}>←</button>
         <span aria-hidden="true">{layout.first + 1}–{visibleEnd} / {entries.length}</span>
         <button type="button" aria-label="Later fan" disabled={visibleEnd === entries.length}
-          onClick={() => moveTo(visibleEnd, visibleEnd)}>→</button>
+          onClick={event => moveTo(visibleEnd, visibleEnd, event.detail === 0)}>→</button>
         {offerIndex >= 0 && <button type="button" onClick={() => moveTo(offerIndex, offerIndex)}>Jump to offers</button>}
       </div>}
     </div>

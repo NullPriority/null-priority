@@ -1,4 +1,5 @@
 ﻿import { CatmullRomCurve3, Group, Vector3 } from "three";
+import { tideDial } from "./tideDial";
 import {
   Sculpt,
   enamel,
@@ -284,11 +285,13 @@ export function pagoda(m: Sculpt) {
 }
 
 export function galleon(m: Sculpt) {
-  const wing = metal("#3f899e"),
-    oak = satin("#773e36"),
-    shadow = satin("#3d2831");
-  m.bone.scale.setScalar(0.943);
-  const keel = m.branch("flight-keel", [0, 18, 0]);
+  const wing = satin("#356c75"),
+    oak = satin("#683525"),
+    shadow = satin("#402623");
+  m.bone.scale.setScalar(.93);
+  const signal=tideDial(m);
+  const keel = m.branch("harbor-keel", [0, 18, 0]);
+  keel.bone.scale.setScalar(.87);
   keel.sweep(
     oak,
     [
@@ -340,25 +343,8 @@ export function galleon(m: Sculpt) {
         z = 15.5 - 5 * (x / 33) ** 2;
       bead(keel, amber, [x, 1 + 3.4 * (x / 36) ** 2, z * k], 1.47);
     }
-    for (let i = 0; i < 4; i++) {
-      const x = -30 - i * 3.3;
-      keel.sweep(
-        i % 2 ? nacre : wing,
-        [
-          [x, 5, 9, 2.2],
-          [x - 3, 9, 15, 3.2],
-          [x - 9, 15, 22, 0.09],
-        ],
-        k,
-        8,
-        [0, 1, 0],
-        2,
-      );
-    }
-    for (const x of [-27, 0, 21]) {
-      keel.oval(teal, [x, -6, k * 11], [6, 4, 5], [0, 0, 0], 10, 7);
-      droplet(keel, [x, -3.5, k * 14], 2.38, aqua);
-    }
+    rail(keel, brass, .84, [[-42,12,7*k],[-38,18,8*k],[-29,13,10*k]]);
+    keel.oval(amber, [-38,16,k*8], [1.84,2.14,1.84],undefined,8,5);
   }
   for (let k = 0; k < 7; k++) {
     rail(keel, k % 2 ? brass : metal("#b5875e"), 0.58, [
@@ -500,7 +486,7 @@ export function galleon(m: Sculpt) {
     yards.push(yard.close());
     const flag = keel.branch("streamer-" + x, [x, top, 0]);
     flag.sweep(
-      x === -4 ? rose : teal,
+      x === -4 ? satin("#9a3226") : teal,
       [
         [0, 2, 0, 2.6, 0.4],
         [-9, 4, 2, 2.5, 0.6],
@@ -513,14 +499,14 @@ export function galleon(m: Sculpt) {
   }
   keel.close();
   return finish(m, [1397, 674], 79, (t, p) => {
-    keel.bone.position.set(2.1 * sin(t * 0.95) + 11 * p, 17.4 + 1.34 * cos(t * 1.56) + 4.6 * p, 2.62 * cos(t * 0.85) - 7 * p);
-    keel.bone.rotation.set(
-      0.069 * sin(t * 1.5),
-      -0.43 + 0.12 * sin(t * 0.76) - 0.31 * p,
-      0.048 * cos(t * 1.32) + 0.11 * p,
-    );
+    const heading=signal(t,p);
+    const swell=sin(t*1.6);
+    keel.bone.position.set(.84*swell,17.6+.65*cos(t*1.6)+2.4*p,1.13*cos(t*.85));
+    keel.bone.rotation.set(.052*swell-.17*p,heading,.039*cos(t*1.32)+.052*p,"YXZ");
     yards.forEach((y, i) => {
-      y.rotation.y = -0.49 + 0.088 * sin(t * 1.27 + i * 0.65) - 0.26 * p;
+      const wind=sin(t*1.57+i*.65);
+      y.rotation.y=-.53+.086*wind+.56*p;
+      y.scale.x=1+.048*wind+p*(.28+.08*wind);
     });
     flags.forEach((flag, i) => {
       flag.rotation.set(0.068 * sin(t * 3), 0.43 * sin(t * 3.36 + i * 0.87), 0.12 * sin(t * 3.1 + i * 0.96));

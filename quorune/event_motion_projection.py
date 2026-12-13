@@ -509,6 +509,55 @@ def attach_resolved_damage(
                         copy.setdefault("damage_events", []).append(row["id"])
 
 
+def _attach_departure_set(
+    state: GameState, row: dict[str, Any], previous: Mapping[str, PublicZonePosition],
+    current: Mapping[str, PublicZonePosition],
+) -> None:
+    """Recover public moves even when per-card rows were not in the live event tail."""
+    event = _committed_motion_event(state, row)
+    if event is None or not is_public_visibility(event.visibility, state.players):
+        return
+    details = event.details
+    destroying = event.code == "effect.permanent.destroy_set"
+    if not destroying and (details.get("origin") != "battlefield" or details.get("requested_destination") != "exile"):
+        return
+    ids = event.changed_objects
+    if (not ids or type(details.get("affected_count")) is not int
+            or details["affected_count"] != len(ids) or len(set(ids)) != len(ids)):
+        return
+    # A destruction request can fail or be replaced. Only committed
+    # destruction events from this batch can establish a destroyed object.
+    if destroying:
+        count = details.get("destroyed_count")
+        if type(count) is not int or not 0 < count <= len(ids):
+            return
+        slots = set(ids)
+        found = set()
+        cursor = bisect_left(state.events, event.event_id, key=lambda e: e.event_id)
+        for index in range(cursor - 1, -1, -1):
+            prior = state.events[index]
+            if prior.revision != event.revision or prior.code == event.code:
+                break
+            if (prior.code == "permanent.destroyed" and len(prior.changed_objects) == 1
+                    and prior.changed_objects[0] in slots and prior.details.get("destination") == "graveyard"
+                    and prior.details.get("reason") == details.get("reason")
+                    and is_public_visibility(prior.visibility, state.players)):
+                found.add(prior.changed_objects[0])
+        if len(found) != count:
+            return
+        ids = tuple(oid for oid in ids if oid in found)
+    target = "graveyard" if destroying else "exile"
+    cards = []
+    for oid in ids:
+        origin, destination = previous.get(oid), current.get(oid)
+        if (not origin or origin.zone != "battlefield" or not destination or destination.zone != target
+                or origin.ref != destination.ref or destination.counter != origin.counter + 1):
+            continue
+        cards.append({"ref": destination.ref, "seat": destination.seat, "to": _MOTION_PUBLIC_PILES[target]})
+    if 0 < len(cards) <= 128:
+        row["departure_cues"] = {"v": 1, "cards": cards}
+
+
 def attach_public_zone_transfers(
     state: GameState, rows: list[dict[str, Any]],
     previous: Mapping[str, PublicZonePosition], current: Mapping[str, PublicZonePosition],
@@ -516,6 +565,9 @@ def attach_public_zone_transfers(
     """Annotate live rows only when exactly one committed public move joins both views."""
     for row in rows:
         code = row["c"]
+        if row.get("pub") is True and code in {"effect.public_zone_move_set", "effect.permanent.destroy_set"}:
+            _attach_departure_set(state, row, previous, current)
+            continue
         if row.get("pub") is not True or "motion" in row or code not in {"zone.move", "state.commander_zone"}:
             continue
         event = _committed_motion_event(state, row)

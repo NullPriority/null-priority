@@ -170,7 +170,7 @@ export function RecentActivity({ events, impactFacts, cards, describeEvent, seat
   </div>;
   const displayed: readonly FeedRow[] = fullScreen ? filtered
     : (impactFacts && !shownTurn && !shownSeat && !actionFilter
-      ? impactRows(filtered,impactFacts) : filtered).slice(-30).reverse();
+      ? impactRows(filtered,impactFacts,seatTurns) : filtered).slice(-30).reverse();
   const feed = <ol className="activity-event-list" aria-label={fullScreen ? "Game events" : "Recent activity"} tabIndex={0}
     ref={fullScreen ? fullFeed : undefined}
     onScroll={fullScreen ? (event) => {
@@ -184,7 +184,23 @@ export function RecentActivity({ events, impactFacts, cards, describeEvent, seat
           {source && <strong className="activity-source">{source}</strong>}
           <SeatLabel seat={event.actor} />
         </div>}
-        {event.impact ? <details className="impact-summary">
+        {event.move ? <details className="impact-summary" data-mass-move={event.move.destination}>
+          <summary>
+            <strong>{event.move.moved.length} {event.move.destination === "gy" ? "destroyed" : "exiled"}</strong>
+            <span className="impact-tally" aria-label={event.move.destination === "gy" ? "To graveyards" : "To exile"}>
+              {event.move.bySeat.map(([seat, count]) => <b key={seat} title={`Seat ${seat} · ${count}`}>
+                <span className="seat-label" data-seat={seat} aria-label={`Seat ${seat}`}>{seat}</span> {count}
+              </b>)}
+            </span>
+          </summary>
+          <div className="impact-destinations">
+            <span>{event.move.destination === "gy" ? "To graveyards" : "To exile"}</span>
+            {event.move.moved.map(row => <div key={String(asRecord(row.cards?.[0]).id ?? row.id)} className="activity-description">
+              <SeatLabel seat={row.destinationSeat} />
+              <ActivityEventText text={cardName(row.cards![0])} cards={row.cards} onInspect={onInspect} />
+            </div>)}
+          </div>
+        </details> : event.impact ? <details className="impact-summary">
           <summary>
             <strong>{event.impact.damage} damage each</strong>
             <span>{event.impact.affected} hit · {event.impact.destroyed.length} destroyed</span>

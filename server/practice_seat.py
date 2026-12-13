@@ -117,9 +117,10 @@ def _lesson_action(packet: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | No
             return normal
         for card, defenders in domains.items():
             if isinstance(card, str) and isinstance(defenders, list):
-                preferred = {"B": "A", "C": "B", "D": "C"}.get(decision["actor"])
-                if preferred and preferred in defenders:
-                    return "attack", {"attackers": {card: preferred}}
+                order = {"B": "ADC", "C": "BAD", "D": "CBA"}.get(decision["actor"], "")
+                for opponent in order:
+                    if opponent in defenders and opponent in context.get("defenders", []):
+                        return "attack", {"attackers": {card: opponent}}
         return normal
     if decision["kind"] != "priority":
         return normal

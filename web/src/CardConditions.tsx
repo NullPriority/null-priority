@@ -156,10 +156,12 @@ export function projectedCounters(counters: Record<string, JsonValue>) {
     typeof counter[1] === "number" && Number.isInteger(counter[1]) && counter[1] > 0);
 }
 
-export function InspectorCardBadges({ keywords, counters, stats }: {
+export function InspectorCardBadges({ keywords, counters, stats, damage }: {
+  damage?: JsonValue;
   keywords: JsonValue | undefined; counters: Record<string, JsonValue>; stats: string;
 }) {
   const badges = battlefieldAbilities(keywords, true);
+  const markedDamage = typeof damage === "number" && damage > 0 ? damage : 0;
   const activeCounters = projectedCounters(counters);
   const columnBreak = Math.max(3, Math.ceil(Math.min(12,badges.length) / 2));
   return <div className="inspector-card-badges" aria-hidden="true">
@@ -170,7 +172,8 @@ export function InspectorCardBadges({ keywords, counters, stats }: {
         </span>)}
         {side.length > 6 && <span title={side.slice(5).map(({ label }) => label).join(", ")}>+{side.length - 5}</span>}
       </div>)}
-    {activeCounters.length > 0 && <div className="inspector-print-counters">
+    {(markedDamage > 0 || activeCounters.length > 0) && <div className="inspector-print-counters">
+      {markedDamage > 0 && <b className="inspector-print-damage">{markedDamage} damage</b>}
       {activeCounters.slice(0, 3).map(([name, count]) => <b key={name} data-printed-counter={name}>{count} × {name}</b>)}
       {activeCounters.length > 3 && <b>+{activeCounters.length - 3}</b>}
     </div>}
@@ -225,7 +228,8 @@ function statReason(value: JsonValue) {
   return [description, row.source && `from ${row.source}`, duration].filter(Boolean).join(" ");
 }
 
-export function CardConditions({ stats, damage, tapped, counters, temporaryStats, statDetails, compact }: {
+export function CardConditions({ stats, damage, tapped, sick, counters, temporaryStats, statDetails, compact }: {
+  sick?: boolean;
   stats: string;
   damage: JsonValue | undefined;
   tapped: boolean;
@@ -241,15 +245,18 @@ export function CardConditions({ stats, damage, tapped, counters, temporaryStats
   const statData = record(statDetails);
   const base = list(statData.base);
   const reasons = list(statData.reasons);
-  if (!stats && !markedDamage && !tapped && !activeCounters.length && !temporary && !statDetails) return null;
+  if (!stats && !markedDamage && !tapped && !sick && !activeCounters.length && !temporary && !statDetails) return null;
 
   return <section className="card-inspector-conditions" data-compact={compact || undefined} aria-label="Card condition">
-    {(stats || markedDamage > 0 || tapped) && <div className="card-inspector-condition-summary">
-      {stats && <strong>Current {stats}</strong>}
+    {(stats || markedDamage > 0 || tapped || sick) && <div className="card-inspector-condition-summary">
+      {stats && <strong>{sick ? <span className="condition-prefix">Current </span> : "Current "}{stats}</strong>}
       {markedDamage > 0 && <span className="card-inspector-marked-damage" title="Marked damage is normally removed during cleanup.">
         {markedDamage} damage marked
       </span>}
       {tapped && <span>Tapped</span>}
+      {sick && <span data-condition="summoning-sickness" title="Normally can’t attack or use abilities with a tap or untap symbol in the cost until its controller’s next turn. Summoning sickness itself doesn’t prevent blocking.">
+        Summoning sickness
+      </span>}
     </div>}
     {statDetails ? <div className="card-inspector-stat-details" aria-label="Power and toughness changes">
       {base.length === 2 && base.every(value => typeof value === "string" || typeof value === "number") &&

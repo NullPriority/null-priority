@@ -248,7 +248,8 @@ export function useBattlefieldAttacks(
 
 export type BattlefieldAttackDraft = NonNullable<ReturnType<typeof useBattlefieldAttacks>>;
 
-export function BattlefieldAttackControls({ attack, view, labelFor, detached, onInspect, direct = false }: {
+export function BattlefieldAttackControls({ attack, view, labelFor, detached, onInspect, direct = false, guided = false }: {
+  guided?: boolean;
   attack: BattlefieldAttackDraft;
   view: ProjectedView;
   labelFor: (ref: string) => string;
@@ -309,13 +310,13 @@ export function BattlefieldAttackControls({ attack, view, labelFor, detached, on
     </div>}
     {attack.problem && <p className="choice-warning" role="alert">{attack.problem}</p>}
     {direct ? <PriorityButtonCluster layout="attack"
-      secondary={<>
+      secondary={!guided && <>
         <button type="button" disabled={!attack.canAttackWithAll} onClick={attack.attackWithAll}>Attack All</button>
         <button type="button" disabled={!attack.enabled || !attack.canPass}
           title={attack.canPass ? undefined : "An attack is required."} onClick={attack.clear}>No Attacks</button>
       </>}
       primary={<button type="submit" data-testid="submit-choice" aria-describedby={instruction ? messageId : undefined}
-        disabled={!attack.enabled || attack.pendingDefender || !attack.count && !attack.canPass}>{submitLabel}</button>}
+        disabled={!attack.enabled || attack.pendingDefender || !attack.count && (guided || !attack.canPass)}>{guided && !attack.count ? "Confirm attacker" : submitLabel}</button>}
     /> : <div className="battlefield-attack-confirm">
       <button type="button" className="secondary-button" disabled={!attack.canAttackWithAll}
         onClick={attack.attackWithAll}>Attack with all creatures</button>

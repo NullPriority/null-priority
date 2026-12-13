@@ -1,6 +1,6 @@
 import { useFrame,useThree } from "@react-three/fiber";
 import { useLayoutEffect,useRef } from "react";
-import { Matrix4, Vector3, type Group } from "three";
+import { Matrix4, Vector3, type Group, type Camera } from "three";
 import { captionMask } from "./captionMask";
 import { registerInbound, type Inbound } from "../motion/inbound";
 import { type BoardLayout, type Size, type CardPlacement, pitch, perspectiveDistance, screenToWorld,
@@ -21,6 +21,29 @@ function reset(track:Track) {
 }
 type Lease = { texture?:unknown; failed?:boolean };
 
+// Evaluate the actual corners in camera space. A tall arc on a short field
+// can otherwise disappear under the phase bar. Moving along camera-down
+// keeps the size and perspective intact, and leaves both endpoints fixed.
+function clearTop(node: Group, camera: Camera, point: Vector3, width: number, depth: number,
+  face: number, viewportHeight: number, t: number, lift: number) {
+  const blend = ease(clamp(t * 6)) * ease(clamp((1 - t) * 6));
+  if (!blend || lift <= 0) return;
+  node.updateWorldMatrix(true, false);
+  const projection = camera.projectionMatrix.elements;
+  const limit = 1 - 2 * Math.min(9, viewportHeight * .035) / viewportHeight;
+  let overflow = -Infinity;
+  for (let i = 0; i < 4; i++) {
+    point.set(i & 1 ? width / 2 : -width / 2, face, i & 2 ? depth / 2 : -depth / 2)
+      .applyMatrix4(node.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+    const clipW = point.z * projection[11] + projection[15];
+    overflow = Math.max(overflow, point.y - limit * clipW / projection[5]);
+  }
+  // Ease into the boundary so a grazing corner doesn't cause a hard stop.
+  const down = overflow < 4 ? Math.max(0, overflow + 4) ** 2 / 16 : overflow;
+  if (down > 0) node.position.addScaledVector(point.setFromMatrixColumn(camera.matrixWorld, 1),
+    -Math.min(lift / Math.sin(pitch), down * blend));
+}
+
 // A drop changes the matrix of the same mesh that rests on the table. Only
 // the original print stays at its source while a texture is being decoded.
 export function useSlabDrop(layout:BoardLayout,size:Size,perspective:boolean,nodes:Map<string,Group>,
@@ -28,6 +51,7 @@ export function useSlabDrop(layout:BoardLayout,size:Size,perspective:boolean,nod
   const canvas=useThree(s=>s.gl.domElement),invalidate=useThree(s=>s.invalidate);
   const camera=useThree(s=>s.camera);
   const active=useRef(new Map<string,Track>());
+  const corner=useRef(new Vector3());
   const owner=canvas.ownerDocument.defaultView!;
   useLayoutEffect(()=>{
     const field=canvas.closest<HTMLElement>("#meridian-battlefield");
@@ -71,7 +95,12 @@ export function useSlabDrop(layout:BoardLayout,size:Size,perspective:boolean,nod
       if(track.node && track.node!==node)reset(track);
       track.node=node;
       if(node.parent)node.parent.visible=true;
-      if(track.last!==undefined)track.time+=Math.max(0,Math.min(37,now-track.last));
+      // A slow frame must not stretch a short drop across the next turn.
+      // Still paint the contact pose once before advancing into rebound.
+      if (track.last !== undefined) {
+        const elapsed = Math.min(120, Math.max(0, now - track.last));
+        track.time = Math.min(track.hit ? job.contact + job.rebound : job.contact, track.time + elapsed);
+      }
       track.last=now;
       track.began=true;
       const t=clamp(track.time/job.contact),tip=1-ease(clamp(t/.885));
@@ -102,6 +131,7 @@ export function useSlabDrop(layout:BoardLayout,size:Size,perspective:boolean,nod
         side*(.114*float-.026*rebound),"ZXY");
       node.scale.set(1+(w-1)*from+.13*float+brace,1,1+(d-1)*from+.13*float+brace);
       if (!track.hit && t < 1) {
+        clearTop(node, camera, corner.current, row.width, length, e, bounds.height, t, rise);
         track.mask ??= captionMask(canvas);
         track.mask.project(node, camera, bounds, row.width, length, e);
       }
@@ -110,16 +140,17 @@ export function useSlabDrop(layout:BoardLayout,size:Size,perspective:boolean,nod
         track.hit=true;
         reset(track);
         node.updateWorldMatrix(true,true);
-        const point=new Vector3(0,node.children.at(-1)?.children.at(-1)?.position.y??e,0).applyMatrix4(node.matrixWorld).project(camera);
+        // The contact datum is the resting print plane. Descendant groups
+        // carry transient hover, flight and rebound offsets, not slab depth.
+        const point=new Vector3(0,e,0).applyMatrix4(node.matrixWorld).project(camera);
         const x=(point.x+1)*bounds.width/2+bounds.x,y=(1-point.y)*bounds.height/2+bounds.y;
         const contact=new DOMRect(x-job.finish.width/2,y-job.finish.height/2,job.finish.width,job.finish.height);
         // CSS coordinates of the projected top plane. Its center, long
         // edges and four corners all follow the slab's perspective; the
         // contact footprint isn't the bounding rectangle of a trapezoid.
-        const surfaceY=node.children.at(-1)?.children.at(-1)?.position.y??e;
         const matrix=new Matrix4().set(
           row.width/job.finish.width,0,0,-row.width/2,
-          0,0,1,surfaceY,
+          0,0,1,e,
           0,length/job.finish.height,0,-length/2,
           0,0,0,1,
         ).premultiply(node.matrixWorld).premultiply(camera.matrixWorldInverse).premultiply(camera.projectionMatrix);

@@ -7,7 +7,8 @@
   --command-position: max(116px, 16.5%);
   --offer-size: clamp(87px, 8.06vw, max(134px, 13.6dvh));
   --zone-rail-width: min(45%, calc(var(--zone-card-count) * (var(--offer-size) + 6px) + 7px));
-  --command-rail-width: min(25%, calc(var(--commander-card-count) * (var(--offer-size) + 6px) + 7px));
+  --command-card-size: min(19dvh, 13vw);
+  --command-rail-width: min(25%, calc(var(--commander-card-count) * var(--command-card-size) + 12px));
 }
 
 .hand { position: absolute; inset: 0; }
@@ -17,6 +18,7 @@
 @media (max-width: 900px) {
   .anchor {
     --offer-size: clamp(54px, 15vw, 82px);
+    --command-card-size: clamp(54px, 15vw, 82px);
     --zone-rail-width: min(25%,calc(var(--offer-size) + 8px));
     --command-rail-width: min(25%,calc(var(--offer-size) + 8px));
   }

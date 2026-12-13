@@ -8,7 +8,7 @@ import { screenToWorld, unprojectPoint, type BoardLayout, type Rect, type Size }
 import type { World } from "../worlds";
 import { obstructions } from "./visitPath";
 
-type Props = { world: World; size: Size; layout: BoardLayout; perspective: boolean; enabled: boolean };
+type Props = { world: World; size: Size; layout: BoardLayout; perspective: boolean; enabled: boolean; reserved:readonly Rect[] };
 const tau = Math.PI * 2;
 const { sin, cos, max, min, sqrt } = Math;
 const smooth = (v: number) => {
@@ -203,7 +203,7 @@ export function makeBelt() {
   // Eccentric orbits pass each other over a long game. The small body
   // recedes into shade before it could cut through the closer rock.
   const seen = Array.from({length:batches.reduce((n,b)=>n+b.items.length,0)},()=>({x:0,y:0,r:0}));
-  function pose(seconds:number,pulse:number,size:Size,perspective:boolean,boxes:readonly Rect[],relic?:number[]) {
+  function pose(seconds:number,pulse:number,size:Size,perspective:boolean,boxes:readonly Rect[]) {
     const w=size.width,h=size.height,unit=min(w/1600,h/1000);
     const cx=w*.5,cy=h*.475;
     corona.value=pulse;
@@ -226,7 +226,6 @@ export function makeBelt() {
           d=min(d,max(b.x-x,x-b.x-b.width,b.y-y,y-b.y-b.height));
           if(d<=0)break;
         }
-        if(relic?.length===3)d=min(d,Math.hypot(x-relic[0],y-relic[1])-relic[2]);
         for(let i=0;i<visible;i++){
           const front=seen[i];
           d=min(d,Math.hypot(x-front.x,y-front.y)-front.r);
@@ -270,17 +269,15 @@ export function makeBelt() {
   return {root,pose,dispose};
 }
 
-function Belt({size,layout,perspective,enabled}:Omit<Props,"world">) {
+function Belt({size,layout,perspective,enabled,reserved}:Omit<Props,"world">) {
   const canvas=useThree(state=>state.gl.domElement);
   const invalidate=useThree(state=>state.invalidate);
   const owner=canvas.ownerDocument.defaultView!;
   const belt=useMemo(makeBelt,[]);
-  const boxes=useMemo(()=>obstructions(layout,size,perspective),[layout,size,perspective]);
+  const boxes=useMemo(()=>obstructions(layout,size,perspective).concat(reserved),[layout,size,perspective,reserved]);
   const time=useRef(0);
   const dirty=useRef(true);
   const burst=useRef<{start:number;last:number;duration:number;impulse:number} | undefined>(undefined);
-  const relicText=useRef<string|undefined>(undefined);
-  const reserved=useRef<number[]|undefined>(undefined);
   const media=useMemo(()=>owner.matchMedia("(prefers-reduced-motion: reduce)"),[owner]);
 
   useLayoutEffect(()=>()=>belt.dispose(),[belt]);
@@ -320,7 +317,7 @@ function Belt({size,layout,perspective,enabled}:Omit<Props,"world">) {
 
   useFrame(()=>{
     const cue=burst.current;
-    if(!cue&&!dirty.current&&relicText.current===canvas.dataset.relicBox)return;
+    if(!cue&&!dirty.current)return;
     dirty.current=false;
     let pulse=0;
     if(cue && enabled && !media.matches && !owner.document.hidden){
@@ -335,12 +332,7 @@ function Belt({size,layout,perspective,enabled}:Omit<Props,"world">) {
       if(t<1)invalidate();
       else { burst.current=undefined;delete canvas.dataset.orbitActive; }
     }
-    if(relicText.current!==canvas.dataset.relicBox){
-      relicText.current=canvas.dataset.relicBox;
-      const bounds=relicText.current?.replace(/^\[|\]$/g,"").split(",").map(Number);
-      reserved.current=bounds?.length===3&&bounds.every(Number.isFinite)?bounds:undefined;
-    }
-    belt.pose(time.current,pulse,size,perspective,boxes,reserved.current);
+    belt.pose(time.current,pulse,size,perspective,boxes);
   });
   return <primitive object={belt.root} dispose={null}/>;
 }

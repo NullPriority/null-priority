@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } from "./planCues";
-import { planOutcomeCues, zoneShowsTransferCard, type OutcomeCue } from "./planOutcomeMotion";
+import { departureNotice, planOutcomeCues, zoneShowsTransferCard, type OutcomeCue } from "./planOutcomeMotion";
 import styles from "./outcomeMotion.module.css";
 
 type Transfer = Extract<OutcomeCue, { kind: "transfer" }>;
@@ -74,7 +74,7 @@ function valueLabels(cue: Extract<OutcomeCue, { kind: "values" }>) {
   ].slice(0, 4);
 }
 
-function shell(layer: HTMLElement, css: string, cue: OutcomeCue) {
+function shell(layer: DocumentFragment, css: string, cue: OutcomeCue) {
   const node = layer.ownerDocument.createElement("div");
   node.className = css;
   node.dataset.outcome = cue.kind;
@@ -104,7 +104,7 @@ function anchored(effect: Effect) {
   return position.x === rect.x && position.y === rect.y && position.width === rect.width && position.height === rect.height;
 }
 
-function playTransfer(layer: HTMLElement, root: HTMLElement, table: DOMRect, previous: Previous,
+function playTransfer(layer: DocumentFragment, root: HTMLElement, table: DOMRect, previous: Previous,
   cue: Transfer, reduced: boolean): Array<[string, Effect]> {
   const from = previous.wells.get(cue.from.seat + ":" + cue.from.zone);
   const anchor = seatAnchor(root, cue.to.seat, cue.to.zone === "bf"
@@ -128,7 +128,7 @@ function playTransfer(layer: HTMLElement, root: HTMLElement, table: DOMRect, pre
   return [["transfer:" + cue.ref, { node, animation, anchor, rect, transfer: cue }]];
 }
 
-function play(layer: HTMLElement, root: HTMLElement, previous: Previous, cue: OutcomeCue, reduced: boolean,
+function play(layer: DocumentFragment, root: HTMLElement, previous: Previous, cue: OutcomeCue, reduced: boolean,
   occupied: readonly DOMRect[]): Array<[string, Effect]> {
   const origin = root.getBoundingClientRect();
   if (cue.kind === "values") {
@@ -314,11 +314,16 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
     const notices: string[] = [];
     let rendered = 0;
     const cues = planOutcomeCues(previous.motion, motion);
+    const aggregate = departureNotice(cues);
     const occupied = cues.some(cue => cue.kind === "destroy" || cue.kind === "leave")
       ? [...root.querySelectorAll("[data-scene-key]")].map(node => node.getBoundingClientRect()) : [];
+    // Measure every destination against the same layout. Attaching one
+    // effect at a time forces another style and layout pass for the next
+    // graveyard, which can stall the first frame of a board wipe.
+    const batch = layer.ownerDocument.createDocumentFragment();
     for (const cue of cues) {
       if (rendered >= 12) break;
-      const started = play(layer, root, previous, cue, reduced, occupied);
+      const started = play(batch, root, previous, cue, reduced, occupied);
       for (const [key, effect] of started) {
         const old = effects.current.get(key);
         if (old) discard(old);
@@ -342,7 +347,10 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
         else if (cue.kind === "transfer") notices.push("Card moved to " + transferNames[cue.to.zone] + ".");
       }
     }
-    if (reduced && announcement.current && notices.length) {
+    if (batch.hasChildNodes()) layer.append(batch);
+    if (aggregate && announcement.current) {
+      announcement.current.textContent = aggregate;
+    } else if (reduced && announcement.current && notices.length) {
       announcement.current.textContent = notices.length === 1 ? notices[0] : notices.slice(0, 2).join(". ");
     }
   }, [motion, renderer, layout, motionEnabled, prints, edition]);

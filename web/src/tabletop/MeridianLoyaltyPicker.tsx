@@ -96,9 +96,12 @@ export function PermanentAbilities({ card, view, actions, choose, close, waiting
     <header>
       <h2>{name}</h2>
       <AbilityResources source={card} actions={actions} view={view} />
-      <span role="status" className="ability-window" data-ready={actions.length > 0 || undefined}>
-        {waiting ? "Will hold when available" : actions.length ? "Priority held" : "No ability available"}
-      </span>
+      <div className="ability-window">
+        <span role="status" data-ready={actions.length > 0 || undefined}>
+          {waiting ? "Will hold when available" : actions.length ? "Priority held" : "No ability available"}
+        </span>
+        {rows.length > 1 && <span>{rows.length} abilities</span>}
+      </div>
     </header>
     <div className="ability-options">
       {rows.map(({ price, effect, loyalty, action }, index) => {

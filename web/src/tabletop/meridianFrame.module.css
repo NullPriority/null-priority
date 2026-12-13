@@ -31,6 +31,14 @@
   z-index: 0;
 }
 
+/* Three writes the former drawing size inline until its next measurement.
+   Fit the last frame to the field during that interval. A captured drag
+   keeps its own frozen wrapper so pointer and board space stay aligned. */
+.canvas canvas {
+  width: 100% !important;
+  height: 100% !important;
+}
+
 .canvas[data-scene-loading] {
   visibility: hidden;
 }
@@ -354,10 +362,12 @@
 .header, .lane, .localZones > [data-zone-well] {
   z-index: 3;
 }
-.lane header > span, .zoneLabel, .plinth small {
+.seatName > strong, .seatName > small, .lane header > span, .zoneLabel, .plinth small {
   text-shadow: 0 1px 2px #020811, 0 0 4px #020811, 0 0 7px #020811;
 }
 .lane {
+  container: lane / inline-size;
+  font-size: calc(12 * var(--meridian-unit, 1px));
   position: absolute;
   min-width: 0;
   pointer-events: none;
@@ -372,14 +382,7 @@
   font: 650 calc(12 * var(--meridian-unit, 1px))/1.2 system-ui, sans-serif;
 }
 
-.lanePager {
-  display: flex;
-  gap: 3px;
-  align-items: center;
-  pointer-events: auto;
-}
-
-.lanePager button, .restore, .gallery button {
+.restore, .gallery button {
   border: 1px solid #6e919478;
   padding: 2px 6px;
   border-radius: 3px;
@@ -451,6 +454,16 @@
 :is(.anchor, .zoneAnchor):has(> .flatCardName) {
   container-type: size;
 }
+.lane :is(.anchor, .zoneAnchor):has(> .flatCardName) {
+  background: linear-gradient(155deg, #263d45, #101d25);
+  box-shadow: inset 0 0 0 1px #9fc5cd80;
+}
+.lane :is(.anchor, .zoneAnchor):has(> .flatCardName)[data-eligible-target] {
+  outline: 2px solid #69ddf8;
+}
+.lane :is(.anchor, .zoneAnchor):has(> .flatCardName)[data-payment="eligible"] {
+  outline: 2px solid #ffda77;
+}
 
 .flatCardName {
   position: absolute;
@@ -459,11 +472,22 @@
   align-content: center;
   padding: 1px;
   overflow: hidden;
-  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0,1fr);
   text-align: center;
-  font: 700 clamp(7px, 16cqw, 12px)/1.15 system-ui, sans-serif;
+  font: 700 clamp(7px, 12.4cqi, 22px)/1.15 system-ui, sans-serif;
   color: #f3f1e7;
+  text-shadow: 0 1px 2px #020811;
 }
+.flatCardName > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  text-wrap: balance;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(.anchor, .flatCard, .zoneAnchor):has(> .stats) > .flatCardName { inset-block-end: 18%; }
+:is(.anchor, .flatCard, .zoneAnchor):has(> [data-battlefield-counters]) > .flatCardName { inset-block-start: 21%; }
 
 :is([data-zone-well], [data-attachment-placement="under"]) > .flatCardName {
   inset-block-end: 1.1rem;
@@ -498,19 +522,19 @@
   transform: none;
 }
 
-.flatCard:has(.partnerArt) img {
+.flatCard[data-command-partners] img {
   position: absolute;
   inset: 0;
   clip-path: inset(0 50% 0 0);
 }
 
-.flatCard:has(.partnerArt) img.partnerArt {
+.flatCard[data-command-partners] img.partnerArt {
   clip-path: inset(0 0 0 50%);
 }
 
 [data-command-partners] > .flatCardName {
   inset-inline-end: 50%;
-  font-size: clamp(7px, 14cqw, 10px);
+  font-size: clamp(7px, 8cqi, 13px);
 }
 
 [data-command-partners] > .flatCardName.partnerArt {
@@ -625,16 +649,26 @@
   font-size: 8px;
 }
 
+.flatVortex {
+  position: absolute;
+  width: 84%;
+  top: 34%;
+  left: 50%;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+[data-tapped] > .flatVortex { width: 59%; top: 50%; left: 34%; }
+
 .stack { inset: -5px auto auto -5px; }
 [data-attachment-placement="side"] .stack { inset: -4px -4px auto auto; }
 [data-attachment-placement="under"] .stack { inset: auto -3px -1px auto; }
 [data-attachment-placement="under"]:has(.stack) .linkedExileLabel { text-align: start; padding-inline-end: 16px; }
-:is(.anchor, .flatCard):has(> .stats) { container-type: size; }
+:is(.anchor, .flatCard, .zoneAnchor):has(> .stats) { container-type: size; }
 
 .stats {
-  /* Size the live value against the shorter edge of the physical slab.
+  /* Both pointer and touch controls size the label to the physical card.
      Reserve the opposite corner for marked damage and allow longer
-     numbers to scale together before resorting to wrapping. */
+     numbers to shrink together. */
   --line-budget: 112cqi;
   font-size: clamp(10px, min(19cqmin, 1.9vh, calc(var(--line-budget) / (var(--stat-length) + .8))), 48px);
   line-height: 1.14;
@@ -652,14 +686,19 @@
   box-shadow: 0 .06em .13em #02080ce0, inset 0 .04em #ffffff2b;
   text-shadow: 0 .04em .04em #030a10;
   letter-spacing: -.025em;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   text-align: center;
-  white-space: normal;
   pointer-events: none;
+  display: flex;
+  justify-content: center;
+}
+.stats > span {
+  flex: none;
+  transform: scaleX(var(--stat-fit, 1));
 }
 
 [data-marked-damage] .stats { --line-budget: 84cqi; max-inline-size: 60%; }
-:is(.anchor, .flatCard):has(> .stats) .markedDamage {
+:is(.anchor, .flatCard, .zoneAnchor):has(> .stats) .markedDamage {
   font-size: clamp(10px, min(15cqmin, 1.6vh), 40px);
   box-sizing: border-box;
   inset: auto auto -.1em 9cqi;
@@ -667,12 +706,6 @@
   border-radius: .22em;
   padding-inline: .2em;
 }
-:is(.anchor, .flatCard):has(> .stats) .counterRail b:not([data-battlefield-counter="lore"]) {
-  font-size: clamp(10px, min(9.5cqmin, 1.16vh), 32px);
-  border-radius: .22em;
-  padding-inline: .19em;
-}
-
 .markedDamage {
   position: absolute;
   inset: auto auto -4px -2px;
@@ -687,75 +720,25 @@
   overflow-wrap: anywhere;
 }
 
-.counterRail {
-  position: absolute;
-  inset: 6px auto auto 13px;
-  display: grid;
-  max-inline-size: calc(100% - 22px);
-  gap: 1px;
-  justify-items: start;
-  pointer-events: none;
-}
-
-[data-outcome-grouped] .counterRail { inset-block-start: 12px; }
-
-.counterRail b {
-  max-inline-size: 100%;
-  padding: 0 2px;
-  overflow: hidden;
-  border: 1px solid #b79f73;
-  border-radius: 3px;
-  background: #14202a;
-  color: #ffdea7;
-  font: 700 .625rem/1.18 system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* The rim reads as an attached chapter medallion at the near and far ends. */
-.counterRail[data-lore-only] {
-  inset: auto 2% 1% auto;
-  max-inline-size: 88%;
-}
-:is(.anchor, .flatCard):has(.stats) .counterRail[data-lore-only] {
-  inset: 3% 3% auto auto;
-}
-.counterRail b[data-battlefield-counter="lore"] {
-  max-inline-size: none;
-  padding: 0;
-  border: 0;
-  background: none;
-  overflow: visible;
-  font-size: calc(14.5 * var(--meridian-unit, 1px));
-  filter: drop-shadow(0 1px 1px #040d14);
-}
-.loreMark, .loreMark > span {
-  display: grid;
-  place-items: center;
-  clip-path: polygon(50% 0,90% 14%,100% 50%,90% 86%,50% 100%,10% 86%,0 50%,10% 14%);
-}
-.loreMark {
-  box-sizing: border-box;
-  width: 1.09em;
-  height: 1.2em;
-  padding: .085em;
-  background: linear-gradient(148deg,#fff7ce 9%,#ba8739 41%,#ffe1a2 56%,#86612e 86%);
-}
-.loreMark > span {
-  width: 100%;
-  height: 100%;
-  color: #fff3d6;
-  background: radial-gradient(ellipse at 50% 25%,#395159,#11232a 60%,#0b161b);
-  font: 700 .72em/1 Georgia,serif;
-  letter-spacing: -.045em;
-  text-shadow: 0 1px #090c10;
-}
-.loreMark[data-wide] { width: 1.35em; }
-.loreMark[data-wide] > span { font-size: .61em; }
-@media (forced-colors: active) {
-  .loreMark, .loreMark > span { clip-path: none; background: Canvas; color: CanvasText; }
-  .loreMark { outline: 2px solid CanvasText; border-radius: 25%; }
+/* In a compressed lane, place marked damage above the stats. The
+   individual badges remain children of the original card hit target. */
+@container (max-width: 74px) {
+  :is(.anchor, .flatCard, .zoneAnchor):has(> .stats) .stats {
+    inset: auto 50% 0 auto;
+    translate: 50% 0;
+    min-inline-size: min(2.2em, calc(100% - 4px));
+    max-inline-size: calc(100% - 4px);
+    padding-inline: .08em;
+    font-size: clamp(9px, calc((100cqi - 7px) / (var(--stat-length) * .6 + .16)), 11px);
+    letter-spacing: -.045em;
+  }
+  :is(.anchor, .flatCard, .zoneAnchor):has(> .stats) .markedDamage {
+    inset: auto auto clamp(17px, 2.2vh, 20px) 0;
+    max-inline-size: 100%;
+    padding-inline: .12em;
+    white-space: nowrap;
+    font-size: 10px;
+  }
 }
 
 .taxes {
@@ -842,11 +825,31 @@
 .boardControls :global(.spectator-board-view) {
   display: flex;
   align-items: center;
-  gap: 4px;
-  color: #e4e0d6;
-  font-size: 11px;
+  gap: .55em;
+  color: #bad1d8;
+  font: 600 calc(11.5 * var(--meridian-unit, 1px))/1.2 system-ui, sans-serif;
+  text-transform: none;
+  letter-spacing: normal;
 }
-.boardControls :global(.spectator-board-view) select { min-height: 21px; font-size: 11px; }
+.boardControls :global(.spectator-board-view) select {
+  min-height: 2em;
+  padding: .22em .52em;
+  border: 1px solid #597782;
+  border-radius: .36em;
+  background: #132a37;
+  color: #f1f6f2;
+  font: inherit;
+}
+.fieldArea[data-watching] .boardControls :global(.meridian-board-controls) {
+  gap: calc(11 * var(--meridian-unit, 1px));
+}
+@media (max-width: 480px) {
+  .fieldArea[data-watching] .boardControls :global(.meridian-board-controls) { gap: 4px; }
+  .boardControls :global(.spectator-board-view) { font-size: 13px; }
+  .boardControls :global(.spectator-board-view) > span {
+    position: absolute; width: 1px; height: 1px; clip-path: inset(50%);
+  }
+}
 
 .boardControls {
   position: absolute;
@@ -995,6 +998,13 @@
   text-align: center;
 }
 
+.gallery button:is(:hover, :focus-visible):not(:disabled) {
+  background: #1a3a46;
+  color: #fff5df;
+  border-color: #92d9ca;
+  transform: none;
+}
+
 .commandTax { color: #edc88b; }
 
 .loyalty {
@@ -1099,18 +1109,10 @@
   overflow: hidden;
 }
 
-.lanePager {
-  flex: none;
-}
-
-.lanePager button {
-  min-width: 15px;
-  min-height: 20px;
-  padding: 0 3px;
-}
-
 .lane[data-narrow-lane] header {
-  align-items: flex-start;
+  row-gap: 1px;
+  padding-inline: 1px;
+  align-items: center;
   flex-direction: column;
   font-size: 11px;
   line-height: 1.1;
@@ -1119,16 +1121,10 @@
 .lane[data-narrow-lane] header > span {
   max-width: 100%;
 }
-
-.lane[data-narrow-lane] .lanePager {
-  align-self: flex-end;
+@container lane (max-width: 82px) {
+  .lane header { padding-inline: 1px; }
+  .lane header > span { font-size: 10px; letter-spacing: -.03em; }
 }
-
-.lane[data-narrow-lane] .lanePager button {
-  min-height: 16px;
-  padding-block: 0;
-}
-
 
 .field {
   --meridian-hand-controls: clamp(68px, 10vw, max(112px, 6.2rem));
@@ -1318,6 +1314,7 @@
 }
 
 .flatCard[data-playable],
+.gallery button[data-eligible-target],
 .gallery button[data-playable],
 :global(.game-shell[data-tabletop] .zone-browser .card-tile.actionable) {
   outline: 2px solid #edc88b;
@@ -1516,16 +1513,60 @@
 }
 
 .frame[data-compact-table] {
+  --fan-page-width: 92px;
+  --fan-page-bottom: calc(var(--compact-reserve, 112px) - 46px);
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(350px, 1fr);
-  flex: 1 0 auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  flex: 1 1 0;
   min-height: 0;
 }
 
 .frame[data-compact-table] .field {
   grid-area: 2 / 1;
-  min-height: max(350px, 55dvh);
+  min-height: 0;
 }
+
+.frame[data-compact-table] .fieldArea[data-watching] .seat .header { padding-inline-end: 0; }
+.frame[data-compact-table][data-watch-grid] .seatName { font-size: 12px; gap: 3px; }
+.frame[data-watch-grid] .plinth strong { font-size: 15px; line-height: 1; padding: 2px 4px; }
+.frame[data-watch-grid] .lane header { padding-inline: 2px; font-size: 11px; }
+.frame[data-watch-grid] .seatName > small { font-size: 10px; }
+.frame[data-watch-grid] .header { container-type: inline-size; }
+@container (width < 137px) {
+  .seatName:has(small) > [data-default-name] {
+    position: absolute; width: 1px; height: 1px; clip-path: inset(50%);
+  }
+}
+.frame[data-compact-table] .fieldArea[data-watching] > .boardControls {
+  flex-wrap: nowrap;
+  min-height: 50px;
+  padding: 3px 6px;
+  gap: 5px;
+}
+.frame[data-compact-table] .boardControls > [data-compact-stack] {
+  position: relative;
+  inset: auto;
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+}
+.frame[data-compact-table] .boardControls[data-next-on-stack] :global(.meridian-board-controls) {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+@media (max-width: 900px) {
+  .frame[data-compact-table] .boardControls[data-next-on-stack] :global(.meridian-watch-status) span,
+  .frame[data-compact-table] .boardControls[data-next-on-stack] :global(.spectator-board-view) > span {
+    position: absolute; width: 1px; height: 1px; clip-path: inset(50%);
+  }
+}
+@media (max-width: 600px) {
+  .frame[data-compact-table] .boardControls[data-next-on-stack] :global(.meridian-watch-status) strong {
+    position: absolute; width: 1px; height: 1px; clip-path: inset(50%);
+  }
+}
+.frame[data-watch-grid] .seatName .seatLetter { min-width: 17px; min-height: 17px; font-size: 11px; }
 
 .frame[data-compact-table] .rail {
   grid-area: 2 / 1;
@@ -1613,7 +1654,33 @@
   [data-seat="D"] .seatName .seatLetter { border-style: dotted; }
 }
 
-.frame[data-compact-hand] .field { min-height: calc(max(350px, 55dvh) + var(--compact-reserve, 104px)); }
+/* A short player view uses the same two physical stations and never
+   needs to scroll past the board to reach its hand. */
+.frame[data-player-pair] {
+  --fan-page-bottom: 6px;
+}
+.frame[data-player-pair] .hand { inset-inline-end: var(--paired-actions); }
+/* A touch inspection overlays the action dock. Do not leave a pass or
+   end-turn button interactive on top of the card the user is reading. */
+.frame[data-player-pair] .rail[data-meridian-sheet] { z-index: 9; }
+.frame[data-player-pair] .handControls { right: var(--paired-actions); bottom: 4px; }
+.frame[data-player-pair] .seat:not([data-local-seat]) .header { padding-inline-end: 0; }
+.frame[data-player-pair] .seatName { gap: 4px; }
+.frame[data-player-pair] .header .seatName .seatLetter { min-height: 17px; min-width: 17px; }
+.frame[data-player-pair] .plinth strong { font-size: 16px; line-height: 1.1; padding: 2px 5px; }
+.frame[data-compact-table]:not([data-player-pair]) .fieldArea:not([data-watching]) .header { padding-inline-end: 0; }
+.frame[data-compact-table]:not([data-player-pair]) .fieldArea:not([data-watching]) .seat:not([data-local-seat]) .header {
+  padding-inline-end: 94px;
+}
+@media (max-height: 670px) {
+  .frame[data-compact-table] .seat .header .seatName { font-size: 12px; gap: 3px; }
+  .frame[data-compact-table] .lane header { font-size: 11px; padding-inline: 2px; }
+}
+
+@media (max-height: 730px) {
+  .frame[data-compact-table] .plinth strong { font-size: 15px; line-height: 1.15; padding: 2px 4px; }
+  .frame[data-compact-table] .plinth small { font-size: 10px; }
+}
 
 .rail > .touchAction {
   flex: none;

@@ -378,7 +378,11 @@ class LibrarySearchRuleTests(unittest.TestCase):
         self.assertEqual("fetch_land", session.state.stack[-1].context["builtin"])
         self.assertIs(session.state.stack[-1].context["fetch_entry_tapped"], True)
         self.assertIsNotNone(self.resolve(session))
+        prompt = session.packet("pilot:A", full=True)["decision"]["ctx"]["presentation"]
+        self.assertEqual("Choose a basic land", prompt["title"])
+        self.assertEqual("Put it onto the battlefield tapped, then shuffle.", prompt["detail"])
         session = self.replay(session, load=True)
+        self.assertEqual(prompt, session.packet("pilot:A", full=True)["decision"]["ctx"]["presentation"])
         found = session.act("pilot:A", {"action_id": "choose", "search_card": result.ref})
         self.assertTrue(found.ok, found.summary)
         self.assertIsNone(self.resolve(session))
@@ -459,6 +463,10 @@ class LibrarySearchRuleTests(unittest.TestCase):
         self.assertIsNotNone(self.resolve(session))
         packet=session.packet('pilot:B',full=True)['decision']
         self.assertEqual('search.fetch',packet['kind'])
+        self.assertIn(packet['ctx']['presentation']['title'],
+                      ('Choose a Plains or Island card', 'Choose an Island or Plains card'))
+        self.assertEqual('Put it onto the battlefield, then shuffle.', packet['ctx']['presentation']['detail'])
+        self.assertNotIn('search_cards', (session.packet('pilot:A', full=True).get('decision') or {}).get('ctx', {}))
         self.assertEqual({visible[1].ref,visible[3].ref},{r['id'] for r in packet['ctx']['search_cards']})
         self.assertEqual({c.ref for c in visible},{r['id'] for r in packet['ctx']['search_window']})
         self.reject(session,{'action_id':'choose','search_card':fifth.ref},principal='pilot:B')

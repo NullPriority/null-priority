@@ -16,6 +16,25 @@
   color: var(--muted);
 }
 
+.card-inspector-condition-summary [data-condition="summoning-sickness"] {
+  display: inline-flex;
+  align-items: center;
+  gap: .24em;
+  color: #d8d7ff;
+  font-weight: 650;
+}
+/* Let the actual state share the first line with a small creature's stats. */
+@container (max-width: 290px) {
+  [data-meridian-viewer] .card-inspector-condition-summary { column-gap: .45em; }
+  [data-meridian-viewer] .condition-prefix {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
 .card-inspector-condition-summary strong { color: var(--ink); }
 .card-inspector-condition-summary .card-inspector-marked-damage { color: #ffd39e; }
 .card-inspector-temporary-stats { color: var(--muted); }
@@ -98,6 +117,7 @@
 .inspector-card-badges {
   position: absolute;
   inset: 0;
+  container-type: inline-size;
   max-inline-size: var(--inspector-badge-print-width, 100%);
   margin-inline: auto;
   pointer-events: none;
@@ -126,6 +146,19 @@
 .inspector-print-counters, .inspector-print-stats { position: absolute; inset-block-end: .35rem; }
 .inspector-print-counters { inset-inline: .35rem 2.7rem; display: flex; flex-wrap: wrap; gap: .2rem; }
 .inspector-print-stats { inset-inline-end: .35rem; }
+.inspector-card-badges .inspector-print-damage {
+  background: #431f1b;
+  color: #ffe4cb;
+  border-color: #f0a087;
+  white-space: nowrap;
+}
+
+@container (max-width: 128px) {
+  .inspector-print-counters:has(.inspector-print-damage) {
+    inset-inline-end: .35rem;
+    inset-block-end: 1.85rem;
+  }
+}
 
 .inspector-keyword-change { margin-block: .2rem; }
 .inspector-keyword-change > strong { margin-inline-end: .3em; color: var(--table-highlight, var(--ink)); }

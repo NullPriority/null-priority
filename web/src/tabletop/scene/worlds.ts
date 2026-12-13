@@ -13,7 +13,7 @@ export const worlds = {
   },
   tide: {
     name: "Moonpool",
-    caption: "Call the koi",
+    caption: "Stir the moonlit current",
     fire: "#3fcbfc",
     glint: "#f8c881",
     drift: "water",
@@ -37,7 +37,7 @@ export const worlds = {
   },
   orrery: {
     name: "The Astronomer’s Eye",
-    caption: "Set the planets in orbit",
+    caption: "Trace a constellation",
     fire: "#92cafa",
     glint: "#f4c371",
     drift: "stars",
@@ -49,7 +49,7 @@ export const worlds = {
   },
   glacier: {
     name: "Aurora Pass",
-    caption: "Raise a crown of ice",
+    caption: "Fracture the frost",
     fire: "#7bf6ea",
     glint: "#d6faff",
     drift: "snow",
@@ -61,7 +61,7 @@ export const worlds = {
   },
   rose: {
     name: "Glasswing Chapel",
-    caption: "Unfold a stained-glass butterfly",
+    caption: "Split the light",
     fire: "#fc8cbb",
     glint: "#ffdd86",
     drift: "motes",
@@ -73,7 +73,7 @@ export const worlds = {
   },
   dune: {
     name: "The Sunken Gate",
-    caption: "Unseal the scarab",
+    caption: "Sweep the dunes",
     fire: "#69ede1",
     glint: "#ffcb77",
     drift: "sand",
@@ -97,7 +97,7 @@ export const worlds = {
   },
   reef: {
     name: "Coral Court",
-    caption: "Guide a shoal through the coral",
+    caption: "Stir the plankton",
     fire: "#3be8e8",
     glint: "#ff9c79",
     drift: "water",
@@ -109,7 +109,7 @@ export const worlds = {
   },
   sakura: {
     name: "Blossom Bridge",
-    caption: "Release the paper cranes",
+    caption: "Lift the blossoms",
     fire: "#ff95be",
     glint: "#fff4df",
     drift: "petal",
@@ -145,7 +145,7 @@ export const worlds = {
   },
   fen: {
     name: "Mycelium Hollow",
-    caption: "Grow a fairy ring",
+    caption: "Wake the mycelium",
     fire: "#bd74ff",
     glint: "#70f9ef",
     drift: "motes",
@@ -157,7 +157,7 @@ export const worlds = {
   },
   maple: {
     name: "Foxfire Trail",
-    caption: "Follow the fox tracks",
+    caption: "Catch a maple breeze",
     fire: "#fa7730",
     glint: "#ffe18d",
     drift: "petal",
@@ -181,7 +181,7 @@ export const worlds = {
   },
   jade: {
     name: "Jade Cascade",
-    caption: "Invite a tree frog",
+    caption: "Turn the jade current",
     fire: "#7ff1b6",
     glint: "#ece68a",
     drift: "rain",
@@ -205,7 +205,7 @@ export const worlds = {
   },
   paper: {
     name: "The Painted Sea",
-    caption: "Sail beyond the red sun",
+    caption: "Draw a wake in ink",
     fire: "#ff8367",
     glint: "#fff2c2",
     drift: "cloud",
@@ -217,7 +217,7 @@ export const worlds = {
   },
   hive: {
     name: "Amber Apiary",
-    caption: "Call the queen bee",
+    caption: "Set the amber flowing",
     fire: "#ffa724",
     glint: "#ffe8a2",
     drift: "sand",
@@ -229,7 +229,7 @@ export const worlds = {
   },
   eclipse: {
     name: "Eventide",
-    caption: "Bend the asteroid belt",
+    caption: "Fold the starlight",
     fire: "#ff8f47",
     glint: "#c6a3ff",
     drift: "stars",
@@ -244,7 +244,7 @@ export const worlds = {
     dark: "#072735",tile:"#095069",pale:"#4cddfc",edge:"#fed18d",deep:"#182c56",
   },
   transit: {
-    name: "Saturnine Reach", caption: "Launch a moon", fire: "#c991ff", glint: "#93eaff", drift: "stars",
+    name: "Saturnine Reach", caption: "Call a meteor shower", fire: "#c991ff", glint: "#93eaff", drift: "stars",
     dark: "#080b23",tile:"#211a3c",pale:"#7689f1",edge:"#fbd4bd",deep:"#21124b",
   },
 } as const;

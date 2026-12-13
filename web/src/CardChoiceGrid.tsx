@@ -170,7 +170,18 @@ export function CardChoiceGrid({
   const selected = singleChoice && typeof value === "string" && value ? [value] : list(value).map(String);
   const max = singleChoice ? 1 : Number(field.maximum ?? options.length);
   const min = singleChoice ? Number(Boolean(field.required)) : Number(field.minimum ?? 0);
-  const [panelMode,setPanelMode]=useState<"list"|"cards">(()=>options.length>24?"list":"cards");
+  const search = field.name === "search_cards" || field.name === "search_card";
+  const [layoutChoice,setPanelMode]=useState<"list"|"cards">();
+  const [shortScreen,setShortScreen]=useState(false);
+  useLayoutEffect(()=>{
+    if (!meridian || !search) return;
+    const query=window.matchMedia("(min-width: 540px) and (max-height: 520px)");
+    const check=()=>setShortScreen(query.matches);
+    check();
+    query.addEventListener("change",check);
+    return ()=>query.removeEventListener("change",check);
+  },[meridian,search]);
+  const panelMode=layoutChoice ?? (options.length>24 || shortScreen ? "list" : "cards");
   const [wideResults,setWideResults]=useState(false);
   const [filtersOpen,setFiltersOpen]=useState(false);
   const [peek,setPeek]=useState(false);
@@ -199,7 +210,6 @@ export function CardChoiceGrid({
   const showPreviewOnly = compact && reviewTab === "preview";
   const filter = useDeferredValue(query.trim().toLowerCase());
   const countLabel = min === max ? `${selected.length} / ${max} selected` : `${selected.length} selected · choose ${min}–${max}`;
-  const search = field.name === "search_cards" || field.name === "search_card";
   const source = search ? "library" : field.name === "cards" ? "hand" : "battlefield";
   const decision = view.decision;
   const choiceKey = JSON.stringify([decision?.id, field.name, meridian]);
@@ -389,7 +399,7 @@ export function CardChoiceGrid({
             onClick={()=>setFiltersOpen(!filtersOpen)}>Filters{narrowTools&&!filtersOpen?" •":""}</button>
         <div className="np-layout-switch" role="group" aria-label="Results layout">
           {(["list","cards"] as const).map(mode=><button key={mode} type="button" aria-pressed={mode===panelMode&&!inspection}
-            onClick={()=>{setPanelMode(mode);setPeek(false);}}>{mode==="list"?"List":"Cards"}</button>)}
+            onClick={()=>{setPanelMode(mode);setPeek(false);setFiltersOpen(false);}}>{mode==="list"?"List":"Cards"}</button>)}
         </div>
       </div>
       <div className="np-library-filters" id={narrowFilters} data-open={filtersOpen||undefined}>
@@ -414,7 +424,7 @@ export function CardChoiceGrid({
       <div className="np-result-status">
         <span role="status">{hasFilter?results.length+" of ":""}{options.length} cards</span>
         <button type="button" className="link-button np-preview-switch" disabled={!displayedPreview} aria-pressed={inspection}
-          onClick={()=>setPeek(!peek)}>{inspection?"Back to cards":"Preview"}</button>
+          onClick={()=>{setFiltersOpen(false);setPeek(!peek);}}>{inspection?"Back to cards":"Preview"}</button>
         <button type="button" className="link-button np-fit-toggle" aria-pressed={wideResults}
           onClick={()=>setWideResults(!wideResults)}>{wideResults?"Show preview":"Hide preview"}</button>
         {canReview&&<button type="button" data-library-review="" className="link-button" onClick={e=>reviewCards?.(e.currentTarget)}>Review cards</button>}

@@ -668,7 +668,7 @@ export function CardInspector({
   const keywords = showKeywords ? effectiveCardKeywords(card, face.k ?? definition?.k) : undefined;
   const counters = asRecord(card.ctr);
   const temporaryStats = asRecord(card.temp_pt);
-  const changed = isCurrentFace && Boolean(card.tap || card.dmg || Object.keys(counters).length
+  const changed = isCurrentFace && Boolean(card.summoning_sick || card.tap || card.dmg || Object.keys(counters).length
     || Object.keys(temporaryStats).length || Object.keys(display).length
     || card.o && (face.o ?? definition?.o) && card.o !== (face.o ?? definition?.o));
 
@@ -699,7 +699,7 @@ export function CardInspector({
           <div className="inspector-art-fallback">{emblem
             ? <span className="emblem-placeholder" aria-hidden="true">◆</span> : <span>Card art unavailable</span>}</div>
         )}
-        {hasImage && showCurrentKeywords && isCurrentFace && <InspectorCardBadges keywords={keywords} counters={counters} stats={stats} />}
+        {hasImage && showCurrentKeywords && isCurrentFace && <InspectorCardBadges keywords={keywords} counters={counters} stats={stats} damage={card.dmg} />}
       </div>}
       {showArt && !previewOnly && cid && !card.fd && card.tok !== 1 && warmOriginal(value) && faces.map((_, index) => {
         if (index === projectedFace) return null;
@@ -729,7 +729,7 @@ export function CardInspector({
         {typeLine && <small>{typeLine}</small>}
         {commanderTax > 0 && <small>Commander tax +{commanderTax}</small>}
         {printingLabel(value) && <small className="printing-label">{printingLabel(value)}</small>}
-        {isCurrentFace && <CardConditions stats={stats} damage={card.dmg} tapped={Boolean(card.tap)}
+        {isCurrentFace && <CardConditions stats={stats} sick={card.summoning_sick === 1} damage={card.dmg} tapped={Boolean(card.tap)}
           counters={counters} temporaryStats={temporaryStats} statDetails={display.stats} compact={previewOnly} />}
         {showKeywords && <CurrentCardKeywords value={keywords}
           printed={showCurrentKeywords ? printedKeywordBaseline(card, definition) : undefined} />}

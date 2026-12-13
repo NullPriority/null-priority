@@ -3,7 +3,7 @@ import { choiceArtworkHeight, compactChoiceCardHeight } from "../src/tabletop/ch
 import { rendererForPath, tableRendererMode } from "../src/tabletop/tabletopRoute.ts";
 import { relatedCardDetails } from "../src/table/inspection/relatedCards.ts";
 import { visibleCardRules } from "../src/table/inspection/visibleCardRules.ts";
-import { faceHeight, guideHeight, layoutBoard, perspectiveBounds, perspectivePoint, placementFace, screenToWorld, tableSurface, worldToScreen, type SceneCard, type SceneSeat } from "../src/tabletop/scene/boardLayout.ts";
+import { faceHeight, guideHeight, layoutBoard, layoutPlayerBoard, layoutWatchBoard, perspectiveBounds, perspectivePoint, placementFace, screenToWorld, tableSurface, worldToScreen, type SceneCard, type SceneSeat } from "../src/tabletop/scene/boardLayout.ts";
 import assert from "node:assert/strict";
 import type { JsonValue } from "../src/generated/protocol.ts";
 import { combatCueEntities, planCombatCues, type BoardMotion } from "../src/tabletop/motion/planCues.ts";
@@ -17,7 +17,8 @@ import { resolutionPlan } from "../src/tabletop/motion/resolutionPlan.ts";
 import { styleFor, readEffects } from "../src/tabletop/motion/effectLibrary.ts";
 import { impactRows } from "../src/tabletop/impactRows.ts";
 import { projectedActivityEvents } from "../src/activityPresentation.ts";
-import { planOutcomeCues } from "../src/tabletop/motion/planOutcomeMotion.ts";
+import { departureSet } from "../src/tabletop/motion/publicDepartures.ts";
+import { departureNotice, planOutcomeCues } from "../src/tabletop/motion/planOutcomeMotion.ts";
 import { directPermanentDrops, planPermanentArrivals, sampleArrivalPose } from "../src/tabletop/motion/planPermanentArrivals.ts";
 import { acceptedSeatDepartures, outSeats } from "../src/tabletop/seatDeparture.ts";
 import { cardContactEdge, contactArrival, contactLength, contactRecoil, sampleContactPose, contactPress, strikeTransform, strikeTiming,windupLength } from "../src/tabletop/motion/contactPose.ts";
@@ -26,7 +27,7 @@ import { test } from "node:test";
 import { groupBattlefieldLands, layoutBattlefieldLane } from "../src/tabletop/battlefieldLayout.ts";
 import { liveBattlefieldGroup, selectBattlefieldGroup } from "../src/tabletop/battlefieldGroup.ts";
 import { nextPhase, nextPreviewVisit, openingVisit, togglePreviewStop } from "../src/tabletop/dev/previewPriority.ts";
-import { fanOpening, layoutFan, pickFanSlot, sweepFan } from "../src/tabletop/fanLayout.ts";
+import { fanOpening, layoutFan, pickFanSlot, spreadFan, sweepFan } from "../src/tabletop/fanLayout.ts";
 
 import { handZoneOffers } from "../src/handZoneOffers.ts";
 import type { ProjectedView } from "../src/protocol.ts";
@@ -43,8 +44,16 @@ test("the default application uses Meridian and retains Classic for explicit ver
 });
 import { selectTableSnapshot } from "../src/table/session/selectTableSnapshot.ts";
 import { sameTableEpoch, tableEpoch } from "../src/table/session/tablePort.ts";
-import { inspectableCards } from "../src/table/inspection/inspectableCards.ts";
+import { inspectableCards, readerCards } from "../src/table/inspection/inspectableCards.ts";
 import { activeInspection, endInspection, type InspectionTarget } from "../src/table/inspection/inspectionState.ts";
+import { BufferGeometry, Float32BufferAttribute, Vector3 } from "three";
+import { windTrain } from "../src/tabletop/scene/atlas/windTrain.ts";
+import { compassTravel, compassPose, compassNeedle } from "../src/tabletop/scene/atlas/harborCompass.ts";
+import { contacts, stoneHeight, speed, skipHeading } from "../src/tabletop/scene/atlas/moonSkip.ts";
+import { jet } from "../src/tabletop/scene/atlas/spillJets.ts";
+import { choiceOpponent, seatHasChoice, type ChoiceNavigation } from "../src/tabletop/scene/choiceNavigation.ts";
+import { windborne } from "../src/tabletop/scene/atlas/windborne.ts";
+import { dais } from "../src/tabletop/scene/atlas/dais.ts";
 import { worldFor, worldIds, worldSetting } from "../src/tabletop/scene/worlds.ts";
 import { isCompactPayment } from "../src/tabletop/compactPayment.ts";
 import { releaseLabel } from "../src/tabletop/handDrop.ts";
@@ -245,6 +254,216 @@ test("@T02 exposes only a presentation snapshot and rejects a substituted stream
   assert.ok(!sameTableEpoch(state.epoch, tableEpoch("game", current, 3)));
   assert.ok(!sameTableEpoch(state.epoch, { ...state.epoch, decision: "other" }));
   assert.ok(!sameTableEpoch(state.epoch, { ...state.epoch, revision: 5 }));
+});
+
+test("@T35 the reader tracks a selected source through payment without keeping an obsolete face", () => {
+  const spell = { id: "S1", n: "Counterspell" };
+  const ability = { id: "A1", n: "Vermin Gorger" };
+  const other = { id: "A2", n: "Elvish Mystic" };
+  const state = { inspection: { locked: false }, visibleCards: new Map([[ability.id, ability]]),
+    stack: [spell], tabletop: true, abilityRef: ability.id, inspected: null };
+  assert.equal(readerCards(state).inspectionTarget, ability);
+  assert.equal(readerCards({ ...state, inspection: { locked: false, card: other } }).inspectionTarget, other);
+  assert.equal(readerCards({ ...state, choice: other }).inspectionTarget, other);
+  const removed = { ...state, pinnedRef: ability.id, visibleCards: new Map(), inspected: ability };
+  assert.equal(readerCards(removed).inspectionTarget, spell);
+  assert.equal(readerCards(removed).pinnedCard, null);
+  assert.equal(readerCards({ ...removed, inspection: { locked: true } }).inspectionTarget, null);
+  assert.equal(readerCards({ ...state, tabletop: false, fallback: other }).inspectionTarget, other);
+});
+
+test("resolved spell fallback follows only the current public destination", () => {
+  const card = { id: "A40", n: "Public spell", cid: "00112233" };
+  const event = { id: 99, c: "stack.resolve", pub: true, source: { kind: "spell" },
+    motion: { v: 1, kind: "stack", ref: "S1", arrival: { seat: "A", zone: "gy", ref: card.id } } };
+  const snapshot = { ...view(), principal: "spectator", events: [event], state: { players: { A: { gy: [card] } } } };
+  assert.equal(inspectableCards(snapshot).resolved, card);
+  for (const changed of [{ ...event, pub: false }, { ...event, source: { kind: "ability" } },
+    { ...event, motion: { ...event.motion, v: 2 } }, { ...event, motion: { ...event.motion,
+      arrival: { ...event.motion.arrival, seat: "B" } } }]) {
+    assert.equal(inspectableCards({ ...snapshot, events: [changed] }).resolved, undefined);
+  }
+  for (const face of [{ ...card, fd: 1 }, { ...card, n: "?" }, { ...card, phased_out: 1 }]) {
+    assert.equal(inspectableCards({ ...snapshot, state: { players: { A: { gy: [face] } } } }).resolved, undefined);
+  }
+  for (const zone of ["ex", "known_top", "known_hand", "hand"]) {
+    const state = { players: { A: { [zone]: [card] } } };
+    assert.equal(inspectableCards({ ...snapshot, state, principal: "pilot:A" }).resolved, undefined);
+  }
+  assert.equal(inspectableCards({ ...snapshot, events: [event, { ...event, id: 100, motion: {} }] }).resolved, undefined);
+});
+
+test("@T14 the harbor spindle takes the short route and can redirect during the swing", () => {
+  for (const angle of [-3.11, -1.7, .32, 1.09, 3.1]) {
+    for (const target of [-3.13, -2.18, -.1, .89, 2.72, 3.12]) {
+      const travel = compassTravel(angle, 155*Math.sin(target), -155*Math.cos(target), 1);
+      assert.ok(Math.abs(travel) <= Math.PI);
+      assert.equal(compassPose(angle, travel, 0), angle);
+      const midway = compassPose(angle, travel, .23);
+      assert.equal(compassPose(midway, compassTravel(midway, 46, 22, 1), 0), midway);
+      const end = compassPose(angle, travel, .78);
+      assert.ok(Math.abs(Math.cos(end - target) - 1) < 1e-8);
+      assert.equal(end, compassPose(angle, travel, 1));
+    }
+  }
+  assert.ok(compassTravel(.2, 0, 0, 1) > 0);
+  const full = compassNeedle(false), compact = compassNeedle(true);
+  try {
+    assert.ok(compact.getAttribute("position").count < full.getAttribute("position").count);
+    for (const body of [full, compact]) {
+      const points = body.getAttribute("position");
+      assert.equal(points.count % 3, 0);
+      for (const attr of Object.values(body.attributes)) assert.ok(attr.array.every(Number.isFinite));
+      body.computeBoundingBox();
+      assert.ok(body.boundingBox!.max.z > 120 && body.boundingBox!.min.z < -180);
+    }
+  } finally { full.dispose(); compact.dispose(); }
+});
+
+test("@T14 the skipping stone lands at each wave and loses height on every bounce", () => {
+  let prior = Infinity;
+  for (let i=0; i<contacts.length; i++) {
+    const t = contacts[i];
+    assert.equal(stoneHeight(t), 0);
+    if (!i) continue;
+    assert.ok(speed * (t - contacts[i-1]) > 20);
+    const peak = stoneHeight((t + contacts[i-1]) / 2);
+    assert.ok(peak > 0 && peak < prior);
+    prior = peak;
+  }
+  for (const x of [-150,150]) for (const z of [-50,50]) {
+    const heading=skipHeading(x,z,3);
+    assert.ok(Math.cos(heading)*x+Math.sin(heading)*z < 0);
+  }
+  assert.equal(stoneHeight(.99), 0);
+});
+
+test("@T14 fountain streams break at the nozzle and clear the field when the water lands", () => {
+  const spray = windborne("lido")!;
+  try {
+    for (const serial of [1, 2, 3]) {
+      const {geometry}=spray;
+      spray.pose(0, serial);
+      assert.equal(geometry.drawRange.count, 0);
+      spray.pose(.4, serial);
+      const points=geometry.getAttribute("position");
+      const n=serial===3?7:5;
+      const stride=points.count/7;
+      assert.equal(geometry.drawRange.count, geometry.index!.count*n/7);
+      for(let i=0;i<n;i++){
+        const a=jet(i,serial);
+        const head=new Vector3().fromBufferAttribute(points,(i+1)*stride-1);
+        const u=Math.min(1,(.4-a.start)/a.flight);
+        assert.ok(Math.abs(head.x-(a.sourceX+u*a.dx))<.001);
+        assert.ok(Math.abs(head.z-(a.sourceZ+u*a.dz))<.001);
+        assert.ok(Math.abs(head.y-(1+4*a.height*u*(1-u)))<.001);
+        assert.ok(a.start+a.flight+.30<=1);
+      }
+      for (const t of [.1,.26,.42,.57,.7,.84,.99,1]) {
+        spray.pose(t,serial);
+        assert.ok(points.array.every(Number.isFinite));
+        assert.ok(geometry.getAttribute("normal").array.every(Number.isFinite));
+      }
+      assert.equal(geometry.drawRange.count, 0);
+    }
+  } finally { spray.dispose(); }
+});
+
+test("@T14 lifted scenery shares its vertex buffers and the wax walls meet as they rise", () => {
+  for (const world of ["paper", "tide", "hive"] as const) {
+    const lift = windborne(world)!;
+    try {
+      const geom = lift.geometry;
+      const points = geom.getAttribute("position");
+      for (const serial of [1,2,3]) for (const time of [.03,.14,.22,.36,.6,.85,1]) {
+        lift.pose(time,serial);
+        assert.equal(geom.getAttribute("position"), points);
+        assert.ok(points.array.every(Number.isFinite));
+        assert.ok(geom.getAttribute("normal").array.every(Number.isFinite));
+        assert.ok(geom.drawRange.count <= geom.index!.count);
+        if (world === "tide" && time>=.81) assert.equal(geom.drawRange.count,0);
+        if (world !== "hive") continue;
+        const count = serial === 3 ? 10 : 7;
+        const wall = points.count / 10;
+        let seams = 0;
+        // Opposite base vertices determine the physical center of each cell.
+        const center = (i: number) => new Vector3().fromBufferAttribute(points, i)
+          .add(new Vector3().fromBufferAttribute(points, i+3)).multiplyScalar(.5);
+        for (let a=0; a<count*wall; a+=wall) for (let b=0; b<a; b+=wall) {
+          const distance = center(a).distanceTo(center(b));
+          assert.ok(distance >= 16*Math.sqrt(3)-.001, "overlapping cells");
+          if (distance > 16*Math.sqrt(3)+.001) continue;
+          let shared = 0;
+          for (let i=a; i<a+6; i++) for (let j=b; j<b+6; j++) {
+            if (Math.hypot(points.getX(i)-points.getX(j),points.getZ(i)-points.getZ(j))>.001) continue;
+            assert.ok(Math.abs(points.getY(i+14)-points.getY(j+14)) < .002);
+            shared++;
+          }
+          assert.equal(shared, 2, "each shared wall has two meeting corners");
+          seams++;
+        }
+        assert.equal(seams, count===7 ? 12 : 18);
+      }
+    } finally { lift.dispose(); }
+  }
+});
+
+test("@T14 mechanical and living banks keep their pivots, share buffers and return to rest", () => {
+  for (const motion of [{}, {continuous:true}, {surge:.37}]) {
+    const mesh = new BufferGeometry();
+    const points = new Float32BufferAttribute([4,-5,7, 7,-2,11, 8,-3,7],3);
+    const normals = new Float32BufferAttribute([0,1,0, 1,0,0, 0,0,1],3);
+    mesh.setAttribute("position",points);
+    mesh.setAttribute("normal",normals);
+    const light = {uRimPhase:{value:0},uWorldEnergy:{value:0},uWake:{value:new Vector3()}};
+    const animate = windTrain(mesh,[{first:0,end:2,x:4,z:7,ratio:.43,...motion}],light);
+    const before = [...points.array], initial = [...normals.array];
+    for(let i=1;i<=100;i++){
+      light.uRimPhase.value=i/10;
+      light.uWorldEnergy.value=Math.sin(i*Math.PI/100);
+      animate();
+      assert.equal(points.getX(0),4);
+      assert.equal(points.getZ(0),7);
+      assert.equal(points.getY(1),-2);
+      assert.ok(Math.abs(Math.hypot(points.getX(1)-4,points.getZ(1)-7)-5)<1e-5);
+      assert.ok(Math.abs(Math.hypot(normals.getX(1),normals.getZ(1))-1)<1e-6);
+      assert.equal(points.updateRanges.length,1);
+      assert.equal(normals.updateRanges.length,1);
+      assert.deepEqual([...points.array.slice(6)],before.slice(6));
+      const version = points.version;
+      animate();
+      assert.equal(points.version,version);
+    }
+    assert.notDeepEqual([...points.array],before);
+    light.uRimPhase.value=light.uWorldEnergy.value=0;
+    animate();
+    assert.deepEqual([...points.array],before);
+    assert.deepEqual([...normals.array],initial);
+    mesh.dispose();
+  }
+});
+
+test("@T14 modeled floors stay beneath the card plane in both camera modes", () => {
+  for (const world of worldIds) for (const perspective of [false, true]) {
+    const width = perspective ? 2450 : 790, depth = perspective ? 1500 : 900;
+    const floor = dais(width, depth, world, perspective);
+    try {
+      const points = floor.getAttribute("position");
+      assert.ok(points.count > 1000 && floor.index && floor.index.count % 3 === 0, world);
+      for (const attribute of Object.values(floor.attributes)) {
+        assert.equal(attribute.count, points.count, world);
+        assert.ok(attribute.array.every(Number.isFinite), world);
+      }
+      assert.ok(floor.index.array.every(index => index < points.count));
+      floor.computeBoundingBox();
+      const { min, max } = floor.boundingBox!;
+      assert.ok(max.z <= 0 && max.z > min.z + 1, world + " must have relief without clipping through cards");
+      assert.ok(max.x >= width / 2 && min.x <= -width / 2);
+      assert.ok(max.y >= depth / 2 && min.y <= -depth / 2);
+    } finally {
+      floor.dispose();
+    }
+  }
 });
 
 test("meridian environments are shared by public match id and leave device overrides local", () => {
@@ -449,6 +668,171 @@ test("@T06 retains the four fixed wells, only occupied lanes and physical hit bo
     assert.ok(row.x >= 0 && row.y >= 0);
     assert.ok(row.x + row.width <= bounds.width && row.y + row.height <= bounds.height);
   }
+});
+
+test("@T08 choice navigation follows the eligible seat and preserves a deliberate seat override", () => {
+  const seat = (id: string): SceneSeat => ({
+    id, name:id, life:40, hand:7, accent:"#589",
+    zones:{cmd:{count:1},gy:{count:0},lib:{count:82},ex:{count:0}},
+    lanes:{creatures:[{id:id+"1",name:"Host",related:[
+      {placement:"side",card:{id:id+"2",name:"Equipment"}},
+    ]}], support:[],planeswalkers:[],lands:[]},
+  });
+  const [a,b,c,d] = ["A","B","C","D"].map(seat);
+  const choice = (refs:string[],selected:string[]=[]):ChoiceNavigation => ({
+    eligible:new Set(refs),selected:new Set(selected),payment:false,
+  });
+  assert.equal(choiceOpponent([b,c,d],b,choice(["C2"])),c);
+  assert.equal(choiceOpponent([b,c,d],b,choice(["C"])),c);
+  assert.equal(choiceOpponent([b,c,d],b,choice(["C2","B1"])),b);
+  assert.equal(choiceOpponent([b,c,d],b,choice(["C2"]),"D"),d);
+  assert.equal(choiceOpponent([b,c,d],b,choice(["A1"],["C1"])),c);
+  assert.equal(choiceOpponent([b,c,d],b,choice(["A1","stack","in-hand"])),b);
+  assert.equal(choiceOpponent([b,c,d],b),b);
+  assert.ok(!seatHasChoice({...a,retiring:true},new Set(["A1"])));
+});
+
+test("@T08 a paged payment keeps every group reachable and does not mutate the normal layout", () => {
+  const many = (id:string,n:number):SceneCard[] => Array.from({length:n},(_,i)=>({id:id+i,name:"Card "+i}));
+  const seat=(id:string):SceneSeat=>({
+    id, name:id, life:40, hand:8, accent:"#678",
+    zones:{cmd:{count:1},gy:{count:1},lib:{count:39},ex:{count:0}},
+    lanes:{creatures:many(id+"c",33),support:many(id+"s",8),planeswalkers:many(id+"w",2),lands:many(id+"l",7)},
+  });
+  const players=[seat("A"),seat("C")];
+  const normal=Object.freeze({"A:creatures":0,"C:creatures":1});
+  for(const perspective of [false,true]) for(const [width,height,clearance] of [[568,229,94],[844,299,94],[390,580,112],[1120,715,0],[3174,2035,0]]) {
+    const layout=(active?:ChoiceNavigation)=>clearance
+      ? layoutPlayerBoard({width,height},players,"A",normal,perspective,clearance,width>height,active)
+      : layoutBoard({width,height},players,"A",normal,perspective,width,0,0,active);
+    const idle=layout();
+    const choice:ChoiceNavigation={source:"Ac0",eligible:new Set(["Ac32"]),selected:new Set(["Cc32"]),payment:true};
+    const paying=layout(choice);
+    const seen = new Set<string>();
+    for (const ref of ["Ac0","Ac32","Cc32"]) assert.equal(paying.cards.filter(c=>c.card?.id===ref).length,1,ref+" at "+width);
+    const lane=paying.lanes.find(l=>l.key==="A:creatures")!;
+    assert.equal(lane.choices?.[lane.current].eligible,1);
+    for(let page=0;page<lane.pages;page++){
+      const manual=layout({...choice,pages:{[lane.key]:page}});
+      assert.equal(manual.lanes.find(l=>l.key===lane.key)?.current,page);
+      const cards=manual.cards.filter(c=>c.laneKey===lane.key);
+      assert.equal(new Set(cards.map(c=>c.key)).size,cards.length);
+      for(const card of cards) {
+        seen.add(card.card!.id);
+        assert.ok(card.x+card.width<=lane.x+lane.width+.01 && card.y+card.height<=lane.y+lane.height+.01);
+      }
+    }
+    assert.equal(seen.size,33);
+    assert.deepEqual(layout(),idle);
+  }
+});
+
+test("@T08 a choice can reveal a stacked attachment or tapped land on another page", () => {
+  const many = (id:string,n:number):SceneCard[] => Array.from({length:n},(_,i)=>({id:id+i,name:"Card "+i}));
+  const make=(id:string):SceneSeat=>({
+    id,name:id,life:40,hand:4,accent:"#ccc",
+    zones:{cmd:{count:0},lib:{count:36},ex:{count:0},gy:{count:3}},
+    lanes:{creatures:[...many(id+"c",26),{id:id+"h",name:"Host",related:[
+      {placement:"side",card:{id:id+"a",name:"Aura"}},
+      {placement:"side",card:{id:id+"e",name:"Equipment"}},
+    ]}],lands:[...many(id+"u",13),...many(id+"t",15).map(c=>({...c,tapped:true}))],support:[],planeswalkers:[]},
+  });
+  const states=[make("A"),make("B"),make("C"),make("D")];
+  const output=layoutBoard({width:1126,height:716},states,"A",{},true,1126,0,0,
+    {eligible:new Set(["Ce","Ct14"]),selected:new Set(),payment:false});
+  const byRef=(id:string)=>output.cards.find(c=>c.card?.id===id);
+  assert.equal(byRef("Ce")?.relation?.host,"Ch");
+  assert.equal(byRef("Ce")?.stack?.length,2);
+  assert.ok(byRef("Ch"));
+  assert.equal(byRef("Ct14")?.laneKey,"C:lands:tapped");
+  assert.ok(output.lanes.find(l=>l.key==="C:lands:tapped")!.current>0);
+  assert.equal(output.lanes.find(l=>l.key==="C:lands:untapped")!.current,0);
+});
+
+test("@T18 compact players retain the same local drop zone and usable lands on rotation", () => {
+  const player=(id:string):SceneSeat=>({
+    id, name:"Seat "+id, life:40, hand:7, accent:"#81e0cd",
+    zones:{cmd:{count:1},ex:{count:0},lib:{count:91},gy:{count:1}},
+    lanes:{creatures:[{id:id+"1",name:"Creature"}],support:[],planeswalkers:[],
+      lands:[{id:id+"2",name:"Forest",tapped:true}]},
+  });
+  for (const [width,height,clearance] of [[320,359,112],[390,639,112],[568,229,94],[844,299,94],[960,408,110]]) {
+    const size={width,height}, pair=width>height;
+    for (const perspective of [true,false]) {
+      const field=layoutPlayerBoard(size,[player("C"),player("A")],"A",{},perspective,clearance,pair);
+      assert.deepEqual(field.seats.filter(s=>s.local).map(s=>s.seat.id),["A"]);
+      assert.equal(field.cards.filter(c=>c.zone).length,8);
+      assert.equal(field.cards.filter(c=>c.lane==="lands").length,2);
+      assert.equal(field.cards.filter(c=>c.lane==="creatures").length,2);
+      const a=field.seats.find(s=>s.local)!, c=field.seats.find(s=>!s.local)!;
+      if(pair)assert.ok(a.x+a.width<=c.x);
+      else assert.ok(a.y>=c.y+c.height);
+      for(const item of field.cards) {
+        const b=perspective ? perspectiveBounds(item,size,placementFace(item)) : item;
+        const context=JSON.stringify({size,perspective,item:item.key,b});
+        assert.ok(b.x>=-1 && b.y>=-1 && b.x+b.width<=width+1 && b.y+b.height<=height-clearance+1,context);
+        assert.ok(b.width>=16 && b.height>=18,context);
+      }
+    }
+  }
+});
+
+test("@T03 the raised touch card and neighboring hit areas clear the paging controls", () => {
+  const gutter=104;
+  const landscape=layoutFan({width:386,height:229,referenceHeight:320,maximumSlots:7,
+    pageWidth:gutter,leftInset:gutter,preferredCenter:284},8,0,0);
+  for (const {index} of landscape.slots) {
+    const spread=spreadFan(landscape,386,index,gutter);
+    const selected=spread.slots.find(slot=>slot.index===index)!;
+    assert.ok(selected.liftX-spread.width*selected.liftScale/2>=gutter);
+    assert.ok(selected.liftX+spread.width*selected.liftScale/2<=386);
+    assert.ok(spread.slots.every(slot=>slot.hitLeft>=gutter && slot.hitRight>slot.hitLeft));
+  }
+  const portrait=layoutFan({width:320,height:359,referenceHeight:568,maximumSlots:7,liftInset:122},8,1,0);
+  for(const slot of portrait.slots) {
+    assert.ok(slot.liftTop>=31 && slot.liftTop+portrait.height*slot.liftScale<=359-122+1);
+  }
+});
+
+test("@T18 every spectator station keeps its public cards, hand and four zones on one surface", () => {
+  const seats = [..."ABCD"].map((id): SceneSeat => ({
+    id, name: "Seat " + id, hand: 7, life: 40, accent: "#87dcba",
+    lanes: {
+      creatures: Array.from({ length: 9 }, (_, i) => ({ id: id + i, name: "Creature " + i })),
+      support: [], planeswalkers: [], lands: [{ id: id + "land", name: "Forest", tapped: id === "C" }],
+    },
+    zones: { ex: { count: 0 }, lib: { count: 91 }, cmd: { count: 1 }, gy: { count: 2 } },
+  }));
+  for (const size of [{width:320,height:425},{width:390,height:705},{width:568,height:181},
+    {width:844,height:244},{width:768,height:888},{width:1199,height:680}]) {
+    for (const perspective of [false, true]) for (const count of [2,3,4]) {
+      const layout = layoutWatchBoard(size, seats.slice(0,count), {}, perspective, 0);
+      assert.equal(layout.seats.length, count);
+      const seatsByID = new Set(layout.seats.map(s => s.seat.id));
+      assert.equal(seatsByID.size, count);
+      for (const {seat} of layout.seats) {
+        const cards = layout.cards.filter(row => row.seat === seat.id);
+        assert.equal(cards.filter(row => row.zone).length, 4);
+        assert.ok(cards.some(row => row.lane === "creatures" && row.height >= 20));
+        assert.ok(cards.some(row => row.lane === "lands" && row.width >= 14));
+        for (const card of cards) {
+          const rect = perspective ? perspectiveBounds(card, size, placementFace(card)) : card;
+          assert.ok(rect.x >= -1 && rect.y >= -1 && rect.x+rect.width <= size.width+1 && rect.y+rect.height <= size.height+1,
+            JSON.stringify({ size, count, perspective, card: card.key, rect }));
+        }
+      }
+    }
+  }
+});
+
+test("@T15 compact spells fit an open slot inside the caster's board or stay in the stack", () => {
+  const caster = { x: 282, y: 0, width: 117, height: 176 };
+  const obstacle = { ...caster, height: 30 };
+  const lands = { ...caster, y: 95, height: 75 };
+  const slot = tableauSpace(568, 176, [obstacle, lands], 0, caster);
+  assert.ok(slot && slot.x >= caster.x && slot.x + slot.width <= caster.x + caster.width);
+  assert.ok(slot.width >= 44 && slot.y > obstacle.height && slot.y + slot.height < lands.y);
+  assert.equal(tableauSpace(568, 176, [caster], 0, caster), undefined);
 });
 
 test("@T06 keeps the zone wells fixed while making room for sparse and dense battlefields", () => {
@@ -694,6 +1078,82 @@ test("an Out marker follows the authorized seat and an animation needs a new pub
   const rewind = view(2, { A: { in: 1 }, B: { in: 1 } }, undefined, "pilot:A", true, "restored");
   assert.deepEqual([...acceptedSeatDepartures(watched, rewind)], []);
   assert.deepEqual(outSeats(rewind.view), []);
+});
+
+test("@T15 public moves preserve 36 confirmed faces beyond the 24-row live tail", () => {
+  const source = {v:1, kind:"spell", label:"Valley Shatter"};
+  const spell = {id:"S7", n:source.label, kind:"spell", ctl:"A", cid:"spell-id"};
+  const cards = Array.from({length:36}, (_,i)=>({id:"B"+i, n:"Boulder "+i, cid:"print-"+i}));
+  const moves = cards.map(c=>({ref:c.id, seat:"B", to:"gy"}));
+  const batch = {id:38, c:"effect.permanent.destroy_set", pub:true, a:"A", source, departure_cues:{v:1, cards:moves}};
+  const end = {id:39, c:"stack.resolve", a:"A", pub:true, source, motion:{v:1, kind:"stack", ref:"S7",
+    arrival:{ref:"A01",seat:"A",zone:"gy"}}};
+  const events:ProjectedView["events"] = [...cards.slice(-22).map((card,j)=>({
+    id:16+j, pub:true, c:"permanent.destroyed", cards:[card], source,
+    motion:{kind:"depart",v:1,to:"gy",seat:"B",ref:card.id},
+  })),batch,end];
+  const frame = (rev:number, players:JsonValue, stack:JsonValue[], rows:ProjectedView["events"]):BoardMotion => ({
+    scope:"match",view:{principal:"spectator",timeline:"live",state:{players,stack},
+      viewHash:String(rev),viewRevision:rev,packetNumber:rev,events:rows,decision:null,definitions:{}},
+  });
+  const players = {A:{gy:[{id:"A01",cid:spell.cid,n:spell.n}]},B:{bf:[],gy:cards}};
+  const before=frame(7,{A:{gy:[]},B:{bf:cards}},[spell],[]);
+  const current=frame(8,players,[],events);
+  const [act]=resolutionPlan(before,current,new Set(cards.map(c=>c.id)));
+  assert.equal(act.family,"sweep");
+  assert.equal(act.total,36);
+  assert.equal(act.targets.length,36);
+  assert.equal(resolutionPlan(before,current)[0].targets.length,24);
+  const [page]=resolutionPlan(before,current,new Set(["B34","B35"]));
+  assert.equal(page.total,36);
+  assert.deepEqual(page.targets.map(t=>t.ref),["B34","B35"]);
+  assert.equal(departureNotice(planOutcomeCues(before,current)),"36 permanents destroyed.");
+  const feed=projectedActivityEvents(current.view);
+  const compact=impactRows(feed,events,players);
+  assert.equal(compact.length,1);
+  assert.equal(compact[0].move?.moved.length,36);
+  assert.deepEqual(compact[0].move?.bySeat,[["B",36]]);
+  assert.equal(impactRows(feed,events).length,24);
+  assert.deepEqual(resolutionPlan(before,{...current,scope:"reconnected"}),[]);
+  assert.deepEqual(departureSet({...batch,pub:false},players),[]);
+  assert.deepEqual(departureSet({...batch,departure_cues:{v:1,cards:[moves[0],moves[0]]}},players),[]);
+  assert.deepEqual(departureSet(batch,{...players,B:{gy:cards.slice(1)}}),[]);
+  assert.deepEqual(departureSet(batch,{...players,B:{gy:[{...cards[0],fd:1},...cards.slice(1)]}}),[]);
+  assert.deepEqual(departureSet(batch,{...players,B:{gy:cards,bf:[cards[0]]}}),[]);
+});
+
+test("@T15 duplicate counter entries collapse only with a linked public placement", () => {
+  const rows = [{id:1, c:"counter.add", pub:true}, {id:2, c:"replacement.apply", pub:true,counter_event:1}];
+  const feed = rows.map(e => ({id:e.id, code:e.c, actor:null, summary:"Counter", importance:1}));
+  assert.equal(impactRows(feed,rows).length,1);
+  assert.equal(impactRows(feed,[rows[0],{...rows[1],counter_event:0}]).length,2);
+  assert.equal(impactRows(feed,[{...rows[0],pub:false},rows[1]]).length,2);
+  assert.equal(impactRows(feed.slice(1),rows).length,1);
+});
+
+test("@T15 an exile receipt preserves a survivor and unrelated token creation", () => {
+  const a={id:"A01",n:"Visitor",cid:"1"},b={id:"A02",n:"Summoner",cid:"2"};
+  const survivor = {id:"A03",n:"Unmoved",cid:"3"};
+  const members=[a,b].map(card=>({ref:card.id,seat:"A",to:"ex"}));
+  const batch={id:4,c:"effect.public_zone_move_set",a:"A",pub:true,departure_cues:{v:1,cards:members}};
+  const players={A:{ex:[a,b],bf:[survivor]}};
+  const frame=(seq:number,seats:JsonValue,events:ProjectedView["events"]):BoardMotion=>({scope:"same",view:{
+    principal:"pilot:A",timeline:"live",viewHash:String(seq),viewRevision:seq,packetNumber:seq,
+    state:{players:seats,stack:[]},decision:null,events,definitions:{},
+  }});
+  const now=frame(2,players,[batch,{id:5,c:"token.create",a:"A",pub:true,s:"Created one token."}]);
+  const before=frame(1,{A:{bf:[a,b,survivor]}},[]);
+  assert.equal(departureNotice(planOutcomeCues(before,now)),"2 permanents exiled.");
+  const [act]=resolutionPlan(before,now);
+  assert.equal(act.family,"banish");
+  assert.equal(act.sourceRef,"");
+  assert.deepEqual(act.targets.map(row=>row.ref),[a.id,b.id]);
+  const feed=impactRows(projectedActivityEvents(now.view),now.view.events,players);
+  assert.equal(feed.length,2);
+  assert.equal(feed[0].move?.destination,"ex");
+  assert.equal(feed[1].code,"token.create");
+  assert.deepEqual(departureSet({...batch,c:"zone.move"},players),[]);
+  assert.deepEqual(departureSet({...batch,departure_cues:{v:1,cards:[{...members[0],to:"gy"}]}},players),[]);
 });
 
 test("@T34 an attributed mass hit uses only the confirmed public cards, including a survivor", () => {

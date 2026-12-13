@@ -12,8 +12,9 @@ import {
 } from "three";
 import { pacing } from "../motion/effectLibrary";
 import type { Act } from "../motion/useResolution";
+import { fracturePaths } from "./fracturePaths";
 import { SweepFront } from "./SweepFront";
-import { ResolutionCards, type Leases } from "./ResolutionCards";
+import { ResolutionCards, spellApproach, type Leases } from "./ResolutionCards";
 import { pitch } from "./boardLayout";
 import { streakFragment, streakVertex } from "./arrivalShaders";
 
@@ -63,6 +64,7 @@ function Choreography({ act, textures }: { act: Act; textures: Leases }) {
     dust = useRef<InstancedMesh>(null);
   const { focus, marks, plan, nonce, palette, scale: u } = act;
   const { hot, light, haze, form } = palette;
+  const faults = useMemo(() => fracturePaths(act), [act]);
   const parts = useMemo(
     () => ({
       object: new Object3D(),
@@ -85,7 +87,10 @@ function Choreography({ act, textures }: { act: Act; textures: Leases }) {
     if(act.sourceWidth)canvas.dataset.heroPickup="tableau";
     if(plan.copy)canvas.dataset.copyCue=plan.sourceRef;
     canvas.dataset.skin = form;
-    if (act.wave) canvas.dataset.sweepSize = String(plan.total);
+    if (act.wave) {
+      canvas.dataset.sweepSize = String(plan.total);
+      canvas.dataset.sweepSlots = String(marks.length);
+    }
     invalidate();
     return () => {
       marker("cancel");
@@ -97,6 +102,7 @@ function Choreography({ act, textures }: { act: Act; textures: Leases }) {
         delete canvas.dataset.skin;
         delete canvas.dataset.spellStrike;
         delete canvas.dataset.sweepSize;
+        delete canvas.dataset.sweepSlots;
       }
       invalidate();
     };
@@ -161,19 +167,22 @@ function Choreography({ act, textures }: { act: Act; textures: Leases }) {
     const impact = act.impact;
     const charging = soft((age - 145) / 207) * (1 - soft((age - (act.wave ? 427 : 710)) / 215));
     if (act.hero && charging > 0) {
+      const approach = spellApproach(act, age);
+      const centre = tmp.copy(act.source).lerp(focus, approach);
+      centre.y += u * (.53 * Math.sin(Math.PI * approach) + .022 * Math.sin(Math.max(0, age - 390) * .006));
       const quantity = plan.family === "fizzle" ? 5 : 18;
       for (let i = 0; i < quantity; i++) {
         const angle = (i * tau) / quantity + age * 0.004;
         const mag = 0.76 + 0.25 * noise(i);
         a.set(
-          focus.x + Math.cos(angle) * u * mag,
-          focus.y + u * (0.18 + 0.39 * Math.sin(angle + age * 0.006)),
-          focus.z + u * 1.26 * mag * Math.sin(angle),
+          centre.x + Math.cos(angle) * u * mag,
+          centre.y + u * (0.18 + 0.39 * Math.sin(angle + age * 0.006)),
+          centre.z + u * 1.26 * mag * Math.sin(angle),
         );
         glow(a, u * (0.078 + 0.17 * noise(i + nonce)) * charging, i % 2 ? light : haze, 0.95, 0.51, angle);
       }
-      glow(focus, u * 2.65, haze, charging * 0.25);
-      if (!act.wave) ring(focus, -0.06 * u, u * (0.68 + 0.12 * charging), 1.31, 0.98 * charging, true);
+      glow(centre, u * 2.3, haze, charging * .18);
+      if (!act.wave) ring(centre, -0.06 * u, u * (0.68 + 0.12 * charging), 1.31, 0.98 * charging, true);
     }
     if (plan.family === "damage") {
       const phase=age < pacing.gather ? "charging" : age < impact ? "flight" : "afterglow";
@@ -191,13 +200,13 @@ function Choreography({ act, textures }: { act: Act; textures: Leases }) {
     }
     const wide = act.wave;
     if (
-      wide && plan.family !== "damage" && plan.family !== "blast" &&
+      plan.family === "sweep" &&
       age >= impact + 90 &&
       !jolt.current &&
       marks.length >= 3 &&
       world.matchMedia("(prefers-reduced-motion: no-preference)").matches
     ) {
-      // Only non-damage board wipes can move the tabletop.
+      // Only the fracture of a mass destruction can move the tabletop.
       // The rail, input controls, and text anchors never move.
       const weight = Math.min(5.5, act.size.height * 0.0031);
       const kick = (dx: number, dy: number) => ({
@@ -215,7 +224,18 @@ function Choreography({ act, textures }: { act: Act; textures: Leases }) {
         { duration: 235, easing: "ease-out" },
       );
     }
-    if (wide && age > impact - 105 && age < impact + 355) {
+    if (faults.length && age > impact) {
+      for (const cut of faults) {
+        const since = age - impact - cut.start;
+        if (since < 0 || since >= 445) continue;
+        const fade = 1 - soft(since / 445);
+        const thickness = cut.width * (.24 + .76 * fade);
+        b.copy(cut.from).lerp(cut.to, Math.min(1,since / Math.max(1,cut.end-cut.start)));
+        beam(cut.from, b, thickness * 2.6, haze, .21 * fade);
+        beam(cut.from, b, thickness, since < 100 ? hot : light, .86 * fade);
+      }
+    }
+    if (plan.family === "blast" && age > impact - 105 && age < impact + 355) {
       const k = clamp((age - impact + 105) / 460);
       const power = Math.sin(Math.PI * k);
       for (let i = 0; i < 37; i++) {
@@ -232,6 +252,7 @@ function Choreography({ act, textures }: { act: Act; textures: Leases }) {
       }
     }
     for (const [j, m] of marks.entries()) {
+      if (j >= pacing.maxRows && m.kind === "card") continue;
       const hit = impact + m.delay;
       const t = clamp((age - hit + 349) / 349);
       const effect = m.effect;
@@ -337,12 +358,40 @@ function Choreography({ act, textures }: { act: Act; textures: Leases }) {
           a.z -= size * .44 * Math.sin(pitch);
           glow(a, size * (1.16 + .74 * pulse), haze, .78 * fade);
         } else {
-          glow(target, size * (1.16 + 0.89 * pulse), haze, 0.79 * fade);
-          glow(target, size * (0.41 + 0.8 * pulse), light, 0.56 * fade);
+          const gain = wide ? portal ? .28 : isDamage ? .72 : .47 : 1;
+          glow(target, size * (1.16 + 0.89 * pulse), haze, 0.79 * gain * fade);
+          glow(target, size * (0.41 + 0.8 * pulse), light, 0.56 * gain * fade);
         }
         // Each outcome has a silhouette as well as a tint. All line work
         // shares the existing bounded batch, including during a large wipe.
-        if(effect==="counter"&&k<.8){
+        if (wide && portal) {
+          // Draw the light up from the exact footprint. A few fine threads
+          // share a narrow shaft; no circles extending onto the next card.
+          const rise = soft(k * 1.66);
+          const collapse = 1 - soft(k * 1.75);
+          const halfWidth = (m.tapped ? m.depth * Math.cos(pitch) : size) * .42;
+          for (let strand = 0; strand < 5; strand++) {
+            const position = (strand - 2) / 2;
+            const h = size * (.30 + .94 * rise) * (.57 + .43 * noise(nonce + j*17 + strand));
+            const offset = position * halfWidth * collapse;
+            const z = target.z + .14 * size * Math.sin(j*7 + strand);
+            a.set(target.x + offset, target.y + .04 * size, z);
+            b.set(target.x + offset * .62 + .12 * size * rise, target.y + h, z - .24 * size * rise);
+            const weight = pulse * fade;
+            beam(a, b, size * (strand===2 ? .024 : .009) * weight, strand===2 ? hot : light, .9*weight);
+            glow(b, size * .16 * pulse, light, .63 * fade, .32, Math.PI/2);
+          }
+          glow(target, size * 1.3 * pulse, haze, .46 * fade, .28, Math.PI/2);
+        } else if (wide && effect==="destroy" && !isDamage) {
+          // Unequal short spurs let the slab break where the crack lands.
+          for(let i=0;i<4;i++){
+            const angle = .87 + .5*Math.PI*i + .32*noise(j*61+i);
+            const reach = size * (.48 + .51*noise(nonce+j*9+i))*soft(k*5);
+            a.set(target.x, target.y, target.z);
+            b.set(target.x+reach*Math.cos(angle), target.y+.018*size, target.z+reach*Math.sin(angle));
+            beam(a, b, size*.023*fade, i%2 ? light : hot, .82*fade);
+          }
+        } else if(effect==="counter"&&k<.8){
           for(const side of [-1,1]){
             const sweep=soft(k*7);
             const pt=(v:Vector3,t:number)=>v.set(target.x+size*t,target.y+size*.21,target.z+side*t*size*1.28);
@@ -383,7 +432,7 @@ function Choreography({ act, textures }: { act: Act; textures: Leases }) {
             beam(a,b,size*.018*fade,light,fade*.67);
           }
         }
-        if (effect === "destroy" || effect === "counter") {
+        if ((effect === "destroy" && !wide) || effect === "counter") {
           for (let n = 0; n < 6; n++) {
             const ray = (tau * n) / 6 + nonce;
             a.copy(target);
@@ -395,7 +444,7 @@ function Choreography({ act, textures }: { act: Act; textures: Leases }) {
             beam(a, b, size * 0.021 * fade, light, fade);
           }
         }
-        if (portal || effect === "restore" || effect === "enhance") {
+        if ((portal && !wide) || effect === "restore" || effect === "enhance") {
           const radius = size * (portal ? 0.91 * (1 - k ** 2) : 0.47 + k * 0.51);
           if (m.kind === "card") {
             // The outer trace lies on the same XZ plane as the resting slab.
@@ -410,11 +459,11 @@ function Choreography({ act, textures }: { act: Act; textures: Leases }) {
             ring(target, 9, radius * .88, 1.27, fade);
           }
         }
-        const amount = wide ? Math.min(16, Math.floor(208 / Math.max(1, marks.length))) : 22;
+        const amount = wide ? Math.min(portal ? 5 : 16, Math.floor(208 / Math.max(1, marks.length))) : 22;
         for (let i = 0; i < amount; i++) {
           const angle = tau * (i / amount) + nonce * 0.43;
           const launch = m.kind === "seat" ? .22 + .82 * Math.sqrt(k) : Math.sqrt(k);
-          const drift = (0.68 + noise(i + j) * 0.72) * size * (portal ? 1 - k : launch);
+          const drift = (0.68 + noise(i + j) * 0.72) * size * (portal ? (wide ? .35 : 1) * (1 - k) : launch);
           const rotation = angle + (portal ? 3.53 * k : 0.32 * k);
           a.set(
             target.x + drift * Math.cos(rotation),

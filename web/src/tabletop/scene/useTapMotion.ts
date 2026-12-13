@@ -8,6 +8,7 @@ import { pitch, placementFace, rectCenter, screenToWorld, type BoardLayout, type
 type Track = { from: TapPose; to: TapPose; last: number; elapsed: number; destination: string; lift: number; sx: number; sz: number };
 type Presented = { motion?: BoardMotion; layout: BoardLayout; size: Size; perspective?: boolean };
 const maxTurningSlabs = 12;
+const measureTap = import.meta.env.DEV || import.meta.env.VITE_TABLETOP_METRICS === "1";
 
 function pose(row: CardPlacement, size: Size): TapPose {
   const [x, , z] = screenToWorld(rectCenter(row), size, placementFace(row));
@@ -55,7 +56,7 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
       for (const [key, track] of tracks.current) place(nodes.current.get(key), track.to, track.to);
       tracks.current.clear();
       delete canvas.dataset.turning;
-      if (import.meta.env.DEV) delete canvas.dataset.tapMotion;
+      if (measureTap) delete canvas.dataset.tapMotion;
       invalidate();
     }
     owner.document.addEventListener("visibilitychange", clear);
@@ -80,7 +81,7 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
       for (const [key, track] of tracks.current) place(nodes.current.get(key), track.to, track.to);
       tracks.current.clear();
       delete canvas.dataset.turning;
-      if (import.meta.env.DEV) delete canvas.dataset.tapMotion;
+      if (measureTap) delete canvas.dataset.tapMotion;
       return;
     }
     if (!advance && !tracks.current.size) return;
@@ -124,7 +125,7 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
       place(nodes.current.get(key), track.from, track.to, track, 0);
       tracks.current.set(key, track);
     }
-    if (import.meta.env.DEV) {
+    if (measureTap) {
       if (starts.size) canvas.dataset.tapMotion = JSON.stringify([...starts].map(([ref, track]) => ({ ref, from: track.from, to: track.to })));
       else if (!tracks.current.size) delete canvas.dataset.tapMotion;
     }
@@ -148,7 +149,7 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
     if (tracks.current.size) invalidate();
     else {
       delete canvas.dataset.turning;
-      if (import.meta.env.DEV) delete canvas.dataset.tapMotion;
+      if (measureTap) delete canvas.dataset.tapMotion;
     }
   });
 

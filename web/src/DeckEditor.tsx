@@ -711,7 +711,7 @@ export function DeckEditor({
                 {token && <small>{[token.faces?.map((face) => tokenFaceLabel(face, true)).join(" // "), "From " + token.sources.join(", ")].filter(Boolean).join(" · ")}</small>}
                 {rulesReviewRows?.has(index) && <small className="deck-rules-status">Rules review needed</small>}
                 {artwork?.selectedImagePath
-                  ? artwork.selectedDisplayName && <small className="workspace-row-artwork-status">{artwork.selectedDisplayName}</small>
+                  ? artwork.selectedDisplayName && artwork.selectedDisplayName !== value.name && <small className="workspace-row-artwork-status">{artwork.selectedDisplayName}</small>
                   : artwork?.approved && <small className="workspace-row-artwork-status">Approved artwork available</small>}
                 {tags.length > 0 && <span className="deck-row-tags">
                   {tags.map((tag) => <span key={tag} data-review-role={tag.startsWith("role:") || undefined}>{tagGroupLabel(tag)}</span>)}

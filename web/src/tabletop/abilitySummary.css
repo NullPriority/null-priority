@@ -145,11 +145,16 @@
 .game-shell[data-tabletop] [data-ability="picker"] > header h2 { flex: 1; }
 .ability-window {
   width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px .6em;
   font: 600 .85em/1.35 system-ui, sans-serif;
   padding-top: .22em;
   color: #c4ced4;
 }
-.ability-window[data-ready] { color: #83e1c8; }
+.ability-window [data-ready] { color: #83e1c8; }
 .game-shell[data-tabletop] .ability-options > button {
   padding: .48em .6em;
   gap: .58em;
@@ -234,7 +239,7 @@
   justify-content: flex-start;
 }
 .game-shell[data-tabletop] .action-picker-options > button:has(.ability-summary):hover { border-color: #e2c389; background: #193545; }
-.game-shell[data-tabletop] .decision-dock form[data-ability] :is(.choice-submit-row, .x-target-actions, footer:not(:has(.x-target-actions))) {
+.game-shell[data-tabletop] .decision-dock form[data-ability] :is(.choice-submit-row, .x-target-actions, :not(.x-target-draft) > footer) {
   display: grid;
   gap: .36em;
   grid-template-columns: minmax(0, .8fr) minmax(0, 1.25fr);
@@ -243,7 +248,7 @@
   padding: .25em .6em .52em;
   background: transparent;
 }
-.game-shell[data-tabletop] .decision-dock form[data-ability] :is(.choice-submit-row, .x-target-actions, footer:not(:has(.x-target-actions))) > button {
+.game-shell[data-tabletop] .decision-dock form[data-ability] :is(.choice-submit-row, .x-target-actions, :not(.x-target-draft) > footer) > button {
   width: 100%;
   min-width: 0;
   min-height: 2.85em;
@@ -258,11 +263,11 @@
   color: #f0e8d7;
   background: #1a2e3b;
 }
-.game-shell[data-tabletop] .decision-dock form[data-ability] :is(.choice-submit-row, .x-target-actions, footer:not(:has(.x-target-actions))) > button[type="submit"] {
+.game-shell[data-tabletop] .decision-dock form[data-ability] :is(.choice-submit-row, .x-target-actions, :not(.x-target-draft) > footer) > button[type="submit"] {
   color: #14202a;
   background: #edc88b;
 }
-.game-shell[data-tabletop] .decision-dock form[data-ability] :is(.choice-submit-row, .x-target-actions, footer:not(:has(.x-target-actions))) > button[type="submit"]:disabled {
+.game-shell[data-tabletop] .decision-dock form[data-ability] :is(.choice-submit-row, .x-target-actions, :not(.x-target-draft) > footer) > button[type="submit"]:disabled {
   opacity: 1;
   background: #243a46;
   color: #c2ede6;
@@ -271,7 +276,7 @@
 }
 .game-shell[data-tabletop] .decision-dock form[data-ability] button:enabled:hover { filter: brightness(1.14); }
 .game-shell[data-tabletop] form[data-ability] :is(footer, .choice-submit-row) button:focus-visible { outline: 2px solid #8ceafe; outline-offset: -3px; }
-.game-shell[data-tabletop] form[data-ability] > footer:has(.x-target-actions) { padding: 0; }
+.game-shell[data-tabletop] form.x-target-draft[data-ability] > footer { padding: 0; }
 .game-shell[data-tabletop] form[data-ability] .x-target-summary { padding: .24em .55em .48em; }
 .game-shell[data-tabletop] form[data-ability] .draft-steps > button {
   text-transform: none;

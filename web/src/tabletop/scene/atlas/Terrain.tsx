@@ -1,101 +1,129 @@
-import { useEffect, useMemo } from "react";
-import { MeshStandardMaterial, PlaneGeometry, type Texture, type Material } from "three";
+import type {RefObject} from "react";
+import type {Splash} from "./WorldMoment";
+import {useFrame,useThree} from "@react-three/fiber";
+import {GroveWind} from "./GroveWind";
+import {groundcraft} from "./groundcraft";
+import type {BankLight} from "./bankLight";
+import { useEffect, useMemo, useRef } from "react";
+import { compassTravel, compassPose, compassNeedle } from "./harborCompass";
+import { floorDepth } from "./threads";
+import { DoubleSide, MeshStandardMaterial, PlaneGeometry, type Texture, type Material, type BufferGeometry, type Mesh } from "three";
 import {worlds,type World} from "../worlds";
 
-const aquatic=new Set(["tide","lido","reef","jade"]);
-const celestial=new Set(["transit","orrery","eclipse"]);
-const masonry=new Set(["maple","storm","rose","forge","crypt","dune","clock","library","voyage"]);
-const mix=(x:number)=>{const t=Math.min(1,Math.max(0,x));return t*t*(3-2*t);};
-const random=(x:number,y:number)=>{const h=Math.sin(x*25.817+y*81.65)*13271.38;return h-Math.floor(h);};
-function folded(x:number,y:number){
-  const a=Math.floor(x),b=Math.floor(y),u=mix(x-a),v=mix(y-b);
-  return (random(a,b)*(1-u)+random(a+1,b)*u)*(1-v)+(random(a,b+1)*(1-u)+random(a+1,b+1)*u)*v;
+import {beds} from "./substrate";
+import {dais} from "./dais";
+import {filigree} from "./filigree";
+
+export function sculptFloor(width:number,depth:number,world:World|undefined,pitched=true){
+  return world?dais(width,depth,world,pitched):new PlaneGeometry(width,depth);
 }
-// Profile each 46-unit timber on the same pitch as the floor worker. The
-// recess, bevels and crowns are real geometry under the cards. Keeping
-// the crests below the hinge plane prevents depth fighting with tap motion.
-function quarterdeck(width:number, depth:number) {
-  const runs=35, courses=width>2020 ? 60 : 39;
-  const profile=[0,1.21,3.2,21,42.8,44.79];
-  const bevel=[-3.8,-1.37,-.51,-.24,-.54,-1.45];
-  const span=runs*profile.length;
-  const deck=new PlaneGeometry(width,depth,span,courses);
-  const {position,uv}=deck.attributes;
-  for(let column=0;column<=span;column++){
-    const num=Math.min(runs-1,Math.floor(column/profile.length));
-    const rib=column%profile.length;
-    const pitch=Math.min(46,1600-46*num);
-    const x=column===span?1:(num*46+profile[rib]*pitch/46)/1600;
-    for(let row=0;row<=courses;row++){
-      const index=row*(span+1)+column;
-      const v=row/courses;
-      const warp=.26*Math.sin(num*4+v*11)+.15*folded(v*7,num);
-      const z=(bevel[rib]+warp-.41)*depth/1000;
-      uv.setX(index,x);
-      position.setX(index,(x-.5)*width);
-      position.setZ(index,z);
+
+function HarborDial({signal, unit, centerZ, inlay}:{
+  signal?:RefObject<Splash>; unit:number; centerZ:number; inlay:BufferGeometry;
+}) {
+  const small=unit<.52;
+  const needle=useMemo(()=>compassNeedle(small),[small]);
+  useEffect(()=>()=>needle.dispose(),[needle]);
+  const rotor=useRef<Mesh>(null);
+  const initial=.58;
+  const motion=useRef({from:initial, travel:0, serial:0});
+  const uniforms=useMemo(()=>({bearing:{value:initial},pulse:{value:0},scale:{value:1}}),[]);
+  uniforms.scale.value=unit;
+  useFrame(()=>{
+    const cue=signal?.current, arm=rotor.current, state=motion.current;
+    // Keep the last reading at rest. A new press can redirect a moving
+    // needle without snapping it back to north or needing another clock.
+    if(!arm || !cue || cue.t>=1 || cue.ambient) {
+      uniforms.pulse.value=0;
+      return;
     }
-  }
-  deck.computeVertexNormals();
-  deck.computeBoundingSphere();
-  return deck;
+    if(state.serial!==cue.count){
+      state.serial=cue.count;
+      state.from=uniforms.bearing.value;
+      const centered=!cue.x&&!cue.z;
+      state.travel=compassTravel(state.from, cue.x, centered?0:cue.z-centerZ, unit);
+    }
+    uniforms.pulse.value=cue.t;
+    const bearing=compassPose(state.from,state.travel,cue.t);
+    uniforms.bearing.value=bearing;
+    arm.rotation.y=-bearing;
+  });
+  const prepare=useMemo<Material["onBeforeCompile"]>(()=>shader=>{
+    shader.uniforms.uReading=uniforms.bearing;
+    shader.uniforms.uSend=uniforms.pulse;
+    shader.uniforms.uUnit=uniforms.scale;
+    shader.vertexShader="varying vec2 compass;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+      "#include <begin_vertex>\n compass=position.xz;");
+    shader.fragmentShader="varying vec2 compass; uniform float uReading,uSend,uUnit;\n"+shader.fragmentShader
+      .replace("#include <emissivemap_fragment>",`
+        #include <emissivemap_fragment>
+        if(uSend>0.){
+          float strength=smoothstep(.0,.16,uSend)*(1.-smoothstep(.33,.69,uSend));
+          float aim=dot(normalize(compass),vec2(sin(uReading),-cos(uReading)));
+          float rim=smoothstep(171.,227.,length(compass)/uUnit);
+          float shaft=smoothstep(.923,.9994,aim);
+          float glow=shaft*(.064+.46*rim)+.035*rim*max(aim,0.);
+          totalEmissiveRadiance+=strength*glow*mix(vec3(.8,.52,.17),vec3(.23,.94,.86),shaft);
+        }
+      `);
+  },[uniforms]);
+  return <>
+    <mesh geometry={inlay} receiveShadow raycast={()=>undefined}>
+      <meshStandardMaterial vertexColors roughness={.42} metalness={.32} onBeforeCompile={prepare}/>
+    </mesh>
+    <mesh ref={rotor} geometry={needle} scale={unit} rotation={[0,-initial,0]} raycast={()=>undefined}
+      castShadow receiveShadow>
+      <meshStandardMaterial vertexColors color="#aa9c8d" roughness={.49} metalness={.33} side={DoubleSide} onBeforeCompile={inset}/>
+    </mesh>
+  </>;
 }
 
-// Use the very same material field for the macro relief and the fine grain.
-// Heights in the playable area stay below the raycast plane and guide lines.
-export function sculptFloor(width:number,depth:number,world:World|undefined,texture:Texture|undefined){
-  const level=width>2240?2:width>1000?1:0;
-  if(!world||!texture)return new PlaneGeometry(width,depth);
-  if(world==="voyage")return quarterdeck(width,depth);
-  const uCount=[116,178,232][level],vCount=[72,108,144][level];
-  const floor=new PlaneGeometry(width,depth,uCount,vCount);
-  const data=texture.image as unknown as {width:number;height:number;data?:Uint8Array};
-  const count=floor.attributes.position.count,xy=floor.attributes.uv;
-  const size=depth/1000;
-  const under=aquatic.has(world),sky=celestial.has(world),hard=masonry.has(world);
-  for(let i=0;i<count;i++){
-    const u=xy.getX(i),v=xy.getY(i);
-    const x=u*1600,y=(1-v)*1000;
-    const px=(Math.floor(v*(data.height-1))*data.width+Math.floor(u*(data.width-1)))*4;
-    const light=data.data?(data.data[px]*.25+data.data[px+1]*.63+data.data[px+2]*.12)/255:.24;
-    const strata=folded(x*.012,y*.009);
-    const grain=folded(x*.047,y*.041);
-    const fromRim=Math.min(x,1600-x)-y*.165;
-    const bank=mix((161-fromRim+28*(strata-.5))/124);
-    const boundary=mix((49-fromRim+9*grain)/46);
-    const seam=hard?Math.pow(Math.abs(Math.sin(x*.012+y*.005+strata*3)),.48):0;
-    const swell=under?Math.sin(y*.052+4*strata+x*.016)+.42*Math.cos(x*.071+strata):0;
-    const panel=sky?.28:under?1.3:hard?2.3:1.75;
-    const inner=-.12-panel*(.88-.29*light-.25*grain-.29*seam)+swell*.31;
-    const side=sky?-6*strata:under?(-4.5+2*grain+1.3*swell):
-      (-13+7.6*strata+2.8*grain+2*light+1.6*seam);
-    const ridge=(sky?0:under?8:hard?25:19)*boundary*(.07+.64*strata+.47*light+.28*grain);
-    floor.attributes.position.setZ(i,size*(inner*(1-bank)+side*bank+ridge));
-  }
-  floor.computeVertexNormals();
-  floor.computeBoundingSphere();
-  return floor;
-}
+// Keep the physical bevels, lighting and shadow. Compress only the
+// depth-test range so even the tallest pin stays below a card or avatar.
+const inset:Material["onBeforeCompile"]=shader=>{
+  shader.vertexShader=shader.vertexShader.replace("#include <project_vertex>",
+    "#include <project_vertex>\n{vec3 p=(modelMatrix*vec4(transformed,1.)).xyz;"+floorDepth+"}");
+};
 
-export function Terrain({width,depth,world,texture,cloth,center,ready,compile}:{
+export function Terrain({width,depth,world,texture,cloth,center,ready,compile,signal,light,breeze}:{
+  breeze?:boolean;
   width:number; depth:number; world?:World;texture?:Texture;cloth:Texture;
-  center:[number,number,number];ready:()=>void;compile:Material["onBeforeCompile"];
+  light:BankLight;signal?:RefObject<Splash>;center:[number,number,number];ready:()=>void;compile:Material["onBeforeCompile"];
 }){
-  const geo=useMemo(()=>sculptFloor(width,depth,world,texture),[depth,width,texture,world]);
+  const pitched=useThree(s=>s.camera.type==="PerspectiveCamera");
+  const geo=useMemo(()=>sculptFloor(width,depth,world,pitched),[depth,width,world,pitched]);
+  const small=width<800;
+  const shore=useMemo(()=>world&&world!=="voyage"?groundcraft(world,small,pitched,light):undefined,[world,small,pitched,light]);
+  useFrame(()=>shore?.step?.());
+  useEffect(()=>()=>{shore?.geom.dispose();shore?.material.dispose();},[shore]);
   const material=useMemo(()=>{
-    const water=world&&aquatic.has(world),sky=world&&celestial.has(world);
-    const mat=new MeshStandardMaterial({map:texture??cloth,color:texture?"#e4e6ec":"#e1e4dc",
-      roughness:water?.69:sky?.92:.82,metalness:water?.07:0});
+    const bed=world&&beds[world];
+    const mat=new MeshStandardMaterial({map:texture??cloth,color:texture?"#fdfeff":"#e1e4dc",
+      vertexColors:Boolean(world&&texture),roughness:Math.max(.59,bed?.rough??.82),metalness:bed?.reflect??0});
     if(texture){
       mat.onBeforeCompile=compile;
-      if(width>940&&!sky){mat.bumpMap=texture;mat.bumpScale=water?.17:.29;}
+      if(width>940){mat.bumpMap=texture;mat.bumpScale=bed?.grain==="water"?.31:.51;}
     }
     return mat;
   },[texture,cloth,world,compile,width]);
   useEffect(()=>()=>geo.dispose(),[geo]);
   useEffect(()=>()=>material.dispose(),[material]);
-  return <mesh rotation={[-Math.PI/2,0,0]} position={[center[0],-.48,center[2]]}
-    geometry={geo} material={material} receiveShadow onAfterRender={ready} raycast={()=>undefined}/>;
+  const gold=useMemo(()=>world?filigree(world,width,depth):undefined,[world,width,depth]);
+  useEffect(()=>()=>gold?.dispose(),[gold]);
+  return <group position={[center[0],-.48,center[2]]}>
+    <mesh rotation={[-Math.PI/2,0,0]} geometry={geo} material={material} receiveShadow
+      onAfterRender={ready} raycast={()=>undefined}/>
+    {gold&&texture&&(world==="voyage"
+      ? <HarborDial signal={signal} unit={Math.min(width/1600,depth/1000)} centerZ={center[2]} inlay={gold}/>
+      : <mesh geometry={gold} receiveShadow raycast={()=>undefined}>
+          <meshStandardMaterial vertexColors roughness={.5} metalness={.25}/>
+        </mesh>)}
+    {world==="grove" && texture && <group scale={[width/1600,depth/1000,depth/1000]}>
+      <GroveWind ground={geo} width={width} depth={depth} small={small} pitched={pitched} enabled={Boolean(breeze)} />
+    </group>}
+    {shore&&texture&&<mesh geometry={shore.geom} material={shore.material} receiveShadow castShadow
+      scale={[width/1600,depth/1000,depth/1000]} raycast={()=>undefined} dispose={null}/>}
+  </group>;
 }
 
 export function Daylight({world,width,depth}:{world?:World;width:number;depth:number}){

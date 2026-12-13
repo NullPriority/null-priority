@@ -94,9 +94,12 @@ function selectSceneSeats(
       const groupable = !related.length && !raw.at && !visible.faceDown && !raw.cmd && !raw.phased_out
         && !raw.attacking && !raw.blocking && !individual.has(visible.id);
       const exposedState = Object.entries(raw).filter(([key]) => key !== "id").sort(([a], [b]) => a.localeCompare(b));
+      const badges = battlefieldAbilities(effectiveCardKeywords(raw, definition?.k), true);
+      const sick = raw.summoning_sick === 1 && !visible.faceDown && !raw.phased_out;
       lanes[lane].push({
         ...visible,
-        abilities: battlefieldAbilities(effectiveCardKeywords(raw, definition?.k), true),
+        summoningSick: sick,
+        abilities: badges,
         related,
         stackKey: groupable && (raw.tok || typeof raw.cid === "string")
           ? JSON.stringify([battlefieldStackShape(raw), exposedState, visible.art, manaKey]) : undefined,

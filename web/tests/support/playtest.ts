@@ -6,11 +6,20 @@ export type PlaytestDeck = { commander: string; cards: string };
 
 export async function clickMove(page: Page, control: Locator, options?: Parameters<Locator["click"]>[0]) {
   const revision = await viewRevision(page);
+  const physical = await control.getAttribute("data-fan-entry");
+  if (physical && await control.getAttribute("aria-pressed") !== "true") {
+    await control.click(options);
+    await expect(control).toHaveAttribute("aria-pressed", "true");
+    expect(await viewRevision(page)).toBe(revision);
+  }
   await control.click(options);
   await expect.poll(() => viewRevision(page)).toBeGreaterThan(revision);
 }
 
 export async function pressMove(page: Page, control: Locator) {
+  // Keyboard events do not wait for actionability like a pointer click.
+  // In particular Keep is mounted while the opening hand is still dealing.
+  await expect(control).toBeEnabled();
   const revision = await viewRevision(page);
   await control.press("Enter");
   await expect.poll(() => viewRevision(page)).toBeGreaterThan(revision);

@@ -3,6 +3,7 @@ import type { useTablePriority } from "../useTablePriority";
 import type { LegalAction } from "../generated/protocol";
 import { actionTitle, type ActionWindow } from "../tablePresentation";
 import { nextPriorityPhase, type PriorityDestination } from "./priorityAdvance";
+import { useOpeningReadiness } from "./useOpeningReadiness";
 import styles from "./priorityCluster.module.css";
 
 export function PriorityButtonCluster({ primary, secondary, layout = "turn" }: {
@@ -21,19 +22,29 @@ export function PriorityButtonCluster({ primary, secondary, layout = "turn" }: {
   </div>;
 }
 
-export function MeridianOpeningHandActions({ actions, disabled, choose }: {
+export function MeridianOpeningHandActions({ actions, disabled, choose, handSize = 0, revealHand }: {
+  handSize?: number;
+  revealHand?: () => void;
   actions: readonly LegalAction[];
   disabled: boolean;
   choose: (action: LegalAction, opener: HTMLButtonElement) => void;
 }) {
+  const {control, ready} = useOpeningReadiness(handSize, !!revealHand);
+  if (revealHand) return <PriorityButtonCluster layout="opening-hand" primary={
+    <button type="button" onClick={revealHand}>Review hand</button>
+  }/>;
   const keep = actions.find(action => action.action === "keep");
   const mulligan = actions.find(action => action.action === "mulligan");
   const button = (action: LegalAction) => <button type="button" data-testid={`action-${action.id}`}
-    disabled={disabled} onClick={event => choose(action, event.currentTarget)}>{actionTitle(action)}</button>;
+    ref={action === (keep ?? mulligan) ? control : undefined} aria-busy={!ready || undefined}
+    disabled={disabled || !ready} onClick={event => choose(action, event.currentTarget)}>
+    {!ready && action === keep ? "Dealing…" : actionTitle(action)}
+  </button>;
   return <PriorityButtonCluster layout="opening-hand" primary={keep && button(keep)} secondary={mulligan && button(mulligan)} />;
 }
 
-export function MeridianPriorityActions({ actions, window, disabled, canAdvance, advance, turnPass, stopMenu, choose }: {
+export function MeridianPriorityActions({ actions, window, disabled, canAdvance, advance, turnPass, stopMenu, choose, guidedAction }: {
+  guidedAction?: string;
   actions: readonly LegalAction[];
   window: ActionWindow;
   disabled: boolean;
@@ -44,6 +55,13 @@ export function MeridianPriorityActions({ actions, window, disabled, canAdvance,
   choose: (action: LegalAction, opener: HTMLButtonElement) => void;
 }) {
   const pass = actions.find(action => action.action === "pass");
+  // A guided Combat or End turn advances by passing this window only.
+  // The lesson stops again at the next required decision, including attacks.
+  if (guidedAction !== undefined) return <PriorityButtonCluster primary={
+    <button type="button" data-testid={pass && guidedAction ? `action-${pass.id}` : "meridian-waiting-action"}
+      aria-label={guidedAction || "Waiting for priority"} disabled={disabled || !pass || !guidedAction}
+      onClick={event => { if (pass && guidedAction) choose(pass, event.currentTarget); }}>{guidedAction}</button>
+  } />;
   const ownTurn = window.activeSeat !== "" && window.activeSeat === window.ownSeat;
   const next = ownTurn ? nextPriorityPhase(window.phase) : undefined;
   const label = pass ? window.stackDepth > 0 ? "Resolve" : "Pass priority" : "";

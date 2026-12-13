@@ -1864,6 +1864,9 @@ test("@browser-rules @T13 @T19 retries an accepted command once after context lo
       else await route.fulfill({ response });
     });
     await offer.click();
+    await expect(offer).toHaveAttribute("aria-pressed", "true");
+    expect(fingerprints).toEqual([]);
+    await offer.click();
     const retry = host.getByTestId("command-retry").getByRole("button", { name: "Retry exact command" });
     await expect(retry).toBeVisible();
     await expect(field).toHaveAttribute("data-permanent-count", String(before + 1));
@@ -1871,7 +1874,9 @@ test("@browser-rules @T13 @T19 retries an accepted command once after context lo
     const count = await host.locator(".game-shell").getAttribute("data-command-count");
     const scene = host.getByTestId("meridian-field");
     await expect(scene).toHaveAttribute("data-field-renderer", "webgl");
-    await scene.locator("canvas").evaluate((element: HTMLCanvasElement) => {
+    // The retained terrain can coexist with the WebGL canvas during recovery.
+    const sceneCanvas = scene.locator("canvas:not([data-terrain-bridge])");
+    await sceneCanvas.evaluate((element: HTMLCanvasElement) => {
       const loseContext = element.getContext("webgl2")?.getExtension("WEBGL_lose_context");
       if (loseContext) loseContext.loseContext();
       else element.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
@@ -1888,7 +1893,8 @@ test("@browser-rules @T13 @T19 retries an accepted command once after context lo
     await expect(field).toHaveAttribute("data-permanent-count", String(before + 1));
     await expect(observed).toHaveAttribute("data-permanent-count", String(before + 1));
     await scene.getByRole("button", { name: "Retry 3D board" }).click();
-    await expect(scene.locator("canvas")).toBeVisible();
+    await expect(sceneCanvas).toBeVisible();
+    await expect(scene.locator("[data-terrain-bridge]")).toHaveCount(0);
     await expect(scene).toHaveAttribute("data-field-renderer", "webgl");
     await expect(host.locator(".game-shell")).toHaveAttribute("data-command-count", count!);
   } finally {
@@ -2045,7 +2051,7 @@ test("@browser-rules @T06 uses a visible canvas slab for a real action and keeps
     await driveTo(pages, landOffer(host), info, "Find a real Mountain offer");
     const scene = host.getByTestId("meridian-field");
     await expect(scene).toHaveAttribute("data-field-camera", "perspective");
-    const canvas = scene.locator("canvas");
+    const canvas = scene.locator("canvas:not([data-terrain-bridge])");
     await expect(canvas).toBeVisible();
     expect(await canvas.evaluate(node => Boolean((node as HTMLCanvasElement).getContext("webgl2")))).toBe(true);
     const before = counts.get(host)!.posts;
@@ -2092,7 +2098,7 @@ test("@browser-rules @T06 uses a visible canvas slab for a real action and keeps
     await chooser.getByRole("button", { name: "Close", exact: true }).click();
     await expect(chooser).toBeHidden();
     expect(counts.get(host)!.posts).toBe(before + 1);
-    await host.mouse.click(point.x, point.y);
+    await host.mouse.dblclick(point.x, point.y);
     await expect(battlefield.locator(`[data-card-ref="${landRef}"]`)).toHaveAttribute("data-tapped", "true");
     expect(counts.get(host)!.posts).toBe(before + 2);
     expect(engine.get(host)!.length).toBeGreaterThan(0);

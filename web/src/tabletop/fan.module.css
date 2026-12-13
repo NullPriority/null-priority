@@ -246,6 +246,33 @@
   cursor: pointer;
 }
 
+/* Keep the range above the arrows inside the same two touch targets. */
+:global([data-compact-table]) .navigation[data-fan-navigation="pages"] .sectors {
+  position: relative;
+  width: var(--fan-page-width);
+  gap: 2px;
+  margin: 0;
+}
+:global([data-compact-table]) .navigation[data-fan-navigation="pages"] .sectors button {
+  flex: 1;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 15px 0 0;
+  font-size: 16px;
+}
+:global([data-compact-table]) .navigation[data-fan-navigation="pages"] .sectors > span {
+  position: absolute;
+  inset: 3px 0 auto;
+  color: #e7ebee;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  white-space: nowrap;
+  text-align: center;
+  pointer-events: none;
+  text-shadow: 0 1px 2px #000;
+}
+
 .sectors button:hover:not(:disabled) {
   background: #1c3940;
   transform: none;

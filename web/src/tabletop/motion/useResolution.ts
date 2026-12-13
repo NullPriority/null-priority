@@ -4,7 +4,8 @@ import { Vector3 } from "three";
 import { list, record } from "../../choices";
 import { visibleCardImageUrl } from "../../CardSurface";
 import type { BoardMotion } from "./planCues";
-import { consecutiveMotion } from "./planCues";
+import { consecutiveMotion, recentPublicEvents } from "./planCues";
+import { departureSet } from "./publicDepartures";
 import {
   resolutionPlan,
   faceIn,
@@ -13,7 +14,7 @@ import {
   type PublicCard,
   type Target,
 } from "./resolutionPlan";
-import { type Loadout, styleFor, themes, pacing } from "./effectLibrary";
+import { type Loadout, styleFor, themes, pacing, waveDistance, waveReach } from "./effectLibrary";
 import { leavingRect } from "./tableau";
 import { useSpellPrograms } from "../scene/useSpellPrograms";
 import { avatarFaceSocket } from "../scene/SeatAvatar";
@@ -68,6 +69,32 @@ export type Act = {
   size: Size;
   nonce: number;
 };
+
+// Spend the face budget on actual physical slots. A stack, attachment or
+// another page must not crowd out an on-screen departure from another seat.
+function scenePlan(old: State, motion: BoardMotion, next: BoardLayout) {
+  const visible = new Set<string>();
+  // Treat a whole physical stack as one face only if a single receipt
+  // puts every member in the same public pile. A partial stack stays put.
+  const groups = old.layout.cards.filter(row => row.stack && row.stack.length > 1 &&
+    row.card && !row.card.faceDown && !row.zone && !row.relation);
+  if (groups.length) for (const event of recentPublicEvents(old.motion, motion)) {
+    if (!event.departure_cues) continue;
+    const moved = new Map(departureSet(event,motion.view.state.players).map(item=>[item.ref,item.seat]));
+    for (const row of groups) {
+      const seat = moved.get(row.card!.id);
+      if (seat && row.stack!.every(member=>!member.faceDown && moved.get(member.id) === seat)) visible.add(row.card!.id);
+    }
+  }
+  for (const layout of [old.layout, next]) {
+    for (const row of layout.cards) {
+      if (!row.zone && !row.relation && row.card && !row.card.faceDown && (row.stack?.length ?? 0) <= 1) {
+        visible.add(row.card.id);
+      }
+    }
+  }
+  return resolutionPlan(old.motion, motion, visible);
+}
 
 function sameModel(image: Picture, board: BoardMotion) {
   if(!image.to) return list(board.view.state.stack).map(record).some(row=>
@@ -171,20 +198,20 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       set(none);
       return;
     }
-    const choices = resolutionPlan(old.motion, motion);
+    const choices = scenePlan(old, motion, layout);
     if (!choices.length) return;
     const place = (x: number, y: number, h: number) =>
       new Vector3(
         ...screenToWorld(camera.type === "PerspectiveCamera" ? unprojectPoint({ x, y }, size, h) : { x, y }, size, h),
       );
     const scale = Math.min(size.height * 0.21, size.width * 0.147);
-    const rowAt = (ref: string, world: BoardLayout) =>
+    const rowAt = (ref: string, world: BoardLayout, includeSlot = false) =>
       world.cards.find(
         (row) =>
           !row.zone &&
           !row.relation &&
           !row.card?.faceDown &&
-          !(row.stack && row.stack.length > 1) &&
+          (includeSlot || !row.stack || row.stack.length <= 1) &&
           row.card?.id === ref,
       );
     function picture(card: PublicCard | undefined, to: Destination | undefined, priorRef?:string): Picture | undefined {
@@ -251,7 +278,7 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
         const seat = layout.seats.find((s) => s.seat.id === target.seat && !s.seat.retiring) ??
           (target.amount && target.kind==="seat" ? old.layout.seats.find(s=>s.seat.id===target.seat) : undefined);
         if (!seat) continue;
-        const priorRow = rowAt(target.ref, old.layout);
+        const priorRow = rowAt(target.ref, old.layout, !!target.to);
         const liveRow = rowAt(target.ref, layout);
         const row = target.to ? priorRow : (liveRow ?? priorRow);
         const dest = picture(target.card, target.to,target.ref);
@@ -267,8 +294,8 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
         const tapped = Boolean(row?.card?.tapped);
         const width =
           target.kind === "stack" ? scale * 0.94 : row ? (tapped ? row.height : row.width) : seat.avatar.width;
-        const radius = Math.hypot(position.x - focus.x, position.z - focus.z);
-        const reach = Math.hypot(size.width, size.height) * 0.69;
+        const radius = waveDistance(plan.family, position.x - focus.x, position.z - focus.z);
+        const reach = waveReach(size);
         const delay = wide
           ? Math.round(Math.min(1, radius / reach) * pacing.propagation)
           : marks.length * pacing.spacing;
@@ -367,7 +394,7 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
     !owner.document.hidden &&
     consecutiveMotion(old.motion, motion)
   ) {
-    for (const plan of resolutionPlan(old.motion, motion)) {
+    for (const plan of scenePlan(old, motion, layout)) {
       for (const mark of plan.targets) {
         if (!mark.to || !mark.card) continue;
         const slot = old.layout.cards.find(
@@ -385,6 +412,6 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       keys.add(key);
       return true;
     })
-    .slice(0, pacing.maxRows + 2);
+    .slice(0, pacing.maxFaces + 2);
   return { acts: valid, extras };
 }

@@ -1,3 +1,4 @@
+import { combatPaths } from "./tabletop/combatPaths";
 import { useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { asList, asRecord } from "./CardSurface";
@@ -73,7 +74,7 @@ function anchor(document: Document, ref: string, zone?: string, seat?: string, s
   for (const selector of selectors) {
     for (const node of document.querySelectorAll(selector)) {
       const bounds = visibleBounds(node);
-      if (bounds && !source && node.matches("[data-scene-key]:not([data-zone-well])")) return {...bounds,fieldCard:true};
+      if (bounds && node.matches("[data-scene-key]:not([data-zone-well])")) return {...bounds,fieldCard:true};
       if (bounds) return source && node.closest("[data-stack-ref]") ? { ...bounds, stackRow: true } : bounds;
     }
   }
@@ -213,6 +214,12 @@ export function TargetArrowLayer({
         return;
       }
       const source = sourceRef ? boundsFor(sourceRef, true) : null;
+      const protectedLabels = meridian && source?.fieldCard
+        ? Array.from(document.querySelectorAll(
+          "[data-compact-table] :is([data-meridian-plinth], [data-zone-well] > b, [data-lane-types], [data-lane-pages], [data-lane-caption], " +
+          "[data-seat-target] > :is(strong,small,span:not([data-meridian-avatar])))"), el => el.getBoundingClientRect())
+          .filter(box => box.width && box.height)
+        : [];
       let attacks = 0;
       let blocks = 0;
       let staged = 0;
@@ -222,12 +229,34 @@ export function TargetArrowLayer({
         if (!combatAnchors.has(ref)) combatAnchors.set(ref, combatAnchor(document, ref, seats.get(ref)));
         return combatAnchors.get(ref) ?? null;
       };
+      const field = meridian && !host && (combatLinks.length || combatAim) && !links?.length
+        ? document.querySelector("#meridian-battlefield") : null;
+      let route: ReturnType<typeof combatPaths> | undefined;
+      if (field) {
+        const area=field.getBoundingClientRect();
+        const labels=Array.from(field.querySelectorAll(
+          "[data-meridian-plinth], [data-zone-well] > b, [data-lane-caption], [data-lane-pages], [data-lane-types], " +
+          "[data-seat-target] > :is(strong,small,span:not([data-meridian-avatar])), [data-power-toughness]"),
+          el => el.getBoundingClientRect()).filter(r=>r.width && r.height);
+        context.save();
+        // Labels steer curves, but never punch holes through the overlay.
+        context.beginPath();
+        context.rect(area.left,area.top,area.width,area.height);
+        context.clip();
+        // Large attacks use the grouped path below. Keep individual
+        // curve searches bounded even when hundreds of tokens attack.
+        if (combatLinks.length <= 12) {
+          const cards=Array.from(field.querySelectorAll("[data-scene-key]"), el=>el.getBoundingClientRect());
+          route=combatPaths(area, labels, cards, Math.max(1,Math.min(3.4, window.innerWidth/1366, window.innerHeight/768)));
+        }
+      }
+      const pairs = new Map<CombatLink, Bounds>();
       const drawCombat = (link: CombatLink) => {
         const cross = links?.find(row => row.kind === link.kind && row.from === seats.get(link.from) && row.to === seats.get(link.to));
         const from = cross && cross.fromDetached !== Boolean(host) ? marker(cross) : combatBounds(link.from);
         const to = cross && cross.fromDetached === Boolean(host) ? marker(cross) : combatBounds(link.to);
         const color = meridian ? link.kind === "block" ? "#8ce9e4" : "#efbf81" : colorFor(link.from);
-        if (!from || !to || !arrow(context, from, to, Boolean(link.staged), false, window.innerWidth, color, Boolean(host && cross), link.kind)) return;
+        if (!from || !to || !arrow(context, from, to, Boolean(link.staged), false, window.innerWidth, color, Boolean(host && cross), link.kind, false, [], route?.(from,to,pairs.get(link)))) return;
         if (link.kind === "block") blocks++;
         else attacks++;
         if (link.staged) staged++;
@@ -242,6 +271,10 @@ export function TargetArrowLayer({
         }
         let obstacles:Bounds[]|undefined;
         for(const [seat,group] of bySeat){
+          if (group.length === 2) {
+            pairs.set(group[0], combatBounds(group[1].from)!);
+            pairs.set(group[1], combatBounds(group[0].from)!);
+          }
           if(group.length<3)continue;
           obstacles??=Array.from(document.querySelectorAll("#meridian-battlefield :is([data-scene-key],[data-meridian-plinth])"),
             element=>element.getBoundingClientRect()).filter(rect=>!!rect.width&&!!rect.height);
@@ -265,6 +298,7 @@ export function TargetArrowLayer({
           drawCombat({ from: combatAim.source, to: ref, kind: combatAim.kind ?? "attack", staged: true });
         }
       }
+      if (field) context.restore();
       let count = 0;
       let tracedSource = "";
       if (host) for (const link of links ?? []) {
@@ -296,7 +330,7 @@ export function TargetArrowLayer({
           const cross = !host && links?.find(row => row.kind === "target" && row.selected.includes(target));
           const bounds = cross ? marker(cross) : boundsFor(target);
           const stackLink = stackPositions.has(sourceRef) && stackPositions.has(target);
-          if (bounds && arrow(context, source, bounds, false, stackLink, window.innerWidth, cross ? "#b5cbff" : colorFor(sourceRef))) count++;
+          if (bounds && arrow(context, source, bounds, false, stackLink, window.innerWidth, cross ? "#b5cbff" : colorFor(sourceRef), false, "target", false, protectedLabels)) count++;
         }
         const point = pointer.current;
         const focused = document.activeElement;
@@ -315,7 +349,7 @@ export function TargetArrowLayer({
         const zoneId = zone?.getAttribute("data-target-zone") ?? "";
         if (candidates.includes(aimedAt) && !targets.includes(aimedAt)) {
           const bounds = boundsFor(aimedAt);
-          if (bounds && arrow(context, source, bounds, true, false, window.innerWidth, colorFor(sourceRef))) count++;
+          if (bounds && arrow(context, source, bounds, true, false, window.innerWidth, colorFor(sourceRef), false, "target", false, protectedLabels)) count++;
         } else if (zone && candidateZones.has(zoneId) && !selectedZones.has(zoneId)) {
           const bounds = visibleBounds(zone);
           if (bounds && arrow(context, source, bounds, true, false, window.innerWidth, colorFor(sourceRef))) count++;

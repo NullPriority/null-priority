@@ -87,6 +87,13 @@
   .cluster .primary button { min-height: 56px; }
 }
 
+:global(.game-shell:has([data-player-pair])) .cluster[data-meridian-action-cluster] button {
+  min-height: 37px;
+  font-size: 12px;
+  padding: 3px;
+}
+:global(.game-shell:has([data-player-pair])) .cluster[data-meridian-action-cluster] .primary button { min-height: 42px; }
+
 @media (forced-colors: active) {
   .cluster, .secondary, .secondary button + button { border-color: ButtonText; }
   .cluster button { forced-color-adjust: none; color: ButtonText; background: ButtonFace; }

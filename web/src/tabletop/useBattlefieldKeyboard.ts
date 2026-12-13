@@ -34,7 +34,7 @@ function center(button: HTMLButtonElement) {
 
 export function useBattlefieldKeyboard(
   field: RefObject<HTMLDivElement | null>, anchors: RefObject<Map<string, HTMLButtonElement>>,
-  layout: BoardLayout, setPage: (lane: string, page: number) => void,
+  layout: BoardLayout, setPage: (lane: string, page: number) => void, eligible?: ReadonlySet<string>,
 ) {
   const { groupOf, members, cardsByGroup } = useMemo(() => {
     const groupOf = new Map<string, string>();
@@ -63,11 +63,18 @@ export function useBattlefieldKeyboard(
   const focused = useRef<{ node: HTMLButtonElement; group: string }>(undefined);
   const arrivingPage = useRef<{ lane: string; page: number; origin: HTMLButtonElement }>(undefined);
 
+  function firstIn(group: string) {
+    const cards = eligible?.size ? cardsByGroup.get(group) : undefined;
+    return cards?.find(row => row.card && eligible?.has(row.card.id))?.key ?? members.get(group)?.[0];
+  }
+
   function tabIndex(key: string) {
     const group = groupOf.get(key);
     if (!group) return -1;
     const last = activeByGroup.get(group);
-    const active = last && groupOf.get(last) === group ? last : members.get(group)?.[0];
+    const current = last && groupOf.get(last) === group ? last : undefined;
+    const preferred = firstIn(group);
+    const active = current && (!preferred || !eligible?.has(preferred) || eligible.has(current)) ? current : preferred;
     return active === key ? 0 : -1;
   }
 
@@ -82,7 +89,7 @@ export function useBattlefieldKeyboard(
       if (lane?.current === arrival.page) {
         arrivingPage.current = undefined;
         if (active === owner.body || active === arrival.origin) {
-          const first = members.get(arrival.lane)?.[0];
+          const first = firstIn(arrival.lane);
           if (first) anchors.current.get(first)?.focus({ preventScroll: true });
         }
         return;
@@ -92,7 +99,7 @@ export function useBattlefieldKeyboard(
     const last = focused.current;
     if (active !== owner.body || !last || last.node.isConnected) return;
     focused.current = undefined;
-    const first = members.get(last.group)?.[0];
+    const first = firstIn(last.group);
     (first && anchors.current.get(first) || root).focus({ preventScroll: true });
   }, [anchors, field, layout.lanes, members]);
 

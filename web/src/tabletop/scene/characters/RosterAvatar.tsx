@@ -3,13 +3,14 @@ import type {Visit} from "../atlas/visitPath";
 import { useFrame, useThree } from "@react-three/fiber";
 import { AdditiveBlending, Group, Mesh, MeshBasicMaterial, MeshDepthMaterial, RGBADepthPacking, type Material } from "three";
 import { isFigure, roster, type Figure } from "../../motion/figureCatalog";
-import { avatarCueProgress, glintLength, nodLength, planSeatAvatar, type SeatAvatarObservation, type SeatAvatarVisit } from "../../motion/seatAvatarMotion";
+import { avatarCueProgress, glintLength, planSeatAvatar, type SeatAvatarObservation, type SeatAvatarVisit } from "../../motion/seatAvatarMotion";
 import { avatarFaceSocket, type AvatarPose } from "../SeatAvatar";
 import { pitch, rectCenter, screenToWorld, type SeatPlacement, type Size } from "../boardLayout";
 import { arms, torsoFigure } from "./body";
 import { enamel, figureDetail, Sculpt, sides, type FigureDetail } from "./sculpt";
 import {useIdleVisit} from "../useIdleVisit";
 import { figureDurations, perform, watchTable, type Rig } from "./motion";
+import { advanceCue, beginCue, type FigureCue } from "./poseTransition";
 import { heads } from "./heads";
 
 type Props = {
@@ -102,7 +103,6 @@ function dispose(root:Group){
   }
 }
 const noHit=()=>undefined;
-type Clock = {start?:number; name:keyof typeof figureDurations|"nod"; direction:number};
 
 export function RosterAvatar({model,anchor,size,motion,illuminated,register,observation,sample,displayWidth,gaze}:Props){
   const id=isFigure(model)?model:"keeper";
@@ -123,7 +123,9 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
   const invalidate=useThree(state=>state.invalidate);
   const owner=canvas.ownerDocument.defaultView!;
   const reduced=useMemo(()=>owner.matchMedia("(prefers-reduced-motion: reduce)"),[owner]);
-  const clock=useRef<Clock|undefined>(undefined);
+  const clock=useRef<FigureCue|undefined>(undefined);
+  const scanning=useRef(false);
+  const looking=useRef(false);
   const flash=useRef<number|null|undefined>(undefined);
   const previous=useRef<SeatAvatarVisit|undefined>(undefined);
   const glow=useRef<MeshBasicMaterial>(null);
@@ -132,16 +134,23 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
   const allowed=motion && online && !sample;
   const probe="data-avatar-cue-"+seat.toLowerCase();
 
+  const clearLabel=useCallback(()=>{
+    const name=clock.current?.name;
+    if(name && canvas.dataset.figureEmote===name) delete canvas.dataset.figureEmote;
+    if(name && id==="keeper" && canvas.dataset.keeperEmote===name) delete canvas.dataset.keeperEmote;
+  },[id,canvas]);
+  const showLabel=useCallback((name:string)=>{
+    canvas.dataset.figureEmote=name;
+    if(id==="keeper")canvas.dataset.keeperEmote=name;
+  },[canvas,id]);
   const reset=useCallback(()=>{
-    const old=clock.current;
-    if(old && canvas.dataset.figureEmote===old.name) delete canvas.dataset.figureEmote;
-    if(old && id==="keeper" && canvas.dataset.keeperEmote===old.name) delete canvas.dataset.keeperEmote;
+    clearLabel();
     clock.current=undefined;
     flash.current=undefined;
     if(glow.current)glow.current.opacity=0;
     perform(rig,"idle",0);
     canvas.removeAttribute(probe);
-  },[id,canvas,probe,rig]);
+  },[clearLabel,canvas,probe,rig]);
   useLayoutEffect(()=>()=>dispose(root),[root]);
   useLayoutEffect(()=>{
     register({torso:rig.torso,head:rig.head,interruptCue:reset,handlesRecoil:true});
@@ -162,20 +171,20 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
     if(cue.emote || (preview && emote && !prior)) {
       const name=emote?.preset??"hello";
       if(!Object.hasOwn(figureDurations,name))return;
-      clock.current={name,direction:1};
-      canvas.dataset.figureEmote=name;
-      if(id==="keeper")canvas.dataset.keeperEmote=name;
-    } else if(cue.nod && !clock.current)clock.current={name:"nod",direction:1};
+      clock.current=beginCue(rig,clock.current,name,now,looking.current||scanning.current);
+      if(clock.current.name===name)showLabel(name);
+    } else if(cue.nod && !clock.current)clock.current=beginCue(rig,undefined,"nod",now,looking.current||scanning.current);
     if(cue.glint)flash.current=null;
     if(clock.current || cue.glint)invalidate();
-  },[allowed,observation,owner,id,preview,reset,reduced,invalidate,canvas,seat,anchor.seat.active,anchor.seat.priority]);
+  },[allowed,observation,owner,preview,rig,reset,reduced,invalidate,showLabel,seat,anchor.seat.active,anchor.seat.priority]);
   useLayoutEffect(()=>{
     const stop=()=>{reset();invalidate();};
     const hit=(event:Event)=>{
       const detail=(event as CustomEvent).detail;
       if(!allowed||owner.document.hidden||reduced.matches||detail?.seat!==seat)return;
-      reset();
-      clock.current={name:"hit",start:owner.performance.now(),direction:detail.direction<0?-1:1};
+      clearLabel();
+      clock.current=beginCue(rig,clock.current,"hit",owner.performance.now(),looking.current||scanning.current,
+        detail.direction<0?-1:1);
       canvas.dataset.figureHurt=String(Number(canvas.dataset.figureHurt??0)+1);
       if(id==="keeper")canvas.dataset.keeperHurt=String(Number(canvas.dataset.keeperHurt??0)+1);
       invalidate();
@@ -191,7 +200,7 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
       reduced.removeEventListener("change",stop);
       owner.document.removeEventListener("visibilitychange",stop);
     };
-  },[allowed,reset,canvas,owner,reduced,id,invalidate,seat]);
+  },[allowed,reset,clearLabel,rig,canvas,owner,reduced,id,invalidate,seat]);
   useLayoutEffect(()=>{
     if(sample) {
       perform(rig,sample.name,sample.progress);
@@ -200,8 +209,6 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
   },[sample,rig,invalidate,observation]);
   const idle=useIdleVisit(seat+"-"+id,allowed&&!preview,
     id==="golem"||id==="rook"||id==="keeper"?3200:id==="fox"?2400:2770);
-  const scanning=useRef(false);
-  const looking=useRef(false);
   useFrame(()=>{
     const cue=clock.current;
     const focus=gaze?.current;
@@ -225,11 +232,13 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
     const highlight=avatarCueProgress(now,flash.current,glintLength);
     let amount=0;
     if(cue){
-      cue.start ??= now;
-      const elapsed=now-cue.start;
-      const progress=elapsed/(cue.name==="nod"?nodLength:figureDurations[cue.name]);
-      if(progress>=1)reset();
-      else amount=perform(rig,cue.name,progress,cue.direction);
+      const prior=cue.name;
+      const value=advanceCue(rig,cue,now);
+      if(value===undefined)reset();
+      else{
+        if(cue.name!==prior)showLabel(cue.name);
+        amount=value;
+      }
     }
     if(glance && focus){
       const dx=focus.x-focus.face.x,dy=focus.y-focus.face.y;

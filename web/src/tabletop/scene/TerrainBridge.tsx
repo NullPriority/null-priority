@@ -1,16 +1,20 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { perspectiveDistance, pitch, tableSurface } from "./boardLayout";
 import type { World } from "./worlds";
+import { cachedPigment, type Pigment } from "./terrainPigment";
 
-// These are public paint-worker bytes only. Never read the composited
-// canvas, which can contain a player's hand or an old inspection target.
-type Surface = { world: World; width: number; bytes: ArrayBuffer };
-let last: Surface | undefined;
-export function retainTerrain(surface: Surface) { last = surface; }
+// A bridge is only for a previously displayed surface. A worker can
+// finish before the first render and must not mount a second canvas.
+const committed = new WeakSet<Pigment>();
+export function retainTerrain(surface: Pigment) { committed.add(surface); }
 
 export function TerrainBridge({world,perspective=true}:{world?:World;perspective?:boolean}) {
   const ref=useRef<HTMLCanvasElement>(null);
-  const surface=last?.world===world ? last : undefined;
+  const [prior] = useState(() => {
+    const paint = cachedPigment(world);
+    return paint && committed.has(paint) ? paint : undefined;
+  });
+  const surface = prior?.world === world ? prior : undefined;
   useLayoutEffect(()=>{
     const node=ref.current, box=node?.parentElement;
     if (!node || !box || !surface) return;

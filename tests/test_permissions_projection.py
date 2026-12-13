@@ -372,16 +372,23 @@ class ProjectionCollectionTests(unittest.TestCase):
             "player": "B", "count": 3, "looked_count": 3, "graveyard_count": 1,
         }, ["spectator"])
         invalid = event(4, "library.scry", "A", {"count": 1, "bottom_count": 2}, ["A"])
+        kept = event(5, "library.surveil", "B", {
+            "player": "B", "looked_count": 1, "graveyard_count": 0, "objects": ["Private card name"],
+        }, ["spectator"])
+        bottom = event(6, "library.scry", "A", {"count": 1, "bottom_count": 1}, ["A"])
         state = SimpleNamespace(players={"A": None, "B": None}, cards={}, stack=[],
-                                events=[scry, private, surveil, invalid], event_sequence=4,
+                                events=[scry, private, surveil, invalid, kept, bottom], event_sequence=6,
                                 pending_decision=None, capabilities={})
         projector = StateProjector(None, state)
         rows = projector.event_page("spectator")["events"]
-        self.assertEqual([1, 3], [row["id"] for row in rows])
+        self.assertEqual([1, 3, 5, 6], [row["id"] for row in rows])
         self.assertEqual("Seat A scried. Kept 1 on top and put 1 on the bottom.", rows[0]["summary"])
         self.assertEqual("Seat B surveilled. Kept 2 on top and chose 1 for the graveyard.", rows[1]["summary"])
         latest = projector._events("spectator", 0)
-        self.assertEqual([1, 3], [row["id"] for row in latest])
+        self.assertEqual([1, 3, 5, 6], [row["id"] for row in latest])
+        self.assertEqual("Seat B surveilled. Kept 1 on top.", rows[2]["summary"])
+        self.assertEqual("Seat A scried. Put 1 on the bottom.", rows[3]["summary"])
+        self.assertEqual([row["summary"] for row in rows], [row["s"] for row in latest])
         self.assertTrue(all(row["pub"] and "d" not in row and "cards" not in row for row in latest))
         self.assertNotIn("Private card name", json.dumps([rows, latest]))
 
@@ -573,6 +580,63 @@ class ProjectionCollectionTests(unittest.TestCase):
                 self.assertNotIn("secret-origin", json.dumps(live))
                 self.assertNotIn("motion", json.dumps(projector.event_page("spectator")))
         self.assertEqual(before, authoritative_state_hash(state))
+
+    def test_public_set_motion_checks_both_cursors_and_the_committed_destination(self):
+        db, _, _ = load_assets()
+        print_record = db.lookup("Memnite", fuzzy=False)
+        players = {seat: PlayerState(seat, seat) for seat in "AB"}
+        state = GameState("bulk-exile", GameConfig(), players, {}, {}, {}, list(players),
+                          None, None, turn_sequence=2, revision=5)
+
+        def fixture(index, zone="battlefield", **kwargs):
+            ref = f"A{index:02d}"
+            card = CardInstance("physical-" + ref, ref, print_record.oracle_id, print_record.name,
+                                "A", "A", zone, zone_change_counter=2, **kwargs)
+            state.cards[card.object_id] = card
+            players["A"].zones[zone].append(card.object_id)
+            return card
+
+        moved = [fixture(i) for i in range(1, 37)]
+        before_hidden = fixture(41, face_down=True)
+        hidden = fixture(42)
+        phased = fixture(43, phased_out=True)
+        blink = fixture(44)
+        replaced = fixture(45)
+        untouched = fixture(46)
+        projector = StateProjector(db, state)
+        cursors = {p: ProjectionCursor() for p in ("pilot:A", "pilot:B", "spectator")}
+        for principal, cursor in cursors.items():
+            projector.packet(principal, cursor)
+
+        before_hidden.face_down = False
+        hidden.face_down = True
+        phased.phased_out = False
+        for card in [*moved, before_hidden, hidden, phased, blink, replaced]:
+            players["A"].zones["battlefield"].remove(card.object_id)
+            card.zone = "graveyard" if card is replaced else "exile"
+            card.zone_change_counter += 2 if card is blink else 1
+            players["A"].zones[card.zone].append(card.object_id)
+        state.revision = 6
+        changed = list(state.cards)
+        state.events.append(Event(
+            1, 6, 2, "A", "precombat_main", "main", "A", "effect.public_zone_move_set",
+            "Move set", {"origin": "battlefield", "requested_destination": "exile", "affected_count": len(changed)},
+            changed_objects=changed, changed_players=["A"], visibility=["A", "B", "spectator"], importance=2,
+        ))
+        state.event_sequence = 1
+        expected = [{"ref": card.ref, "seat": "A", "to": "ex"} for card in moved]
+        digest = authoritative_state_hash(state)
+        for principal, cursor in cursors.items():
+            with self.subTest(principal=principal):
+                live = projector.packet(principal, cursor)
+                self.assertEqual([{"v": 1, "cards": expected}],
+                                 [row["departure_cues"] for row in live["events"] if "departure_cues" in row])
+                self.assertNotIn("physical-", json.dumps(live["events"]))
+                self.assertNotIn("departure_cues", json.dumps(projector.packet(principal, cursor)))
+        self.assertNotIn("departure_cues", json.dumps(projector.packet("spectator", ProjectionCursor())))
+        self.assertNotIn("departure_cues", json.dumps(projector.event_page("spectator")))
+        self.assertEqual(digest, authoritative_state_hash(state))
+        self.assertEqual("battlefield", untouched.zone)
 
     def test_entry_cues_use_only_fresh_committed_battlefield_history(self):
         from quorune.model import TurnHistory, TurnHistoryEvent

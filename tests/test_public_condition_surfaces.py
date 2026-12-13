@@ -354,8 +354,19 @@ class PublicConditionSurfaceRuntimeTests(unittest.TestCase):
         self.assertEqual([],session.engine._effective_card_data(current)['colors'])
         self.assertNotIn('haste',session.engine._combat_keywords(current))
         self.assertTrue(summoning_sickness_prohibits_attack(session.engine,current))
+
+        def assert_condition(expected):
+            for viewer in ("pilot:A", "pilot:B"):
+                board = session.packet(viewer, full=True)["state"]["players"]["A"]["bf"]
+                projected = next(row for row in board if row["id"] == source.ref)
+                self.assertNotIn("acquired_control_turn_count", projected)
+                self.assertEqual(expected, projected.get("summoning_sick"))
+                self.assertNotIn("summoning_sick", next(row for row in board if row["id"] == island.ref))
+
+        assert_condition(1)
         self.cast(session,support)
         self.assertIn('haste',session.engine._combat_keywords(current))
+        assert_condition(None)
         for _ in range(24):
             if session.state.pending_decision.kind=='combat.attackers':break
             result=session.act(session.pending_principals()[0],{'action_id':'pass'})
@@ -369,6 +380,7 @@ class PublicConditionSurfaceRuntimeTests(unittest.TestCase):
         current=session.state.cards[source.object_id]
         self.assertNotIn('haste',session.engine._combat_keywords(current))
         self.assertEqual('B',current.attacking)
+        assert_condition(1)
         self.replay(session,load=True)
 
     def test_actual_rescue_reads_aura_entry_turn_and_expires_before_native_shock(self):

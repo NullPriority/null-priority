@@ -3,58 +3,107 @@ import type { BoardPrint } from "../../MatchArtwork";
 import type { BoardMotion } from "./planCues";
 import type { ZoneCue } from "./planZoneMotion";
 import type { Fan } from "./fanTravel";
+import type { Held } from "./tableau";
+import { spellLanding, tableauSpells } from "./cardTravel";
+import type { StackCue } from "./planStackMotion";
+import styles from "./zoneMotion.module.css";
 
-// Cold WebP decoding can span multiple public priority packets. Discard
-// abandoned cues after this budget even if the same permanent is still there.
+// A public arrival and its first trigger can be separate packets. Keep the
+// destination and source position while the new print is being authorized.
 export const landArtWait = 5000;
 
 type Land = Extract<ZoneCue, {kind:"land"}>;
-type WaitingLand = {
-  cue: Land; identity: string; source?: DOMRect; fan?: Fan; marker: HTMLElement; deadline: number;
+type Arrival = Land | { kind: "resolve"; seat: string; ref: string; stackRef: string };
+type Waiting = {
+  cue: Arrival; identity: string; source?: DOMRect; fan?: Fan; marker: HTMLElement; deadline: number;
 };
 type Origin = {motion: BoardMotion; sources: Map<string, DOMRect>; fans: Map<string, Fan>};
+export type LiftedFace = { ref: string; src: string };
 
-function publicLand(motion: BoardMotion, cue: Land, edition: string) {
+function publicIdentity(motion: BoardMotion, cue: Arrival, edition: string) {
   const player = record(record(motion.view.state.players)[cue.seat]);
   const face = list(player.bf).map(record).find(card => card.id === cue.ref);
   if (!face || face.fd || face.phased_out || !face.n || face.n === "?" || player.in === 0 || player.in === false) return;
   return JSON.stringify([edition, cue.seat, cue.ref, face.cid, face.n, face.face ?? 0]);
 }
 
-// A play and its first chapter are separate public updates. Keep only the
-// public landing identity and screen origin while that face is decoding.
-// Never replay the intervening decisions, events or prior game snapshot.
-export class LandFlights {
-  private waiting = new Map<string, WaitingLand>();
+// Only preserve pixels already visible at the departure point. Never carry
+// a live button, a private hand reference or an old URL to the destination.
+export function holdDeparture(layer: HTMLElement, source: DOMRect, src: string) {
+  const image = layer.ownerDocument.createElement("img");
+  const bounds = layer.getBoundingClientRect();
+  image.className = styles.card;
+  image.dataset.departingFace = "";
+  image.alt = "";
+  image.decoding = "sync";
+  image.src = src;
+  Object.assign(image.style, { left: source.x - bounds.x + "px", top: source.y - bounds.y + "px",
+    width: source.width + "px", height: source.height + "px", pointerEvents: "none" });
+  layer.append(image);
+  // A slow lookup must never leave a stray picture over a live table.
+  const timer = layer.ownerDocument.defaultView!.setTimeout(() => image.remove(), 450);
+  return () => { layer.ownerDocument.defaultView?.clearTimeout(timer); image.remove(); };
+}
+
+export class LandingFlights {
+  private waiting = new Map<string, Waiting & { release?: () => void }>();
 
   clear() {
-    for (const entry of this.waiting.values()) entry.marker.remove();
+    for (const entry of this.waiting.values()) { entry.release?.(); entry.marker.remove(); }
     this.waiting.clear();
   }
 
-  add(layer: HTMLElement, cue: Land, previous: Origin, motion: BoardMotion, edition: string, now: number) {
-    const identity = publicLand(motion, cue, edition);
+  private add(layer: HTMLElement, cue: Arrival, motion: BoardMotion, edition: string, now: number,
+    source?: DOMRect, fan?: Fan, departing?: string) {
+    const identity = publicIdentity(motion, cue, edition);
     if (!identity || this.waiting.has(cue.ref) || this.waiting.size >= 4) return;
-    const count = (m: BoardMotion) => record(record(m.view.state.players)[cue.seat]).hand_n;
-    const before = count(previous.motion);
-    const remote = cue.origin === "arrival" && typeof before === "number" && count(motion) === before - 1;
     const marker = layer.ownerDocument.createElement("span");
     marker.hidden = true;
     marker.dataset.landingDestination = cue.ref;
-    marker.dataset.waitingLand = "";
+    if (cue.kind === "land") marker.dataset.waitingLand = "";
     layer.append(marker);
-    this.waiting.set(cue.ref, {cue, identity, marker, deadline:now+landArtWait, source:previous.sources.get(cue.ref),
-      fan:remote ? previous.fans.get(cue.seat) : undefined});
+    const release = source && departing ? holdDeparture(layer, source, departing) : undefined;
+    this.waiting.set(cue.ref, {cue, identity, marker, deadline: now + landArtWait, source, fan, release});
+  }
+
+  play(layer: HTMLElement, cue: Land, previous: Origin, motion: BoardMotion, edition: string, now: number, lifted?: LiftedFace) {
+    const count = (m: BoardMotion) => record(record(m.view.state.players)[cue.seat]).hand_n;
+    const before = count(previous.motion);
+    const remote = cue.origin === "arrival" && typeof before === "number" && count(motion) === before - 1;
+    const local = motion.view.principal === "pilot:" + cue.seat && cue.origin === "hand" && lifted?.ref === cue.ref;
+    let departed: string | undefined;
+    if (local) {
+      const cards = (m: BoardMotion, zone: "hand" | "bf") =>
+        list(record(record(m.view.state.players)[cue.seat])[zone]).map(record).find(card => card.id === cue.ref);
+      const old = cards(previous.motion, "hand"), next = cards(motion, "bf");
+      if (old && next && old.cid && old.cid === next.cid && old.n === next.n &&
+        Number(old.face ?? 0) === Number(next.face ?? 0)) departed = lifted.src;
+    }
+    this.add(layer, cue, motion, edition, now, previous.sources.get(cue.ref),
+      remote ? previous.fans.get(cue.seat) : undefined, departed);
+  }
+
+  resolve(layer: HTMLElement, cue: StackCue, previous: Origin, motion: BoardMotion, edition: string,
+    now: number, held: Held | undefined, pending: boolean) {
+    const spell = held?.spell ?? tableauSpells(previous.motion).find(s => s.ref === cue.ref);
+    const arrival = spell && spellLanding(spell, motion, cue);
+    if (!arrival || !spell) return;
+    const fan = !held && record(spell.card.trace).origin === "hand" ? previous.fans.get(spell.seat) : undefined;
+    if (!held && !fan) return;
+    const image = held?.node.querySelector("img");
+    this.add(layer, {kind:"resolve", ref:arrival.ref, seat:arrival.seat, stackRef:cue.ref}, motion, edition, now,
+      held?.node.getBoundingClientRect(), fan, pending && image?.naturalWidth && !held?.node.dataset.fallbackTitle ? image.currentSrc : undefined);
   }
 
   ready(motion: BoardMotion, edition: string, matched: ReadonlyMap<string, BoardPrint> | undefined, now: number) {
-    const ready: WaitingLand[] = [];
+    const ready: Waiting[] = [];
     for (const [ref, entry] of this.waiting) {
       const current = matched?.get(ref);
-      if (now <= entry.deadline && entry.identity === publicLand(motion, entry.cue, edition) && !(current?.pending && current.withheld)) {
+      if (now <= entry.deadline && entry.identity === publicIdentity(motion, entry.cue, edition) && !(current?.pending && current.withheld)) {
         if (current?.pending) continue;
         ready.push(entry);
       }
+      entry.release?.();
       entry.marker.remove();
       this.waiting.delete(ref);
     }

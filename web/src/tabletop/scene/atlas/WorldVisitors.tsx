@@ -85,6 +85,10 @@ export function WorldVisitors({size,world,layout,motion,gaze,perspective,explori
     previous.current=motion;
     if(!motion||media.matches||owner.document.hidden){cancel(true);return;}
     const stacked=Array.isArray(motion.view.state.stack)&&motion.view.state.stack.length>0;
+    // A remote play has no local pointerdown. Yield the centre on the
+    // same public stack signal, before the DOM starts its card travel.
+    if((stacked||!exploring)&&canvas.dataset.environmentActive==="touch")
+      canvas.dispatchEvent(new Event("meridian-card-action"));
     if((stacked||!exploring)&&(active.current&&!active.current.edge || delayed.current!==undefined))cancel();
     if(!before||before.view===motion.view)return;
     if(!consecutiveMotion(before,motion)){cancel(true);return;}
@@ -116,6 +120,7 @@ export function WorldVisitors({size,world,layout,motion,gaze,perspective,explori
     }
     const played=events.find(row=>row.c==="land.play");
     if(played){
+      canvas.dispatchEvent(new Event("meridian-card-action"));
       cancel();
       canvas.dispatchEvent(new CustomEvent("meridian-rim",{detail:"land/"+played.a,bubbles:true}));
       return;

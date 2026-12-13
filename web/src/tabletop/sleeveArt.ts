@@ -38,7 +38,7 @@ function engraved(style: Exclude<SleeveStyle, "Meridian" | "Eclipse">, rank: num
   const canvas = document.createElement("canvas");
   canvas.width = 768;
   canvas.height = 1080;
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", {willReadFrequently:true});
   if (!ctx) return meridianCardBack();
   ctx.scale(3, 3);
   const path = (d: string, fill: string | CanvasGradient, line?: string) => {

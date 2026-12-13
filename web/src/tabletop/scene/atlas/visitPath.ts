@@ -26,8 +26,11 @@ export function obstructions(layout:BoardLayout,size:Size,perspective:boolean) {
 // These screen-space footprints are already published for the pointer hit
 // test. A roaming animal also needs room above the feet of each sculpture.
 export function scenery(canvas:HTMLCanvasElement):Rect[] {
-  const {relicBox,stagBox,residentBox}=canvas.dataset;
+  const {relicBox,stagBox,residentBox,fittings}=canvas.dataset;
   const bounds:Rect[]=[];
+  if(fittings)for(const [x,y,r] of JSON.parse(fittings) as number[][]){
+    bounds.push({x:x-r,y:y-r,width:r*2,height:r*2});
+  }
   for(const data of [relicBox,stagBox,residentBox]){
     if(!data)continue;
     const [x,y,r]=JSON.parse(data) as number[];

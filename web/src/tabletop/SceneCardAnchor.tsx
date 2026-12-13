@@ -2,8 +2,10 @@ import { useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { placementHasAction, sceneArtworkKey, zoneNames, type CardPlacement, type SceneCard } from "./scene/boardLayout";
 import { meridianCardBackImage } from "./cardBack";
 import { faceTransform, LibraryWitness, visibleTop, type Witness } from "./LibraryWitness";
+import { battlefieldAbilities } from "../CardConditions";
 import { LoyaltyIcon } from "../ManaText";
 import styles from "./meridianFrame.module.css";
+import marks from "./battlefieldCounters.module.css";
 
 function FlatCardFace({ card, className, sleeve }: { card: SceneCard; className?: string; sleeve?: string }) {
   const [failed, setFailed] = useState<readonly string[]>([]);
@@ -17,7 +19,9 @@ function FlatCardFace({ card, className, sleeve }: { card: SceneCard; className?
 }
 
 function CardNameFace({ name, className }: { name: string; className?: string }) {
-  return <span className={[styles.flatCardName, className].filter(Boolean).join(" ")} aria-hidden="true">{name}</span>;
+  return <span className={[styles.flatCardName, className].filter(Boolean).join(" ")} aria-hidden="true">
+    <span>{name}</span>
+  </span>;
 }
 
 function compactCount(count: number) {
@@ -27,9 +31,31 @@ function compactCount(count: number) {
 const loreNumerals = ["0", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
 function loreMark(count: number) {
   const value = loreNumerals[count] ?? compactCount(count);
-  return <span className={styles.loreMark} data-wide={value.length > 2 || undefined}>
+  return <span className={marks.loreMark} data-wide={value.length > 2 || undefined}>
     <span>{value}</span>
   </span>;
+}
+
+function adjustment(name: string) {
+  return name === "+1/+1" ? "+" : name === "-1/-1" ? "−" : undefined;
+}
+
+const emblems = new Map([
+  ["charge", "M10 0 2 9h5l-1 7 8-10H9Z"],
+  ["shield", "M8 0 1 3v4c0 4 3 7 7 9 4-2 7-5 7-9V3ZM8 3v10c-2-1-4-3-4-6V5Z"],
+  ["stun", "M8 0l1.7 4.5L14 2l-2.5 4L16 8l-4.5 1.6L14 14l-4.3-2.3L8 16l-1.7-4.3L2 14l2.3-4.4L0 8l4.3-2L2 2l4.3 2.5Z"],
+]);
+
+function counterMark(name: string, count: number, small: boolean) {
+  if (name === "lore") return loreMark(count);
+  const sign = adjustment(name);
+  if (sign) return sign + compactCount(count).replace(/k\+$/, "k");
+  if (!small) return compactCount(count) + " " + name;
+  const emblem = emblems.get(name);
+  const glyph = !emblem && battlefieldAbilities([name])[0]?.glyph;
+  return <>{compactCount(count)}{emblem
+    ? <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" fillRule="evenodd" d={emblem}/></svg>
+    : glyph ? <i className={"ms ms-ability-" + glyph}/> : " " + name.slice(0, 3)}</>;
 }
 
 function counterDescription([name, count]: readonly [string, number]) {
@@ -65,6 +91,7 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
   const shortZone = zone === "lib" ? "Lib" : zone === "gy" ? "GY" : zone === "ex" ? "Ex" : "Cmd";
   const showCount = zone && !(zone === "cmd" && row.count === 1);
   const playable = placementHasAction(row);
+  const sick = !zone && !row.relation && row.card?.summoningSick;
   const abilities = !zone && !row.relation ? row.card?.abilities ?? [] : [];
   const split = Math.max(3, Math.ceil(Math.min(abilities.length,12) / 2));
   const right = abilities.slice(split, abilities.length > 12 ? 11 : 12);
@@ -72,7 +99,18 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
   const counters = !zone && !row.relation ? row.card?.counters ?? [] : [];
   const damage = !zone && !row.relation ? row.card?.damage : undefined;
   const stats = !zone ? row.card?.stats : undefined;
+  // Below the 9px minimum text size, keep the digits at full height and
+  // use the already projected width. A CSS-only fit must not read layout
+  // while a board resize or regroup is in flight.
+  const width = typeof style?.width === "number" ? style.width : row.width;
+  const statFit = stats && width <= 74 ? Math.min(1, Math.max(1, width - 7) / (5.4 * stats.length)) : 1;
   const stackCount = row.stack?.length ?? 0;
+  const height = typeof style?.height === "number" ? style.height : row.height;
+  // A sideways card has space for a single row above its stats. Reserve
+  // a second line only if damage and the stats leave enough space for it.
+  const short = height < (damage ? 86 : 62);
+  const compact = width < 88 || short;
+  const shown = compact && counters.length > 1 && (short || counters.length > 2) ? 1 : 2;
   const top = visibleTop(row, library);
   const description = [
     top && top + " · " + row.card?.name,
@@ -115,11 +153,12 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
     data-empty={zone && !row.count || undefined} data-playable={playable || undefined} data-stack-source={stackSource || undefined}
     data-eligible-target={candidate || undefined} data-payment={payment}
     data-choice-highlight={choiceHighlight || undefined} data-targeted={targeted || undefined}
+    data-summoning-sick={sick || undefined}
     data-flying={abilities.some(a=>a.keyword==="flying") || undefined}
     data-protection={abilities.find(a=>a.keyword==="shroud"||a.keyword==="hexproof")?.keyword}
     data-combat-choice={combat} aria-pressed={combat ? combat === "selected" : undefined}
     aria-description={[description,targeted && "Targeted",candidate && !targeted && "Eligible target",payment && (payment === "selected" ? "Selected for payment" : "Eligible for payment")].filter(Boolean).join(", ") || undefined}
-    aria-label={abilities.length ? [label, ...abilities.map(({ label }) => label)].join(", ") : label} style={style}
+    aria-label={[label, ...(sick ? ["Summoning sickness"] : []), ...abilities.map(a => a.label)].join(", ")} style={style}
     onFocus={event => examine(row, true, event.currentTarget)}
     onBlur={event => examine(row, false, event.currentTarget)}
     onMouseEnter={flat || interactive ? inspectFace : undefined}
@@ -144,30 +183,38 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
     {row.taxes && row.taxes.length > 0 && <span className={styles.taxes} aria-hidden="true">
       {row.taxes.map((tax, index) => (tax > 0 || row.count !== 1) && <b key={index}>+{tax}</b>)}
     </span>}
+    {flat && sick && !traveling && <svg aria-hidden="true" viewBox="0 0 100 100" className={styles.flatVortex}>
+      {[0, 180].map(angle => <g key={angle} transform={`rotate(${angle} 50 50)`} fill="none" strokeLinecap="round">
+        <path d="M50 50 C62 36 66 67 43 67 S10 26 46 17 Q70 12 83 32" stroke="#100e26" strokeWidth="12" opacity=".54"/>
+        <path d="M50 50 C62 36 66 67 43 67 S10 26 46 17 Q70 12 83 32" stroke="#d2d9fa" strokeWidth="3" opacity=".69"/>
+      </g>)}
+    </svg>}
     {abilities.length > 0 && <span className={styles.leftAbilities} aria-hidden="true">
       {abilities.slice(0, split).map(ability => <span key={ability.keyword} data-ability={ability.keyword}>
         {ability.glyph ? <i className={"ms ms-ability-" + ability.glyph} /> : ability.label}
       </span>)}
     </span>}
-    {right.length > 0 && <span className={styles.rightAbilities} aria-hidden="true">
+    {right.length > 0 && <span className={styles.rightAbilities} data-side-pucks="" aria-hidden="true">
       {right.map(ability => <span key={ability.keyword} data-ability={ability.keyword}>
         {ability.glyph ? <i className={"ms ms-ability-" + ability.glyph} /> : ability.label}
       </span>)}
       {overflow.length > 0 && <span>+{overflow.length}</span>}
     </span>}
-    {counters.length > 0 && <span className={styles.counterRail} data-battlefield-counters aria-hidden="true"
+    {counters.length > 0 && <span className={marks.counterRail} data-battlefield-counters aria-hidden="true"
+      data-abbreviated={compact || undefined} data-single-row={short || undefined}
+      data-stat-only={counters.length === 1 && !right.length && Boolean(adjustment(counters[0][0])) || undefined}
       data-lore-only={counters.length === 1 && counters[0][0] === "lore" && !abilities.length && stackCount < 2 || undefined}>
-      {counters.slice(0, 2).map(([name, count]) => <b key={name} title={counterDescription([name, count])}
+      {counters.slice(0, shown).map(([name, count]) => <b key={name} title={counterDescription([name, count])}
         data-battlefield-counter={name}>
-        {name === "lore" ? loreMark(count) : <>{compactCount(count)} {name}</>}
+        {counterMark(name, count, compact)}
       </b>)}
-      {counters.length > 2 && <b data-counter-overflow title={counters.slice(2).map(counterDescription).join(", ")}>
-        +{counters.length - 2} {counters.length === 3 ? "type" : "types"}
+      {counters.length > shown && <b data-counter-overflow title={counters.slice(shown).map(counterDescription).join(", ")}>
+        +{counters.length - shown}{!compact && (counters.length === 3 ? " type" : " types")}
       </b>}
     </span>}
     {damage && <span className={styles.markedDamage} aria-hidden="true" title={`${damage} damage marked`}>{compactCount(damage)}</span>}
     {stats && <span className={styles.stats} aria-hidden="true" data-power-toughness=""
-      style={{ "--stat-length": stats.length } as CSSProperties}>{stats}</span>}
+      style={{ "--stat-length": stats.length, "--stat-fit": statFit } as CSSProperties}><span>{stats}</span></span>}
     {!zone && row.card?.loyalty !== undefined && <span className={styles.loyalty}><LoyaltyIcon value={row.card.loyalty} current /></span>}
     {stackCount > 1 && <b className={styles.stack} aria-hidden="true" title={`${stackCount} copies`}>×{compactCount(stackCount)}</b>}
   </button>;

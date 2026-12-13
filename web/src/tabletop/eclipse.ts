@@ -4,7 +4,7 @@ export function eclipseArt(rank: number) {
   const canvas = document.createElement("canvas");
   canvas.width = 768;
   canvas.height = 1080;
-  const c = canvas.getContext("2d")!;
+  const c = canvas.getContext("2d", {willReadFrequently:true})!;
   c.scale(3, 3);
   const tau = Math.PI * 2;
   const random = (i: number) => {

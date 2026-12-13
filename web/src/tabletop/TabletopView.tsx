@@ -49,6 +49,10 @@ export default function TabletopHand({ entries, count, seat, selectedRef, epoch,
   const drop = useCallback((entry: HandFanEntry, { x, y }: Readonly<{ x: number; y: number }>) =>
     onDrop(entry.id, epoch, x, y), [epoch, onDrop]);
   const cards = entries.filter(entry => !entry.zone);
+  const anchor = useRef<HTMLDivElement>(null);
+  const alignCommand = useCallback((width: number) => {
+    anchor.current?.style.setProperty("--to-hand", width + "px");
+  }, []);
   const commandEntries = entries.filter(entry => entry.zone === "cmd");
   const zoneEntries = entries.filter(entry => entry.zone && entry.zone !== "cmd");
   const command = offerGroups(commandEntries, seat);
@@ -56,12 +60,13 @@ export default function TabletopHand({ entries, count, seat, selectedRef, epoch,
   const visibleWidth = (groups: typeof command) => groups.reduce((sum, group) => sum + (group.entries.length + 1) / 2, 0);
   const rail = { view, enabled: Boolean(highlightPlayable), selectedRef, onActivate: activate, onInspect: inspectOffer,
     onDrop: (entry: HandFanEntry, x: number, y: number) => drop(entry, { x, y }) };
-  return <div id="meridian-hand" tabIndex={-1} role="group" aria-label="Your hand"
+  return <div ref={anchor} id="meridian-hand" tabIndex={-1} role="group" aria-label="Your hand"
     className={styles.anchor} data-testid="tabletop-hand" data-hand-count={count}
     data-command-offers={Boolean(command.length) || undefined} data-zone-offers={Boolean(zones.length) || undefined}
     style={{ "--zone-card-count": visibleWidth(zones), "--commander-card-count": visibleWidth(command) } as CSSProperties}>
     <div className={styles.hand}>
       <Fan key={JSON.stringify([epoch.game, epoch.principal, epoch.timeline, seat])}
+      leadingSpace={command.length ? alignCommand : undefined}
       reorderable shortcutsEnabled={shortcutsEnabled} immediateSelection={immediateSelection} reducedMotion={reducedMotion} entries={cards} physicalCount={count} selectedId={selectedRef} highlightPlayable={highlightPlayable} showSummary={false}
       epoch={JSON.stringify(epoch)} onInspect={inspectHand} onActivate={activate} onDrop={drop}
       renderFace={entry => <span className={styles.portrait}>

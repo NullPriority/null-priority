@@ -1,5 +1,6 @@
 import { list, record } from "../../choices.ts";
 import type { JsonValue } from "../../generated/protocol.ts";
+import { departureSet } from "./publicDepartures.ts";
 import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } from "./planCues.ts";
 
 type Change = { name: string; delta: number };
@@ -12,6 +13,23 @@ export type OutcomeCue =
   | { kind: "leave" | "destroy"; ref: string; seat?: string; pile?: Pile; stateDeath?: boolean }
   | { kind: "mill"; seat: string }
   | TransferCue;
+
+// Count confirmed public departures before sampling visible geometry.
+// Do not name the cause of a state-based death or infer a hidden card.
+export function departureNotice(cues: readonly OutcomeCue[]): string {
+  const counts = { destroyed:0, exiled:0, died:0 };
+  for (const cue of cues) {
+    if (cue.kind !== "destroy" && cue.kind !== "leave") continue;
+    if (cue.pile === "ex") counts.exiled++;
+    else if (cue.kind === "destroy") counts.destroyed++;
+    else if (cue.stateDeath) counts.died++;
+  }
+  if (counts.destroyed + counts.exiled + counts.died < 2) return "";
+  return Object.entries(counts).filter(([, total]) => total > 0).map(([verb,total]) => {
+    const noun = verb === "died" ? "creature" : "permanent";
+    return total + " " + noun + (total === 1 ? "" : "s") + " " + verb + ".";
+  }).join(" ");
+}
 
 function numberOf(value: JsonValue | undefined) {
   return typeof value === "number" && Number.isSafeInteger(value) ? value : undefined;
@@ -179,6 +197,21 @@ export function planOutcomeCues(previous: BoardMotion, current: BoardMotion): Ou
     if (kind === "leave" && !visibleDestination) continue;
     if (departures.has(ref)) reversed.add(ref);
     departures.set(ref, { ref, kind, ...(visibleDestination ? { seat, pile } : {}) });
+  }
+  // A single public set may cover more departures than the live event
+  // tail can hold. Merge it with the individually reported deaths.
+  for (const event of events) {
+    if (!event.departure_cues) continue;
+    for (const {ref, seat, to, card} of departureSet(event, current.view.state.players)) {
+      const prior = oldBoard.get(ref);
+      if (!prior || prior.card.n !== card.n || prior.card.cid !== card.cid ||
+          Number(prior.card.face ?? 0) !== Number(card.face ?? 0) ||
+          zoneShowsTransferCard(before, {seat, zone:to}, ref)) continue;
+      const observed = departures.get(ref);
+      if (observed && (observed.kind === "destroy" || observed.kind === "leave")
+          && (observed.pile !== to || observed.seat !== seat)) reversed.add(ref);
+      if (!observed) departures.set(ref, {ref, seat, pile:to, kind:to === "gy" ? "destroy" : "leave"});
+    }
   }
   // State-based actions batch deaths. Match public receipts to visible
   // destinations, including borrowed creatures returning to their owners.

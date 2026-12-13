@@ -11,7 +11,7 @@ export function fitLibrary(
   const compact = width < 420;
   if (mode === "list") {
     const maxColumns = Math.max(1, Math.floor((width + gap) / (Math.max(125, font * 10.25) + gap)));
-    const desired = compact ? Math.max(44, font * 3.2) : Math.max(34, font * 2.62);
+    const desired = compact && height >= 240 ? Math.max(44, font * 3.2) : Math.max(34, font * 2.62);
     return { columns: maxColumns, height: Math.ceil(desired) };
   }
   const label = 2.35 * font + 8;

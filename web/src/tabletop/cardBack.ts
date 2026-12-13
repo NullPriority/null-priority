@@ -6,7 +6,7 @@ export function meridianCardBack(): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
   canvas.height = 720;
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", {willReadFrequently:true});
   if (!ctx) return canvas;
   ctx.scale(2, 2);
 

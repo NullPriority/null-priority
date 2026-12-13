@@ -69,7 +69,9 @@ export function selectHandFan(
   const extras = offerOrder(offers, previousOffers);
   for (const ref of extras) {
     const offer = offers.get(ref);
-    if (!offer) continue;
+    // A command-zone activation alone is not permission to cast this
+    // commander. The command well still handles its other abilities.
+    if (!offer || (offer.zone === "cmd" && !offer.actions.some(action => action.action === "cast"))) continue;
     add(offer.card, offer.seat, `${offer.seat} · ${offerArea(offer)}`, offer.actions, offer);
   }
   return { cards, extras };

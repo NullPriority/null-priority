@@ -44,7 +44,10 @@ export function touchdown(root:HTMLElement,layer:HTMLElement,slot:DOMRect,ref:st
   }
   // Pressure escapes along the seams beneath each corner. These short
   // skids are projected with the face and clipped away from the print.
-  for(let i=0;i<4;i++){
+  // Let the mesh render light and debris when it owns an arrival. Keep
+  // the overlay for flat flights and entries without a matching cue.
+  const overlay = !matrix || !root.querySelector('[data-arrival-ref="' + CSS.escape(ref) + '"]');
+  for(let i=0;overlay && i<4;i++){
     const sx=i&1?1:-1,sy=i&2?1:-1;
     const reach=width*(.28+.48*noise(i+7))*strength;
     const arc=(i===1||i===2 ? .19 : .09)*sy;
@@ -57,7 +60,7 @@ export function touchdown(root:HTMLElement,layer:HTMLElement,slot:DOMRect,ref:st
       {transform:skid(1,.28),opacity:0}
     ],(land?245:312)+noise(i+4)*95);
   }
-  const count=land?9:power.commander?12:matrix?0:11;
+  const count=power.commander?12:overlay?(land?9:11):0;
   for(let i=0;i<count;i++){
     const sx=i&1?1:-1,sy=i&2?1:-1;
     const dx=sx*(.46+noise(i+5)*.54),dy=sy*(.06+.41*noise(i+3));

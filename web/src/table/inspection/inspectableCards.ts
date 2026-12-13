@@ -5,6 +5,25 @@ import type { InspectionScope } from "./inspectionState.ts";
 
 export type InspectableCard = Readonly<{ card: JsonValue; incarnation: string; scope: InspectionScope }>;
 
+// A spectator or an empty-handed player can keep reading a resolved
+// spell. Reacquire its current public face on every projection. Never
+// retain the old stack value, a log label, or a private preview.
+function resolvedFace(view: ProjectedView, publicCards: ReadonlyMap<string, InspectableCard>) {
+  for (let i = view.events.length - 1; i >= 0; i--) {
+    const event = view.events[i];
+    if (event.c !== "stack.resolve" || event.pub !== true) continue;
+    const motion = record(event.motion);
+    if (record(event.source).kind !== "spell" || motion.v !== 1 || motion.kind !== "stack") return;
+    const { ref, seat, zone } = record(motion.arrival);
+    if (typeof ref !== "string" || typeof seat !== "string" || !seat
+      || typeof zone !== "string" || !["bf", "gy", "ex", "cmd"].includes(zone)) return;
+    const card = publicCards.get(ref)?.card;
+    if (!card || !record(card).cid || !record(card).n || record(card).phased_out) return;
+    const player = record(record(view.state.players)[seat]);
+    return list(player[zone]).includes(card) ? card : undefined;
+  }
+}
+
 export function inspectableCards(view: ProjectedView) {
   const main = new Map<string, InspectableCard>();
   const companion = new Map<string, InspectableCard>();
@@ -42,5 +61,33 @@ export function inspectableCards(view: ProjectedView) {
       }
     }
   }
-  return { main, companion, choices };
+  return { main, companion, choices, resolved: resolvedFace(view, companion) };
+}
+
+// Resolve against this projection on every render. A card disappearing
+// during payment or an Alt lock must not leave its previous face behind.
+export function readerCards({ inspection, tabletop, visibleCards, stack, pinnedRef, inspected, choice,
+  abilityRef, fallback }: {
+  inspection: { locked: boolean; card?: JsonValue; readingCard?: JsonValue };
+  tabletop: boolean;
+  visibleCards: ReadonlyMap<string, JsonValue>;
+  stack: readonly JsonValue[];
+  pinnedRef?: string | null;
+  inspected: JsonValue | null;
+  choice?: JsonValue;
+  abilityRef?: string;
+  fallback?: JsonValue;
+}) {
+  const row = record(inspected);
+  const activity = row.activity === true ? inspected : null;
+  const visible = (ref: string) => stack.find(item => record(item).id === ref) ?? visibleCards.get(ref);
+  const pinnedCard = pinnedRef ? visible(pinnedRef) ?? (pinnedRef === row.id ? activity : null) : null;
+  // A deliberate hover or pin wins. While selecting or paying, keep the
+  // source in the reader even if a different spell is on top of the stack.
+  const source = tabletop && abilityRef ? visibleCards.get(abilityRef) : undefined;
+  const inspectionTarget = inspection.locked ? inspection.card ?? null
+    : inspection.card ?? choice ?? source ?? activity ?? (tabletop ? stack[0] : undefined)
+    ?? inspection.readingCard ?? (typeof row.id === "string" ? visible(row.id) : undefined)
+    ?? fallback ?? null;
+  return { pinnedCard, inspectionTarget };
 }

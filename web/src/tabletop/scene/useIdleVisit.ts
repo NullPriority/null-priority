@@ -114,3 +114,48 @@ export function useIdleVisit(key:string,enabled:boolean,ms:number,area:"seat"|"e
     return {t:elapsed/cue.duration,direction:cue.direction,brief:cue.brief};
   };
 }
+
+// Ambient effects share the same one-shot deadlines as the figure poses.
+// A dormant table never runs an independent render loop for foliage.
+export function useGroveBreeze(enabled: boolean) {
+  const canvas = useThree(s => s.gl.domElement);
+  const invalidate = useThree(s => s.invalidate);
+  const phase = useRef({value: -1});
+  const owner = canvas.ownerDocument.defaultView!;
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    const clock = shared(canvas, invalidate);
+    const media = owner.matchMedia("(prefers-reduced-motion: reduce)");
+    let start = 0, serial = 0;
+    const tick: Member = now => {
+      if (now < start) return {draw:false, next:start};
+      const t = (now - start) / 6000;
+      if (t < 1) {
+        phase.current.value = t;
+        return {draw:true, next:now + 48};
+      }
+      phase.current.value = -1;
+      start = now + 7200 + hash("grove-wind:" + serial++) % 4400;
+      return {draw:true, next:start};
+    };
+    const reset = () => {
+      start = owner.performance.now() + 920;
+      phase.current.value = -1;
+      clock.wake();
+      invalidate();
+    };
+    clock.members.add(tick);
+    owner.document.addEventListener("visibilitychange", reset);
+    media.addEventListener("change", reset);
+    reset();
+    return () => {
+      media.removeEventListener("change", reset);
+      owner.document.removeEventListener("visibilitychange", reset);
+      phase.current.value = -1;
+      clock.members.delete(tick);
+      if (clock.members.size) clock.wake();
+      else { clock.stop(); clocks.delete(canvas); }
+    };
+  }, [canvas, enabled, invalidate, owner]);
+  return phase.current;
+}

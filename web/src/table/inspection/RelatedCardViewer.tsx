@@ -67,7 +67,7 @@ export function RelatedCardViewer({ cards, selected, view, grouped, showArt = tr
               ? <small>Known to you <strong>{detail.knownName}</strong></small>
               : <small>Identity hidden</small>)}
             <CurrentCardKeywords value={effectiveCardKeywords(row, face.k ?? definition?.k)} printed={printedKeywordBaseline(row, definition)} />
-            <CardConditions stats="" damage={row.dmg} tapped={Boolean(row.tap)} counters={record(row.ctr)}
+            <CardConditions stats="" sick={row.summoning_sick === 1} damage={row.dmg} tapped={Boolean(row.tap)} counters={record(row.ctr)}
               temporaryStats={record(row.temp_pt)} statDetails={display.stats} compact={true} />
             {!detail.faceDown && (detail.oracle || display.text_mode) && <InspectionRules display={display}
               oracle={detail.oracle || printed} printed={printed} loyalty={/\bPlaneswalker\b/.test(detail.type)} />}

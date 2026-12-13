@@ -6,7 +6,7 @@ import {
 } from "three";
 import frost from "../../assets/tabletop/arrival-frost.webp";
 import shatter from "../../assets/tabletop/arrival-shatter.webp";
-import { arrivalDuration, sampleArrivalPose } from "../motion/planPermanentArrivals";
+import { arrivalContact, arrivalDuration, sampleArrivalPose } from "../motion/planPermanentArrivals";
 import { entries, type ArrivalStyle } from "../arrivalAppearance";
 import type { ActiveArrival } from "../motion/usePermanentArrivals";
 import { pitch, placementFace, rectCenter, screenToWorld, type Size } from "./boardLayout";
@@ -23,25 +23,65 @@ const vertexShader = [
   "}",
 ].join("\n");
 
-const fragmentShader = [
-  "varying vec2 vUv;",
-  "uniform sampler2D decal;",
-  "uniform vec3 tint;",
-  "uniform float fade;",
-  "uniform float spread;",
-  "uniform float textured;",
-  "void main() {",
-  "  vec2 d = abs(vUv - 0.5) * 2.0;",
-  "  float edge = max(d.x, d.y);",
-  "  float rim = exp(-abs(edge - 0.621) * 32.0) * smoothstep(0.22, 0.61, min(d.x, d.y));",
-  "  vec4 image = texture2D(decal, vUv);",
-  "  float reveal = 1.0 - smoothstep(spread - 0.12, spread + 0.06, edge);",
-  "  float cover = textured * image.a * reveal * 0.8;",
-  "  float alpha = max(rim * 0.46, cover) * fade;",
-  "  gl_FragColor = vec4(mix(tint, image.rgb, cover), alpha);",
-  "  #include <colorspace_fragment>",
-  "}",
-].join("\n");
+// Draw the four fine streaks and flecks in the same coordinates and pass as
+// the ground light. Nothing has to rasterize or clip a new overlay at impact.
+const fragmentShader = `
+  varying vec2 vUv;
+  uniform sampler2D decal;
+  uniform vec3 tint;
+  uniform float fade;
+  uniform float spread;
+  uniform float textured;
+  uniform float landAge;
+  uniform float grain;
+  uniform vec3 accent;
+
+  vec2 skid(vec2 point, float t, float pixel) {
+    vec2 p = abs(point);
+    float side = sign(point.x) * .23 + sign(point.y) * .38;
+    float seed = fract(grain + side);
+    float outward = 1. - pow(1. - t, 3.);
+    float x = p.x - .49;
+    float slope = (seed - .38) * .42;
+    float y = p.y - (.39 + seed * .055) - x * slope;
+    float reach = (.31 + .19 * seed) * outward;
+    float width = mix(.018, .003, t) * (1. - .65 * smoothstep(0., .42, x));
+    float lane = smoothstep(-pixel, pixel, x - t*t*.28)
+               * (1. - smoothstep(reach - .04, reach + pixel, x));
+    float core = lane * (1. - smoothstep(width, width + pixel, abs(y)));
+    float glow = lane * exp(-abs(y) * 32.);
+    for (int i = 0; i < 3; ++i) {
+      float r = fract(seed * 7.7 + float(i) * .387);
+      float travel = (.3 + r * .19) * (1. - (1. - t) * (1. - t));
+      vec2 d = vec2(x - travel, y + (.15 - r*.34)*t - .057*float(i) + .09);
+      float radius = length(d * vec2(.53, 1.));
+      core += 1. - smoothstep(.006, .009 + pixel, radius);
+      glow += exp(-radius * 49.);
+    }
+    return vec2(core, glow) * (1. - smoothstep(.3, 1., t));
+  }
+
+  void main() {
+    vec2 p = (vUv - .5) * (landAge < 0. ? 1.6 : 2.12);
+    float pixel = max(fwidth(p.y), .001);
+    vec2 d = abs(p) * 1.25;
+    float edge = max(d.x, d.y);
+    float rim = exp(-abs(edge - .621) * 32.) * smoothstep(.22, .61, min(d.x, d.y));
+    vec4 image = texture2D(decal, p / 1.6 + .5);
+    float reveal = 1. - smoothstep(spread - .12, spread + .06, edge);
+    float cover = textured * image.a * reveal * .8;
+    float alpha = max(rim * .46, cover) * fade;
+    vec3 color = mix(tint, image.rgb, cover);
+    if (landAge > 0. && landAge < 1. && edge >= .625) {
+      vec2 light = skid(p, landAge, pixel);
+      float shine = clamp(light.x + light.y * .52, 0., 1.);
+      color = mix(color, mix(accent, vec3(1., .95, .76), min(light.x, 1.)), shine);
+      alpha = max(alpha, shine);
+    }
+    gl_FragColor = vec4(color, alpha);
+    #include <colorspace_fragment>
+  }
+`;
 
 export const arrivalProgram = { vertexShader, fragmentShader };
 
@@ -77,10 +117,14 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
   const shardMaterial = useRef<MeshStandardMaterial>(null);
   const slab = useRef<Group | undefined>(undefined);
   const cache = useMemo(() => new Object3D(), []);
+  const land = cue.landing?.kind === "land";
+  const span = land ? 2.12 : 1.6;
   const uniform = useMemo(() => ({
+    landAge: { value: land ? 0 : -1 }, grain: { value: (cue.seed % 4096) / 4096 },
+    accent: { value: new Color(cue.landing?.tint ?? entries[cue.style].tint) },
     decal: { value: null as Texture | null }, tint: { value: new Color(entries[cue.style].tint) },
     fade: { value: 0 }, spread: { value: 0 }, textured: { value: 0 },
-  }), [cue.style]);
+  }), [cue.style, land, cue.seed, cue.landing?.tint]);
   const center = screenToWorld(rectCenter(row), size, placementFace(row));
   const width = row.width, depth = row.height / Math.cos(pitch);
   const count = cue.style === "shatter" ? 16 : cue.style === "frost" ? 11 : cue.landing?.kind === "permanent" ? 0 : 13;
@@ -115,6 +159,7 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
     const age = cue.sampleAt ?? clock.now() - cue.started;
     const pose = sampleArrivalPose(age);
     if (shader.current) {
+      if (land) shader.current.uniforms.landAge.value = Math.max(0, age - arrivalContact) / (arrivalDuration - arrivalContact);
       shader.current.uniforms.fade.value = age < 0 ? 0 : pose.glow;
       shader.current.uniforms.spread.value = .60 + .40 * pose.reveal;
     }
@@ -147,7 +192,7 @@ function ArrivalBurst({ cue, size, texture, geometry, slabs }: {
   return <group position={[center[0], .12, center[2]]}>
     {cue.landing?.kind==="permanent"&&<ManaImpact cue={cue} width={width} depth={depth}/>}
     <mesh rotation={[-Math.PI / 2, 0, 0]} raycast={neverHit}>
-      <planeGeometry args={[width * 1.6, depth * 1.6]} />
+      <planeGeometry args={[width * span, depth * span]} />
       <shaderMaterial ref={shader} uniforms={uniform} vertexShader={vertexShader} fragmentShader={fragmentShader}
         transparent depthWrite={false} toneMapped={false} />
     </mesh>
@@ -172,6 +217,6 @@ export function ArrivalEffects({ active, size, style, slabs }: {
     frost: new OctahedronGeometry(1),
   }), []);
   useEffect(() => () => { Object.values(geometry).forEach(asset => asset.dispose()); }, [geometry]);
-  return <>{active.filter(cue => !cue.still).map(cue => <ArrivalBurst key={cue.key} cue={cue} size={size}
+  return <>{active.filter(cue => !cue.still && !cue.awaitingContact).map(cue => <ArrivalBurst key={cue.key} cue={cue} size={size}
     texture={texture} slabs={slabs} geometry={geometry[cue.style === "shatter" || cue.style === "frost" ? cue.style : "neutral"]} />)}</>;
 }

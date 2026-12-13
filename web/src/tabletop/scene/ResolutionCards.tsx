@@ -1,6 +1,8 @@
 import {
   PlaneGeometry,
   Float32BufferAttribute,
+  CanvasTexture,
+  SRGBColorSpace,
   DoubleSide,
   type Mesh,
   type MeshBasicMaterial,
@@ -12,17 +14,22 @@ import {
 import { useFrame } from "@react-three/fiber";
 import { useRef, useMemo, useEffect } from "react";
 import { pitch, sceneArtworkKey } from "./boardLayout";
+import { publicSpellTitle } from "../motion/publicSpellTitle";
 import { pacing } from "../motion/effectLibrary";
 import { usePrintOcclusion } from "./usePrintOcclusion";
 import type { Act } from "../motion/useResolution";
 
-type Leases = Map<string, { texture?: Texture }>;
+type Leases = Map<string, { texture?: Texture; failed?: boolean }>;
 export type { Leases };
 const skip = () => {};
 const soft = (x: number) => {
   const t = Math.min(1, Math.max(0, x));
   return t * t * (3 - 2 * t);
 };
+export function spellApproach(act: Act, age: number) {
+  const t = soft(age / pacing.takeoff);
+  return act.sourceWidth !== undefined ? t : .115 + .885 * t;
+}
 const vertex = `
   attribute vec3 fragmentCenter;
   attribute float fragmentRandom;
@@ -48,7 +55,7 @@ const fragment = `
  varying vec2 uvFace;
  varying float entropy;
  uniform sampler2D image;
- uniform float alpha,fracture,erase,hasPrint,charge;
+ uniform float alpha,fracture,erase,hasPrint,charge,rift;
  uniform vec3 glow;
  float hash(vec2 v){return fract(sin(dot(v,vec2(127.1,311.7)))*43758.54);}
  void main(){
@@ -58,8 +65,9 @@ const fragment = `
   float ring=length(p-.5);
   float n=hash(floor(p*79.));
   float u=.71*p.y+.24*ring+.08*n+.022*sin(p.x*24.+p.y*5.);
+  if(rift>.5)u=1.-abs(2.*(p.x-.5))+.042*n+.022*sin(p.y*17.+erase*5.);
   if(erase>0. && u<erase)discard;
-  float fire=erase>0.?1.-smoothstep(.0,.095,abs(u-erase)):0.;
+  float fire=erase>0.?1.-smoothstep(.0,rift>.5?.062:.095,abs(u-erase)):0.;
   vec3 base=texture2D(image,p).rgb;
   vec3 outCol=mix(vec3(.032,.064,.077),base,hasPrint);
   float trim=1.-smoothstep(0.,.04,min(.49-abs(p.x-.5),.49-abs(p.y-.5)));
@@ -131,6 +139,14 @@ function Piece({
     front = useRef<ShaderMaterial>(null),
     back = useRef<Mesh>(null);
   const print = sceneArtworkKey(picture.image.card);
+  const useTitle = !mark && (!print || textures.get(print)?.failed === true);
+  const title = useMemo(() => {
+    if (!useTitle) return;
+    const texture = new CanvasTexture(publicSpellTitle(picture.name));
+    texture.colorSpace = SRGBColorSpace;
+    return texture;
+  }, [useTitle, picture.name]);
+  useEffect(() => () => title?.dispose(), [title]);
   const uniforms = useMemo(
     () => ({
       image: { value: null as Texture | null },
@@ -140,6 +156,7 @@ function Piece({
       fracture: { value: 0 },
       power: { value: 0.98 },
       erase: { value: 0 },
+      rift: { value: 0 },
       alpha: { value: 0 },
     }),
     [palette],
@@ -157,7 +174,7 @@ function Piece({
       face = front.current.uniforms;
     const age = elapsed(),
       hit = age - impact;
-    const texture = print ? textures.get(print)?.texture : null;
+    const texture = title ?? (print ? textures.get(print)?.texture : null);
     if (!texture) {
       g.visible = false;
       return;
@@ -168,12 +185,13 @@ function Piece({
     // Start at the exact size and angle of the suspended public spell.
     // On crowded tables the original rail pickup is still available.
     const suspended = !mark && act.sourceWidth !== undefined;
-    const approach = suspended ? soft(age / pacing.takeoff) : !mark ? .115 + .885 * soft(age / pacing.takeoff)
+    const approach = !mark ? spellApproach(act, age)
       : entry ? soft((age - 74) / pacing.takeoff) : 1;
     const isBroken = interrupted || kind === "destroy";
     const released = mark || interrupted || kind === "fizzle";
     const retreat = soft((released ? hit - 244 : age - pacing.release) / (released ? 459 : 409));
     const burst = isBroken ? Math.min(1, Math.max(0, hit / pacing.crumble)) : 0;
+    const rift = kind === "exile" && act.wave;
     const phase = dissolving ? soft(hit / 414) : 0;
     const dying = kind === "fizzle" || interrupted;
     const spark = soft((age - 295) / 255) * (1 - soft((age - 1003) / 245));
@@ -191,9 +209,9 @@ function Piece({
     if (!entry) {
       // Lead the impact with a small lift, then drop and rebound on the strike.
       const lift = soft((hit + 180) / 180) * (1 - soft(hit / 130));
-      g.position.y += a * (lift * 0.19 + 0.02) * (1 - retreat);
+      g.position.y += a * ((rift ? .48 * phase : lift * .19) + .02) * (1 - retreat);
     }
-    const jolt = hit > 0 ? Math.sin(hit * 0.057) * Math.exp(-hit / 83) : 0;
+    const jolt = hit > 0 && !rift ? Math.sin(hit * 0.057) * Math.exp(-hit / 83) : 0;
     if (mark) g.position.x += jolt * unit * 0.022;
     if (entry && !mark && !dying) g.position.z += Math.sin(Math.PI * soft((age - 505) / 290)) * unit * 0.081;
     const yaw = (nonce % 2 ? 1 : -1) * angular * 0.41 - 0.055 * spark + retreat * 0.4;
@@ -205,6 +223,7 @@ function Piece({
     const alpha = retreat > 0.86 ? 1 - soft((retreat - 0.86) / 0.14) : 1;
     face.alpha.value = alpha;
     face.fracture.value = burst;
+    face.rift.value = rift ? 1 : 0;
     face.erase.value = phase * 1.12 + (kind === "resolve" ? 0.064 * soft((age - 1200) / 240) : 0);
     face.charge.value = entry ? spark + angular * 0.44 : Math.max(0, 1 - Math.abs(hit) / 120);
     back.current.visible = phase < 0.01 && burst < 0.002 && alpha > 0.99;
@@ -229,7 +248,9 @@ function Piece({
           emissiveIntensity={0.12}
         />
       </mesh>
-      <mesh geometry={sheet} raycast={skip} frustumCulled={false}>
+      {/* Compose the suspended face after the additive halo. Intersecting
+          glow planes otherwise leave a hard diagonal across the print. */}
+      <mesh geometry={sheet} raycast={skip} frustumCulled={false} renderOrder={mark ? 3 : 12}>
         <shaderMaterial
           ref={front}
           vertexShader={vertex}

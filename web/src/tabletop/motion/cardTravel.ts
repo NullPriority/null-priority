@@ -54,19 +54,51 @@ type Box = { x: number; y: number; width: number; height: number };
 
 // Try empty space near the centre of the board first. Never park on a
 // playable card or its label. The interactive rail remains the fallback.
-export function tableauSpace(width: number, height: number, obstacles: Box[], depth: number): Box | undefined {
-  const scale = Math.min(width * .151, height * .218);
+export function tableauSpace(width: number, height: number, obstacles: Box[], depth: number, seat?: Box): Box | undefined {
+  // In a compact spectator grid, free space in another player's station
+  // must never suggest that player cast the spell.
+  const area = seat ?? { x: 0, y: 0, width, height };
+  const scale = seat ? Math.min(area.width * .42, area.height * .32, 144) : Math.min(width * .151, height * .218);
+  // The compact toolbar already names the controller and next spell.
+  // No second caption has to fit below this card.
+  const columns = seat ? [.67, .60, .53, .44, .74, .37] : [.74, .79, .70, .83, .29, .24, .65, .36, .55];
   for (const factor of [1, .83, .68, .52]) {
-    const w = scale * factor, h = w * 1.396;
+    const w = seat ? Math.max(44, scale * factor) : scale * factor, h = w * 1.396;
     if (w < 44) break;
     const extra = w * .205 * depth;
+    const margin = seat ? 4 : 8;
+    const top = seat ? Math.max(4, seat.y + 22) : 28;
+    const bottom = seat ? Math.min(seat.y + seat.height - 4, height - 4) : height * .86 - 18;
     for (const cy of [.50, .44, .57, .35, .65, .26, .71]) {
-      for (const cx of [.74, .79, .70, .83, .29, .24, .65, .36, .55]) {
-        const x = width * cx - w / 2, y = height * cy - h / 2;
-        if (x - extra < 8 || x + w + 8 > width || y < 28 || y + h + 18 > height * .86) continue;
-        if (obstacles.every(b => b.x + b.width < x - extra - 8 || b.x > x + w + 8
-          || b.y + b.height < y - 18 || b.y > y + h + 22)) return { x, y, width: w, height: h };
+      for (const cx of columns) {
+        const x = area.x + area.width * cx - w / 2;
+        const y = area.y + area.height * cy - h / 2;
+        if (x - extra < Math.max(area.x,0) + margin || x + w + margin > Math.min(width, area.x + area.width)
+          || y < top || y + h > bottom) continue;
+        if (obstacles.every(b => b.x + b.width < x - extra - margin || b.x > x + w + margin
+          || b.y + b.height < y - (seat ? 2 : 18) || b.y > y + h + (seat ? 2 : 22))) return { x, y, width: w, height: h };
       }
+    }
+    // On the shortest landscape screens the gap below the name can be
+    // only a few pixels taller than the card. Fit directly to its edges.
+    if (seat && w === 44) {
+      const xs = new Set(columns.map(cx => seat.x + seat.width * cx - w / 2));
+      for (const box of obstacles) {
+        xs.add(box.x + box.width + margin + extra + 1);
+        xs.add(box.x - w - margin - 1);
+      }
+      const verticallySorted = [...obstacles].sort((a,b) => a.y - b.y);
+      for (const x of xs) {
+        if (x - extra < Math.max(seat.x,0) + margin || x + w + margin > Math.min(width, seat.x + seat.width)) continue;
+        let y = top;
+        for (const b of verticallySorted) {
+          if (b.x + b.width < x - extra - margin || b.x > x + w + margin) continue;
+          if (b.y >= y + h + 1) break;
+          y = Math.max(y, b.y + b.height + 1);
+        }
+        if (y + h <= bottom) return { x, y, width: w, height: h };
+      }
+      break;
     }
   }
 }

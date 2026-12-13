@@ -1,7 +1,7 @@
 import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import { AdditiveBlending, Color, Vector2, type Mesh, type ShaderMaterial } from "three";
-import { pacing } from "../motion/effectLibrary";
+import { pacing, waveReach } from "../motion/effectLibrary";
 import type { Act } from "../motion/useResolution";
 
 const vertex = `
@@ -22,6 +22,7 @@ const fragment = `
   uniform float t;
   uniform float seed;
   uniform float kind;
+  uniform float shape;
   uniform vec3 hot;
   uniform vec3 light;
   uniform vec3 haze;
@@ -37,6 +38,60 @@ const fragment = `
   }
   void main(){
     vec2 q=(floorPoint-focus)/radius;
+    // A fault races across the stone in branching straight segments.
+    // Exile parts a pair of inclined curtains, with a slow flowing wake.
+    // Only a damaging blast uses an expanding pressure wave.
+    if (shape>0.) {
+      float fault = dot(abs(q), vec2(.78, .63));
+      float curtain = abs(q.x + .23*q.y) + .31*abs(q.y);
+      float behind = t - (shape==1. ? fault : curtain);
+      if (behind < -.095 || behind > .82) discard;
+      float envelope = smoothstep(-.055,.04,behind)*(1.-smoothstep(.14,.78,behind));
+      float aa = max(.0005, fwidth(q.x));
+      float lightBand = 0.;
+      vec3 radiance;
+      if (shape==1.) {
+        vec2 cell = q * 10.0 + seed;
+        cell += vec2(noise(cell*2.73),noise(cell*2.61+5.7))*.23;
+        cell += vec2(noise(cell*9.7),noise(cell*8.6))*.055;
+        vec2 base = floor(cell);
+        vec2 st = fract(cell);
+        float first = 6., second = 6.;
+        for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
+          vec2 offset=vec2(float(i),float(j));
+          vec2 point=offset+.12+.76*vec2(hash(base+offset),hash(base+offset+35.21));
+          vec2 delta=st-point;
+          float d=dot(delta,delta);
+          second=min(second,max(d,first));
+          first=min(d,first);
+        }
+        float grit = noise(cell*8.);
+        float crack = max(0., second-first-.024*grit);
+        float mask = smoothstep(.44,.76,noise(cell*.78));
+        float width = .003 + .022*mask + .017*max(0.,1.-abs(behind)*8.);
+        float edge = (1.-smoothstep(width,width+aa*14.,crack)) * mask;
+        float seam = exp(-crack*12.)*(.06+.94*mask);
+        lightBand = exp(-abs(behind+(grit-.5)*.07)*29.);
+        radiance = haze*(.064*lightBand+seam*.40) + light*(edge*.23+seam*.14)
+          + hot*edge*(.12+.53*lightBand);
+      } else {
+        float stroke = q.x+.23*q.y;
+        float drift = .015*sin(q.y*22.+seed-t*2.)+.006*sin(q.y*61.-t*2.4);
+        float d = behind+drift;
+        float filaments = pow(.5+.5*cos(423.*(d+.007*sin(d*54.+q.y*23.))),5.);
+        float veil = noise(vec2(stroke*43.+seed,q.y*4.-t*3.9));
+        float peak = exp(-abs(d)*35.);
+        float trail = exp(-max(0.,d)*7.)*smoothstep(-.025,.04,d);
+        float slit = 1.-smoothstep(.001,.0025+aa,abs(d));
+        lightBand = slit+peak*.52;
+        radiance = haze*(.36*trail+.32*peak) + light*veil*(.48*peak +.46*filaments*trail)
+          + hot*slit*(.24+.58*veil);
+      }
+      float intensity = (envelope+.42*lightBand)*smoothstep(-.045,.105,t)*(1.-smoothstep(.91,1.45,t));
+      gl_FragColor=vec4(radiance,clamp(intensity*.72,0.,.75));
+      #include <colorspace_fragment>
+      return;
+    }
     float r=length(q);
     float behind=t-r;
     if(behind<-.15 || behind>.92)discard;
@@ -90,7 +145,8 @@ export function SweepFront({ act, elapsed }: { act: Act; elapsed: () => number }
       focus: { value: new Vector2(focus.x, focus.z) },
       seed: { value: (act.nonce * 17) % 71 },
       kind: { value: kind },
-      radius: { value: Math.hypot(size.width, size.height) * 0.69 },
+      shape: { value: act.plan.family === "sweep" ? 1 : act.plan.family === "banish" ? 2 : 0 },
+      radius: { value: waveReach(size) },
       hot: { value: new Color(palette.hot) },
       light: { value: new Color(palette.light) },
       haze: { value: new Color(palette.haze) },

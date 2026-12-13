@@ -34,17 +34,21 @@ function abort(lease:Lease) {
 }
 
 async function preview(image: HTMLImageElement, width: number, height: number):Promise<Pixels> {
-  if (width === image.naturalWidth) return image;
+  // An image's load event can precede pixel decode. Uploading it directly
+  // can make the first airborne frame pay for decoding an entire print.
+  const resize = width !== image.naturalWidth;
   if (typeof createImageBitmap === "function") {
     try {
+      await image.decode();
       // WebGL ignores UNPACK_FLIP_Y_WEBGL for ImageBitmap uploads.
-      const bitmap = await createImageBitmap(image, {
-        resizeWidth: width, resizeHeight: height, resizeQuality: "high", imageOrientation: "flipY",
-      });
+      const options: ImageBitmapOptions = { imageOrientation: "flipY", premultiplyAlpha: "none" };
+      if (resize) Object.assign(options, { resizeWidth: width, resizeHeight: height, resizeQuality: "high" });
+      const bitmap = await createImageBitmap(image, options);
       if (bitmap.width === width && bitmap.height === height) return bitmap;
       bitmap.close();
-    } catch { /* Older browsers may lack resize options. */ }
+    } catch { /* Older browsers can still upload the image or canvas. */ }
   }
+  if (!resize) return image;
   const canvas = image.ownerDocument.createElement("canvas");
   canvas.width=width;
   canvas.height=height;
@@ -61,7 +65,8 @@ async function preview(image: HTMLImageElement, width: number, height: number):P
 // source. A width change replaces a texture only when its pixels are ready.
 export function useBoardTextures(
   cards: readonly CardPlacement[], extras: readonly CardPlacement[], anisotropy: number, budget: number,
-  maxDimension: number, unavailable: () => void, onArtworkFailures: (keys: ReadonlySet<string>) => void,
+  maxDimension: number, unavailable: () => void, onArtworkFallbacks: (keys: ReadonlySet<string>) => void,
+  eligible?: readonly string[],
 ) {
   const leases=useRef(new Map<string,Lease>());
   const pending=useRef(new Set<HTMLImageElement>());
@@ -87,28 +92,36 @@ export function useBoardTextures(
       if (!sources.has(key)) sources.set(key,{art:card.art, fallbackArt:card.fallbackArt, width:0, required});
     }
   }
+  // Start the visible choices ahead of unrelated art on a newly opened page.
+  const priority = eligible?.length ? new Set(eligible) : undefined;
+  if (priority) for (const row of cards) if (row.lane && row.card && priority.has(row.card.id)) add(row,true);
   for (const row of cards) add(row,true);
   for (const row of extras) add(row,false);
   const plan=planPrintWidths(footprints,sources.size-footprints.size,budget);
   for (const [key,source] of sources) source.width=plan.widths.get(key) ?? plan.extraWidth;
+  // Paging can introduce many new public prints at once. While choosing,
+  // keep a named hit target until the exact texture is on the rendered mesh.
+  // Never substitute an original printing for a pending alternate.
+  const fallbacks = [...sources.keys()].filter(key => {
+    const lease = leases.current.get(key);
+    return lease?.failed || (priority && footprints.has(key) && !lease?.texture);
+  });
+  const fallbackSignature = JSON.stringify(fallbacks);
+  useLayoutEffect(() => {
+    onArtworkFallbacks(new Set(fallbacks));
+  }, [fallbackSignature, onArtworkFallbacks]);
   const signature=JSON.stringify([...sources].map(([key,s]) => [key,s.width,s.required]));
   useLayoutEffect(()=>{
     const cache=leases.current;
     const queue=pending.current;
-    function report() {
-      onArtworkFailures(new Set([...cache].filter(([,l])=>l.failed).map(([key])=>key)));
-    }
-    let removedFailure=false;
     for (const [key,lease] of cache) {
       const spec=sources.get(key);
       if (!spec?.width) {
         if(lease.pending)queue.delete(lease.pending);
         abort(lease);
         cache.delete(key);
-        removedFailure ||= !!lease.failed;
       }
     }
-    if(removedFailure)report();
     let stopped=false;
     const next=()=>{
       if (stopped) return;
@@ -155,7 +168,6 @@ export function useBoardTextures(
             else lease.limit=source.width;
           } else {
             lease.failed=true;
-            report();
           }
           paint(n=>n+1);
           finish();
@@ -211,7 +223,7 @@ export function useBoardTextures(
     run.current=next;
     next();
     return ()=>{stopped=true;};
-  },[signature,anisotropy,budget,maxDimension,unavailable,onArtworkFailures]);
+  },[signature,anisotropy,budget,maxDimension,unavailable]);
 
   useLayoutEffect(()=>()=>{
     run.current=()=>{};

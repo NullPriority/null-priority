@@ -116,6 +116,7 @@ function mount(layer: HTMLElement, owner: Window, root: HTMLElement, origin: DOM
   if (slot) {
     const frame = owner.document.createElement("span");
     frame.className = styles.frame;
+    if (reduced) frame.style.animation = "none";
     Object.assign(frame.style, position(slot.box));
     if (cue.kind !== "enter") frame.textContent = dispositions[cue.kind];
     node.append(frame);
@@ -132,17 +133,20 @@ function mount(layer: HTMLElement, owner: Window, root: HTMLElement, origin: DOM
     outline.dataset.stackArrivalRef = cue.arrival.ref;
     outline.dataset.stackArriving = from ? "true" : "false";
     node.append(outline);
-    flight = outline.animate([
+    if (reduced) Object.assign(outline.style, end, { opacity: ".9" });
+    else flight = outline.animate([
       { ...(from ? position(from) : end), opacity: .9 },
-      { ...end, opacity: reduced ? .9 : .2 },
-    ], { duration: reduced ? 320 : 200, fill: "both", easing: "ease-out" });
+      { ...end, opacity: .2 },
+    ], { duration: 200, fill: "both", easing: "ease-out" });
   }
   const duration = reduced ? 320 : cue.kind === "enter" ? 245 : landing ? 200 : 140;
   const timer = owner.setTimeout(() => { flight?.cancel(); node.remove(); done(); }, duration);
   return { cue, slot, landing, node, timer, flight };
 }
 
-export function StackMotionLayer({ motion, renderer }: { motion?: BoardMotion; renderer: "scene" | "flat" }) {
+export function StackMotionLayer({ motion, renderer, motionEnabled }: {
+  motion?: BoardMotion; renderer: "scene" | "flat"; motionEnabled: boolean;
+}) {
   const surface = useRef<HTMLDivElement>(null);
   const announcement = useRef<HTMLSpanElement>(null);
   const presented = useRef<Presented>(undefined);
@@ -172,12 +176,14 @@ export function StackMotionLayer({ motion, renderer }: { motion?: BoardMotion; r
     if (panel) observer.observe(panel);
     root.addEventListener("scroll", remeasure, true);
     owner.document.addEventListener("visibilitychange", clear);
-    media.addEventListener("change", clear);
+    // Keep the previous public rows so a resolution on the preference
+    // boundary can still be announced. Only the moving overlays expire.
+    media.addEventListener("change", remeasure);
     return () => {
       observer.disconnect();
       root.removeEventListener("scroll", remeasure, true);
       owner.document.removeEventListener("visibilitychange", clear);
-      media.removeEventListener("change", clear);
+      media.removeEventListener("change", remeasure);
       // Switching from the fallback board to WebGL invalidates pixel anchors,
       // not the just-announced stack result. Keep its view watermark so the
       // next layout can remeasure without clearing or replaying the notice.
@@ -186,6 +192,14 @@ export function StackMotionLayer({ motion, renderer }: { motion?: BoardMotion; r
       presented.current?.slots.clear();
     };
   }, [renderer]);
+
+  useLayoutEffect(() => {
+    if (motionEnabled) return;
+    const owner = surface.current?.ownerDocument.defaultView;
+    if (!owner) return;
+    for (const item of active.current.values()) remove(owner, item);
+    active.current.clear();
+  }, [motionEnabled]);
 
   useLayoutEffect(() => {
     const layer = surface.current;
@@ -220,7 +234,7 @@ export function StackMotionLayer({ motion, renderer }: { motion?: BoardMotion; r
     }
     if (!advance || (motion.view.receivedAt !== undefined && owner.performance.now() - motion.view.receivedAt > 400)) return;
 
-    const reduced = owner.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = !motionEnabled || owner.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const announced: string[] = [];
     for (const cue of planStackCues(previous.motion, motion)) {
       const slot = (cue.kind === "enter" ? slots : previous.slots).get(cue.ref);
@@ -235,7 +249,7 @@ export function StackMotionLayer({ motion, renderer }: { motion?: BoardMotion; r
     if (announcement.current && announced.length) {
       announcement.current.textContent = announced.length === 1 ? announced[0] : "Stack updated.";
     }
-  }, [motion, renderer]);
+  }, [motion, renderer, motionEnabled]);
 
   return <>
     <div ref={surface} className={styles.layer} aria-hidden="true" />

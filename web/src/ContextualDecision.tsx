@@ -12,6 +12,18 @@ import { SeatLabel } from "./SeatLabel";
 import { ManaText } from "./ManaText";
 import { retainAvailableCardChoices } from "./table/inspection/choicePresentation";
 
+// The server's filter is authoritative. A result set with only artifacts
+// does not establish that the spell can search only for artifacts.
+function searchNoun(selector: Record<string, JsonValue>) {
+  const keys = Object.keys(selector);
+  if (keys.length !== 1 || !["types", "types_any"].includes(keys[0])) return "card";
+  const types = asList(selector[keys[0]]);
+  if (types.length === 0 || types.length > 2 || (keys[0] === "types" && types.length > 1)) return "card";
+  const names = types.map(type => typeof type === "string" ? type.toLowerCase() : "");
+  return names.every(name => /^(artifact|battle|creature|enchantment|instant|land|planeswalker|sorcery)$/.test(name))
+    ? names.join(" or ") + " card" : "card";
+}
+
 const TRIGGER_RESPONSE_PREFIX = "quorune:trigger-response:";
 const forcedModalAttempts = new Set<string>();
 const REQUIRED_MODAL_KINDS = new Set([
@@ -192,7 +204,7 @@ function StandardDecision({
   const simpleSearch=presentation?.docked && isSearch && field?.name==="search_cards"
     && context.title==="Choose cards from the search" && field.maximum===1;
   const title = checkingLandEntry && land ? `How should ${cardName(land)} enter?`
-    : simpleSearch ? (field.minimum===0?"Choose up to one card":"Choose one card")
+    : simpleSearch ? (field.minimum===0?"Choose up to one ":"Choose one ") + searchNoun(asRecord(searchSpec.selector))
     : isCombat ? isAttack ? "Declare attackers" : "Select blockers"
       : visibleObjectLabel(String(context.title ?? decisionHeading(decision)), labelFor);
   const traceSource = asRecord(asRecord(trigger.trace).source);
@@ -202,7 +214,9 @@ function StandardDecision({
   const sourceOffset = sourceName ? title.indexOf(sourceName) : -1;
   const detail = isCombat
     ? isAttack ? "Choose a creature, then its defender." : `Defending seat ${decision.actor}. Assign each blocker to an incoming attacker.`
-    : checkingLandEntry ? "" : decision.kind === "trigger.order"
+    : checkingLandEntry ? "" : simpleSearch && topSearch && !context.detail
+      ? searchSpec.reveal === true ? "Reveal it and put it on top of your library." : "Put it on top of your library."
+      : decision.kind === "trigger.order"
       ? "Your top trigger resolves first within your group. Drag or use the arrows to reorder. Players add their groups in turn order, starting with the active player."
       : visibleObjectLabel(String(context.detail ?? decisionDetail(decision)), labelFor);
   function commit(next: ChoiceValues) {
@@ -351,7 +365,9 @@ function StandardDecision({
         <button type="button" className="secondary-button" disabled={commitDisabled || submitting}
           onClick={() => commit({ objects: [repeatedExile] })}>Take {exileName} and stop</button>
       </>}
-      {!minimized && !checkingLandEntry && !isOptional && !binary && !repeatedExile && <button type="submit" data-testid="submit-choice" disabled={commitDisabled||missingRequiredSearch}>
+      {!minimized && !checkingLandEntry && !isOptional && !binary && !repeatedExile && <button type="submit" data-testid="submit-choice"
+        data-empty-search={presentation?.docked && (isSearchWithoutSelection || isFetch && !values.search_card) || undefined}
+        disabled={commitDisabled||missingRequiredSearch}>
         {submitting ? "Submitting…" : isCombat ? (isAttack ? "Confirm attackers" : Object.keys(asRecord(values.blocks)).length ? "Confirm blockers" : "Confirm no blockers")
           : inspectionAcknowledgment ? "Continue"
             : isFetch && !values.search_card ? "Find no land"

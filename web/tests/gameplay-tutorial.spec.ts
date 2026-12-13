@@ -1,7 +1,7 @@
 import {expect, test} from "@playwright/test";
 
-for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real "+players+"-seat game and teaches the first turn", async ({page})=>{
-  test.setTimeout(195000);
+for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real "+players+"-seat game and guides three turns through blocking", async ({page})=>{
+  test.setTimeout(340000);
   await page.setViewportSize({width:1366,height:768});
   await page.emulateMedia({reducedMotion:players===4?"reduce":"no-preference"});
   const commands:string[]=[];
@@ -24,7 +24,7 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     const result=await opened;
     expect(result.status()).toBe(201);
     const coach=page.getByRole("complementary",{name:"Lesson"});
-    const stage=(name:string)=>expect(coach).toHaveAttribute("data-guide",name,{timeout:18000});
+    const stage=(name:string)=>expect(coach).toHaveAttribute("data-guide",name,{timeout:65000});
     const hand=(name:string)=>page.locator('[data-fan-entry][aria-label^="'+name+',"]').first();
     const field=page.getByTestId("meridian-field");
     const keep=page.getByTestId("action-keep");
@@ -92,7 +92,35 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await capture("stack");
     await page.getByTestId("action-pass").click();
     await stage("end");
+    const newlyControlled = field.locator('[data-seat="A"] [data-scene-key][data-summoning-sick]');
+    await expect(newlyControlled).toHaveCount(1);
+    await expect(newlyControlled).toHaveAccessibleName(/Llanowar Elves.*Summoning sickness/);
+    await expect(newlyControlled).not.toHaveAttribute("data-print-in-flight","true");
+    await newlyControlled.focus();
+    await expect(page.locator('[data-meridian-viewer] [data-condition="summoning-sickness"]')).toContainText("Summoning sickness");
+    // Compact CI includes rules and names even when a print is unavailable.
+    const viewer = page.locator("[data-meridian-viewer]");
+    await expect(page.locator('[data-ability="summoning-sickness"]')).toHaveCount(0);
+    await page.getByRole("button",{name:"End turn",exact:true}).focus();
     await capture("resolved");
+    // Check transient coach prompts as well as final states. A normal
+    // assertion at the next decision misses one-frame instructions.
+    await coach.evaluate(node=>{
+      const cues:string[]=[];
+      const heights=new Set<number>();
+      const read=()=>{
+        const title=node.querySelector("h2")?.textContent ?? "";
+        if(cues.at(-1)!==title)cues.push(title);
+        heights.add(node.getBoundingClientRect().height);
+      };
+      read();
+      const changes=new MutationObserver(read);
+      changes.observe(node,{subtree:true,childList:true,characterData:true,attributes:true});
+      Object.assign(node,{readLesson:()=>{
+        changes.disconnect();
+        return {cues,heights:[...heights]};
+      }});
+    });
     await page.getByRole("button",{name:"End turn",exact:true}).click();
     // Ending the turn resolves multiple priority rounds. Give each advancing
     // state the same stall budget without submitting passes from the test.
@@ -112,6 +140,89 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     expect(commands.filter(k=>k.startsWith("play-land:"))).toHaveLength(1);
     expect(commands.filter(k=>k.startsWith("cast:"))).toHaveLength(1);
     expect(commands.filter(k=>k.startsWith("activate:"))).toHaveLength(1);
+    const submit=page.locator("[data-meridian-attack-actions], [data-meridian-block-controls]").getByTestId("submit-choice");
+    const selectCombatant=(seat:string)=>field.locator('[data-seat="'+seat+'"] [data-scene-key][data-combat-choice="available"]');
+    const playHand=async(name:string)=>{
+      const card=hand(name);
+      await card.click();
+      await expect(card).toHaveAttribute("data-latched","true");
+      await card.click();
+    };
+    const passButton=page.getByTestId("action-pass");
+    for(const turn of [2,3]) {
+      await stage("land");
+      await expect(newlyControlled).toHaveCount(0);
+      await capture("turn"+turn+"-land");
+      await playHand("Forest");
+      await expect(page.getByTestId("auto-mana-top-toggle")).toBeDisabled();
+      if(turn===2){
+        await stage("bear");
+        await capture("bear");
+        await playHand("Runeclaw Bear");
+      }else{
+        await stage("commander");
+        await capture("commander");
+        await page.getByTestId("zone-A-command").click({force:true});
+        await capture("open-command");
+        await page.getByRole("button",{name:"Goreclaw, Terror of Qal Sisma",exact:true}).click();
+      }
+      await stage("pass");
+      await capture("turn"+turn+"-resolve");
+      await expect(passButton).toHaveText("Resolve");
+      await passButton.click();
+      await stage("combat");
+      await expect(newlyControlled).toHaveAccessibleName(turn===2 ? /Runeclaw Bear/ : /Goreclaw/);
+      await expect(page.getByTestId("phase-rail").getByRole("button",{name:"Combat",exact:true})).toBeDisabled();
+      await capture("turn"+turn+"-combat");
+      await expect(passButton).toHaveText("Combat");
+      await passButton.click();
+      await stage("attack");
+      await capture("turn"+turn+"-attack");
+      await expect(submit).toBeDisabled();
+      await expect(page.getByRole("button",{name:/^(Attack All|No Attacks)$/i})).toHaveCount(0);
+      await expect(selectCombatant("A")).toHaveCount(1);
+      await expect(selectCombatant("A")).toHaveAccessibleName(turn===2?/Llanowar Elves/:/Runeclaw Bear/);
+      await selectCombatant("A").click({force:true});
+      await capture("turn"+turn+"-assign");
+      await expect(submit).toHaveText("Confirm 1 attacker");
+      await submit.click();
+      await stage("end");
+      await capture("turn"+turn+"-end");
+      await passButton.click();
+    }
+    await stage("block");
+    await capture("block");
+    await expect(submit).toBeDisabled();
+    await selectCombatant("A").click({force:true});
+    await capture("choose-block");
+    await expect(selectCombatant("B")).toHaveAccessibleName(/Goblin Piker/);
+    await selectCombatant("B").click({force:true});
+    await capture("confirm-block");
+    await submit.click();
+    await stage("complete");
+    await expect(page.locator(".game-shell")).toHaveAttribute("data-step","combat_damage");
+    await newlyControlled.focus();
+    await expect(viewer.locator(".card-inspector-marked-damage")).toHaveText("2 damage marked");
+    if (await viewer.locator(".inspector-card-badges").count()) {
+      await expect(viewer.locator(".inspector-print-damage")).toHaveText("2 damage");
+    }
+    await coach.getByRole("button",{name:"Continue playing"}).focus();
+    await capture("complete");
+    const measured=await coach.evaluate(node=>(node as HTMLElement & {
+      readLesson:()=>{cues:string[]; heights:number[]}
+    }).readLesson());
+    expect(measured.heights).toHaveLength(1);
+    expect(measured.cues.slice(0,3)).toEqual(["Your first creature","Between turns","Your second land"]);
+    expect(measured.cues).not.toContain("Combat damage");
+    expect(measured.cues.filter(cue=>cue==="Declare attackers")).toHaveLength(2);
+    await coach.getByRole("button",{name:players===2?"Continue playing":"Return to tutorials"}).click();
+    await expect(coach).toHaveCount(0);
+    if (players===2) await expect(page.getByTestId("hold-priority-toggle")).toBeVisible();
+    else await expect(page.getByRole("link",{name:"Learn to play",exact:true})).toBeVisible();
+    await capture("after");
+    expect(commands.filter(k=>k.startsWith("play-land:"))).toHaveLength(3);
+    expect(commands.filter(k=>k.startsWith("cast:"))).toHaveLength(3);
+    expect(commands).not.toContain("concede");
   } catch(error) {
     await capture("problem");
     console.log("progress",commands,await page.locator(".live-lesson").innerText({timeout:1500}).catch(()=>"no lesson"));

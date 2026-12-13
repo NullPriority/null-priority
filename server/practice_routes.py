@@ -162,7 +162,7 @@ def register_practice_routes(app: FastAPI) -> None:
                     raise StoreConflict("The practice roster changed before the game could start.")
                 config = GameConfig(
                     seed=spec.seed, profile=spec.profile, review_profile=BROWSER_REVIEW_PROFILE,
-                    semantic_policy="trusted_only", auto_pass_empty_priority=False,
+                    semantic_policy="trusted_only", auto_pass_empty_priority=guided,
                     manual_active_main_phase=True, trace_level="debug",
                 )
                 session = await runtime.start_game(

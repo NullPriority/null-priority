@@ -14,6 +14,13 @@
   display: none;
 }
 
+/* An inspected spell needs room for its costs, the stack rows and the
+   controls beneath them. Respect manual resizing and the phone sheet. */
+:global([data-meridian-frame]:not([data-compact-table])) .split[data-short-stack]:has(:global(.stack-trace)) {
+  --trace-fit: max(30%, 100% - max(15rem, 226 * var(--meridian-unit, 1px)) - var(--meridian-dock-height, 0px));
+  grid-template-rows: var(--meridian-live-viewer-height, min(var(--meridian-viewer-height), var(--trace-fit))) 8px minmax(0, 1fr);
+}
+
 /* Reserve the actual menu height. Extra padding at the end of a list
    doesn't stop its first few rows from landing underneath the buttons. */
 :global(.game-shell[data-tabletop]:has(.table-bottom-dock [data-ability]))
@@ -256,4 +263,46 @@
 }
 :global([data-meridian-sheet="activity"]) > .split:has(.viewer > :global(.table-card-viewer)):has(:global(.stack-items > .stack-row:only-child)) {
   grid-template-rows:minmax(0,1fr) minmax(min(184px,43%),auto);
+}
+
+/* The action and toolbar share a short sheet with the reader. Use its
+   actual height so the print and short rules can be read together. */
+@media (max-height: 520px) and (min-width: 540px) {
+  :global([data-meridian-sheet="viewer"]) .viewer > :global(.table-card-viewer)
+    > :global(.card-inspector-panel:not([data-viewer-contents]):has(> .inspector-art)) {
+    --meridian-print-height: calc(clamp(64px, 100cqh - 58px, 52cqw) * var(--meridian-portrait-scale, 1));
+    display: grid;
+    grid-template-columns: minmax(0, min(42%, calc(var(--meridian-print-height) * 63 / 88))) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    padding: 5px;
+    gap: 4px 8px;
+    align-items: start;
+    overflow: auto;
+  }
+  :global([data-meridian-sheet="viewer"]) .viewer :global(.card-inspector-panel:not([data-viewer-contents])) > :global(.inspector-art) {
+    grid-area: 1 / 1 / 4 / 2;
+    width: 100%;
+    min-height: 0;
+    max-height: var(--meridian-print-height);
+    aspect-ratio: 63 / 88;
+  }
+  :global([data-meridian-sheet="viewer"]) .viewer :global(.card-inspector-panel:not([data-viewer-contents])) > :global(:is(header,.face-switcher,.inspector-text)) {
+    grid-column: 2;
+    min-width: 0;
+  }
+  :global([data-meridian-sheet="viewer"]) .viewer :global(.inspector-text) {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+}
+
+/* At phone landscape heights the stack needs the whole sheet. The
+   adjacent View button still offers the full-size print and rules. */
+@media (max-height: 520px) {
+  :global([data-meridian-frame] [data-meridian-sheet="activity"]) > .split:has(.viewer > :global(.table-card-viewer)):has(:global(.stack-items > .stack-row)) {
+    grid-template-rows: minmax(0,1fr);
+  }
+  :global([data-meridian-frame] [data-meridian-sheet="activity"]) > .split:has(:global(.stack-items > .stack-row)) > .viewer:has(> :global(.table-card-viewer)) {
+    display: none;
+  }
 }

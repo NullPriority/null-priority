@@ -12,9 +12,9 @@ import {
 } from "three";
 import type { World } from "../worlds";
 import { screenToWorld, unprojectPoint, type BoardLayout, type Rect, type Size } from "../boardLayout";
-import { clearOf, obstructions } from "./visitPath";
+import { obstructions } from "./visitPath";
 
-type Props = { world: World; size: Size; layout: BoardLayout; perspective: boolean; enabled: boolean };
+type Props = { world: World; size: Size; layout: BoardLayout; perspective: boolean; enabled: boolean; reserved:readonly Rect[] };
 const { sin, cos, abs, pow, PI } = Math,
   tau = PI * 2;
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
@@ -393,21 +393,11 @@ export function carveMoonBank() {
 }
 
 type Space = { size: Size; unit: number; perspective: boolean; blocked: Rect[] };
-export function bankSpace(size: Size, layout: BoardLayout, perspective: boolean): Space {
-  const blocked = obstructions(layout, size, perspective);
+export function bankSpace(size: Size, layout: BoardLayout, perspective: boolean, reserved:readonly Rect[]): Space {
+  // Use the actual instrument and lamp placements. The lotus can move to
+  // another opening as lands are tapped or a lane fills.
+  const blocked = obstructions(layout, size, perspective).concat(reserved);
   const unit = Math.min(size.width / 1600, size.height / 1000);
-  // Match the Moon Lotus placement contract before choosing a path for
-  // the nearest shelf, including the fallback for a full local battlefield.
-  const radius = 72 * unit;
-  for (const offset of [0, -96, 105, -181, 170, -296, -399]) {
-    const x = Math.min(size.width - radius * 1.4, (size.width * 1460) / 1600);
-    const y = (size.height * (697 + offset)) / 1000;
-    if (y < radius * 1.1 || y + radius > size.height * 0.92) continue;
-    const q = { x: x + radius * 0.18, y: y - radius * 0.15 };
-    if (!clearOf(q, blocked, radius)) continue;
-    blocked.push({ x: q.x - radius, y: q.y - radius, width: 2 * radius, height: 2 * radius });
-    break;
-  }
   // Give the collapsed hand and the top-right controls their own margins.
   blocked.push({ x: size.width - 174 * unit, y: 0, width: 174 * unit, height: 38 * unit });
   return { size, unit, perspective, blocked };
@@ -452,9 +442,9 @@ export function settleBank(bank: ReturnType<typeof carveMoonBank>, space: Space,
   }
 }
 type Advance = { start: number; next: number; duration: number; distance: number };
-function Shelves({ size, layout, perspective, enabled }: Props) {
+function Shelves({ size, layout, perspective, enabled, reserved }: Props) {
   const bank = useMemo(carveMoonBank, []);
-  const space = useMemo(() => bankSpace(size, layout, perspective), [size, layout, perspective]);
+  const space = useMemo(() => bankSpace(size, layout, perspective, reserved), [size, layout, perspective, reserved]);
   const gl = useThree((state) => state.gl);
   const invalidate = useThree((state) => state.invalidate);
   const time = useRef(0),

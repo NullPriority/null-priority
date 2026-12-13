@@ -1,131 +1,188 @@
-import {useState} from "react";
+import {useEffect, useLayoutEffect, useState} from "react";
+import type {LegalAction} from "../../generated/protocol";
 import type {ProjectedView} from "../../protocol";
 import {list,record} from "../../choices";
 import {ManaText} from "../../ManaText";
+import {complete} from "../TutorialHub";
 import "./liveLesson.css";
 
 type Kind = "duel" | "table";
-export function useLiveLesson(kind: Kind|undefined, view: ProjectedView|null) {
-  const [read, setRead] = useState(0);
-  const [manual,setManual] = useState(false);
-  const [feedback, explain] = useState("");
+type Stage = "keep" | "land" | "tap" | "elves" | "bear" | "commander" | "resolve"
+  | "combat" | "attack" | "end" | "block" | "complete" | "upkeep" | "draw";
+type Cue = [title: string, body: string, task: string, guide?: string];
+type Milestone = {stage:Stage; first:boolean; round:number; spell:string};
+
+function milestone(view: ProjectedView | null, first:boolean, round:number): Milestone | undefined {
   const decision = view?.decision;
+  if (!decision || decision.actor !== "A") return;
+  const step = decision.ctx.lesson_step;
+  const turn=record(view?.state.turn);
+  const result = (stage: Stage, spell="") => ({stage, first, round, spell});
+  if (step === "complete") return result("complete");
+  if (decision.kind === "mulligan.declare") return result("keep");
+  if (decision.kind === "combat.attackers" && step === "attack") return result("attack");
+  if (decision.kind === "combat.blockers" && step === "block") return result("block");
+  if (decision.kind !== "priority") return;
+  if (step === "pass" && first && turn.phase==="beginning" && (turn.step==="upkeep" || turn.step==="draw")) {
+    return result(turn.step);
+  }
+  if (step === "resolve") return result(step, String(record(list(view?.state.stack)[0]).n ?? "your spell"));
+  if (step === "land" || step === "tap" || step === "elves" || step === "bear" ||
+      step === "commander" || step === "combat" || step === "end") return result(step);
+}
+
+export function useLiveLesson(kind: Kind|undefined, view: ProjectedView|null, gameId: string) {
+  const [read, setRead] = useState(0);
+  const [payByHand, setManual] = useState(false);
+  const [feedback, explain] = useState("");
+  const [continued, setContinued] = useState(() => {
+    try {return sessionStorage.getItem("np:lesson:free:" + gameId) === "1";} catch {return false;}
+  });
+  const [last, setLast] = useState<Milestone>();
   const turn = record(view?.state.turn);
-  const enabled = !!kind && view?.principal==="pilot:A";
-  const opening = enabled && decision?.kind==="mulligan.declare";
-  const first = enabled && turn.active==="A" && turn.seq===1;
+  const first = turn.active==="A" && turn.seq===1;
+  const round = Math.ceil(Number(turn.seq ?? 0) / (kind==="table"?4:2));
+  const student = !!kind && view?.principal==="pilot:A";
+  const enabled = student && !continued;
+  const now = enabled ? milestone(view,first,round) : undefined;
+  const stage = now?.stage;
+  // Received priority packets often last just a frame. Remember the last
+  // user decision, not each automated response, phase change or stack item.
+  useLayoutEffect(()=>{
+    if (!student) { setLast(undefined); return; }
+    if (now && (!last || now.stage!==last.stage || now.round!==last.round || now.spell!==last.spell)) setLast(now);
+  },[student,now,last]);
+  const opening = enabled && stage==="keep";
   const inspect = opening && read < 2;
+  const manual = enabled && first && payByHand;
+  const automaticPass = enabled && view?.decision?.kind === "priority" && !stage &&
+    view.decision.ctx.lesson_step==="pass";
+  const passLabel = stage === "end" ? "End turn" : stage === "combat" ? "Combat"
+    : stage === "resolve" ? "Resolve" : stage === "draw" || stage === "upkeep" ? "Pass priority" : undefined;
   function examine(name: string) {
     if (!inspect) return;
     const expected = read===0 ? "Forest" : "Llanowar Elves";
     if(name===expected) {setRead(read+1);explain("");return;}
-    explain(name==="Runeclaw Bear" ? "Runeclaw Bear needs two mana, one of them green. Look for "+expected+"." :
+    explain(name==="Runeclaw Bear" ? "Runeclaw Bear costs two mana, one of them green. Find "+expected+"." :
       "That’s "+name+". Find "+expected+" to continue.");
   }
-  return {kind,enabled,opening,first,inspect,read,examine,feedback,manual,toggle:()=>setManual(old=>!old)};
+  function finish() {
+    try { sessionStorage.setItem("np:lesson:free:" + gameId,"1"); } catch { /* In-memory state still works. */ }
+    setContinued(true);
+  }
+  return {kind,enabled,opening,first,inspect,read,examine,feedback,manual,toggle:()=>setManual(old=>!old),
+    automaticPass,passLabel,stage,now,last,finish};
+}
+
+// Empty main phases may request a manual response. Honor that boundary
+// with a single real pass only when the lesson has no other legal play.
+export function useGuidedPass(view: ProjectedView | null,
+  act: (action: LegalAction, choices: Record<string, never>, automatic: boolean) => void, enabled: boolean) {
+  useEffect(() => {
+    if (!enabled || !view?.decision) return;
+    const offers = view.decision.legal_actions.filter(action => action.action !== "concede");
+    if (offers.length === 1 && offers[0].action === "pass") act(offers[0], {}, true);
+  }, [enabled, view, act]);
 }
 
 type Lesson = ReturnType<typeof useLiveLesson>;
-type Cue = [string,string,string,string?];
-function guidance(lesson: Lesson,view:ProjectedView, manual:boolean): Cue {
-  const turn = record(view.state.turn);
-  const me = record(record(view.state.players).A);
-  const stack = list(view.state.stack);
-  const field = list(me.bf).map(record);
-  const decision = view.decision;
-  const options = decision?.legal_actions ?? [];
-  const target = decision?.kind;
-  if (lesson.opening) {
+function guidance(lesson: Lesson, assigned:boolean, choosingBlock:boolean): Cue {
+  const {stage, now, last} = lesson;
+  if(!now){
+    if(last?.stage==="end") return ["Between turns",
+      "Watch the phase bar as your turn finishes and the other players take theirs. Look for lands entering play and creatures appearing on the stack.",
+      "No action needed. The game will stop for your next choice.", "between"];
+    if(last?.stage==="attack" || last?.stage==="block") return ["After declarations",
+      "A blocker and the attacker it blocks deal damage to each other. Unblocked attackers deal damage to the player they attacked.",
+      "Watch the battlefield. The game will stop for your next choice.", "between"];
+    if(last?.stage==="combat") return ["Beginning of combat",
+      "Players get a chance to respond before attackers are declared. Your practice opponents pass automatically.",
+      "Wait for your attacker to light up.", "between"];
+    if(last) return guidance({...lesson,now:last,stage:last.stage},assigned,choosingBlock);
+    return ["At the table",
+      "Players take turns acting. The highlighted phase at the top shows where you are in the turn.",
+      "No action needed. Watch for the next highlighted choice.", "between"];
+  }
+  if(stage==="keep"){
     if (!lesson.read) return ["Meet your hand",
-      lesson.kind==="table" ? "You’re Seat A. Your three opponents sit across the top. Everyone starts at 40 life. Be the last player remaining to win." :
-        "You’re Seat A at the bottom. Each player starts at 40 life. Reduce your opponent’s life to zero to win. The cards along the bottom are your hand.",
+      lesson.kind==="table" ? "You’re Seat A. The cards below are your hand. Three opponents sit across the top. Be the last player remaining to win." :
+        "You’re Seat A at the bottom. Each player starts at 40 life. Bring your opponent to zero to win. The cards below are your hand.",
       "Click a Forest once to inspect it. You won’t play it yet.", "forest"];
     if (lesson.read===1) return ["Match the cost",
-      "You normally play one land each turn. A Forest can tap to make one green mana {G}. The same symbol above Llanowar Elves is its casting cost.",
+      "You normally play one land each turn. A Forest can make one green mana {G}. The same symbol above Llanowar Elves is its casting cost.",
       "Click Llanowar Elves once to inspect it. It stays in your hand.", "elf"];
     return ["Keep your seven",
-      "A Forest can pay for your Elves on turn one. The next two Forests give you land plays on later turns. A mulligan would redraw the hand, so it’s off in this lesson.",
-      "Choose Keep this hand. The first turn starts with upkeep.", "keep"];
+      "One Forest can pay for your Elves. Two more give you land plays on later turns. A mulligan redraws your hand, so we’ve turned it off for this lesson.",
+      "Choose Keep this hand. Then watch the phase bar above.", "keep"];
   }
-  if (!decision) return [lesson.kind==="table"?"Around the table":"Priority",
-    "Priority is the chance to act. Each player can respond before a spell resolves. Your practice opponents pass automatically.",
-    "Watch the highlighted phase above. You’ll get the next available decision."];
-  if (target==="combat.attackers") return ["Declare attackers",
-    "Power is the first number on a creature. Its toughness is the second. Attacking usually taps it, so keep a blocker if an opponent might attack you.",
-    lesson.kind==="table"?"Select a ready attacker, choose an opponent’s portrait, then confirm.":"Select your attackers and confirm, or choose No Attacks."];
-  if (target==="combat.blockers") return ["Choose blockers",
-    "An unblocked attacker damages you. A blocker fights it instead. Both normally deal damage equal to their power at the same time.",
-    "Select an untapped creature, then the attacker it should block. Confirm your blocks."];
-  if (target==="cleanup.discard") return ["Cleanup","You normally keep up to seven cards as your turn ends. Discards go to your graveyard.",
-    "Choose the requested number of cards and confirm."];
-  if (target!=="priority") return ["Make a choice","The current effect needs a decision before play can continue.",
-    "Read the highlighted choices and confirm your selection."];
-  if (stack.length && record(stack[0]).ctl !== "A" && options.some(a=>a.action==="cast")) return [
-    "Respond or wait?", "An instant can go on top of this spell and resolve first. Giant Growth protects a creature for one turn. If no one is in danger, save it.",
-    "Click the spell to check its details, then choose Resolve to let it take effect.","pass"];
-  if (stack.length) return ["The stack",
-    "The stack holds spells and abilities waiting to take effect. Each player can respond. When everyone passes in a row, the top item resolves first.",
-    "Choose Resolve to pass priority on the top item. Watch where the card goes.", "pass"];
-  if (lesson.first && turn.phase==="beginning") {
-    if(turn.step==="draw") return ["Draw step",lesson.kind==="duel"?
-      "In a duel the starting player skips the first draw. There’s still a draw step.":"In multiplayer the starting player draws a card too. Your library is your face-down deck.",
-      "Choose Pass priority to reach your first main phase.","pass"];
-    return ["Upkeep","A turn begins with untap, upkeep and draw. Untap makes tapped cards ready. Priority means you can act now. Passing gives the next player a chance.",
-      "Choose Pass priority to go to the draw step.","pass"];
-  }
-  if (lesson.first && turn.phase==="precombat_main") {
-    if (!field.length) return ["Play a land",
-      "Playable cards in your hand are highlighted. A land enters the battlefield directly, without using the stack. You may play one land this turn.",
-      "Drag a Forest onto the table, or click it once to select it and again to play it.","land"];
-    if (!field.some(card=>card.n==="Llanowar Elves")) {
-      if (options.some(action=>action.action==="cast")) return ["Spend your mana",
-        "The Forest turned sideways. You have {G} in your mana pool. Casting spends that mana and puts a spell on the stack.",
-        "Drag Llanowar Elves onto the table, or click it twice to cast it.","cast"];
-      if (!manual) return ["Make mana yourself",
-        "Auto-mana normally taps lands for you when you cast. We’ll pay by hand once so you can see how a Forest works.",
-        "Choose Auto-mana on the top bar to switch to Manual mana.","auto"];
-      return ["Tap your Forest",
-        "A permanent stays on the battlefield. Your Forest is upright, so it’s ready. Tapping turns it sideways and adds one green mana {G}.",
-        "Double-click the Forest in your Lands row. One click only inspects it.","tap"];
-    }
-    return ["Your first creature",
-      "The Elves are a 1/1 creature. They can block now. Summoning sickness means they can’t attack or tap for mana until your next turn unless they gain haste.",
-      "Choose End turn. When you untap, the Forest and the Elves can each make {G}.","end"];
-  }
-  if (turn.active!=="A") {
-    if (options.some(a=>a.action==="cast")) return [lesson.kind==="table"?"Watch the other players":"Your opponent’s turn",
-      "An instant can be cast on someone else’s turn. You have a response available. Consider saving it until an opponent threatens a creature or attacks.",
-      "Pass priority once, or choose Pass until my turn. You can cancel that shortcut."];
-    return ["Your opponent’s turn", "You can block with untapped creatures, even ones you just cast. Drag cards sideways to arrange your hand. R shuffles only your hand display.",
-      "Watch the phase bar. You’ll pass automatically when there’s nothing to do."];
-  }
-  if (turn.phase==="combat") return ["Combat damage",
-    "Damage equal to a creature’s toughness normally kills it. A dying creature goes to its owner’s graveyard. Damage clears during cleanup.",
-    "You may respond with an instant or pass priority."];
-  if (turn.phase==="precombat_main" || turn.phase==="postcombat_main") {
-    if (options.some(a=>a.action==="play_land")) return ["Build your battlefield",
-      "Untapped lands can pay for spells. Your Elves can now tap for mana too. The {1} on Runeclaw Bear can be paid with any mana. The {G} must be green.",
-      "Play a land, then look at your highlighted cards. Auto-mana can pay the cost for you."];
-    if (list(me.hand).some(card=>record(card).n==="Runeclaw Bear" && options.some(a=>a.action==="cast" && a.card===record(card).id))) return [
-      "Build a defense","Your opponent can play a 2/1 Goblin. Runeclaw Bear has 2 power and 2 toughness. It can block immediately, even though it can’t attack yet.",
-      "Try casting Runeclaw Bear. You may choose another legal play instead."];
-    return ["Plan your turn",
-      "Your commander is in Cmd. Each previous cast from there adds {2} to its next cost. Deal 21 combat damage with one commander to defeat that opponent, or reduce their life to zero.",
-      turn.phase==="precombat_main"?"Cast a spell or choose Combat. You can end the turn without attacking.":"Cast another spell if you like, then choose End turn."];
-  }
-  return ["Priority","Passing lets the next player act. With an empty stack, the game advances after everyone passes.",
-    "Choose Pass priority or respond with a highlighted card."];
+  if(stage==="upkeep") return ["Upkeep","First you untap your cards, then comes upkeep. Priority is your chance to act. Passing gives the next player that chance.",
+    "Choose Pass priority to go to the draw step.","pass"];
+  if(stage==="draw") return ["Draw step", lesson.kind==="duel"?
+    "In a duel, the starting player skips the first draw. There’s still a draw step.":"In multiplayer, the starting player draws a card too. Your library is your face-down deck.",
+    "Choose Pass priority to reach your first main phase.","pass"];
+  if(stage==="land") return now.first ? ["Play a land",
+    "You’re in your first main phase. Playable cards in your hand are highlighted. You can play one land this turn. It goes straight onto the battlefield.",
+    "Drag a Forest onto the table, or click to select it and click again to play it.","land"]
+    : now.round===2 ? ["Your second land",
+      "Your Forest untapped and you drew a card. Llanowar Elves can now tap for {G} or attack. Auto-mana is back on.",
+      "Play another Forest. Two Forests can pay for Runeclaw Bear and keep the Elves ready.","land"]
+    : ["Your third land","Lands stay on the battlefield, so every land play adds to what you can spend on later turns.",
+      "Play a Forest. Three Forests plus the Elves can make four mana.","land"];
+  if(stage==="tap") return !lesson.manual ? ["Make mana yourself",
+    "Auto-mana normally taps lands for you when you cast. We’ll pay by hand once so you can see how a Forest works.",
+    "Choose Auto-mana on the top bar to switch to Manual mana.","auto"]
+    : ["Tap your Forest","A permanent stays on the battlefield. Your Forest is upright, so it’s ready. Tapping turns it sideways and adds {G}.",
+      "Double-click your Forest in the Lands row. A single click only inspects it.","tap"];
+  if(stage==="elves") return ["Spend your mana","Your Forest turned sideways. You have {G} in your mana pool. Casting spends that mana and puts a spell on the stack.",
+    "Drag Llanowar Elves onto the table, or click it twice to cast it.","cast"];
+  if(stage==="bear") return ["Build a defense","Runeclaw Bear costs {1}{G}. The number means one mana of any kind, and the tree means one green. Auto-mana pays both.",
+    "Cast Runeclaw Bear from your hand. Save Giant Growth for later.","bear"];
+  if(stage==="commander") return ["Your commander","Goreclaw begins in the command zone, marked Cmd. The first cast costs {3}{G}. Each previous cast from there adds {2} to the next one.",
+    "Open Cmd, then choose Goreclaw. Auto-mana can use your Elves to help pay.","commander"];
+  if(stage==="resolve") return ["The stack",
+    "A spell waits on the stack while players respond. If everyone passes in a row, the top spell resolves and takes effect.",
+    "Choose Resolve to pass priority. Watch "+now.spell+" enter the battlefield.", "pass"];
+  if(stage==="combat") return ["Move to combat",now.round===2?
+    "Your Bear can block, but summoning sickness keeps it from attacking this turn. The Elves have been yours since the turn began, so they can attack."
+    : "Auto-mana tapped your Elves to cast Goreclaw. A tapped creature can’t attack. Your Bear is ready now.",
+    "Choose Combat in the lower right to declare an attacker.", "combat"];
+  if(stage==="attack") return ["Declare attackers",now.round===2 ?
+    "Power is a creature’s first number. The Elves have 1 power. Seat B has no blockers, so the Elves can deal 1 damage. Attacking usually taps them." :
+    "Toughness is the second number. If B’s 2/1 Goblin blocks your 2/2 Bear, each deals 2 damage. That’s enough to kill both. Keep Goreclaw ready.",
+    assigned ? "The line points to Seat B. Choose Confirm 1 attacker." :
+      "Select "+(now.round===2?"Llanowar Elves":"Runeclaw Bear")+" on your battlefield. It will be assigned to Seat B.", "attack"];
+  if(stage==="end") return now.first ? ["Your first creature",
+    "The swirl marks summoning sickness. Your Elves can block now, but can’t attack or tap for mana until your next turn unless they gain haste.",
+    "Choose End turn. The game will pause at your next choice.","end"]
+    : ["End your turn",now.round===2 ? "The Elves got through. Seat B lost 1 life. The Bear is still untapped and can block an attack on another player’s turn." :
+      "Your Bear attacked and is tapped. Goreclaw can already block, even though it entered the battlefield this turn.",
+      "Choose End turn. The game will stop when you have a choice.","end"];
+  if(stage==="block") return ["Choose blockers",
+    "Goblin Piker attacks for 2. Toughness is the second number. Goreclaw’s 3 toughness can absorb that hit, and its 4 power will defeat the Goblin.",
+    assigned?"The line shows your block. Choose Confirm blockers.":choosingBlock?
+      "Select the attacking Goblin Piker on Seat B’s battlefield." : "Select Goreclaw on your battlefield to start a block.", "block"];
+  return ["Guided turns complete","A creature that dies goes to the graveyard. Damage on survivors clears at turn’s end. Continue with all legal moves or resume later from Practice.",
+    "Your next move is yours.","complete"];
 }
 
-export function LiveLesson({lesson,view,manual,blocked}:{
-  lesson:Lesson;view:ProjectedView;manual:boolean;blocked?:boolean;
+export function LiveLesson({lesson,blocked,assigned,choosingBlock,guestId,onExit}:{
+  lesson:Lesson;blocked?:boolean;assigned:boolean;choosingBlock:boolean;guestId:string;onExit:()=>void;
 }) {
   const [folded,fold]=useState(false);
-  const [title,body,task,step]=guidance(lesson,view,manual);
-  return <aside aria-label="Lesson" className="live-lesson" data-guide={step ?? "practice"} data-folded={folded||undefined}>
+  const [title,body,task,step]=guidance(lesson,assigned,choosingBlock);
+  const finished = step==="complete";
+  function finish(exit:boolean) {
+    complete(guestId,"gameplay");
+    lesson.finish();
+    if (exit) {window.location.hash="/tutorials";onExit();}
+  }
+  return <aside aria-label="Lesson" className="live-lesson" data-guide={step} data-folded={folded||undefined}>
     <div><small>{lesson.kind==="duel"?"Guided duel":"Four-player lesson"}</small><h2>{title}</h2></div>
     {!folded && <p><ManaText text={body}/></p>}
-    <strong role="status"><ManaText text={blocked ? "An opponent needs help. Return to practice from the game menu." : lesson.inspect && lesson.feedback || task}/></strong>
+    {finished ? <div className="lesson-complete">
+      <button type="button" onClick={()=>finish(false)}>Continue playing</button>
+      <button type="button" onClick={()=>finish(true)}>Return to tutorials</button>
+    </div> : <strong role="status"><ManaText text={blocked ? "An opponent needs help. Return to practice from the game menu." : lesson.inspect && lesson.feedback || task}/></strong>}
     <button type="button" aria-expanded={!folded} onClick={()=>fold(!folded)}>{folded?"Explain":"Less"}</button>
   </aside>;
 }

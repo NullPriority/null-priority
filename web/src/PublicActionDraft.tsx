@@ -176,8 +176,11 @@ export function PublicActionDraft({
   const reviewReady = ability && !next && !commitBlocked && enough && steps.length > 0 && !validateChoices(form, values).length;
   // Back dismisses this particular draft. Removing a pick and reselecting
   // the same card is a new draft even when its serialized choices match.
-  const reviewing = reviewReady && !errors.length && (review?.values === values ? review.open : !hasRemainingChoices &&
-    steps.every(step => step.selected.length === step.maximum) && steps.some(step => step.selected.length > 0));
+  // Earlier steps have already advanced, including a deliberate "No
+  // target". Wait for the final choice to fill before opening its receipt.
+  const finishedPicking = current && current.selected.length > 0 && current.selected.length === current.maximum;
+  const reviewing = reviewReady && !errors.length && (review?.values === values ? review.open
+    : !hasRemainingChoices && finishedPicking);
   // A step is edited where its objects are shown. Back releases the last
   // pick, preserving earlier targets, X, modes and other form choices.
   function editStep(step: Step | undefined) {
@@ -194,6 +197,8 @@ export function PublicActionDraft({
     if (last || edited !== values) onValues(last ? stageTableObject(step, last, edited) : edited);
   }
   const canAdvance = next && current.selected.length >= current.minimum && modesReady;
+  const advanceLabel = current?.group && current.minimum === 0 && !current.selected.length
+    ? current.maximum === 1 ? "No target" : "No targets" : "Next";
   function changeListedTargets(updated: ChoiceValues) {
     onValues(updated);
     if (next && current.group && list(record(updated[current.field])[current.group]).length === current.maximum) {
@@ -245,7 +250,7 @@ export function PublicActionDraft({
       disabled={disabled}>{previous ? "Back" : "Cancel"}</button>
     <button type="submit" data-testid={reviewing ? undefined : "submit-choice"}
       disabled={disabled || (!canAdvance && (commitBlocked || !enough))}>
-      {canAdvance ? "Next" : pendingPayment ? paymentPrompt(action, pendingPayment.label, pendingPayment.minimum).prompt :
+      {canAdvance ? advanceLabel : pendingPayment ? paymentPrompt(action, pendingPayment.label, pendingPayment.minimum).prompt :
         boardPrompt || (action.action === "activate" ? (ability ? reviewReady ? "Review" : "Activate" : "Pay and activate")
         : castsWithNoTargets(form, values) ? "Cast with no targets" : "Cast spell")}
     </button>

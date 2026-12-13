@@ -1,6 +1,7 @@
 import { visibleCardImageUrl } from "../../CardSurface";
 import type { BoardPrint } from "../../MatchArtwork";
 import { list, record } from "../../choices";
+import { publicSpellTitle } from "./publicSpellTitle";
 import { localCastOrigin, riseDuration, tableauSpace, tableauSpells, type Spell } from "./cardTravel";
 import { revealFromFan, type Fan } from "./fanTravel";
 import { flightFrames } from "./flightFrames";
@@ -23,20 +24,24 @@ export function dismiss(card: Held) {
   card.node.remove();
 }
 
-function stage(root: HTMLElement, depth: number) {
-  const field = root.getBoundingClientRect();
+function stage(root: HTMLElement, field: DOMRect, depth: number, caster: string) {
+  const compact = root.closest("[data-compact-table]");
+  const region = compact && root.querySelector<HTMLElement>("section[data-seat='" + CSS.escape(caster) + "']")?.getBoundingClientRect();
+  if (compact && !region?.width) return;
   const obstacles = Array.from(root.querySelectorAll(
-    "[data-scene-key], [data-meridian-avatar], [data-meridian-plinth], [data-seat-target], [data-compact-stack], [data-fan-occluder]:is(button)",
+    "[data-scene-key], [data-meridian-avatar], [data-meridian-plinth], [data-seat-target], [data-compact-stack], [data-fan-occluder]:is(button), [data-lane-caption], [data-lane-caption] + *",
   )).flatMap(node => {
     const r = node.getBoundingClientRect();
     return r.width && r.height ? [{ x: r.left - field.left, y: r.top - field.top, width: r.width, height: r.height }] : [];
   });
-  return tableauSpace(field.width, field.height, obstacles, depth);
+  return tableauSpace(field.width, field.height, obstacles, depth, region ? {
+    x: region.x - field.x, y: region.y - field.y, width: region.width, height: region.height,
+  } : undefined);
 }
 
 export function presentSpells(
   held: Map<string, Held>, layer: HTMLElement, previous: { motion: BoardMotion; sources: Map<string, DOMRect>; fans: Map<string, Fan> },
-  motion: BoardMotion, cues: StackCue[], matched?: ReadonlyMap<string, BoardPrint>,
+  motion: BoardMotion, cues: StackCue[], matched?: ReadonlyMap<string, BoardPrint>, followed?: string,
 ) {
   const root = layer.parentElement!;
   const slots=new Map<string,DOMRect>();
@@ -47,7 +52,10 @@ export function presentSpells(
   handoffs.set(root,{view:motion.view,slots});
   const stack=list(motion.view.state.stack).map(record);
   const spells = tableauSpells(motion);
-  const space = spells.length ? stage(root, spells.at(-1)!.depth) : undefined;
+  if (!spells.length && !held.size) return;
+  const field = root.getBoundingClientRect();
+  const space = spells.length && (!followed || followed === spells[0].seat)
+    ? stage(root, field, spells.at(-1)!.depth, spells[0].seat) : undefined;
   for (const [ref, card] of held) {
     const live = spells.find(s => s.ref === ref);
     if (space && live && !matched?.get(ref)?.pending && card.spell.seat === live.seat && card.spell.card.n === live.card.n
@@ -62,7 +70,7 @@ export function presentSpells(
     const src = matched?.get(ref)?.src ?? visibleCardImageUrl(card, "png", motion.view, 976);
     if (!src) continue;
     let item = held.get(ref);
-    const existing = item?.node.getBoundingClientRect();
+    const existing = slots.get(ref);
     if (!item) {
       const node = root.ownerDocument.createElement("button");
       node.type = "button";
@@ -75,9 +83,9 @@ export function presentSpells(
       image.alt = "";
       image.decoding = "sync";
       image.onerror = () => {
-        if (held.get(ref)?.node === node) {
-          dismiss(held.get(ref)!);
-          held.delete(ref);
+        if (held.get(ref)?.node === node && !node.dataset.fallbackTitle) {
+          node.dataset.fallbackTitle = "true";
+          image.src = publicSpellTitle(String(card.n)).toDataURL();
         }
       };
       image.src = src;
@@ -90,6 +98,7 @@ export function presentSpells(
     if(item.src!==src){
       item.src=src;
       const image=node.querySelector("img");
+      delete node.dataset.fallbackTitle;
       if(image)image.src=src;
     }
     if(matched?.has(ref) && !matched.get(ref)?.pending)node.dataset.customPrint="true";else delete node.dataset.customPrint;
@@ -100,8 +109,9 @@ export function presentSpells(
     node.dataset.tableauCaption = copies ? (copies===1?"1 copy":copies+" copies")+" · "+seat : seat + " · Stack " + (depth + 1);
     if (typeof card.x === "number") node.dataset.tableauCaption += " · X = " + card.x;
     const width = space.width * (1 - .065 * depth);
+    const left = space.x - depth * space.width * .205, top = space.y + depth * space.height * .03;
     Object.assign(node.style, {
-      left: space.x - depth * space.width * .205 + "px", top: space.y + depth * space.height * .03 + "px",
+      left: left + "px", top: top + "px",
       width: width + "px", height: width * 1.396 + "px", zIndex: String(7 - depth),
     });
     const entering = !existing && cues.some(cue => cue.ref === ref && cue.kind === "enter");
@@ -113,7 +123,9 @@ export function presentSpells(
       (hand ? root.querySelector("[data-seat='" + CSS.escape(seat) + "'] [data-meridian-plinth] small")?.getBoundingClientRect() : undefined);
     if (!origin?.width || !origin.height) continue;
     item.flight?.cancel();
-    const dest = node.getBoundingClientRect();
+    // The layer shares the field's origin. Re-reading the new button
+    // here would flush style and layout once for every spell copy.
+    const dest = new DOMRect(field.x + left, field.y + top, width, width * 1.396);
     const from = origin.width / origin.height > 1.1
       ? new DOMRect(origin.x + origin.width / 2 - origin.height * .36, origin.y, origin.height * .72, origin.height)
       : origin;

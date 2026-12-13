@@ -403,7 +403,7 @@ function transit(){
   });
 }
 
-function gear(m:Sculpt,teeth:number,r:number){
+export function gear(m:Sculpt,teeth:number,r:number){
   // Eight vertices per pitch give an involute-like pair of sloping flanks
   // and a chamfer across both faces. The pitch is the same for both wheels.
   const profile=[[-2.4,-1],[-2.4,0],[-1.73,.66],[1.3,.66],[2.4,0],[2.4,-1],[-2.4,-1]];

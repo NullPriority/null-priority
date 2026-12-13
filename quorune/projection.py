@@ -155,6 +155,7 @@ class StateProjector(ProjectionPacketOwner):
         read_scope: Callable | None = None,
         hand_visibility_resolver: Callable[[str], bool] | None = None,
         goading_players_resolver: Callable[[CardInstance], tuple[str, ...]] | None = None,
+        summoning_sickness_resolver: Callable[[CardInstance], bool] | None = None,
         stack_effects_resolver: Callable[[str], Sequence[Mapping[str, Any]]] | None = None,
         stack_program_resolver: Callable[[str], Any] | None = None,
         counterable_stack_resolver: Callable[[Sequence[Mapping]], dict[str, list[str]]] | None = None,
@@ -185,6 +186,7 @@ class StateProjector(ProjectionPacketOwner):
         self._land_play_snapshot: dict[str, int] = {}
         self.hand_visibility_resolver = hand_visibility_resolver
         self.goading_players_resolver = goading_players_resolver
+        self.summoning_sickness_resolver = summoning_sickness_resolver
         self.stack_effects_resolver = stack_effects_resolver
         self.stack_program_resolver = stack_program_resolver
         self.counterable_stack_resolver = counterable_stack_resolver
@@ -535,6 +537,11 @@ class StateProjector(ProjectionPacketOwner):
                             temporary_pt[key] = delta
                 if temporary_pt:
                     obj["temp_pt"] = temporary_pt
+                # The control timestamp stays private. Publish only the
+                # current restriction, after all effective haste grants.
+                if (not card.phased_out and self.summoning_sickness_resolver is not None
+                        and self.summoning_sickness_resolver(card)):
+                    obj["summoning_sick"] = 1
                 if not card.phased_out and (display := build_card_inspection(
                     card, effective, obj, self._inspection_source_name,
                 )):
@@ -762,8 +769,20 @@ class StateProjector(ProjectionPacketOwner):
             if effect and spec:
                 presentation.update(_search_presentation(effect, choosing=True))
             if is_fetch:
+                # Describe the issued filter, never derive it from hidden
+                # results. A land with a matching subtype need not be basic.
+                types = [name.capitalize() for name in context.get("search_types", ()) if isinstance(name, str)]
+                if not types:
+                    subject = "a land"
+                elif types == ["Basic land"]:
+                    subject = "a basic land"
+                else:
+                    options = " or ".join(types) if len(types) < 3 else ", ".join(types[:-1]) + ", or " + types[-1]
+                    article = "an" if options.startswith(("A", "E", "I", "O", "U")) else "a"
+                    subject = f"{article} {options} card"
+                tapped = " tapped" if item.context.get("fetch_entry_tapped") else ""
                 presentation.update(
-                    title="Choose a land", detail="Put the selected land onto the battlefield, then shuffle.",
+                    title=f"Choose {subject}", detail=f"Put it onto the battlefield{tapped}, then shuffle.",
                     accept="Choose selected land",
                 )
             show_entry_life = is_fetch and not item.context.get("fetch_entry_tapped") and any(
@@ -1355,7 +1374,7 @@ class StateProjector(ProjectionPacketOwner):
             return public_damage_summary(event, self._cast_target_label) or event.summary
         if event.code == "player.eliminated":
             return self._departure_event_summary(event)
-        if event.code in {"counter.add", "effect.life"} and self._event_visible(event, "spectator"):
+        if event.code in {"counter.add", "effect.life", "replacement.apply"} and self._event_visible(event, "spectator"):
             return public_outcome_summary(
                 self.state, event, lambda ref: self._target_activity.label(event, ref, self._cast_target_label),
             ) or event.summary

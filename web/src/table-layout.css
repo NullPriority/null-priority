@@ -1098,7 +1098,7 @@
 .trigger-order-cards { display: grid; gap: .25rem; list-style: none; margin: 0; padding: 2px; }
 .trigger-order-cards > li {
   display: grid;
-  grid-template-columns: 1.55rem minmax(0, 1fr) auto;
+  grid-template-columns: var(--trigger-position-width, 1.55rem) minmax(0, 1fr) auto;
   align-items: center;
   gap: .45rem;
   min-height: 42px;
@@ -1117,7 +1117,7 @@
   font: 700 .82rem var(--mono);
   text-align: center;
 }
-.trigger-order-cards:has(.trigger-order-position > img) > li { grid-template-columns: 1.9rem minmax(0, 1fr) auto; }
+.trigger-order-cards:has(.trigger-order-position > img) { --trigger-position-width: 1.9rem; }
 .trigger-order-position > img:not([hidden]) {
   position: absolute; inset: 0; width: 100%; height: 100%;
   border-radius: .18rem; object-fit: cover; object-position: center 20%;

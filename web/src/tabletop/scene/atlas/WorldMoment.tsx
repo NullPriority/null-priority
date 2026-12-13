@@ -1,15 +1,5 @@
-import { useMemo, useRef, type RefObject } from "react";
-import { useFrame } from "@react-three/fiber";
 import { Color, InstancedMesh, Matrix4, Object3D, Vector3 } from "three";
-import { ease } from "./motionMath";
-import { worlds, type World } from "../worlds";
-import {vacation} from "./vacationMotion";
-import { skyMotion } from "./skyMotion";
-import { animalMotion } from "./animalMotion";
-import { relicMotion } from "./relicMotion";
-
-export type Splash = { x: number; z: number; t: number; count: number; ambient?: boolean };
-export type FeatureWorld = Exclude<World, "forge" | "tide" | "grove">;
+export type Splash = { x: number; z: number; t: number; count: number; ambient?: boolean; edge?: boolean; heading?: number };
 const skip = () => undefined;
 const budget = { pearl: 86, slab: 76, prism: 54, spire: 35, hoop: 16, light: 88, rod: 50, shade: 19 };
 type Part = keyof typeof budget;
@@ -104,72 +94,6 @@ export function makeStage() {
   return { batches, start, finish, compose, part, bar, halo, shadow };
 }
 export type Stage = ReturnType<typeof makeStage>;
-export type Motion = {
-  stage: Stage;
-  world: FeatureWorld;
-  t: number;
-  seed: number;
-  rare: boolean;
-  light: string;
-  gold: string;
-};
-export function WorldMoment({
-  world,
-  phase,
-  unit,
-}: {
-  world: FeatureWorld;
-  phase: RefObject<Splash>;
-  unit: number;
-}) {
-  const stage = useMemo(makeStage, []);
-  const root = useRef<import("three").Group>(null);
-  useFrame(() => {
-    const group = root.current;
-    if (!group) return;
-    const { t, count, x, z } = phase.current;
-    group.visible = t < 1;
-    if (!group.visible) return;
-    group.position.set(x, 1, z);
-    const rare = !phase.current.ambient && count % 3 === 0;
-    const scale =
-      Math.max(0.002, ease(t / 0.15) * (1 - ease((t - 0.79) / 0.21))) *
-      unit *
-      (phase.current.ambient ? 0.54 : rare ? 1.12 : 1);
-    group.scale.setScalar(scale);
-    const p = worlds[world];
-    const motion = { stage, world, t, seed: count, rare, light: p.fire, gold: p.glint };
-    stage.start();
-    switch (world) {
-      case "lido":case "transit": vacation(motion);break;
-      case "orrery":
-      case "storm":
-      case "eclipse":
-      case "glacier":
-        skyMotion(motion);
-        break;
-      case "rose":
-      case "dune":
-      case "sakura":
-      case "hive":
-      case "reef":
-      case "jade":
-      case "maple":
-        animalMotion(motion);
-        break;
-      case "fen":
-      case "clock":
-      case "crypt":
-      case "paper":
-      case "library":
-        relicMotion(motion);
-        break;
-    }
-    stage.finish();
-  });
-  return <group ref={root} visible={false}><StageMeshes stage={stage}/></group>;
-}
-
 export function StageMeshes({stage}:{stage: Stage}) {
   return (
     <>
