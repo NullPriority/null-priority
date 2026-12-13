@@ -69,7 +69,7 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
       const table=(await field.boundingBox())!;
       await page.mouse.move(origin.x+origin.width/2,origin.y+origin.height/2);
       await page.mouse.down();
-      await page.mouse.move(table.x+table.width*.54,table.y+table.height*.35,{steps:15});
+      await page.mouse.move(table.x+table.width*.54,table.y+table.height*.35,{steps:4});
       await expect(forest).toHaveAttribute("data-drop-ready","true");
       await page.mouse.up();
     }else await forest.click();
@@ -94,7 +94,18 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await stage("end");
     await capture("resolved");
     await page.getByRole("button",{name:"End turn",exact:true}).click();
-    await expect(page.locator(".game-shell")).toHaveAttribute("data-active-player","B",{timeout:12000});
+    // Ending the turn resolves multiple priority rounds. Give each advancing
+    // state the same stall budget without submitting passes from the test.
+    const shell = page.locator(".game-shell");
+    const deadline = Date.now() + 40_000;
+    while (await shell.getAttribute("data-active-player") === "A" && Date.now() < deadline) {
+      const revision = await shell.getAttribute("data-state-revision");
+      await page.waitForFunction(previous => {
+        const game = document.querySelector<HTMLElement>(".game-shell");
+        return game && (game.dataset.activePlayer === "B" || game.dataset.stateRevision !== previous);
+      }, revision, { timeout: 12_000 });
+    }
+    await expect(shell).toHaveAttribute("data-active-player", "B");
     await capture("opponent");
     await expect.poll(async()=>page.locator('[data-seat="B"] [data-scene-key]:not([data-zone-well])').count(), {timeout:40000}).toBeGreaterThan(0);
     await capture("landed-opponent");

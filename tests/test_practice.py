@@ -112,6 +112,36 @@ class PracticeStoreTests(unittest.TestCase):
         card["form"]["fields"] = [{"name": "targets"}]
         self.assertEqual(("pass", {}), _lesson_action(packet))
 
+    def test_lesson_follows_opening_card_roles_and_releases_priority_after_resolution(self):
+        records = {
+            "mana": SimpleNamespace(type_line="Basic Land — Forest", mana_cost=""),
+            "creature": SimpleNamespace(type_line="Creature — Druid", mana_cost="{G}"),
+            "trick": SimpleNamespace(type_line="Instant", mana_cost="{G}"),
+            "large": SimpleNamespace(type_line="Creature — Bear", mana_cost="{1}{G}"),
+        }
+        db = SimpleNamespace(by_oracle_id=records.__getitem__)
+        cards = {key: SimpleNamespace(oracle_id=key, ref=key, owner="A", controller="A", is_token=False,
+                                      zone="hand") for key in records}
+        state = SimpleNamespace(cards=cards, stack=[], turn_sequence=1, active_player="A",
+                                phase="precombat_main", players={"A": SimpleNamespace(mana_pool={})})
+
+        def allowed(action, **fields):
+            return lesson_action_allowed(state, "priority", {"action": action, **fields}, card_db=db)
+
+        self.assertTrue(allowed("play_land"))
+        self.assertFalse(allowed("pass"))
+        cards["mana"].zone = "battlefield"
+        self.assertTrue(allowed("activate", mana_ability=True))
+        self.assertFalse(allowed("activate", mana_ability=False))
+        state.players["A"].mana_pool["G"] = 1
+        self.assertTrue(allowed("cast", card="creature"))
+        for ref in ("trick", "large", "unknown"):
+            with self.subTest(ref=ref):
+                self.assertFalse(allowed("cast", card=ref))
+        cards["creature"].zone = "battlefield"
+        self.assertTrue(allowed("pass"))
+        self.assertTrue(allowed("concede"))
+
     def test_setup_snapshot_survives_library_removal_and_reuses_the_same_seed(self):
         with self.assertRaises(StoreNotFound):
             save_practice_setup(self.store, self.stranger, name="Foreign", deck_id=self.deck_id,

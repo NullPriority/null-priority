@@ -385,7 +385,7 @@ class _BrowserGameService(GameService):
         if not self.lesson or principal != "pilot:A" or not decision or decision.get("actor") != "A":
             return packet
         offers = [o for o in decision["legal_actions"]
-                  if lesson_action_allowed(self.session.state, decision["kind"], o)]
+                  if lesson_action_allowed(self.session.state, decision["kind"], o, card_db=self.session.card_db)]
         if len(offers) == len(decision["legal_actions"]):
             return packet
         allowed = {o["action"] for o in offers}
@@ -395,7 +395,7 @@ class _BrowserGameService(GameService):
     def _selected_action(self, principal: str, action_id: str) -> tuple[Mapping[str, Any] | None, str | None]:
         selected, kind = super()._selected_action(principal, action_id)
         if (self.lesson and principal == "pilot:A" and selected and kind
-                and not lesson_action_allowed(self.session.state, kind, selected)):
+                and not lesson_action_allowed(self.session.state, kind, selected, card_db=self.session.card_db)):
             return None, kind
         return selected, kind
 
