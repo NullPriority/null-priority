@@ -41,7 +41,7 @@ export function LoopVolley({ volley, layout, size }: { volley?: Volley; layout: 
     mesh.setColorAt(0, pool.color);
     const host = gl.domElement.ownerDocument.defaultView!;
     const prepare = () => {
-      if (mesh === particles.current && !gl.getContext().isContextLost()) {
+      if (mesh === particles.current && !gl.getContext().isContextLost() && gl.extensions.has("KHR_parallel_shader_compile")) {
         void gl.compileAsync(mesh, camera, scene).catch(() => { /* Normal rendering can retry. */ });
       }
     };

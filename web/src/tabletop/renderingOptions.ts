@@ -5,6 +5,12 @@ import { usePlayerSleeve } from "./SleevePicker";
 import type { DeckLook } from "./deckAppearance";
 import { MAX_CARD_SIZE, MIN_CARD_SIZE } from "../tablePreferences";
 
+// Firefox warns on linearly filtered depth comparison textures. Its
+// canvases use explicit nearest-depth comparisons via BasicShadowMap.
+export function isFirefox() {
+  return typeof navigator !== "undefined" && /Firefox\//i.test(navigator.userAgent);
+}
+
 const sceneAvailable = import.meta.env.VITE_TABLETOP_SCENE_ENABLED !== "0";
 const motionAvailable = import.meta.env.VITE_TABLETOP_MOTION_ENABLED !== "0";
 export const combatHitCuesEnabled = import.meta.env.VITE_TABLETOP_HIT_CUES_ENABLED !== "0";

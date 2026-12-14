@@ -1763,8 +1763,10 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
                 raise HTTPException(status_code=404, detail="Unknown API route")
             root = resolved.static_dir.resolve()
             candidate = (root / browser_path).resolve()
-            if candidate != root and root in candidate.parents and candidate.is_file():
+            if candidate != root and root in candidate.parents and candidate.is_file() and candidate != index_path.resolve():
                 return FileResponse(candidate)
-            return FileResponse(index_path)
+            # The static shell contains no user data. Keep the signed browser
+            # payload intact through proxies, including the /tabletop fallback.
+            return FileResponse(index_path, headers={"Cache-Control": "public, no-cache, no-transform"})
 
     return app

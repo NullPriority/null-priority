@@ -988,12 +988,15 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
 
   const fieldSelection = publicSelection ?? meridianCombat?.selection ?? null;
   const interactions = permanentInteractions({
-    pin: permanent.pinCard, manualMana, playback: !!loopPlayback, reviewing: reviewCurrentChoice, showCardActions, spectator: isSpectator,
+    pin: permanent.toggleCard, manualMana, playback: !!loopPlayback, reviewing: reviewCurrentChoice, showCardActions, spectator: isSpectator,
     current: () => Boolean(epoch && viewRef.current
       && sameTableEpoch(epoch, tableEpoch(gameId, viewRef.current, streamGeneration.current))),
     disabled: actionDisabled || isSpectator, selection: fieldSelection, cards: visibleCards,
     openZone: setZoneBrowser, actionsForCard, choose: chooseCardAction,
   });
+  const fieldHover = inspection.contextual?.role === "field" ? inspection.contextual : undefined;
+  const previewCard = !selectedAction && abilityCard || (!abilityCard && fieldHover ? inspection.card : undefined);
+  const previewRef = abilityCard ? abilityRef : fieldHover?.ref;
   const decisionSurfaceKey = loopPending && detectedLoop.loop
     ? detectedLoop.loop.id : (view.decision?.id ?? "") + ":" + (selectedAction?.id ?? "");
 
@@ -1458,15 +1461,14 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
         selection={publicSelection} selectedCardRef={selectedCardRef} actionsForCard={actionsForCard}
         actionDisabled={actionDisabled} allowVisibleOffers={tabletop} onClose={() => setZoneBrowser(null)}
         onIntent={(actions, card) => { setZoneBrowser(null); (tabletop ? chooseCardAction : selectCardActions)(actions, card); }} />}
-      {tabletop && abilityRef && abilityCard && !selectedAction && !loopPlayback && !pinnedCardRef &&
-        !responseQueue.intent && !fieldSelection && !zoneBrowser &&
-        <PinnedPermanent key={abilityRef} source={abilityRef} card={abilityCard} view={view}
-          controls={controlsFor?.(abilityCard)} close={permanent.clear} />}
-      {!loopPlayback && !abilityCard && (inspection.contextual?.role === "mention" || tabletop && !showPublicDraft && !meridianCombat
-        && inspection.contextual?.role === "field" && !(abilityCard && abilityRef === inspection.contextual.ref))
-        && inspection.contextual.anchor.isConnected && inspection.card &&
-        <FloatingCardPreview activations={inspection.locked ? controlsFor?.(inspection.card) : undefined} interactive={inspection.locked} anchor={inspection.contextual.anchor} value={inspection.card} view={view}
-          fullPrint={tabletop && inspection.contextual.role === "field"} showCurrentKeywords={tabletop} />}
+      {tabletop && !loopPlayback && !pinnedCardRef && !responseQueue.intent && !zoneBrowser &&
+        !showPublicDraft && !meridianCombat && previewCard && previewRef &&
+        <PinnedPermanent key={previewRef} source={previewRef} card={previewCard} view={view}
+          pinned={Boolean(abilityCard)} locked={inspection.locked} hoverAnchor={abilityCard ? undefined : fieldHover?.anchor}
+          controls={controlsFor?.(previewCard)} close={permanent.clear} />}
+      {!loopPlayback && !abilityCard && inspection.contextual?.role === "mention" &&
+        inspection.contextual.anchor.isConnected && inspection.card &&
+        <FloatingCardPreview anchor={inspection.contextual.anchor} value={inspection.card} view={view} />}
       {!tabletop && keyboardPinnedCard && <PinnedTableViewer value={keyboardPinnedCard} view={view} onClose={closeKeyboardPinnedCard} />}
       {!loopPlayback && pinnedCardRef && <SessionInspectionDialog activations={controlsFor?.(pinnedCard)} card={pinnedCard} view={view} seat={inspectionSeat}
         dialogRef={previewDialogRef} close={() => setPinnedCardRef(null)} />}

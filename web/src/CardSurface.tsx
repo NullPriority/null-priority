@@ -769,12 +769,13 @@ export function CardInspector({
 }
 
 export function FloatingTablePreview({
-  anchor, children, point, className = "", fullPrint = false, interactive = false,
+  anchor, children, point, className = "", fullPrint = false, interactive = false, pinned = false,
 }: {
   anchor: HTMLElement;
   children: ReactNode;
   point?: { x: number; y: number };
   interactive?: boolean;
+  pinned?: boolean;
   className?: string;
   fullPrint?: boolean;
 }) {
@@ -784,7 +785,7 @@ export function FloatingTablePreview({
   const shell = anchor.closest(".game-shell");
   const meridian = shell?.hasAttribute("data-tabletop") ?? false;
   const options = useContext(HoverPreviewContext);
-  const mode = className === "permanent-inspection" ? "card-and-text" : meridian ? options?.mode : undefined;
+  const mode = pinned && options?.mode === "off" ? "card-and-text" : meridian ? options?.mode : undefined;
   const scale = meridian ? options?.scale ?? 1 : 1;
   useLayoutEffect(() => {
     if (mode === "off") return;

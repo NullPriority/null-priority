@@ -75,7 +75,7 @@ export function InlineActivation({ row, controls, added }: {
     return <button type="button" key={offer?.id ?? row.ref} className="inline-activation"
       data-activation={row.ref || offer?.id} data-rule-change={added ? "added" : undefined}
       data-selected={selected || undefined}
-      aria-disabled={controls.disabled || (!offer && !queue)} title={(!offer && row.reason) || detail || label}
+      aria-disabled={controls.disabled || (!offer && !queue)} aria-description={!offer && !queue ? row.reason ?? "Unavailable in this window" : undefined}
       onClick={event => {
         if (controls.disabled) return;
         if (offer) controls.choose(offer, event.currentTarget);
@@ -83,7 +83,7 @@ export function InlineActivation({ row, controls, added }: {
       }}>
       {loyalty && <LoyaltyIcon value={loyalty.cost} />}
       <span><ManaText text={loyalty ? loyalty.text : label} />
-        <small>{selected ? "Selected" : controls.disabled && offer ? "Finish current choice" : offer ? (row.offers.length > 1 ? offer.label : "Activate") : queue ? "Queue" : row.reason ?? "Unavailable in this window"}
+        <small>{selected ? "Selected" : controls.disabled && offer ? "Finish current choice" : offer ? (row.offers.length > 1 ? offer.label : "Activate") : queue ? "Queue" : <span className="ability-disabled-reason">{row.reason ?? "Unavailable in this window"}</span>}
           {offer && detail && <span className="activation-preview"> · <ManaText text={detail} /></span>}
         </small>
       </span>

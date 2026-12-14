@@ -29,8 +29,23 @@ const manaFontAssets: Plugin = {
   },
 };
 
+// Fiber 9.8 constructs a deprecated Clock before Canvas.onCreated. Replace
+// only that store initializer, in both optimized dev dependencies and builds.
+// Remove this adapter once Fiber itself uses Timer.
+const fiberTimer = {
+  name: "fiber-frame-timer",
+  transform(source: string, id: string) {
+    if (!id.replaceAll("\\", "/").includes("/@react-three/fiber/dist/") ||
+        !source.includes("clock: new THREE.Clock()")) return;
+    const timer = fileURLToPath(new URL("./src/tabletop/scene/fiberTimer.ts", import.meta.url)).replaceAll("\\", "/");
+    return `import { FiberTimer } from ${JSON.stringify(timer)};\n` +
+      source.replace("clock: new THREE.Clock()", "clock: new FiberTimer()");
+  },
+};
+
 export default defineConfig({
-  plugins: [manaFontAssets, react()],
+  plugins: [manaFontAssets, fiberTimer, react()],
+  optimizeDeps: { rolldownOptions: { plugins: [fiberTimer] } },
   define: { __QUORUNE_CLIENT_BUILD__: JSON.stringify(sourceBuild()) },
   server: {
     port: webPort,

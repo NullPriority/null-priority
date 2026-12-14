@@ -25,6 +25,7 @@ import { acceptedSeatDepartures, outSeats } from "../src/tabletop/seatDeparture.
 import { cardContactEdge, contactArrival, contactLength, contactRecoil, sampleContactPose, contactPress, strikeTransform, strikeTiming,windupLength } from "../src/tabletop/motion/contactPose.ts";
 import { avatarCueProgress, planSeatAvatar, type SeatAvatarVisit } from "../src/tabletop/motion/seatAvatarMotion.ts";
 import { test } from "node:test";
+import { FiberTimer } from "../src/tabletop/scene/fiberTimer.ts";
 import { groupBattlefieldLands, layoutBattlefieldLane } from "../src/tabletop/battlefieldLayout.ts";
 import { liveBattlefieldGroup, selectBattlefieldGroup } from "../src/tabletop/battlefieldGroup.ts";
 import { nextPhase, nextPreviewVisit, openingVisit, togglePreviewStop } from "../src/tabletop/dev/previewPriority.ts";
@@ -1706,4 +1707,23 @@ test("guided attention follows aligned words and waits at a real sentence bounda
   assert.equal(timedFocus(timing,Infinity,cues),undefined);
   assert.equal(nextPause(timing,.8),1);
   assert.equal(nextPause(timing,1.4),3);
+});
+
+test("Fiber frame time starts at zero, pauses without accumulating and resets on restart", t => {
+  let now = 500;
+  t.mock.method(performance, "now", () => now);
+  const timer = new FiberTimer();
+  now += 300;
+  assert.equal(timer.getDelta(), 0);
+  now += 125;
+  assert.equal(timer.getDelta(), .125);
+  now += 250;
+  timer.stop();
+  now += 5000;
+  assert.equal(timer.getDelta(), 0);
+  assert.equal(timer.getElapsedTime(), .375);
+  timer.start();
+  assert.equal(timer.elapsedTime, 0);
+  now += 500;
+  assert.equal(timer.getElapsedTime(), .5);
 });

@@ -1,6 +1,7 @@
 import { Canvas, useThree } from "@react-three/fiber";
 import { useCallback, useLayoutEffect, useMemo } from "react";
-import { Object3D, Mesh, PCFShadowMap, type OrthographicCamera } from "three";
+import { isFirefox } from "../renderingOptions";
+import { Object3D, Mesh, BasicShadowMap, PCFShadowMap, type OrthographicCamera } from "three";
 import type { Figure, SeatEmote } from "../motion/seatAvatarMotion";
 import { roster } from "../motion/figureCatalog";
 import { FaceClearance } from "./FaceClearance";
@@ -79,7 +80,7 @@ export function FigurePortrait({model,emote,sample,yaw=0,tilt=0,motion=true,zoom
 }
 
 export function FigureStage({capture=false,...props}:StageProps & {capture?:boolean}) {
-  return <Canvas shadows={{type:PCFShadowMap}} orthographic frameloop="demand" dpr={capture ? 1 : [1.5,2]}
+  return <Canvas shadows={{type:isFirefox() ? BasicShadowMap : PCFShadowMap}} orthographic frameloop="demand" dpr={capture ? 1 : [1.5,2]}
     camera={{near:1,far:2000,zoom:1,position:[0,735,320]}}
     gl={{alpha:true,antialias:true,preserveDrawingBuffer:capture}}>
     <FigurePortrait {...props}/>

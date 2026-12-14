@@ -35,3 +35,5 @@
 }
 .merged-rules .inline-activation[data-selected] small { color: #efc884; }
 .inline-activation:not(:hover,:focus-visible) .activation-preview { display: none; }
+.inline-activation:not(:hover,:focus-visible) small:has(.ability-disabled-reason) { display: none; }
+.inline-activation .ability-disabled-reason { color: #ffd394; line-height: 1.35; }

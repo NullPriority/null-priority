@@ -1,7 +1,8 @@
 import {ShoulderLife} from "./scene/atlas/ShoulderLife";
 import {Canvas,useFrame,useThree} from "@react-three/fiber";
 import {Component,useLayoutEffect,useMemo,useRef,type ReactNode} from "react";
-import {PCFShadowMap,PerspectiveCamera,Texture} from "three";
+import {isFirefox} from "./renderingOptions";
+import {BasicShadowMap,PCFShadowMap,PerspectiveCamera,Texture} from "three";
 import {fieldOfView,perspectiveDistance,pitch,rectCenter,screenToWorld,tableSurface,type BoardLayout} from "./scene/boardLayout";
 import {useWorldFloor,type LifeRef} from "./scene/useWorldFloor";
 import {Daylight,Terrain} from "./scene/atlas/Terrain";
@@ -66,7 +67,7 @@ function LastLight({world,motion}:Props){
 // leaves the plain stage in place with those actions still available.
 export default function MeridianFinale({world,motion}:Props){
   return <div data-meridian-final={world??"felt"} className={styles.stage} id="meridian-battlefield" tabIndex={-1} aria-label="Match result">
-    {world&&<SafeScenery><Canvas frameloop="demand" dpr={[1,1.4]} shadows={{type:PCFShadowMap}}
+    {world&&<SafeScenery><Canvas frameloop="demand" dpr={[1,1.4]} shadows={{type:isFirefox() ? BasicShadowMap : PCFShadowMap}}
       gl={{antialias:true,powerPreference:"low-power"}} camera={{position:[0,1000,0]}} fallback={<span/>}>
       <LastLight world={world} motion={motion}/>
     </Canvas></SafeScenery>}

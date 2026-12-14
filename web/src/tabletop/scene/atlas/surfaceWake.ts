@@ -27,12 +27,7 @@ export const deformation=`
   }
   varying vec3 vSlope;
   ${waterTrail}
-  float depression(vec2 uv){
-    float age=uWake.z;
-    if(uPool.x>0.)return skips(uv-uWake.xy,age,false);
-    vec2 q=(uv-uWake.xy)*vec2(1.6,1.);
-    float f=length(q);
-    if(age>=1.||f>.16||uSurface<.5)return 0.;
+  float surfaceDepth(vec2 q, float f, float age){
     float energy=sin(3.14159*age)*pow(1.-smoothstep(.035,.16,f),2.);
     float s=q.x+.24*q.y;
     float crossGrain=sin(52.*q.y+8.*q.x+age*4.);
@@ -58,6 +53,21 @@ export const deformation=`
       displacement=.29+.28*sin(66.*f-13.*age);
     }
     return max(0.,displacement)*energy*.016;
+  }
+  // One initialized result keeps the translated HLSL return value defined
+  // even when the surface is idle or the sample is outside the wake.
+  float depression(vec2 uv){
+    float depth=0.;
+    float age=uWake.z;
+    vec2 delta=uv-uWake.xy;
+    if(uPool.x>0.){
+      depth=skips(delta,age,false);
+    }else{
+      vec2 q=delta*vec2(1.6,1.);
+      float f=length(q);
+      if(age<1. && f<=.16 && uSurface>=.5) depth=surfaceDepth(q,f,age);
+    }
+    return depth;
   }
 `;
 

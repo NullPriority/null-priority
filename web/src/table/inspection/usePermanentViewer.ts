@@ -117,7 +117,11 @@ export function usePermanentViewer({
       };
     };
   }
-  return { abilityRef, abilityCard: abilityRef ? battlefield.get(abilityRef) : undefined, pinCard, clear,
+  function toggleCard(value: JsonValue) {
+    if (pinned && pinned === record(value).id) clear();
+    else pinCard(value);
+  }
+  return { toggleCard, abilityRef, abilityCard: abilityRef ? battlefield.get(abilityRef) : undefined, pinCard, clear,
     holdForAbility, controls, chooseCardAction, selectCardActions, selectPermanentActions };
 }
 

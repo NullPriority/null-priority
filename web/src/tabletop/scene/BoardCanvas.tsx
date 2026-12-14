@@ -7,11 +7,12 @@ import { InitialPrograms } from "./InitialPrograms";
 import {Daylight, Terrain} from "./atlas/Terrain";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
-import { BufferGeometry, CanvasTexture, Color, Float32BufferAttribute, type Group, MeshBasicMaterial, MeshStandardMaterial, OrthographicCamera, PCFShadowMap, PerspectiveCamera, PlaneGeometry, RepeatWrapping, SRGBColorSpace } from "three";
+import { BufferGeometry, CanvasTexture, Color, Float32BufferAttribute, type Group, MeshBasicMaterial, MeshStandardMaterial, OrthographicCamera, BasicShadowMap, PCFShadowMap, PerspectiveCamera, PlaneGeometry, RepeatWrapping, SRGBColorSpace } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import type { Sleeves } from "../sleeveArt";
 import { useBoardTextures } from "./useBoardTextures";
 import { mainBoardTextureBudget, rgbaTextureBytes, samplePrintedFace } from "./cardTextures";
+import { isFirefox } from "../renderingOptions";
 import type { TableObjectSelection } from "../../PublicActionDraft";
 import type { AvatarPose } from "./SeatAvatar";
 import type { Loadout } from "../motion/effectLibrary";
@@ -484,11 +485,13 @@ export default function BoardCanvas(props: BoardCanvasProps) {
   const pixelBudget = software ? 850_000 : 4_000_000;
   const dpr = Math.max(1, Math.min(1.5, Math.sqrt(pixelBudget / pixels)));
   // Use the same whole CSS pixels as the field layout, even with a fractional rail.
-  return <Canvas orthographic={!props.perspective} shadows={software ? false : { type: PCFShadowMap }} frameloop="demand" dpr={dpr}
+  return <Canvas orthographic={!props.perspective} shadows={software ? false : { type: isFirefox() ? BasicShadowMap : PCFShadowMap }} frameloop="demand" dpr={dpr}
     onCreated={({gl}) => {
       const context = gl.getContext();
-      const info = context.getExtension("WEBGL_debug_renderer_info");
-      if (info && /swiftshader|llvmpipe|softpipe|software rasterizer/i.test(context.getParameter(info.UNMASKED_RENDERER_WEBGL))) {
+      // Firefox exposes its renderer through the standard parameter.
+      const info = isFirefox() ? null : context.getExtension("WEBGL_debug_renderer_info");
+      const renderer = context.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? context.RENDERER);
+      if (/swiftshader|llvmpipe|softpipe|software rasterizer/i.test(renderer)) {
         setSoftware(true);
       }
     }}

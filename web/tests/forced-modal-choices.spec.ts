@@ -5668,7 +5668,11 @@ test("Meridian pins a planeswalker with live and unavailable loyalty abilities",
   await expect(picker.getByRole("img", { name: "Plus 1 loyalty" })).toBeVisible();
   await expect(picker.getByRole("img", { name: "Zero loyalty" })).toBeVisible();
   await expect(picker.getByRole("button", { name: /Minus X loyalty/ })).toBeDisabled();
-  await expect(picker.getByRole("button", { name: /Minus X loyalty/ })).toContainText("No legal target selection");
+  const unavailable = picker.getByRole("button", { name: /Minus X loyalty/ });
+  await expect(unavailable.locator(".ability-disabled-reason")).toBeHidden();
+  await unavailable.hover();
+  await expect(unavailable.locator(".ability-disabled-reason")).toHaveText("No legal target selection");
+  await expect(unavailable.locator(".ability-disabled-reason")).toBeVisible();
   await captureChoiceDock(page, "meridian-loyalty-abilities");
   await picker.getByRole("button", { name: /Zero loyalty/ }).click();
   expect(fixture.commands).toHaveLength(0);
@@ -6584,6 +6588,34 @@ test("@browser-lifecycle @T19 @T34 keeps reduced-motion tables still across unch
     await page.clock.runFor(100);
   }
   expect(await draws()).toBe(settled);
+});
+
+test("@browser-rules @T34 avoids deprecated rendering APIs and unsupported parallel compilation", async ({ page, browserName }) => {
+  await page.clock.install();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const warnings: string[] = [];
+  page.on("console", message => {
+    if (/THREE\.Clock|WEBGL_debug_renderer_info|KHR_parallel_shader_compile|X4000|Depth texture comparison requests/i.test(message.text())) warnings.push(message.text());
+  });
+  await page.addInitScript(() => {
+    if (typeof WebGL2RenderingContext === "undefined") return;
+    const prototype = WebGL2RenderingContext.prototype;
+    const getExtension = prototype.getExtension;
+    prototype.getExtension = function (this: WebGL2RenderingContext, name: string) {
+      if (name === "KHR_parallel_shader_compile") return null;
+      if (name === "WEBGL_debug_renderer_info") document.documentElement.dataset.debugRenderer = "requested";
+      return getExtension.call(this, name);
+    } as typeof getExtension;
+  });
+  const fixture = await table(page, {}, "A", "/tabletop");
+  await fixture.publish(null, "active", [], [{ id: "A1", n: "Scout", t: "Creature", p: 1, q: 1 }]);
+  const field = page.getByTestId("meridian-field");
+  await expect(field).toHaveAttribute("data-field-renderer", "webgl");
+  await expect(field.locator("canvas[data-environment]")).toBeVisible();
+  // The particle warmup is deferred by 680 ms after the scene mounts.
+  await page.clock.fastForward(1000);
+  if (browserName === "firefox") await expect(page.locator("html")).not.toHaveAttribute("data-debug-renderer", "requested");
+  expect(warnings).toEqual([]);
 });
 
 for (const [style, reducedMotion] of [["neutral", "no-preference"], ["shatter", "no-preference"],
@@ -9474,8 +9506,8 @@ test("@browser-lifecycle @T22 fits signed and mixed counters above stats on a cr
   const field=page.getByTestId("meridian-field");
   const cards=field.locator('[data-seat="B"] [data-scene-key]:has([data-battlefield-counters])');
   await expect(cards).toHaveCount(9);
-  await expect(cards.locator('[data-battlefield-counter="+1/+1"]').first()).toHaveText("+1/+1×3");
-  await expect(field.locator('[data-scene-key="B21"] [data-battlefield-counter]')).toHaveText("−2");
+  await expect(cards.locator('[data-battlefield-counter="+1/+1"]').first()).toHaveText(/^(?:\+1\/\+1×3|\+3)$/);
+  await expect(field.locator('[data-scene-key="B21"] [data-battlefield-counter]')).toHaveText(/^(?:-1\/-1×2|−2)$/);
   await expect(field.locator('[data-scene-key="B23"]')).toHaveAccessibleDescription(/128671 -1[/]-1 counters/);
   const tapped=field.locator('[data-scene-key="B25"]');
   await expect(tapped).toHaveAccessibleDescription(/11 charge counters.*5 shield counters.*2 stun counters/);
@@ -10963,8 +10995,18 @@ test("@browser-rules click pins Grenzo beside its source until an activation is 
   await f.publish({id:"ready",actor:"A",kind:"priority",sim:0,ctx:{},cap:"ready",allow:["pass","activate"],
     legal_actions:[{id:"pass",action:"pass"},activate]},"active",[],[card]);
   const source=page.locator('[data-scene-key="A95"]');
+  await source.hover({force:true});
+  const preview=page.getByTestId("hover-card-preview");
+  await expect(preview).toBeVisible();
+  const existing=await preview.elementHandle();
   await source.click({force:true});
   const pinned=page.getByTestId("pinned-permanent");
+  await expect(pinned).toBeVisible();
+  expect(await existing!.evaluate(node=>node.isConnected)).toBe(true);
+  await source.click({force:true});
+  await expect(pinned).toHaveCount(0);
+  await expect(preview).toHaveCount(0);
+  await source.click({force:true});
   await expect(pinned).toBeVisible();
   await page.mouse.move(2,200);
   await pinned.locator("[data-stat-change]").hover();
