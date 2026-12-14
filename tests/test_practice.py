@@ -302,6 +302,8 @@ class PracticeStoreTests(unittest.TestCase):
                 self.assertIsNone(practice_game_view(self.store, gid, self.stranger, 7))
                 self.assertEqual(topic, practice_script_for_game(self.store, gid).topic)
                 self.assertEqual(topic, practice_game_view(self.store, gid, self.owner, 7)["lesson"])
+                self.assertEqual([], self.store.recent_games(self.owner))
+                self.assertEqual({"setups": [], "runs": []}, practice_library(self.store, self.owner))
 
     def test_tutorial_cache_needs_the_same_programs_and_an_intact_state(self):
         from quorune.record_checkpoint import authoritative_state_hash
@@ -345,6 +347,10 @@ class PracticeStoreTests(unittest.TestCase):
                 self.assertTrue(bot.lesson)
                 self.assertEqual(spec.roster[seats.index(seat)][1], bot.opponent_guest_id)
                 self.assertTrue(hold_practice_decision(self.store, bot, 7, "choice-" + seat))
+            self.assertEqual([], self.store.recent_games(self.owner))
+            self.store.update_game_state(game, 8, "complete" if recipe == DUEL else "aborted")
+            self.assertEqual([], self.store.recent_games(self.owner))
+            self.assertEqual({"setups": [], "runs": []}, practice_library(self.store, self.owner))
 
     def test_guided_opening_and_opponent_offers_are_narrowed(self):
         self.assertTrue(lesson_action_allowed(None, "mulligan.declare", {"action": "keep"}, card_db=None))
@@ -422,6 +428,7 @@ class PracticeStoreTests(unittest.TestCase):
         binding = practice_script_for_game(self.store, game_id)
         self.assertEqual(("B", spec.roster[1][1]), (binding.seat, binding.opponent_guest_id))
         self.assertEqual(game_id, practice_library(self.store, self.owner)["runs"][0]["game_id"])
+        self.assertEqual([game_id], [game["game_id"] for game in self.store.recent_games(self.owner)])
         self.assertFalse(hold_practice_decision(self.store, binding, 6, "stale"))
         self.assertTrue(hold_practice_decision(self.store, binding, 7, "present"))
         self.assertFalse(hold_practice_decision(self.store, binding, 7, "present"))

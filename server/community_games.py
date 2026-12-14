@@ -167,6 +167,8 @@ def public_game_rows(connection: sqlite3.Connection, game_id: str | None, viewer
 def recent_game_rows(
     connection: sqlite3.Connection, guest_id: str, approved_spectator_ids: set[str],
 ) -> list[dict[str, Any]]:
+    from .practice import TUTORIAL_RECIPES
+
     rows = connection.execute("""
         WITH scoped AS (
             SELECT g.game_id, g.room_id, g.status, g.created_at, g.updated_at, r.format_profile,
@@ -177,14 +179,18 @@ def recent_game_rows(
             JOIN room_members m ON m.room_id = g.room_id AND m.guest_id = ?
             LEFT JOIN room_seats s ON s.room_id = g.room_id AND s.guest_id = m.guest_id
     """ + _DELAY_JOINS + """
-            WHERE (m.spectator = 0 AND s.seat IS NOT NULL) OR (m.spectator = 1 AND (
+            WHERE NOT EXISTS (
+                SELECT 1 FROM practice_rooms p JOIN practice_setups setup ON setup.setup_id = p.setup_id
+                WHERE p.room_id = g.room_id AND setup.opponent_recipe IN (SELECT value FROM json_each(?))
+            )
+            AND ((m.spectator = 0 AND s.seat IS NOT NULL) OR (m.spectator = 1 AND (
                 r.visibility = 'public' OR r.owner_guest_id = m.guest_id OR g.game_id IN (SELECT value FROM json_each(?))
-            ))
+            )))
         )
         SELECT game_id, room_id, CASE WHEN hold THEN 'waiting' ELSE status END AS status,
                created_at, format_profile, spectator_delay_seconds
         FROM scoped ORDER BY CASE WHEN hold THEN created_at ELSE updated_at END DESC, game_id LIMIT 12
-    """, (guest_id, json.dumps(sorted(approved_spectator_ids)))).fetchall()
+    """, (guest_id, json.dumps(TUTORIAL_RECIPES), json.dumps(sorted(approved_spectator_ids)))).fetchall()
     return [_discovery_row(row) for row in rows]
 
 

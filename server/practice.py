@@ -19,6 +19,7 @@ from .store import ServerStore, StoreConflict, StoreNotFound, token_hash, utc_no
 
 StartingSeat = Literal["A", "B"]
 _OPPONENT_RECIPE = "passing-v1"
+TUTORIAL_RECIPES = tuple(COURSES) + tuple(RECIPES)
 
 
 def initialize_practice(connection: sqlite3.Connection) -> None:
@@ -184,15 +185,17 @@ def practice_library(store: ServerStore, owner: str) -> dict[str, Any]:
         setups = connection.execute("""
             SELECT setup_id, name, json_extract(definition_json, '$.name') AS deck_name, first_player
             FROM practice_setups WHERE owner_guest_id = ?
+              AND opponent_recipe NOT IN (SELECT value FROM json_each(?))
             ORDER BY created_at DESC, setup_id
-        """, (owner,)).fetchall()
+        """, (owner, json.dumps(TUTORIAL_RECIPES))).fetchall()
         runs = connection.execute("""
             SELECT game.game_id, game.room_id, game.status, setup.setup_id, setup.name, game.updated_at
             FROM practice_rooms practice JOIN practice_setups setup ON setup.setup_id = practice.setup_id
             JOIN games game ON game.room_id = practice.room_id
             WHERE practice.owner_guest_id = ?
+              AND setup.opponent_recipe NOT IN (SELECT value FROM json_each(?))
             ORDER BY game.updated_at DESC, game.game_id LIMIT 30
-        """, (owner,)).fetchall()
+        """, (owner, json.dumps(TUTORIAL_RECIPES))).fetchall()
     return {"setups": [dict(row) for row in setups], "runs": [dict(row) for row in runs]}
 
 
