@@ -242,6 +242,7 @@ def ordered_mana_selection(
     *,
     allow_conditional: bool,
     unrestricted_demand=None,
+    minimum_total: int = 0,
 ) -> tuple[list[tuple[ManaSource, ManaMode, dict[str, int]]], dict[str, int], dict[str, int]] | None:
     """Find a legal funding order, with one committed mode per source."""
     contexts = {mode.price.spend_context for source in sources for mode in source.modes if mode.price}
@@ -289,6 +290,20 @@ def ordered_mana_selection(
                 for index, mode, payment in choices
             ]
             return steps, dict(zip(MANA_COLORS, final, strict=True)), normalize_mana_bundle(None)
+    # A five-color Treasure contributes one mana, not one of every color.
+    # Count only the best net mode per source, including activation prices.
+    # Skip dynamic production whose output depends on earlier steps.
+    if minimum_total and not any(mode.double_unspent or mode.land_mana_replacement_providers
+                                 for _, modes in groups for mode in modes):
+        ceiling = sum(funding.pool.mana_pool.values())
+        for _, modes in groups:
+            ceiling += max(0, max(
+                sum(mode.funding_output(base_fundable=True)[0].values())
+                - (sum(mode.price.option.requirements.values()) if mode.price else 0)
+                for mode in modes
+            ))
+        if ceiling < minimum_total:
+            return None
     capacities = tuple(_output_capacity(modes) for _source, modes in groups)
     failed = set()
 

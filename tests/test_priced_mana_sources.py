@@ -493,6 +493,25 @@ class OrderedHybridManaPlannerTests(unittest.TestCase):
             self.assertEqual(3, player.life)
             self.assertEqual(normalize_mana_bundle(None), player.mana_pool)
 
+    def test_maximum_x_counts_each_treasure_once_and_pays_for_filtering(self):
+        from quorune import mana_planning as planner
+        from quorune.activation_mana_cost import ActivationManaCostOption
+        from quorune.mana import ManaMode, ManaModePrice, ManaPlanError, ManaSource, auto_plan_payment
+        from quorune.mana_provenance import PlanningManaPool
+
+        pool = PlanningManaPool.capture(SimpleNamespace(mana_pool={}, stats={}))
+        funding = planner.ManaPlanFunding(pool, lambda *_: True, None)
+        price = ManaModePrice("filter", ActivationManaCostOption("black", {"B": 1}), "activation", None)
+        lands = [ManaSource(str(i), str(i), "Land", (ManaMode({"B": 1}),)) for i in range(7)]
+        lands.append(ManaSource("filter", "filter", "Filter", (ManaMode({"R": 2}, price=price),)))
+        modes = tuple(ManaMode({color: 1}) for color in "WUBRG")
+        treasures = [ManaSource(f"T{i}", f"T{i}", "Treasure", modes, treasure=True) for i in range(5)]
+        sources = lands + treasures
+        with patch.object(planner, "_pool_after_step", side_effect=AssertionError("impossible search")):
+            with self.assertRaises(ManaPlanError):
+                auto_plan_payment({"GENERIC": 12, "R": 2}, sources, funding=funding)
+        auto_plan_payment({"GENERIC": 11, "R": 2}, sources, funding=funding)
+
     def test_native_and_host_mana_plans_keep_life_for_a_later_activation_price(self):
         from quorune import mana_planning as planner
         from quorune.activation_mana_cost import ActivationManaCostOption

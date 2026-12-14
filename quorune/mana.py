@@ -923,6 +923,7 @@ def auto_plan_payment(
         ordered = ordered_mana_selection(
             sources, funding, can_pay, allow_conditional=allow_conditional,
             unrestricted_demand=unrestricted_demand,
+            minimum_total=sum(fixed_need.values()) + generic_need + sum(reserve.values()),
         )
         if ordered is None:
             raise ManaPlanError("No conservative mana plan can satisfy the declared cost")
