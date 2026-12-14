@@ -104,16 +104,10 @@ def _public_piece(state: Any, db: CardDatabase, seat: str, role: str, zone: str 
     return None
 
 
-def _extended(state: Any) -> bool:
-    # Own-deck membership survives a reconnect, unlike a client cue counter.
-    return any(card.owner == "A" and getattr(card, "printed_name", "") == "Gigantic Big Bear"
-               for card in state.cards.values())
-
-
-def lesson_priority_holds(state: Any) -> PriorityWindowHolds | None:
+def lesson_priority_holds(state: Any, *, extended: bool = False) -> PriorityWindowHolds | None:
     """Use normal fast priority, preserving only windows that teach a decision."""
     turns = state.players["A"].turns_begun
-    if turns <= 4 and _extended(state):
+    if turns <= 4 and extended:
         student = ["precombat_main", "postcombat_main"]
         if turns < 2 or (turns == 2 and state.phase == "beginning"):
             student.append("upkeep")
@@ -139,12 +133,12 @@ def lesson_priority_holds(state: Any) -> PriorityWindowHolds | None:
     return PriorityWindowHolds((), False, seat_steps=(("A", steps),))
 
 
-def lesson_step(state: Any, kind: str, *, card_db: CardDatabase) -> str:
+def lesson_step(state: Any, kind: str, *, card_db: CardDatabase, extended: bool = False) -> str:
     """Derive each milestone from the current engine state, including after a reconnect."""
     if kind == "mulligan.declare":
         return "keep"
     turn = state.players["A"].turns_begun
-    if turn >= 3 and _extended(state):
+    if turn >= 3 and extended:
         if turn > 4 or (turn == 4 and state.active_player != "A"):
             return "complete"
         if turn == 3 and state.active_player == "B" and kind == "priority":
@@ -219,8 +213,8 @@ def _allowed(state: Any, step: str, offer: Mapping[str, Any], card_db: CardDatab
     return action == (step if step in ("attack", "block", "keep") else "pass")
 
 
-def lesson_action_allowed(state: Any, kind: str, offer: Mapping[str, Any], *, card_db: CardDatabase) -> bool:
-    step = lesson_step(state, kind, card_db=card_db)
+def lesson_action_allowed(state: Any, kind: str, offer: Mapping[str, Any], *, card_db: CardDatabase, extended: bool = False) -> bool:
+    step = lesson_step(state, kind, card_db=card_db, extended=extended)
     if _allowed(state, step, offer, card_db):
         return True
     # Older saved lessons could make different choices after turn one.
@@ -273,12 +267,12 @@ def guided_damage(state: Any, context: Mapping[str, Any], *, card_db: CardDataba
     ]
 
 
-def guided_decision(state: Any, decision: Mapping[str, Any], *, card_db: CardDatabase) -> dict[str, Any]:
+def guided_decision(state: Any, decision: Mapping[str, Any], *, card_db: CardDatabase, extended: bool = False) -> dict[str, Any]:
     """Constrain a student's copy without mutating the engine's decision."""
     actions = decision["legal_actions"]
     if not any(o["action"] != "concede" for o in actions):
         return dict(decision)
-    step = lesson_step(state, decision["kind"], card_db=card_db)
+    step = lesson_step(state, decision["kind"], card_db=card_db, extended=extended)
     ctx = dict(decision["ctx"])
     offers = [o for o in actions if _allowed(state, step, o, card_db)]
     if step == "damage":
@@ -332,20 +326,20 @@ class GuidedPracticeService(GameService):
                 and decision.get("kind") == "combat.damage" and decision.get("actor") == "A"):
             from .lesson_positions import suggest_trample
             return {**packet, "decision": suggest_trample(decision)}
-        if self.lesson not in ("duel", "table") or principal != "pilot:A" or not decision or decision.get("actor") != "A":
+        if self.lesson not in ("duel", "table", "legacy_duel") or principal != "pilot:A" or not decision or decision.get("actor") != "A":
             return packet
-        return {**packet, "decision": guided_decision(self.session.state, decision, card_db=self.session.card_db)}
+        return {**packet, "decision": guided_decision(self.session.state, decision, card_db=self.session.card_db, extended=self.lesson == "duel")}
 
     def _command_availability_error(self, envelope: CommandEnvelope, principal: str) -> CommandReceipt | None:
         error = super()._command_availability_error(envelope, principal)
-        if error or self.lesson not in ("duel", "table") or principal != "pilot:A" or envelope.action_id not in ("attack", "block", "assign_damage"):
+        if error or self.lesson not in ("duel", "table", "legacy_duel") or principal != "pilot:A" or envelope.action_id not in ("attack", "block", "assign_damage"):
             return error
         state = self.session.state
         current = state.pending_decision
         if (not current or current.decision_id != envelope.decision_id
                 or state.revision != envelope.expected_view_revision):
             return None
-        step = lesson_step(state, current.kind, card_db=self.session.card_db)
+        step = lesson_step(state, current.kind, card_db=self.session.card_db, extended=self.lesson == "duel")
         if step == "damage":
             expected = guided_damage(state, current.payload_by_actor.get("A", {}), card_db=self.session.card_db)
             values = envelope.choices.get("assignments")
@@ -361,8 +355,8 @@ class GuidedPracticeService(GameService):
 
     def _selected_action(self, principal: str, action_id: str) -> tuple[Mapping[str, Any] | None, str | None]:
         selected, kind = super()._selected_action(principal, action_id)
-        if (self.lesson in ("duel", "table") and principal == "pilot:A" and selected and kind
-                and not lesson_action_allowed(self.session.state, kind, selected, card_db=self.session.card_db)):
+        if (self.lesson in ("duel", "table", "legacy_duel") and principal == "pilot:A" and selected and kind
+                and not lesson_action_allowed(self.session.state, kind, selected, card_db=self.session.card_db, extended=self.lesson == "duel")):
             return None, kind
         return selected, kind
 
@@ -374,8 +368,8 @@ class GuidedPracticeService(GameService):
         commit_idempotency: bool = True,
         priority_window_holds: Mapping[str, PriorityWindowHolds] | None = None,
     ) -> CommandReceipt:
-        if self.lesson in ("duel", "table") and self.session.state.config.auto_pass_empty_priority:
-            hold = lesson_priority_holds(self.session.state)
+        if self.lesson in ("duel", "table", "legacy_duel") and self.session.state.config.auto_pass_empty_priority:
+            hold = lesson_priority_holds(self.session.state, extended=self.lesson == "duel")
             if hold is not None:
                 priority_window_holds = {**(priority_window_holds or {}), "A": hold}
         elif self.lesson in TOPICS and self.session.state.config.auto_pass_empty_priority:

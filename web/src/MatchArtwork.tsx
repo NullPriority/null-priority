@@ -165,6 +165,7 @@ export function MatchArtworkProvider({ gameId, view, children, tabletop = false 
   const packed = useRef<PackedArtwork>({ faces: new Map(), images: new Map(), byAsset: new Map(), pending: new Map() });
   const [manifestVersion, setManifestVersion] = useState("");
   const manifestReady = manifestVersion === (status.saved_version ?? "");
+  const originalUrls = useRef<readonly string[]>([]);
   const [, updatePacked] = useState(0);
   const last = useRef<{ view: ProjectedView; stream: number; visible: ReadonlyMap<string, VisibleFace> }>(undefined);
   const before = last.current;
@@ -257,6 +258,7 @@ export function MatchArtworkProvider({ gameId, view, children, tabletop = false 
     let cancelOriginals: (() => void) | undefined;
     void request<Preload>(path + "/preload", { signal: controller.signal }).then(async (manifest) => {
       if (controller.signal.aborted || (manifest.version ?? "") !== version) return;
+      originalUrls.current = manifest.originals;
       cancelOriginals = queueArtwork(manifest.originals);
       for (const face of manifest.faces) cache.faces.set(preloadKey(face.seat, face.oracle, face.face, face.token_key), face);
       const visibleKeys = new Set([...visibleFaces.values()].map((card) =>
@@ -330,6 +332,18 @@ export function MatchArtworkProvider({ gameId, view, children, tabletop = false 
     return () => { controller.abort(); cancelOriginals?.(); };
   }, [path, status.saved_version, checkingStatus]);
 
+  // The owner may already be looking at the results of a private search.
+  // Promote only those exact faces in the server-authorized warmup list.
+  useEffect(() => {
+    if (!tabletop || !manifestReady || !view.principal.startsWith("pilot:")) return;
+    const seat = view.principal.slice(6);
+    const choices = [...visibleFaces.values()].filter(face => face.fromPack && face.seat === seat);
+    if (!choices.length) return;
+    for (const face of choices) packed.current.prioritize?.(preloadKey(seat, face.oracle, face.face, face.token));
+    const ids = new Set(choices.map(face => face.oracle.slice(0, 8)));
+    return queueArtwork(originalUrls.current.filter(url => ids.has(url.split("/")[4])), "nearby");
+  }, [tabletop, manifestReady, view.principal, visibleFaces]);
+
   function loaded(identity: string, cacheKey: string, width: ArtworkPreviewWidth = 488): Asset | undefined {
     const key = authorized.current.get(identity);
     if (!key) return undefined;
@@ -341,10 +355,11 @@ export function MatchArtworkProvider({ gameId, view, children, tabletop = false 
   function load(reference: string, face: VisibleFace, identity: string, cacheKey: string,
     version: string, width: ArtworkPreviewWidth = 488): Promise<PrintRead> {
     const absenceKey = identity + (face.ownHand ? ":hand" : ":public");
-    const scope = absenceKey + ":" + version;
+    const context = scope;
+    const checkKey = absenceKey + ":" + version;
     const key = preloadKey(face.seat, face.oracle, face.face, face.token);
     const known = loaded(identity, cacheKey, width);
-    const confirmed = checked.current.get(scope);
+    const confirmed = checked.current.get(checkKey);
     if (confirmed === null || authorized.current.get(absenceKey) === null) return Promise.resolve(null);
     if (known && known.asset === confirmed) return Promise.resolve(known);
     // Do not restart the same visible face during rapid priority updates.
@@ -359,6 +374,12 @@ export function MatchArtworkProvider({ gameId, view, children, tabletop = false 
       if (warmed && cache.pending.has(key)) {
         cache.prioritize?.(key);
         await cache.pending.get(key);
+        // The exact owner manifest may have finished decoding during the
+        // reveal. Reuse the same authorization as a fully warmed face.
+        if (cache === packed.current) {
+          const ready = authorizedPrint(context, face, identity, cacheKey, width);
+          if (ready) return ready;
+        }
       }
       const published = face.fromPack ? cache.faces.get(key) : undefined;
       if (published && warmed && cache.images.has(key)) return preparePrint(cache.images.get(key)!);
@@ -411,7 +432,7 @@ export function MatchArtworkProvider({ gameId, view, children, tabletop = false 
       return null;
     })().then((asset) => {
       if (asset === "unconfirmed") return asset;
-      checked.current.set(scope, asset?.asset ?? null);
+      checked.current.set(checkKey, asset?.asset ?? null);
       if (checked.current.size > 64) checked.current.delete(checked.current.keys().next().value!);
       return asset;
     }).catch(() => unconfirmed).finally(() => { reads.current.delete(identity); });

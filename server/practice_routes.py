@@ -175,6 +175,7 @@ def register_practice_routes(app: FastAPI) -> None:
             config = GameConfig(
                 seed=setup.seed, profile=profile, review_profile=BROWSER_REVIEW_PROFILE,
                 semantic_policy="trusted_only", auto_pass_empty_priority=guided,
+                realistic_mulligan_guard=False, mulligan_bottom_on_keep_version=1,
                 manual_active_main_phase=True, trace_level="debug",
             )
             pool_key = "duel" if setup.opponent_recipe == DUEL else topic

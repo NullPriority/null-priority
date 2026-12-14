@@ -162,7 +162,11 @@ def lesson_for_room(store: ServerStore, *, room_id: str | None = None, game_id: 
             SELECT s.opponent_recipe FROM practice_rooms p JOIN practice_setups s USING(setup_id)
             WHERE p.room_id = COALESCE(?, (SELECT room_id FROM games WHERE game_id = ?))
         """, (room_id, game_id)).fetchone()
-        return (COURSES | RECIPES).get(row["opponent_recipe"]) if row is not None else None
+        if row is None:
+            return None
+        # Preserve the three-turn checkpoint contract for older saved duels.
+        recipe = row["opponent_recipe"]
+        return "legacy_duel" if recipe == LEGACY_DUEL else (COURSES | RECIPES).get(recipe)
 
 
 def practice_setup(store: ServerStore, owner: str, setup_id: str) -> PracticeSetup:

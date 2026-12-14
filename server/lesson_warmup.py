@@ -43,6 +43,7 @@ def prepare(runtime, topic, review):
     decks = dict(zip("AB", pair, strict=True))
     config = GameConfig(seed=seed, profile="commander_duel", review_profile=BROWSER_REVIEW_PROFILE,
                         semantic_policy="trusted_only", auto_pass_empty_priority=True,
+                        realistic_mulligan_guard=False, mulligan_bottom_on_keep_version=1,
                         manual_active_main_phase=True, trace_level="debug")
     with _capability_validation_snapshot():
         reviews = tuple(review(runtime, deck, True) for deck in pair)

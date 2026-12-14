@@ -173,3 +173,18 @@ export function useInspectionAnchor(ref: string, role: InspectionRole, scope?: I
   }, [channel]);
   return { channel, enter, leave };
 }
+
+export function useBoardInspection(channel: InspectionChannel, loopPlayback: boolean) {
+  const boardTokens = useRef(new Map<HTMLElement, symbol>());
+  function inspectBoard(ref: string, anchor: HTMLButtonElement, entered: boolean) {
+    const previous = boardTokens.current.get(anchor);
+    if (previous) {
+      channel.end(previous);
+      boardTokens.current.delete(anchor);
+    }
+    if (!entered || loopPlayback) return;
+    const token = channel.begin(ref, "field", anchor);
+    if (token) boardTokens.current.set(anchor, token);
+  }
+  return inspectBoard;
+}

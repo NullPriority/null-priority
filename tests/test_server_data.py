@@ -1260,6 +1260,32 @@ class CardImageDatabaseTests(unittest.TestCase):
             self.assertEqual("public, max-age=300", fallback.headers["cache-control"])
             self.assertEqual(404, missing.status_code)
 
+    def test_variable_flying_token_uses_matching_catalog_print_without_replacing_exact_variants(self):
+        from types import SimpleNamespace
+        from quorune.match_artwork_subject import created_token_art_key
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            oracle = root / "tokens.jsonl"
+            rows = [
+                dict(oracle_id=oid, name="Shark", layout="token", power=stat, toughness=stat, colors=["U"],
+                     keywords=keywords, type_line="Token Creature \u2014 Shark", released_at="2026-01-01",
+                     image_uris={"normal": f"https://cards.scryfall.io/{oid}.jpg"})
+                for oid, stat, keywords in (("a1" * 16, "*", ["Flying"]), ("b2" * 16, "3", []))
+            ]
+            oracle.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            rulings = root / "rulings.jsonl"
+            rulings.write_text("", encoding="utf-8")
+            catalog = root / "tokens.sqlite3"
+            build_card_database(oracle, rulings, catalog)
+            with CardDatabase(catalog) as db:
+                for size, keywords, expected in ((1, ["Flying"], "a1"), (5, ["Flying"], "a1"), (3, [], "b2")):
+                    traits = {"type_line": "Token Creature \u2014 Shark", "power": size, "toughness": size,
+                              "colors": ["U"], "keywords": keywords}
+                    card = SimpleNamespace(printed_name="Shark Token", annotations={"token_characteristics": traits})
+                    key = created_token_art_key(card, db)
+                    self.assertEqual(expected * 16, db.default_token_image("Shark Token", "normal", art_key=key)["oracle_id"])
+
     def test_same_name_token_art_uses_creation_variant_and_keeps_name_fallback(self):
         from quorune.carddb import token_art_key
 

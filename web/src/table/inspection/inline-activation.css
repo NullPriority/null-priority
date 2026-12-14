@@ -6,7 +6,10 @@
   padding: .45em .55em;
   margin: .35em 0;
   text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
   font: inherit;
+  font-size: calc(.875rem * var(--meridian-rules-scale, 1));
   line-height: 1.35;
   color: inherit;
   white-space: normal;
@@ -26,4 +29,9 @@
 }
 .merged-rules .inline-activation small { display: block; margin-top: .18em; font-size: .8em; color: inherit; }
 .merged-rules .inline-activation[aria-disabled="false"] small { color: #87dcd8; }
+.merged-rules button.inline-activation[data-selected] {
+  border: 1px solid #efc884;
+  background: rgb(233 186 101 / 13%);
+}
+.merged-rules .inline-activation[data-selected] small { color: #efc884; }
 .inline-activation:not(:hover,:focus-visible) .activation-preview { display: none; }

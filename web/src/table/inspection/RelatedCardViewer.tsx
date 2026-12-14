@@ -15,7 +15,8 @@ const labels: Record<RelatedCardKind, string> = {
   host: "Host", equipment: "Equipped", aura: "Enchanted", attachment: "Attached", exile: "Linked exile",
 };
 
-export function RelatedCardViewer({ cards, selected, view, grouped, onExpand, showArt = true }: {
+export function RelatedCardViewer({ controlsFor, cards, selected, view, grouped, onExpand, showArt = true }: {
+  controlsFor?: (card: JsonValue | undefined) => import("./InlineActivation").ActivationControls | undefined;
   cards: readonly RelatedCard[];
   selected: string;
   onExpand?:(card:JsonValue)=>void;
@@ -87,7 +88,7 @@ export function RelatedCardViewer({ cards, selected, view, grouped, onExpand, sh
               : <small>Identity hidden</small>)}
             <CardConditions view={view} stats={detail.stats} sick={row.summoning_sick === 1} damage={row.dmg} damageSources={row.damage_sources} tapped={Boolean(row.tap)} counters={record(row.ctr)}
               temporaryStats={record(row.temp_pt)} statDetails={display.stats} compact={true} />
-            {!detail.faceDown && <InspectionRules view={view} display={display}
+            {!detail.faceDown && <InspectionRules activations={controlsFor?.(card)} view={view} display={display}
               keywords={faceKeywords(row, definition, effectiveCardKeywords(row, face.k ?? definition?.k))} baseline={printedKeywordBaseline(row, definition)}
               oracle={detail.oracle || printed} printed={printed} loyalty={/\bPlaneswalker\b/.test(detail.type)} />}
           </div>

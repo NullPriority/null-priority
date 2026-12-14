@@ -14,6 +14,55 @@ class MulliganAndTurnTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.db.close()
 
+    def test_browser_london_mulligan_waits_for_keep_and_replays(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from quorune import CommanderSession, GameConfig
+        from quorune.record import replay_record
+
+        for players in (2, 4):
+            with self.subTest(players=players):
+                decks = {seat: self.mishra if i % 2 == 0 else self.zimone
+                         for i, seat in enumerate("ABCD"[:players])}
+                config = GameConfig(seed=311, auto_pass_empty_priority=False,
+                                    realistic_mulligan_guard=False, mulligan_bottom_on_keep_version=1)
+                session = CommanderSession.create(self.db, decks, first_player="A", seed=311, config=config)
+                for index, size in enumerate(([7] if players == 4 else []) + [6, 5]):
+                    decision = session.packet("pilot:A", full=True)["decision"]
+                    self.assertEqual("mulligan.declare", decision["kind"])
+                    self.assertEqual(7, len(decision["ctx"]["hand"]))
+                    self.assertEqual(size, decision["ctx"]["if_mulligan"]["resulting_hand_size"])
+                    redraw = next(a for a in decision["legal_actions"] if a["action"] == "mulligan")
+                    self.assertNotIn("form", redraw)
+                    self.assertTrue(session.act("pilot:A", {"a": "mulligan"}).ok)
+                    if not index:
+                        for seat in list(decks)[1:]:
+                            self.assertTrue(session.act("pilot:" + seat, {"a": "keep"}).ok)
+                self.assertTrue(session.act("pilot:A", {"a": "keep"}).ok)
+                decision = session.packet("pilot:A", full=True)["decision"]
+                self.assertEqual("mulligan.bottom", decision["kind"])
+                self.assertEqual(2, decision["ctx"]["count"])
+                self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
+                refs = [card["id"] for card in decision["ctx"]["hand"][:2]]
+                self.assertFalse(session.act("pilot:A", {"a": "bottom", "cs": refs[:1]}).ok)
+                self.assertTrue(session.act("pilot:A", {"a": "bottom", "cs": refs}).ok)
+                self.assertTrue(session.state.started)
+                player = session.state.players["A"]
+                self.assertEqual(5, len(player.zones["hand"]))
+                self.assertEqual(set(refs), {session.state.cards[oid].ref for oid in player.zones["library"][:2]})
+                with TemporaryDirectory() as tmp:
+                    target = Path(tmp) / "redraw"
+                    session.save(target)
+                    self.assertTrue(replay_record(target, self.db, verify=True)["ok"])
+
+    def test_mulligan_timing_version_preserves_legacy_records(self):
+        from quorune import GameConfig
+        legacy = GameConfig().to_dict()
+        self.assertNotIn("mulligan_bottom_on_keep_version", legacy)
+        self.assertEqual(legacy, GameConfig.from_dict(legacy).to_dict())
+        with self.assertRaises(ValueError):
+            GameConfig.from_dict({**legacy, "mulligan_bottom_on_keep_version": True})
+
     def test_multiplayer_first_mulligan_is_free_and_redraws_seven(self):
         session = make_session(self.db, self.mishra, self.zimone, seed=11)
         self.assertTrue(session.act("pilot:A", {"a": "mulligan"}).ok)

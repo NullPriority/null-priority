@@ -13,7 +13,7 @@ import styles from "./zoneMotion.module.css";
 export const landArtWait = 5000;
 
 type Land = Extract<ZoneCue, {kind:"land"}>;
-type Arrival = Land | { kind: "resolve"; seat: string; ref: string; stackRef: string };
+type Arrival = Land | { kind: "library"; seat: string; ref: string; land: boolean } | { kind: "resolve"; seat: string; ref: string; stackRef: string };
 type Waiting = {
   cue: Arrival; identity: string; source?: DOMRect; fan?: Fan; marker: HTMLElement; deadline: number;
 };
@@ -64,6 +64,11 @@ export class LandingFlights {
     layer.append(marker);
     const release = source && departing ? holdDeparture(layer, source, departing) : undefined;
     this.waiting.set(cue.ref, {cue, identity, marker, deadline: now + landArtWait, source, fan, release});
+  }
+
+  library(layer: HTMLElement, cue: Extract<Arrival, { kind: "library" }>, motion: BoardMotion,
+    edition: string, now: number, source?: DOMRect) {
+    this.add(layer, cue, motion, edition, now, source);
   }
 
   play(layer: HTMLElement, cue: Land, previous: Origin, motion: BoardMotion, edition: string, now: number, lifted?: LiftedFace) {

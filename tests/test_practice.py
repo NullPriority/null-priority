@@ -198,22 +198,22 @@ class GuidedTurnTests(unittest.TestCase):
         self.records["hasty"].mana_cost = "{5}{G}{G}"
         self.records["defender"].mana_cost = "{1}{R}{R}"
         self.state.phase, self.state.step = "combat", "declare_attackers"
-        self.assertEqual("attack", lesson_step(self.state, "combat.attackers", card_db=self.db))
+        self.assertEqual("attack", lesson_step(self.state, "combat.attackers", card_db=self.db, extended=True))
         ctx = {"declaration_constraints": {"domains": {"guard": ["B"], "hasty": ["B"], "bear": ["B"]}}}
         self.assertEqual({"guard": "B", "hasty": "B"}, lesson_assignment(self.state, "attack", ctx, card_db=self.db))
         self.state.stack = [object()]
-        self.assertEqual("trigger", lesson_step(self.state, "priority", card_db=self.db))
+        self.assertEqual("trigger", lesson_step(self.state, "priority", card_db=self.db, extended=True))
         self.state.stack = []
-        self.assertEqual("bonus", lesson_step(self.state, "priority", card_db=self.db))
+        self.assertEqual("bonus", lesson_step(self.state, "priority", card_db=self.db, extended=True))
         self.state.step = "declare_blockers"
-        self.assertEqual("trample", lesson_step(self.state, "priority", card_db=self.db))
+        self.assertEqual("trample", lesson_step(self.state, "priority", card_db=self.db, extended=True))
         ctx = {"combat": {"damage_sources": {
             "guard": {"power": 5, "targets": ["defender", "B"]}, "hasty": {"power": 11, "targets": ["B"]},
         }}}
         decision = offered("combat.damage", "assign_damage", ctx, seat="A", principal="pilot:A")["decision"]
         field = {"name": "assignments", "control": "damage_assignments"}
         decision["legal_actions"][0]["form"] = {"fields": [field]}
-        result = guided_decision(self.state, decision, card_db=self.db)
+        result = guided_decision(self.state, decision, card_db=self.db, extended=True)
         self.assertEqual("damage", result["ctx"]["lesson_step"])
         self.assertTrue(result["legal_actions"][0]["form"]["fields"][0]["fixed_damage"])
         assigned = result["legal_actions"][0]["form"]["fields"][0]["default"]
@@ -221,7 +221,7 @@ class GuidedTurnTests(unittest.TestCase):
                          [(r["source"], r["target"], r["amount"]) for r in assigned])
         self.assertNotIn("default", field)
         self.state.step = "combat_damage"
-        self.assertEqual("complete", lesson_step(self.state, "priority", card_db=self.db))
+        self.assertEqual("complete", lesson_step(self.state, "priority", card_db=self.db, extended=True))
 
     def test_guided_opponent_waits_for_second_main_and_blocks_only_goreclaw(self):
         packet = offered("priority", "pass")

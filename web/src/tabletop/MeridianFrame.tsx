@@ -48,6 +48,7 @@ import { useLibraryHistory } from "./LibraryWitness";
 import { dropOutline } from "./handDrop";
 import { guideHeight, laneLabelHeight, layoutBoard, layoutPlayerBoard, layoutWatchBoard, perspectiveBounds, perspectivePoint, placementFace, type CardPlacement, type Rect, type SceneCard, type SceneSeat } from "./scene/boardLayout";
 import styles from "./meridianFrame.module.css";
+import "./boardGallery.css";
 import feedback from "./seatFeedback.module.css";
 import "./desktopScale.css";
 import "./compactPayment.css";
@@ -834,7 +835,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
         viewpoint={[size.width,size.height,compact && opponent?.id].join("/")} inspectSpell={(selectingOnBoard && !spellTargets?.some(ref=>stackRefs.includes(ref))) || combatSelection || captured ? undefined : inspectSpell} edition={selectedPrints.edition} matched={prints} motion={animatedMotion} sleeves={sleeves} ownSeat={ownSeat}
         renderer={renderer} prints={publicPrints} onLands={setTraveling} arrivalStyle={arrivalStyle} />}
       {!preview && <OutcomeMotionLayer onBottomFlight={setBottomFlight} sleeves={sleeves} prints={publicPrints} edition={selectedPrints.edition} motion={boardMotion} renderer={renderer} layout={layout} motionEnabled={motionEnabled} />}
-      {opened && members && <div ref={gallery} className={styles.gallery} data-fan-occluder
+      {opened && members && <div ref={gallery} data-zone-gallery="" className={styles.gallery} data-fan-occluder
         popover="auto" role="dialog" aria-label={galleryTitle}
         data-command-gallery={commandGallery || undefined}
         data-battlefield-group={Boolean(group) || undefined}

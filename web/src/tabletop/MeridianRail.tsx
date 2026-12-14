@@ -6,6 +6,7 @@ import type { ProjectedView } from "../protocol";
 import type { useLoopPlayback } from "../useLoopPlayback";
 import { TableResizeHandle } from "../TableResizeHandle";
 import styles from "./meridianRail.module.css";
+import "./railReading.css";
 
 // During loop playback the final inspection and activity already
 // contain the outcome. Show only the proven steps reached on this clock.
@@ -82,6 +83,7 @@ export function MeridianRail({ viewer, activity, stack, stackDepth }: {
   const reset = Math.max(minimum, Math.min(maximum, Math.round(auto)));
   const viewerHeight = Math.max(minimum, Math.min(maximum, size ?? reset));
   return <div className={styles.split} ref={surface} data-short-stack={short && size == null || undefined}
+    data-default-split={size == null && !stack || undefined}
     style={{ "--meridian-viewer-height": viewerHeight + "px" } as CSSProperties}>
     <div className={styles.viewer} data-meridian-viewer-slot>{viewer}</div>
     <TableResizeHandle label="Resize card viewer and activity" axis="y" value={viewerHeight} minimum={minimum} maximum={maximum}

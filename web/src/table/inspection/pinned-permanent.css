@@ -1,0 +1,46 @@
+.game-shell .floating-card-preview.permanent-inspection {
+  border: 1px solid #cbb482;
+  background: #0c1919;
+  z-index: 51;
+  overflow-y: auto;
+  pointer-events: auto;
+  overscroll-behavior: contain;
+  --meridian-rules-scale: 1;
+}
+.permanent-inspection .card-inspector-panel > header { padding-right: 34px; }
+.permanent-inspection .dismiss-permanent {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: #172e31;
+  color: #ffedc9;
+  border: 1px solid #73878a;
+  font: 20px/1 system-ui;
+}
+.game-shell .permanent-inspection .inspector-text :is(.merged-rules, .inline-activation, .card-inspector-conditions),
+.game-shell .permanent-inspection .inspector-text {
+  font-size: 16px;
+  line-height: 1.4;
+}
+.permanent-inspection .inline-activation { text-transform: none; }
+.permanent-inspection .inspector-text .inline-activation[aria-disabled="false"] {
+  border-color: #70ceb4;
+  background: #194039;
+}
+@container (max-width: 539px) {
+  .permanent-inspection .inspector-art { display:none; }
+}
+.game-shell .permanent-inspection .card-inspector-panel > .inspector-text :is(.oracle-rules, p, button.inline-activation) {
+  font-size: 16px;
+  line-height: 1.35;
+}
+.game-shell .permanent-inspection .card-inspector-panel > .inspector-text > small { font-size: 14px; }
+.game-shell .permanent-inspection .card-inspector-panel { gap: 8px; padding: 12px; }
+.game-shell .permanent-inspection .card-inspector-panel > .inspector-text { gap: 6px; padding: 8px; }
+.game-shell .permanent-inspection .inspector-heading { font-size: 20px; }
+.game-shell .permanent-inspection .inspector-heading :is(strong, .mana-cost) { font-size: inherit; }

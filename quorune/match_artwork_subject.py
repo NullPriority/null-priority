@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .carddb import token_art_key
+from .carddb import CardDatabase, token_art_key
 from .characteristic_read_frames import characteristic_read_frame
 from .continuous_effect_model import Layer
 from .continuous_effect_state import active_resolution_effects
@@ -25,15 +25,22 @@ class MatchArtworkSubject:
         return self.public or self.other_visible_hand
 
 
-def created_token_art_key(card) -> str | None:
+def created_token_art_key(card, catalog=None) -> str | None:
     traits = card.annotations.get("token_characteristics") or {}
     type_line = traits.get("type_line", "")
     if not isinstance(type_line, str) or not type_line:
         return None
-    return token_art_key(
-        type_line, traits.get("power"), traits.get("toughness"),
-        traits.get("colors") or (), traits.get("keywords") or (),
-    )
+    power, toughness = traits.get("power"), traits.get("toughness")
+    colors, keywords = traits.get("colors") or (), traits.get("keywords") or ()
+    key = token_art_key(type_line, power, toughness, colors, keywords)
+    # Variable tokens are born with numeric stats. Prefer the exact printed
+    # shape, then a */* print with the same name, type, color and keywords.
+    if (isinstance(catalog, CardDatabase) and power is not None and power == toughness
+            and not catalog.default_token_image(card.printed_name, "normal", art_key=key)):
+        variable = token_art_key(type_line, "*", "*", colors, keywords)
+        if catalog.default_token_image(card.printed_name, "normal", art_key=variable):
+            return variable
+    return key
 
 
 def public_token_art_keys(session: Any) -> dict[str, str]:
@@ -46,7 +53,7 @@ def public_token_art_keys(session: Any) -> dict[str, str]:
             if (not card.is_token or not card.oracle_id.startswith("custom-token:") or card.face_down
                     or card.phased_out or card.annotations.get("hidden_after_owner_left")):
                 continue
-            if key := created_token_art_key(card):
+            if key := created_token_art_key(card, getattr(session, "card_db", None)):
                 result[card.ref] = key
     return result
 
@@ -81,7 +88,7 @@ def visible_match_artwork_subject(
     if card.zone == "hand" and stack_item is not None:
         return None
     if card.is_token:
-        key = created_token_art_key(card) if card.zone == "battlefield" and face == 0 else None
+        key = created_token_art_key(card, session.card_db) if card.zone == "battlefield" and face == 0 else None
         if key is None:
             return None
         return MatchArtworkSubject(card.owner, card.oracle_id, 0, token_key=key)

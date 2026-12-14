@@ -388,7 +388,7 @@ def entry_history_boundary(state: GameState) -> EntryHistoryBoundary | None:
     return EntryHistoryBoundary(history.turn_sequence, len(history.events), history.events[-1] if history.events else None)
 
 
-_ENTRY_CUE_EVENTS = {"land.play", "stack.resolve", "zone.move", "token.create"}
+_ENTRY_CUE_EVENTS = {"land.play", "stack.resolve", "zone.move", "token.create", "library.search", "permanent.return_to_owner_hand"}
 
 
 def attach_permanent_entries(
@@ -412,6 +412,38 @@ def attach_permanent_entries(
         return
     recent = history.events[start:]
     departed = {fact.object_incarnation for fact in recent if fact.kind == "permanent_left"}
+    # Bounces can resolve silently, without an individual zone.move. Only
+    # identify the old public object and its owner's seat, never a hand slot.
+    returned = []
+    for oid, old in before.items():
+        if old.zone != "battlefield" or f"{oid}@{old.counter}" not in departed:
+            continue
+        obj = state.cards.get(oid)
+        if (obj and obj.ref == old.ref and obj.is_card_object and obj.zone == "hand"
+                and obj.zone_change_counter == old.counter + 1 and obj.owner in state.players
+                and oid in state.players[obj.owner].zones["hand"]):
+            returned.append({"ref": old.ref, "seat": obj.owner})
+    if 0 < len(returned) <= 64:
+        entries_row["return_cues"] = {"v": 1, "cards": returned}
+    # Link a newly visible permanent to a public library departure only.
+    # The chooser's private search list and library order never enter motion.
+    library = set()
+    for row in rows:
+        if row.get("pub") is not True or row["c"] not in {"zone.move", "library.search"}:
+            continue
+        move = _committed_motion_event(state, row)
+        if not move:
+            continue
+        details = move.details
+        for oid in move.changed_objects:
+            card = current.get(oid)
+            if not card or card.zone != "battlefield" or oid in before:
+                continue
+            if ((move.code == "zone.move" and details.get("object") == card.ref
+                 and details.get("from") == "library" and details.get("to") == "battlefield")
+                    or (move.code == "library.search" and not details.get("searched_zones")
+                        and card.ref in (details.get("objects") or ()))):
+                library.add(oid)
     arrivals: dict[str, dict[str, str]] = {}
     for fact in recent:
         if fact.kind != "permanent_entered" or not fact.object_incarnation:
@@ -426,6 +458,8 @@ def attach_permanent_entries(
                 old.counter == live.counter or f"{object_id}@{old.counter}" not in departed):
             continue
         arrivals[live.ref] = {"ref": live.ref, "seat": live.seat}
+        if object_id in library:
+            arrivals[live.ref]["from"] = "lib"
     if 0 < len(arrivals) <= 64:
         entries_row["entry_cues"] = {"v": 1, "cards": list(arrivals.values())}
 
@@ -620,6 +654,20 @@ def attach_public_zone_transfers(
             continue
         object_id = event.changed_objects[0]
         origin, destination = previous.get(object_id), current.get(object_id)
+        if (code == "zone.move" and origin is None and destination and event.details.get("from") == "library"
+                and event.details.get("object") == destination.ref and event.details.get("to") == "graveyard"
+                and destination.zone in {"graveyard", "battlefield"}):
+            if destination.zone == "battlefield" and not any(
+                other.get("pub") is True and other["c"] == "zone.move" and other["id"] > row["id"]
+                and (step := _committed_motion_event(state, other)) is not None
+                and tuple(step.changed_objects) == (object_id,) and step.details.get("object") == destination.ref
+                and step.details.get("from") == "graveyard" and step.details.get("to") == "battlefield"
+                for other in rows
+            ):
+                continue
+            row["motion"] = {"v": 1, "kind": "library_graveyard", "ref": destination.ref,
+                             "seat": destination.seat, "to": _MOTION_TRANSFER_ZONES[destination.zone]}
+            continue
         if (origin is None or destination is None or origin.zone not in _MOTION_PUBLIC_PILES
                 or destination.zone == origin.zone or destination.ref != origin.ref
                 or destination.counter != origin.counter + 1):

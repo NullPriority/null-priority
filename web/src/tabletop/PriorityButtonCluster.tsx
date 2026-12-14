@@ -1,18 +1,20 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { useTablePriority } from "../useTablePriority";
-import type { LegalAction } from "../generated/protocol";
-import { actionTitle, type ActionWindow } from "../tablePresentation";
+import type { Decision, LegalAction } from "../generated/protocol";
+import { actionTitle, openingActionLabel, type ActionWindow } from "../tablePresentation";
+import type { ProjectedView } from "../protocol";
+import { list, record, executableChoices, validateChoices, type ChoiceValues } from "../choices";
 import { nextPriorityPhase, type PriorityDestination } from "./priorityAdvance";
 import { useOpeningReadiness } from "./useOpeningReadiness";
 import styles from "./priorityCluster.module.css";
 
 export function PriorityButtonCluster({ primary, secondary, layout = "turn" }: {
-  primary: ReactNode; secondary?: ReactNode; layout?: "turn" | "opening-hand" | "attack" | "block";
+  primary: ReactNode; secondary?: ReactNode; layout?: "turn" | "opening-hand" | "attack" | "block" | "hand";
 }) {
   const openingHand = layout === "opening-hand";
   const primaryRow = <div className={styles.primary}>{primary}</div>;
   return <div className={styles.cluster} role="group"
-    aria-label={openingHand ? "Opening hand actions" : layout === "attack" ? "Attack actions" : layout === "block" ? "Block actions" : "Turn actions"}
+    aria-label={layout === "hand" ? "Hand actions" : openingHand ? "Opening hand actions" : layout === "attack" ? "Attack actions" : layout === "block" ? "Block actions" : "Turn actions"}
     data-meridian-action-cluster={layout === "turn" || undefined}
     data-meridian-attack-actions={layout === "attack" || undefined}
     data-meridian-opening-actions={openingHand || undefined}>
@@ -22,7 +24,8 @@ export function PriorityButtonCluster({ primary, secondary, layout = "turn" }: {
   </div>;
 }
 
-export function MeridianOpeningHandActions({ actions, disabled, choose, handSize = 0, revealHand }: {
+export function MeridianOpeningHandActions({ actions, disabled, choose, handSize = 0, revealHand, decision }: {
+  decision?: Decision;
   handSize?: number;
   revealHand?: () => void;
   actions: readonly LegalAction[];
@@ -38,9 +41,54 @@ export function MeridianOpeningHandActions({ actions, disabled, choose, handSize
   const button = (action: LegalAction) => <button type="button" data-testid={`action-${action.id}`}
     ref={action === (keep ?? mulligan) ? control : undefined} aria-busy={!ready || undefined}
     disabled={disabled || !ready} onClick={event => choose(action, event.currentTarget)}>
-    {!ready && action === keep ? "Dealing…" : actionTitle(action)}
+    {!ready && action === keep ? "Dealing…" : openingActionLabel(action, decision)}
   </button>;
   return <PriorityButtonCluster layout="opening-hand" primary={keep && button(keep)} secondary={mulligan && button(mulligan)} />;
+}
+
+export function useHandChoice(view: ProjectedView | null, submit: (action: LegalAction, choices: ChoiceValues) => boolean) {
+  const [draft, setDraft] = useState<{ key: string; cards: string[] }>();
+  const decision = view?.decision;
+  if (!view || !decision?.cap || !decision.actor || view.principal !== "pilot:" + decision.actor || decision.legal_actions.length !== 1) return;
+  const bottom = decision.kind === "mulligan.bottom";
+  if (!bottom && decision.kind !== "cleanup.discard") return;
+  const action = decision.legal_actions[0];
+  const form = action.form;
+  const field = form?.fields[0];
+  if (action.action !== (bottom ? "bottom" : "discard") || form?.v !== 1 || form.fields.length !== 1
+      || field?.name !== "cards" || field.control !== "refs" || field.minimum !== field.maximum
+      || typeof field.minimum !== "number" || field.minimum < 1) return;
+  const count = field.minimum;
+  const hand = list(record(record(view.state.players)[decision.actor]).hand).map(card => record(card).id);
+  const options = list(field.options).map(record).filter(option => option.available !== false)
+    .map(option => option.value).filter(ref => !Array.isArray(field.legal_refs) || field.legal_refs.includes(ref));
+  if (options.length < count || !options.every(ref => typeof ref === "string" && hand.includes(ref))) return;
+  const key = JSON.stringify([record(view.state.game).id, view.principal, view.timeline, decision.id, action.id, count, options]);
+  const cards = draft?.key === key ? draft.cards : [];
+  const valid = cards.length === count && !validateChoices(form, { cards }).length;
+  return {
+    cards, count, bottom, valid,
+    select(ref: string) {
+      if (!options.includes(ref)) return;
+      const next = cards.includes(ref) ? cards.filter(id => id !== ref)
+        : count === 1 ? [ref] : cards.length < count ? [...cards, ref] : cards;
+      setDraft({ key, cards: next });
+    },
+    confirm() {
+      if (valid) submit(action, executableChoices(form, { cards }));
+    },
+  };
+}
+
+export function HandChoiceControls({ choice, disabled }: {
+  choice: NonNullable<ReturnType<typeof useHandChoice>>; disabled: boolean;
+}) {
+  const { cards, count, bottom } = choice;
+  return <div data-meridian-hand-choice className={styles.handChoice}>
+    <span role="status">Select {count} {count === 1 ? "card" : "cards"} to {bottom ? "put on the bottom" : "discard"} · {cards.length}/{count}</span>
+    <PriorityButtonCluster layout="hand" primary={<button type="button" data-testid="submit-choice"
+      disabled={disabled || !choice.valid} onClick={choice.confirm}>{bottom ? "Put on bottom" : "Confirm discard"}</button>} />
+  </div>;
 }
 
 export function MeridianPriorityActions({ actions, window, disabled, canAdvance, advance, turnPass, stopMenu, choose, guidedAction }: {

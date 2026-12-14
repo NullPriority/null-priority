@@ -14,6 +14,22 @@
   display: none;
 }
 
+/* Leave a steady reading area while the action dock opens. The rule list
+   scrolls independently of the illustration and title. */
+:global([data-meridian-frame]:not([data-compact-table])) .split[data-default-split]:has(.viewer :global(.inline-activation)) {
+  grid-template-rows: var(--meridian-live-viewer-height, min(55dvh, 100% - 9rem)) 8px minmax(0, 1fr);
+}
+:global(.game-shell[data-tabletop]) :global([data-meridian-frame]:not([data-compact-table])) .split .viewer > :global(.table-card-viewer) > :global(.card-inspector-panel:not([data-viewer-contents]):has(.inline-activation)) {
+  --meridian-print-height: calc(clamp(60px, min(23dvh, 42cqh), 26rem) * var(--meridian-portrait-scale, 1));
+}
+:global([data-meridian-frame]:not([data-compact-table])) .viewer > :global(.table-card-viewer) > :global(.card-inspector-panel:has(.inline-activation)) > :global(.inspector-text) {
+  flex: 1 1 auto;
+  min-height: 5.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
 /* An inspected spell needs room for its costs, the stack rows and the
    controls beneath them. Respect manual resizing and the phone sheet. */
 :global([data-meridian-frame]:not([data-compact-table])) .split[data-short-stack]:has(:global(.stack-trace)) {

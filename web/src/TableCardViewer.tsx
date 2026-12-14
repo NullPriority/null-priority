@@ -106,10 +106,10 @@ export function ViewerSizingSettings({sizing}: {sizing: ReturnType<typeof useVie
     onReset={() => sizing.setSize(defaultViewerSize)} />;
 }
 
-export function TableCardViewer({ activations, sizing, value, view, collapsed, onToggle, onExpand, onExpandRelated, onPin, pinned, meridian, relations, relatedFocus, locked }: {
+export function TableCardViewer({ controlsFor, sizing, value, view, collapsed, onToggle, onExpand, onExpandRelated, onPin, pinned, meridian, relations, relatedFocus, locked }: {
   value: JsonValue | null;
   view: ProjectedView;
-  activations?: import("./table/inspection/InlineActivation").ActivationControls;
+  controlsFor?: (card: JsonValue | undefined) => import("./table/inspection/InlineActivation").ActivationControls | undefined;
   sizing: ReturnType<typeof useViewerSizing>;
   collapsed: boolean;
   onToggle: () => void;
@@ -123,6 +123,7 @@ export function TableCardViewer({ activations, sizing, value, view, collapsed, o
   relatedFocus?: JsonValue | null;
 }) {
   const { host, open } = useCompanionWindow("Null Priority card viewer", "width=540,height=840");
+  const activations = controlsFor?.(value);
   const hasCard = Object.keys(asRecord(value)).length > 0;
   const players = view.state.players;
   const battlefield = useMemo(() => meridian
@@ -164,8 +165,8 @@ export function TableCardViewer({ activations, sizing, value, view, collapsed, o
   const related: readonly RelatedCard[] | undefined = group?.cards ?? (
     meridian && value && asRecord(value).fd ? [{ card: value, kind: "host" }] : undefined
   );
-  const reader = !activations && related && (contents !== "card" || asRecord(value ?? undefined).fd) &&
-    <RelatedCardViewer key={group?.host ?? focusRef} cards={related} onExpand={onExpandRelated}
+  const reader = related && (contents !== "card" || asRecord(value ?? undefined).fd) &&
+    <RelatedCardViewer controlsFor={controlsFor} key={group?.host ?? focusRef} cards={related} onExpand={onExpandRelated}
       selected={focusRef || group?.host || ""} view={view} grouped={Boolean(group)} showArt={contents !== "text"} />;
   const lockStatus = meridian && locked && <span className="table-viewer-lock" role="status">Locked</span>;
   const pinLabel = pinned ? "Unpin card" : "Pin card";

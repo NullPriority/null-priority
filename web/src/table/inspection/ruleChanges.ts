@@ -189,7 +189,8 @@ export function sourceHighlight(reason: Row, lines: string[]) {
     }
     if (reason.operation === "counters" && typeof reason.counter === "string")
       return lower.includes(reason.counter.toLowerCase() + " counter") &&
-        (reason.ability_kind !== "activated" || lower.includes(":"));
+        (reason.ability_kind !== "activated" || lower.includes(":")) &&
+        (reason.origin !== "entry" || /\benters?\b/.test(lower));
     if (reason.operation === "modify_power_toughness" && typeof reason.p === "number" && typeof reason.q === "number") {
       const delta = signed(reason.p) + "/" + signed(reason.q);
       return lower.split(/\bgets?\s+/).slice(1).some(tail => tail.startsWith(delta) && !/^\d/.test(tail.slice(delta.length)));

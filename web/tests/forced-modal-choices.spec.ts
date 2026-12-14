@@ -25,6 +25,7 @@ async function existingGameStops(page: Page, value: Record<string, JsonValue>) {
 
 async function table(page: Page, preferences: Record<string, JsonValue> = {}, activeSeat = "A", entry = "/") {
   let stream: WebSocketRoute | undefined;
+  let tokenArt: Record<string, string> | undefined;
   let revision = 0;
   let winner: string | null = null;
   let turnSequence = 1;
@@ -141,6 +142,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
       await page.reload();
       await expect.poll(() => Boolean(stream)).toBe(true);
     },
+    setTokenArt(keys: Record<string, string>) { tokenArt = keys; },
     setDefinitions(next: Record<string, JsonValue>[]) {
       definitions = next;
     },
@@ -225,7 +227,7 @@ async function table(page: Page, preferences: Record<string, JsonValue> = {}, ac
       });
       const hash = createHash("sha256").update(canonical).digest("hex").slice(0, 20);
       const delta = Boolean(motionEvents?.delta && lastView);
-      stream!.send(JSON.stringify({ type: "projection", game: lifecycle(), packet: {
+      stream!.send(JSON.stringify({ type: "projection", game: lifecycle(), token_art: tokenArt, packet: {
         v: "3.0", mode: delta ? "delta" : "full", principal: watching ? "spectator" : "pilot:A",
         base: delta ? lastView : null, view_revision: revision, pkt: revision,
         view: hash, decision, defs: definitions, events: motionEvents?.events,
@@ -490,15 +492,15 @@ test("Meridian stacks Keep this hand above the secondary mulligan action", async
   const fixture = await table(page, {}, "A", "/tabletop");
   await fixture.publish({
     id: "opening-hand", kind: "mulligan.declare", actor: "A", sim: 0, allow: ["keep", "mulligan"],
-    cap: "cap:opening-hand", ctx: { if_mulligan: { draw: 7, bottom: 1 } },
+    cap: "cap:opening-hand", ctx: { bottom_on_keep: 0, if_mulligan: { draw: 7, bottom: 1 } },
     legal_actions: [{ id: "keep", action: "keep" }, { id: "mulligan", action: "mulligan" }],
   });
 
   const controls = page.getByRole("group", { name: "Opening hand actions" });
   const keep = controls.getByRole("button", { name: "Keep this hand" });
-  const mulligan = controls.getByRole("button", { name: "Take a mulligan" });
+  const mulligan = controls.getByRole("button", { name: "Mulligan to 6" });
   await expect(controls.getByRole("button")).toHaveCount(2);
-  await expect(page.getByText("A mulligan draws 7 new cards. Put 1 on the bottom afterward.")).toBeVisible();
+  await expect(page.getByText("Redraw 7. Put 1 on the bottom if you keep the new hand.")).toBeVisible();
   await expect(keep).toHaveCSS("background-color", "rgb(237, 200, 139)");
   await expect(mulligan).toHaveCSS("background-color", "rgb(26, 46, 59)");
   await expect(mulligan).toBeInViewport({ ratio: 1 });
@@ -512,6 +514,44 @@ test("Meridian stacks Keep this hand above the secondary mulligan action", async
   await expect(mulligan).toBeFocused();
   await page.keyboard.press("Enter");
   await expect.poll(() => fixture.commands.map(command => command.action_id)).toEqual(["mulligan"]);
+});
+
+test("Meridian selects mulligan bottoms and cleanup discards directly in the hand", async ({ page }) => {
+  const fixture = await table(page, {}, "A", "/tabletop");
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const hand = Array.from({ length: 7 }, (_, i) => ({ id: "A" + i, n: "Card " + i, t: "Instant" }));
+  const publish = (kind: string, action: string) => fixture.publish({
+    id: kind, kind, actor: "A", sim: 0, allow: [action], cap: "cap:" + kind, ctx: { count: 2 },
+    legal_actions: [{ id: action, action, form: { v: 1, submit_label: "Confirm", fields: [{
+      control: "refs", name: "cards", label: "Cards", minimum: 2, maximum: 2, required: true,
+      options: hand.map(({ id, n }) => ({ value: id, label: n })),
+    }] } }],
+  }, "active", [], [], [], hand);
+  const card = (id: string) => page.locator(`[data-fan-entry="${id}"]`);
+  const dock = page.locator("[data-meridian-hand-choice]");
+  const confirm = dock.getByTestId("submit-choice");
+  for (const [i, kind, action] of [[0, "mulligan.bottom", "bottom"], [1, "cleanup.discard", "discard"]] as const) {
+    if (i) await page.setViewportSize({ width: 890, height: 520 });
+    await publish(kind, action);
+    await expect(dock).toBeVisible();
+    await expect(page.locator("dialog:modal")).toHaveCount(0);
+    await expect(dock).toContainText("0/2");
+    await expect(confirm).toBeDisabled();
+    await card("A0").click();
+    await expect(card("A0")).toHaveAttribute("aria-pressed", "true");
+    await expect(confirm).toBeDisabled();
+    await card("A0").press("Enter");
+    await expect(dock).toContainText("0/2");
+    await card("A6").press("Enter");
+    await card("A1").press("Enter");
+    await expect(card("A6")).toHaveAttribute("data-hand-choice", "1");
+    await expect(card("A1")).toHaveAttribute("data-hand-choice", "2");
+    await expect(dock).toContainText("2/2");
+    await expect(confirm).toBeInViewport({ ratio: 1 });
+    expect(fixture.commands).toHaveLength(i);
+    await confirm.click();
+    await expect.poll(() => fixture.commands[i]?.choices).toEqual({ cards: ["A6", "A1"] });
+  }
 });
 
 for (const answer of ["put", "decline"]) test("remembers Thoctar counter placement only for that trigger · " + answer, async ({page}) => {
@@ -5285,13 +5325,13 @@ test("Meridian holds a selected source through priority and separates ability pa
   const panel = page.getByRole("region", { name: "Card viewer", exact: true });
   const ability = panel.getByRole("button", { name: /Each opponent loses/ });
   await expect(ability).toContainText("Queue");
-  await expect(popover).toHaveCount(0);
+  await expect(page.getByTestId("pinned-permanent")).toContainText(creature.n);
   const reader = page.getByRole("region", { name: "Card viewer", exact: true });
   await expect(reader).toContainText(creature.n);
   await inspectField(board.getByRole("button", { name: "Inspect Elvish Mystic", exact: true }));
-  await expect(popover).toContainText(payment.n);
+  await expect(popover).toContainText(creature.n);
   await inspectField(source);
-  await expect(popover).toHaveCount(0);
+  await expect(page.getByTestId("pinned-permanent")).toContainText(creature.n);
   await expect(page.locator("[data-stack-ref]")).toHaveCount(3);
   const top = page.locator('[data-stack-ref="S1"]');
   await expect(top.getByRole("button", { name: /Inspect Counterspell · Stack #1/ })).toBeVisible();
@@ -5375,7 +5415,7 @@ test("@T08 @T18 a keyboard target stays identifiable while its page print decode
     await expect(field).toHaveAttribute("data-field-renderer","webgl");
     await expect(card(target.id)).toHaveCount(0);
     await card(source.id).press("Enter");
-    await page.locator(".inline-activation").click();
+    await page.locator(".table-card-viewer .inline-activation").click();
     await expect(card(target.id)).toHaveAttribute("data-eligible-target","true");
     await expect.poll(()=>requested).toBe(true);
     await expect(card(target.id)).toContainText(target.n);
@@ -5415,7 +5455,7 @@ test("Meridian picks a target and sacrifice on the field and edits each before c
   const draft = page.getByTestId("public-action-draft");
   const review = page.getByRole("dialog", { name: "Confirm ability" });
   await card(source.n).press("Enter");
-  await page.locator(".inline-activation").click();
+  await page.locator(".table-card-viewer .inline-activation").click();
   await expect(field.locator("[data-eligible-target]")).toHaveCount(2);
   await expect(draft.getByRole("button", { name: "Choose from list" })).toHaveCount(0);
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -5477,6 +5517,48 @@ test("Desktop optional payment fits the activity rail and keeps confirmation in 
   await expect.poll(() => fixture.commands.map(command => command.choices)).toEqual([{ pay: false }]);
 });
 
+test("Bloodstained Mire keeps its art and rules through activation and enlarged inspection", async ({page}) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const fixture = await table(page, {autoPass:false}, "A", "/tabletop");
+  const cost = "{T}, Pay 1 life, Sacrifice this land";
+  const effect = "Search your library for a Swamp or Mountain card, put it onto the battlefield, then shuffle.";
+  const text = cost + ": " + effect;
+  const source = { id:"mire", cid:"b100d001", n:"Bloodstained Mire", t:"Land", o:text,
+    activation_rows:[{ref:"ab0", line:0, text, cost, effect, queueable:true}] };
+  await page.route("**/api/v1/cards/*/image?**", route=>route.fulfill({contentType:"image/svg+xml",body:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="672" height="936"><rect width="672" height="936" fill="#385544"/></svg>'}));
+  await fixture.publish({id:"mire-test",cap:"example",kind:"priority",actor:"A",sim:0,allow:["pass","activate"],ctx:{},
+    legal_actions:[{id:"pass",action:"pass"},{id:"fetch",action:"activate",source:source.id,ability:"ab0",
+      label:source.n+" — "+effect,cost_summary:{life:1,tap:1,sac_self:1}}]},"active",[],[source]);
+  const mire = page.getByRole("button", {name:"Inspect Bloodstained Mire",exact:true});
+  const viewer = page.getByRole("region",{name:"Card viewer",exact:true});
+  const row = viewer.locator(".inline-activation");
+  await mire.focus();
+  await expect(row).toBeVisible();
+  const picture = viewer.locator(".inspector-art img");
+  await expect(picture).toBeVisible();
+  const image = await picture.elementHandle();
+  const paragraph = await row.elementHandle();
+  await mire.press("Enter");
+  await row.click();
+  await expect(row).toHaveAttribute("data-selected","true");
+  await expect(row).toBeDisabled();
+  await expect(page.getByTestId("choice-dialog")).toContainText("Pay 1 life");
+  await expect(picture).toBeInViewport();
+  expect(await image!.evaluate(node=>node.isConnected)).toBe(true);
+  expect(await paragraph!.evaluate(node=>node.isConnected)).toBe(true);
+  await page.getByTestId("cancel-choice").click();
+  await expect(row).toBeEnabled();
+  await picture.click();
+  const enlarged = page.getByRole("dialog",{name:"Card viewer: Bloodstained Mire"});
+  await enlarged.locator(".inline-activation").click();
+  await expect(enlarged).toHaveCount(0);
+  await expect(row).toHaveAttribute("data-selected","true");
+  expect(fixture.commands).toHaveLength(0);
+  await page.getByTestId("submit-choice").click();
+  await expect.poll(()=>fixture.commands.map(command=>command.action_id)).toEqual(["fetch"]);
+});
+
 test("Desktop ability stays in the pinned reader and only commits a reviewed target", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
@@ -5496,13 +5578,18 @@ test("Desktop ability stays in the pinned reader and only commits a reviewed tar
   await page.mouse.move(4, 4);
   await expect(row).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(row).toHaveCount(0);
+  await expect(menu.getByRole("button", {name:"Pin card",exact:true})).toBeVisible();
   await clickCard(source.id);
   await expect(row).toBeVisible();
   await page.mouse.click(4, 4);
   await expect(row).toBeVisible();
+  const original = await row.elementHandle();
   await row.click();
+  await expect(row).toHaveAttribute("data-selected","true");
   await expect(card(target.id)).toHaveAttribute("data-eligible-target", "true");
+  await card(target.id).focus();
+  await expect(menu).toContainText(source.n);
+  expect(await original!.evaluate(element => element.isConnected)).toBe(true);
   await clickCard(target.id);
   const arrow = page.getByTestId("target-arrow-layer");
   await expect(arrow).toHaveAttribute("data-source-ref", source.id);
@@ -5541,7 +5628,7 @@ test("Meridian binds live paragraphs to exact offers across grants and loss", as
   await expect(king).toBeVisible();
   await king.focus();
   await page.keyboard.press("Enter");
-  const rows = page.locator(".inline-activation");
+  const rows = page.locator(".table-card-viewer .inline-activation");
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toHaveAttribute("data-activation", "printed");
   await expect(rows.last()).toHaveAttribute("data-activation", "grant");
@@ -7104,6 +7191,107 @@ test("@browser-rules @T15 turns acknowledged taps while the next decision is usa
   await info.attach("accepted-tap-and-untap", { contentType: "application/json", body: JSON.stringify(await samples()) });
 });
 
+test("@T35 a variable flying Shark keeps the same token art on the board and in the floating viewer", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const card = { id:"T1", cid:"custom-t", tok:1, n:"Shark Token", t:"Creature - Shark", p:1, q:1, k:["Flying"] };
+  const key = "0ec3e537bd373fbb0d7963e7";
+  fixture.setTokenArt({ T1: key });
+  fixture.setAdditionalBoards({ D: { life: 40, in: 1, bf: [card], lib_n: 90, hand_n: 2 } });
+  const seen: string[] = [];
+  await page.route("**/api/v1/cards/token/image?**", route => {
+    const query = new URL(route.request().url()).searchParams;
+    seen.push(query.get("size") + "/" + query.get("token_art"));
+    return route.fulfill({ contentType:"image/svg+xml", body:'<svg xmlns="http://www.w3.org/2000/svg" width="488" height="680"><rect width="488" height="680" fill="#155673"/></svg>' });
+  });
+  await fixture.publish(null, "active", [], [], []);
+  const field = page.getByTestId("meridian-field");
+  await expect(field.locator("canvas[data-texture-ready]")).toHaveAttribute("data-texture-ready", "1");
+  expect(seen).toContain("png/" + key);
+  await field.locator("[data-scene-key=T1]").focus();
+  const art = page.getByTestId("hover-card-preview").locator(".inspector-art > img");
+  await expect(art).toHaveAttribute("src", new RegExp("token_art=" + key));
+  await expect.poll(() => art.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(488);
+});
+
+test("@T35 searched tapped land waits for its exact owner print and lands once from the library", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fixture = await table(page, { autoPass:false }, "A", "/tabletop");
+  const card = { id: "A14", cid: "a0000014", n: "Island", t: "Basic Land", tap: 1 };
+  const asset = "a".repeat(64);
+  const webp = "UklGRjQAAABXRUJQVlA4ICgAAABwAQCdASoBAAEAAUAmJaACdAGIQAD+9j/YMttoff/JT/7yv9d2zAAA";
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const reads: string[] = [];
+  await page.route("**/artwork/status", r => r.fulfill({json:{active:true,epoch:1,saved_version:"a",approved_seats:["A"]}}));
+  await page.route("**/artwork/preload", r => r.fulfill({json:{version:"a", originals:[], faces:[
+    {seat:"A",oracle:card.cid,face:0,asset,path:"/approved/land",preview_width:976},
+  ]}}));
+  await page.route("**/approved/land?**", async r => {
+    await hold;
+    await r.fulfill({json:{asset,webp,card:{name:card.n, artwork_kind:"full_card",mana_cost:"",oracle_text:"",type_line:card.t,colors:[]}}});
+  });
+  await page.route("**/artwork/image?**", r => {
+    reads.push(new URL(r.request().url()).searchParams.get("reference")!);
+    return r.fulfill({json:{missing:true,png:null}});
+  });
+  const loading = page.waitForRequest(r => r.url().includes("/approved/land?"));
+  fixture.setLocalZones({ lib_n: 86, gy: [] });
+  await fixture.publish(null);
+  await loading;
+  const field = page.getByTestId("meridian-field");
+  await expect(field.locator("canvas[data-environment]")).toBeVisible();
+  await field.evaluate(root => {
+    const log: string[] = [];
+    (window as Window & { searchLog?: string[] }).searchLog = log;
+    root.addEventListener("meridian-touchdown", event => {
+      const flight = root.querySelector<HTMLImageElement>("[data-library-arrival=A14]");
+      log.push([(event as CustomEvent).detail, flight?.dataset.zoneCueOrigin, flight?.src.startsWith("data:image/webp")].join("/"));
+    });
+  });
+  fixture.setLocalZones({ lib_n: 85, gy: [] });
+  fixture.showMotionEvents([{id:2,a:"A",c:"library.search",pub:true,entry_cues:{v:1,cards:[{ref:card.id,seat:"A",from:"lib"}]}}]);
+  await publishOnFreshFrames(page, () => fixture.publish(null,"active",[],[card]));
+  try { await expect(field.locator("[data-landing-destination=A14]")).toHaveCount(1); }
+  finally { release(); }
+  const log = () => page.evaluate(() => (window as Window & { searchLog?: string[] }).searchLog);
+  await expect.poll(log).toEqual(["A14/lib/true"]);
+  await expect(field.locator("[data-landing-destination=A14]")).toHaveCount(0);
+  await expect(field.locator("[data-scene-key=A14]")).toHaveAttribute("data-tapped", "true");
+  expect(await log()).toHaveLength(1);
+  expect(reads).not.toContain(card.id);
+});
+
+test("@T35 bounced cards travel to the owner's hand and only projected knowledge persists", async ({ page }) => {
+  await page.addInitScript(id => localStorage.setItem("np:tabletop:v1:" + id, JSON.stringify({ scene: false })), guestId);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const own = {id:"A12", n:"Swamp", cid:"a0000012", t:"Basic Land", owner:"A"};
+  const other = {id:"B12", n:"Island", cid:"b0000012", t:"Basic Land", owner:"B"};
+  const field = page.getByTestId("meridian-field");
+  await fixture.publish(null,"active",[],[other],[own],[],{lib_n:80,hand_n:0,gy:[]});
+  await expect(field.locator("[data-scene-key=B12]")).toBeVisible();
+  await field.evaluate(root => {
+    new MutationObserver(rows => {
+      for (const row of rows) for (const node of row.addedNodes) {
+        if (node instanceof HTMLElement && node.dataset.outcome === "return")
+          root.setAttribute("data-return-" + node.dataset.outcomeRef, node.dataset.outcomeSeat!);
+      }
+    }).observe(root,{childList:true,subtree:true});
+  });
+  fixture.showMotionEvents([{id:2,c:"stack.resolve",pub:true,a:"A",return_cues:{v:1,cards:[{ref:own.id,seat:"A"},{ref:other.id,seat:"B"}]}}]);
+  await fixture.publish(null,"active",[],[],[],[own],{lib_n:80,hand_n:1,gy:[],known_hand:[other]});
+  await expect(field).toHaveAttribute("data-return-b12","B");
+  await expect(field).toHaveAttribute("data-return-a12","A");
+  await expect(field.locator("[data-outcome=return]")).toHaveCount(0);
+  await expect(field.locator("[data-known-hand=B]")).toBeVisible();
+  await expect(field.locator("[data-fan-face=A12]")).toBeVisible();
+  fixture.showMotionEvents([]);
+  await fixture.publish(null,"active",[],[],[],[own],{lib_n:80,hand_n:1,gy:[]});
+  await expect(field.locator("[data-known-hand=B]")).toHaveCount(0);
+  expect(fixture.commands).toHaveLength(0);
+});
+
 test("@T35 uses a decoded approved deck face immediately when Grenzo reveals a creature", async ({ page }) => {
   const fixture = await table(page, {autoPass:false}, "A", "/tabletop");
   const card = {id:"A26", n:"Ravenous Chupacabra", t:"Creature", cid:"7b459306", p:2, q:2, owner:"A"};
@@ -7121,11 +7309,21 @@ test("@T35 uses a decoded approved deck face immediately when Grenzo reveals a c
     reads.push(new URL(r.request().url()).searchParams.get("reference")!);
     return r.fulfill({json:{png:null}});
   });
+  fixture.setLocalZones({ lib_n: 72, gy: [] });
   const preload = page.waitForResponse(r => r.url().includes("/approved/creature?"));
   await fixture.publish(null,"active",[],[],[]);
   await preload;
   await expect(page.getByTestId("meridian-field").locator("canvas").first()).toBeVisible();
-  await fixture.publish(null,"active",[],[card],[]);
+  fixture.setLocalZones({ lib_n: 71, gy: [] });
+  fixture.showMotionEvents([
+    { id:1, pub:true, c:"zone.move", s:"Ravenous Chupacabra moved from the library to the graveyard.",
+      motion:{v:1,kind:"library_graveyard",ref:card.id,seat:"A",to:"bf"} },
+    { id:2, pub:true, c:"zone.move", s:"Ravenous Chupacabra moved from the graveyard to the battlefield." },
+    { id:3, pub:true, c:"stack.resolve", a:"A", s:"Resolved Grenzo, Dungeon Warden: Put the bottom card into your graveyard.",
+      entry_cues:{v:1,cards:[{ref:card.id,seat:"A"}]} },
+  ]);
+  await publishOnFreshFrames(page, () => fixture.publish(null,"active",[],[card],[]));
+  await expect(page.locator('[data-outcome=bottom][data-outcome-to=bf]')).toHaveCSS("background-image", /data:image\/webp/);
   await expect(page.locator('[data-scene-key][data-card-ref="A26"]')).toHaveAttribute("data-saved-print","true");
   expect(reads).not.toContain(card.id);
 });
@@ -9276,7 +9474,7 @@ test("@browser-lifecycle @T22 fits signed and mixed counters above stats on a cr
   const field=page.getByTestId("meridian-field");
   const cards=field.locator('[data-seat="B"] [data-scene-key]:has([data-battlefield-counters])');
   await expect(cards).toHaveCount(9);
-  await expect(cards.locator('[data-battlefield-counter="+1/+1"]').first()).toHaveText("+3");
+  await expect(cards.locator('[data-battlefield-counter="+1/+1"]').first()).toHaveText("+1/+1×3");
   await expect(field.locator('[data-scene-key="B21"] [data-battlefield-counter]')).toHaveText("−2");
   await expect(field.locator('[data-scene-key="B23"]')).toHaveAccessibleDescription(/128671 -1[/]-1 counters/);
   const tapped=field.locator('[data-scene-key="B25"]');
@@ -10750,4 +10948,31 @@ test("@browser-rules queues one exact activation and cancels without paying", as
   await expect(queue).toHaveCount(0);
   await page.waitForTimeout(450);
   expect(f.commands).toHaveLength(0);
+});
+
+test("@browser-rules click pins Grenzo beside its source until an activation is chosen",async({page})=>{
+  await page.setViewportSize({width:1920,height:1080});
+  const f=await table(page,{autoPass:false},"A","/tabletop");
+  const text="{2}: Put the bottom card of your library into your graveyard.";
+  const card={id:"A95",cid:"a374f99e",n:"Grenzo, Dungeon Warden",t:"Legendary Creature — Goblin Rogue",
+    p:3,q:3,summoning_sick:1,ctr:{"+1/+1":1},activation_rows:[{ref:"ab2",text,cost:"{2}",effect:text.slice(5)}],
+    display_v1:{stats:{base:["2","2"],reasons:[{source_ref:"A95",source:"Grenzo, Dungeon Warden",
+      operation:"counters",origin:"entry",counter:"+1/+1",count:1,p:1,q:1}]}}};
+  f.setDefinitions([{...card,o:"Grenzo enters with X +1/+1 counters on it.\n"+text}]);
+  const activate={id:"activate:A95:ab2",action:"activate",source:"A95",ability:"ab2",cost_summary:{m:{GENERIC:2}}};
+  await f.publish({id:"ready",actor:"A",kind:"priority",sim:0,ctx:{},cap:"ready",allow:["pass","activate"],
+    legal_actions:[{id:"pass",action:"pass"},activate]},"active",[],[card]);
+  const source=page.locator('[data-scene-key="A95"]');
+  await source.click({force:true});
+  const pinned=page.getByTestId("pinned-permanent");
+  await expect(pinned).toBeVisible();
+  await page.mouse.move(2,200);
+  await pinned.locator("[data-stat-change]").hover();
+  await expect(page.locator("[data-source-highlight]")).toContainText("enters with X");
+  await pinned.locator('[data-activation="ab2"]').click();
+  const submit=page.getByTestId("submit-choice");
+  await expect(submit).toBeVisible();
+  expect(f.commands).toHaveLength(0);
+  await submit.click();
+  await expect.poll(()=>f.commands.map(c=>c.action_id)).toEqual([activate.id]);
 });

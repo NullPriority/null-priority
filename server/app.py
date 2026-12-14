@@ -1545,6 +1545,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
                 review_profile=BROWSER_REVIEW_PROFILE,
                 semantic_policy="trusted_only",
                 auto_pass_empty_priority=resolved.auto_pass_empty_priority,
+                realistic_mulligan_guard=False, mulligan_bottom_on_keep_version=1,
                 manual_active_main_phase=True,
                 # Retain every event for the browser's filtered public log.
                 trace_level="debug",

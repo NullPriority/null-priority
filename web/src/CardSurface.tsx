@@ -586,7 +586,7 @@ export function CardInspector({
   view,
   onExpand,
   expanded = false,
-  previewOnly = false,
+  previewOnly = false, pinnedPreview = false,
   imageSize = "large",
   boardPrint = false,
   artworkWidth,
@@ -602,6 +602,7 @@ export function CardInspector({
   onExpand?: () => void;
   expanded?: boolean;
   previewOnly?: boolean;
+  pinnedPreview?: boolean;
   imageSize?: "large" | "normal";
   boardPrint?: boolean;
   artworkWidth?: 488 | 976;
@@ -636,7 +637,11 @@ export function CardInspector({
       : cardImageUrl(value, imageSize, faceIndex, { tokenArt: view.tokenArt, preview });
   const hasImage = Boolean(themed || (image && image !== failedImage));
   useLayoutEffect(() => {
-    if (scrollable && inspector.current) inspector.current.scrollTop = 0;
+    if (scrollable && inspector.current) {
+      inspector.current.scrollTop = 0;
+      const rules = inspector.current.querySelector(".inspector-text");
+      if (rules) rules.scrollTop = 0;
+    }
   }, [scrollable, identity, faceIndex, contents]);
 
   if (!value || !Object.keys(card).length) {
@@ -683,7 +688,7 @@ export function CardInspector({
     <section ref={inspector} className={`card-inspector-panel${expanded ? " expanded" : ""}`}
       tabIndex={scrollable ? 0 : undefined} aria-label={scrollable ? "Card details" : undefined}
       data-viewer-contents={contents !== "both" ? contents : undefined}
-      data-testid={previewOnly ? "hover-card-preview" : expanded ? "card-inspector-expanded" : "card-inspector"}>
+      data-testid={pinnedPreview ? "pinned-permanent" : previewOnly ? "hover-card-preview" : expanded ? "card-inspector-expanded" : "card-inspector"}>
       <header>
         <div className="inspector-heading"><strong>{name}</strong>{mana && <ManaText text={mana} className="mana-cost" />}</div>
         {onExpand && (!showCurrentKeywords || !showArt) && <button type="button" className="link-button" onClick={onExpand}>{showCurrentKeywords ? "View card" : "Enlarge"}</button>}
@@ -779,7 +784,7 @@ export function FloatingTablePreview({
   const shell = anchor.closest(".game-shell");
   const meridian = shell?.hasAttribute("data-tabletop") ?? false;
   const options = useContext(HoverPreviewContext);
-  const mode = meridian ? options?.mode : undefined;
+  const mode = className === "permanent-inspection" ? "card-and-text" : meridian ? options?.mode : undefined;
   const scale = meridian ? options?.scale ?? 1 : 1;
   useLayoutEffect(() => {
     if (mode === "off") return;
@@ -858,7 +863,8 @@ export function FloatingTablePreview({
   </div>, anchor.closest("dialog[open], [popover]:popover-open") ?? anchor.closest(".game-shell") ?? anchor.ownerDocument.body);
 }
 
-export function FloatingCardPreview({ anchor, value, view, fullPrint, showCurrentKeywords, interactive }: {
+export function FloatingCardPreview({ activations, anchor, value, view, fullPrint, showCurrentKeywords, interactive }: {
+  activations?: import("./table/inspection/InlineActivation").ActivationControls;
   interactive?: boolean;
   anchor: HTMLElement;
   value: JsonValue;
@@ -867,7 +873,7 @@ export function FloatingCardPreview({ anchor, value, view, fullPrint, showCurren
   showCurrentKeywords?: boolean;
 }) {
   return <FloatingTablePreview anchor={anchor} fullPrint={fullPrint} interactive={interactive}>
-    <CardInspector value={value} view={view} showCurrentKeywords={showCurrentKeywords} previewOnly
+    <CardInspector activations={activations} value={value} view={view} showCurrentKeywords={showCurrentKeywords} previewOnly
       boardPrint={Boolean(fullPrint && anchor.closest("[data-field-renderer]"))} />
   </FloatingTablePreview>;
 }

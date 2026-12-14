@@ -14,6 +14,7 @@ export interface TabletopHandProps {
   count: number;
   seat: string;
   selectedRef: string;
+  selectedCards?: readonly string[];
   epoch: TableEpoch;
   view: Pick<ProjectedView, "tokenArt">;
   highlightPlayable?: boolean;
@@ -24,7 +25,7 @@ export interface TabletopHandProps {
   onDrop: (ref: string, epoch: TableEpoch, x: number, y: number) => boolean;
 }
 
-export default function TabletopHand({ entries, count, seat, selectedRef, epoch, view, highlightPlayable, reducedMotion, shortcutsEnabled, immediateSelection, onActivate, onDrop }: TabletopHandProps) {
+export default function TabletopHand({ entries, count, seat, selectedRef, selectedCards, epoch, view, highlightPlayable, reducedMotion, shortcutsEnabled, immediateSelection, onActivate, onDrop }: TabletopHandProps) {
   const inspection = useContext(InspectionContext);
   const handHover = useRef<symbol | undefined>(undefined);
   const offerHover = useRef<{ anchor: HTMLButtonElement; token: symbol } | undefined>(undefined);
@@ -67,7 +68,7 @@ export default function TabletopHand({ entries, count, seat, selectedRef, epoch,
     <div className={styles.hand}>
       <Fan key={JSON.stringify([epoch.game, epoch.principal, epoch.timeline, seat])}
       leadingSpace={command.length ? alignCommand : undefined}
-      reorderable shortcutsEnabled={shortcutsEnabled} immediateSelection={immediateSelection} reducedMotion={reducedMotion} entries={cards} physicalCount={count} selectedId={selectedRef} highlightPlayable={highlightPlayable} showSummary={false}
+      reorderable shortcutsEnabled={shortcutsEnabled} immediateSelection={immediateSelection} reducedMotion={reducedMotion} entries={cards} physicalCount={count} selectedCards={selectedCards} selectedId={selectedCards ? undefined : selectedRef} highlightPlayable={highlightPlayable} showSummary={false}
       epoch={JSON.stringify(epoch)} onInspect={inspectHand} onActivate={activate} onDrop={drop}
       renderFace={entry => <span className={styles.portrait}>
         <span className={styles.fallback}>

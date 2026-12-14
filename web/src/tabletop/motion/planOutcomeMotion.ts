@@ -23,6 +23,16 @@ export function publicBottomMove(previous: BoardMotion, current: BoardMotion): B
   const old = record(record(previous.view.state.players)[seat]);
   const player = record(record(current.view.state.players)[seat]);
   if (typeof old.lib_n !== "number" || player.lib_n !== old.lib_n - 1) return;
+  const receipts = events.filter(e => e.c === "zone.move" && record(e.motion).kind === "library_graveyard"
+    && Number(e.id) < Number(resolution.id));
+  if (receipts.length) {
+    const { v, ref, seat: owner, to } = record(receipts[0].motion);
+    if (receipts.length !== 1 || v !== 1 || typeof ref !== "string" || seat !== owner || (to !== "bf" && to !== "gy")
+      || list(old.gy).concat(list(old.bf)).some(c => record(c).id === ref)
+      || !zoneShowsTransferCard(current.view.state.players, {seat, zone: to}, ref)) return;
+    return { kind: "bottom", seat, ref, destination: to };
+  }
+  // Compatibility for earlier sessions that used raw public movement lines.
   const moves = events.filter(e => e.c === "zone.move" && typeof e.s === "string"
     && e.s.endsWith("library → graveyard.") && Number(e.id) < Number(resolution.id));
   if (moves.length !== 1) return;
@@ -37,6 +47,7 @@ export function publicBottomMove(previous: BoardMotion, current: BoardMotion): B
 
 export type OutcomeCue =
   | BottomMove
+  | { kind: "return"; ref: string; seat: string; known: boolean }
   | { kind: "values"; seat: string; ref?: string; commander?: string; damage?: number; changes: Change[] }
   | { kind: "leave" | "destroy"; ref: string; seat?: string; pile?: Pile; stateDeath?: boolean }
   | { kind: "mill"; seat: string }
@@ -201,6 +212,19 @@ export function planOutcomeCues(previous: BoardMotion, current: BoardMotion): Ou
 
   const departures = new Map<string, OutcomeCue>();
   const reversed = new Set<string>();
+  for (const event of events) {
+    const returns = record(event.return_cues), cards = list(returns.cards);
+    if (returns.v !== 1 || cards.length > 64) continue;
+    for (const { ref, seat } of cards.map(record)) {
+      if (typeof ref !== "string" || typeof seat !== "string" || !Object.hasOwn(after, seat) || stillOnBoard.has(ref)) continue;
+      const player = record(after[seat]), old = oldBoard.get(ref)?.card;
+      if (!old || old.tok || player.in === 0 || player.in === false || (old.owner && old.owner !== seat)) continue;
+      const hand = current.view.principal === "pilot:" + seat ? player.hand : player.known_hand;
+      const known = list(hand).map(record).some(card => card.id === ref && !card.fd && card.n && card.n !== "?");
+      if (departures.has(ref)) reversed.add(ref);
+      departures.set(ref, { kind: "return", ref, seat, known });
+    }
+  }
   const milled = new Map<string, number>();
   for (const event of events) {
     const facts = record(event.motion);

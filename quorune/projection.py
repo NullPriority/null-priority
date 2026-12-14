@@ -11,7 +11,7 @@ from .semantic_runtime.player_designation_projection import is_public_companion,
 from .cast_lifecycles import FixedCastLifecycleKind, current_fixed_zone_cast_designation
 from .announced_counter_allocation import public_target_allocation_shares
 from .card_inspection_projection import (
-    build_card_inspection, oracle_fields, remember_effective_values, remember_printed_values,
+    CardInspectionProjection, _project_permanent_designations, oracle_fields, remember_effective_values, remember_printed_values,
 )
 from .carddb import CardDatabase
 from .characteristic_evaluation import evaluate_card_characteristics
@@ -22,9 +22,6 @@ from .permissions import (
 )
 from .attachments import attachment_target_ref
 from .commander import commander_damage_source
-from .conditional_exile_model import (
-    CONDITIONAL_EXILE_BINDINGS, conditional_return_objects, source_conditional_bindings,
-)
 from .commander_cast_counts import commander_cast_count
 from .continuous_effect_state import active_resolution_effects, is_fixed_target_color_effect
 from .continuous_stat_operations import has_expiring_stat_effect
@@ -50,7 +47,6 @@ from .model import (
     PLAYER_COUNTERS_FIELD,
 )
 from .native_rules import native as _native
-from .object_query import exact_numeric_characteristic
 from .protocol import detach_projection, projected_oracle_prefixes
 from .projection_packets import ProjectionCursor, ProjectionPacketOwner
 from .stack_trace_projection import build_public_stack_traces
@@ -103,37 +99,7 @@ def _generic_player_counter_rows(player: PlayerState) -> dict[str, int]:
     }
 
 
-def _project_permanent_designations(obj, card, *, visible, cards, is_public):
-    if card.zone == "battlefield":
-        if card.phased_out:
-            obj["phased_out"] = True
-        if CONDITIONAL_EXILE_BINDINGS in card.annotations and is_public(card):
-            links = list(dict.fromkeys(
-                linked.ref for binding in source_conditional_bindings(card)
-                for linked in conditional_return_objects(binding, cards)
-                if is_public(linked)
-            ))
-            if links:
-                obj["linked_exile"] = links
-    if visible and card.zone == "battlefield" and "chosen_number" in card.annotations:
-        from .entry_designations import EntryDesignationKind, validate_designation
-        obj["chosen_number"] = int(validate_designation(
-            EntryDesignationKind.NUMBER_ONE_TO_TEN, card.annotations["chosen_number"],
-        ))
-    if card.monstrous_value is not None:
-        obj["monstrous"] = card.monstrous_value
-    if card.suspected_at is not None:
-        obj["suspected"] = True
-    if card.renowned:
-        obj["renowned"] = True
-    if card.harnessed:
-        obj["harnessed"] = True
-    from .saddle import is_saddled
-    if is_saddled(card):
-        obj["saddled"] = True
-
-
-class StateProjector(ProjectionPacketOwner):
+class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
     """Build small, permission-aware LLM/client views of authoritative state."""
 
     def __init__(
@@ -459,83 +425,6 @@ class StateProjector(ProjectionPacketOwner):
     def _event_card_public(self, card: CardInstance) -> bool:
         return self._card_visible(card, "spectator")
 
-    def _marked_damage_sources(self, card: CardInstance) -> list[dict[str, Any]]:
-        """Only explain marks reconciled to this public incarnation this turn."""
-        remaining = card.marked_damage
-        rows = []
-        for event in reversed(self.state.events[-512:]):
-            if event.turn_sequence != self.state.turn_sequence or remaining <= 0:
-                break
-            if event.code not in {"combat.damage", "effect.damage", "effect.damage.fixed_set"}:
-                continue
-            if not self._event_visible(event, "spectator"):
-                continue
-            hits = event.details.get("damage_events") or (event.details.get("damage_event"),)
-            for hit in hits:
-                if (not isinstance(hit, Mapping) or hit.get("target_kind") != "permanent"
-                        or hit.get("target_logical_object_id") != card.logical_object_id
-                        or hit.get("target_object_id") != card.object_id):
-                    continue
-                amount = hit.get("amount")
-                if type(amount) is not int or amount <= 0:
-                    continue
-                if amount > remaining or hit.get("source_controller") not in self.state.players:
-                    return []
-                row = {"operation": "damage", "amount": amount, "seat": hit["source_controller"],
-                       "combat": bool(hit.get("combat"))}
-                source = self.state.cards.get(hit.get("source_object_id"))
-                if (source and source.ref == hit.get("source") and source.zone in {"battlefield", "graveyard", "exile", "command"}
-                        and hit.get("source_zone") in {"battlefield", "stack"}):
-                    row.update(self._inspection_source(source.object_id))
-                rows.append(row)
-                remaining -= amount
-        return rows[::-1] if remaining == 0 else []
-
-    def _counter_origins(self, card: CardInstance, name: str, count: int) -> list[dict[str, Any]]:
-        # Reconcile only a contiguous public placement history for this incarnation.
-        # After a removal we cannot say which indistinguishable counters survived.
-        remaining = count
-        rows = []
-        moved = set()
-        for event in reversed(self.state.events[-512:]):
-            if event.code == "zone.move":
-                moved.update(event.changed_objects)
-                if card.object_id in moved or event.details.get("object") == card.ref:
-                    break
-            if event.code != "counter.add":
-                continue
-            data = event.details
-            if data.get("object") != card.ref or data.get("counter") != name:
-                continue
-            if not self._event_visible(event, "spectator"):
-                break
-            amount = data.get("placed")
-            if amount == 0:
-                continue
-            if (type(amount) is not int or not 0 < amount <= remaining or data.get("after") != remaining
-                    or data.get("before") != remaining - amount):
-                break
-            ref = data.get("source")
-            source = self._event_public_source(ref) if isinstance(ref, str) and ref else None
-            if source is None or source.object_id in moved:
-                break
-            identity = self._inspection_source(source.object_id)
-            if not identity:
-                break
-            if event.actor in self.state.players:
-                identity["seat"] = event.actor
-            rows.append({**identity, "count": amount})
-            remaining -= amount
-            if not remaining:
-                return rows[::-1]
-        return []
-
-    def _inspection_source(self, source_id: str) -> dict[str, str]:
-        source = self.state.cards.get(source_id)
-        if source is not None and not source.face_down and self._event_card_public(source):
-            return {"source": self._effective(source)["n"], "source_ref": source.ref}
-        return {}
-
     def _obj(
         self, card: CardInstance, principal: str, *, public_hand: bool = False, known_library_top: bool = False,
     ) -> dict[str, Any]:
@@ -552,16 +441,7 @@ class StateProjector(ProjectionPacketOwner):
             obj.update(self._emblem_display(card))
         elif visible:
             obj["cid"] = card.oracle_id[:8]
-            # Private planning hints. Reuse the engine's current catalog, including
-            # layer changes and grants. Only an issued offer authorizes a command.
-            if (self.activation_inspector is not None and not card.face_down
-                    and card.zone in {"hand", "battlefield"}
-                    and self.seat_for(principal) == card.controller):
-                obj["incarnation"] = card.zone_change_counter
-                if card.zone == "battlefield" and not card.phased_out:
-                    rows = self.activation_inspector(card)
-                    if rows:
-                        obj["activation_rows"] = rows
+            self._add_activation_rows(obj, card, principal)
             if card.printing is not None:
                 obj["printing"] = card.printing.to_dict()
             effective = self._effective(card)
@@ -602,35 +482,7 @@ class StateProjector(ProjectionPacketOwner):
             if effective.get("flip"):
                 obj["flip"] = 1
             if card.zone == "battlefield" and not card.face_down:
-                characteristics = {
-                    "type_line": effective["t"],
-                    "power": effective["p"],
-                    "toughness": effective["q"],
-                }
-                temporary_pt: dict[str, int] = {}
-                layered_temporary = effective.get("temporary_pt", {})
-                legacy_temporary = card.annotations.get("until_end_of_turn") or {}
-                for key, stat in (("p", "power"), ("q", "toughness")):
-                    current = exact_numeric_characteristic(card, characteristics, stat)
-                    if current is None:
-                        continue
-                    obj[key] = current
-                    adjustment = 0 if f"continuous_{stat}" in card.annotations else layered_temporary.get(key, 0)
-                    if adjustment is not None:
-                        delta = adjustment + int(legacy_temporary.get(stat, 0))
-                        if delta and not card.phased_out:
-                            temporary_pt[key] = delta
-                if temporary_pt:
-                    obj["temp_pt"] = temporary_pt
-                # The control timestamp stays private. Publish only the
-                # current restriction, after all effective haste grants.
-                if (not card.phased_out and self.summoning_sickness_resolver is not None
-                        and self.summoning_sickness_resolver(card)):
-                    obj["summoning_sick"] = 1
-                if not card.phased_out and (display := build_card_inspection(
-                    card, effective, obj, self._inspection_source, self._counter_origins,
-                )):
-                    obj["display_v1"] = display
+                self._add_battlefield_details(obj, card, effective)
         else:
             obj["n"] = "?"
         if card.zone == "battlefield" and effective is not None and not card.face_down and effective["k"]:

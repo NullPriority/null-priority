@@ -11,7 +11,6 @@ from threading import Lock
 from uuid import uuid4
 
 from quorune import CommanderEngine, CommanderSession
-from quorune.model import GameState
 from quorune.record import database_fingerprint
 from quorune.record_checkpoint import authoritative_state_hash, checkpoint_envelope
 from quorune.session import _state_projector
@@ -73,7 +72,7 @@ def fork_lesson(session, topic, game_root):
             play_to_start(session, topic)
             checkpoint = checkpoint_envelope(session.state)
             save_checkpoint(path, key, checkpoint)
-    state = GameState.from_dict(checkpoint["state"])
+    state = type(session.state).from_dict(checkpoint["state"])
     if not state.pending_decision or not reached(topic, state, "A") or state.pending_decision.actors != ["A"]:
         raise StoreConflict("Practice checkpoint needs to be regenerated.")
     state.game_id = game_id

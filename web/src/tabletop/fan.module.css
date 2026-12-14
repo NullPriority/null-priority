@@ -117,7 +117,21 @@
   border-color: #ecc888;
   color: #ffedc9;
 }
-.fan[data-live-hand] .slot[data-latched] .face {
+.pickNumber {
+  position: absolute;
+  z-index: 4;
+  inset: 4px auto auto 4px;
+  display: grid;
+  place-items: center;
+  min-width: 1.5em;
+  height: 1.5em;
+  border-radius: 50%;
+  background: #9af6da;
+  color: #112c30;
+  box-shadow: 0 1px 4px #041015;
+  font: bold 14px system-ui, sans-serif;
+}
+.fan[data-live-hand] .slot:is([data-latched], [data-hand-choice]) .face {
   outline: 3px solid #9af6da;
   outline-offset: 3px;
 }

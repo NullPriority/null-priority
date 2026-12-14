@@ -724,6 +724,8 @@ class ProjectionCollectionTests(unittest.TestCase):
         concealed = fixture_permanent("A03", "battlefield", face_down=True)
         blink = fixture_permanent("A04", "battlefield")
         stale = fixture_permanent("A05", "battlefield")
+        bounced = fixture_permanent("B08", "battlefield")
+        bounced.owner = "B"
         found = fixture_permanent("A06", "library")
         hidden_entry = fixture_permanent("A07", "library", face_down=True)
         for prior in (old, phased, concealed, blink, stale):
@@ -746,6 +748,11 @@ class ProjectionCollectionTests(unittest.TestCase):
             obj.zone, obj.zone_change_counter = "battlefield", 3
             players["A"].zones[obj.zone].append(obj.object_id)
             mark(obj)
+        mark(bounced, "permanent_left")
+        players["A"].zones["battlefield"].remove(bounced.object_id)
+        bounced.zone, bounced.controller, bounced.zone_change_counter = "hand", "B", 3
+        bounced.known_to = ["A", "B"]
+        players["B"].zones["hand"].append(bounced.object_id)
         token = fixture_permanent("T01", "battlefield", is_token=True, object_kind="token")
         mark(token)
         state.events.extend([
@@ -762,9 +769,12 @@ class ProjectionCollectionTests(unittest.TestCase):
             with self.subTest(principal=principal):
                 live = projector.packet(principal, cursor)
                 self.assertEqual(
-                    [{"v": 1, "cards": [{"ref": ref, "seat": "A"} for ref in ("A04", "A06", "T01")]}],
+                    [{"v": 1, "cards": [{"ref": "A04", "seat": "A"}, {"ref": "A06", "seat": "A", "from": "lib"},
+                                         {"ref": "T01", "seat": "A"}]}],
                     [row["entry_cues"] for row in live["events"] if "entry_cues" in row],
                 )
+                self.assertEqual([{"v": 1, "cards": [{"ref": "B08", "seat": "B"}]}],
+                                 [row["return_cues"] for row in live["events"] if "return_cues" in row])
                 self.assertNotIn("physical-", json.dumps(live))
                 self.assertNotIn("entry_cues", json.dumps(projector.packet(principal, cursor)))
         self.assertNotIn("entry_cues", json.dumps(projector.packet("spectator", ProjectionCursor())))

@@ -38,6 +38,7 @@ class LessonPreparationTests(IsolatedAsyncioTestCase):
             prepared = prepare(runtime, "duel", lambda _, deck, guided: ({}, rules))
             expected = GameConfig(seed=SEED, profile="commander_duel", review_profile=BROWSER_REVIEW_PROFILE,
                                   semantic_policy="trusted_only", auto_pass_empty_priority=True,
+                                  realistic_mulligan_guard=False, mulligan_bottom_on_keep_version=1,
                                   manual_active_main_phase=True, trace_level="debug")
             decks = (student_deck(DUEL), *opponent_decks(DUEL))
             self.assertTrue(prepared.matches(runtime, decks, "A", expected))

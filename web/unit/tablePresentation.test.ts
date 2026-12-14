@@ -56,6 +56,11 @@ test("replacement summaries stay complete when the source and card refs are unav
   assert.equal(publicEventSummary(event), "A replacement effect changed where the card moved.");
   assert.equal(publicEventSummary(event, ref => ref === "A18" ? "Walking Ballista" : undefined),
     "A replacement effect changed where Walking Ballista moved.");
+  const names = new Map([["B3", "Rest in Peace"], ["DT4", "Goblin"], ["A18", "?"]]);
+  const describe = (summary: string) => publicEventSummary({ ...event, summary }, ref => names.get(ref));
+  assert.equal(describe("B3 replaced the zone change for DT4."), "Rest in Peace changed where Goblin moved.");
+  assert.equal(describe("B3 replaced the zone change for A18."), "Rest in Peace changed where the card moved.");
+  assert.equal(describe("replaced the zone change for ."), "A replacement effect changed where the card moved.");
 });
 
 test("ability costs include source counters and payments without duplicating card picks", () => {

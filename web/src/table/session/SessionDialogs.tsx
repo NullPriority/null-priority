@@ -5,7 +5,8 @@ import type { JsonValue, LegalAction } from "../../generated/protocol";
 import type { ProjectedView } from "../../protocol";
 import { ActionChoiceButtons } from "./ActionChoiceButtons";
 
-export function SessionInspectionDialog({ card, view, seat, dialogRef, close }: {
+export function SessionInspectionDialog({ activations, card, view, seat, dialogRef, close }: {
+  activations?: import("../inspection/InlineActivation").ActivationControls;
   card: JsonValue | null | undefined;
   view: ProjectedView;
   seat?: string;
@@ -22,7 +23,7 @@ export function SessionInspectionDialog({ card, view, seat, dialogRef, close }: 
         <div><SeatLabel seat={seat} /><h2>{title}</h2></div>
         <button type="button" className="secondary-button" onClick={close}>Close</button>
       </header>
-      {card && <CardInspector value={card} view={view} expanded showCurrentKeywords />}
+      {card && <CardInspector activations={activations} value={card} view={view} expanded boardPrint={!!activations} showCurrentKeywords />}
     </section>
   </div>;
 }

@@ -40,6 +40,7 @@ def position(topic: str):
 
 _LANDS = {"F": "Forest", "M": "Mountain", "I": "Island", "P": "Plains",
           "S": "Swamp", "C": "Command Tower"}
+_COPY_PAYMENT = {"C": {"mana_output": {"B": 1}}, "F": {}, "S": {}}
 _LAND_PLAYS = {
     "types": ("FPIIPPF", "IIIIIII"),
     "keywords": ("FIFPPMF", "IIFFFFI"),
@@ -115,13 +116,16 @@ def _setup_action(topic, state, seat, played):
             plan.append(_LANDS[lands[turn - 1]])
         if topic == "copy" and seat == "A" and turn == 8:
             # Pay for Ritual of Soot without consuming the Mountains needed for the puzzle.
+            # The opening four land drops in this position are C, F, S, S.
+            # Leave the final three drops available for the response puzzle.
+            payment = {_LANDS[code]: choices for code, choices in _COPY_PAYMENT.items()}
             for offer in context["legal"]["actions"]:
                 source = cards.get(offer.get("source"))
                 if offer["action"] != "activate" or not source or source.tapped:
                     continue
-                if source.printed_name in {"Swamp", "Forest", "Command Tower"}:
-                    mana = {"mana_output": {"B": 1}} if source.printed_name == "Command Tower" else {}
-                    return {"action_id": offer["id"], **mana}
+                choices = payment.get(source.printed_name)
+                if choices is not None:
+                    return {"action_id": offer["id"], **choices}
         plan.extend(_PLAYS[topic][index].get(turn, ()))
     elif state.phase == "postcombat_main":
         if topic == "copy" and turn == 7:

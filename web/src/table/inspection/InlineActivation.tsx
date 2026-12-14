@@ -18,6 +18,8 @@ type Activation = {
 
 export type ActivationControls = {
   rows: Activation[];
+  selected?: string;
+  disabled?: boolean;
   choose: (offer: LegalAction, button: HTMLButtonElement) => void;
   queue?: (ref: string, label: string) => void;
 };
@@ -67,18 +69,21 @@ export function InlineActivation({ row, controls, added }: {
   const choices = row.offers.length ? row.offers : [undefined];
   return <>{choices.map(offer => {
     const queue = !offer && row.queueable && row.ref && controls.queue;
+    const selected = !!offer && controls.selected === offer.id;
     const detail = offer ? activationCostLabel(offer) : row.cost;
     const label = row.text || [row.cost, row.effect].filter(Boolean).join(": ");
     return <button type="button" key={offer?.id ?? row.ref} className="inline-activation"
       data-activation={row.ref || offer?.id} data-rule-change={added ? "added" : undefined}
-      aria-disabled={!offer && !queue} title={(!offer && row.reason) || detail || label}
+      data-selected={selected || undefined}
+      aria-disabled={controls.disabled || (!offer && !queue)} title={(!offer && row.reason) || detail || label}
       onClick={event => {
+        if (controls.disabled) return;
         if (offer) controls.choose(offer, event.currentTarget);
         else if (queue) queue(row.ref, label);
       }}>
       {loyalty && <LoyaltyIcon value={loyalty.cost} />}
       <span><ManaText text={loyalty ? loyalty.text : label} />
-        <small>{offer ? (row.offers.length > 1 ? offer.label : "Activate") : queue ? "Queue" : row.reason ?? "Unavailable in this window"}
+        <small>{selected ? "Selected" : controls.disabled && offer ? "Finish current choice" : offer ? (row.offers.length > 1 ? offer.label : "Activate") : queue ? "Queue" : row.reason ?? "Unavailable in this window"}
           {offer && detail && <span className="activation-preview"> · <ManaText text={detail} /></span>}
         </small>
       </span>

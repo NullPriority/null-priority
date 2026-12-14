@@ -87,7 +87,7 @@
   --base: #732c2b;
 }
 [data-board-nav-key]:has(> [data-power-toughness]) .counterRail[data-stat-only] b[data-battlefield-counter] {
-  font-size: clamp(10px, min(16cqmin, 1.64vh), 37px);
+  font-size: clamp(10px, min(11cqmin, 1.3vh), 28px);
   border-radius: .31em;
   padding: .04em .24em;
   line-height: 1.05;
@@ -136,4 +136,13 @@
 @media (forced-colors: active) {
   .loreMark, .loreMark > span { clip-path: none; background: Canvas; color: CanvasText; }
   .loreMark { outline: 2px solid CanvasText; border-radius: 25%; }
+}
+.counterRail .statCount {
+  display: inline-block;
+  padding: .08em .18em;
+  border-radius: .22em;
+  margin-left: .25em;
+  background: #041419aa;
+  color: white;
+  font-size: .92em;
 }

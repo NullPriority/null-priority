@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef } from "react";
 import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } from "./planCues";
 import { bottomArrivalMs, departureNotice, planOutcomeCues, zoneShowsTransferCard, type OutcomeCue } from "./planOutcomeMotion";
+import { captureFans } from "./fanTravel";
+import { meridianCardBackImage } from "../cardBack";
 import styles from "./outcomeMotion.module.css";
 
 type Transfer = Extract<OutcomeCue, { kind: "transfer" }>;
@@ -214,6 +216,30 @@ function play(layer: DocumentFragment, root: HTMLElement, previous: Previous, cu
 
   const priorRect = previous.cards.get(cue.ref);
   if (!priorRect) return [];
+  if (cue.kind === "return") {
+    if (reduced) return [];
+    const local = previous.motion.view.principal === "pilot:" + cue.seat;
+    const face = local && cue.known && root.querySelector<HTMLElement>('[data-fan-face="' + CSS.escape(cue.ref) + '"]');
+    const fan = !local && captureFans(root).get(cue.seat);
+    const end = (face && face.getBoundingClientRect()) || (fan && fan.rect) ||
+      seatAnchor(root, cue.seat, "[data-meridian-plinth] small")?.getBoundingClientRect();
+    if (!end?.width) return [];
+    const node = shell(layer, styles.bottomCard, cue);
+    // Never choose a remote hand slot. A concealed destination travels
+    // under the owner's sleeve, without carrying the old face into hand.
+    const src = (cue.known && previous.prints.get(cue.ref)?.src) || sleeves.get(cue.seat)?.image || meridianCardBackImage();
+    node.style.backgroundImage = "url(" + JSON.stringify(src) + ")";
+    const width = Math.max(priorRect.width, Math.min(138, origin.height * .16));
+    const mid = new DOMRect((priorRect.x + end.x) / 2, Math.max(origin.y, (priorRect.y + end.y) / 2 - width * .54),
+      width, width * 1.396);
+    const animation = node.animate([
+      { ...box(priorRect, origin), transform: "none", easing: "ease-out" },
+      { ...box(mid, origin), transform: "rotate(-6deg)", offset: .38, easing: "ease-in-out" },
+      { ...box(end, origin), transform: "none" },
+    ], { duration: 485, fill: "both" });
+    if (face) face.dataset.dealing = "true";
+    return [["return:" + cue.ref, { node, animation, release() { if (face) delete face.dataset.dealing; } }]];
+  }
   if (cue.kind === "leave" && cue.stateDeath && !reduced) {
     const target = cue.seat && cue.pile ? seatAnchor(root, cue.seat, "[data-zone-well='gy']") : null;
     const end = target?.getBoundingClientRect();
@@ -362,6 +388,11 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
       const departed = effect.node.dataset.outcome === "values" && effect.node.dataset.outcomeRef
         && departures.has(effect.node.dataset.outcomeRef);
       const transfer = effect.transfer;
+      if (advanced && effect.node.dataset.outcome === "return") {
+        discard(effect);
+        effects.current.delete(key);
+        continue;
+      }
       const revoked = transfer && !zoneShowsTransferCard(motion.view.state.players, transfer.to, transfer.ref);
       if (!departed && !revoked && anchored(effect)) continue;
       discard(effect);
@@ -374,6 +405,7 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
     let rendered = 0;
     const cues = planOutcomeCues(previous.motion, motion);
     const aggregate = departureNotice(cues);
+    if (reduced) for (const cue of cues) if (cue.kind === "return") notices.push("Card returned to Seat " + cue.seat + "’s hand.");
     const occupied = cues.some(cue => cue.kind === "destroy" || cue.kind === "leave")
       ? [...root.querySelectorAll("[data-scene-key]")].map(node => node.getBoundingClientRect()) : [];
     // Measure every destination against the same layout. Attaching one

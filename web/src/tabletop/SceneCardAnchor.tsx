@@ -49,7 +49,7 @@ const emblems = new Map([
 function counterMark(name: string, count: number, small: boolean) {
   if (name === "lore") return loreMark(count);
   const sign = adjustment(name);
-  if (sign) return sign + compactCount(count).replace(/k\+$/, "k");
+  if (sign) return <>{name}{count > 1 && <span className={marks.statCount}>×{compactCount(count).replace(/k\+$/, "k")}</span>}</>;
   if (!small) return compactCount(count) + " " + name;
   const emblem = emblems.get(name);
   const glyph = !emblem && battlefieldAbilities([name])[0]?.glyph;

@@ -97,11 +97,15 @@ export function publicEventSummary(
   cardLabel?: (ref: string) => string | undefined,
 ): string {
   if (event.code === "replacement.apply") {
-    const change = /^S\d+ replaced the zone change for ([ABCDT]\d+)\.$/.exec(event.summary);
+    const change = /^(.*?)\s*replaced the zone change for\s*(.*?)\.?$/i.exec(event.summary.trim());
     if (change) {
-      const name = cardLabel?.(change[1]);
-      const visible = name && name !== change[1] && name !== "?" && name !== "Unavailable object";
-      return `A replacement effect changed where ${visible ? name : "the card"} moved.`;
+      const visibleName = (ref: string) => {
+        const name = ref && cardLabel?.(ref)?.trim();
+        return name && name !== ref && name !== "?" && name !== "Unavailable object" ? name : undefined;
+      };
+      const source = visibleName(change[1]);
+      const card = visibleName(change[2]);
+      return `${source ?? "A replacement effect"} changed where ${card ?? "the card"} moved.`;
     }
   }
   if (event.code === "step.begin") {
@@ -151,6 +155,18 @@ export function modeLabel(mode: JsonValue, index: number): string {
   return text ? text[0].toUpperCase() + text.slice(1) : `Mode ${index + 1}`;
 }
 
+export function openingActionLabel(action: LegalAction, decision?: Decision | null) {
+  const redraw = decision?.ctx.if_mulligan;
+  if (redraw && typeof redraw === "object" && !Array.isArray(redraw) && typeof redraw.draw === "number"
+    && typeof redraw.bottom === "number") {
+    if (action.action === "mulligan") return redraw.bottom === 0 ? "Free mulligan"
+      : "Mulligan to " + (redraw.resulting_hand_size ?? redraw.draw - redraw.bottom);
+    const current = decision?.ctx.bottom_on_keep;
+    if (action.action === "keep" && typeof current === "number" && current > 0) return "Keep " + (redraw.draw - current);
+  }
+  return actionTitle(action);
+}
+
 export function actionTitle(action: LegalAction): string {
   const label = action.label?.trim();
   const printedPrice = action.action === "cast" && typeof action.cost === "string" && action.cost
@@ -189,9 +205,11 @@ export function decisionDetail(decision: Pick<Decision, "kind" | "ctx">): string
     case "mulligan.declare": {
       const redraw = decision.ctx.if_mulligan;
       if (!redraw || typeof redraw !== "object" || Array.isArray(redraw) || typeof redraw.draw !== "number") return "";
-      return typeof redraw.bottom === "number" && redraw.bottom > 0
-        ? `A mulligan draws ${redraw.draw} new cards. Put ${redraw.bottom} on the bottom afterward.`
-        : `A mulligan draws ${redraw.draw} new cards. This redraw is free.`;
+      if (decision.ctx.bottom_on_keep === redraw.draw) return "Keep and put all cards on the bottom.";
+      if (!redraw.bottom) return `Draw ${redraw.draw} new cards for free.`;
+      return typeof decision.ctx.bottom_on_keep === "number"
+        ? `Redraw ${redraw.draw}. Put ${redraw.bottom} on the bottom if you keep the new hand.`
+        : `Draw ${redraw.draw} new cards, then put ${redraw.bottom} on the bottom.`;
     }
     case "mulligan.bottom": return `Put ${count} ${count === 1 ? "card" : "cards"} from your hand on the bottom of your library.`;
     case "cleanup.discard": return `Discard ${count} ${count === 1 ? "card" : "cards"} to reach your maximum hand size.`;

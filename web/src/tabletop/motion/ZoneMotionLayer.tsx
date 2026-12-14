@@ -16,7 +16,7 @@ import type { BoardPrint } from "../../MatchArtwork";
 import { list, record } from "../../choices";
 import { flightFrames } from "./flightFrames";
 import { clearPickups, dismiss, presentSpells, type HandLift, type Held } from "./tableau";
-import { directPermanentDrops } from "./planPermanentArrivals";
+import { directPermanentDrops, libraryArrivals } from "./planPermanentArrivals";
 import { planStackCues } from "./planStackMotion";
 import { changedBattlefieldTaps, tapDuration } from "./planTapMotion";
 import styles from "./zoneMotion.module.css";
@@ -379,6 +379,10 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
     const zoneCues = fresh ? planZoneCues(previous.motion, motion, ownSeat) : [];
     if (!reduced && fresh && waiting?.motion.view !== motion.view &&
         (motion.view.receivedAt === undefined || now - motion.view.receivedAt <= 400)) {
+      for (const entry of libraryArrivals(previous.motion, motion)) {
+        const source = seatPart(root, entry.seat, "[data-zone-well='lib']")?.getBoundingClientRect();
+        landingQueue.current.library(layer, { kind: "library", ...entry }, motion, edition, now, source);
+      }
       for (const cue of zoneCues) if (cue.kind === "land") {
         const check = matched?.get(cue.ref);
         const lifted = check?.pending && !check.withheld && previous.edition === edition ? previous.lifted : undefined;
@@ -399,18 +403,23 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
       if (!target?.width || !print || active.current.size >= 4) continue;
       const h = (print.tapped ? target.width : target.height) * 1.65;
       const w = h / 1.396;
-      const origin = cue.kind === "resolve"
+      const origin = cue.kind === "library" ? (source?.width ? source :
+        new DOMRect(target.x + (target.width - w) / 2, target.y - h * .57, w, h)) : cue.kind === "resolve"
         ? source ?? new DOMRect(target.x - target.width*.16, target.y - target.height*.20, target.width*1.32, target.height*1.32)
         : cue.origin === "arrival" && (print.mask || fan)
           ? new DOMRect(target.x + (target.width - w) / 2, target.y - h * .57, w, h) : source;
       if (!origin?.width) continue;
-      const travel = cue.kind === "resolve" ? { kind: "resolve" as const, ref: cue.stackRef } : cue;
+      const isLand = cue.kind === "land" || (cue.kind === "library" && cue.land);
+      const travel = cue.kind === "library" ? (cue.land ? { ...cue, kind: "land" as const, origin: "lib" } :
+        { kind: "resolve" as const, ref: cue.ref }) :
+        cue.kind === "resolve" ? { kind: "resolve" as const, ref: cue.stackRef } : cue;
       const flight: Flight = { ...animateCard(root, layer, origin, target, print.src, travel, print.tapped), land: cue.ref, target: print };
+      if (cue.kind === "library") flight.image.dataset.libraryArrival = cue.ref;
       flight.image.onerror = () => forget(flight);
       active.current.add(flight);
-      const face = cue.kind === "resolve" && list(record(record(motion.view.state.players)[cue.seat]).bf)
+      const face = list(record(record(motion.view.state.players)[cue.seat]).bf)
         .map(record).find(card => card.id === cue.ref);
-      land(flight, root, origin, target, landingFor(motion.view, face || {}, cue.kind === "land"), fan);
+      land(flight, root, origin, target, landingFor(motion.view, face || {}, isLand), fan);
       maskedLanding ||= print.mask;
     }
     if (maskedLanding) onLands(masks());

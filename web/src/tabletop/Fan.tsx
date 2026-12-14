@@ -26,6 +26,7 @@ interface FanProps<Entry extends FanEntry> {
   entries: readonly Entry[];
   physicalCount: number;
   selectedId?: string;
+  selectedCards?: readonly string[];
   epoch?: string;
   bottomInset?: number;
   reducedMotion?: boolean;
@@ -56,7 +57,7 @@ type Drag = {
 };
 
 export function Fan<Entry extends FanEntry>({
-  entries: hand, physicalCount, selectedId, epoch, bottomInset, reducedMotion, highlightPlayable, showSummary = true, renderFace,
+  entries: hand, physicalCount, selectedId, selectedCards, epoch, bottomInset, reducedMotion, highlightPlayable, showSummary = true, renderFace,
   reorderable = false, shortcutsEnabled = true, immediateSelection = false,
   onInspect, onActivate, onPin, onDrop, leadingSpace,
 }: FanProps<Entry>) {
@@ -563,7 +564,8 @@ export function Fan<Entry extends FanEntry>({
         const to = offset?.destination;
         const ready = dragging && (to !== undefined ? `Move to ${to + 1} / ${entries.length}` :
           highlightPlayable && offset.ready && entry.dropHint);
-        const selected = entry.id === selectedId || chosen === entry.id;
+        const order = selectedCards?.indexOf(entry.id) ?? -1;
+        const selected = order >= 0 || entry.id === selectedId || chosen === entry.id;
         // Keep the captured source mounted at its original index. On a
         // small hand its neighbours make room at the insertion point.
         const displaced = to !== undefined && !sweeping && !raised && slot.index >= Math.min(to, hotIndex)
@@ -617,6 +619,7 @@ export function Fan<Entry extends FanEntry>({
           data-raised={raised || undefined}
           data-dragging={dragging || undefined}
           data-latched={chosen === entry.id || undefined}
+          data-hand-choice={order >= 0 ? order + 1 : undefined}
           data-reordering={dragging && to !== undefined || undefined}
           aria-keyshortcuts={reorderable ? "Shift+ArrowLeft Shift+ArrowRight" : undefined}
           data-drop-ready={ready && to === undefined ? "true" : undefined}
@@ -644,6 +647,7 @@ export function Fan<Entry extends FanEntry>({
         >
           <span className={styles.reflow} aria-hidden="true">
             <span className={styles.face} data-fan-face={entry.id}>
+              {order >= 0 && <b className={styles.pickNumber}>{order + 1}</b>}
               {(entry.offered || entry.manaCost) && <span className={styles.faceTags}>
                 {showSummary && entry.offered && <span className={styles.origin}>{entry.origin}</span>}
                 {entry.offeredCost
