@@ -13,8 +13,8 @@ import {
 } from "three";
 import { useFrame } from "@react-three/fiber";
 import { useRef, useMemo, useEffect } from "react";
-import { clashPose } from "../motion/combatClash";
-import { contactLength } from "../motion/contactPose";
+import { clashKick, clashPose } from "../motion/combatClash";
+import { contactLength, contactRecoil } from "../motion/contactPose";
 import { pitch, sceneArtworkKey } from "./boardLayout";
 import { publicSpellTitle } from "../motion/publicSpellTitle";
 import { pacing } from "../motion/effectLibrary";
@@ -230,6 +230,13 @@ function Piece({
       g.position.set(...pose.point);
       g.rotation.set(-Math.PI / 2, 0, pose.yaw + (act.clash.tapped ? Math.PI / 2 : 0));
       g.scale.set(act.clash.width * pose.compression, act.clash.length * pose.compression, 2);
+    }
+    if (act.clash && mark?.ref === act.clash.blocker && age < contactLength) {
+      const force = contactRecoil(age), kick = clashKick(act.clash, force);
+      g.position.x += kick.x;
+      g.position.z += kick.z;
+      g.rotation.x += force * .125;
+      g.rotation.z += kick.roll;
     }
     const alpha = retreat > 0.86 ? 1 - soft((retreat - 0.86) / 0.14) : 1;
     face.alpha.value = alpha;

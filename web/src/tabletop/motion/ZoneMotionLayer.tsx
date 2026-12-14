@@ -169,12 +169,9 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
       root.dispatchEvent(new CustomEvent("meridian-touchdown",{detail:ref}));
       if(flight.target?.mask)onLands(masks());
       if(activeBursts.current.size<3){
-        const stop=touchdown(root,layer,projected,ref,styleLanding(power,arrivalStyle),matrix);
-        if(stop){
-          const clean=()=>{stop();activeBursts.current.delete(clean);};
-          activeBursts.current.add(clean);
-          owner.setTimeout(clean,power.commander?1260:786);
-        }
+        const stop=touchdown(root,layer,projected,ref,styleLanding(power,arrivalStyle),matrix,
+          cancel=>activeBursts.current.delete(cancel));
+        if(stop)activeBursts.current.add(stop);
       }
     };
     function flatFlight(){

@@ -86,3 +86,25 @@
 }
 .mobileTargets dt {color:#9cc2ce}
 .mobileTargets dd {margin:0;overflow-wrap:anywhere}
+
+.stack .item > .description:has(small) {
+  display: grid;
+  flex: 1 1 0;
+  gap: .1em;
+  padding: .14em 0;
+  line-height: 1.12;
+}
+.description:has(small) > * {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.description small {
+  color: #96d9e8;
+  font-size: .93em;
+  font-weight: 550;
+}
+@media (max-width: 650px) {
+  .line:has(.mobileTargets) .description small { display: none; }
+}

@@ -1,5 +1,5 @@
 import { list, record } from "../../choices.ts";
-import { cardContactEdge, strikeTransform, type ContactPoint } from "./contactPose.ts";
+import { cardContactEdge, contactArrival, contactLength, contactPress, strikeTransform, type ContactPoint } from "./contactPose.ts";
 import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } from "./planCues.ts";
 import { pitch, placementFace, rectCenter, screenToWorld, type BoardLayout, type Size } from "../scene/boardLayout.ts";
 
@@ -31,6 +31,18 @@ export function publicClashes(previous: BoardMotion, current: BoardMotion) {
     }
   }
   return [...pairs.values()];
+}
+
+// Strike the blocker at contact. A lethal attacker must return to its
+// own position before breaking. Hold neighbouring slots through both.
+export const blockerBreak = contactArrival + contactPress + 18;
+export const attackerBreak = contactLength + 18;
+export const clashClearance = attackerBreak + 260;
+
+export function clashKick(clash: Clash, force: number) {
+  const x = clash.target[0] - clash.from[0], z = clash.target[2] - clash.from[2];
+  const scale = force * Math.min(12, clash.width * .115) / (Math.hypot(x, z) || 1);
+  return { x:x * scale, z:z * scale, roll:force * .055 * Math.sign(x) };
 }
 
 export type Clash = {

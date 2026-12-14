@@ -3671,7 +3671,7 @@ test("@browser-rules @T26 passes unchanged activations until my turn and respect
   expect(fixture.commands).toHaveLength(3);
 });
 
-test("@browser-rules @T26 pauses for attacks, targets and changed offers and cancels without passing", async ({ page }) => {
+test("@browser-rules @T26 pauses for selected attacks and targets, ignores changed offers and cancels without passing", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await existingGameStops(page, { holdTargetedCreatures: true, holdOpponentAttacks: true });
   const fixture = await table(page, { autoPass: false, holdTargetedCreatures: true, holdOpponentAttacks: true }, "B", "/tabletop");
@@ -3687,6 +3687,8 @@ test("@browser-rules @T26 pauses for attacks, targets and changed offers and can
   await fixture.publish(feederPriority("target"), "active",
     [{ id: "S1", kind: "spell", ctl: "B", targets: ["A17"] }], feeder);
   await expect(page.getByTestId("priority-label")).toHaveText("Your creature was targeted");
+  await expect(paused).toContainText("Your creature was targeted");
+  await captureChoiceDock(page, "priority-paused-desktop");
   expect(fixture.commands).toHaveLength(1);
   await page.getByTestId("action-pass").click();
   await expect.poll(() => fixture.commands.length).toBe(2);
@@ -3698,16 +3700,73 @@ test("@browser-rules @T26 pauses for attacks, targets and changed offers and can
   await page.getByTestId("action-pass").click();
   await expect.poll(() => fixture.commands.length).toBe(3);
   await fixture.publish(feederPriority("changed", "Another cost"), "active", [], feeder);
-  await expect(page.getByTestId("priority-label")).toHaveText("Response available");
-  await expect(paused).toContainText("Response available");
-  await expect(paused).toBeInViewport({ ratio: 1 });
-  await captureChoiceDock(page, "priority-paused-desktop");
-  await paused.click();
+  await expect.poll(() => fixture.commands.length).toBe(4);
+  const cancel = page.getByRole("button", { name: "Passing until my turn · Cancel" });
+  await expect(cancel).toBeInViewport({ratio: 1});
+  await cancel.click();
   await expect(page.getByTestId("priority-label")).toHaveText("Pass turn canceled");
   await fixture.publish(feederPriority("after-cancel"), "active", [], feeder);
   await expect(page.getByTestId("action-pass")).toBeEnabled();
-  expect(fixture.commands.map(command => command.decision_id)).toEqual(["arm", "target", "attack"]);
+  expect(fixture.commands.map(command => command.decision_id)).toEqual(["arm", "target", "attack", "changed"]);
 });
+
+test("@browser-rules @T26 pass until my turn crosses new spells, save effects, new targets and activations without configured stops", async ({page}) => {
+  const fixture = await table(page, { autoPass:false }, "B", "/tabletop");
+  fixture.enableFastEmptyPriority();
+  const creature = {id:"A17",n:"Ally",t:"Creature",p:2,q:2};
+  const spell = {id:"A24",n:"Shelter",t:"Instant",o:"Target creature gains indestructible until end of turn."};
+  const removal = {id:"S19",kind:"spell",ctl:"B",n:"Destroy",o:"Destroy target creature.",targets:["A17"]};
+  const cast = {action:"cast",id:"cast:A24",card:"A24",label:"Cast Shelter",form:{v:1,fields:[
+    {name:"targets",control:"targets",required:true,schema:{groups:[{id:"target",min:1,max:1,legal_refs:["A17"]}]}},
+  ],submit_label:"Cast"}};
+  const starting = feederPriority("off-turn");
+  await fixture.publish(starting,"active",[],[creature]);
+  await page.getByRole("button",{name:"Pass until my turn",exact:true}).click();
+  await expect.poll(()=>fixture.commands.length).toBe(1);
+  const reply = (id:string):Decision => ({...starting,id,ctx:{counterable_spells:["S19"]},
+    allow:["pass","activate","cast"],legal_actions:[...starting.legal_actions,cast]});
+  await fixture.publish(reply("protection"),"active",[removal],[creature],[],[spell]);
+  await expect.poll(()=>fixture.commands.length).toBe(2);
+  fixture.showTurn("C","combat","declare_attackers",2);
+  fixture.showCombat({atk:{C6:"A"}});
+  await fixture.publish(reply("attack"),"active",[{...removal,kind:"triggered_ability",id:"S20"}],[creature],[],[spell]);
+  await expect.poll(()=>fixture.commands.length).toBe(3);
+  const decision = modal("required",[{name:"objects",control:"refs",label:"Choose",minimum:1,maximum:1,
+    required:true,options:[{value:"first",label:"First"},{value:"second",label:"Second"}]}],"choose_cards");
+  await fixture.publish(decision,"active",[],[creature]);
+  await expect(page.getByTestId("decision-panel")).toBeVisible();
+  expect(fixture.commands.map(c=>c.action_id)).toEqual(["pass","pass","pass"]);
+  fixture.showTurn("D","postcombat_main","main",3);
+  await fixture.publish(feederPriority("back","Changed activation"),"active",[],[creature]);
+  await expect.poll(()=>fixture.commands.map(c=>c.decision_id)).toEqual(["off-turn","protection","attack","back"]);
+  fixture.showTurn("A","beginning","upkeep",4);
+  await fixture.publish(reply("return"),"active",[],[creature],[],[spell]);
+  await expect(page.getByTestId("priority-label")).toHaveText("Your turn");
+  expect(fixture.commands.length).toBe(4);
+});
+
+for (const kind of ["spell","activated_ability","creature","counterable"] as const) {
+  test("@browser-rules @T26 pass until my turn obeys configured "+kind+" stop", async ({page}) => {
+    const selected = kind === "spell" ? {holdNewSpells:true} : kind === "activated_ability"
+      ? {holdNewAbilities:true} : kind === "creature" ? {holdCreatureCast:true} : {holdCounterableSpells:true};
+    await existingGameStops(page,selected);
+    const fixture = await table(page,{autoPass:false,...selected},"B","/tabletop");
+    await fixture.publish(feederPriority("first"));
+    await page.getByRole("button",{name:"Pass until my turn",exact:true}).click();
+    await expect.poll(()=>fixture.commands.length).toBe(1);
+    const offer=feederPriority("new");
+    const item={id:"S1",kind:kind==="activated_ability"?kind:"spell",n:"Test",ctl:"B",t:kind==="creature"?"Creature":"Instant"};
+    if(kind==="counterable") offer.ctx.counterable_spells=["S1"];
+    await fixture.publish(offer,"active",[item]);
+    await expect(page.getByRole("button",{name:/Pass paused/})).toBeEnabled();
+    expect(fixture.commands.length).toBe(1);
+    await page.getByTestId("action-pass").click();
+    await expect.poll(()=>fixture.commands.length).toBe(2);
+    await fixture.publish(feederPriority("resume"),"active",[item]);
+    await expect.poll(()=>fixture.commands.length).toBe(3);
+    expect(fixture.commands.map(c=>c.action_id)).toEqual(["pass","pass","pass"]);
+  });
+}
 
 test("@browser-rules @T26 cancel while syncing holds the next priority and never passes a response", async ({ page }) => {
   const fixture = await table(page, {}, "B", "/tabletop");
@@ -6626,7 +6685,7 @@ test("@browser-rules @T15 animates stack events by exact ref and keeps the prior
   fixture.showMotionEvents([], false);
   await fixture.publish(priority("baseline"), "active", [sacrificed, unproved], [], []);
   fixture.showMotionEvents([event(8, "stack.resolve", "S4"), event(9, "stack.counter", "S3", false)]);
-  await fixture.publish(priority("reduced"), "active", [], [], []);
+  await publishOnFreshFrames(page, () => fixture.publish(priority("reduced"), "active", [], [], []));
   await expect(stack).toHaveCount(0);
   await expect(page.getByText("Stack item resolved.", { exact: true })).toHaveCount(1);
   await expect.poll(() => page.evaluate(() => (window as Window & { stillCues?: number[] }).stillCues)).toEqual([0]);
@@ -6945,9 +7004,21 @@ for (const early of [false, true]) test("@browser-lifecycle @T35 remote land and
         castFlip: Boolean(document.querySelector("[data-tableau-ref=S5] [data-fan-sleeve]")),
         landed: Boolean(document.querySelector("[data-landing=C20]")),
         tableau: Boolean(document.querySelector("[data-tableau-ref=S5][data-custom-print]")), wrong });
-      if (frames.length < 1600) requestAnimationFrame(sample);
     }
-    requestAnimationFrame(sample);
+    // A software renderer can spend the whole animation interval in a
+    // single frame. Also observe the real contact node at insertion so
+    // a stalled compositor cannot erase evidence of the landing.
+    const contacts = new MutationObserver(changes => {
+      if (changes.some(change => [...change.addedNodes].some(node =>
+        node instanceof HTMLElement && node.dataset.landing === "C20"))) sample();
+    });
+    contacts.observe(document.body,{subtree:true,childList:true});
+    function frame() {
+      sample();
+      if (frames.length < 1600) requestAnimationFrame(frame);
+      else contacts.disconnect();
+    }
+    requestAnimationFrame(frame);
   }, pixels);
   const frames = () => page.evaluate(() => (window as Window & { printFrames: Frame[] }).printFrames);
   fixture.showMotionEvents([
@@ -9950,7 +10021,7 @@ test("@browser-rules search controls stay reachable above a scrollable result li
   await expect.poll(() => fixture.commands.map((command) => command.choices)).toEqual([{ search_cards: ["choice-24"] }]);
 });
 
-test("@browser-rules @T26 offers a cancellable pass through an available instant and stops for a new response", async ({ page }) => {
+test("@browser-rules @T26 offers a cancellable pass through an available instant and restores control on cancel", async ({ page }) => {
   const fixture = await table(page,{autoPass:true},"B","/tabletop");
   const instant = {id:"A16",n:"Anguished Unmaking",t:"Instant",m:"{1}{W}{B}"};
   const cast = {id:"cast:A16",action:"cast",card:"A16",label:"Cast Anguished Unmaking"};
@@ -9989,6 +10060,34 @@ test("@browser-rules @T26 selecting a creature cast stop starts passing, skippin
   await expect(page.getByTestId("priority-label")).toHaveText("Opponent cast a creature");
   await expect(page.getByTestId("action-pass")).toBeEnabled();
   expect(fixture.commands).toHaveLength(3);
+});
+
+test("@browser-rules @T35 counterspell points to the floating target and names it in the stack", async ({page})=>{
+  await page.clock.install();
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  const fixture=await table(page,{autoPass:false},"B","/tabletop");
+  await page.route("**/api/v1/cards/*/image?**",route=>route.fulfill({
+    contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" width="488" height="680"><rect width="488" height="680" fill="#273641"/></svg>',
+  }));
+  const bolt={id:"S14",n:"Lightning Bolt",cid:"abcd0014",kind:"spell",ctl:"B",targets:["A12"],trace:{origin:"hand"}};
+  const counter={id:"S15",n:"Counterspell",cid:"abcd0015",kind:"spell",ctl:"A",targets:["S14"],trace:{origin:"hand"}};
+  const bird={id:"A12",n:"Birds of Paradise",t:"Creature",p:0,q:1};
+  await fixture.publish(null,"active",[],[bird],[]);
+  const field=page.getByTestId("meridian-field");
+  await expect(field.locator("canvas").first()).toBeVisible();
+  const put = async (card:typeof bolt, rows:typeof bolt[],id:number) => {
+    fixture.showMotionEvents([{id,c:"stack.cast",pub:true,a:card.ctl,s:"Cast",motion:{v:1,kind:"stack",ref:card.id}}]);
+    await publishOnFreshFrames(page,()=>fixture.publish(null,"active",rows,[bird],[]));
+    await expect(field.locator('[data-tableau-ref="'+card.id+'"]')).toBeVisible();
+  };
+  await put(bolt,[bolt],100);
+  await put(counter,[counter,bolt],101);
+  const arrows=page.getByTestId("target-arrow-layer");
+  await expect(arrows).toHaveAttribute("data-spell-target","S14");
+  await expect(arrows).toHaveAttribute("data-arrow-count","1");
+  await expect(page.locator('[data-stack-ref="S15"] [data-stack-target-summary]')).toHaveText("→ Lightning Bolt");
+  await expect(page.locator('[data-stack-ref="S14"] [data-stack-target-summary]')).toContainText("Birds of Paradise");
+  expect(fixture.commands).toHaveLength(0);
 });
 
 test("@browser-lifecycle @T35 a spell exposes X and public cost details, then a state-based death follows the correct owner", async ({page})=>{

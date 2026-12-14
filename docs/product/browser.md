@@ -1022,13 +1022,20 @@ Only an unchanged pure tap-for-mana activation can be undone before spending or
 passing. Costs with sacrifice, life payment, restrictions, or other side
 effects are not locally reversible.
 
-**Pass priority** or **Resolve** passes once from your seat. **Pass turn** at
-the bottom right keeps passing your priority during the current turn, even
-when a spell or ability is available. It declares no attackers whenever an
-empty declaration is legal. Required attacks, blocker declarations, and other
-required choices wait for you before passing resumes. Pass Turn ends when
-your next turn begins or you refresh. A pass releases the counterable-spell
-stop for spells already on the stack. Newly cast spells can still cause a stop.
+**Pass priority** or **Resolve** passes once from your seat. On someone
+else’s turn, **Pass until my turn** passes every optional response until
+your next turn, including newly available spells, changed abilities and
+ways to protect a permanent. Set **Priority stops** first for events you
+want to answer, such as an attack or a spell targeting your creature.
+At a stop, pass once to resume, play a response, or select **Cancel**
+to regain control. Required choices such as declaring blockers still wait
+for your input. The shortcut ends on your next turn or when you refresh.
+
+On your turn, **Combat** advances through an empty beginning of combat
+to attacker selection. **No Attacks** submits the empty declaration in one
+step when legal. **End turn** skips optional attacks. Required attacks and
+other required choices still need your input. A pass releases the counterable
+stop for the current stack. New spells can still trigger a selected stop.
 When **Auto-pass** is on, the browser declines Rhystic Study and Esper Sentinel
 payments if the server confirms you cannot pay them. Other payment prompts
 still wait for your choice.

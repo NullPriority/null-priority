@@ -22,8 +22,9 @@ import { usePriorityHoldSync } from "./table/session/usePriorityHoldSync";
 
 type PriorityObservation = PriorityActivity & { meridian?: MeridianPriorityActivity };
 type PriorityStopSelection = Pick<TablePreferences, "priorityStops" | "seatPriorityStops">;
-// Only the off-turn shortcut limits consent to the optional offers seen when armed.
-type TableTurnYield = TurnYieldScope & { optionalResponses?: ReadonlySet<string> };
+// The explicit off-turn shortcut yields optional responses until the
+// player's turn. A chosen stop or a required decision still suspends it.
+type TableTurnYield = TurnYieldScope & { stopsOnly?: boolean };
 type MatchStopDraft = { scope: string; stops: PriorityStopSelection; retainManualHold: boolean };
 
 export function useTablePriorityLoop({ observer, busy, shortcutHold = false, lastMove, ...table }: {
@@ -178,6 +179,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     && interruptsPriorityAutomation(lastMove.action, lastMove.receipt);
   const turnPass = turnYieldProgress(turnYield, gameId, number, activeSeat);
   const passingTurn = turnPass === "passing";
+  const stopsOnly = passingTurn && turnYield?.stopsOnly === true;
   const scheduledConcession = Boolean(turnYield?.concedeAtReturn && turnPass !== "inactive");
   const returnedToPriority = turnPass === "returned" || (returned?.turn === number
     && (returned.decisionId === null || returned.decisionId === decision?.id));
@@ -265,9 +267,9 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     ?? priorityActivityHold(previousActivity ?? activity, activity, {
       stack: !meridian && preferences.holdNewStack && !sourcePassing, graveyard: preferences.holdGraveyard,
     });
-  const protection = useMemo(() => (passingTurn || advancingPhase) && priority && view && ownSeat && stack[0]
+  const protection = useMemo(() => !stopsOnly && (passingTurn || advancingPhase) && priority && view && ownSeat && stack[0]
     ? possiblePermanentProtection(view, ownSeat, stack[0], view.decision?.legal_actions ?? []) : undefined,
-  [passingTurn, advancingPhase, priority, view, ownSeat, stack]);
+  [stopsOnly, passingTurn, advancingPhase, priority, view, ownSeat, stack]);
   const protectionHold = protection && turnYield?.releasedThreat !== protection.key ? protection : undefined;
   const counterable = [...asList(decision?.ctx.counterable_spells),
     ...(meridian ? asList(decision?.ctx.counterable_abilities) : [])].filter((ref): ref is string => typeof ref === "string");
@@ -278,13 +280,9 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     ? counterableItem.label ?? "this ability" : counterableItem?.n ?? counterableItem?.label ?? "this spell";
   const counterHold = counterableItem ? `Can counter ${String(counterName)}` : undefined;
   const releasedPhase = passingTurn && turnYield?.releasedPoint === stopPoint || advancingPhase && phaseAdvance?.released === decisionKey;
-  const optionalResponses = passingTurn ? turnYield?.optionalResponses : undefined;
-  const changedResponse = optionalResponses && priority && !resolvingStack
-    && [...priorityResponseSignatures(offers)].some(signature => !optionalResponses.has(signature));
   const configuredHold = (releasedPhase ? undefined : boundaryHold) ?? counterHold ?? activityHold
     ?? (protectionHold ? `Possible response to protect ${protectionHold.name}` : undefined)
-    ?? (changedResponse ? "Response available" : undefined)
-    ?? (passingTurn ? stackInterruption || priorityPause || undefined : undefined);
+    ?? (passingTurn && !stopsOnly ? stackInterruption || priorityPause || undefined : undefined);
   const autoMana = meridian && preferences.autoMana;
   // A reserved main phase is offered to the client even after the last play.
   // Only yield it with auto-pass enabled and no remaining response or manual payment.
@@ -445,12 +443,12 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   }
 
   function toggleTurnYield() {
-    const cancel = armed || Boolean(optionalResponses) || scheduledConcession || (advancingToFirstMain || advancingPhase) && !held;
+    const cancel = armed || stopsOnly || scheduledConcession || (advancingToFirstMain || advancingPhase) && !held;
     if (!cancel && (!ownSeat || decision && !priority && !emptyAttack)) return;
     setTurnPassing(cancel);
   }
 
-  function setTurnPassing(cancel: boolean, concedeAtReturn = false, optionalResponses?: ReadonlySet<string>) {
+  function setTurnPassing(cancel: boolean, concedeAtReturn = false) {
     if (!cancel && !canSubmitYield) return;
     setStopRun(undefined);
     setPhaseAdvance(null);
@@ -471,8 +469,9 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
       rememberPassedCounters();
       acknowledgeActivity();
       setHoldAfterCancel(false);
-      setTurnYield({ gameId, seat: ownSeat, startedTurn: number, releasedPoint: optionalResponses ? null : stopPoint,
-        releasedThreat: passingTurn ? protection?.key : undefined, concedeAtReturn, optionalResponses });
+      const explicit = meridian && !concedeAtReturn && ownSeat !== activeSeat;
+      setTurnYield({ gameId, seat: ownSeat, startedTurn: number, releasedPoint: explicit ? null : stopPoint,
+        releasedThreat: passingTurn ? protection?.key : undefined, concedeAtReturn, stopsOnly: explicit });
     }
   }
 
@@ -523,7 +522,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     if (meridian && boundaryHold && visit) phaseVisit.current = { ...visit, released: true };
     if (holdingFirstMain) setFirstMainTurn(null);
     if (phaseAdvance) setPhaseAdvance(null);
-    if (turnYield) setTurnYield({ ...turnYield, releasedPoint: optionalResponses ? null : stopPoint,
+    if (turnYield) setTurnYield({ ...turnYield, releasedPoint: stopsOnly ? null : stopPoint,
       releasedThreat: protection?.key ?? turnYield.releasedThreat });
     setReturned(null);
     setPriorityPause(null);
@@ -596,11 +595,11 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
       onClick: () => setTurnPassing(true),
     } : offerTurnPass ? {
       selected: false, disabled: !canStartTurnPass, paused: undefined,
-      onClick: () => { if (canStartTurnPass) setTurnPassing(false, false, priorityResponseSignatures(offers)); },
+      onClick: () => { if (canStartTurnPass) setTurnPassing(false); },
     } : undefined,
     stopSummary,
     phaseStopCount: stops.priorityStops.length + Object.values(stops.seatPriorityStops).flat().length,
-    routineYield: Boolean(optionalResponses),
+    routineYield: stopsOnly,
     armed, turnYieldSelected: passingTurn, advancingToFirstMain, canAdvanceToFirstMain: canSubmitYield && beforeFirstMain && !advancingToFirstMain,
     canAdvanceAtPriority: canSubmitYield && beforeFirstMain && ownSeat === activeSeat && priority && Boolean(explicitPass)
       && !blocked && !externalHold && !advancingToFirstMain,

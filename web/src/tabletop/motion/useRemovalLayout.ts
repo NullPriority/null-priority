@@ -2,31 +2,49 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { BoardLayout, Rect } from "../scene/boardLayout";
 import type { BoardMotion } from "./planCues";
 import { consecutiveMotion } from "./planCues";
+import { clashClearance, publicClashes } from "./combatClash";
 import { pacing } from "./effectLibrary";
 import { resolutionPlan } from "./resolutionPlan";
 
-type Hold = { view: BoardMotion["view"]; target: BoardLayout; starts: Map<string, Rect>; progress: number };
+type Hold = { target: BoardLayout; starts: Map<string, Rect>; progress: number; until: number };
+function sameSlots(before: BoardLayout, after: BoardLayout) {
+  return before === after || before.cards.length === after.cards.length && before.cards.every((a, index) => {
+    const b = after.cards[index];
+    return a.key === b.key && a.card?.id === b.card?.id && a.card?.faceDown === b.card?.faceDown &&
+      a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+  });
+}
 // All picking, arrows and geometry use the same intermediate placements.
 // Only the rectangles of surviving visible objects are carried over.
 export function useRemovalLayout(layout: BoardLayout, motion: BoardMotion | undefined, enabled: boolean) {
   const previous = useRef<{ motion: BoardMotion; layout: BoardLayout } | undefined>(undefined);
   const [hold, setHold] = useState<Hold>();
+  const current = useRef<Hold | undefined>(undefined);
   useLayoutEffect(() => {
     const old = previous.current;
     previous.current = enabled && motion ? { motion, layout } : undefined;
-    if (!old || !motion || !enabled || old.motion.view === motion.view || !consecutiveMotion(old.motion, motion)) {
-      if (old?.layout !== layout || !enabled || old?.motion.view !== motion?.view) setHold(undefined);
+    const active = current.current;
+    current.current = undefined;
+    if (!old || !motion || !enabled || old.motion.scope !== motion.scope ||
+        (old.motion.view !== motion.view && !consecutiveMotion(old.motion, motion))) {
+      setHold(undefined);
       return;
     }
     const start = performance.now();
     const media = matchMedia("(prefers-reduced-motion: reduce)");
-    if (document.hidden || media.matches || (motion.view.receivedAt != null && start - motion.view.receivedAt > 400))
+    if (document.hidden || media.matches || (old.motion.view !== motion.view &&
+        motion.view.receivedAt != null && start - motion.view.receivedAt > 400)) {
+      setHold(undefined);
       return;
-    const timed = resolutionPlan(old.motion, motion).filter((c) => c.targets.some((t) => t.kind === "card" && t.to));
-    if (!timed.length) return;
+    }
+    // An intervening priority packet can arrive before the death flash.
+    // Keep the same deadline while the actual card geometry is unchanged.
+    const carry = active && sameSlots(active.target, layout) ? active : undefined;
+    const timed = carry ? [] : resolutionPlan(old.motion, motion).filter((c) => c.targets.some((t) => t.kind === "card" && t.to));
+    if (!carry && !timed.length) { setHold(undefined); return; }
     const before = new Map(old.layout.cards.filter((c) => c.card && !c.zone).map((c) => [c.card!.id, c]));
-    const starts = new Map<string, Rect>();
-    for (const row of layout.cards) {
+    const starts = carry?.starts ?? new Map<string, Rect>();
+    if (!carry) for (const row of layout.cards) {
       if (row.zone || !row.card) continue;
       const same = before.get(row.card.id);
       if (
@@ -42,21 +60,27 @@ export function useRemovalLayout(layout: BoardLayout, motion: BoardMotion | unde
       }
     }
     if (!starts.size) return;
-    const cue = { view: motion.view, target: layout, starts, progress: 0 };
+    const delay = publicClashes(old.motion, motion).length ? clashClearance
+      : timed.some(c => !!c.source) ? pacing.impact + 448 : 675;
+    const until = carry?.until ?? start + delay;
+    const cue = { target:layout, starts, progress:carry?.progress ?? 0, until };
+    current.current = cue;
     setHold(cue);
     let frame = 0;
-    const wait = timed.some((c) => !!c.source) ? pacing.impact + 448 : 675;
     function step() {
-      const t = Math.max(0, Math.min(1, (performance.now() - start - wait) / 257));
+      const t = Math.max(0, Math.min(1, (performance.now() - until) / 257));
       if (t >= 1) {
+        current.current = undefined;
         setHold(undefined);
         return;
       }
-      setHold({ ...cue, progress: t * t * (3 - 2 * t) });
+      current.current = { ...cue, progress: t * t * (3 - 2 * t) };
+      setHold(current.current);
       frame = requestAnimationFrame(step);
     }
-    const timer = window.setTimeout(step, wait);
+    const timer = window.setTimeout(step, Math.max(0, until - start));
     function clear() {
+      current.current = undefined;
       window.clearTimeout(timer);
       cancelAnimationFrame(frame);
       setHold(undefined);
@@ -71,7 +95,7 @@ export function useRemovalLayout(layout: BoardLayout, motion: BoardMotion | unde
     };
   }, [layout, motion?.view, enabled]);
   return useMemo(() => {
-    if (!hold || hold.target !== layout || hold.view !== motion?.view) return layout;
+    if (!hold || !enabled || hold.target !== layout) return layout;
     const f = (first: number, last: number) => first + (last - first) * hold.progress;
     return {
       ...layout,
@@ -88,5 +112,5 @@ export function useRemovalLayout(layout: BoardLayout, motion: BoardMotion | unde
             };
       }),
     };
-  }, [layout, hold, motion?.view]);
+  }, [layout, hold, enabled]);
 }

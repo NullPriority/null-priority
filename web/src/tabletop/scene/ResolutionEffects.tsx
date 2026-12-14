@@ -11,7 +11,7 @@ import {
   ShaderMaterial,
 } from "three";
 import { contactArrival, contactLength, contactRecoil } from "../motion/contactPose";
-import { clashPose } from "../motion/combatClash";
+import { clashKick, clashPose } from "../motion/combatClash";
 import { pacing } from "../motion/effectLibrary";
 import type { Act } from "../motion/useResolution";
 import { fracturePaths } from "./fracturePaths";
@@ -77,7 +77,9 @@ function Choreography({ act, textures, cards }: { act: Act; textures: Leases; ca
       posed.current.push(attacker);
     }
     if (blocker && age >= contactArrival) {
-      blocker.rotation.x = .105 * contactRecoil(age);
+      const force = contactRecoil(age), kick = clashKick(clash, force);
+      blocker.position.set(kick.x, 0, kick.z);
+      blocker.rotation.set(.125 * force, 0, kick.roll);
       posed.current.push(blocker);
     }
   });

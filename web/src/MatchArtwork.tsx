@@ -490,7 +490,8 @@ function readyToRead(scope: ReadScope, face: VisibleFace) {
 // its exact face once the object itself is visible. Other players' reveals
 // still require their own reference-specific response.
 function authorizedPrint(scope: ReadScope, face: VisibleFace, identity: string, key: string, width: ArtworkPreviewWidth) {
-  const owner = !scope.checkingStatus && !face.token && !face.ownHand && scope.viewer === "pilot:" + face.seat
+  const owner = scope.tabletop && width === 976 && !scope.checkingStatus && !face.token && !face.ownHand
+    && scope.viewer === "pilot:" + face.seat
     && scope.approvedSeats.includes(face.seat) && scope.manifestReady;
   const pack = face.fromPack || owner || (face.token && width === 488) ? scope.packed(face) : undefined;
   return pack && pack.width >= width && decoded.has(pack) ? pack : scope.loaded(identity, key, width);

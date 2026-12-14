@@ -247,6 +247,11 @@ export function StackPanel({ stack, view, labelFor, rowLabel = labelFor, positio
         const modes = asList(object.modes).map(modeLabel);
         const id = String(object.id ?? index);
         const sources = incoming.get(id) ?? [];
+        const targetNames = refs.map(ref => positions.has(ref) ? rowLabel(ref)
+          : tableSeat(ref) ? "Seat " + ref : targetCards.get(ref) ?? labelFor(ref));
+        const targetText = targetNames.join(", ");
+        const firstTarget = targetNames[0]?.replace(/ \(Seat ([A-D])’s battlefield(, copy (\d+) of \d+)?\)$/, (_, seat, _copy, index) =>
+          " · " + seat + (index ? " #" + index : ""));
         const kind = typeof object.kind === "string" ? object.kind.replaceAll("_", " ") : "stack item";
         const exileCast = object.kind === "spell" && asRecord(object.trace).origin === "exile";
         const offPage = index < first || index >= last;
@@ -263,7 +268,8 @@ export function StackPanel({ stack, view, labelFor, rowLabel = labelFor, positio
           }}>
           {compact ? <div className={compactStyles.line}>
             <span className="stack-position" aria-label={index === 0 ? "Next to resolve" : undefined}>#{index + 1}</span>
-            <button type="button" className={compactStyles.item} title={labelFor(id)}
+            <button type="button" className={compactStyles.item} title={targetText ? labelFor(id) + " → " + targetText : labelFor(id)}
+              aria-description={targetText ? "Targets " + targetText : undefined}
               aria-label={(selection?.refs.includes(id) ? "Select " : "Inspect ") + labelFor(id)}
               aria-pressed={selection?.refs.includes(id) ? selection.selected.includes(id) : undefined}
               onClick={() => {
@@ -274,7 +280,9 @@ export function StackPanel({ stack, view, labelFor, rowLabel = labelFor, positio
               <span className={compactStyles.art} data-stack-spell-anchor aria-hidden="true">
                 <CardArtworkThumbnail value={item} view={view} size="small" />
               </span>
-              <span>{rowLabel(id)}</span>
+              <span className={compactStyles.description}><span>{rowLabel(id)}</span>
+                {targetText && <small data-stack-target-summary>→ {firstTarget}{refs.length > 1 && " +" + (refs.length - 1)}</small>}
+              </span>
               {typeof object.x === "number" && <b className={compactStyles.x} data-chosen-x={object.x}>X = {object.x}</b>}
             </button>
             {controllers.has(id) && <span className="seat-label" data-seat={controllers.get(id)}

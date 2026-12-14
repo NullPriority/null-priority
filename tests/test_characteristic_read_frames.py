@@ -1074,6 +1074,54 @@ class CharacteristicReadFrameTests(unittest.TestCase):
                     self.assertEqual("Revised", revised.name)
                     self.assertNotEqual(digest, _source_rulings_hash(database, revised))
 
+    def test_catalog_snapshot_reuses_sql_not_mutable_records_and_invalidates_on_writes(self):
+        import sqlite3
+        import tempfile
+        from contextlib import closing
+        from pathlib import Path
+        from common import ROOT
+        from quorune.carddb import CardDatabase, pinned_catalog_reads
+        from quorune.native_rules import native
+        from scripts.build_test_database import build_fixture_database
+
+        if native is None:
+            self.skipTest("Native rules extension is not installed")
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "catalog.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/per-player-trigger-composition-cards.json"], file)
+            with CardDatabase(file) as db:
+                connection = db.connection
+                connection.execute("PRAGMA journal_mode=WAL")
+                oid = connection.execute("SELECT oracle_id FROM cards LIMIT 1").fetchone()[0]
+                queries = []
+                connection.set_trace_callback(queries.append)
+                with pinned_catalog_reads(db):
+                    self.assertIsNotNone(db.trust_cache_version())
+                    card = db.by_oracle_id(oid)
+                    card.raw["test"] = "changed"
+                    rulings = db.rulings(oid)
+                queries.clear()
+                with pinned_catalog_reads(db):
+                    self.assertIsNotNone(db.trust_cache_version())
+                    self.assertNotIn("test", db.by_oracle_id(oid).raw)
+                    self.assertEqual(rulings, db.rulings(oid))
+                self.assertFalse(any("FROM cards" in sql or "FROM rulings" in sql for sql in queries))
+                with connection:
+                    connection.execute("UPDATE cards SET name='Local' WHERE oracle_id=?", (oid,))
+                with pinned_catalog_reads(db):
+                    self.assertIsNotNone(db.trust_cache_version())
+                    self.assertEqual("Local", db.by_oracle_id(oid).name)
+                    with closing(sqlite3.connect(file)) as writer, writer:
+                        writer.execute("UPDATE cards SET name='Remote' WHERE oracle_id=?", (oid,))
+                    self.assertEqual("Local", db.by_oracle_id(oid).name)
+                with pinned_catalog_reads(db):
+                    self.assertIsNotNone(db.trust_cache_version())
+                    self.assertEqual("Remote", db.by_oracle_id(oid).name)
+                db.close()
+                with pinned_catalog_reads(db):
+                    self.assertIsNotNone(db.trust_cache_version())
+                    self.assertEqual("Remote", db.by_oracle_id(oid).name)
+
     def test_native_battlefield_preload_is_batched_and_expires_with_the_catalog_pin(self):
         import sqlite3
         import tempfile

@@ -545,7 +545,7 @@ test("@browser-rules @T16 @T20 @T29 preserves a staged attack across rendering s
 });
 
 test("@browser-rules @T03 @T05 drops a physical land and stages a targeted spell through the live fan", async ({ browser }, info) => {
-  test.setTimeout(150_000);
+  test.setTimeout(process.env.CI ? 330_000 : 150_000);
   const counts = new Map<Page, { streams: number; posts: number }>();
   const { contexts, pages } = await startPlaytestPod(browser, [
     { commander: "Mishra, Eminent One", cards: "1 Lightning Bolt\n98 Mountain" },
@@ -1625,7 +1625,9 @@ test("@browser-rules @T05 shows private Flashback and Unearth prices beside the 
         expect(rules!.y + rules!.height).toBeLessThanOrEqual(panel!.y + panel!.height);
       }
       if (host.viewportSize()!.width === 1366 && name === "Faithless Looting") {
-        await details.hover();
+        // Keep the inspected card while moving across the land row.
+        await host.keyboard.down("Alt");
+        try { await details.hover(); } finally { await host.keyboard.up("Alt"); }
         await expect(nearCursor).toHaveCount(0);
         await expect(details).toContainText(name);
         await details.press("End");

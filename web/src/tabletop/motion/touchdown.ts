@@ -3,7 +3,8 @@ import styles from "./touchdown.module.css";
 
 const shakes=new WeakMap<HTMLElement,Animation>();
 const noise=(n:number)=>{const x=Math.sin(n*137.201)*34578.7;return x-Math.floor(x)};
-export function touchdown(root:HTMLElement,layer:HTMLElement,slot:DOMRect,ref:string,power:Landing,matrix?:string){
+export function touchdown(root:HTMLElement,layer:HTMLElement,slot:DOMRect,ref:string,power:Landing,matrix?:string,
+  finished?: (cancel: () => void) => void){
   const doc=layer.ownerDocument,owner=doc.defaultView!;
   if(doc.hidden||owner.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
   const field=root.getBoundingClientRect(),x=slot.left-field.left,y=slot.top-field.top;
@@ -87,7 +88,22 @@ export function touchdown(root:HTMLElement,layer:HTMLElement,slot:DOMRect,ref:st
     })),{duration:land?148:210+Math.min(10,power.value)*12,easing:"linear"});
     shakes.set(target,animation);
   }
-  const done=()=>{for(const a of particles)a.cancel();stage.remove();};
-  const timer=owner.setTimeout(done,power.commander?1210:736);
-  return ()=>{owner.clearTimeout(timer);done();};
+  // The WebGL contact can happen inside an expensive first frame. Do
+  // not time out the particles while that frame is still being compiled.
+  let timer: number | undefined;
+  const frame=owner.requestAnimationFrame(()=>{
+    if (doc.hidden || !stage.isConnected) { done(); return; }
+    for (const particle of particles) {
+      if (Number(particle.currentTime) > 120) particle.currentTime=0;
+    }
+    timer=owner.setTimeout(done,power.commander?1210:736);
+  });
+  function done(){
+    owner.cancelAnimationFrame(frame);
+    owner.clearTimeout(timer);
+    for (const a of particles) a.cancel();
+    stage.remove();
+    finished?.(done);
+  }
+  return done;
 }

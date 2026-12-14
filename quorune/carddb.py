@@ -616,6 +616,39 @@ def catalog_read_epoch(database: CardDatabase, connection: sqlite3.Connection | 
     return None
 
 
+def _reuse_catalog_rows(epoch: _CatalogReadEpoch) -> None:
+    """Reuse only immutable SQL rows after an authoritative trust-version check."""
+    conn = epoch.connection
+    cache = epoch.database._thread_local
+    previous = getattr(cache, "catalog_rows", None)
+    cache.catalog_rows = None
+    if previous is None or conn.text_factory is not str:
+        return
+    schema = conn.execute("PRAGMA main.schema_version").fetchone()[0]
+    if previous[0] != (conn, epoch.changes, epoch.version, schema):
+        return
+    # Decoded fields and prepared records never cross a transaction.
+    for oid, row in previous[1].items():
+        if oid not in epoch.rows:
+            epoch.rows[oid] = _CatalogRead(row)
+    for oid, rows in previous[2].items():
+        epoch.ruling_rows.setdefault(oid, rows)
+
+
+def _retain_catalog_rows(epoch: _CatalogReadEpoch) -> None:
+    if (epoch.version is None or epoch.invalidated or epoch.transaction_ended
+            or getattr(epoch.database._thread_local, "connection", None) is not epoch.connection
+            or catalog_read_epoch(epoch.database) is not epoch):
+        return
+    db = epoch.database
+    conn = epoch.connection
+    if conn.text_factory is not str or len(epoch.rows) > 512:
+        return
+    schema = conn.execute("PRAGMA main.schema_version").fetchone()[0]
+    key = (conn, epoch.changes, epoch.version, schema)
+    db._thread_local.catalog_rows = key, {oid: record.row for oid, record in epoch.rows.items()}, dict(epoch.ruling_rows)
+
+
 @contextmanager
 def pinned_catalog_reads(database: CardDatabase | None) -> Iterator[None]:
     """Hold a read-only SQLite snapshot for one authoritative action."""
@@ -638,6 +671,7 @@ def pinned_catalog_reads(database: CardDatabase | None) -> Iterator[None]:
         token = _CATALOG_READ_EPOCH.set(epoch)
         try:
             yield
+            _retain_catalog_rows(epoch)
         finally:
             _CATALOG_READ_EPOCH.reset(token)
             if (not epoch.transaction_ended and getattr(database._thread_local, "connection", None) is connection
@@ -688,6 +722,7 @@ class CardDatabase:
                 # SQLite's data_version then refers to the pinned snapshot.
                 connection.execute("SELECT rootpage FROM sqlite_schema LIMIT 1").fetchone()
                 epoch.version = connection.execute("PRAGMA data_version").fetchone()[0]
+                _reuse_catalog_rows(epoch)
             return connection, epoch.changes, epoch.version
         if not connection.in_transaction:
             return connection, connection.total_changes, connection.execute("PRAGMA data_version").fetchone()[0]

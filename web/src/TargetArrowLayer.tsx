@@ -68,14 +68,24 @@ function anchor(document: Document, ref: string, zone?: string, seat?: string, s
     '[data-flight-ref="' + id + '"]', '[data-tableau-ref="' + id + '"]', '[data-compact-stack-source="' + id + '"]', '[data-fan-face="' + id + '"]',
 `[data-zone-offer][data-card-ref="${id}"].selected-card`);
   if (source) selectors.push(`[data-action-source="${id}"]`);
-  else selectors.unshift(`[data-scene-key][data-card-ref="${id}"]:not([data-zone-well])`);
+  else selectors.unshift(`[data-tableau-ref="${id}"]`, `[data-scene-key][data-card-ref="${id}"]:not([data-zone-well])`);
   if (zone) selectors.push(`[data-target-zone="${CSS.escape(zone)}"]`);
   if (seat) selectors.push(`[data-seat-anchor="${CSS.escape(seat)}"]`);
   for (const selector of selectors) {
     for (const node of document.querySelectorAll(selector)) {
       const bounds = visibleBounds(node);
+      if (bounds && node.matches("[data-tableau-ref], [data-flight-ref]")) {
+        // Aim at the strip still exposed by the next card in the pile.
+        if (!source && node.hasAttribute("data-tableau-depth")) {
+          const depth = Number(node.getAttribute("data-tableau-depth"));
+          const above = document.querySelector(`[data-tableau-depth="${depth - 1}"]`);
+          const left = above && visibleBounds(above)?.left;
+          if (left && left > bounds.left) bounds.right = Math.min(bounds.right, left);
+        }
+        return { ...bounds, floatingSpell:true };
+      }
       if (bounds && node.matches("[data-scene-key]:not([data-zone-well])")) return {...bounds,fieldCard:true};
-      if (bounds) return source && node.closest("[data-stack-ref]") ? { ...bounds, stackRow: true } : bounds;
+      if (bounds) return node.closest("[data-stack-ref]") ? { ...bounds, stackRow: true } : bounds;
     }
   }
   return null;
@@ -308,6 +318,7 @@ export function TargetArrowLayer({
       if (field) context.restore();
       let count = 0;
       let tracedSource = "";
+      delete surface.dataset.spellTarget;
       if (host) for (const link of links ?? []) {
         if (link.kind !== "target") continue;
         const start = marker(link);
@@ -336,7 +347,9 @@ export function TargetArrowLayer({
         for (const target of new Set(targets)) {
           const cross = !host && links?.find(row => row.kind === "target" && row.selected.includes(target));
           const bounds = cross ? marker(cross) : boundsFor(target);
-          const stackLink = stackPositions.has(sourceRef) && stackPositions.has(target);
+          const stackLink = stackPositions.has(sourceRef) && stackPositions.has(target)
+            && (!meridian || Boolean(source.stackRow && bounds?.stackRow));
+          if (bounds?.floatingSpell) surface.dataset.spellTarget = target;
           if (bounds && arrow(context, source, bounds, false, stackLink, window.innerWidth, cross ? "#b5cbff" : colorFor(sourceRef), false, "target", false, protectedLabels)) count++;
         }
         const point = pointer.current;
@@ -411,7 +424,7 @@ export function TargetArrowLayer({
       pageChanges.observe(table, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-hidden", "hidden"] });
       const frame = table.closest("[data-meridian-frame]");
       if (frame) pageChanges.observe(frame, {subtree:true,childList:true,attributes:true,
-        attributeFilter:["hidden","aria-hidden","data-meridian-sheet","data-compact-stack-source"]});
+        attributeFilter:["hidden","aria-hidden","data-meridian-sheet","data-compact-stack-source","data-tableau-ref","data-tableau-depth"]});
       sizes.observe(table);
       for (const node of document.querySelectorAll(".player-board, .table-sidebar, .companion-links")) sizes.observe(node);
       schedule();

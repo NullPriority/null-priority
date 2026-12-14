@@ -49,7 +49,9 @@ test("@browser-rules @T33 pays an actual Norn's Annex attack cost through Meridi
     await pressMove(attacker, goblin);
     const form = attacker.getByRole("form", { name: "Declare attackers", exact: true });
     const choice = form.getByTestId("submit-choice");
-    await driveTo(pod.pages, choice, info, "Reach the taxed attack declaration");
+    // Confirmation is disabled until a creature has been selected.
+    await driveTo(pod.pages, form, info, "Reach the taxed attack declaration");
+    await expect(choice).toBeDisabled();
     const body = attacker.getByTestId("own-battlefield").getByRole("button", { name: /^Inspect Raging Goblin/ });
     const ref = await body.getAttribute("data-card-ref");
     await body.press("Enter");

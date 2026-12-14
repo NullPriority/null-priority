@@ -276,7 +276,7 @@ test("@browser-rules @scry @privacy @persistence ordered Scry is accessible, pri
     const top = groups.filter({ hasText: "Top of library" });
     const bottom = groups.filter({ hasText: "Bottom of library" });
     await expect(top).toContainText("next card drawn");
-    await expect(bottom).toContainText("nearest the top of this bottom group");
+    await expect(bottom).toContainText("The first card goes on the bottom.");
 
     const moveTop = top.getByRole("button", {
       name: "Move Island, item 2 of 2, earlier in Top of library",

@@ -75,7 +75,7 @@ export function MeridianPriorityActions({ actions, window, disabled, canAdvance,
     <button type="button" data-turn-pass={turnPass.paused ? "paused" : turnPass.selected ? "passing" : "ready"}
       disabled={turnPass.disabled} onClick={turnPass.onClick}
       title={turnPass.selected ? "Cancel passing and hold your next priority."
-        : "Pass unchanged optional abilities until your next turn. Stop for new responses, selected stops and required choices."}>
+        : "Pass all priority until your turn. Pause only at your selected stops and required decisions. Click again to cancel."}>
       {turnPass.destination ? "Until " + turnPass.destination + " · Cancel" : turnPass.selected ? turnPass.paused ? "Pass paused · Cancel" : "Passing until my turn · Cancel" : "Pass until my turn"}
       {turnPass.paused && <small>{turnPass.paused}</small>}
     </button>

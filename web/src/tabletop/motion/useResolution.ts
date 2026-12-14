@@ -1,8 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useThree } from "@react-three/fiber";
 import { Vector3 } from "three";
-import { contactLength } from "./contactPose";
-import { clashGeometry, publicClashes, type Clash } from "./combatClash";
+import { attackerBreak, blockerBreak, clashGeometry, publicClashes, type Clash } from "./combatClash";
 import { combatContactEnabled } from "../renderingOptions";
 import { list, record } from "../../choices";
 import { visibleCardImageUrl } from "../../CardSurface";
@@ -281,7 +280,7 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       const pair = !hero && !wide && pairs.find(p => plan.targets.some(t =>
         t.effect === "destroy" && (t.ref === p.attacker || t.ref === p.blocker)));
       const clash = pair ? clashGeometry(pair, old.layout, size) : undefined;
-      const impact = clash ? contactLength + 85 : wide ? (hero ? pacing.sweepStart : 82) : hero ? pacing.impact : 142;
+      const impact = clash ? (plan.targets.some(t => t.ref === clash.blocker && t.to) ? blockerBreak : attackerBreak) : wide ? (hero ? pacing.sweepStart : 82) : hero ? pacing.impact : 142;
       for (const target of plan.targets) {
         const seat = layout.seats.find((s) => s.seat.id === target.seat && !s.seat.retiring) ??
           (target.amount && target.kind==="seat" ? old.layout.seats.find(s=>s.seat.id===target.seat) : undefined);
@@ -304,7 +303,7 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
           target.kind === "stack" ? scale * 0.94 : row ? (tapped ? row.height : row.width) : seat.avatar.width;
         const radius = waveDistance(plan.family, position.x - focus.x, position.z - focus.z);
         const reach = waveReach(size);
-        const delay = wide
+        const delay = clash ? (target.ref === clash.attacker ? attackerBreak - impact : 0) : wide
           ? Math.round(Math.min(1, radius / reach) * pacing.propagation)
           : marks.length * pacing.spacing;
         marks.push({

@@ -673,6 +673,17 @@
       "oracle_ids": [],
       "rationale": "The test builds a database from this exact fixture before selecting a row by its queried Oracle ID.",
       "source": "tests/test_characteristic_read_frames.py",
+      "symbol": "CharacteristicReadFrameTests.test_catalog_snapshot_reuses_sql_not_mutable_records_and_invalidates_on_writes"
+    },
+    {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/per-player-trigger-composition-cards.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "The test builds a database from this exact fixture before selecting a row by its queried Oracle ID.",
+      "source": "tests/test_characteristic_read_frames.py",
       "symbol": "CharacteristicReadFrameTests.test_observed_catalog_lease_end_cannot_reuse_the_row_in_a_replacement_transaction"
     },
     {

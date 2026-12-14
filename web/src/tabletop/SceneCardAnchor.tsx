@@ -109,7 +109,9 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
   // A sideways card has space for a single row above its stats. Reserve
   // a second line only if damage and the stats leave enough space for it.
   const short = height < (damage ? 86 : 62);
-  const compact = width < 88 || short;
+  // Dense rails also need room for the overflow label. A single
+  // counter can keep its name on a narrower card.
+  const compact = width < (counters.length > 2 ? 120 : 88) || short;
   const shown = compact && counters.length > 1 && (short || counters.length > 2) ? 1 : 2;
   const top = visibleTop(row, library);
   const description = [

@@ -1,4 +1,4 @@
-export type Bounds = { left: number; top: number; right: number; bottom: number; stackRow?: boolean; portrait?: boolean; fieldCard?: boolean };
+export type Bounds = { left: number; top: number; right: number; bottom: number; stackRow?: boolean; portrait?: boolean; fieldCard?: boolean; floatingSpell?: boolean };
 type Point = { x: number; y: number };
 
 export function center(bounds: Bounds): Point {
@@ -78,7 +78,16 @@ export function drawMeridianArrow(
   let c2 = { x: o.x + dx * 0.69 + xBow * 0.88, y: o.y + dy * 0.69 + yBow * 0.91 };
   let start = edge(from, c1, 3.7 * unit),
     to = edge(target, c2, 4.4 * unit);
-  if (stackLink) {
+  if (from.floatingSpell && target.floatingSpell) {
+    const above = Math.min(from.top, target.top) > 56 * unit;
+    const sign = above ? -1 : 1;
+    start = { x:o.x, y:(above ? from.top : from.bottom) + sign * 3 * unit };
+    to = { x:end.x, y:(above ? target.top : target.bottom) + sign * 2 * unit };
+    const crown = (above ? Math.min(start.y, to.y) : Math.max(start.y, to.y))
+      + sign * Math.min(56 * unit, Math.max(28 * unit, Math.abs(dx) * .52));
+    c1 = { x:start.x, y:crown };
+    c2 = { x:to.x, y:crown };
+  } else if (stackLink) {
     const gutter = Math.min(viewportWidth - 5 * unit, Math.max(from.right, target.right) + 14 * unit);
     start = { x: from.right + 1, y: o.y };
     to = { x: target.right + 1, y: end.y };
