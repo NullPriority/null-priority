@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "6a87d9dcdc7a0f01d5a68a861efb696d8d5f137873a22192338025f3b352a851"
+verified: "f89effafbb44314026ffb25c6aaf03f87b6e5878a6ba91f832b0e3c3137de814"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `6856dd47453422a74b9cdd003c34344dd245f0482dc627738d6c3e59aa6d54c9`
+Source fingerprint: `6bedc603b14126ab93b07fe8c4b9f008b4384ce15095402ec0b15e183c87fd2e`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `244`
+- HTTP operations: `245`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -207,6 +207,7 @@ Source fingerprint: `6856dd47453422a74b9cdd003c34344dd245f0482dc627738d6c3e59aa6
 | `GET` | `/api/v1/me/permissions` | `my_permissions_api_v1_me_permissions_get` |
 | `GET` | `/api/v1/me/practice` | `owner_practice_api_v1_me_practice_get` |
 | `POST` | `/api/v1/me/practice/learn/{lesson}` | `guided_game_api_v1_me_practice_learn__lesson__post` |
+| `POST` | `/api/v1/me/practice/learn/{lesson}/prepare` | `prepare_position_api_v1_me_practice_learn__lesson__prepare_post` |
 | `POST` | `/api/v1/me/practice/setups` | `new_practice_setup_api_v1_me_practice_setups_post` |
 | `POST` | `/api/v1/me/practice/setups/{setup_id}/start` | `start_practice_api_v1_me_practice_setups__setup_id__start_post` |
 | `POST` | `/api/v1/me/presence` | `presence_api_v1_me_presence_post` |

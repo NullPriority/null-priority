@@ -1945,6 +1945,17 @@
     },
     {
       "method": "POST",
+      "operation_id": "prepare_position_api_v1_me_practice_learn__lesson__prepare_post",
+      "path": "/api/v1/me/practice/learn/{lesson}/prepare",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Prepare Position"
+    },
+    {
+      "method": "POST",
       "operation_id": "new_practice_setup_api_v1_me_practice_setups_post",
       "path": "/api/v1/me/practice/setups",
       "request_schema": "#/components/schemas/_NewSetup",
@@ -3301,7 +3312,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "6856dd47453422a74b9cdd003c34344dd245f0482dc627738d6c3e59aa6d54c9",
+  "source_fingerprint": "6bedc603b14126ab93b07fe8c4b9f008b4384ce15095402ec0b15e183c87fd2e",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"
