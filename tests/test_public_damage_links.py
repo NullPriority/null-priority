@@ -23,6 +23,64 @@ class PublicDamageLinksTests(InheritedNativeFixture, unittest.TestCase):
         cls.deck = DeckDefinition("Damage", [DeckEntry("Generic Bound Commander", 1, "commander"),
                                             DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
 
+    def test_combat_recruit(self):
+        game = self.session(8213)
+        source = self.add(game.engine, "Lord of the Void")
+        source.acquired_control_turn_count = -1
+        creature = self.add(game.engine, "Cemetery Gatekeeper", seat="B", zone="library")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={})
+        self.checkpoint(game)
+        self.attack(game, [(source, "B")])
+        self.until(game, lambda state: self.trigger_count(state, source) == 1)
+        self.resolve(game)
+        self.assertEqual("battlefield", creature.zone)
+        self.assertEqual("A", creature.controller)
+        self.assertEqual(6, len(game.state.players["B"].zones["exile"]))
+        self.replay(game)
+
+    def test_combat_recruit_mandatory_choice_and_no_creatures(self):
+        for number in (0, 2):
+            with self.subTest(number=number):
+                game = self.session(8250 + number)
+                source = self.add(game.engine, "Lord of the Void")
+                source.acquired_control_turn_count = -1
+                cards = [self.add(game.engine, "Generic Bound Body", seat="B", zone="library", ref=f"hit-{i}")
+                         for i in range(number)]
+                self.prepare(game, mana={})
+                self.checkpoint(game)
+                self.attack(game, [(source, "B")])
+                self.until(game, lambda state: self.trigger_count(state, source) == 1)
+                decision = self.resolve(game)
+                if number:
+                    self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+                    options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                    self.assertEqual({c.ref for c in cards}, {row["id"] for row in options})
+                    game = self.replay(game, load=True)
+                    command = {"action_id": "choose", "choice": cards[1].ref}
+                    self.assertFalse(game.act("pilot:B", command).ok)
+                    result = game.act("pilot:A", command)
+                    self.assertTrue(result.ok, result.summary)
+                    self.resolve(game)
+                    self.assertEqual("A", game.state.cards[cards[1].object_id].controller)
+                self.assertEqual(6 if number else 7, len(game.state.players["B"].zones["exile"]))
+                self.replay(game, load=True)
+
+    def test_graveyard_retaliation(self):
+        game = self.session(8214)
+        source = self.add(game.engine, "Vengeful Pharaoh", seat="B", zone="graveyard")
+        attacker = self.add(game.engine, "Vial Smasher the Fierce")
+        attacker.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        self.prepare(game, mana={})
+        self.checkpoint(game)
+        self.attack(game, [(attacker, "B")])
+        self.target(game, "B", [attacker.ref])
+        self.resolve(game)
+        self.assertEqual("graveyard", attacker.zone)
+        self.assertEqual(source.object_id, game.state.players["B"].zones["library"][-1])
+        self.replay(game)
+
     def test_paired_player_damage(self):
         game = self.session(7712)
         source = self.add(game.engine, "Sower of Discord", zone="hand")

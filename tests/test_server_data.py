@@ -906,6 +906,8 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
         )["deck_id"]
         draft = self.save(auth, {"name": "New public lineage", "entries": [], "public": True, "previous_id": submitted})
         self.assertEqual({"revision": 1, "previous_id": submitted}, draft["draft"])
+        self.assertEqual([draft["id"]], [row["id"] for row in self.store.saved_decks(owner)])
+        self.assertEqual(submitted_deck.name, self.store.saved_deck(owner, submitted).name)
         response = self.client.put(self.public_url(draft["id"]) + "/follow", headers=viewer_auth)
         self.assertEqual(200, response.status_code, response.text)
         self.assertEqual([draft["id"]], [row["id"] for row in self.store.followed_decks(viewer)])

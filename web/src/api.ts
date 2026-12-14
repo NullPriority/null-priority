@@ -494,6 +494,7 @@ export interface Seat {
     deck_list_fingerprint?: string;
     followed?: boolean;
     preflight?: DeckPreflight;
+    coverage_complete?: boolean;
     format_legality: {
       status: string;
       issue_count: number;

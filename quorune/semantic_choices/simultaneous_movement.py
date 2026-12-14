@@ -218,7 +218,10 @@ def commit_simultaneous_movement(
     counted_origins, grouped_return = _capture_counted_sacrifice(intent, cards)
     sacrifice_life_amount = None
     if isinstance(intent, TargetedPowerSacrificeLifeIntent):
-        sacrifice_life_amount = capture_sacrifice_life_amount(host, intent, cards[0])
+        from ..rules.targeted_power_sacrifice_life import capture_opponent_powers
+
+        sacrifice_life_amount = (capture_opponent_powers(host, intent, cards) if intent.result.opposing_incarnations
+                                 else capture_sacrifice_life_amount(host, intent, cards[0]))
     entry={}
     if intent.battlefield_controller is not None:
         from ..public_zone_moves import PublicBattlefieldController
@@ -325,5 +328,8 @@ def commit_simultaneous_movement(
             target=intent.payload.get("target"), committed_members=tuple(identity for _, identity in counted_origins), actor=intent.actor,
         )
     if sacrifice_life_amount is not None:
+        if intent.result.opposing_incarnations:
+            from ..rules.targeted_power_sacrifice_life import maximum_committed_power
+            return maximum_committed_power(host, sacrifice_life_amount)
         return committed_sacrifice_life_amount(host, intent, cards[0].object_id, sacrifice_life_amount)
     return tuple(card.ref for card in cards)

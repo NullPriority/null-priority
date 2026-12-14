@@ -3,6 +3,7 @@
 
 def turn_result_runtime_resolvers():
     from ..rules.paired_damage_loss import runtime_dependencies as paired_damage_loss
+    from ..rules.combat_damage_zones import runtime_dependencies as combat_damage_zones
     from ..rules.cast_random_damage import runtime_dependencies as cast_random_damage
     from ..rules.announced_damage_draw import runtime_dependencies as announced_damage_draw
     from ..rules.bounded_stack_copy import runtime_dependencies as bounded_stack_copy
@@ -28,6 +29,7 @@ def turn_result_runtime_resolvers():
         (mixed_owner_library, "mixed_owner_library"),
         (postcombat_damage_life_draw, "postcombat_damage_life_draw"),
         (paired_damage_loss, "paired_damage_loss"),
+        (combat_damage_zones, "combat_damage_zones"),
         (cast_random_damage, "cast_random_damage"),
         (paired_direct_attacks, "paired_direct_attacks"),
         (damage_discard_sacrifice, "damage_discard_sacrifice"),

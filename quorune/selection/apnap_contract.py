@@ -71,6 +71,15 @@ def greatest_power_sacrifice_players(host, effect, continuation):
     except (ValueError, TypeError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
     kinds = {"activated_ability"} if spec.lost_life_only else {"spell", "spell_copy"}
+    if isinstance(spec, GreatestPowerSacrificeSpec) and spec.greatest_life:
+        from ..rules.affected_player_sacrifice_capability_shapes import greatest_power_sacrifice_runtime_dependencies
+
+        program = host.semantics.get(item.semantic_key)
+        if (program is None or not host.semantic_program_is_current_trusted(program)
+                or not greatest_power_sacrifice_runtime_dependencies(program)
+                or GreatestPowerSacrificeSpec.from_effect(program.effects[0]) != spec):
+            raise GameRuleError("Maximum sacrifice life requires its trusted entry trigger")
+        kinds = {"triggered_ability"}
     if item.kind not in kinds and not _is_greatest_power_loyalty_result(host, item, spec):
         raise GameRuleError("Greatest-power sacrifice has the wrong resolving object kind")
     from ..power_sacrifice_model import TargetedGreatestManaSacrifice
@@ -268,6 +277,10 @@ def sacrifice_life_commit_fields(effect, state, *, actor, selected_refs):
             characteristic = "toughness"
         elif GREATEST_POWER_SACRIFICE_FIELD in effect:
             spec = GreatestPowerSacrificeSpec.from_effect(effect, actor=actor)
+            if isinstance(spec, GreatestPowerSacrificeSpec) and spec.greatest_life:
+                group = tuple(state[GREATEST_POWER_SACRIFICE_INCARNATIONS][ref] for ref in selected_refs)
+                result = GreatestPowerSacrificeLifeResult(actor, group[0], opposing_incarnations=group)
+                return {GREATEST_POWER_SACRIFICE_LIFE_RESULT: result.to_dict()}
             if spec.target_player is None or spec.opponent_only:
                 return {}
             player, characteristic = spec.target_player, "power"

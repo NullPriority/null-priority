@@ -62,6 +62,10 @@ def keyword_mechanics(
     """Recognize a complete Oracle line made only of printed keywords."""
 
     known = {keyword.casefold() for keyword in card_keywords}
+    if "madness" in known and text.casefold().startswith("madness\u2014"):
+        from ..madness import life_madness_cost
+        if life_madness_cost(text.rstrip(".") + "."):
+            return ("madness",)
     if "companion" in known:
         from ..rules.activated_companion import matches_keyword as activated_companion_matches
         if activated_companion_matches(text):

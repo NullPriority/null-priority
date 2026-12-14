@@ -121,9 +121,7 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await elf.click();
     await expect(elf).toHaveAttribute("data-latched","true");
     await elf.click();
-    await stage("pass");
-    await capture("stack");
-    await page.getByTestId("action-pass").click();
+    // No manual Resolve action after the student casts a spell.
     await stage("end");
     const newlyControlled = field.locator('[data-seat="A"] [data-scene-key][data-summoning-sick]');
     await expect(newlyControlled).toHaveCount(1);
@@ -199,10 +197,6 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
         await capture("open-command");
         await page.getByRole("button",{name:"Goreclaw, Terror of Qal Sisma",exact:true}).click();
       }
-      await stage("pass");
-      await capture("turn"+turn+"-resolve");
-      await expect(passButton).toHaveText("Resolve");
-      await passButton.click();
       await stage("combat");
       await expect(newlyControlled).toHaveAccessibleName(turn===2 ? /Runeclaw Bear/ : /Goreclaw/);
       await expect(page.getByTestId("phase-rail").getByRole("button",{name:"Combat",exact:true})).toBeDisabled();
@@ -305,10 +299,16 @@ test.describe("touch lesson", () => {
     await stage("tap");
     const land = page.locator('[data-local-seat] [data-playable][data-scene-key]:not([data-zone-well])').first();
     const commands = posted.length;
-    await land.tap();
+    await page.clock.install();
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+    const box = (await land.boundingBox())!;
+    const tapSource = () => page.touchscreen.tap(box.x + box.width/2, box.y + box.height/2);
+    await tapSource();
     await expect(page.locator('[data-meridian-sheet="viewer"]')).toHaveCount(0);
     expect(posted).toHaveLength(commands);
-    await land.tap();
+    await page.clock.runFor(90);
+    await tapSource();
+    await page.clock.resume();
     await stage("cast");
     expect(posted).toHaveLength(commands + 1);
     expect((await lesson.boundingBox())!.height).toBe(height);

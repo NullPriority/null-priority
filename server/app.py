@@ -82,7 +82,7 @@ from .game_performance_routes import register_game_performance_routes
 from .game_response_time_routes import register_game_response_time_routes
 from .game_rewinds import GameRewinds, register_rewind_routes
 from .game_response_times import GameResponseTimes, initialize_game_response_times
-from .game_stream_routes import GameRulesBuildRequired, register_game_stream_routes
+from .game_stream_routes import GameRulesBuildRequired, register_game_stream_routes, scoped_game_packet
 from .match_profile_metrics import PROFILE_METRIC_KEYS
 from .profile_metrics import ProfileMetrics
 from .profile_social import initialize_profile_social, register_profile_social_routes
@@ -992,12 +992,9 @@ class ServerRuntime:
         }
 
     def can_restart(self) -> bool:
-        if self._starting_games:
-            return False
-        with self.store._connection() as connection:
-            return connection.execute(
-                "SELECT 1 FROM games WHERE status NOT IN ('paused', 'complete', 'aborted') LIMIT 1"
-            ).fetchone() is None
+        # Running matches have durable checkpoints. Only a room still
+        # constructing its first checkpoint needs to finish before draining.
+        return not self._starting_games
 
     async def close(self) -> None:
         self.game_reconnects.close()
@@ -1572,27 +1569,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
     ) -> dict[str, Any]:
         try:
             guest_id = guest["guest_id"]
-            membership = runtime.store.game_membership(game_id, guest_id)
-            if runtime.delayed_delivery(game_id, guest_id, membership):
-                runtime.warm_delayed_game(game_id)
-                return runtime.spectator_delay.state(game_id)
-            principal = "spectator" if membership["spectator"] else f"pilot:{membership['seat']}"
-            cursor_key = f"network:http:{principal}"
-            if game_id in runtime.resident_commands:
-                capture = await runtime.observe_resident_game(
-                    game_id, _bearer(request) or "", guest_id, membership, cursor_key, full=full,
-                )
-            else:
-                actor = await runtime.actor(game_id)
-                capture = await actor.observe(
-                    principal, full=full, cursor_key=cursor_key,
-                    include_lifecycle=True, include_token_art=True,
-                )
-            game = runtime.describe_game(game_id, guest_id, capture["lifecycle"])
-            if game["spectator"] != membership["spectator"] or game["seat"] != membership["seat"]:
-                raise StoreForbidden("Game membership changed during the observation")
-            art = capture.get("token_art")
-            return {"packet": capture["packet"], "game": game, **({"token_art": art} if art else {})}
+            return await scoped_game_packet(runtime, game_id, guest_id, _bearer(request) or "", full=full)
         except (StoreForbidden, StoreNotFound) as exc:
             raise _translate_store_error(exc) from exc
         except (KeyError, ValueError) as exc:

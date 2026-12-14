@@ -141,8 +141,8 @@ class TargetedGraveyardExileChoiceTests(unittest.TestCase):
         import quorune.semantic_choices.targeted_graveyard_exile as owner
         self.test_target_owner_chooses_one_current_public_card_and_uses_canonical_owned_zone_intent()
         original = owner._candidates
-        with patch.object(owner, '_candidates', lambda query, actor:
-                original(replace(query, materialized_choice_candidates=('foreign',)), 'A')):
+        with patch.object(owner, '_candidates', lambda query, actor, *, linked=False:
+                original(replace(query, materialized_choice_candidates=('foreign',)), 'A', linked=linked)):
             with self.assertRaises(AssertionError):
                 self.test_target_owner_chooses_one_current_public_card_and_uses_canonical_owned_zone_intent()
 
@@ -441,11 +441,11 @@ class TargetedGraveyardExileNativeTests(InheritedNativeFixture, unittest.TestCas
         import quorune.semantic_choices.targeted_graveyard_exile as owner
         self.test_actual_one_mana_claws_target_owner_chooses_under_ground_seal_with_private_pending_load_replay()
         original = owner._candidates; observed = []
-        def wrong(query, actor):
+        def wrong(query, actor, *, linked=False):
             if actor == 'B':
                 observed.append(actor); refs = tuple(row.ref for row in query.objects(zones=('graveyard',), owner='A'))
-                return original(replace(query, materialized_choice_candidates=refs), 'A')
-            return original(query, actor)
+                return original(replace(query, materialized_choice_candidates=refs), 'A', linked=linked)
+            return original(query, actor, linked=linked)
         with patch.object(owner, '_candidates', wrong):
             with self.assertRaises(AssertionError):self.test_actual_one_mana_claws_target_owner_chooses_under_ground_seal_with_private_pending_load_replay()
         self.assertTrue(observed)

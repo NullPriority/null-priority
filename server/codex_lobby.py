@@ -162,6 +162,8 @@ class CodexLobby:
                 return await asyncio.to_thread(request)
         except CodexPilotProviderError as exc:
             _LOG.warning("Codex deck request failed stage=%s kind=%s", exc.stage, exc.kind)
+            if exc.kind == "instructions":
+                raise HTTPException(503, "Codex found unapproved instructions. Ask the host to check the pilot configuration.") from None
             if exc.kind == "timeout":
                 raise HTTPException(504, "Codex ran out of time while preparing this deck report. Try again.") from None
             raise HTTPException(503, "Codex could not complete this deck request. Try again.") from None

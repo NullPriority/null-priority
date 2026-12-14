@@ -118,7 +118,7 @@ staging and rerun the check before deployment.
 | `QUORUNE_ARTWORK_PROVIDER` | Alternate-art generation provider. Defaults to `off`. Select either `codex` or `openai`. |
 | `QUORUNE_ARTWORK_OPENAI_API_KEY` | Server process secret used when the artwork provider is set to `openai`. |
 | `QUORUNE_ARTWORK_CODEX_BINARY` | Absolute local path to the Codex executable used in `codex` mode. |
-| `QUORUNE_ARTWORK_CODEX_WORKERS` | Simultaneous Codex artwork renders, including deck-wide recipe runs. Default is 2. Valid values are 1–100. Each active render starts a local Codex process. |
+| `QUORUNE_ARTWORK_CODEX_WORKERS` | Simultaneous Codex artwork renders, including deck-wide recipe runs. Default is 2. Valid values are 1–500. Each active render starts a local Codex process. Size the pool for available memory and provider quotas. The normal per-user limit remains five. |
 | `QUORUNE_ARTWORK_CODEX_PAIRING_CODE_FILE` | Absolute path to the server's private Codex artwork pairing file. |
 | `QUORUNE_CODEX_PILOT_EXECUTABLE` | Absolute local path to the Codex executable for seats, deck reviews, and primers. |
 | `QUORUNE_CODEX_PILOT_PAIRING_CODE_FILE` | Absolute path to the server's private Codex pilot pairing file. |
@@ -259,6 +259,25 @@ directory to an unused sibling to retain any new records, and rename the
 reported `app.rollback-*` directory to `app`. Restart it using the original
 settings and port.
 
+## Codex deck and player instructions
+
+The operator may set `QUORUNE_CODEX_PILOT_AGENTS_SHA256` to the lowercase SHA-256 of an approved
+global `AGENTS.md` in the Codex home. Review the file before pinning it. The provider accepts
+only that exact regular file up to 32 KiB. Project instructions and additional sources remain
+unsupported. After a file change, review it again and update the pin before restarting.
+
+## Prioritize coverage requests
+
+The editor records distinct card identifiers in `coverage-requests.sqlite3` beside the server database.
+Keep this file and generated rankings private. Refresh the work list after checks or rules changes.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/deck_priority.py --store $store --db $catalog --ranking $edhrec --output $freshPrivatePath
+```
+
+The command rechecks Commander support against the supplied catalog, merges saved deck demand
+with editor requests, and appends remaining EDHREC entries. Repeated checks do not add votes.
+
 ## Graceful operator restart
 
 Run the supervisor with the supported Python interpreter for the installed application. Provision `MTG_SERVER_RESTART_TOKEN` as a private operator credential containing 32–128 URL-safe characters. The normal unsupervised launcher keeps the restart routes disabled.
@@ -273,7 +292,7 @@ For a release with its own trusted Python launcher, invoke the supervisor from t
 .\.venv\Scripts\python.exe -m server.managed_restart --launcher ..\run-product-release.py -- live
 ```
 
-Pause active games and allow writes to finish. Read the generation tag, then request a restart with the same tag. A `202` acknowledges acceptance. Poll the health endpoint for the expected build and read the restart endpoint again for a new generation.
+Allow writes and room starts to finish. Active matches can stay open. Read the generation tag, then request a restart with the same tag. A `202` acknowledges acceptance. Poll the health endpoint for the expected build and read the restart endpoint again for a new generation.
 
 ```powershell
 $restartUrl = 'http://127.0.0.1:8000/api/v1/system/restart'
@@ -283,9 +302,11 @@ $headers['If-Match'] = [string]::Join('', $worker.Headers['ETag'])
 Invoke-WebRequest -Method Post -Uri $restartUrl -Headers $headers
 ```
 
-The endpoint accepts an empty POST. The operator's configured launcher determines the executable and its arguments. A stale generation returns `412`, and active games or in-flight writes return `409`. Once accepted, new writes receive `503` with a retry hint. Uvicorn drains accepted requests, closes WebSockets and runs the normal application shutdown before the supervisor starts another worker. Clients reconnect through the ordinary session and projection paths.
+The endpoint accepts an empty POST. The operator's configured launcher determines the executable and its arguments. A stale generation returns `412`, and pending room starts or in-flight writes return `409`. Once accepted, new writes receive `503` with a retry hint. Uvicorn drains accepted requests, closes WebSockets and runs the normal application shutdown before the supervisor starts another worker. Clients reconnect through the ordinary session and projection paths.
 
 The supervisor exits on an ordinary shutdown or a failed worker. It reserves the worker's standard input for a private shutdown pipe, so use a noninteractive launcher. Loss of the supervisor also asks the worker to drain. If a new build fails to start, use the retained release and its normal startup procedure. Keep the single-writer deployment model and keep the credential out of URLs, logs and browser storage.
+
+For a prewarmed local release, use `serve_local_release` in the trusted launcher with a private operator directory. Start the candidate with `NULL_PRIORITY_STANDBY=1` and wait for its `standby-<pid>` file before touching `drain-<old-pid>` in the incumbent directory. Wait for both `drained-<old-pid>` and process exit before creating `activate-<pid>` for the candidate. Standby expires after 180 seconds. Verify health and build before updating the current release pointer. If activation fails, stop the candidate before restarting the retained release. Never start a second writer. Connected tables show the restart notice until the next projection arrives.
 
 ## Validate browser changes
 

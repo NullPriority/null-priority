@@ -147,3 +147,21 @@ def bind_granted_payment_mechanics(option, mechanics, response, *, hint):
     if used:
         option[SPELL_PAYMENT_GRANT_FIELD] = used
     return [*mechanics, *granted_payment_mechanics(granted)]
+
+
+def attach_cast_context(host, card, expanded, schema, temporary_permission, *, exclude_loyalty):
+    """Carry casting permissions and riders on every expanded cost option."""
+    from .aftermath import with_aftermath_stack_context
+    from .assist_costs import ASSIST_OPTION_FIELD
+    if schema.get("compiled_assist") is True:
+        expanded = [{**option, ASSIST_OPTION_FIELD: 1} for option in expanded]
+    from ..loyalty_graveyard_cast import mark_loyalty_graveyard_cast_options
+
+    expanded = mark_loyalty_graveyard_cast_options(
+        with_aftermath_stack_context(host,card,expanded), temporary_permission,
+        excluded=exclude_loyalty,
+    )
+    from ..opponents_graveyards_exile_cast import RIDER
+    if temporary_permission and RIDER in temporary_permission:
+        expanded = [{**option, RIDER: temporary_permission[RIDER]} for option in expanded]
+    return expanded

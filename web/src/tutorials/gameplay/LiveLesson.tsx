@@ -57,8 +57,8 @@ export function useLiveLesson(kind: Kind|undefined, view: ProjectedView|null, ga
   const opening = enabled && stage==="keep";
   const inspect = opening && read < 2;
   const manual = enabled && first && payByHand;
-  const automaticPass = enabled && view?.decision?.kind === "priority" && !stage &&
-    view.decision.ctx.lesson_step==="pass";
+  const automaticPass = enabled && view?.decision?.kind === "priority" &&
+    ((!stage && view.decision.ctx.lesson_step==="pass") || stage==="resolve");
   const passLabel = stage === "end" ? "End turn" : stage === "combat" ? "Combat"
     : stage === "resolve" ? "Resolve" : stage === "draw" || stage === "upkeep" ? "Pass priority" : undefined;
   function examine(name: string) {
@@ -83,7 +83,13 @@ export function useGuidedPass(view: ProjectedView | null,
   useEffect(() => {
     if (!enabled || !view?.decision) return;
     const offers = view.decision.legal_actions.filter(action => action.action !== "concede");
-    if (offers.length === 1 && offers[0].action === "pass") act(offers[0], {}, true);
+    if (offers.length !== 1 || offers[0].action !== "pass") return;
+    if (view.decision.ctx.lesson_step !== "resolve") {
+      act(offers[0], {}, true);
+      return;
+    }
+    const timer = window.setTimeout(() => act(offers[0], {}, true), 1100);
+    return () => window.clearTimeout(timer);
   }, [enabled, view, act]);
 }
 
@@ -146,7 +152,7 @@ export function LiveLesson({lesson,blocked,assigned,choosingBlock,guestId,onExit
   const id = watchingCombat ? "after" : prompt;
   const [title,body,task,step]=instructions[id];
   const [elapsed, mark]=useState(0);
-  const speech = blocked || folded || watchingCombat || (!lesson.now && id!=="between") ? undefined : id;
+  const speech = blocked || folded || watchingCombat || lesson.stage==="resolve" || (!lesson.now && id!=="between") ? undefined : id;
   const waiting = !lesson.now && step!=="between";
   const finished = step==="complete";
   function finish(exit:boolean) {

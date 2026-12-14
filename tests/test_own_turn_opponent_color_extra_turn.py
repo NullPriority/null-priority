@@ -52,8 +52,13 @@ class OwnTurnOpponentColorExtraTurnTests(InheritedNativeFixture, unittest.TestCa
             result["op"], result["player"], result["source"], result["spell_color_history_version"],
             result[COLOR_FIELD],
         ))
+        # Opponent-turn windows now have a separate supported restriction.
+        alternate = card.oracle_text.replace("during your turn", "during an opponent's turn")
+        compiled = compile_oracle_card(replace(card, oracle_text=alternate), capability_registry=self.registry)
+        self.assertEqual("exact", compiled.status)
+        self.assertIn("opponent_upkeep_window", str(compiled.to_dict()))
         for text in (
-            card.oracle_text.replace("during your turn", "during an opponent's turn"),
+            card.oracle_text.replace("during your turn", "during a teammate's turn"),
             card.oracle_text.replace("an opponent cast", "you cast"),
             card.oracle_text.replace("this turn", "last turn"),
             card.oracle_text.replace("a blue spell", "a blue or red spell"),

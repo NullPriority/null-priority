@@ -83,6 +83,9 @@ def _extended_action_condition_actual(host,condition,*,source,context):
         from .event_subscriptions import LEGENDARY_LAND_PLAY_FIELD, committed_legendary_land_play
         from .monarch_capability_shapes import OPPONENT_MONARCH_UPKEEP_FIELD, opponent_monarch_condition_holds
 
+        if field == "combat_to_owner_or_walker":
+            return True, (source.zone == "graveyard" and context.get("player") == source.owner
+                          and (context.get("target_kind") == "player" or "planeswalker" in context.get("target_types", ())))
         if field == "dealt_to_entry_pair":
             from .paired_damage_loss import condition as pair_condition, other_player
             if condition != pair_condition() or condition["value"] is not True:

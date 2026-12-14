@@ -109,6 +109,13 @@ def project_room(
             }
             if mine or (row["codex_seat"] and room["owner_guest_id"] == guest_id):
                 deck_payload["deck_list_fingerprint"] = row["deck_list_fingerprint"]
+            if is_owner and "trusted_only_ready" in preflight:
+                # Only the submitting player may see the actual cards.
+                checks = compact_deck_preflight(preflight)
+                deck_payload["coverage_complete"] = bool(
+                    preflight.get("card_rules_ready", checks["trusted_only_ready"]) and not checks["data_integrity_issue"]
+                    and not checks["affected_card_count"]
+                )
             if mine and "trusted_only_ready" in preflight:
                 deck_payload["preflight"] = compact_deck_preflight(preflight)
             if mine and preflight.get("followed_deck") is True:

@@ -219,6 +219,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
                 "replacement.damage.quantity.v1",
                 "replacement.damage.quantity.v2",
                 "replacement.damage.red-or-artifact-bonus.v1",
+                "replacement.damage.red_noncombat_power_floor.v1",
                 "replacement.damage.redirect-to-enchanted-creature.v1",
                 "replacement.damage.redirect-to-equipped-creature.v1",
                 "replacement.damage.redirect-to-source.v1",

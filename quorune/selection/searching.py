@@ -60,6 +60,7 @@ from ..rules.targeted_library_exile import (
     prepare_target_name_multizone_exile, target_name_multizone_search_view, targeted_library_departed,
     targeted_library_exile_life_followups, targeted_library_owner, targeted_library_search_options,
 )
+from ..rules import search_source_counter
 from ..rules.dragon_graveyard_search_copy import (
     bind_dragon_graveyard_copy_search, copy_public_dragon_search_result, is_dragon_graveyard_copy_search,
     move_dragon_graveyard_copy_search_card,
@@ -1189,6 +1190,8 @@ class HiddenSearchOwnerMixin:
             defer_repeat_plains_search_shuffle(context, remaining)
         if exile_life:
             remaining = targeted_library_exile_life_followups(self, context, moved) + remaining
+        if search_source_counter.matches(effect):
+            remaining = search_source_counter.followup(self, context, moved) + remaining
         if is_bargain_search_effect(effect):
             from .bargain_search import bargain_search_followup
 
@@ -1286,7 +1289,7 @@ class HiddenSearchOwnerMixin:
         elif (resolved_destination != "hand"
                 and not (_battlefield_search_can_resume(base_effect)
                          and resolved_destination == "battlefield")
-                and not (is_dragon_graveyard_copy_search(base_effect) and resolved_destination == "graveyard")
+                and not ((is_dragon_graveyard_copy_search(base_effect) or search_source_counter.matches(base_effect)) and resolved_destination == "graveyard")
                 and not ((is_targeted_library_exile_search(base_effect) or base_effect.get("schema_version") in _REPLACEMENT_EXILE_SEARCH_VERSIONS) and resolved_destination == "exile")):
             raise GameRuleError(
                 "Replacement-resumed semantic search changed its supported destination"
@@ -1393,7 +1396,7 @@ class HiddenSearchOwnerMixin:
                 )
         except ReplacementChoiceRequired as required:
             if (
-                (_ENTRY_LIFE_CHOICE in context.response or is_dragon_graveyard_copy_search(context.effect))
+                (_ENTRY_LIFE_CHOICE in context.response or (is_dragon_graveyard_copy_search(context.effect) or search_source_counter.matches(context.effect)))
                 and required.pending.choice.chooser != context.seat
             ) or ((is_up_to_two_forest_search(context.effect) or tapped_land_batch)
                   and not forest_entry_replacement_is_private(required, seat=context.seat, selected_refs=values)):
@@ -1503,7 +1506,7 @@ class HiddenSearchOwnerMixin:
                     position=position,
                 )
         except ReplacementChoiceRequired as required:
-            dragon_search = is_dragon_graveyard_copy_search(context.effect)
+            dragon_search = (is_dragon_graveyard_copy_search(context.effect) or search_source_counter.matches(context.effect))
             if dragon_search and required.pending.choice.chooser != context.seat:
                 raise
             library_entry = single_library_battlefield_entry(

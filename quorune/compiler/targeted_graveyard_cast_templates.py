@@ -60,6 +60,15 @@ def relative_graveyard_cast_template(text, *, card_name):
 
 
 def source_entry_paid_graveyard_cast_template(text):
+    if " ".join(text.casefold().split()).replace("\u2019", "'") == (
+        "exile target instant or sorcery card from an opponent's graveyard. you may cast it this turn, "
+        "and mana of any type can be spent to cast that spell. "
+        "if that spell would be put into a graveyard, exile it instead."
+    ):
+        from ..rules.opponents_graveyards_exile_cast import MECHANIC, TARGET_INSTRUCTION, TARGET_TEMPLATE
+
+        return (TARGET_TEMPLATE, (thaw_value(TARGET_INSTRUCTION),),
+                targeted_graveyard_cast_instruction_schema("opponent"), (MECHANIC, "cr-115-targets"))
     if " ".join(text.casefold().split()) != (
         "you may cast target instant or sorcery card from a graveyard, and mana of any type can be "
         "spent to cast that spell. if that spell would be put into a graveyard, exile it instead."

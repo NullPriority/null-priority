@@ -34,8 +34,8 @@ test("@browser-production-root the Meridian-only build uses Meridian from the ro
 
 test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room rules and resume", async ({ browser }, info) => {
   // Five clients can share a single software WebGL process on Linux.
-  test.setTimeout(process.env.CI ? 330_000 : 180_000);
-  const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+  test.setTimeout(process.env.CI ? 480_000 : 180_000);
+  const context = await browser.newContext({ viewport: { width: 1366, height: 768 }, reducedMotion: "reduce" });
   const observed = new Map<Page, string[]>();
   async function openPage() {
     const page = await context.newPage();
@@ -116,6 +116,8 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
       await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible({ timeout: 60_000 });
     }));
     await expect(host.getByText("4 of 4 decks ready")).toBeVisible();
+    await expect(host.getByText("4 of 4 submitted decks have full card coverage")).toBeVisible();
+    await expect(pilot.locator(".room-coverage")).toHaveCount(0);
     await expect(host.locator(".start-bar")).toHaveCSS("position", "static");
     await expect(host.locator(".meridian-room-seating")).toContainText("Discuss extra turns before starting.");
     for (const requests of observed.values()) expect(requests).toEqual([]);

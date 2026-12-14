@@ -13,7 +13,11 @@ def linked_damage_node(*, node_id, line, material_line, span, card_name,
         r"Whenever you cast your first spell each turn, choose an opponent at random\. "
         r"(.+?) deals damage equal to that spell's mana value to that player or a planeswalker that player controls\.?",
         material_line, re.IGNORECASE)
-    if match and SourceReferenceSpec(card_name).matches(match[1]):
+    from ..rules.combat_damage_zones import FAMILIES
+    family = next((f for f in FAMILIES if material_line.casefold().rstrip(".").replace("’", "'") == f.text), None)
+    if family:
+        owner, event = family, family.event
+    elif match and SourceReferenceSpec(card_name).matches(match[1]):
         owner, event = cast_random_damage, "spell.cast"
     elif material_line.casefold().rstrip(".") == (
         "whenever damage is dealt to one of the chosen players, the other chosen player also loses that much life"
@@ -29,7 +33,8 @@ def linked_damage_node(*, node_id, line, material_line, span, card_name,
     ) if gate.blockers else ()
     closure = gate.closure
     return OracleNode(
-        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone=family.zone if family else "battlefield",
+        target_schema=family.targets if family else None,
         event=event, event_condition=owner.condition(), effects=owner.effects(),
         lowerable=True, exact=not blocked, template_id=owner.TEMPLATE,
         mechanics=("cr-603-handling-triggered-abilities",), runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),

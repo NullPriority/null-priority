@@ -1188,6 +1188,12 @@ def _compiled_activated_effect(
         return harness
     if rotation := directional_control_template(text, source_name=card_name):
         return rotation
+    if " ".join(text.split()).casefold() == (
+        "search your library for a card, put it into your graveyard, then shuffle. "
+        "if it's an instant or sorcery card, put a +1/+1 counter on this creature."
+    ):
+        from ..rules.search_source_counter import template
+        return template()
     if dragon_search := dragon_graveyard_copy_search_template(text, source_name=card_name):
         return dragon_search
     if permanent_result := loyalty_permanent_result_template(text):

@@ -27,15 +27,16 @@ export function startTableStream({
   let socket: WebSocket | null = null;
   let terminal = false;
   let retry = 250;
+  let restarting = false;
   let timer = 0;
   function connect() {
     if (stopped) return;
-    setConnection("CONNECTING");
+    setConnection(restarting ? "RESTARTING" : "CONNECTING");
     const generation = ++streamGeneration.current;
     const stream = new WebSocket(streamUrl(gameId), [...streamProtocols(), DISPLAY_TEXT_PROTOCOL]);
     let streamView: ProjectedView | null = null;
     socket = stream;
-    stream.onopen = () => { if (!stopped && socket === stream) setConnection("SYNCING"); };
+    stream.onopen = () => { if (!stopped && socket === stream && !restarting) setConnection("SYNCING"); };
     stream.onmessage = (event) => {
       if (stopped || socket !== stream) return;
       let message: {
@@ -98,6 +99,7 @@ export function startTableStream({
           setAcceptedStream(generation);
           setView(viewRef.current);
           if (message.game) setLifecycle(message.game);
+          restarting = false;
           setConnection("LIVE");
           if (refreshEvents) refreshLogHistory();
         })
@@ -107,12 +109,13 @@ export function startTableStream({
           stream.close();
         });
     };
-    stream.onclose = () => {
+    stream.onclose = event => {
       if (stopped || terminal || socket !== stream) return;
-      setConnection("RECONNECTING");
+      restarting ||= event.code === 1012;
+      setConnection(restarting ? "RESTARTING" : "RECONNECTING");
       setReconnectAttempts((value) => value + 1);
       timer = window.setTimeout(connect, retry);
-      retry = Math.min(retry * 2, 5000);
+      retry = Math.min(retry * 2, restarting ? 1000 : 5000);
     };
   }
   api.game(gameId)

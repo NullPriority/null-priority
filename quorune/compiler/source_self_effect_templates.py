@@ -349,6 +349,15 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
         from .discover_templates import each_nonland_exile_cast_entry_template
         from .targeted_graveyard_cast_templates import source_entry_paid_graveyard_cast_template
 
+        if " ".join(body.casefold().split()) == (
+            "each opponent sacrifices a creature with the greatest power among creatures they control. "
+            "you gain life equal to the greatest power among creatures sacrificed this way."
+        ):
+            from ..power_sacrifice_model import GreatestPowerSacrificeSpec
+            from .affected_player_sacrifice_templates import FIXED_AFFECTED_PLAYER_SACRIFICE_MECHANIC
+
+            return ("entry-opponents-sacrifice-maximum-life-v1", (GreatestPowerSacrificeSpec(greatest_life=True).effect(),),
+                    None, (FIXED_AFFECTED_PLAYER_SACRIFICE_MECHANIC, "sacrifice", "cr-119-life"), None)
         if paid_cast := source_entry_paid_graveyard_cast_template(body):
             return (*paid_cast, None)
         if pair := (searched_pair_entry_template(body, card_name=card_name)

@@ -29,8 +29,9 @@ export function SessionBanners({
   return <>
   {connection !== "LIVE" && (
     <div className="connection-banner" role="status">
-      <div><strong>{connection === "STOPPED" ? "Connection closed" : "Restoring your table"}</strong><span>{connection === "STOPPED" ? "Open the game again from Home." : "Wait for the table to sync before sending a move."}</span></div>
-      <span>Attempt {Math.max(1, reconnectAttempts)}</span>
+      {connection === "RESTARTING" ? <div><strong>Restart in progress</strong><span>Your match will resume momentarily.</span></div> :
+      <div><strong>{connection === "STOPPED" ? "Connection closed" : "Restoring your table"}</strong><span>{connection === "STOPPED" ? "Open the game again from Home." : "Wait for the table to sync before sending a move."}</span></div>}
+      {connection !== "RESTARTING" && <span>Attempt {Math.max(1, reconnectAttempts)}</span>}
     </div>
   )}
 
@@ -127,7 +128,7 @@ export function SessionConnection({ connection, onRetry, onExit }: {
   return <div className="connection-group">
     <span className={`connection ${connection.toLowerCase()}`} />
     <span className="connection-label" data-testid="connection-label">{connection === "LIVE" ? "Connected"
-      : connection === "SYNCING" ? "Syncing table" : connection === "RECONNECTING" ? "Reconnecting"
+      : connection === "RESTARTING" ? "Restarting" : connection === "SYNCING" ? "Syncing table" : connection === "RECONNECTING" ? "Reconnecting"
         : connection === "STOPPED" ? "Connection ended" : "Connecting"}</span>
     {connection !== "LIVE" && connection !== "STOPPED" && <button type="button" className="link-button" onClick={onRetry}>Retry now</button>}
     {connection === "STOPPED" && <button type="button" className="link-button" onClick={onExit}>Return to lobby</button>}

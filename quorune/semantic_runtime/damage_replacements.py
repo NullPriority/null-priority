@@ -953,9 +953,44 @@ class AllDamagePreventionHandler:
         return tuple(effects)
 
 
+MILL_PREVENTION_HANDLER = "prevention.damage.controller-twice-mill.v1"
+MILL_PREVENTION_DEPENDENCIES = (
+    "damage.prevention.persistent_amount", "zone.mill.fixed", "zone.change.destination_replacement",
+)
+
+
+def mill_prevention_descriptor():
+    return _controller_prevention_descriptor(MILL_PREVENTION_HANDLER)
+
+
+@dataclass(frozen=True, slots=True)
+class MillPreventionHandler(AllDamagePreventionHandler):
+    handler_id: str = MILL_PREVENTION_HANDLER
+    family: str = "prevention.damage.controller-twice-mill"
+    rule_references: tuple[str, ...] = ("120.4b", "615.5", "615.12", "615.12a", "701.17")
+    capability_dependencies: tuple[str, ...] = MILL_PREVENTION_DEPENDENCIES
+
+    def validate(self, descriptor):
+        if dict(descriptor) != mill_prevention_descriptor():
+            raise SemanticNodeError("Mill prevention requires its exact controller-player scope")
+        return AllDamagePreventionHandler.validate(self, descriptor)
+
+    def lower(self, descriptor, context):
+        from dataclasses import replace
+        from ..replacement.operations import TWICE_DAMAGE_MILL_VERSION
+
+        operation = PreventAmount(schema_version=TWICE_DAMAGE_MILL_VERSION, mill_player=context.source_controller)
+        return tuple(replace(effect, operations=(operation,))
+                     for effect in AllDamagePreventionHandler.lower(self, descriptor, context))
+
+
 def static_incarnation_prevention_descriptor():
+    return _controller_prevention_descriptor(STATIC_INCARNATION_PREVENTION_HANDLER)
+
+
+def _controller_prevention_descriptor(handler):
     return {
-        "handler_id": STATIC_INCARNATION_PREVENTION_HANDLER,
+        "handler_id": handler,
         "schema_version": 1, "event": "damage",
         "condition": {"scopes": [{
             "damage_kind": "any", "source_controller_turn_only": False,
@@ -1216,6 +1251,7 @@ def default_damage_replacement_registry() -> DamageReplacementRegistry:
             OtherCreatureCounterPreventionHandler(),
             StaticSelfPreventionTriggerHandler(),
             StaticIncarnationPreventionHandler(),
+            MillPreventionHandler(),
             NoncombatPreventionLifeGainHandler(),
             FixedDamageRemainderHandler(),
             HalfDamagePreventionHandler(),

@@ -18,7 +18,7 @@ const target: Partial<Record<LessonCue,string>> = {
   inspect:forest,inspectPod:forest,elf:elves,keep:'[data-testid="action-keep"]',
   upkeep:pass,draw:pass,drawPod:pass,land:forest,land2:forest,land3:forest,
   auto:'[data-testid="auto-mana-top-toggle"]',tap:double,elves,bear:hand("Runeclaw Bear"),
-  commander:leader,resolve:pass,bearStack:pass,commanderStack:pass,
+  commander:leader,resolve:stack,bearStack:stack,commanderStack:stack,
   combat2:pass,combat3:pass,attack2:blocker,attack3:blocker,attackPod:blocker,
   confirmAttack:'[data-meridian-attack-actions] [data-testid="submit-choice"]',
   end2:pass,end3:pass,firstEnd:pass,block:blocker,pickGoblin:'[data-seat="B"] '+choice,
@@ -33,7 +33,6 @@ function companion(cue:LessonCue,seconds:number) {
   if(cue==="elf")return faces;
   if(cue==="draw" || cue==="drawPod")return '[data-testid="zone-A-library"]';
   if(cue==="upkeep" || cue==="land" || cue==="combat2" || cue==="combat3")return phase;
-  if(cue==="resolve" || cue==="bearStack" || cue==="commanderStack")return stack;
   if(cue==="commander")return '[data-zone-offer="cmd"]';
   if(cue==="firstEnd")return '[data-summoning-sick]';
   if(cue==="confirmAttack" || cue==="attackPod" || cue==="attack2")return '[data-seat-target="B"]';

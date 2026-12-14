@@ -255,9 +255,11 @@ which games match. These results are visible only to you, including when you
 share a deck.
 
 **Save draft** keeps the latest editing revision in the library.
-**Check legality and card coverage** reviews legality and rules support without opening a table. Open the rules
-review list to see the reason for each affected entry. Choose a card to reveal
-and focus its exact printing in the editor. Editing the list clears its checks.
+**Check legality and card coverage** shows construction, legality, and rules issues above Export.
+Choose a flagged entry to focus its exact printing. Editing the list clears the results.
+Checks also queue identified coverage gaps for implementation, even before you save the deck.
+In the lobby, the host sees how many submitted decks have full card coverage and which
+seats have missing or unverified coverage. Only the submitting player sees the card names.
 **Check and start a lobby** opens a lobby and starts checking the selected revision as soon as it
 opens. The ordinary deck checks and preview confirmations apply.
 
@@ -1210,7 +1212,7 @@ readiness cleared. They can edit or change decks before readying up.
 ## Bug reports
 
 Use **Report a bug** in the lobby or the game menu. Match reports include the
-current step and revision and wait until the match ends before posting to
+current step, revision and up to 16 recent public events in JSON. They wait until the match ends before posting to
 GitHub. Retrying unchanged text keeps the original report and match details.
 Submitting edited text starts a separate report.
 
@@ -1386,6 +1388,6 @@ selected card row.
 
 Signed-in players can report a bug from the lobby or game menu. Match reports
 wait until the game ends before publication. The report sends the text you
-enter, the client and server builds, and basic match metadata. Server operators
+enter, the client and server builds, match metadata and a short public action history. Server operators
 configure `QUORUNE_BUG_REPORT_GITHUB_TOKEN` with write permission for issues
 in `QUORUNE_BUG_REPORT_REPOSITORY`, which defaults to `NullPriority/null-priority`.

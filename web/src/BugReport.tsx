@@ -57,7 +57,7 @@ export function BugReport({ gameId }: { gameId?: string }) {
         <p role="status">{gameId ? "Report queued for publication after the match." : "Report queued for publication."}</p>
         <button type="button" onClick={() => dialog.current?.close()}>Done</button>
       </> : <form onSubmit={(event) => void submit(event)}>
-        <p>{gameId ? "Your report and basic match details will be public on GitHub after the match ends."
+        <p>{gameId ? "Your report, match details and up to 16 recent public actions will be posted to GitHub after the match ends. Leave private information out of your description."
           : "Your report will be public on GitHub."}</p>
         <label>Title<input value={title} onChange={(event) => setTitle(event.target.value)}
           minLength={3} maxLength={100} required /></label>

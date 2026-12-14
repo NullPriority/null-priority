@@ -89,7 +89,7 @@ class ManagedRestartTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             RestartControl("short", lambda: None)
 
-    def test_matching_durable_game_states_and_in_flight_room_starts_gate_restart(self):
+    def test_active_matches_allow_restart_but_in_flight_room_starts_wait(self):
         with closing(sqlite3.connect(":memory:")) as db:
             db.execute("CREATE TABLE games(status TEXT NOT NULL)")
             runtime = SimpleNamespace(store=SimpleNamespace(_connection=lambda: nullcontext(db)), _starting_games=set())
@@ -97,7 +97,7 @@ class ManagedRestartTests(unittest.TestCase):
             db.executemany("INSERT INTO games VALUES (?)", [("complete",), ("paused",), ("aborted",)])
             self.assertTrue(ServerRuntime.can_restart(runtime))
             db.execute("INSERT INTO games VALUES ('in_progress')")
-            self.assertFalse(ServerRuntime.can_restart(runtime))
+            self.assertTrue(ServerRuntime.can_restart(runtime))
             db.execute("UPDATE games SET status='paused' WHERE status='in_progress'")
             runtime._starting_games.add(object())
             self.assertFalse(ServerRuntime.can_restart(runtime))

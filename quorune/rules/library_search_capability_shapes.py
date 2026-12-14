@@ -477,6 +477,9 @@ def fixed_library_search_node_capabilities(
         effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
     ):
         return target_pair
+    from .search_source_counter import node_dependencies as search_counter_dependencies
+    if counter_search := search_counter_dependencies(effects, target_schema, mechanic_ids):
+        return counter_search
     if dragon_search := dragon_graveyard_copy_search_node_capabilities(
         effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
     ):

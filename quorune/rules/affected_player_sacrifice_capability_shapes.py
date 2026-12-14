@@ -232,7 +232,10 @@ def greatest_power_sacrifice_runtime_dependencies(program):
     if not _greatest_power_sacrifice_target_is_closed(program.target_schema, spec):
         raise ValueError("Greatest-power sacrifice has the wrong affected target scope")
     event_zone = (program.event, program.active_zone)
-    if spec.mana_value:
+    if spec.greatest_life:
+        if event_zone != ("permanent.enter.self", "battlefield") or len(program.effects) != 1 or program.event_condition:
+            raise ValueError("Maximum sacrifice life requires an unconditional entry trigger")
+    elif spec.mana_value:
         if event_zone != ("resolve", "stack") or len(program.effects) != 1:
             raise ValueError("Greatest mana-value sacrifice requires one closed untargeted spell result")
     elif spec.target_player is not None:
@@ -264,6 +267,7 @@ def _greatest_power_sacrifice_dependencies(spec):
         "zone.change.destination_replacement",
         PUBLIC_QUERY_AMOUNT_CAPABILITY if spec.mana_value else PUBLIC_STAT_AGGREGATE_CAPABILITY,
         *(("condition.history.fixed_public_query",) if spec.lost_life_only else ()),
+        *(("life.change.effect",) if spec.greatest_life else ()),
         *(("target.revalidate_resolution",) if spec.opponent_only else
           ("target.revalidate_resolution", "life.change.effect") if spec.target_player is not None else ()),
     )

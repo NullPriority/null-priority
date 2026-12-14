@@ -942,6 +942,18 @@ def _static_damage_runtime_template(
         is_class_noncombat_opponent_damage,
     )
 
+    if source_permanent and not source_is_class and " ".join(text.split()).casefold() == (
+        "if damage would be dealt to you, prevent that damage and mill twice that many cards."
+    ):
+        from ..semantic_runtime.damage_replacements import MILL_PREVENTION_DEPENDENCIES, mill_prevention_descriptor
+
+        return StaticRuntimeTemplate(
+            compiled=("controller-prevention-double-mill-v1", mill_prevention_descriptor(),
+                      MILL_PREVENTION_DEPENDENCIES),
+            kind="prevention_effect", event="damage",
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Controller prevention mills twice the incoming amount, even for unpreventable damage",
+        )
     if source_permanent and not source_is_class and re.fullmatch(
         r"If a source would deal damage to you, prevent that damage and put an incarnation counter on this enchantment\.",
         text.strip(), re.I,

@@ -1600,11 +1600,10 @@ test("@browser-rules @T05 shows private Flashback and Unearth prices beside the 
       const imageData = await image.evaluate(async (node: HTMLImageElement) => ({
         kind: (await fetch(node.currentSrc)).headers.get("content-type"),
         width: node.naturalWidth,
-        onScreen: node.getBoundingClientRect().width,
       }));
       expect(imageData.kind).toBe("image/webp");
       expect(imageData.width).toBeGreaterThanOrEqual(488);
-      expect(imageData.onScreen).toBeGreaterThan(300);
+      await expect.poll(() => image.evaluate(node => node.getBoundingClientRect().width)).toBeGreaterThan(300);
       await expect.poll(async () => {
         const box = (await nearCursor.boundingBox())!;
         return box.y + box.height;
@@ -1625,9 +1624,9 @@ test("@browser-rules @T05 shows private Flashback and Unearth prices beside the 
         expect(rules!.y + rules!.height).toBeLessThanOrEqual(panel!.y + panel!.height);
       }
       if (host.viewportSize()!.width === 1366 && name === "Faithless Looting") {
-        // Keep the inspected card while moving across the land row.
-        await host.keyboard.down("Alt");
-        try { await details.hover(); } finally { await host.keyboard.up("Alt"); }
+        // Pin the graveyard card as a player would before crossing the land row.
+        await viewer.getByRole("button", { name: "Pin card", exact: true }).press("Enter");
+        await details.hover();
         await expect(nearCursor).toHaveCount(0);
         await expect(details).toContainText(name);
         await details.press("End");
@@ -1648,6 +1647,7 @@ test("@browser-rules @T05 shows private Flashback and Unearth prices beside the 
         await details.getByRole("button", { name: "Show current details" }).click();
         await expect(contents).toHaveValue("both");
         await expect(details.getByLabel("Oracle text")).toContainText("Draw two cards");
+        await viewer.getByRole("button", { name: "Unpin card", exact: true }).press("Enter");
         await host.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
         await expect(nearCursor).toContainText(name);
       }

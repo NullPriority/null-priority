@@ -271,19 +271,37 @@ def _structured_response(text: str, fields: dict[str, type], *, max_bytes: int =
     return value
 
 
+def _approved_instructions(home: Path) -> Path | None:
+    """Allow an operator-pinned global file only, never project instructions."""
+    expected = os.environ.get("QUORUNE_CODEX_PILOT_AGENTS_SHA256", "")
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        return None
+    path = home / "AGENTS.md"
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 32768:
+            return None
+        return path if sha256(path.read_bytes()).hexdigest() == expected else None
+    except OSError:
+        return None
+
+
 def _open_thread(
     app: _AppServer, project: Path, model: str, effort: str, tier: str, thread_id: str | None, *,
-    instructions: str = PILOT_INSTRUCTIONS,
+    home: Path, instructions: str = PILOT_INSTRUCTIONS,
 ) -> str:
     params = {
         "cwd": str(project), "approvalPolicy": "never", "sandbox": "read-only", "model": model,
         "modelProvider": "openai", "serviceTier": tier, "config": {"model_reasoning_effort": effort},
         "baseInstructions": instructions,
     }
+    approved = _approved_instructions(home)
     if thread_id is None:
         result = app.request("thread/start", {**params, "ephemeral": False})
     else:
         result = app.request("thread/resume", {**params, "threadId": thread_id, "excludeTurns": True})
+    sources = result.get("instructionSources", [])
+    if sources and (not approved or sources != [str(approved)] or _approved_instructions(home) != approved):
+        raise CodexPilotProviderError("Unexpected Codex instruction sources.", kind="instructions")
     thread = _object(result.get("thread"))
     actual_id = _identifier(thread.get("id"))
     sandbox = _object(result.get("sandbox"))
@@ -291,8 +309,7 @@ def _open_thread(
             or result.get("modelProvider") != "openai" or result.get("model") != model
             or result.get("reasoningEffort") != effort or result.get("serviceTier") != tier
             or result.get("approvalPolicy") != "never" or sandbox.get("type") != "readOnly"
-            or sandbox.get("networkAccess", False) is not False or Path(result.get("cwd", "")) != project
-            or result.get("instructionSources", [])):
+            or sandbox.get("networkAccess", False) is not False or Path(result.get("cwd", "")) != project):
         raise CodexPilotProviderError("Codex did not confirm the requested pilot thread or settings.")
     return actual_id
 
@@ -559,7 +576,7 @@ class CodexPilotProvider:
                     with _at_stage("thread/resume" if thread_id is not None else "thread/start"):
                         identity = _open_thread(
                             app, project, model, reasoning_effort, tier, thread_id,
-                            instructions=_DECK_INSTRUCTIONS if deck_task else PILOT_INSTRUCTIONS,
+                            home=home, instructions=_DECK_INSTRUCTIONS if deck_task else PILOT_INSTRUCTIONS,
                         )
                     turns = 0
                 else:

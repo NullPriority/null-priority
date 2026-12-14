@@ -335,12 +335,6 @@ def effect_descriptor_capability_dependencies(effect, registered):
             return (*registered["capability_dependencies"], DAMAGED_PLAYER_PRIVATE_TOP_CAPABILITY)
     if registered["operation"] == OPPONENT_LIBRARY_EXILE_PLAY_OPERATION:
         validate_opponent_library_exile_play(effect)
-    if registered["operation"] in {"exile_opponents_graveyards_for_turn_cast", "return_opponents_graveyard_exile_pool"}:
-        from ..rules.opponents_graveyards_exile_cast import (
-            EXILE_OPERATION, validate_exile_pool_instruction, validate_graveyard_exile_pool_return,
-        )
-        validator = validate_exile_pool_instruction if registered["operation"] == EXILE_OPERATION else validate_graveyard_exile_pool_return
-        validator(effect)
     if registered["operation"] == "grant_owned_graveyard_turn_play":
         from ..rules.owned_graveyard_turn_play import LEGENDARY_INCARNATIONS_VERSION, validate_graveyard_turn_instruction
 
@@ -352,6 +346,12 @@ def effect_descriptor_capability_dependencies(effect, registered):
         from ..rules.opponents_graveyards_exile_cast import (
             EXILE_OPERATION, validate_exile_pool_instruction, validate_graveyard_exile_pool_return,
         )
+        if registered["operation"] == EXILE_OPERATION and effect.get("schema_version") == 2:
+            from ..rules.opponents_graveyards_exile_cast import TARGET_INSTRUCTION, TARGET_REQUIREMENTS
+            if (dict(effect) != dict(TARGET_INSTRUCTION) or type(effect["schema_version"]) is not int
+                    or effect["exile_on_graveyard"] is not True):
+                raise ValueError("Targeted exile cast changed its single spell or replacement")
+            return TARGET_REQUIREMENTS
         validator = validate_exile_pool_instruction if registered["operation"] == EXILE_OPERATION else validate_graveyard_exile_pool_return
         validator(effect)
     if registered["operation"] == "grant_target_graveyard_escape":

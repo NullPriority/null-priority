@@ -1586,6 +1586,8 @@ def _commit_cast_costs_and_stack(
 
     commit_turn_cast_grant_use(host,selected_option,spell=card,caster=proposal.seat)
     commit_loyalty_graveyard_cast_use(selected_option, card, proposal)
+    from ..opponents_graveyards_exile_cast import commit_targeted_exile_rider
+    commit_targeted_exile_rider(selected_option, card, proposal)
     _finish_cast_event_dispatch(
         host, proposal, card, item, program, costs, prior_spell_count=prior_spell_count,
         prior_controller_spell_count=prior_controller_spell_count,

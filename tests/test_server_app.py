@@ -3884,6 +3884,8 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(readiness, owned["deck"]["preflight"])
         self.assertFalse(public["ready"])
         self.assertNotIn("preflight", public["deck"])
+        self.assertFalse(owned["deck"]["coverage_complete"])
+        self.assertNotIn("coverage_complete", public["deck"])
 
     def test_rulings_conflict_saves_a_private_draft_and_blocks_admission(self):
         from unittest.mock import AsyncMock, patch
@@ -4494,6 +4496,32 @@ class ServerApplicationTests(unittest.TestCase):
         own_seat = cleared.json()["room"]["seats"][0]
         self.assertFalse(own_seat["ready"])
         self.assertIsNone(own_seat["deck"])
+
+    def test_active_match_resumes_with_same_pending_choice_after_restart(self):
+        game, seats, _ = self.create_ready_game(player_count=2)
+        url = f"/api/v1/games/{game}"
+        def observe(index):
+            reply = self.client.get(url + "/state?full=true", headers=self.auth(seats[index]))
+            self.assertEqual(reply.status_code, 200)
+            return reply.json()["packet"]
+        def keep(index, packet):
+            decision = packet["decision"]
+            reply = self.client.post(url + "/commands", headers=self.auth(seats[index]), json={
+                "protocol_version": "3.0", "game_id": game, "command_id": f"restart-keep-{index}",
+                "decision_id": decision["id"], "action_id": "keep", "capability": decision["cap"],
+                "expected_view_revision": packet["view_revision"], "choices": {},
+            })
+            self.assertTrue(reply.json()["receipt"]["ok"])
+        keep(0, observe(0))
+        before = observe(1)
+        self.assertTrue(self.client.app.state.runtime.can_restart())
+        self.restart_client()
+        after = observe(1)
+        self.assertEqual(after["decision"]["id"], before["decision"]["id"])
+        self.assertEqual(after["view_revision"], before["view_revision"])
+        self.assertEqual(after["state"], before["state"])
+        keep(1, after)
+        self.assertGreater(observe(0)["view_revision"], after["view_revision"])
 
     def test_persisted_game_reopens_with_its_retained_card_snapshot(self):
         game_id, tokens, _ = self.create_ready_game()
@@ -5276,6 +5304,20 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertIn(report["description"], created["body"])
             self.assertNotIn(game_id, created["body"])
             self.assertNotIn("test-token", created["body"])
+            info = json.loads(created["body"].split("```json", 1)[1].split("```", 1)[0])
+            self.assertEqual(info["match"]["seat"], "A")
+            self.assertIn("recent_public_actions", info)
+
+    def test_bug_report_includes_only_recent_public_actions(self):
+        from server.bug_reports import PlayerBugReport, _body
+        report = PlayerBugReport(report_id="c" * 32, title="Test", description="Test submission")
+        public = [{"id": n, "pub": True, "c": "priority.pass", "a": "B", "s": "B passed priority.",
+                   "d": {"hidden": "PRIVATE"}} for n in range(19)]
+        body = _body(report, {"seat":"A", "report_events": [
+            *public, {"pub": False, "s": "PRIVATE"}, {"s": "PRIVATE"}]}, "test")
+        self.assertNotIn("PRIVATE", body)
+        info = json.loads(body.split("```json", 1)[1].split("```", 1)[0])
+        self.assertEqual([row["event"] for row in info["recent_public_actions"]], list(range(3, 19)))
 
     def test_bug_report_reconciles_a_lost_github_reply_without_creating_another_issue(self):
         import io

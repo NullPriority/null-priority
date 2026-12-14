@@ -150,7 +150,7 @@ class MadnessCompilerTests(unittest.TestCase):
             "Madness {B/P}",
             "Madness {S}",
             "Madness—Pay six {C}.",
-            "Madness—{2}{B}, Pay 8 life.",
+            "Madness—{2}{B}, Pay 0 life.",
             "Madness {B} (Discard this into exile.)",
             "Madness {B}, draw a card.",
         )

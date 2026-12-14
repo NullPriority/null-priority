@@ -160,7 +160,7 @@ test("@browser-lifecycle links checked rules reasons to each affected printing a
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
   await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
-  await page.route("**/api/v1/me/deck-editor/check", (route) => {
+  await page.route("**/api/v1/me/deck-editor/check?coverage=true", (route) => {
     const body = route.request().postDataJSON();
     const affected_rows = body.entries.flatMap((entry: { name: string; board: string }, index: number) =>
       entry.name === "Mountain" && entry.board === "mainboard"
@@ -196,9 +196,9 @@ test("@browser-lifecycle links checked rules reasons to each affected printing a
   await editor.getByLabel("Filter cards, types, and tags").fill("Krenko");
   await expect(editor.getByRole("button", { name: /Mountain.*Mainboard/ })).toHaveCount(0);
   await workspace.getByRole("button", { name: "Check legality and card coverage", exact: true }).click();
-  const overview = workspace.getByRole("complementary", { name: "Deck overview" });
+  const overview = workspace.getByRole("region", { name: "Current checks" });
   await expect(overview.getByText("Rules review needed", { exact: true })).toBeVisible();
-  await overview.getByText("2 entries need rules review", { exact: true }).click();
+  await expect(overview.getByText("2 entries need rules review", { exact: true })).toBeVisible();
   const review = overview.getByRole("list", { name: "Deck entries needing rules review" });
   await expect(review.getByText("Casting cost needs additional rules support", { exact: true })).toHaveCount(2);
   const first = review.getByRole("button", { name: "Mountain · Mainboard · M21 #269", exact: true });
@@ -1357,6 +1357,12 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   await expect(editor.getByRole("button", { name: /copies Sol Ring Mainboard/ })).toBeVisible();
   await expect(editor.getByRole("button", { name: /copies Arcane Signet Mainboard/ })).toHaveCount(0);
   await expect(workspace.getByText(/Unsaved changes/, { exact: false }).first()).toBeVisible();
+  const saving = page.waitForResponse(response => response.url().endsWith("/me/decks/draft"));
+  await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  const saved = await (await saving).json();
+  expect(saved.deck.draft.revision).toBe(2);
+  const library = await page.evaluate(async () => (await fetch("/api/v1/me/decks")).json());
+  expect(library.decks.map((row: { id: string }) => row.id)).toEqual([saved.deck.id]);
 });
 
 test("@browser-lifecycle discovers exact token variants and saves a chosen printing", async ({ page }) => {

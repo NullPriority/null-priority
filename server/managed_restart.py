@@ -72,7 +72,7 @@ class RestartControl:
             return self._response(202)
         runtime = request.app.state.runtime
         if self.writers or runtime is None or not runtime.can_restart():
-            raise HTTPException(409, "Wait for writes to finish and pause active games before restarting")
+            raise HTTPException(409, "Wait for writes and new room starts to finish before restarting")
         # Admission and this transition run on the same ASGI event loop.
         self.draining = True
         LOG.info("Operator requested a graceful restart of generation %s", self.generation)
@@ -178,3 +178,48 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def serve_local_release(server, directory: Path) -> None:
+    """Use a process-specific control file accessible only to the local operator.
+
+    Import the next release before asking the incumbent to drain. Never
+    enter the new application lifespan while the previous owner can write.
+    """
+    from time import monotonic, sleep
+
+    pid = os.getpid()
+    ready = directory / f"standby-{pid}"
+    gate = directory / f"activate-{pid}"
+    drain = directory / f"drain-{pid}"
+    stopped = directory / f"drained-{pid}"
+    # A reused pid must not consume an old command.
+    for path in (ready, gate, drain, stopped):
+        path.unlink(missing_ok=True)
+    if os.environ.get("NULL_PRIORITY_STANDBY") == "1":
+        ready.touch(exist_ok=False)
+        try:
+            deadline = monotonic() + 180
+            while not gate.exists():
+                if monotonic() >= deadline:
+                    raise SystemExit("Release activation timed out")
+                sleep(.05)
+            gate.unlink()
+        finally:
+            ready.unlink(missing_ok=True)
+
+    requested = threading.Event()
+
+    def watch():
+        while not server.should_exit:
+            if server.started and drain.is_file():
+                drain.unlink()
+                requested.set()
+                server.should_exit = True
+                return
+            sleep(.1)
+
+    threading.Thread(target=watch, daemon=True, name="release-handoff").start()
+    server.run()
+    if requested.is_set() and server.started and not server.force_exit and not server.lifespan.shutdown_failed:
+        stopped.touch(exist_ok=False)

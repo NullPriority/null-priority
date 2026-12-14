@@ -1366,6 +1366,8 @@ def commit_prepared_damage_batch(
     ring_trigger_items = ring_damage_stack_items(host, final_events)
     from .rules.first_own_turn_life_loss import first_own_turn_loss_player_before_commit
 
+    from .damage_prevention_aftermath import commit_prevention_mill
+    commit_prevention_mill(host, prepared.events, prepared.effects)
     aftermath_prepared, counter_changed = commit_immediate_counter_prevention(host, prepared.aftermath)
     first_loss_player = first_own_turn_loss_player_before_commit(host)
     committed = commit_damage_result_plan(host, result_plan)

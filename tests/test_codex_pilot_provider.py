@@ -320,6 +320,21 @@ class CodexPilotProviderTests(unittest.TestCase):
                     self.choose(**settings)
                 self.assertEqual(["model/list"], [method for method, _ in app.calls])
 
+    def test_pinned_global_instructions_only(self):
+        path = self.work / "AGENTS.md"
+        path.write_bytes(b"Approved host preferences")
+        approved = owner.sha256(path.read_bytes()).hexdigest()
+        with patch.dict(owner.os.environ, {"QUORUNE_CODEX_PILOT_AGENTS_SHA256": approved}):
+            self.use(thread_change={"instructionSources": [str(path)]})
+            self.choose()
+            for paths in ([str(path), "other"], ["other"], [str(path)]):
+                if paths == [str(path)]:
+                    path.write_bytes(b"Changed")
+                app = self.use(thread_change={"instructionSources": paths})
+                with self.assertRaises(owner.CodexPilotProviderError):
+                    self.choose()
+                self.assertNotIn("turn/start", [name for name, _ in app.calls])
+
     def test_wrong_thread_effort_model_or_tier_never_starts_a_turn(self):
         for change in ({"thread": {"id": _FOREIGN, "ephemeral": False}}, {"model": "different-model"},
                        {"serviceTier": "ultrafast"}, {"reasoningEffort": "low"},

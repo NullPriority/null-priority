@@ -534,6 +534,9 @@ def event_outcome_runtime_dependencies(program):
         return dependencies
     from .dragon_graveyard_search_copy import dragon_graveyard_copy_search_runtime_dependencies
 
+    from .search_source_counter import runtime_dependencies as search_counter_runtime
+    if dependencies := search_counter_runtime(program):
+        return dependencies
     if dependencies := dragon_graveyard_copy_search_runtime_dependencies(program):
         return dependencies
     if dependencies := opponent_color_extra_turn_runtime_dependencies(program):

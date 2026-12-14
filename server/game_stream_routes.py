@@ -68,6 +68,32 @@ def _stream_credentials(websocket: WebSocket) -> tuple[str, str | None, str | No
     return token, tab_id, protocol if token else None, display_text
 
 
+async def scoped_game_packet(runtime: ServerRuntime, game_id: str, guest_id: str, token: str,
+                             *, full: bool, cursor: str = "network:http") -> dict[str, Any]:
+    """Use the same membership and spectator delay for snapshots and bug reports."""
+    membership = runtime.store.game_membership(game_id, guest_id)
+    if runtime.delayed_delivery(game_id, guest_id, membership):
+        runtime.warm_delayed_game(game_id)
+        return runtime.spectator_delay.state(game_id)
+    principal = "spectator" if membership["spectator"] else f"pilot:{membership['seat']}"
+    cursor_key = f"{cursor}:{principal}"
+    if game_id in runtime.resident_commands:
+        capture = await runtime.observe_resident_game(
+            game_id, token, guest_id, membership, cursor_key, full=full,
+        )
+    else:
+        actor = await runtime.actor(game_id)
+        capture = await actor.observe(
+            principal, full=full, cursor_key=cursor_key,
+            include_lifecycle=True, include_token_art=True,
+        )
+    game = runtime.describe_game(game_id, guest_id, capture["lifecycle"])
+    if game["spectator"] != membership["spectator"] or game["seat"] != membership["seat"]:
+        raise StoreForbidden("Game membership changed during the observation")
+    art = capture.get("token_art")
+    return {"packet": capture["packet"], "game": game, **({"token_art": art} if art else {})}
+
+
 async def _close_stream_access_lost(websocket: WebSocket) -> None:
     await websocket.send_json({
         "type": "terminal",

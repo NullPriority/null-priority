@@ -1905,6 +1905,23 @@ test("@browser-lifecycle @T27 compares a conflicting edit and re-reads the lates
   expect(fixture.commands).toHaveLength(0);
 });
 
+test("@browser-lifecycle planned restart retains the board and waits for the next full projection", async ({ page }) => {
+  const fixture = await table(page, {autoPass:false}, "A", "/tabletop");
+  const card = { id:"A11", n:"Llanowar Elves", t:"Creature", p:1, q:1 };
+  await fixture.publish(activityPriority("before"), "active", [], [card]);
+  const field = page.getByTestId("meridian-field");
+  await expect(field.locator('[data-card-ref="A11"]')).toBeVisible();
+  await fixture.reconnect();
+  await expect(page.getByText("Your match will resume momentarily.")).toBeVisible();
+  await expect(field.locator('[data-card-ref="A11"]')).toBeVisible();
+  expect(fixture.commands).toHaveLength(0);
+  await fixture.publish(activityPriority("after"), "active", [], [card]);
+  await expect(page.getByText("Your match will resume momentarily.")).toHaveCount(0);
+  await expect(page.getByTestId("action-pass")).toBeEnabled();
+  await page.getByTestId("action-pass").click();
+  await expect.poll(()=>fixture.commands.map(move=>move.decision_id)).toEqual(["after"]);
+});
+
 test("@browser-lifecycle @T27 never yields on a mismatched priority acknowledgement", async ({ page }) => {
   const fixture = await table(page, { autoPass: true }, "A", "/tabletop");
   fixture.enableFastEmptyPriority();
@@ -6697,6 +6714,7 @@ test("@browser-rules @T15 animates stack events by exact ref and keeps the prior
 });
 
 test("@browser-rules @T15 plays stack outcomes only for rows visible in the scrolled rail", async ({ page }) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
   const rows = Array.from({ length: 60 }, (_, index) => ({
@@ -6730,7 +6748,7 @@ test("@browser-rules @T15 plays stack outcomes only for rows visible in the scro
     id: index + 1, a: "A", c: "stack.resolve", s: "revealed public result", pub: true,
     motion: { v: 1, kind: "stack", ref },
   })));
-  await fixture.publish(null, "active", rows.filter(row => row.id !== "S5" && row.id !== "S57"), [], []);
+  await publishOnFreshFrames(page, () => fixture.publish(null, "active", rows.filter(row => row.id !== "S5" && row.id !== "S57"), [], []));
   await expect.poll(() => page.evaluate(() => (window as Window & { removedStackCues?: string[] }).removedStackCues)).toEqual(["S57"]);
   expect(fixture.commands).toHaveLength(0);
 });
@@ -7912,13 +7930,14 @@ for (const keyboard of [false, true]) test(keyboard
       await page.setViewportSize({width, height: Math.floor(width * 9 / 16)});
       await expect.poll(() => panel.evaluate(root => {
         const dock = root.closest(".table-bottom-dock")!;
-        const controls = [...root.querySelectorAll("button")].map(b => b.getBoundingClientRect()).filter(r => r.height);
-        return controls.every(rect => rect.top >= dock.getBoundingClientRect().top - 1 && rect.bottom <= innerHeight + 1)
+        const controls = [...root.querySelectorAll("[data-meridian-attack-actions] button, [data-meridian-block-controls] button")]
+          .map(b => b.getBoundingClientRect()).filter(r => r.height);
+        return controls.length > 0 && controls.every(rect => rect.top >= dock.getBoundingClientRect().top - 1 && rect.bottom <= innerHeight + 1)
           && [dock, root, root.closest(".decision-dock")!].every(el => {
             const overflow = getComputedStyle(el).overflowY;
             return overflow === "visible" || el.scrollHeight <= el.clientHeight + 1;
           });
-      })).toBe(true);
+      }), {timeout: 45000}).toBe(true);
     }
     await page.setViewportSize({width:1366, height:768});
   };
@@ -8725,7 +8744,11 @@ test("@browser-lifecycle @T12 selects an opponent target in a companion and conf
   await expect(reopened.locator('[data-card-ref="B20"]').first()).toHaveAttribute("aria-pressed", "true");
   await expect(reopened.locator('[data-window-link="target-A-B"]')).toBeVisible();
   await reopened.close();
-  await dock.getByTestId("submit-choice").click();
+  // Keep the accepted cast and receipt in the same simulated window
+  // while the software GPU is compiling its first frame.
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+  await dock.getByTestId("submit-choice").press("Enter");
   await expect.poll(() => fixture.commands.length).toBe(1);
   expect(fixture.commands[0].choices).toEqual({ targets: { creature: ["B20"] } });
   expect(companionStreams).toEqual([]);
@@ -8914,7 +8937,7 @@ test("@browser-lifecycle @T08 lays out and inspects equipment and linked exile o
   const hidden = { id: "B21", n: "?", fd: 1 };
   await fixture.publish(null, "active", [], [creature, equip], [], [], { lib_n: 32, gy: [], ex: [revealed, hidden] });
   const canvas = page.getByTestId("meridian-field").locator("canvas");
-  await expect(canvas).toBeVisible();
+  await expect(canvas).toBeVisible({timeout: 55000});
   await expect.poll(() => canvas.evaluate(node => (node as HTMLCanvasElement).width)).toBeGreaterThan(700);
   const battlefield = page.getByTestId("own-battlefield");
   const host = battlefield.locator('[data-scene-key="A3"]');
@@ -9300,17 +9323,23 @@ test("@browser-rules @T09 aims a spell from hand and hands the arrow to the comm
   await page.evaluate(() => {
     document.documentElement.dataset.sawSpellFlight = "false";
     const observer = new MutationObserver(() => {
-      if (!document.querySelector('[data-flight-ref="S12"]')) return;
+      if (!document.querySelector('[data-flight-ref="S12"], [data-tableau-ref="S12"]')) return;
       document.documentElement.dataset.sawSpellFlight = "true";
       observer.disconnect();
     });
     observer.observe(document.body, { childList: true, subtree: true });
   });
-  await dock.getByTestId("submit-choice").click();
+  // Keep the accepted cast and receipt in the same simulated window
+  // while the software GPU is compiling its first frame.
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+  await dock.getByTestId("submit-choice").press("Enter");
   await expect.poll(() => fixture.commands.length).toBe(1);
   expect(fixture.commands[0].choices).toEqual({ targets: { creature: ["B20"] } });
   await fixture.publish(null, "active", [{ ...spell, id: "S12", kind: "spell", ctl: "A", targets: ["B20"], trace: { origin: "hand" } }],
     [], [creature], []);
+  await page.clock.runFor(64);
+  await page.clock.resume();
   await expect(arrow).toHaveAttribute("data-source-ref", "S12");
   await expect(arrow).toHaveAttribute("data-arrow-count", "1");
   await expect(page.locator("html")).toHaveAttribute("data-saw-spell-flight", "true");

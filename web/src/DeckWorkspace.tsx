@@ -10,7 +10,7 @@ import { blankDeckImport, DeckWorkspaceImport, workspaceDeckOrigin, type DeckImp
 import { DeckExport } from "./DeckExport";
 import { DeckAppearance } from "./tabletop/DeckStyleStudio";
 import { readLook, saveLook } from "./tabletop/deckAppearance";
-import { DeckWorkspaceOverview } from "./DeckWorkspaceOverview";
+import { DeckWorkspaceOverview, DeckCheckResults } from "./DeckWorkspaceOverview";
 import { DeckRevisionSummary } from "./DeckWorkspaceComparison";
 import { DeckWorkspaceShare } from "./DeckWorkspaceShare";
 import { DeckPerformancePanel } from "./DeckPerformance";
@@ -313,7 +313,7 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
       if (action === "check") {
         setImportCheck(undefined);
         setImportCheckError(undefined);
-        const result = await api.checkWorkspaceDeck(draft);
+        const result = await api.checkWorkspaceDeck(draft, undefined, true);
         setOpenedCheck({ snapshot, result });
         setStatus("Deck checks updated.");
       } else {
@@ -519,6 +519,11 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
           onClick={() => void perform("submit")}>{busy === "submit" ? "Opening lobby…" : "Check and start a lobby"}</button>
       </div>}
     </header>
+    {commanderFormat && Boolean(check || checkingImport || importCheckError?.snapshot === snapshot) && <DeckCheckResults entries={entries} check={check} checking={checkingImport}
+          checkProblem={importCheckError?.snapshot === snapshot ? importCheckError.message : undefined} onReviewRow={(index) => {
+          setRulesFocus({ index, snapshot });
+          setView("visual");
+        }} />}
     <dialog ref={removalDialog} className="deck-removal-dialog" aria-labelledby={removalTitle}
       aria-describedby={removalDescription} onClose={() => removalTrigger.current?.focus()}
       onCancel={(event) => { if (running.current) event.preventDefault(); }}>
@@ -611,11 +616,7 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
                 ? replace ? "Draft contents replaced." : "Imported entries added."
                 : "Deck imported.");
             }} />}
-        {Boolean(revision || entries.length) && <DeckWorkspaceOverview entries={entries} details={details} check={check} checking={checkingImport}
-          checkProblem={importCheckError?.snapshot === snapshot ? importCheckError.message : undefined} onReviewRow={(index) => {
-          setRulesFocus({ index, snapshot });
-          setView("visual");
-        }} />}
+        {Boolean(revision || entries.length) && <DeckWorkspaceOverview entries={entries} details={details} />}
       </div>
     </fieldset>
     {view === "visual" && revision && !archived && !contentDirty &&

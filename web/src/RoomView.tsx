@@ -559,7 +559,16 @@ export function RoomView({
     }
     warmScore(worldFor(room.room_id, environment));
   }, [meridian, guest.guest_id, room.game_id, room.room_id, look?.environment]);
+  const submitted = room.seats.filter(seat => seat.deck);
+  const incomplete = submitted.filter(seat => seat.deck?.coverage_complete === false);
+  const pending = submitted.filter(seat => seat.deck?.coverage_complete === undefined);
   const seating = <>
+    {owner && room.status === "open" && submitted.length > 0 &&
+      <div className="room-coverage" role="status">
+        <strong>{submitted.length - incomplete.length - pending.length} of {submitted.length} submitted decks have full card coverage</strong>
+        {incomplete.length > 0 && <span>Missing coverage · {incomplete.map(s => "Seat " + s.seat).join(", ")}</span>}
+        {pending.length > 0 && <span>Coverage unverified · {pending.map(s => "Seat " + s.seat).join(", ")}</span>}
+      </div>}
     <section aria-label={meridian ? "Table seats" : undefined} className={`seat-row seats-${room.seat_count}`}>
       {room.seats.map((seat) => {
         const figure = (seat.mine && !seat.codex && localFigure) || defaultFigure(seat.seat);

@@ -26,7 +26,7 @@ from ..library_search_model import (
     TARGET_NAME_LIBRARY_SEARCH_VERSION, TARGET_NAME_MULTIZONE_EXILE_VERSION,
     TARGET_PLAYER_BASIC_LAND_SEARCH_VERSION,
     PRIVATE_SEARCH_RANDOM_DISCARD_VERSION,
-    DRAGON_GRAVEYARD_COPY_SEARCH_VERSION,
+    DRAGON_GRAVEYARD_COPY_SEARCH_VERSION, SEARCH_SOURCE_COUNTER_VERSION,
     SEARCH_ALTERNATIVES, EMPTY_SHARED_COLOR_SEARCH_FIELD, EMPTY_SOURCE_POWER_SEARCH_FIELD,
     is_bargain_search_effect, is_up_to_two_forest_search,
     AnyNumberCreatureSubtypeSearch, AnyNumberTappedLandTypeSearch, ANY_NUMBER_TAPPED_LAND_TYPE_VERSION,
@@ -106,7 +106,7 @@ def validate_semantic_search_response(effect: Mapping[str, Any], response: Mappi
         or not isinstance(response.get("search_cards", ()), (list, tuple))
     ):
         raise GameRuleError("Choose only the offered basic land cards or an empty selection")
-    if effect.get("schema_version") == DRAGON_GRAVEYARD_COPY_SEARCH_VERSION and (
+    if effect.get("schema_version") in (DRAGON_GRAVEYARD_COPY_SEARCH_VERSION, SEARCH_SOURCE_COUNTER_VERSION) and (
         set(response) - {"action", "choice_schema", "search_cards"}
         or ("search_cards" in response and response["search_cards"] is None)
     ):
@@ -424,6 +424,15 @@ def validate_semantic_search_descriptor(effect: Mapping[str, Any]) -> None:
             raise GameRuleError(str(exc)) from exc
         return
     if _validate_linked_and_paid_search(effect):
+        return
+    if effect.get("schema_version") == SEARCH_SOURCE_COUNTER_VERSION:
+        from ..rules.search_source_counter import validate
+        try:
+            validate({k: v for k, v in effect.items()
+                      if k not in {_SEARCH_COMPLETION_FIELD, _REPLACEMENT_SELECTIONS_FIELD}},
+                     effect.get("searching_player"))
+        except (ValueError, TypeError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
         return
     if effect.get("schema_version") == DRAGON_GRAVEYARD_COPY_SEARCH_VERSION:
         from ..rules.dragon_graveyard_search_copy import validate_dragon_graveyard_copy_search

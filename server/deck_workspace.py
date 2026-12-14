@@ -30,7 +30,7 @@ from .deck_discovery import (
     PORTABLE_DECK_MAX_BYTES, PUBLIC_DECK_MAX_PAGE, PUBLICATION_NOTE_LIMIT, DeckPublicationKind, add_commander_art,
 )
 from .deck_primers import PrimerVisibility
-from .deck_readiness import assess_deck, compact_deck_preflight
+from .deck_readiness import assess_deck, compact_deck_preflight, queue_checked_cards
 from .deck_tokens import artwork_deck_definition, deck_tokens, resolve_saved_deck_card
 from .deck_share import register_deck_share_routes
 from .permissions import has_permission, require_live_permission
@@ -269,6 +269,7 @@ def _check_definition(runtime, owner: str, body: WorkspaceDraft, *, coverage: bo
         preflight = None
         if coverage:
             report = assess_deck(runtime.card_db, deck, retained_snapshots=runtime.retained_card_databases)
+            queue_checked_cards(runtime.store.path, report)
             preflight = compact_deck_preflight(report, workspace_entries=deck.entries)
         return {"issues": issues, "legality_issues": legality, "preflight": preflight}
     if checked_revision is not None:
@@ -277,6 +278,7 @@ def _check_definition(runtime, owner: str, body: WorkspaceDraft, *, coverage: bo
         )
     else:
         preflight, _prepared = runtime.room_rules.review_deck(deck, retained_snapshots=runtime.retained_card_databases)
+    queue_checked_cards(runtime.store.path, preflight)
     return {
         "issues": [],
         "legality_issues": [],
