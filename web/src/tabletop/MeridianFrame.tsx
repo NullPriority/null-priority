@@ -18,6 +18,7 @@ import { MeridianBattlefieldGroup, type GroupManaAction } from "./MeridianBattle
 import { useHitReadout } from "./motion/useHitReadout";
 import type { useLoopPlayback } from "../useLoopPlayback";
 import { useSeatReflow } from "./useSeatReflow";
+import { useTapLabels } from "./motion/useTapLabels";
 import { useRemovalLayout } from "./motion/useRemovalLayout";
 import { useMeridianAudio } from "./audio/useMeridianAudio";
 import type { CombatMotion } from "./renderingOptions";
@@ -279,6 +280,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
   }, [size, present, visiblePages, navigation, perspective, compact, ultrawide, opponent?.id, handClearance, pair, watching, followed, grid]);
   const survivors = useSeatReflow(settledLayout,animatedMotion,size,!flat && !captured && !preview && !compact);
   const layout = useRemovalLayout(survivors, animatedMotion, !flat && !captured && !preview);
+  useTapLabels(anchors.current, flat || preview ? undefined : animatedMotion, layout, size, perspective);
   useMeridianAudio({ field, board: preview ? undefined : boardMotion, observation: seatObservation, world, effects,
     volley: motionEnabled ? volley : undefined,
     layout, width: size.width, animated: motionEnabled && !flat, contacts: combatMotion !== "amount" });

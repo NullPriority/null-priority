@@ -41553,7 +41553,7 @@
       ]
     },
     "production": {
-      "file_count": 4540,
+      "file_count": 4541,
       "largest_functions_and_methods": [
         {
           "end_line": 1900,
@@ -41886,7 +41886,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 722658,
+      "logical_lines": 722754,
       "methods": {
         "dunder": 1596,
         "private": 1499,
@@ -42983,8 +42983,8 @@
           "file": "web/src/tabletop/MeridianFrame.tsx",
           "functions_and_methods": null,
           "language": "web",
-          "logical_lines": 802,
-          "physical_lines": 849
+          "logical_lines": 804,
+          "physical_lines": 851
         },
         {
           "file": "quorune/damage_prevention_creation.py",
@@ -49224,6 +49224,13 @@
           "physical_lines": 180
         },
         {
+          "file": "web/src/tabletop/scene/useTapMotion.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 168,
+          "physical_lines": 186
+        },
+        {
           "file": "quorune/compiler/source_combat_trigger_results.py",
           "functions_and_methods": 5,
           "language": "python",
@@ -50790,13 +50797,6 @@
           "language": "web",
           "logical_lines": 140,
           "physical_lines": 151
-        },
-        {
-          "file": "web/src/tabletop/scene/useTapMotion.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 140,
-          "physical_lines": 157
         },
         {
           "file": "quorune/bestow.py",
@@ -61201,6 +61201,13 @@
           "physical_lines": 67
         },
         {
+          "file": "web/src/tabletop/motion/useTapLabels.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 63,
+          "physical_lines": 71
+        },
+        {
           "file": "web/src/tabletop/scene/atlas/tideDial.ts",
           "functions_and_methods": null,
           "language": "web",
@@ -64918,6 +64925,13 @@
           "physical_lines": 59
         },
         {
+          "file": "web/src/tabletop/motion/planTapMotion.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 47,
+          "physical_lines": 54
+        },
+        {
           "file": "web/src/tabletop/scene/atlas/moonSkip.ts",
           "functions_and_methods": null,
           "language": "web",
@@ -65602,13 +65616,6 @@
           "language": "web",
           "logical_lines": 44,
           "physical_lines": 47
-        },
-        {
-          "file": "web/src/tabletop/motion/planTapMotion.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 44,
-          "physical_lines": 50
         },
         {
           "file": "web/src/tabletop/motion/publicSpellTitle.ts",
@@ -74096,7 +74103,7 @@
           "physical_lines": 1650
         }
       ],
-      "physical_lines": 821677,
+      "physical_lines": 821783,
       "python_file_count": 3990,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -74115,7 +74122,7 @@
         ]
       },
       "top_level_functions": 22474,
-      "web_file_count": 550
+      "web_file_count": 551
     },
     "runtime_oracle_text_access": {
       "accesses": [
@@ -131556,7 +131563,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "1f69e2a495641f071b77644c38357bcc4fbc6db492885c40b4af4c8d54022fa1",
+      "fingerprint": "75776d297d42e9098459226ef495ec4b95a812d90a65c99242ee5eb3037f75d2",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {

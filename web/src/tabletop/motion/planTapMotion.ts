@@ -2,7 +2,12 @@ import { list, record } from "../../choices.ts";
 import type { JsonValue } from "../../generated/protocol.ts";
 import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } from "./planCues.ts";
 
-export const tapDuration = 385;
+export const tapDuration = 465;
+
+export function tapProgress(elapsed: number) {
+  const t = Math.min(1, Math.max(0, elapsed / tapDuration));
+  return t * t * (3 - 2 * t);
+}
 
 type TapState = { seat: string; face: string; tapped: boolean };
 export type TapPose = { x: number; z: number; yaw: number };
@@ -40,8 +45,7 @@ export function changedBattlefieldTaps(previous: BoardMotion, current: BoardMoti
 export function sampleTapPose(from: TapPose, to: TapPose, elapsed: number): TapPose {
   if (elapsed <= 0) return from;
   if (elapsed >= tapDuration) return to;
-  const t = elapsed / tapDuration;
-  const ease = t * t * (3 - 2 * t);
+  const ease = tapProgress(elapsed);
   return {
     x: from.x + (to.x - from.x) * ease,
     z: from.z + (to.z - from.z) * ease,
