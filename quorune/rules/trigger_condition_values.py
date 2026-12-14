@@ -83,6 +83,11 @@ def _extended_action_condition_actual(host,condition,*,source,context):
         from .event_subscriptions import LEGENDARY_LAND_PLAY_FIELD, committed_legendary_land_play
         from .monarch_capability_shapes import OPPONENT_MONARCH_UPKEEP_FIELD, opponent_monarch_condition_holds
 
+        if field == "dealt_to_entry_pair":
+            from .paired_damage_loss import condition as pair_condition, other_player
+            if condition != pair_condition() or condition["value"] is not True:
+                raise ValueError("Invalid linked damage observation")
+            return True, other_player(host, source, context) is not None
         if field == LEGENDARY_LAND_PLAY_FIELD:
             return True, committed_legendary_land_play(host, condition, source, context)
         if field == OPPONENT_MONARCH_UPKEEP_FIELD:

@@ -313,10 +313,10 @@ export function BattlefieldAttackControls({ attack, view, labelFor, detached, on
       secondary={!guided && <>
         <button type="button" disabled={!attack.canAttackWithAll} onClick={attack.attackWithAll}>Attack All</button>
         <button type="button" disabled={!attack.enabled || !attack.canPass}
-          title={attack.canPass ? undefined : "An attack is required."} onClick={attack.clear}>No Attacks</button>
+          title={attack.canPass ? undefined : "An attack is required."} onClick={() => attack.confirm(true)}>No Attacks</button>
       </>}
       primary={<button type="submit" data-testid="submit-choice" aria-describedby={instruction ? messageId : undefined}
-        disabled={!attack.enabled || attack.pendingDefender || !attack.count && (guided || !attack.canPass)}>{guided && !attack.count ? "Confirm attacker" : submitLabel}</button>}
+        disabled={!attack.enabled || attack.pendingDefender || !attack.count}>{!attack.count ? (guided ? "Confirm attacker" : "Confirm attackers") : submitLabel}</button>}
     /> : <div className="battlefield-attack-confirm">
       <button type="button" className="secondary-button" disabled={!attack.canAttackWithAll}
         onClick={attack.attackWithAll}>Attack with all creatures</button>

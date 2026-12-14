@@ -31,6 +31,7 @@ import { TurnClockControls } from "./TurnClock";
 import { PriorityControls } from "./PriorityControls";
 import { PriorityActionMenu } from "./PriorityActionMenu";
 import { TableResizeHandle } from "./TableResizeHandle";
+import { requiresManaPaymentChoice } from "./tableAutomation";
 import { useTablePriorityLoop } from "./useTablePriority";
 import { attachedBattlefieldCards, PlayerBoard } from "./PlayerBoard";
 import { StackPanel } from "./StackPanel";
@@ -68,6 +69,9 @@ import {
   withoutPriorityActivityStops, withoutPriorityStops,
 } from "./tablePreferences";
 import { LiveLesson, useGuidedPass, useLiveLesson } from "./tutorials/gameplay/LiveLesson";
+// Choice surfaces can be ready before the lazy battlefield mounts.
+import "./tabletop/meridianFrame.module.css";
+import "./tabletop/seatFeedback.module.css";
 import { useTableArrival } from "./tabletop/useTableArrival";
 import { TerrainBridge } from "./tabletop/scene/TerrainBridge";
 import { useGameStops, stopPreset } from "./table/session/useGameStops";
@@ -97,7 +101,7 @@ import { SessionStagedChoice } from "./table/session/SessionStagedChoice";
 import { useMatchLifecycleActions } from "./table/session/useMatchLifecycleActions";
 import { useSpellTravel } from "./tabletop/useSpellTravel";
 import { useArrivalAppearance } from "./tabletop/arrivalAppearance";
-import { useCosmeticRoster, useDeckLook, useMatchSleeve } from "./tabletop/deckAppearance";
+import { useBoardSeed, useCosmeticRoster, useDeckLook, useMatchSleeve } from "./tabletop/deckAppearance";
 import { codexCosmetics } from "./tabletop/codexCosmetics";
 import { worldFor, worlds, worldIds, worldSetting } from "./tabletop/scene/worlds";
 import { useMeridianDeviceOptions } from "./tabletop/renderingOptions";
@@ -144,7 +148,8 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   const stylePreset = useDeckLook(guest.guest_id, gameId);
   const deckLook = view?.principal.startsWith("pilot:") ? stylePreset : undefined;
   const deviceOptions = useMeridianDeviceOptions(guest.guest_id, tabletop, deckLook);
-  useTableArrival(tabletop, deviceOptions.scene, worldFor(gameId, deviceOptions.environment));
+  const tableWorld = worldFor(useBoardSeed(guest.guest_id, gameId), deviceOptions.environment);
+  useTableArrival(tabletop, deviceOptions.scene, tableWorld);
   const spellTravel = useSpellTravel(gameId, view, tabletop && deviceOptions.motion);
   const arrivalAppearance = useArrivalAppearance(deckLook?.entry);
   const boardAttachments = useMemo(() => attachedBattlefieldCards(asRecord(view?.state.players)), [view?.state.players]);
@@ -154,6 +159,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   const [acceptedStream, setAcceptedStream] = useState(0);
   const [figures, setFigures] = useState<Record<string, Figure>>({});
   const roomRoster = useCosmeticRoster(guest.guest_id, gameId);
+  const showEmotes = useRef<((anchor: HTMLElement) => void) | null>(null);
   const [seatEmotes, setSeatEmotes] = useState<readonly SeatEmote[]>([]);
   const compareRequested = import.meta.env.DEV && new URLSearchParams(window.location.search).get("compare") === "1";
   const comparison = useMemo(() => compareRequested && view ? selectTableSnapshot(gameId, view, acceptedStream) : null,
@@ -307,7 +313,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   const abilityOnField = Boolean(abilityRef && view && asList(asRecord(asRecord(view.state.players)[detectedLoopSeat]).bf)
     .some(card => asRecord(card).id === abilityRef));
   const holdForAbility = abilityOnField && view?.decision?.legal_actions.some(action =>
-    action.action === "activate" && (action.source ?? action.card) === abilityRef && (!action.mana_ability || manualMana));
+    action.action === "activate" && (action.source ?? action.card) === abilityRef && (!action.mana_ability || manualMana || requiresManaPaymentChoice(action)));
   useLayoutEffect(() => {
     if (abilityRef && (!abilityOnField || !liveDecision || !tabletop)) setAbilityRef(undefined);
   }, [abilityRef, abilityOnField, liveDecision, tabletop, rewindTimeline]);
@@ -429,7 +435,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
         setAbilityRef(String(asRecord(card).id));
         return;
       }
-      chooseAction(actions[0], opener, !actions[0].mana_ability && actions[0].from !== "hand");
+      chooseAction(actions[0], opener, (!actions[0].mana_ability || requiresManaPaymentChoice(actions[0])) && actions[0].from !== "hand");
       return;
     }
     if (actions.length === 1) {
@@ -486,7 +492,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   // Wait for the public projection if the lifecycle update changes the role first.
   if (tabletop && view && (departedPilot || (isSpectator && view.principal !== "spectator")) && connection !== "STOPPED") {
     return <main className="loading-screen" style={{position:"relative",isolation:"isolate",overflow:"hidden"}}>
-      {deviceOptions.scene && <TerrainBridge world={worldFor(gameId,deviceOptions.environment)} />}
+      {deviceOptions.scene && <TerrainBridge world={tableWorld} />}
       <p role="status">Synchronizing the public table…</p>
       <button type="button" onClick={onExit}>Return to lobby</button>
     </main>;
@@ -597,7 +603,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   } : null;
   const actionsForCard = (ref: string) => zoneOffers.get(ref)?.actions ?? cardActions.filter((action) =>
     String(action.card ?? action.source ?? "") === ref
-    && (action.mana_ability !== true || manualMana),
+    && (action.mana_ability !== true || manualMana || requiresManaPaymentChoice(action)),
   );
   const fan = tabletop ? selectHandFan(hand, zoneOffers, previousOffers.current, ownSeat, actionsForCard, view.definitions) : null;
   function freshFanEntry(ref: string, at: TableEpoch) {
@@ -841,7 +847,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
   const talkTools = <>
         {tabletop && priorityTools}
         <TableEmotes key={gameId} gameId={gameId} viewerId={guest.guest_id} meridian={tabletop}
-          compact={foldTools} onPreviewLayout={setPreviewCompact}
+          avatarMenu={showEmotes} compact={foldTools} onPreviewLayout={setPreviewCompact}
           deckFigure={tabletop ? deckLook?.figure : undefined}
           active={connection === "LIVE" && (lifecycle?.status === "active" || lifecycle?.status === "paused")}
           seat={isSpectator ? undefined : lifecycle?.seat ?? undefined} seats={orderedPlayers.map(([seat]) => seat)}
@@ -1079,14 +1085,14 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
       {!tabletop && <TableMotion key={gameId} view={view} ownSeat={ownSeat} />}
       {tabletop ? <Suspense fallback={<div role="status">Preparing the battlefield…</div>}>
         {!loopPlayback && lifecycle?.status==="complete" && lifecycle.winner && !lifecycle.draw
-          ? <MeridianFinale key={gameId} world={worldFor(gameId,deviceOptions.environment)} motion={deviceOptions.motion} />
+          ? <MeridianFinale key={gameId} world={tableWorld} motion={deviceOptions.motion} />
           : <MeridianFrame inspectSpell={id => {
             const item = stack.find(value => asRecord(value).id === id);
             if (!item) return;
             setStackMinimized(false);
             setInspectedCard(item);
             setTraceStackId(id);
-          }} playback={loopPlayback} combatMotion={deviceOptions.combatMotion} effects={deviceOptions.effects} world={worldFor(gameId, deviceOptions.environment)} seats={sceneSeats} ownSeat={ownSeat} sleeve={sleeve} botSleeves={botSleeves} out={outSeats(view).filter(seat => (loopPlayback?.lives.get(seat.id) ?? 0) <= 0 && loopPlayback?.leaving !== seat.id)} watching={isSpectator} arrivalStyle={arrivalAppearance.style}
+          }} playback={loopPlayback} combatMotion={deviceOptions.combatMotion} effects={deviceOptions.effects} world={tableWorld} seats={sceneSeats} ownSeat={ownSeat} sleeve={sleeve} botSleeves={botSleeves} out={outSeats(view).filter(seat => (loopPlayback?.lives.get(seat.id) ?? 0) <= 0 && loopPlayback?.leaving !== seat.id)} watching={isSpectator} arrivalStyle={arrivalAppearance.style}
           openingSeats={turnPresentation.turnSequence === 0 ? waitingSeats : undefined}
           reconnectingSeats={lifecycle?.reconnecting_seats}
           sceneEnabled={deviceOptions.scene} motionEnabled={deviceOptions.motion} inspect={inspectBoard} groupMana={groupMana.forPlacement}
@@ -1109,13 +1115,13 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
             : undefined}
           directMana={manualMana && !fieldSelection && !isSpectator && !loopPlayback ? ref => {
             const offers = actionsForCard(ref);
-            return offers.length === 1 && (offers[0].mana_ability === true || offers[0].action === "undo_mana");
+            return offers.length === 1 && !requiresManaPaymentChoice(offers[0]) && (offers[0].mana_ability === true || offers[0].action === "undo_mana");
           } : undefined}
           activate={(placement, individual, singleClick) => {
             if (loopPlayback) return;
             if (singleClick && !fieldSelection && !placement.zone && !individual && placement.card) {
               const offered = actionsForCard(placement.card.id);
-              if (offered.length && offered.every(action => action.mana_ability || action.action === "undo_mana")) {
+              if (offered.length && offered.every(action => (action.mana_ability && !requiresManaPaymentChoice(action)) || action.action === "undo_mana")) {
                 setInspectedCard(visibleCards.get(placement.card.id) ?? null);
                 return;
               }
@@ -1134,6 +1140,8 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
             if (loopPlayback) return;
             if (asList(asRecord(players[seat]).known_hand).length) setZoneBrowser({ seat, zone: "known_hand" });
           }}
+          openEmotes={liveDecision && !guidedTurn && !isSpectator && !meridianCombat && !fieldSelection
+            ? anchor => showEmotes.current?.(anchor) : undefined}
           targetSeat={seat => { if (fieldSelection?.refs.includes(seat)) fieldSelection.select(seat); }}
           handControls={floatingMana && <ManaPoolStatus pool={ownPlayer.mana} showEmpty={false} />}
           rail={loopPlayback
@@ -1371,7 +1379,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onExit, o
           ) : abilityCard && abilityRef ? (
             <PermanentAbilities card={abilityCard} view={view} waiting={!ownsMeridianChoice}
               actions={showCardActions && ownsMeridianChoice ? actionsForCard(abilityRef) : []}
-              close={() => setAbilityRef(undefined)} choose={(action, button) => chooseAction(action, button, !action.mana_ability)} />
+              close={() => setAbilityRef(undefined)} choose={(action, button) => chooseAction(action, button, !action.mana_ability || requiresManaPaymentChoice(action))} />
           ) : faceChoices ? (
             <CastFaceChoice offers={faceChoices} view={view} manual={manualMana} choose={chooseAction}
               cancel={()=>setActionChoices([])}/>

@@ -232,6 +232,12 @@ def _typed_condition_status(
             if host.state.active_player == seat
             else ("payable", None)
         )
+    if kind is ActivationConditionKind.RED_NONCOMBAT_FOUR:
+        from ...damage_turn_history import red_noncombat_damage
+        amount = red_noncombat_damage(host.state, seat)
+        if amount is None:
+            return "unresolved", "damage_history_unavailable"
+        return ("payable", None) if amount >= 4 else ("unavailable", "requires_four_red_noncombat_damage")
     if kind is ActivationConditionKind.TOKEN_CREATED_THIS_TURN:
         from ...turn_history import committed_token_count
 

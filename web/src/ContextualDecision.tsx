@@ -175,7 +175,11 @@ function StandardDecision({
   const visibleInspectedCards = inspectedCards.length ? projectedChoiceCards(view) : undefined;
   const inspectionAcknowledgment = inspectedCards.length > 0 && form.fields.length === 1 && field.name === "choice"
     && asList(field.options).length === 1 && asRecord(asList(field.options)[0]).value === "continue";
-  const isOptional = (operation === "offer_optional_effect" || operation === "offer_draw")
+  const counterOptions = asList(field?.options).map(asRecord);
+  const optionalCounter = operation === "offer_optional_counter_placement" && form.fields.length === 1
+    && field?.name === "choice" && counterOptions.length === 2 && counterOptions.every(o => o.available !== false)
+    && counterOptions.some(o => o.value === "put") && counterOptions.some(o => o.value === "decline");
+  const isOptional = (operation === "offer_optional_effect" || operation === "offer_draw" || optionalCounter)
     && field?.name === "choice" && Array.isArray(field.options) && field.options.length > 0;
   const exactBoolean = asList(field?.legal_values).filter((value): value is boolean => typeof value === "boolean");
   const binary = form.fields.length === 1 && field?.control === "boolean";
@@ -191,7 +195,9 @@ function StandardDecision({
     && exactBoolean.length === 1 && exactBoolean[0] === false;
   const gameId = asRecord(view.state.game).id;
   const triggerOrder = triggerOrderPreference(view, action, gameId);
-  const preferenceKey = (optionalPayment || optionalDraw) && gameId && trigger.cid && trigger.kind === "triggered_ability"
+  const rememberCounter = optionalCounter && view.principal === "pilot:" + decision.actor
+    && trigger.ctl === decision.actor && typeof trigger.label === "string" && !!trigger.label;
+  const preferenceKey = (optionalPayment || optionalDraw || rememberCounter) && gameId && trigger.cid && trigger.kind === "triggered_ability"
     ? `${TRIGGER_RESPONSE_PREFIX}${gameId}:${JSON.stringify([view.principal, decision.actor, trigger.cid, trigger.ctl, trigger.label, operation, decision.ctx.cost])}`
     : "";
   const namedDecision = ["state.legend", "battle.enter_protector", "state.battle_protector"].includes(decision.kind);
@@ -203,7 +209,8 @@ function StandardDecision({
   const topAccept=searchSpec.reveal===true?"Reveal and put on top":"Put on top";
   const simpleSearch=presentation?.docked && isSearch && field?.name==="search_cards"
     && context.title==="Choose cards from the search" && field.maximum===1;
-  const title = checkingLandEntry && land ? `How should ${cardName(land)} enter?`
+  const thoctar = optionalCounter && String(trigger.label ?? "").split(" — ")[0] === "Deathbringer Thoctar";
+  const title = thoctar ? "Put a +1/+1 counter on Deathbringer Thoctar?" : checkingLandEntry && land ? `How should ${cardName(land)} enter?`
     : simpleSearch ? (field.minimum===0?"Choose up to one ":"Choose one ") + searchNoun(asRecord(searchSpec.selector))
     : isCombat ? isAttack ? "Declare attackers" : "Select blockers"
       : visibleObjectLabel(String(context.title ?? decisionHeading(decision)), labelFor);
@@ -212,12 +219,12 @@ function StandardDecision({
     ? projectedChoiceCards(view).get(traceSource.ref) ?? trigger : trigger;
   const sourceName = typeof asRecord(sourceCard).cid === "string" ? cardName(sourceCard) : "";
   const sourceOffset = sourceName ? title.indexOf(sourceName) : -1;
-  const detail = isCombat
+  const detail = thoctar ? "" : isCombat
     ? isAttack ? "Choose a creature, then its defender." : `Defending seat ${decision.actor}. Assign each blocker to an incoming attacker.`
     : checkingLandEntry ? "" : simpleSearch && topSearch && !context.detail
       ? searchSpec.reveal === true ? "Reveal it and put it on top of your library." : "Put it on top of your library."
       : decision.kind === "trigger.order"
-      ? "Your top trigger resolves first within your group. Drag or use the arrows to reorder. Players add their groups in turn order, starting with the active player."
+      ? "Your top trigger resolves first within your group. Drag or use the arrows to reorder."
       : visibleObjectLabel(String(context.detail ?? decisionDetail(decision)), labelFor);
   function commit(next: ChoiceValues) {
     if (minimized) return;
@@ -257,7 +264,7 @@ function StandardDecision({
       if (refs.some((ref) => ref === undefined) || new Set(refs).size !== refs.length) return;
       next = { triggers: refs as string[] };
     } else {
-      if (!optionalPayment && !optionalDraw) return;
+      if (!optionalPayment && !optionalDraw && !rememberCounter) return;
       const saved = preferenceKey ? sessionStorage.getItem(preferenceKey) : null;
       const answer = unableToPay ? false : optionalValues.find((value) => JSON.stringify(value) === saved);
       if (answer === undefined) return;
@@ -267,7 +274,7 @@ function StandardDecision({
     if (triggerOrder && !recordAutomaticAttempt(JSON.stringify([gameId, view.principal, decision.id]))) return;
     automated.current = true;
     onSubmit(action, executableChoices(form, next), true);
-  }, [action, autoPass, decision.id, disabled, field, form, gameId, minimized, onSubmit, optionalDraw, optionalPayment,
+  }, [action, autoPass, decision.id, disabled, field, form, gameId, minimized, onSubmit, optionalDraw, optionalPayment, rememberCounter,
     optionalValues, preferenceKey, submitting, triggerOrder, unableToPay, view.principal, selectionChanged, lostSelection]);
   const save = (next: ChoiceValues) => {
     setValues(next);
@@ -293,7 +300,7 @@ function StandardDecision({
   }
 
   return <form className={`contextual-decision${isCombat ? " combat-decision" : ""}${binary || isOptional ? " compact-decision" : ""}${checkingLandEntry && !minimized ? " land-entry-decision" : ""}${decision.kind === "trigger.order" ? " trigger-order-decision" : ""}${isSearch ? " search-decision" : ""}`}
-    data-testid="contextual-decision" aria-label={title}
+    data-testid="contextual-decision" data-optional-counter={optionalCounter || undefined} aria-label={title}
     hidden={hidden || undefined} inert={hidden || undefined} style={hidden ? { display: "none" } : undefined}
     onSubmit={(event) => { event.preventDefault(); if (!checkingLandEntry) submitCurrentChoice(); }}>
     <header>
@@ -351,7 +358,7 @@ function StandardDecision({
         <button key={String(option.value)} data-testid={`decision-${option.value}`} type="button"
           className={option.value === "decline" ? "secondary-button" : ""}
           disabled={commitDisabled} onClick={() => commit({ choice: option.value as JsonValue })}>
-          {option.value === "decline" ? "Decline" : String(context.accept ?? (operation === "offer_draw" ? "Draw" : "Apply"))}
+          {option.value === "decline" ? "Decline" : optionalCounter ? (thoctar ? "Add +1/+1" : "Add counters") : String(context.accept ?? (operation === "offer_draw" ? "Draw" : "Apply"))}
         </button>)}
       {!minimized && checkingLandEntry && <>
         <button type="button" disabled={commitDisabled || Number(payer.life) < landEntryLife}
@@ -390,11 +397,11 @@ function StandardDecision({
       {submitting && isOptional && <small role="status">Submitting…</small>}
       {!minimized && preferenceKey && optionalValues.length > 1 && <label className="remember-choice">
         <input type="checkbox" checked={remember} disabled={submitting} onChange={(event) => setRemember(event.target.checked)} />
-        Remember for this trigger this game{!autoPass && " · Applies with Auto-pass"}
+        <span>{rememberCounter ? "Remember for this ability" : "Remember for this trigger this game"}{!autoPass && <small>Applies with Auto-pass</small>}</span>
       </label>}
       {!minimized && triggerOrder && <label className="remember-choice">
         <input type="checkbox" checked={remember} disabled={commitDisabled || submitting} onChange={(event) => setRemember(event.target.checked)} />
-        Remember this order for these triggers{!autoPass && " · Applies with Auto-pass"}
+        <span>Remember this order for these triggers{!autoPass && <small>Applies with Auto-pass</small>}</span>
       </label>}
     </footer>
   </form>;

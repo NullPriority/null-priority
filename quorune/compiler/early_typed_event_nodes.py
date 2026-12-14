@@ -247,6 +247,7 @@ def _artifact_counter_choice_node(*, node_id, line, material_line, span,
 
 def early_typed_event_node(*, node_id, line, material_line, span, card_name,
                            capability_registry, capability_profile, residuals):
+    from .linked_damage_nodes import linked_damage_node
     from .active_turn_ordinal_nodes import active_turn_second_action_node
     from .affected_player_discard_templates import casting_player_discard_node
     from .cast_power_discover import cast_creature_discover_node
@@ -288,6 +289,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
     ordered = (
         (death_toughness_return_node, True),
         (ordered_upkeep_power_node, False),
+        (linked_damage_node, True),
         (_noncombat_opponent_draw_node, False),
         (one_or_more_combat_proliferate_node, False),
         (noncombat_damage_impulse_node, False),

@@ -1235,6 +1235,19 @@ def _special_static_prevention_handler(normalized):
     )
 
 
+def _red_power_floor(normalized: str, card_name: str):
+    if normalized.casefold().startswith("if a red source you control would deal an amount of noncombat damage less than "):
+        from ..rules.source_references import SourceReferenceSpec
+        from ..rules.source_power_damage_floor import DEPENDENCIES, descriptor
+
+        reference = SourceReferenceSpec(card_name).regex_pattern
+        if re.fullmatch(rf"If a red source you control would deal an amount of noncombat damage less than "
+                        rf"(?:{reference})'s power to an opponent, that source deals damage equal to "
+                        rf"(?:{reference})'s power instead\.?", normalized, re.I):
+            return "red-noncombat-source-power-floor-v1", descriptor(), DEPENDENCIES
+    return None
+
+
 def static_damage_handler(
     text: str,
     *,
@@ -1247,7 +1260,7 @@ def static_damage_handler(
     normalized = ability_word.group("body") if ability_word else text
     from ..rules.source_qualified_damage_double import source_qualified_double_template
 
-    if qualified := source_qualified_double_template(normalized):
+    if qualified := _red_power_floor(normalized, card_name) or source_qualified_double_template(normalized):
         return qualified
     from _quorune_rules_native import SourceQualifiedDamageDouble
 

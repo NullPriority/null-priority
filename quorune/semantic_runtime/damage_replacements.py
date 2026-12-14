@@ -1,5 +1,6 @@
 from __future__ import annotations
 from ..entry_copy import copiable_oracle_id
+from ..rules import source_power_damage_floor
 
 from dataclasses import dataclass, field, replace
 from _quorune_rules_native import native_decode_damage_quantity, native_source_counter_damage_amount
@@ -179,6 +180,7 @@ class DamageReplacementSourceContext:
     linked_player: str | None = None
     qualified_damage_entry_ids: tuple[str, ...] = ()
     qualified_damage_chosen_subtype: str | None = None
+    source_power: int | None = field(default=None, kw_only=True)
     source_counters: Mapping[str, int] | None = field(default=None, kw_only=True)
     attached_combat_logical_id: str | None = field(default=None, kw_only=True)
 
@@ -1205,6 +1207,7 @@ def default_damage_replacement_registry() -> DamageReplacementRegistry:
               for handler in EQUIPPED_COMBAT_DOUBLE_HANDLERS.values()),
             RedOrArtifactDamageBonusHandler(),
             SourceQualifiedDamageDoubleHandler(),
+            source_power_damage_floor.PowerFloorHandler(),
             LinkedPlayerDamageQuantityHandler(),
             FixedDamagePreventionHandler(),
             FixedDamagePreventionV2Handler(),
@@ -1359,6 +1362,8 @@ def collect_damage_replacement_effects(
                             linked_player=linked_player,
                             qualified_damage_entry_ids=source_entries,
                             qualified_damage_chosen_subtype=chosen_source_subtype,
+                            source_power=(source_power_damage_floor.current_power(host, source)
+                                          if handler_id == source_power_damage_floor.HANDLER else None),
                             source_counters=(source.counters
                                 if active_zone == "battlefield" and descriptor.get("handler_id") == _QUANTITY_V2_HANDLER_ID else None),
                             source_identity=(source.object_id, source.logical_object_id,

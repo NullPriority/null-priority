@@ -1,5 +1,4 @@
 import { acquireAudio, releaseAudio } from "./output";
-import { interfaceSound } from "./interfaceSound";
 import { useEffect, useRef, type RefObject } from "react";
 import type { World } from "../scene/worlds";
 import type { BoardMotion } from "../motion/planCues";
@@ -8,6 +7,7 @@ import { combatContactEnabled, combatHitCuesEnabled } from "../renderingOptions"
 import { audible, channels, getMix, onPreview, subscribeMix } from "./mix";
 import { defaultFigure, isFigure } from "../motion/figureCatalog";
 import { styleFor } from "../motion/effectLibrary";
+import { mapRecording } from "./scorePreload";
 import { RecordedScore, validRecording } from "./recordedScore";
 import { Instruments } from "./instruments";
 import { warmTakes } from "./takeBank";
@@ -21,7 +21,6 @@ import type { Volley } from "../../useLoopPlayback";
 import { startVolley } from "./volleyAudio";
 import { budget, planAudio, type Hearing } from "./planAudio";
 
-const recordings = import.meta.glob<unknown>("./recordings/*.json", { eager:true, import:"default" });
 
 type Input = Omit<Hearing, "board" | "observation"> & {
   field: RefObject<HTMLElement | null>;
@@ -68,7 +67,7 @@ function listen(field: HTMLElement | null) {
   }
   function startScore(downbeat?: number, fallback=false) {
     if (!rack || !world || timer !== undefined || recording) return;
-    const track = recordings["./recordings/" + world + ".json"];
+    const track = mapRecording(world);
     if (!fallback && getMix().music && validRecording(track, world)) {
       const current = recording = new RecordedScore(rack, track);
       current.start(downbeat ?? rack.ctx.currentTime, () => {
@@ -227,9 +226,6 @@ function listen(field: HTMLElement | null) {
       if (old.board.view !== board.view && consecutiveMotion(old.board, board) &&
         (board.view.receivedAt === undefined || now - board.view.receivedAt <= 400)) {
         const events = recentPublicEvents(old.board, board);
-        const currentTurn = record(board.view.state.turn);
-        if (record(old.board.view.state.turn).seq !== currentTurn.seq &&
-            board.view.principal === "pilot:" + currentTurn.active) interfaceSound("turn");
         if (mix.cards && events.some(e => e.c === "mana.produce" || e.c === "mana.ability")) {
           rack.recorded("cards", at, "mana", .32, 0);
         }

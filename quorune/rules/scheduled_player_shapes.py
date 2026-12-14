@@ -86,7 +86,8 @@ def _upkeep_random_discard_capabilities(effects, target_schema, mechanic_ids):
 def scheduled_player_subject_instruction(effect: Mapping[str, Any]) -> bool:
     from .scheduled_life_return import is_scheduled_life_return
 
-    if is_scheduled_life_return(effect) or is_scheduled_land_untap(effect):
+    from .paid_upkeep_untap import OPERATION as PAID_UNTAP
+    if is_scheduled_life_return(effect) or is_scheduled_land_untap(effect) or effect.get("op") == PAID_UNTAP:
         return effect.get("player") == "$context.player"
     operation = effect.get('op')
     if operation == 'hand_library_redraw':
@@ -104,6 +105,9 @@ def scheduled_player_subject_instruction(effect: Mapping[str, Any]) -> bool:
 
 
 def scheduled_player_node_capabilities(*,effects:Sequence[Mapping[str,Any]],target_schema:Mapping[str,Any]|None,mechanic_ids:Iterable[str]):
+    from .paid_upkeep_untap import node_dependencies
+    if paid := node_dependencies(effects, target_schema, mechanic_ids):
+        return paid
     if any(_is_scheduled_random_discard(effect) for effect in effects):
         return _upkeep_random_discard_capabilities(effects, target_schema, frozenset(mechanic_ids))
     from .upkeep_player_loss_counter import upkeep_player_loss_node_capabilities
@@ -269,6 +273,15 @@ def _scheduled_land_untap_runtime_dependencies(program):
 def scheduled_player_departure_runtime_dependencies(program) -> tuple[str, ...]:
     from .effect_shape_walkers import nested_effects
 
+    from .paid_upkeep_untap import OPERATION as PAID_UNTAP, node_dependencies
+    if any(effect.get("op") == PAID_UNTAP for effect in nested_effects((program.effects, program.handlers))):
+        required = node_dependencies(program.effects, program.target_schema, program.coverage)
+        if (not required or (program.event, program.active_zone) != ("step.begin", "battlefield")
+                or thaw_value(program.event_condition) != _ALL_UPKEEPS or program.handlers
+                or program.cost_schema is not None or program.trigger_limit is not None
+                or SCHEDULED_PLAYER_DEPARTURE_COVERAGE not in program.coverage):
+            raise ValueError("Paid creature untap requires its original each-player upkeep trigger")
+        return required
     random_discards = tuple(effect for effect in nested_effects((program.effects, program.handlers))
                             if _is_scheduled_random_discard(effect))
     if random_discards:

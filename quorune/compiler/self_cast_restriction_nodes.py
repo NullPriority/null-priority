@@ -58,6 +58,7 @@ def self_cast_restriction_nodes(*, node_id, line, material_line, span, source_na
     }.get(material.casefold().rstrip("."))
     surface = material.casefold().replace("’", "'").rstrip(".")
     upkeep_window = {
+        "cast this spell only during an opponent's turn": OpponentUpkeepWindow.TURN,
         "cast this spell only during an opponent's upkeep": OpponentUpkeepWindow.DURING,
         "cast this spell only during an opponent's turn after their upkeep step": OpponentUpkeepWindow.AFTER,
     }.get(surface)

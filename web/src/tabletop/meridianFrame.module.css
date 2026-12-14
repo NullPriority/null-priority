@@ -154,6 +154,8 @@
   background-repeat: no-repeat;
 }
 
+.seatName:focus-visible { outline: none; }
+.seatName:has([data-meridian-avatar]):focus-visible .avatarTarget { outline-offset: -1px; }
 .seatName:focus-visible .avatarTarget {
   outline: 2px solid #f3f1e7;
   outline-offset: 2px;
@@ -1182,7 +1184,7 @@
 }
 
 :global(.game-shell[data-tabletop]):has([data-meridian-secondary-actions]) {
-  --meridian-actions: 86px;
+  --meridian-actions: calc(86 * var(--meridian-unit, 1px));
 }
 
 :global(.game-shell[data-tabletop]):has([data-meridian-opening-actions]) {
@@ -1206,15 +1208,15 @@
 }
 
 :global(.game-shell[data-tabletop]):has([data-meridian-attack-controls]):not(:has(:global(.battlefield-attack-extras), :global(.choice-warning))) {
-  --meridian-actions: 86px;
+  --meridian-actions: calc(86 * var(--meridian-unit, 1px));
 }
 
 :global(.game-shell[data-tabletop]):has([data-meridian-attack-controls] [role="status"]):not(:has(:global(.battlefield-attack-extras), :global(.choice-warning))) {
-  --meridian-actions: 110px;
+  --meridian-actions: calc(116 * var(--meridian-unit, 1px));
 }
 
 :global(.game-shell[data-tabletop]):has([data-meridian-block-controls]) {
-  --meridian-actions: 48px;
+  --meridian-actions: calc(48 * var(--meridian-unit, 1px));
 }
 
 :global(.game-shell[data-tabletop]):has([data-meridian-block-controls] [role="alert"]) {
@@ -1261,18 +1263,19 @@
   white-space: nowrap;
 }
 
-[data-meridian-block-controls] > button {
-  min-height: 40px;
-  width: 100%;
-  border: 1px solid #b2925a;
-  background: #edc88b;
-  color: #14202a;
-}
-
-[data-meridian-block-controls] > button:hover:not(:disabled) {
-  background: #ffe0a5;
-  color: #14202a;
-  transform: none;
+@media (min-width: 851px) and (min-height: 521px) {
+  :global(.game-shell[data-tabletop]) :is(:global(.decision-dock), :global(.decision-panel), :global(.table-bottom-dock)):has(
+    [data-meridian-block-controls], [data-meridian-attack-controls]
+  ):not(:has(:global(.battlefield-attack-extras), :global(.choice-warning))) {
+    padding: 0;
+    margin: 0;
+    max-height: none;
+    overflow: visible;
+  }
+  [data-meridian-block-controls] button {
+    text-transform: none;
+    letter-spacing: normal;
+  }
 }
 
 :global(.game-shell[data-tabletop] > .table-bottom-dock:not(.spectator)):has([data-meridian-action-cluster]) {

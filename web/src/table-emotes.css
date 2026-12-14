@@ -61,3 +61,37 @@
 @media (max-width: 700px) {
   .table-emote-popover { position: static; width: min(14rem, calc(100vw - 2rem)); margin-top: .25rem; }
 }
+
+.avatar-emotes {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: min(19rem, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  padding: .7rem;
+  background: #0e202bf7;
+  color: #f5d49e;
+  border: 1px solid #8a7652;
+  border-radius: 10px;
+  box-shadow: 0 6px 24px #000a;
+}
+.avatar-emotes .table-emote-presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .35rem;
+  margin-block: .5rem 0;
+}
+.avatar-emotes button.quiet-button {
+  min-height: 36px;
+  background: #1b3341;
+  border: 1px solid #53717f;
+  color: #f3f4e6;
+  font: 650 .86rem/1.2 system-ui;
+  text-transform: none;
+}
+.avatar-emotes button.quiet-button:is(:hover,:focus-visible) {
+  background: #294554;
+  border-color: #edc88b;
+}
+.avatar-emotes button:disabled { opacity: .55; }

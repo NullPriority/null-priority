@@ -278,7 +278,7 @@ export function drawMeridianArrow(
 // into one short arrow at the receiving portrait. Nearby or split rows
 // retain the individual routes.
 export function drawAttackGroup(ctx:CanvasRenderingContext2D, cards:Bounds[], target:Bounds, width:number, obstructions:Bounds[]){
-  if(cards.length<3 || !target.portrait)return false;
+  if(cards.length<2 || !target.portrait)return false;
   const height=ctx.canvas.clientHeight;
   const unit=Math.max(1,Math.min(3.4,width/1366,height/768));
   const end=center(target);
@@ -307,12 +307,20 @@ export function drawAttackGroup(ctx:CanvasRenderingContext2D, cards:Bounds[], ta
   const anchors=cards.map((bounds,i)=>({x:starts[i].x,y:ySign>0?bounds.top-unit*4.6:bounds.bottom+unit*4.6}));
   if(anchors.some(p=>(p.y-joint!.y)*ySign<42*unit))return false;
   const path=new Path2D();
+  const length=Math.hypot(joint.x-tip.x,joint.y-tip.y);
+  const ux=(joint.x-tip.x)/length, uy=(joint.y-tip.y)/length;
+  const shoulder=Math.min(21*unit,length*.38);
   for(const p of anchors){
     path.moveTo(p.x,p.y);
     path.bezierCurveTo(p.x,p.y+(joint.y-p.y)*.44,
-      joint.x+(p.x-joint.x)*.24,joint.y+(p.y-joint.y)*.18,joint.x,joint.y);
+      joint.x+ux*shoulder,joint.y+uy*shoulder,joint.x,joint.y);
   }
-  const ink=ctx.createLinearGradient(joint.x,joint.y,joint.x,anchors[0].y);
+  // The branches and shared shaft meet at one tangent. Draw their
+  // outlines together so no dark seam crosses the centre of the arrow.
+  const head=Math.min(14*unit,length*.6);
+  path.moveTo(joint.x,joint.y);
+  path.lineTo(tip.x+ux*head*.52,tip.y+uy*head*.52);
+  const ink=ctx.createLinearGradient(tip.x,tip.y,joint.x,anchors[0].y);
   ink.addColorStop(0,"#ffedaa");ink.addColorStop(.72,"#ffab51");ink.addColorStop(1,"#ffe1a3");
   ctx.save();
   ctx.lineCap="round";ctx.lineJoin="round";
@@ -325,12 +333,17 @@ export function drawAttackGroup(ctx:CanvasRenderingContext2D, cards:Bounds[], ta
     ctx.fillStyle="#16252a";ctx.strokeStyle="#ffe095";ctx.lineWidth=1.65*unit;
     ctx.fill();ctx.stroke();
   }
+  ctx.beginPath();
+  ctx.moveTo(tip.x,tip.y);
+  ctx.lineTo(tip.x+head*(ux-uy*.48),tip.y+head*(uy+ux*.48));
+  ctx.lineTo(tip.x+head*ux*.72,tip.y+head*uy*.72);
+  ctx.lineTo(tip.x+head*(ux+uy*.48),tip.y+head*(uy-ux*.48));
+  ctx.closePath();
+  ctx.fillStyle="#ffdf91";
+  ctx.strokeStyle="#321b0f";
+  ctx.lineWidth=1.25*unit;
+  ctx.stroke();
+  ctx.fill();
   ctx.restore();
-  // Continue into the arrowhead without a second source-circle on the
-  // merge point, which would otherwise look like another attacking card.
-  const length=Math.hypot(joint.x-tip.x,joint.y-tip.y);
-  const x=joint.x+(joint.x-tip.x)*4.2*unit/length;
-  const y=joint.y+(joint.y-tip.y)*4.2*unit/length;
-  drawMeridianArrow(ctx,{left:x,right:x,top:y,bottom:y},target,false,false,width,"#ffcb76",true,"attack",true);
   return true;
 }

@@ -785,7 +785,11 @@ def _cast_linked_permanent_nodes(
 
 
 def _composed_source_trigger_nodes(*, printed_card_types, **scope):
+    from .activation_and_death_nodes import activation_or_death_node
     from .experience_results import experience_attack_node
+
+    if trigger := activation_or_death_node(**scope):
+        return (trigger,)
 
     experience = experience_attack_node(**scope)
     if experience is not None:

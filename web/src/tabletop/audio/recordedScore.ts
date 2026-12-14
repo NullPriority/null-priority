@@ -25,6 +25,40 @@ export function validRecording(value: unknown, world:World): value is MapRecordi
     r.parts.every(samples=>Number.isInteger(samples) && samples >= 44100 && samples <= 44100*24);
 }
 
+const intro = new Map<string, Promise<ArrayBuffer>>();
+const partUrl = (track: MapRecording, index: number) =>
+  "/assets/score/" + track.world + "/" + track.release + "/" + index + ".mp3";
+
+async function loadPart(path: string, signal?: AbortSignal) {
+  const response = await fetch(path, { credentials: "omit", signal });
+  if (!response.ok) throw Error("Recording unavailable");
+  const bytes = await response.arrayBuffer();
+  if (!bytes.byteLength || bytes.byteLength > 1_200_000) throw Error("Invalid music part");
+  return bytes;
+}
+
+// Keep at most the opening two compressed segments. AudioContext decoding
+// detaches the input, so every reader receives its own copy.
+export function warmIntro(track: MapRecording) {
+  const urls = [partUrl(track, 0), partUrl(track, 1)];
+  for (const path of intro.keys()) if (!urls.includes(path)) intro.delete(path);
+  for (const path of urls) if (!intro.has(path)) {
+    const job = loadPart(path, AbortSignal.timeout(8000));
+    intro.set(path, job);
+    void job.catch(() => { if (intro.get(path) === job) intro.delete(path); });
+  }
+}
+
+async function scorePart(track: MapRecording, index: number, signal: AbortSignal) {
+  const path = partUrl(track, index);
+  const ready = intro.get(path);
+  if (ready) {
+    const bytes = await ready.catch(() => null);
+    if (bytes) return bytes.slice(0);
+  }
+  return loadPart(path, signal);
+}
+
 export const joinSeconds = .045;
 
 export function sequenceWindow(recording: MapRecording, index:number, epoch:number, elapsedSamples:number) {
@@ -61,10 +95,7 @@ export class RecordedScore {
       if(cancel.signal.aborted) return;
       const watchdog=setTimeout(()=>this.fail(failed),12_000);
       try {
-        const path="/assets/score/"+track.world+"/"+track.release+"/"+index+".mp3";
-        const response=await fetch(path,{credentials:"omit",signal:cancel.signal});
-        if(!response.ok || cancel.signal.aborted) throw Error("Recording unavailable");
-        const payload=await response.arrayBuffer();
+        const payload = await scorePart(track, index, cancel.signal);
         if(cancel.signal.aborted) return;
         if(!payload.byteLength || payload.byteLength>1_200_000) throw Error("Invalid music part");
         const audio=await rack.ctx.decodeAudioData(payload);

@@ -64,7 +64,7 @@ from .entry_designations import (
     CountedCreatureTypeEntryDesignationHandler, EntryCardNameHandler, EntryDesignationHandler,
     EntryNumberDesignationHandler, LimitedCreatureTypeEntryDesignationHandler, LinkedCardTypeEntryHandler,
     LinkedProtectionCardTypeEntryHandler,
-    CountedEntryOpponentHandler, EntryOpponentDesignationHandler, EntryPlayerDesignationHandler,
+    CountedEntryOpponentHandler, EntryOpponentDesignationHandler, EntryPairDesignationHandler, EntryPlayerDesignationHandler,
     EntryControlOpponentHandler, SelfChosenSubtypeEntryHandler,
 )
 from .entry_control_opponent import prepare_controlled_entry_batch
@@ -466,6 +466,7 @@ def default_zone_change_replacement_registry(
             EntryCardNameHandler(),
             EntryOpponentDesignationHandler(),
             EntryPlayerDesignationHandler(),
+            EntryPairDesignationHandler(),
             EntryControlOpponentHandler(),
             CountedEntryOpponentHandler(),
             ExcludedColorEntryDesignationHandler(),

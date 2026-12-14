@@ -19,7 +19,7 @@ from ..entry_designations import (
     ENTRY_NUMBER_CAPABILITY, ENTRY_NUMBER_HANDLER_ID,
     ENTRY_OPPONENT_FIELD,
     ENTRY_OPPONENT_HANDLER_ID,
-    ENTRY_PLAYER_HANDLER_ID,
+    ENTRY_PAIR_HANDLER_ID, ENTRY_PLAYER_HANDLER_ID,
     EntryOpponentChoice,
     entry_opponent_effect_id,
     LIMITED_CREATURE_TYPE_ENTRY_CAPABILITY,
@@ -245,6 +245,10 @@ class EntryOpponentDesignationHandler:
             return ()
         if host is None or subject.destination_controller not in host.active_seats:
             raise SemanticNodeError("An entry opponent choice requires its live destination controller")
+        if self.schema_version == 4:
+            from itertools import combinations
+            return tuple(self._choice_effect(subject, EntryOpponentChoice(a, component_id, 4, b))
+                         for a, b in combinations(host.active_seats, 2))
         return tuple(
             self._choice_effect(subject, EntryOpponentChoice(seat, component_id, schema_version=self.schema_version))
             for seat in host.active_seats if self.schema_version == 2 or seat != subject.destination_controller
@@ -263,8 +267,16 @@ class EntryOpponentDesignationHandler:
                 ENTRY_OPPONENT_FIELD: {"eq": None},
             },
             operations=(SetField(ENTRY_OPPONENT_FIELD, choice.to_dict()),),
-            label=f"{subject.object_ref}: choose {relation} {choice.seat}",
+            label=f"{subject.object_ref}: choose {relation} {choice.seat}" + (
+                f" and {choice.second}" if choice.second else ""),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class EntryPairDesignationHandler(EntryOpponentDesignationHandler):
+    handler_id: str = ENTRY_PAIR_HANDLER_ID
+    schema_version: int = 4
+    family: str = "replacement.zone.linked_entry_player_pair"
 
 
 @dataclass(frozen=True, slots=True)

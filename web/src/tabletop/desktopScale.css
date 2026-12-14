@@ -32,7 +32,7 @@
   .game-shell[data-tabletop] [data-meridian-rail] .card-inspector-panel {
     --meridian-print-height: calc(clamp(68px, 100cqh - 8.5rem, 31rem) * var(--meridian-portrait-scale, 1));
   }
-  .game-shell[data-tabletop]:has([data-meridian-action-cluster]) { --meridian-actions: calc(48 * var(--meridian-unit)); }
+  .game-shell[data-tabletop]:has([data-meridian-action-cluster], [data-meridian-block-controls]) { --meridian-actions: calc(48 * var(--meridian-unit)); }
   .game-shell[data-tabletop]:has([data-meridian-secondary-actions], [data-meridian-attack-controls]) {
     --meridian-actions: calc(86 * var(--meridian-unit));
   }
@@ -40,7 +40,7 @@
   .game-shell[data-tabletop]:has(.decision-dock[data-decision-presentation="inline"] .x-target-draft) {
     --meridian-actions: calc(214 * var(--meridian-unit));
   }
-  .game-shell[data-tabletop] :is([data-meridian-action-cluster],[data-meridian-opening-actions],[data-meridian-attack-controls]) button {
+  .game-shell[data-tabletop] :is([data-meridian-action-cluster],[data-meridian-opening-actions],[data-meridian-attack-controls],[data-meridian-block-controls]) button {
     font-size: calc(13 * var(--meridian-unit));
     min-height: calc(35 * var(--meridian-unit));
   }

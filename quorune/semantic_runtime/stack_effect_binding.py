@@ -349,6 +349,8 @@ def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric,
         from ..rules.monarch_combat_creatures import bind as bind_monarch_creature_damage
 
         raw_effect = bind_monarch_creature_damage(host, item, raw_effect)
+        from ..rules.random_survivor import bind_random_survivor
+        raw_effect = bind_random_survivor(host, item, raw_effect)
         raw_effect = bind_creature_control_draw(host, item, raw_effect)
         raw_effect = bind_grouped_controlled_tap_state(host, item, raw_effect)
         scoped_item, raw_effect = scoped_cast_text_instruction(item, raw_effect)

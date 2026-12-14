@@ -1,3 +1,4 @@
+import { PriorityButtonCluster } from "./PriorityButtonCluster";
 import { useId, useState } from "react";
 import { executableChoices, initialChoices, list, record, validateChoices, type ChoiceValues } from "../choices";
 import { combatAssignmentRows, combatLinks, toggleCombatAssignment, type CombatAim } from "../combatPresentation";
@@ -105,7 +106,7 @@ export function ConfirmMeridianBlockers({ confirm, disabled, error, blocks, labe
     <span id={description} role="status">
       {assignments.length ? assignments.join(". ") + "." : "No blockers assigned."}
     </span>
-    <button type="button" data-testid="submit-choice" aria-describedby={description}
-      disabled={disabled} onClick={confirm}>Confirm blockers</button>
+    <PriorityButtonCluster layout="block" primary={<button type="button" data-testid="submit-choice" aria-describedby={description}
+      disabled={disabled} onClick={confirm}>Confirm blockers</button>} />
   </div>;
 }

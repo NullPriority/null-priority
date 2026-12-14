@@ -3,6 +3,34 @@ from typing import Any
 
 from ..native_rules import native
 
+ARTIFACT_ABILITY_ACTIVATED = "ability.controlled_artifact.activated"
+ARTIFACT_DAMAGE_REQUIREMENTS = (
+    "trigger.event.normalized_public_action", "trigger.effect.fixed_event", "trigger.placement.apnap",
+    "damage.source.stack_current_or_lki", "damage.amount.positive", "damage.result.player_life",
+)
+
+
+def artifact_activation_condition():
+    return {"field": "player", "op": "ne", "value": "$source.controller"}
+
+
+def artifact_activation_damage():
+    return {"op": "damage", "source": "$source", "target": "$context.player", "amount": 1}
+
+
+def artifact_activation_dependencies(program, subscriptions):
+    nested = subscriptions is not None and subscriptions.subscription_for(ARTIFACT_ABILITY_ACTIVATED) is not None
+    if not nested and program.event != ARTIFACT_ABILITY_ACTIVATED:
+        return ()
+    if (program.event != ARTIFACT_ABILITY_ACTIVATED or program.active_zone != "battlefield"
+            or program.event_condition != artifact_activation_condition() or program.target_schema is not None
+            or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+            or tuple(program.effects) != (artifact_activation_damage(),)
+            or type(program.effects[0].get("amount")) is not int):
+        raise ValueError("Controlled artifact activation requires fixed damage to the opposing activator")
+    return ARTIFACT_DAMAGE_REQUIREMENTS
+
+
 CREATURE_ABILITY_ACTIVATED = "ability.creature.activated"
 CREATURE_ABILITY_ACTIVATION_CAPABILITY = "trigger.event.creature_ability_activation"
 LOYALTY_ABILITY_ACTIVATED = "ability.loyalty.activated"
@@ -65,6 +93,7 @@ class CreatureAbilityActivation:
     source_incarnation: str
     observes_creature: bool = True
     nonmana_source_types: tuple[str, ...] = ()
+    observes_controlled_artifact: bool = False
 
     def __post_init__(self) -> None:
         if any(type(part) is not str or not part for part in (
@@ -90,30 +119,38 @@ def capture_creature_ability_activation(
     observes_creature = event_has_capability_subscriber(
         host, CREATURE_ABILITY_ACTIVATED, CREATURE_ABILITY_ACTIVATION_CAPABILITY,
     )
+    observes_artifact = source.controller == actor and event_has_capability_subscriber(
+        host, ARTIFACT_ABILITY_ACTIVATED, "trigger.event.normalized_public_action",
+    )
     observes_nonmana = nonmana and observes_qualified_nonmana_activation(host)
     observes_land_or_creature = nonmana and observes_opposing_nonmana_draw(host)
     observes_all_qualified_types = nonmana and observes_opposing_nonmana_damage(host)
-    if not (observes_creature or observes_nonmana or observes_land_or_creature or observes_all_qualified_types):
+    if not (observes_artifact or observes_creature or observes_nonmana or observes_land_or_creature or observes_all_qualified_types):
         return None
     types, _, _ = host._type_parts(str(host._effective_card_data(source).get("type_line") or ""))
     creature = observes_creature and "creature" in types
     qualified = tuple(native.native_observed_nonmana_source_types(
         list(types), observes_nonmana or observes_all_qualified_types, observes_land_or_creature or observes_all_qualified_types,
     ))
-    if not (creature or qualified):
+    artifact = observes_artifact and "artifact" in types
+    if not (creature or qualified or artifact):
         return None
-    return CreatureAbilityActivation(actor, source.ref, source.logical_object_id, creature, qualified)
+    return CreatureAbilityActivation(actor, source.ref, source.logical_object_id, creature, qualified, artifact)
 
 
 def publish_creature_ability_activation(host: Any, activation: CreatureAbilityActivation | None) -> bool:
     """Discover ordinary triggers at successful activation, deferring their placement."""
-    if activation is None or not activation.observes_creature:
+    if activation is None:
         return False
-    refs = host._dispatch_semantic_event(
-        CREATURE_ABILITY_ACTIVATED, activation.to_context(),
-        sources=host._semantic_event_sources(zones={"battlefield"}),
-    )
-    return bool(refs)
+    observed = False
+    for enabled, event in ((activation.observes_creature, CREATURE_ABILITY_ACTIVATED),
+                           (activation.observes_controlled_artifact, ARTIFACT_ABILITY_ACTIVATED)):
+        if enabled:
+            refs = host._dispatch_semantic_event(
+                event, activation.to_context(), sources=host._semantic_event_sources(zones={"battlefield"}),
+            )
+            observed |= bool(refs)
+    return observed
 
 
 def creature_ability_activation_runtime_dependencies(program: Any, subscriptions: Any) -> tuple[str, ...]:

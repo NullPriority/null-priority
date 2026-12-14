@@ -1,4 +1,5 @@
 import { Component, lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { interfaceSound } from "./audio/interfaceSound";
 import { CommanderDamage } from "../TableStatus";
 import { list,record } from "../choices";
 import { usePrintContinuity } from "./motion/usePrintContinuity";
@@ -45,6 +46,7 @@ import { useLibraryHistory } from "./LibraryWitness";
 import { dropOutline } from "./handDrop";
 import { guideHeight, laneLabelHeight, layoutBoard, layoutPlayerBoard, layoutWatchBoard, perspectiveBounds, perspectivePoint, placementFace, placementHasAction, type CardPlacement, type Rect, type SceneCard, type SceneSeat } from "./scene/boardLayout";
 import styles from "./meridianFrame.module.css";
+import feedback from "./seatFeedback.module.css";
 import "./desktopScale.css";
 import "./compactPayment.css";
 import atmosphere from "./atmosphere.module.css";
@@ -96,6 +98,7 @@ type Props = Readonly<{
   cardTargets?: readonly string[];
   payment?: { eligible: readonly string[]; selected: readonly string[] };
   targetSeat?: (seat: string) => void;
+  openEmotes?: (anchor: HTMLElement) => void;
 }>;
 
 type OpenGallery = { key: string; group?: BattlefieldGroupSelection; origin: Rect; anchor?: DOMRect; scope?: string };
@@ -135,8 +138,33 @@ function SeatName({ seat, emote }: { seat: SceneSeat; emote?: SeatEmote }) {
   return <strong data-default-name={!speech && seat.name === "Seat " + seat.id || undefined} data-emote-seat={speech ? seat.id : undefined}>{speech ?? seat.name}</strong>;
 }
 
+// Listen to the turn boundary independently of the audio renderer. A full
+// snapshot after reconnect establishes the baseline, never a second chime.
+function YourTurn({ observation, active, motion }: {
+  observation?: SeatAvatarObservation; active: boolean; motion: boolean;
+}) {
+  const scope = observation?.online ? observation.scope : undefined;
+  const turn = observation?.turn;
+  const previous = useRef<{scope?: string; turn?: number}>({});
+  const [visible, setVisible] = useState(false);
+  useLayoutEffect(() => {
+    const last = previous.current;
+    previous.current = { scope, turn };
+    if (!scope || last.scope !== scope || !active || !turn || last.turn === undefined || turn <= last.turn) {
+      setVisible(false);
+      return;
+    }
+    interfaceSound("turn");
+    setVisible(true);
+    const timer = window.setTimeout(() => setVisible(false), 1800);
+    return () => window.clearTimeout(timer);
+  }, [scope, turn, active]);
+  return visible ? <div className={feedback.yourTurn} data-motion={motion || undefined}
+    role="status" data-testid="your-turn-banner">Your turn</div> : null;
+}
+
 export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, out, openingSeats, reconnectingSeats, watching = false, watchFocus, hand, hasHandEntries = Boolean(hand), handControls, rail, controls, compactStack, stackFocus, inspectSpell, choiceFocus, selectingOnBoard, choiceStep, choiceSource, fieldAbility, combatSelection, combatGuide, seatObservation, boardMotion, preview, arrivalStyle = "neutral", perspective = true,
-  directMana, sceneEnabled = true, motionEnabled: allowMotion = true, combatMotion="impact", inspect, activate, groupMana, spellTargets, cardTargets, payment, targetSeat, sleeve, botSleeves, onKnownHand, world, effects }: Props) {
+  directMana, sceneEnabled = true, motionEnabled: allowMotion = true, combatMotion="impact", inspect, activate, groupMana, spellTargets, cardTargets, payment, targetSeat, openEmotes, sleeve, botSleeves, onKnownHand, world, effects }: Props) {
   // Keep the previously visible battlefield while an approved prefix is
   // being shown. Never bridge a reconnect, principal or timeline change.
   const before = useRef<{ scope: string; rows: readonly SceneSeat[] } | null>(null);
@@ -194,6 +222,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
   const [hovered, setHovered] = useState<string>();
   const [open, setOpen] = useState<OpenGallery>();
   const [tapped, setTapped] = useState<{ key: string; ref: string; motion: BoardMotion }>();
+  const [bottomFlight, setBottomFlight] = useState<string>();
   const [traveling, setTraveling] = useState<ReadonlySet<string>>(() => new Set());
   const flatOnly = !sceneEnabled || failed || display.forcedColors;
   const scenePending = !flatOnly && !sceneReady;
@@ -367,7 +396,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
   const printRow = (row: CardPlacement) => prints.size
     ? { ...row, card: usePrint(row.card), partner: usePrint(row.partner) } : row;
   const publicPrints = new Map(layout.cards.flatMap(row => {
-    if (row.zone || row.relation || !row.card) return [];
+    if ((row.zone && row.zone !== "gy") || row.relation || !row.card) return [];
     const members = row.stack?.length ? row.stack : [row.card];
     return members.flatMap(member => {
       const card = !member.faceDown ? usePrint(member) : undefined;
@@ -596,6 +625,8 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
       onPointerDownCapture={event => {
         if (scenePending && event.isPrimary) startupPointer.current = event.pointerId;
       }}>
+      {!watching && !preview && ownSeat && <YourTurn observation={seatObservation} motion={motionEnabled}
+        active={currentSeats.some(seat => seat.id === ownSeat && seat.active === true)} />}
       {scenePending && <TerrainBridge world={world} perspective={perspective}/>}
       <div className={styles.canvas} data-field-paint data-scene-loading={scenePending || undefined}
         style={captured ? { width: size.width, height: size.height } : undefined}>
@@ -608,7 +639,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
               activate={(row, detail) => choose(row, undefined, false, detail)} perspective={perspective} unavailable={unsupported} ready={ready}
               onArtworkFallbacks={setMissingArtwork}
               contactDriver={combatMotion === "amount" ? undefined : contactDriver} seatObservation={motionEnabled ? seatObservation : seatObservation && { ...seatObservation, online: false, emotes: [] }}
-              boardMotion={animatedMotion} traveling={motionEnabled ? traveling : undefined}
+              boardMotion={animatedMotion} bottomFlight={motionEnabled ? bottomFlight : undefined} traveling={motionEnabled ? traveling : undefined}
               arrivals={arrivals} arrivalStyle={import.meta.env.VITE_TABLETOP_ARRIVALS_ENABLED === "0" ? "neutral" : arrivalStyle} />
           </Suspense>
         </SceneBoundary>}
@@ -677,21 +708,27 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
           .filter(Boolean).join(", ");
         const permanentCount = Object.values(seat.lanes).reduce((sum, lane) => sum + lane.length, 0);
         const seatKey = boardSeatKey(seat.id);
+        const gesture = !watching && !preview && seat.id === ownSeat && !selectingOnBoard && !targetable
+          && !combatSelection && !captured && !spellTarget ? openEmotes : undefined;
         const wells = keyboard.cardsByGroup.get(boardWellsKey(seat.id));
         return <section className={styles.seat} key={seat.id} style={{ ...position(rect), "--seat": seat.accent } as CSSProperties}
-          data-seat={seat.id} data-local-seat={local || undefined} aria-label={"Seat " + seat.id + ", " + seat.name} data-testid={"player-" + seat.id}>
+          data-seat={seat.id} data-has-priority={seat.priority || undefined} data-local-seat={local || undefined} aria-label={"Seat " + seat.id + ", " + seat.name} data-testid={"player-" + seat.id}>
           <div className={styles.header} style={position(visibleHeader, rect)}>
-            <button className={styles.seatName} type="button" onClick={() => targetSeat?.(seat.id)} style={hitArea}
+            <button className={styles.seatName} type="button" style={hitArea}
+              onClick={event => {
+                if (gesture) gesture(event.currentTarget.querySelector<HTMLElement>("[data-meridian-avatar]") ?? event.currentTarget);
+                else targetSeat?.(seat.id);
+              }} aria-haspopup={gesture ? "dialog" : undefined}
               data-board-nav-key={seatKey} tabIndex={keyboard.tabIndex(seatKey)}
               ref={node => { if (node) anchors.current.set(seatKey, node); else anchors.current.delete(seatKey); }}
-              aria-label={label} aria-description={[choosingHand && "Choosing hand", seat.counterSummary].filter(Boolean).join(". ") || undefined}
+              aria-label={label} aria-description={[choosingHand && "Choosing hand", seat.counterSummary, gesture && "Table emotes"].filter(Boolean).join(". ") || undefined}
               data-seat-target={seat.id} data-spell-target={spellTarget || undefined} data-combat-choice={targetable ? "available" : undefined}>
               <span aria-hidden="true" className={styles.avatarTarget} data-meridian-avatar={seat.id} data-figure-model={model} data-fan-occluder
-                title={seat.counterSummary || undefined} style={position(visibleAvatar, visibleHeader)}>
+                title={gesture ? "Table emotes" : seat.counterSummary || undefined} style={position(visibleAvatar, visibleHeader)}>
                 {flat && <span className={styles.portrait} data-avatar-portrait={seat.id}
                   style={{ backgroundImage: portrait }} />}
               </span>
-              <span className={styles.seatLetter}>{seat.id}</span>
+              <span data-seat-letter className={styles.seatLetter}>{seat.id}</span>
               <SeatName seat={seat} emote={seatObservation?.online
                 ? seatObservation.emotes?.find(event => event.seat === seat.id) : undefined} />
               {choosingHand && <small data-choosing-hand>Choosing hand</small>}
@@ -713,6 +750,18 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
                     onKnown={onKnownHand} motion={motionEnabled} image={(sleeves.get(seat.id) ?? stockSleeve("Meridian")).image} />
                 : <small aria-label={`${seat.hand} cards in hand`}>{seat.hand} in hand</small>}
             </span>
+            {Boolean(seat.playerCounters?.length) && <span className={feedback.playerCounters}
+              data-player-counters={seat.id} title={seat.counterSummary} role="group" aria-label="Player counters"
+              data-animate={motionEnabled || undefined}>
+              {seat.playerCounters!.map(({ kind, amount }) => {
+                const label = `${amount} ${kind} ${amount === 1 ? "counter" : "counters"}`;
+                return <span className={feedback.playerCounter} key={kind} data-player-counter={kind}
+                  role="img" aria-label={label} title={label}>
+                  <span>{kind === "experience" ? "XP" : kind}</span>
+                  <b key={amount}>{amount}</b>
+                </span>;
+              })}
+            </span>}
             <CommanderDamage seat={seat.id} value={(seat.damage ?? []).map(entry =>
               ({ cid: entry.ref, owner: entry.seat, n: entry.name, amount: entry.amount }))} />
           </div>
@@ -769,7 +818,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
       {!preview && motionEnabled && <ZoneMotionLayer followed={followed}
         viewpoint={[size.width,size.height,compact && opponent?.id].join("/")} inspectSpell={selectingOnBoard || combatSelection || captured ? undefined : inspectSpell} edition={selectedPrints.edition} matched={prints} motion={animatedMotion} sleeves={sleeves} ownSeat={ownSeat}
         renderer={renderer} prints={publicPrints} onLands={setTraveling} arrivalStyle={arrivalStyle} />}
-      {!preview && <OutcomeMotionLayer prints={publicPrints} edition={selectedPrints.edition} motion={boardMotion} renderer={renderer} layout={layout} motionEnabled={motionEnabled} />}
+      {!preview && <OutcomeMotionLayer onBottomFlight={setBottomFlight} sleeves={sleeves} prints={publicPrints} edition={selectedPrints.edition} motion={boardMotion} renderer={renderer} layout={layout} motionEnabled={motionEnabled} />}
       {opened && members && <div ref={gallery} className={styles.gallery} data-fan-occluder
         popover="auto" role="dialog" aria-label={galleryTitle}
         data-command-gallery={commandGallery || undefined}

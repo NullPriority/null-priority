@@ -54,7 +54,7 @@ def validate_selection(schema: Mapping[str,Any], refs: Any) -> None:
         raise GameRuleError('Select another eligible permanent while an applicable untap slot remains')
 
 
-def begin_limited_untap_choice(host: Any, plan: Any, waiting_triggers: Sequence[StackItem]) -> bool:
+def begin_limited_untap_choice(host: Any, plan: Any, waiting_triggers: Sequence[StackItem], *, chosen_types=None) -> bool:
     if not host.state.config.auto_untap:
         return False
     choices,schema = selection_schema(host,plan)
@@ -78,6 +78,7 @@ def begin_limited_untap_choice(host: Any, plan: Any, waiting_triggers: Sequence[
         continuation={'untap_selection':{'schema_version':1,'active_player':plan.active_player,
             'turn_sequence':host.state.turn_sequence,'phase_index':host.state.phase_index,
             'snapshot':[thaw_value(v) for v in _snapshot(host)],'plan':asdict(plan),
+            **({'chosen_types':chosen_types} if chosen_types else {}),
             'waiting_triggers':[item.to_dict() for item in waiting_triggers]}})
     return True
 
@@ -85,6 +86,8 @@ def begin_limited_untap_choice(host: Any, plan: Any, waiting_triggers: Sequence[
 def complete_limited_untap_choice(host: Any, decision: Any) -> None:
     value = decision.continuation.get('untap_selection')
     fields={'schema_version','active_player','turn_sequence','phase_index','snapshot','plan','waiting_triggers'}
+    if isinstance(value, Mapping) and 'chosen_types' in value:
+        fields.add('chosen_types')
     if (set(decision.continuation) != {'untap_selection'} or decision.kind != 'untap.optional_source'
             or not isinstance(value,Mapping) or set(value)!=fields or type(value['schema_version']) is not int
             or value['schema_version']!=1 or decision.actors!=[value['active_player']]
@@ -107,6 +110,9 @@ def complete_limited_untap_choice(host: Any, decision: Any) -> None:
         raise GameRuleError('Untap held triggers must be unique')
     from .semantic_runtime.untap_steps import current_untap_step_plan
     plan = current_untap_step_plan(host,host.state.active_player)
+    if 'chosen_types' in value:
+        from .rules.untap_type_choices import constrain_plan
+        plan = constrain_plan(host, plan, value['chosen_types'])
     if immutable_fingerprint(asdict(plan)) != retained_plan:
         raise GameRuleError('Untap participation changed')
     choices,schema = selection_schema(host,plan)

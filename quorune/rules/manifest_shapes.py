@@ -11,7 +11,36 @@ from ..query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABIL
 from ..shared_type_doors import DOOR_UNLOCKED_EVENT
 
 
+DEATH_COUNT = "death_counter_count"
+DEATH_MANIFEST_REQUIREMENTS = (
+    MANIFEST_CAPABILITY, "quantity_expression.public_counter_total", "trigger.event.normalized_zone_change", "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+
+
+def death_manifest_effect():
+    return {"op": "manifest_card", "player": "$controller", "mode": DEATH_COUNT, "count": "$context.death_counter_total"}
+
+
+def death_manifest_context(source, program, event, occurrence):
+    from ..counter_snapshot import permanent_counter_total
+
+    if not program.effects or program.effects[0].get("mode") != DEATH_COUNT:
+        return {}
+    if (event != "creature.dies" or occurrence.get("card") != source.ref
+            or occurrence.get("from") != "battlefield" or occurrence.get("to") != "graveyard"
+            or occurrence.get("card_object_identity") != source.logical_object_id):
+        raise ValueError("Manifest count requires the source's original battlefield departure")
+    return {"death_counter_total": permanent_counter_total(source.counters)}
+
+
 def validate_manifest_instruction(effect, actor, *, resolved=False):
+    if effect.get("mode") == DEATH_COUNT:
+        count = effect.get("count")
+        if (effect != {**death_manifest_effect(), "player": actor, "count": count}
+                or (resolved and (type(count) is not int or count < 0))
+                or (not resolved and count != "$context.death_counter_total")):
+            raise ValueError("Death manifest requires the source's original counter total")
+        return False
     fields = {"op", "player", "mode"}
     attaches = MANIFEST_ATTACHMENT_VERSION in effect
     counters = MANIFEST_COUNTERS_FIELD in effect
@@ -42,6 +71,9 @@ def validate_manifest_instruction(effect, actor, *, resolved=False):
 
 
 def manifest_result_payload_dependencies(effect):
+    if effect.get("op") == "manifest_card" and effect.get("mode") == DEATH_COUNT:
+        validate_manifest_instruction(effect, "$controller")
+        return DEATH_MANIFEST_REQUIREMENTS
     if MANIFEST_ATTACHMENT_RESULT in effect or effect.get("op") == MANIFEST_COUNTERS_OPERATION:
         raise ValueError("Manifest follow-ups require a committed choice")
     if (MANIFEST_ATTACHMENT_VERSION in effect or MANIFEST_COUNTERS_FIELD in effect
@@ -53,6 +85,11 @@ def manifest_result_payload_dependencies(effect):
 def validate_manifest_result_envelope(program):
     from .effect_shape_walkers import nested_effects
 
+    if any(effect.get("mode") == DEATH_COUNT for effect in nested_effects((*program.effects, *program.handlers))):
+        if ((program.event, program.active_zone) != ("creature.dies.self", "battlefield")
+                or program.target_schema is not None or program.cost_schema is not None or program.event_condition
+                or program.handlers or program.trigger_limit is not None or tuple(program.effects) != (death_manifest_effect(),)):
+            raise ValueError("Death manifest requires one unqualified self-death trigger")
     hand = tuple(effect for effect in nested_effects((*program.effects, *program.handlers))
                  if effect.get("op") == "manifest_card" and effect.get("mode") == "hand")
     if hand:

@@ -773,7 +773,7 @@ def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None
     )
     from .experience_scheduled_results import COUNTER_MECHANIC, TOKEN_MECHANIC, experience_scheduled_node_dependencies
 
-    if {COUNTER_MECHANIC, TOKEN_MECHANIC}.intersection(mechanics):
+    if {COUNTER_MECHANIC, TOKEN_MECHANIC, "controller-combat-experience-target-counters"}.intersection(mechanics):
         return experience_scheduled_node_dependencies(effects, target_schema)
     if EXPERIENCE_DRAW_DAMAGE_MECHANIC in mechanics:
         return experience_draw_damage_dependencies(effects, target_schema)
@@ -1155,6 +1155,8 @@ def _special_case_covered_mechanics(PAID_SACRIFICE_COPY_CAPABILITY, TEMPORARY_LA
 
     from .rolled_combat_counters import DEPENDENCIES as ROLLED_COUNTER_DEPENDENCIES, MECHANIC as ROLLED_COUNTER_MECHANIC
 
+    if {"quantity_expression.controller_experience", "counter.producer.fixed_event_trigger"} <= set(supplied):
+        covered.add("controller-combat-experience-target-counters")
     if set(ROLLED_COUNTER_DEPENDENCIES).issubset(supplied):
         covered.add(ROLLED_COUNTER_MECHANIC)
     if PAID_SACRIFICE_COPY_CAPABILITY in supplied:

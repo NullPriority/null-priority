@@ -21,7 +21,7 @@ from .source_references import CYCLED_SOURCE_DAMAGE_COVERAGE
 
 
 SOURCE_DAMAGE_CONTEXT = 'source_damage_snapshot'
-_OPERATIONS = {'damage', 'damage_each_opponent', 'damage_fixed_set'}
+_OPERATIONS = {'first_cast_random_opponent_damage', 'damage', 'damage_each_opponent', 'damage_fixed_set'}
 
 
 def _public_source_snapshot(host, source, *, characteristics=None):
@@ -33,7 +33,10 @@ def _public_source_snapshot(host, source, *, characteristics=None):
     return replace(snapshot, oracle_id=None) if getattr(source, 'face_down', False) else snapshot
 
 
-def linked_receiving_player_context(host, source, program, event):
+def linked_receiving_player_context(host, source, program, event, context=None):
+    from .paired_damage_loss import TEMPLATE, other_player
+    if event == "damage.dealt" and program.provenance.get("template_id") == TEMPLATE:
+        return {"other_designated_player": other_player(host, source, context)}
     from ..entry_designations import LINKED_PLAYER_RECEIVED_DAMAGE_PROGRAM_TEMPLATE, LINKED_RECEIVED_DAMAGE_PLAYER_FIELD
 
     if event != "damage.received" or program.provenance.get("template_id") != LINKED_PLAYER_RECEIVED_DAMAGE_PROGRAM_TEMPLATE:

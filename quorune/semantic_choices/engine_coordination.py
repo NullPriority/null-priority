@@ -641,6 +641,16 @@ class SemanticChoiceCoordinationMixin:
         effect: Mapping[str, Any],
         object_rows: tuple[ChoiceObjectView, ...],
     ) -> frozenset[str]:
+        from ..rules.paid_upkeep_untap import OPERATION as PAID_UNTAP, eligible
+        if effect.get("op") == PAID_UNTAP:
+            count = sum(eligible(row, actor) for row in object_rows)
+            affordable = set()
+            for n in range(1, count + 1):
+                cost = {"GENERIC": 2*n}
+                if not self._cost_is_affordable(actor, cost):
+                    break
+                affordable.add(SnapshotSemanticChoiceQuery._cost_key(actor, cost))
+            return frozenset(affordable)
         if effect.get('op')=='ward_counter_unless_pay':
             from ..trigger_participation import WardSpec
             from ..rules.ward_waterbend import payable as waterbend_ward_payable

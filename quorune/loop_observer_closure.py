@@ -77,6 +77,7 @@ def _domains(host: Any, plan: NativeLoopResourcePlan, moving: Any, feeder: Any,
         )),
         *(LoopOccurrenceDomain("ability.creature.activated", {"card": card.ref, "player": actor}, {})
           for card in (moving, feeder)),
+        LoopOccurrenceDomain("ability.controlled_artifact.activated", {"player": actor}, {}),
         LoopOccurrenceDomain("ability.nonmana.activated", {"player": actor}, {}),
         *(LoopOccurrenceDomain(event, {}, {}) for event in (
             COUNTER_PLACEMENT_EVENT, SINGLE_COUNTER_EVENT, COUNTER_TRANSITION_EVENT, RECIPIENT_COUNTER_EVENT,

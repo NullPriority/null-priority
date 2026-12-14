@@ -168,6 +168,8 @@ def direct_effect_program_is_closed(program):
     from ..rules.mixed_owner_library_choice import is_closed as is_closed_mixed_owner_library
     from ..rules.mixed_target_ordered_results import is_closed as is_closed_mixed_target_results
     from ..rules.postcombat_damage_life_draw import is_closed as is_closed_postcombat_damage_life_draw
+    from ..rules.paired_damage_loss import is_closed as is_closed_paired_loss
+    from ..rules.cast_random_damage import is_closed as is_closed_random_cast
     from ..rules.karazikar_attacks import is_closed as is_closed_karazikar_attack
     from ..rules.loyalty_attachment import is_closed_loyalty_attachment_program
     from ..rules.tyvar_elf_emblem import is_closed as is_closed_elf_emblem
@@ -183,7 +185,7 @@ def direct_effect_program_is_closed(program):
             or is_closed_borg_assimilation(program) or is_closed_bounded_stack_copy(program)
             or is_closed_announced_damage_draw(program) or is_closed_sorcerer_class_damage(program)
             or is_closed_discarded_creature_copy(program) or is_closed_mixed_owner_library(program)
-            or is_closed_postcombat_damage_life_draw(program) or is_closed_karazikar_attack(program)
+            or is_closed_postcombat_damage_life_draw(program) or is_closed_karazikar_attack(program) or is_closed_random_cast(program) or is_closed_paired_loss(program)
             or is_closed_contract_aura(program) or is_closed_damage_discard_sacrifice(program)
             or is_closed_mixed_target_results(program)
             or is_closed_qualified_library_cast_program(program)

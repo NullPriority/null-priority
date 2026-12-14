@@ -69,6 +69,7 @@ def _prepare_source_bound_effect(host, item, raw_effect):
     )
     from ..rules.mixed_owner_library_choice import OPERATION as MIXED_OWNER_LIBRARY, bind as bind_mixed_owner_library
     from ..rules.postcombat_damage_life_draw import OPERATION as POSTCOMBAT_DAMAGE_LIFE_DRAW, bind as bind_postcombat_damage_life_draw
+    from ..rules import cast_random_damage, paired_damage_loss
     from ..rules.karazikar_attacks import OPERATION as PAIRED_ATTACK_RESULT, bind as bind_paired_attack_result
     from ..rules.contract_aura_token import OPERATION as CONTRACT_ATTACK, bind as bind_contract_attack
     from ..rules.damage_discard_sacrifice import OPERATION as DAMAGE_DISCARD_SACRIFICE, bind as bind_damage_discard_sacrifice
@@ -85,6 +86,8 @@ def _prepare_source_bound_effect(host, item, raw_effect):
         DISCARD_ZOMBIE_COPY: bind_discard_zombie_copy,
         MIXED_OWNER_LIBRARY: bind_mixed_owner_library,
         POSTCOMBAT_DAMAGE_LIFE_DRAW: bind_postcombat_damage_life_draw,
+        paired_damage_loss.OPERATION: paired_damage_loss.bind,
+        cast_random_damage.OPERATION: cast_random_damage.bind,
         PAIRED_ATTACK_RESULT: bind_paired_attack_result,
         CONTRACT_ATTACK: bind_contract_attack,
         DAMAGE_DISCARD_SACRIFICE: bind_damage_discard_sacrifice,

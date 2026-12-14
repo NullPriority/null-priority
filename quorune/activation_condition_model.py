@@ -87,6 +87,7 @@ class ActivationConditionKind(str, Enum):
     END_OF_COMBAT_STEP = "end_of_combat_step"
     CONTROLLERS_TURN_BEFORE_ATTACKERS = "controllers_turn_before_attackers"
     NOT_CONTROLLERS_TURN = "not_controllers_turn"
+    RED_NONCOMBAT_FOUR = "red_noncombat_damage_four"
     TOKEN_CREATED_THIS_TURN = "token_created_this_turn"
     CONTROLS_TYPE = "controls_type"
     CONTROLS_THREE_SAME_NAMED_LANDS = "controls_three_same_named_lands"
@@ -514,6 +515,9 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
         "if you’ve cast an instant or sorcery spell this turn": ActivationRestrictionSpec(conditions=(ActivationCondition(ActivationConditionKind.CONTROLLER_CAST_INSTANT_SORCERY_THIS_TURN),)),
         "if you have the city's blessing": ActivationRestrictionSpec(conditions=(ActivationCondition(ActivationConditionKind.CONTROLLER_HAS_CITYS_BLESSING),)),
         "if you have the city’s blessing": ActivationRestrictionSpec(conditions=(ActivationCondition(ActivationConditionKind.CONTROLLER_HAS_CITYS_BLESSING),)),
+        "if red sources you controlled dealt 4 or more noncombat damage this turn": ActivationRestrictionSpec(
+            conditions=(ActivationCondition(ActivationConditionKind.RED_NONCOMBAT_FOUR),),
+        ),
         "as a sorcery": ActivationRestrictionSpec(sorcery_speed=True),
         "as a sorcery and only once each turn": ActivationRestrictionSpec(
             sorcery_speed=True,

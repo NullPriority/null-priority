@@ -31,6 +31,7 @@ ENTRY_OPPONENT_HANDLER_ID = "replacement.zone.linked-entry-opponent.v1"
 ENTRY_OPPONENT_FIELD = "entry_chosen_opponent"
 LINKED_ENTRY_OPPONENT_FIELD = "linked_entry_opponent"
 LINKED_ENTRY_OPPONENT_TEMPLATE = "linked-entry-opponent-v1"
+ENTRY_PAIR_HANDLER_ID = "replacement.zone.linked-entry-pair.v4"
 ENTRY_PLAYER_HANDLER_ID = "replacement.zone.linked-entry-player.v2"
 ENTRY_CONTROL_OPPONENT_HANDLER_ID = "replacement.zone.entry-control-opponent.v3"
 ENTRY_CONTROL_OPPONENT_TEMPLATE = "entry-control-opponent-v1"
@@ -289,10 +290,14 @@ class EntryOpponentChoice:
     seat: str
     component_id: str
     schema_version: int = 1
+    second: str | None = None
 
     def __post_init__(self) -> None:
         if (
-            type(self.schema_version) is not int or self.schema_version not in (1, 2, 3)
+            type(self.schema_version) is not int or self.schema_version not in (1, 2, 3, 4)
+            or (self.schema_version == 4) != (self.second is not None)
+            or self.second is not None and (type(self.second) is not str or not self.second
+                or self.second.strip() != self.second or self.second == self.seat)
             or type(self.seat) is not str or not self.seat or self.seat != self.seat.strip()
             or type(self.component_id) is not str or not self.component_id
             or not self.component_id.endswith(":0")
@@ -301,7 +306,7 @@ class EntryOpponentChoice:
 
     @property
     def any_player(self) -> bool:
-        return self.schema_version == 2
+        return self.schema_version in (2, 4)
 
     @property
     def changes_entry_controller(self) -> bool:
@@ -312,20 +317,26 @@ class EntryOpponentChoice:
         return self.component_id.removesuffix(":0")
 
     def to_dict(self) -> dict[str, str | int]:
-        return {"schema_version": self.schema_version, "seat": self.seat, "component_id": self.component_id}
+        return {"schema_version": self.schema_version, "seat": self.seat, "component_id": self.component_id,
+                **({"second": self.second} if self.second is not None else {})}
 
     @classmethod
     def from_dict(cls, value: Mapping[str, object]) -> EntryOpponentChoice:
-        if not isinstance(value, Mapping) or set(value) != {"schema_version", "seat", "component_id"}:
+        fields = {"schema_version", "seat", "component_id"}
+        if isinstance(value, Mapping) and value.get("schema_version") == 4:
+            fields.add("second")
+        if not isinstance(value, Mapping) or set(value) != fields:
             raise ValueError("Entry opponent choices have a closed schema")
-        return cls(seat=value["seat"], component_id=value["component_id"], schema_version=value["schema_version"])
+        return cls(seat=value["seat"], component_id=value["component_id"], schema_version=value["schema_version"],
+                   second=value.get("second"))
 
 
 def entry_opponent_effect_id(object_ref: str, choice: EntryOpponentChoice) -> str:
     handler = {
-        1: ENTRY_OPPONENT_HANDLER_ID, 2: ENTRY_PLAYER_HANDLER_ID, 3: ENTRY_CONTROL_OPPONENT_HANDLER_ID,
+        4: ENTRY_PAIR_HANDLER_ID, 1: ENTRY_OPPONENT_HANDLER_ID, 2: ENTRY_PLAYER_HANDLER_ID, 3: ENTRY_CONTROL_OPPONENT_HANDLER_ID,
     }[choice.schema_version]
-    return f"{handler}:{object_ref}:{choice.component_id}:{choice.seat}"
+    seats = choice.seat if choice.second is None else stable_json([choice.seat, choice.second])
+    return f"{handler}:{object_ref}:{choice.component_id}:{seats}"
 
 
 

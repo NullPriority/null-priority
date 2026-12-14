@@ -204,6 +204,8 @@ function TriggerOrderCards({ field, value, onValue, labelFor, view }: {
     <ol className="trigger-order-cards">
       {order.map((ref, index) => {
         const art = artByRef.get(ref);
+        const label = names.get(ref) ?? labelFor(ref);
+        const divider = label.indexOf(" — ");
         return (
           <li key={ref} draggable
             onDragStart={(event) => event.dataTransfer.setData(orderedCardDragType, ref)}
@@ -220,7 +222,8 @@ function TriggerOrderCards({ field, value, onValue, labelFor, view }: {
             </span>
             <div className="trigger-order-info">
               <small>{index === 0 ? "Resolves first" : index === order.length - 1 ? "Resolves last" : `Resolves #${index + 1}`}</small>
-              <strong>{names.get(ref) ?? labelFor(ref)}</strong>
+              <strong>{divider > 0 ? label.slice(0, divider) : label}</strong>
+              {divider > 0 && <span><ManaText text={label.slice(divider + 3)} /></span>}
             </div>
             <div className="trigger-order-moves">
               <button type="button" className="link-button" disabled={index === 0}
@@ -440,17 +443,17 @@ export function OrderedPartition({
     const order = text(descriptor.order);
     const orderLabel =
       order === "top_to_bottom"
-        ? "First row becomes the next card drawn; the last row is deepest in this top group."
+        ? "The first card is the next card drawn."
         : order === "bottom_to_top"
-          ? "First row becomes the library's bottom card; the last row is nearest the top of this bottom group."
+          ? "The first card goes on the bottom."
           : order === "graveyard_top_to_bottom"
-            ? "First row is the top card of the graveyard."
-            : "The listed order is the submitted destination order.";
+            ? "The first card goes on top."
+            : refs.length > 1 ? "Cards move in the order shown." : "";
     const label = groupLabel(group, descriptor);
     return (
       <div className="choice-partition-group" onDragOver={allowCardDrop} onDrop={(event) => dropCard(event, group)}>
         <strong>{label}</strong>
-        <span className="choice-help">{orderLabel}</span>
+        {orderLabel && <span className="choice-help">{orderLabel}</span>}
         <ol
           className="choice-order"
           aria-label={`${label} group order. ${orderLabel}`}
@@ -491,7 +494,7 @@ export function OrderedPartition({
   return (
     <fieldset className="choice-field choice-partition">
       <legend><FieldLabel field={field} /></legend>
-      {options.length > 0 && <p className="choice-help">Drag a card to a destination or use its destination menu.</p>}
+      {options.length > 0 && <p className="choice-help">Drag a card or choose its destination below.</p>}
       <div className="choice-options">
         {options.map((option, optionIndex) => {
           const ref = text(option.value);

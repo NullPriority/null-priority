@@ -5,6 +5,7 @@ import type { HandZoneOffer } from "../../handZoneOffers";
 import type { meridianGroupMana } from "../groupMana";
 import type { RelatedCardGroup } from "../../table/inspection/relatedCards";
 import { list, record } from "../../choices";
+import { requiresManaPaymentChoice } from "../../tableAutomation";
 import { visibleCardImageUrl } from "../../CardSurface";
 import { battlefieldAbilities, effectiveCardKeywords, projectedCounters } from "../../CardConditions";
 import { battlefieldStackShape } from "../../tablePresentation";
@@ -50,7 +51,7 @@ export function createSceneSeatSelector() {
     const playable = new Set<string>();
     if (actions.showCardActions) for (const action of view.decision?.legal_actions ?? []) {
       const ref = action.card ?? action.source;
-      if (typeof ref === "string" && (actions.manualMana || action.mana_ability !== true)) playable.add(ref);
+      if (typeof ref === "string" && (actions.manualMana || action.mana_ability !== true || requiresManaPaymentChoice(action))) playable.add(ref);
     }
     const canPlay = (ref: string) => {
       if (!actions.showCardActions) return false;
@@ -73,6 +74,10 @@ function selectSceneSeats(
   const individual = new Set(pending);
   return displayed.map(([id, value]) => {
     const row = record(value);
+    const counters = record(row.counters);
+    const playerCounters = Object.entries({ ...counters, poison: row.poison ?? counters.poison, energy: row.energy ?? counters.energy })
+      .flatMap(([kind, amount]) => typeof amount === "number" && Number.isSafeInteger(amount) && amount > 0
+        ? [{ kind, amount }] : []);
     const lanes: Record<BattlefieldLaneKind, SceneCard[]> = { creatures: [], support: [], planeswalkers: [], lands: [] };
     for (const card of list(row.bf)) {
       const raw = record(card);
@@ -127,9 +132,9 @@ function selectSceneSeats(
       life: Number(row.life ?? 0), hand: Number(row.hand_n ?? 0), accent: palette[id] ?? "#edc88b",
       // Deliberately separate the visible subset from the anonymous count.
       knownHandCount: list(row.known_hand).length || undefined,
-      counterSummary: Object.entries({ ...record(row.counters), poison: row.poison, energy: row.energy })
-        .flatMap(([kind, amount]) => typeof amount === "number" && amount > 0
-          ? [`${amount} ${kind} ${amount === 1 ? "counter" : "counters"}`] : []).join(", "),
+      playerCounters,
+      counterSummary: playerCounters.map(({kind, amount}) =>
+        `${amount} ${kind} ${amount === 1 ? "counter" : "counters"}`).join(", "),
       active: turn.active === id, priority: turn.priority === id, lanes, zones,
       damage: list(row.cmd_dmg).map((value, index) => {
         const damage = record(value);
@@ -157,7 +162,8 @@ function selectSceneSeats(
       id: row.id, tapped: Boolean(row.tap), faceDown, playable: canPlay(row.id),
       name: faceDown ? "Face-down card" : String(row.n ?? "Card"),
       art: visibleCardImageUrl(value, "png", view, 976),
-      fallbackArt: visibleCardImageUrl(value, "normal", view), stats: rawStats,
+      // A failed variant should not strand an entire token pile without art.
+      fallbackArt: visibleCardImageUrl(value, "normal", row.tok ? {} : view), stats: rawStats,
       loyalty: typeof loyalty === "number" ? loyalty : undefined,
       counters: projectedCounters(counters).filter(([name]) => name !== "loyalty")
         .sort(([left], [right]) => left.localeCompare(right)),

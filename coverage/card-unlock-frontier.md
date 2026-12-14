@@ -2,7 +2,7 @@
 title: "Commander card-unlock frontier"
 status: "generated"
 authoritative_source: "coverage/card-unlock-frontier.json.gz"
-verified: "529c04bc9ec265c535888db3b44166fb0e67c19a7bc1447c7dc26df8fe71a968"
+verified: "1f8335971b6b3bcc5e72d8b86c931c8c00da4b20202cf47f53260b18b5efd593"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -14,30 +14,30 @@ This generated report ranks minimum known compiler and rules blockers for the pi
 ## Snapshot
 
 - Cards considered: 32,643
-- Oracle states: `{"exact":23147,"partial":5143,"unresolved":4353}`
-- CardProgram states: `{"residual":9496,"trusted":23146,"untrusted":1}`
+- Oracle states: `{"exact":23162,"partial":5131,"unresolved":4350}`
+- CardProgram states: `{"residual":9481,"trusted":23161,"untrusted":1}`
 - Hard construction failures: 0
-- Frontier fingerprint: `529c04bc9ec265c535888db3b44166fb0e67c19a7bc1447c7dc26df8fe71a968`
+- Frontier fingerprint: `1f8335971b6b3bcc5e72d8b86c931c8c00da4b20202cf47f53260b18b5efd593`
 
 ## Highest-leverage single families
 
 | Family | Occurrences | Cards | Sole-blocker cards | Exact abilities | Readiness | Risk |
 |---|---:|---:|---:|---:|---|---|
-| `continuous_layer:continuous-effect-layers-and-dependencies` | 1,628 | 1,289 | 683 | 1,628 | missing_lowering | very_high |
+| `continuous_layer:continuous-effect-layers-and-dependencies` | 1,627 | 1,288 | 682 | 1,627 | missing_lowering | very_high |
 | `effect_clause:unparsed-when-this-creature` | 179 | 178 | 21 | 58 | missing_lowering | high |
 | `effect_clause:create-token` | 539 | 531 | 14 | 46 | missing_lowering | high |
 | `effect_clause:return` | 571 | 559 | 12 | 35 | missing_lowering | high |
 | `effect_clause:unparsed-whenever-this-creature` | 115 | 114 | 10 | 15 | missing_lowering | high |
-| `effect_clause:exile` | 771 | 763 | 9 | 79 | missing_lowering | high |
+| `effect_clause:exile` | 770 | 762 | 9 | 78 | missing_lowering | high |
 | `activated_effect:unparsed-you-get-an` | 23 | 23 | 7 | 22 | missing_lowering | high |
 | `effect_clause:put-onto-battlefield` | 315 | 314 | 7 | 10 | missing_lowering | high |
-| `replacement:damage-prevention` | 91 | 90 | 6 | 13 | missing_lowering | very_high |
+| `replacement:damage-prevention` | 90 | 89 | 6 | 13 | missing_lowering | very_high |
 | `activated_effect:unparsed-the-next-time` | 14 | 14 | 5 | 6 | missing_lowering | high |
 | `activated_effect:create-token` | 138 | 133 | 4 | 21 | missing_lowering | high |
-| `effect_clause:deal-damage` | 599 | 588 | 3 | 20 | missing_lowering | high |
-| `effect_clause:put-counter` | 536 | 533 | 3 | 16 | missing_lowering | high |
+| `effect_clause:deal-damage` | 598 | 587 | 3 | 20 | missing_lowering | high |
+| `effect_clause:put-counter` | 533 | 530 | 3 | 16 | missing_lowering | high |
 | `effect_clause:life-change` | 411 | 405 | 3 | 16 | missing_lowering | high |
-| `effect_clause:destroy` | 94 | 94 | 3 | 7 | missing_lowering | high |
+| `effect_clause:destroy` | 93 | 93 | 3 | 7 | missing_lowering | high |
 | `effect_clause:variable-nonmana-repeated-granted-instances-and-permanent-spells` | 5 | 5 | 3 | 5 | missing_lowering | high |
 | `activated_effect:return` | 130 | 130 | 3 | 4 | missing_lowering | high |
 | `effect_clause:add-mana` | 50 | 48 | 3 | 4 | missing_lowering | high |
@@ -53,26 +53,26 @@ This generated report ranks minimum known compiler and rules blockers for the pi
 
 | Families | Exact cards | Exact abilities | Residuals |
 |---|---:|---:|---:|
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:exile` | 751 | 1,765 | 1,765 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:create-token` | 746 | 1,732 | 1,732 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:return` | 745 | 1,721 | 1,721 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:unparsed-at-the-beginning` | 745 | 1,712 | 1,712 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:unparsed-whenever-this-creature` | 743 | 1,701 | 1,701 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, activated_effect:unparsed-you-get-an` | 737 | 1,708 | 1,709 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:put-onto-battlefield` | 737 | 1,696 | 1,696 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, replacement:damage-prevention` | 736 | 1,699 | 1,699 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:unparsed-when-way-of` | 736 | 1,694 | 1,694 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:life-change` | 735 | 1,702 | 1,702 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:put-counter` | 735 | 1,702 | 1,702 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, activated_effect:unparsed-the-next-time` | 735 | 1,692 | 1,692 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, activated_effect:create-token` | 734 | 1,707 | 1,709 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:tap-state` | 734 | 1,700 | 1,700 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:unparsed-whenever-you-cast` | 734 | 1,692 | 1,692 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:variable-nonmana-repeated-granted-instances-and-permanent-spells` | 734 | 1,691 | 1,691 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:deal-damage` | 733 | 1,706 | 1,706 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:remove-counter` | 733 | 1,697 | 1,697 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:linked-entry-card-name-ownership` | 733 | 1,694 | 1,694 |
-| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:destroy` | 733 | 1,693 | 1,694 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:exile` | 750 | 1,763 | 1,763 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:create-token` | 745 | 1,731 | 1,731 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:return` | 744 | 1,720 | 1,720 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:unparsed-at-the-beginning` | 744 | 1,711 | 1,711 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:unparsed-whenever-this-creature` | 742 | 1,700 | 1,700 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, activated_effect:unparsed-you-get-an` | 736 | 1,707 | 1,708 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:put-onto-battlefield` | 736 | 1,695 | 1,695 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, replacement:damage-prevention` | 735 | 1,698 | 1,698 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:unparsed-when-way-of` | 735 | 1,693 | 1,693 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:life-change` | 734 | 1,701 | 1,701 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:put-counter` | 734 | 1,701 | 1,701 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, activated_effect:unparsed-the-next-time` | 734 | 1,691 | 1,691 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, activated_effect:create-token` | 733 | 1,706 | 1,708 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:tap-state` | 733 | 1,699 | 1,699 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:unparsed-whenever-you-cast` | 733 | 1,691 | 1,691 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:variable-nonmana-repeated-granted-instances-and-permanent-spells` | 733 | 1,690 | 1,690 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:deal-damage` | 732 | 1,705 | 1,705 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:remove-counter` | 732 | 1,696 | 1,696 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:linked-entry-card-name-ownership` | 732 | 1,693 | 1,693 |
+| `continuous_layer:continuous-effect-layers-and-dependencies, effect_clause:unparsed-when-this-creature, effect_clause:destroy` | 732 | 1,692 | 1,693 |
 
 ## Hard construction failures
 

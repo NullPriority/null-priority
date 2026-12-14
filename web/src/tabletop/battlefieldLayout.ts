@@ -133,8 +133,10 @@ export function layoutBattlefieldLane(
   let best = pack(items, width, height, maximum, maxRows, lands, gap);
   for (let size = maximum - 1; size >= minimum && best.length > 1; size--) {
     const pages = pack(items, width, height, size, maxRows, lands, gap);
-    const showsMoreOpposingCards = !local && !lands && pages.length === best.length && pages[0].length > best[0].length;
-    if (pages.length < best.length || showsMoreOpposingCards) best = pages;
+    const fillsSecondRow = local && !lands && !best[0].some(slot => slot.y > 0)
+      && pages[0].some(slot => slot.y > 0);
+    const showsMore = !lands && (!local || fillsSecondRow) && pages.length === best.length && pages[0].length > best[0].length;
+    if (pages.length < best.length || showsMore) best = pages;
   }
   return best;
 }

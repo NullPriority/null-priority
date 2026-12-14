@@ -34,6 +34,7 @@ from .creature_power_damage import (
     occurrence_power_trigger_context,
 )
 from .errors import GameRuleError
+from .rules.linked_play_damage import play_trigger_context
 from .granted_activation_model import GRANTING_ATTACHMENT_PAYMENT_FIELD
 from .increment_model import CONDITION_FIELD as INCREMENT_CONDITION_FIELD
 from .continuous_conditions import (
@@ -85,7 +86,7 @@ from .spell_history_transform import (
     SPELL_HISTORY_TRANSFORM_CONDITION_FIELD,
     SPELL_HISTORY_TRANSFORM_COVERAGE,
     SpellHistoryTransformError,
-    spell_history_transform_condition_holds,
+    upkeep_transform_condition,
 )
 from .semantic_runtime.ability_fragments import fragments_from_descriptors
 from .trigger_processing import (
@@ -252,6 +253,11 @@ def _semantic_condition_actual(
         raise GameRuleError("Semantic event condition requires a field")
     from .rules.chosen_creature_departure import LINKED_CREATURE_CONDITION, chosen_creature_departure_matches
 
+    if field == "played_type_matches_linked_exile":
+        from .rules.linked_play_damage import matches
+
+        pair = condition["value"]
+        return pair if matches(host, source.object_id, source.logical_object_id, pair, context) else None
     if field == LINKED_CREATURE_CONDITION:
         return chosen_creature_departure_matches(source, context)
     from .rules.transform_opponent_win import FIELD as TRANSFORM_OPPONENT_LOST_FIELD, chosen_transform_opponent_lost
@@ -338,15 +344,9 @@ def _semantic_condition_actual(
             return death_return_condition_holds(counters, str(counter or ""))
         except DeathReturnError as exc:
             raise GameRuleError(str(exc)) from exc
-    if field == SPELL_HISTORY_TRANSFORM_CONDITION_FIELD:
+    if field in {"controller_upkeep_each_life_at_most_ten", SPELL_HISTORY_TRANSFORM_CONDITION_FIELD}:
         try:
-            return spell_history_transform_condition_holds(
-                host.state.turn_history,
-                current_turn_sequence=host.state.turn_sequence,
-                source=source,
-                context=context,
-                mode=condition.get("mode"),
-            )
+            return upkeep_transform_condition(host, source, condition, context)
         except SpellHistoryTransformError as exc:
             raise GameRuleError(str(exc)) from exc
     from .rules.combat_enchantment_copy import CONDITION as COMBAT_COPY_CONDITION, condition_actual as combat_copy_condition
@@ -555,6 +555,10 @@ def semantic_intervening_condition_matches(
 
     from .rules.linked_landfall_play import EXPLORE_SETTLE_CAPABILITY, exploration_links
 
+    from .rules.linked_play_damage import matches, reader_pair
+
+    if pair := reader_pair(program):
+        return matches(host, source_object_id, context.get("source_logical_object_id"), pair, context)
     if EXPLORE_SETTLE_CAPABILITY in program.capability_dependencies:
         return bool(exploration_links(host,source_object_id or getattr(source,"object_id",None),
                                       context.get("source_logical_object_id")))
@@ -962,7 +966,7 @@ def _semantic_trigger_context(
     stack_context = {
         "event": event,
         **copy.deepcopy(dict(context)),
-        **linked_receiving_player_context(host, source, program, event),
+        **linked_receiving_player_context(host, source, program, event, context),
         **event_counter_recipient_context(program,event,context),
         **trigger_attachment_context(host.state.cards, source, program),
         "source_zone": active_zone,
@@ -1557,21 +1561,12 @@ def dispatch_semantic_event(
                 continue
             from .rules.state_triggers import state_trigger_available
             if not state_trigger_available(host,source,program,trigger_batch):continue
-            match_context = discovery_context
-            occurrence_context = context
-            if event == "spell.cast" and source.object_kind == "emblem":
-                from .rules.emblem_cast_target_control import (
-                    CAPABILITY, ORIGINAL_TARGETS, capture_emblem_cast_permanent_targets,
-                )
-                if CAPABILITY in program.capability_dependencies:
-                    try:
-                        targets = capture_emblem_cast_permanent_targets(host, source, context)
-                    except (TypeError, ValueError) as exc:
-                        raise GameRuleError(str(exc)) from exc
-                    if not targets:
-                        continue
-                    occurrence_context = {**context, ORIGINAL_TARGETS: list(targets)}
-                    match_context = occurrence_context
+            match_context, occurrence_context = discovery_context, context
+            if event in {LAND_PLAY_EVENT, "spell.cast"}:
+                capture = play_trigger_context(host, source, program, event, context, discovery_context)
+                if capture is None:
+                    continue
+                match_context, occurrence_context = capture
             if not semantic_event_matches(
                 host,
                 program,

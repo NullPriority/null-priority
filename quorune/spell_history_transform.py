@@ -69,3 +69,19 @@ __all__ = [
     "SpellHistoryTransformSpec",
     "spell_history_transform_condition_holds",
 ]
+
+
+def upkeep_transform_condition(host, source: CardInstance, condition: Mapping[str, Any], context: Mapping[str, Any]) -> bool:
+    """Check the appropriate intervening condition on both discovery and resolution."""
+    if condition["field"] == "controller_upkeep_each_life_at_most_ten":
+        return (
+            source.zone == "battlefield" and not source.phased_out
+            and context.get("phase") == "beginning" and context.get("step") == "upkeep"
+            and context.get("player") == context.get("intervening_condition_controller", source.controller)
+            and context.get("source_logical_object_id", source.logical_object_id) == source.logical_object_id
+            and all(host.state.players[seat].life <= 10 for seat in host.active_seats)
+        )
+    return spell_history_transform_condition_holds(
+        host.state.turn_history, current_turn_sequence=host.state.turn_sequence,
+        source=source, context=context, mode=condition.get("mode"),
+    )

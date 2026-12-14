@@ -138,6 +138,12 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     result.update(committed_mill_target_context(program, event, occurrence_context))
     result.update(capture_cast_name_graveyard_return(host, program, event, stack_context))
     result.update(kicked_artifact_entry_trigger_context(program, source, stack_context))
+    from .manifest_shapes import death_manifest_context
+
+    from .linked_play_damage import source_context as linked_play_source_context
+
+    result.update(linked_play_source_context(program, source))
+    result.update(death_manifest_context(source, program, event, occurrence_context))
     result.update(death_counter_shuffle_context(source, program, event, occurrence_context))
     result.update(end_step_source_owner_shuffle_context(source, program))
     result.update(entry_x_support_trigger_context(program, source, stack_context))

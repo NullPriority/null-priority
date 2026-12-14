@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..replacement.immutable import FrozenMap
+from ..rules.linked_play_damage import check_entry, is_entry
 from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..rules.targeted_graveyard_exile import DEPENDENCIES
 from ..targeted_graveyard_exile_model import GraveyardExileChoiceSpec, GRAVEYARD_EXILE_CHOICE_OPERATION
@@ -13,16 +14,18 @@ from .model import (AutoContinue, ObjectChoice, SemanticChoiceCompletion, Semant
 
 def _validate(effect, actor):
     try:
+        if is_entry(effect):
+            return check_entry(effect, actor)
         return GraveyardExileChoiceSpec.from_effect(effect, player=actor)
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
 
 
-def _candidates(query, actor):
+def _candidates(query, actor, *, linked=False):
     refs = query.choice_candidate_refs()
     rows = tuple(query.object(ref, zones=('graveyard',)) for ref in refs)
     if (len(refs) != len(set(refs)) or any(row is None or row.token or not row.known_to_actor
-            or row.owner != actor or row.zone != 'graveyard' for row in rows)):
+            or (not linked and row.owner != actor) or row.zone != 'graveyard' for row in rows)):
         raise SemanticChoiceError('Graveyard exile candidates require distinct current public owned cards')
     try:
         identities = tuple(LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref) for row in rows)
@@ -55,14 +58,17 @@ class TargetedGraveyardExileChoiceHandler:
         if context.actor not in context.query.active_seats:
             return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue(reason='The affected graveyard owner left the game'))
-        candidates = _candidates(context.query, context.actor)
+        linked = is_entry(effect)
+        if linked and context.actor != context.stack_controller:
+            raise SemanticChoiceError("The original controller chooses a graveyard card")
+        candidates = _candidates(context.query, context.actor, linked=linked)
         if not candidates:
             return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue(reason='The affected graveyard is empty'))
         return SemanticChoicePreparation(request=SemanticChoiceRequest(
-            prompt='Choose a card from your graveyard to exile.',
+            prompt='Choose a card from a graveyard to exile.' if linked else 'Choose a card from your graveyard to exile.',
             choice=ObjectChoice(field_name='objects', legal_refs=tuple(identity.ref for identity, _ in candidates),
-                zones=('graveyard',), minimum=1, maximum=1, owner_relation='actor'),
+                zones=('graveyard',), minimum=1, maximum=1, owner_relation='any' if linked else 'actor'),
             public_context=FrozenMap({'stack': context.stack_ref, 'operation': self.operation,
                 'objects': [{'id': identity.ref, 'name': row.printed_name} for identity, row in candidates]})),
             continuation_effect=FrozenMap({**dict(effect), '_choice_actor': context.actor,
@@ -84,7 +90,7 @@ class TargetedGraveyardExileChoiceHandler:
             saved = tuple(LibrarySelectionObjectIdentity.from_dict(value) for value in raw)
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        current = tuple(identity for identity, _ in _candidates(query, actor))
+        current = tuple(identity for identity, _ in _candidates(query, actor, linked=is_entry(effect)))
         if not saved or saved != current:
             raise SemanticChoiceError('The affected graveyard or its incarnations changed')
         if not isinstance(response, Mapping):
@@ -95,6 +101,14 @@ class TargetedGraveyardExileChoiceHandler:
                 or not isinstance(selected, (list, tuple)) or len(selected) != 1
                 or type(selected[0]) is not str or selected[0] not in {identity.ref for identity in current}):
             raise SemanticChoiceError('Choose exactly one of your current graveyard cards')
+        if is_entry(effect):
+            from ..continuous_effect_model import ContinuousObjectIdentity
+            from ..semantic_runtime.zone_move_intent import LinkedGraveyardManaExileIntent
+
+            return SemanticChoiceCompletion(intents=(LinkedGraveyardManaExileIntent(
+                actor=actor, object_refs=tuple(selected), expected_zones=("graveyard",), destination="exile",
+                reason=label, source=ContinuousObjectIdentity.from_dict(effect["selection"]["source"]),
+                pair=spec, parent_stack_ref=continuation.stack_ref),))
         if spec.result is not None:
             from ..semantic_runtime.graveyard_exile_result_intent import GraveyardExileLifeResultIntent
             identity = next(value for value in current if value.ref == selected[0])

@@ -197,7 +197,12 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const holdingFirstMain = firstMainRequested && phase === "precombat_main";
   const advanceMatches = phaseAdvance?.game === gameId && phaseAdvance.principal === view?.principal
     && phaseAdvance.timeline === (view?.timeline ?? "") && phaseAdvance.turn === number && ownSeat === activeSeat;
-  const advancingPhase = Boolean(advanceMatches && phaseAdvance && beforePriorityDestination(phase, phaseAdvance.target));
+  // Combat means reaching the actual attack decision. Finish only the
+  // empty beginning step, never pass a stack or choose attackers here.
+  const enteringCombat = phaseAdvance?.target === "combat" && phase === "combat"
+    && turn.step === "beginning_combat" && priority && stackFacts.length === 0;
+  const advancingPhase = Boolean(advanceMatches && phaseAdvance &&
+    (beforePriorityDestination(phase, phaseAdvance.target) || enteringCombat));
   const reachedAdvance = Boolean(advanceMatches && phaseAdvance && !advancingPhase);
   const canAdvancePhase = Boolean(online && active && ownSeat && ownSeat === activeSeat && priority
     && explicitPass && !blocked && !externalHold && !advancingPhase
@@ -280,10 +285,21 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     ?? (protectionHold ? `Possible response to protect ${protectionHold.name}` : undefined)
     ?? (changedResponse ? "Response available" : undefined)
     ?? (passingTurn ? stackInterruption || priorityPause || undefined : undefined);
-  const manualMainHold = prioritySession && decision?.ctx.manual_main_priority === true ? "Manual main priority" : undefined;
+  const autoMana = meridian && preferences.autoMana;
+  // A reserved main phase is offered to the client even after the last play.
+  // Only yield it with auto-pass enabled and no remaining response or manual payment.
+  const emptyMain = preferences.autoPass && findSafeAutoPass(offers, { autoMana })
+    && (autoMana || !offers.some(action => action.mana_ability));
+  const manualMainHold = meridian && decision?.ctx.manual_main_priority === true && !emptyMain
+    ? "Manual main priority" : undefined;
+  // Auto-pass our own spell when the only alternatives are abilities.
+  // Holding priority, configured stops and an open ability draft take precedence.
+  const yieldOwnSpell = meridian && preferences.autoPass && autoMana && ownSeat !== undefined
+    && stack[0]?.kind === "spell" && stack[0].ctl === ownSeat
+    && offers.every(action => ["pass", "activate", "concede"].includes(action.action));
   const ordinaryHold = (returnedToPriority && !resolvingStack ? "Your turn" : undefined)
     ?? (holdAfterCancel ? "Pass turn canceled" : stackInterruption || sourcePause || priorityPause
-      || (!resolvingStack && ownSpellResponseHold(stack[0], ownSeat, offers) ? "Response to your spell" : undefined))
+      || (!resolvingStack && !yieldOwnSpell && ownSpellResponseHold(stack[0], ownSeat, offers, autoMana) ? "Response to your spell" : undefined))
     ?? manualMainHold;
   const held = priority ? priorityHoldForScope(passingTurn || advancingPhase || Boolean(seeking), externalHold, ordinaryHold, configuredHold)
     ?? (reachedAdvance ? "Requested phase reached" : undefined) : undefined;
@@ -293,6 +309,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
         released: visit.released || releasedPhase || visit.firstDecision !== decision.id }
     : undefined;
   const window = {
+    autoMana,
     ignoredActivations: ignoredOffers,
     passWithOptionalActivations: preferences.passWithOptionalActivations,
   };
@@ -302,7 +319,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const ownFetch = ownSeat !== undefined && top?.ctl === ownSeat && top.fetch_search === true;
   const ownAbility = ownSeat !== undefined && top?.ctl === ownSeat && !ownFetch
     && (top.kind === "activated_ability" || top.kind === "triggered_ability");
-  const pass = activelyPassing || resolvingStack || sourcePassing || ownAbility
+  const pass = activelyPassing || resolvingStack || sourcePassing || ownAbility || yieldOwnSpell
     ? explicitPass : findSafeAutoPass(ownFetch ? offers.filter((offer) => offer.mana_ability !== true) : offers, window);
 
   const offerTurnPass = meridian && number > 0 && ownSeat && tableSeat(activeSeat) && ownSeat !== activeSeat

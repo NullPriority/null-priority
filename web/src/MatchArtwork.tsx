@@ -135,7 +135,8 @@ export function warmLobbyPrints(room: string) {
             const asset = previewAsset(payload, face.asset, width);
             if (!signal.aborted && asset && asset.asset === face.asset) {
               bytes += asset.src.length;
-              lobbyPrints.set(keyFor(face), asset);
+              await preparePrint(asset);
+              if (!signal.aborted) lobbyPrints.set(keyFor(face), asset);
             }
           } catch { /* The match can retry individual faces. */ }
         }
@@ -306,6 +307,8 @@ export function MatchArtworkProvider({ gameId, view, children, tabletop = false 
             }
             const asset = await download;
             if (asset && asset.asset === face.asset && !controller.signal.aborted) {
+              await preparePrint(asset);
+              if (controller.signal.aborted) return;
               cache.images.set(key, asset);
               cache.byAsset.set(asset.asset, asset);
               if (visibleKeys.has(key)) updatePacked((value) => value + 1);
@@ -452,7 +455,14 @@ export function MatchArtworkProvider({ gameId, view, children, tabletop = false 
     checkingStatus,
     manifestReady,
     revision: view.viewRevision, viewer: view.principal, visibleFaces, load, update, loaded, stream, tabletop,
-    packed: (face) => manifestReady ? packed.current.images.get(preloadKey(face.seat, face.oracle, face.face, face.token)) : undefined,
+    packed: face => {
+      if (!manifestReady) return;
+      const key = preloadKey(face.seat, face.oracle, face.face, face.token);
+      const declared = packed.current.faces.get(key), image = packed.current.images.get(key);
+      if (!declared || !image || image.asset !== declared.asset || declared.seat !== face.seat || declared.face !== face.face) return;
+      if (!face.token && (face.oracle.length < 8 || !declared.oracle.startsWith(face.oracle))) return;
+      return image;
+    },
   };
   return <ArtworkContext.Provider value={scope}>{children}</ArtworkContext.Provider>;
 }
@@ -476,10 +486,13 @@ function readyToRead(scope: ReadScope, face: VisibleFace) {
   return scope.manifestReady || (scope.viewer !== "pilot:" + face.seat && (!face.fromPack || face.publicTop));
 }
 
-// An authorized pack is already sufficient for a library preview. Public
-// objects outside that pack still require a reference-specific response.
+// The current player's own approved deck is known before play. Only reuse
+// its exact face once the object itself is visible. Other players' reveals
+// still require their own reference-specific response.
 function authorizedPrint(scope: ReadScope, face: VisibleFace, identity: string, key: string, width: ArtworkPreviewWidth) {
-  const pack = face.fromPack || (face.token && width === 488) ? scope.packed(face) : undefined;
+  const owner = !scope.checkingStatus && !face.token && !face.ownHand && scope.viewer === "pilot:" + face.seat
+    && scope.approvedSeats.includes(face.seat) && scope.manifestReady;
+  const pack = face.fromPack || owner || (face.token && width === 488) ? scope.packed(face) : undefined;
   return pack && pack.width >= width && decoded.has(pack) ? pack : scope.loaded(identity, key, width);
 }
 
@@ -548,8 +561,15 @@ export function useMatchBoardPrints(references: readonly string[]) {
         // evicted its entry. Reuse it only for the exact authorized identity.
         const prior = resolved.get(identity);
         if (!readyToRead(scope!, face) || (prior && prior !== "unconfirmed")) continue;
-        const asset = authorizedPrint(scope!, face, identity, cacheKey, width) ??
+        let asset = authorizedPrint(scope!, face, identity, cacheKey, width) ??
           await scope!.load(reference, face, identity, cacheKey, String(revision), width);
+        // One visible token can represent a whole pile. A stale reference
+        // during resolution must not leave that pile permanently blank.
+        if (current && face.token && asset === "unconfirmed") {
+          await new Promise(resolve => setTimeout(resolve, 350));
+          if (!current) return;
+          asset = await scope!.load(reference, face, identity, cacheKey, String(revision), width);
+        }
         if (current) setResolved(previous => previous.get(identity) === asset ? previous : new Map(previous).set(identity, asset));
       }
     }

@@ -7,12 +7,12 @@ import { useOpeningReadiness } from "./useOpeningReadiness";
 import styles from "./priorityCluster.module.css";
 
 export function PriorityButtonCluster({ primary, secondary, layout = "turn" }: {
-  primary: ReactNode; secondary?: ReactNode; layout?: "turn" | "opening-hand" | "attack";
+  primary: ReactNode; secondary?: ReactNode; layout?: "turn" | "opening-hand" | "attack" | "block";
 }) {
   const openingHand = layout === "opening-hand";
   const primaryRow = <div className={styles.primary}>{primary}</div>;
   return <div className={styles.cluster} role="group"
-    aria-label={openingHand ? "Opening hand actions" : layout === "attack" ? "Attack actions" : "Turn actions"}
+    aria-label={openingHand ? "Opening hand actions" : layout === "attack" ? "Attack actions" : layout === "block" ? "Block actions" : "Turn actions"}
     data-meridian-action-cluster={layout === "turn" || undefined}
     data-meridian-attack-actions={layout === "attack" || undefined}
     data-meridian-opening-actions={openingHand || undefined}>

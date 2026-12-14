@@ -96,23 +96,29 @@ export function MeridianTurnBar({ value, toolbar, preferences, seats, onUpdate, 
       <div className={styles.turnInfo}>
         <strong data-testid="active-turn-label" data-seat={seat} data-turn-sequence={value.turnSequence}
           data-short={short}>{label}</strong>
-        <small data-testid="priority-label" data-seat={tableSeat(value.prioritySeat)}>{holding ?? turn.priority}</small>
+        <small data-testid="priority-label" data-seat={tableSeat(value.prioritySeat)}
+          data-visible={!opening && !turn.terminal || undefined} data-short={tableSeat(value.prioritySeat)
+            ? "Priority " + value.prioritySeat : "Resolving"} title={holding ?? turn.priority}>
+          {holding ?? turn.priority}
+        </small>
       </div>
       <ol className={styles.phases} data-testid="phase-rail" aria-label="Turn phases">
         {turn.rail.filter(phase => phase.id !== "untap").map(phase => {
+          const inCombat = phase.id === "combat" && phase.state === "current";
           const steps = columns(phase.id).flatMap(column => column.steps);
           const marked = steps.some(step => preferences.priorityStops.includes(step)
             || availableSeats.some(seat => preferences.seatPriorityStops[seat]?.includes(step)));
-          return <li key={phase.id}>
+          return <li key={phase.id} data-current-combat={inCombat || undefined}>
             <button type="button" disabled={!onUpdate} data-held-phase={marked || undefined}
               aria-current={phase.state === "current" ? "step" : undefined}
               aria-expanded={onUpdate ? open === phase.id : undefined}
-              aria-description={onUpdate ? "Set priority stops for " + phase.label : undefined}
+              aria-label={inCombat ? phase.label : undefined}
+              aria-description={inCombat ? turn.exactStep : onUpdate ? "Set priority stops for " + phase.label : undefined}
               title={phase.state === "current" ? turn.exactStep : undefined}
               onClick={event => {
                 if (open === phase.id) menu.current?.hidePopover();
                 else { launcher.current = event.currentTarget; setOpen(phase.id); }
-              }}>{phase.label}</button>
+              }}>{phase.label}{inCombat && <span className={styles.combatStep}>{turn.exactStep}</span>}</button>
           </li>;
         })}
       </ol>

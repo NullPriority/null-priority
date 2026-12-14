@@ -4,6 +4,8 @@ import { inviteLink } from "./lobbyRoutes";
 import { warmLobbyPrints } from "./MatchArtwork";
 import { api, ApiError, type EditableDeckEntry, type DeckCardSummary, type FollowedDeck, type Guest, type LegalityConfirmationRequired, type Room, type SavedDeck, type StartingPlayer } from "./api";
 import { defaultFigure, roster } from "./tabletop/motion/figureCatalog";
+import { worldFor, worldSetting } from "./tabletop/scene/worlds";
+import { warmScore } from "./tabletop/audio/scorePreload";
 import { dressRoom, readLook, rememberSource, sourceDeck } from "./tabletop/deckAppearance";
 import { DeckAppearance } from "./tabletop/DeckStyleStudio";
 import type { DeckEditorPayload, RoomRuleZero as RuleZeroChecklist } from "./api";
@@ -545,7 +547,18 @@ export function RoomView({
       );
 
   const localDeck = mine?.deck && !mine.deck.followed ? sourceDeck(guest.guest_id, "submitted", mine.deck.deck_id) : undefined;
-  const localFigure = localDeck && readLook(guest.guest_id, localDeck).figure;
+  const look = localDeck ? readLook(guest.guest_id, localDeck) : undefined;
+  const localFigure = look?.figure;
+  useEffect(() => {
+    if (!meridian || room.game_id) return;
+    let environment = look?.environment;
+    if (!environment) {
+      try {
+        environment = worldSetting(JSON.parse(localStorage.getItem("np:tabletop:v1:" + guest.guest_id) ?? "null")?.environment);
+      } catch { environment = "random"; }
+    }
+    warmScore(worldFor(room.room_id, environment));
+  }, [meridian, guest.guest_id, room.game_id, room.room_id, look?.environment]);
   const seating = <>
     <section aria-label={meridian ? "Table seats" : undefined} className={`seat-row seats-${room.seat_count}`}>
       {room.seats.map((seat) => {

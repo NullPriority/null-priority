@@ -1,0 +1,172 @@
+/* Public player counters remain visible after the transient change cue. */
+.playerCounters {
+  display: inline-flex;
+  gap: .25em;
+  align-items: center;
+  min-width: 0;
+  max-width: 65%;
+  flex: 0 1 auto;
+  pointer-events: auto;
+  font: 700 clamp(11px, calc(12 * var(--meridian-unit, 1px)), 25px)/1.1 system-ui, sans-serif;
+}
+.playerCounter {
+  --ink: #c3defc;
+  display: inline-flex;
+  align-items: center;
+  gap: .35em;
+  min-width: 0;
+  padding: .22em .39em;
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--ink) 70%, transparent);
+  background: #091921;
+  border-radius: .4em;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px #0009;
+}
+.playerCounter > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-transform: capitalize; }
+.playerCounter > b { font-variant-numeric: tabular-nums; color: #fff; font-size: 1.08em; }
+.playerCounter[data-player-counter="experience"] { --ink: #ffcf77; }
+.playerCounter[data-player-counter="poison"] { --ink: #aceda9; }
+.playerCounter[data-player-counter="energy"] { --ink: #8ee5ff; }
+@media (prefers-reduced-motion: no-preference) {
+  .playerCounters[data-animate] b { animation: playerCounterIn .66s ease-out; }
+}
+@keyframes playerCounterIn {
+  0%, 22% { color: var(--ink); transform: scale(1.25); text-shadow: 0 0 .55em var(--ink); }
+}
+
+:global([data-seat])[data-has-priority] :global([data-seat-target]) :global([data-seat-letter]) {
+  background: var(--seat);
+  color: #07141a;
+  border-color: #fff6c9;
+  box-shadow: 0 0 0 2px #13202c, 0 0 .65em var(--seat);
+}
+:global([data-seat])[data-has-priority] :global([data-meridian-plinth]) strong {
+  border-color: #ffdc8b;
+  box-shadow: inset 0 -2px 0 #ffdc8b, 0 0 .65em #ffca5877;
+}
+.yourTurn {
+  position: absolute;
+  z-index: 45;
+  inset: 48% 0 auto;
+  transform: translateY(-50%);
+  pointer-events: none;
+  user-select: none;
+  text-align: center;
+  color: #ffe4aa;
+  font: 700 clamp(21px, 2vw, 58px)/1.35 Georgia, serif;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  padding: .32em 0;
+  text-shadow: 0 2px 4px #000, 0 0 .6em #d7954280;
+  background: linear-gradient(90deg, transparent 5%, #091721d9 37%, #091721ed 50%, #091721d9 63%, transparent 95%);
+}
+.yourTurn::before, .yourTurn::after {
+  content: "";
+  position: absolute;
+  inset: 0 12% auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #ffda91, transparent);
+}
+.yourTurn::after { top: auto; bottom: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .yourTurn[data-motion] { animation: turnSweep 1.8s ease-in-out both; }
+}
+@keyframes turnSweep {
+  from { transform: translate(-12%, -50%); opacity: 0; }
+  18%, 74% { transform: translate(0, -50%); opacity: 1; }
+  to { transform: translate(12%, -50%); opacity: 0; }
+}
+
+:global(.game-shell[data-tabletop]) :global(.decision-dock[data-decision-presentation="wide-dock"])
+  > :global(.adaptive-decision-surface[open]):has([data-optional-counter]) {
+  width: min(95vw, 28rem);
+}
+:global(.game-shell[data-tabletop]) [data-optional-counter] > footer:has(:global(.remember-choice)) {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+:global(.game-shell[data-tabletop]) [data-optional-counter] > footer > :global(.remember-choice) {
+  grid-column: 1 / -1;
+}
+/* Keep small decisions next to their actions, even on a 4K table. */
+:global(.game-shell[data-tabletop]) :global(.decision-dock[data-decision-presentation="wide-dock"])
+  > :global(.adaptive-decision-surface[open]):has(:global(.trigger-order-decision), :global(.choice-partition), [data-optional-counter]):not(:has(:global(.library-look-form))) {
+  top: auto;
+  max-height: calc(100dvh - var(--meridian-choice-top, 48px));
+  height: fit-content;
+}
+:global(.game-shell[data-tabletop]) :global(.decision-dock[data-decision-presentation="wide-dock"])
+  :global(.decision-panel) > :is(:global(.trigger-order-decision), :global(.contextual-decision):has(:global(.choice-partition)), [data-optional-counter]) {
+  height: auto;
+}
+:global(.game-shell[data-tabletop]) :global(.contextual-decision) > footer:has(:global(.remember-choice)) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: .55rem .9rem;
+  padding-block: .45rem;
+}
+:global(.game-shell[data-tabletop]) :global(.contextual-decision) > footer > label:global(.remember-choice) {
+  display: flex;
+  flex: 1 1 13em;
+  flex-direction: row;
+  order: -1;
+  min-width: 0;
+  width: auto;
+  gap: .5em;
+  color: #cddfdd;
+  font: 550 .85rem/1.35 system-ui, sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+  text-align: left;
+  cursor: pointer;
+}
+:global(.game-shell[data-tabletop]) :global(.contextual-decision) :global(.remember-choice) input[type="checkbox"] {
+  width: 1.1em;
+  min-width: 1.1em;
+  height: 1.1em;
+  min-height: 0;
+  flex: none;
+  margin: 0;
+  accent-color: #85d8c4;
+}
+:global(.trigger-order-info) > span { color: #d6e1df; font-size: .78rem; line-height: 1.35; }
+:global(.remember-choice) small { display: block; font-weight: 400; }
+:global(.game-shell[data-tabletop]) :global(.choice-partition) :global(.choice-options) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .55rem;
+}
+@container meridian-choice (min-width: 24rem) and (max-width: 49rem) {
+  :global(.game-shell[data-tabletop]) :global(.choice-partition) :global(.choice-options):has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container meridian-choice (min-width: 49rem) {
+  :global(.game-shell[data-tabletop]) :global(.choice-partition) :global(.choice-options):has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+:global(.game-shell[data-tabletop]) :global(.choice-partition) label:global(.choice-option) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: space-between;
+  gap: .35rem;
+  text-transform: none;
+  letter-spacing: normal;
+}
+:global(.game-shell[data-tabletop]) :global(.choice-partition) label:global(.choice-option) select {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  padding: .35em .55em;
+  font: 550 .86rem/1.35 system-ui, sans-serif;
+}
+:global(.game-shell[data-tabletop]) :global(.choice-partition-group) > :global(.choice-help) {
+  display: block;
+  margin-block: .15rem .45rem;
+  font: 400 .84rem/1.35 system-ui, sans-serif;
+  color: #b9cccf;
+}

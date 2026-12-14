@@ -210,11 +210,15 @@ export function useBoardTextures(
           finish();
         };
         let fallback=false;
+        let retryToken = source.art.startsWith("/api/v1/cards/token/image?");
         image.onerror=()=>{
           if(!current())return;
           if(!fallback && source.fallbackArt && source.art!==source.fallbackArt){
             fallback=true;
             image.src=source.fallbackArt;
+          } else if (retryToken) {
+            retryToken = false;
+            window.setTimeout(() => { if (current()) image.src = source.art; }, 500);
           } else fail();
         };
         image.src=source.art;

@@ -863,6 +863,17 @@ test("@T06 keeps the zone wells fixed while making room for sparse and dense bat
       },
     };
   }
+  for (const [width, height] of [[1126, 715], [1126, 719], [1550, 1010], [2070, 1350], [3040, 1860], [3130, 2050]]) {
+    const pilot = seat("A", true);
+    const lanes = { ...pilot.lanes, creatures: items("c", 14), support: items("s", 14), planeswalkers: [] };
+    const table = layoutBoard({width, height}, [{...pilot, lanes}, seat("B", false)], "A", {});
+    for (const kind of ["creatures","support"] as const) {
+      const visible = table.cards.filter(row => row.seat === "A" && row.lane === kind);
+      assert.equal(visible.length, 14, kind + " capacity " + width);
+      assert.equal(new Set(visible.filter(row => !row.card?.tapped).map(row => row.y)).size, 2);
+      assert.ok(visible.every(row => row.y + row.height <= table.lanes.find(lane => lane.key.startsWith("A:lands"))!.y));
+    }
+  }
   for (const [width, height] of [[1102, 720], [1555, 1032], [2057, 1381], [2560, 1927]]) {
     const size = { width, height };
     const [own, ...opponents] = [seat("A", false), seat("B", true), seat("C", true), seat("D", true)];
@@ -1218,6 +1229,26 @@ test("@T34 an attributed mass hit uses only the confirmed public cards, includin
   assert.equal(resolutionPlan(ambiguous,after)[0].targets.length,0);
   const noSpell = frame(2,{...b,A:{gy:[]}},[],events);
   assert.ok(resolutionPlan(before,noSpell).every(cue=>!cue.source));
+});
+
+test("Grenzo animates a public bottom move once and follows only a confirmed return", () => {
+  const frame = (revision: number, A: JsonValue, events: ProjectedView["events"] = []): BoardMotion => ({
+    scope: "same", view: { principal: "pilot:B", timeline: "current", state: { players: { A } }, viewHash: String(revision),
+      viewRevision: revision, packetNumber: revision, events, decision: null, definitions: {} },
+  });
+  const old = frame(1, {lib_n: 50, bf: [], gy: []});
+  const card = {id:"A26", n:"Ravenous Chupacabra"};
+  const move = {id:1, pub:true, c:"zone.move", s:"A26 Ravenous Chupacabra: library → graveyard."};
+  const rise = {id:2, pub:true, c:"zone.move", s:"A26 Ravenous Chupacabra: graveyard → battlefield."};
+  const resolve = {id:3, pub:true, c:"stack.resolve", a:"A", s:"Resolved S23 Grenzo, Dungeon Warden — Put the bottom card of your library into your graveyard."};
+  const now = frame(2, {lib_n:49, bf:[card], gy:[]}, [move, rise, resolve]);
+  const cue = {kind:"bottom",seat:"A",ref:"A26"};
+  assert.deepEqual(planOutcomeCues(old, now), [{...cue,destination:"bf"}]);
+  assert.deepEqual(planOutcomeCues(old, frame(2, {lib_n:49, gy:[card]}, [move, resolve])), [{...cue,destination:"gy"}]);
+  assert.deepEqual(planOutcomeCues(old, frame(2, {lib_n:49, gy:[{...card,fd:1}]}, [move, resolve])), []);
+  assert.deepEqual(planOutcomeCues(old, frame(2, {lib_n:49, bf:[card]}, [move, resolve])), []);
+  assert.deepEqual(planOutcomeCues(old, frame(2, {lib_n:49, bf:[card]}, [{...move,pub:false}, rise, resolve])), []);
+  assert.deepEqual(planOutcomeCues(old, frame(3, {lib_n:49, bf:[card]}, [move, rise, resolve])), []);
 });
 
 test("outcomes separate net value changes, public movement, and confirmed destruction", () => {

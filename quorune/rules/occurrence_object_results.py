@@ -400,7 +400,10 @@ def _bound_occurrence_result_dependencies(program):
     from .attack_event_results import attached_block_growth_runtime_dependencies
     from .qualified_entry_effects import entry_counter_haste_runtime_dependencies, flying_entry_haste_runtime_dependencies
 
-    return (entry_counter_haste_runtime_dependencies(program)
+    from .paid_entrant_grant import runtime_dependencies as paid_entrant_dependencies
+
+    return (paid_entrant_dependencies(program)
+            or entry_counter_haste_runtime_dependencies(program)
             or flying_entry_haste_runtime_dependencies(program)
             or _controlled_combat_dealer_blink_dependencies(program)
             or attached_block_growth_runtime_dependencies(program))

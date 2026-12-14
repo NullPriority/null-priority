@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useImperativeHandle, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import "./tabletop/figure-studio.css";
 const FigureStudio = lazy(() => import("./tabletop/scene/FigureStudio"));
@@ -30,6 +30,7 @@ type TableEmoteProps = {
   onFigures?: (figures: Record<string, Figure>) => void;
   deckFigure?: Figure;
   compact?: boolean;
+  avatarMenu?: RefObject<((anchor: HTMLElement) => void) | null>;
   onPreviewLayout?: (compact: boolean | null) => void;
 };
 
@@ -130,7 +131,7 @@ function TableTalk({ gameId }: { gameId: string }) {
 }
 
 function ActiveTableEmotes({ gameId, viewerId, seat, seats, meridian, onSeatEmotes, onFigures, deckFigure,
-  compact, onPreviewLayout }: TableEmoteProps) {
+  compact, onPreviewLayout, avatarMenu }: TableEmoteProps) {
   const url = "/api/v1/games/" + gameId + "/emotes";
   const muteKey = "quorune:muted-table-emotes:" + viewerId + ":" + gameId;
   const [muted, setMuted] = useState(() => storedMutes(muteKey));
@@ -216,6 +217,18 @@ function ActiveTableEmotes({ gameId, viewerId, seat, seats, meridian, onSeatEmot
     onPreviewLayout(Boolean(compact));
     return () => onPreviewLayout(null);
   }, [previewOpen, compact, onPreviewLayout]);
+  const quick = useRef<HTMLDivElement>(null);
+  useImperativeHandle(avatarMenu, () => (anchor: HTMLElement) => {
+    const panel = quick.current;
+    if (!panel) return;
+    const box = anchor.getBoundingClientRect();
+    panel.showPopover();
+    const left = Math.min(box.right + 10, window.innerWidth - panel.offsetWidth - 8);
+    const top = Math.min(box.top, window.innerHeight - panel.offsetHeight - 8);
+    panel.style.left = Math.max(8, left) + "px";
+    panel.style.top = Math.max(8, top) + "px";
+    panel.querySelector("button")?.focus({ preventScroll: true });
+  }, []);
   if (!feed?.available) return null;
   const canSend = Boolean(seat && feed.can_send);
   const choice=seat ? feed.figures?.[seat] : undefined;
@@ -281,7 +294,19 @@ function ActiveTableEmotes({ gameId, viewerId, seat, seats, meridian, onSeatEmot
     }
   }
 
+  const choices = (Object.entries(presets) as [Preset, string][]).slice(0, meridian ? undefined : 4);
   return <div className={meridian ? "table-emotes table-emotes-inline" : "table-emotes"}>
+    {meridian && canSend && avatarMenu && createPortal(
+      <div ref={quick} className="avatar-emotes" popover="auto" role="dialog" aria-label="Table emotes">
+        <strong>Table emotes</strong>
+        <div className="table-emote-presets">
+          {choices.map(([preset, label]) => <button key={preset} type="button" className="quiet-button"
+            disabled={sending || Boolean(cooldownEnds)}
+            onClick={() => { quick.current?.hidePopover(); void send(preset); }}>{label}</button>)}
+        </div>
+        {Boolean(cooldownEnds) && <small role="status">Emotes cooling down</small>}
+        {problem && <small role="status">Emote unavailable.</small>}
+      </div>, document.body)}
     {meridian && canSend && <label className="meridian-choose-figure">Your figure
       <select aria-label="Your figure" value={figure} disabled={sending} onChange={event=>void selectFigure(event.target.value)}>
         {figures.map(id=><option value={id} key={id}>{roster[id].name}</option>)}
@@ -295,7 +320,7 @@ function ActiveTableEmotes({ gameId, viewerId, seat, seats, meridian, onSeatEmot
         {canSend ? <fieldset disabled={sending || Boolean(cooldownEnds)}>
           <legend>Send an emote</legend>
           <div className="table-emote-presets">
-            {(Object.entries(presets) as [Preset, string][]).slice(0,meridian ? undefined : 4).map(([preset, label]) =>
+            {choices.map(([preset, label]) =>
               <button key={preset} type="button" className="quiet-button" onClick={() => void send(preset)}>{label}</button>)}
           </div>
         </fieldset> : <p className="table-emote-readonly">Watching only</p>}

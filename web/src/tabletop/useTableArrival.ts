@@ -1,3 +1,4 @@
+import { warmScore } from "./audio/scorePreload";
 import { useEffect } from "react";
 import type { World } from "./scene/worlds";
 import { materialWidth, requestPigment } from "./scene/terrainPigment";
@@ -7,6 +8,7 @@ import { materialWidth, requestPigment } from "./scene/terrainPigment";
 export function useTableArrival(active: boolean, scene: boolean, world: World | undefined) {
   useEffect(() => {
     if (!active) return;
+    warmScore(world);
     void import("./MeridianFrame").catch(() => {});
     void import("./TabletopView").catch(() => {});
     if (!scene || window.matchMedia("(forced-colors: active)").matches) return;

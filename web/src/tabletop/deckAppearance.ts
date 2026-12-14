@@ -67,6 +67,7 @@ export function dressGame(guest: string, game: string, deck?: string, seat = "A"
 
 export function dressRoom(guest: string, room: Room, game = room.game_id) {
   if (game && room.seats.length) {
+    write(guest, "map-seed", game, room.room_id);
     write(guest, "codex", game, room.seats.filter(row => row.codex).map(row => row.seat));
   }
   const mine = room.seats.find(seat => seat.mine && !seat.codex);
@@ -100,6 +101,13 @@ export function progress(guest: string, style: Evolving) {
   const wins = stamps(guest, style, true).filter(id => played.includes(id)).length;
   const points = Math.min(10, played.length + wins);
   return { points, wins, games: played.length, rank: rankOf(points) };
+}
+
+export function useBoardSeed(guest: string, game: string): string {
+  return useMemo(() => {
+    const seed = read(guest, "map-seed", game);
+    return typeof seed === "string" && seed ? seed : game;
+  }, [guest, game]);
 }
 
 export function useDeckLook(guest: string, game: string) {

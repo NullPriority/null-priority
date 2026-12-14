@@ -1,3 +1,17 @@
+[data-bottom-arrival] > * { visibility: hidden; }
+.bottomCard, .bottomDeck {
+  position: absolute;
+  display: grid;
+  align-items: center;
+  text-align: center;
+  background: #132430 center / 100% 100% no-repeat;
+  border: 1px solid #caab68;
+  border-radius: 5%;
+  box-shadow: 0 5px 12px #000a;
+  color: #f3d899;
+  font-size: clamp(9px, .68vw, 19px);
+}
+.bottomDeck { box-shadow: 0 5px 1px #0d121b, 0 12px 18px #000c; }
 .layer {
   position: absolute;
   inset: 0;

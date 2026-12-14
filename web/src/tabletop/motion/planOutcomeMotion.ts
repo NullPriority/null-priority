@@ -8,7 +8,35 @@ type Pile = "gy" | "ex" | "cmd";
 export type TransferEndpoint = { seat: string; zone: Pile | "bf" };
 type TransferCue = { kind: "transfer"; ref: string; from: TransferEndpoint; to: TransferEndpoint };
 
+export const bottomArrivalMs = 810;
+export type BottomMove = { kind: "bottom"; ref: string; seat: string; destination: "gy" | "bf" };
+
+// Both moves can be committed in one observation. Use only the public
+// journal and the newly visible face, never the library or a deck list.
+export function publicBottomMove(previous: BoardMotion, current: BoardMotion): BottomMove | undefined {
+  if (!consecutiveMotion(previous, current)) return;
+  const events = recentPublicEvents(previous, current);
+  const resolution = events.find(e => e.c === "stack.resolve" && typeof e.s === "string"
+    && e.s.includes("Grenzo, Dungeon Warden") && e.s.includes("bottom card"));
+  if (!resolution || typeof resolution.a !== "string") return;
+  const seat = resolution.a;
+  const old = record(record(previous.view.state.players)[seat]);
+  const player = record(record(current.view.state.players)[seat]);
+  if (typeof old.lib_n !== "number" || player.lib_n !== old.lib_n - 1) return;
+  const moves = events.filter(e => e.c === "zone.move" && typeof e.s === "string"
+    && e.s.endsWith("library → graveyard.") && Number(e.id) < Number(resolution.id));
+  if (moves.length !== 1) return;
+  const ref = String(moves[0].s).split(" ")[0];
+  const landed = events.some(e => e.c === "zone.move" && typeof e.s === "string" && e.s.startsWith(ref + " ")
+    && e.s.endsWith("graveyard → battlefield.") && Number(e.id) > Number(moves[0].id) && Number(e.id) < Number(resolution.id));
+  const destination = landed ? "bf" : "gy";
+  if (list(old.gy).concat(list(old.bf)).some(c => record(c).id === ref)
+      || !zoneShowsTransferCard(current.view.state.players, {seat, zone: destination}, ref)) return;
+  return { kind: "bottom", seat, ref, destination };
+}
+
 export type OutcomeCue =
+  | BottomMove
   | { kind: "values"; seat: string; ref?: string; commander?: string; damage?: number; changes: Change[] }
   | { kind: "leave" | "destroy"; ref: string; seat?: string; pile?: Pile; stateDeath?: boolean }
   | { kind: "mill"; seat: string }
@@ -238,6 +266,8 @@ export function planOutcomeCues(previous: BoardMotion, current: BoardMotion): Ou
     }
   }
   for (const [ref, cue] of departures) if (!reversed.has(ref)) cues.push(cue);
+  const bottom = publicBottomMove(previous, current);
+  if (bottom) cues.push(bottom);
   cues.push(...planPublicTransfers(events, before, after));
   for (const [seat, count] of milled) {
     const old = record(before[seat]), live = record(after[seat]);

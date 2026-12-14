@@ -297,6 +297,13 @@ def scheduled_player_result(binding, body, *, effect_template, card_name):
                 (SCHEDULED_PLAYER_MECHANIC, "cr-120-damage")), True
     if binding.variant not in SCHEDULED_PLAYER_VARIANTS:return None
     if binding.variant == "each_player_upkeep" and body == binding.body:
+        if " ".join(body.casefold().split()) == (
+            "that player may choose any number of tapped creatures without flying they control and pay {2} "
+            "for each creature chosen this way. if the player does, untap those creatures."
+        ):
+            from ..rules.paid_upkeep_untap import MECHANIC as PAID_MECHANIC, effect as paid_untap
+            return ("scheduled-paid-untap-nonfliers-v1", (paid_untap(),), None,
+                    (SCHEDULED_PLAYER_MECHANIC, PAID_MECHANIC, "tap-and-untap")), True
         from _quorune_rules_native import EventPlayerTargets
 
         if EventPlayerTargets.upkeep_random_discard_text(body):

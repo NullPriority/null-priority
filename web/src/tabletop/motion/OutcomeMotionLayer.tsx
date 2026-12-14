@@ -1,12 +1,12 @@
 import { useLayoutEffect, useRef } from "react";
 import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } from "./planCues";
-import { departureNotice, planOutcomeCues, zoneShowsTransferCard, type OutcomeCue } from "./planOutcomeMotion";
+import { bottomArrivalMs, departureNotice, planOutcomeCues, zoneShowsTransferCard, type OutcomeCue } from "./planOutcomeMotion";
 import styles from "./outcomeMotion.module.css";
 
 type Transfer = Extract<OutcomeCue, { kind: "transfer" }>;
 type PublicPrints = ReadonlyMap<string, {src: string}>;
 type Previous = { prints: PublicPrints; edition: string; motion: BoardMotion; layout?: object; renderer: "scene" | "flat"; cards: Map<string, DOMRect>; wells: Map<string, DOMRect> };
-type Effect = { node: HTMLElement; animation: Animation; anchor?: HTMLElement; rect?: DOMRect; transfer?: Transfer };
+type Effect = { release?: () => void; node: HTMLElement; animation: Animation; anchor?: HTMLElement; rect?: DOMRect; transfer?: Transfer };
 
 const transferNames = { bf: "the battlefield", gy: "the graveyard", ex: "exile", cmd: "the command zone" };
 
@@ -91,7 +91,15 @@ function box(rect: DOMRect, root: DOMRect): Keyframe {
   };
 }
 
+function releaseArrival(effect: Effect) {
+  effect.release?.();
+  if (effect.anchor?.dataset.bottomArrival && effect.anchor.dataset.bottomArrival === effect.node.dataset.outcomeRef) {
+    delete effect.anchor.dataset.bottomArrival;
+  }
+}
+
 function discard(effect: Effect) {
+  releaseArrival(effect);
   effect.animation.cancel();
   effect.node.remove();
 }
@@ -129,8 +137,48 @@ function playTransfer(layer: DocumentFragment, root: HTMLElement, table: DOMRect
 }
 
 function play(layer: DocumentFragment, root: HTMLElement, previous: Previous, cue: OutcomeCue, reduced: boolean,
-  occupied: readonly DOMRect[]): Array<[string, Effect]> {
+  occupied: readonly DOMRect[], prints: PublicPrints, sleeves: ReadonlyMap<string, { image: string }>): Array<[string, Effect]> {
   const origin = root.getBoundingClientRect();
+  if (cue.kind === "bottom") {
+    const lib = previous.wells.get(cue.seat + ":lib");
+    const grave = seatAnchor(root, cue.seat, "[data-zone-well='gy']")?.getBoundingClientRect();
+    const anchor = seatAnchor(root, cue.seat, cue.destination === "gy" ? "[data-zone-well='gy']"
+      : cardAnchor + "[data-card-ref='" + CSS.escape(cue.ref) + "']");
+    const rect = anchor?.getBoundingClientRect();
+    if (!lib || !grave?.width || !anchor || !rect?.width) return [];
+    const base = box(lib, origin), via = box(grave, origin), end = box(rect, origin);
+    const node = shell(layer, styles.bottomCard, cue);
+    node.dataset.outcomeTo = cue.destination;
+    const transfer: Transfer = { kind:"transfer", ref:cue.ref, from:{seat:cue.seat, zone:"gy"},
+      to:{seat:cue.seat,zone:cue.destination} };
+    const effects: Array<[string, Effect]> = [];
+    const back = sleeves.get(cue.seat)?.image;
+    const image = prints.get(cue.ref)?.src ?? back;
+    if (image) node.style.backgroundImage = "url(" + JSON.stringify(image) + ")";
+    if (cue.destination === "bf" && !reduced) anchor.dataset.bottomArrival = cue.ref;
+    if (!reduced) {
+      const deck = shell(layer, styles.bottomDeck, cue);
+      if (back) deck.style.backgroundImage = "url(" + JSON.stringify(back) + ")";
+      Object.assign(deck.style, base);
+      const animation = deck.animate([{transform:"translateY(0)",opacity:1}, {transform:"translateY(-18%) rotate(-4deg)",offset:.28},
+        {transform:"translateY(-18%) rotate(-4deg)",offset:.67,opacity:1}, {transform:"translateY(0)",opacity:1}],
+        { duration:420, easing:"ease-in-out", fill:"both" });
+      effects.push(["lift:" + cue.ref, {node:deck, animation}]);
+    }
+    const path = [
+      {...base, offset:0, opacity:0, transform:"scaleX(.12)"},
+      {...base, offset:.09, opacity:1, transform:"translateX(24%) scaleX(.25)"},
+      {...via, offset:.43, opacity:1, transform:"translateY(-14%) rotate(4deg) scale(1.08)"},
+      {...via, offset:.51, opacity:1, transform:"none"},
+      {...via, offset:.65, opacity:1, transform:"none"},
+      {...end, offset:.92, opacity:1, transform:"translateY(-6%) scale(1.05)"},
+      {...end, offset:1, opacity:0, transform:"none"},
+    ];
+    const animation = node.animate(reduced ? [{...end,opacity:.7},{...end,opacity:0}] : path,
+      { duration: reduced ? 220 : bottomArrivalMs, fill:"both" });
+    effects.push(["bottom:" + cue.ref, {node,animation,anchor,rect,transfer}]);
+    return effects;
+  }
   if (cue.kind === "values") {
     const commander = cue.commander && seatAnchor(root, cue.seat, "[data-commander-id='" + CSS.escape(cue.commander) + "']");
     const anchor = cue.ref ? root.querySelector<HTMLElement>(cardAnchor + "[data-card-ref='" + CSS.escape(cue.ref) + "']")
@@ -233,8 +281,9 @@ function resetGeometry(previous: Previous | undefined, effects: Map<string, Effe
   }
 }
 
-export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, prints, edition }: {
-  prints: PublicPrints; edition: string;
+export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, prints, edition, sleeves, onBottomFlight }: {
+  onBottomFlight: (ref?: string) => void;
+  sleeves: ReadonlyMap<string, { image: string }>; prints: PublicPrints; edition: string;
   motion?: BoardMotion; renderer: "scene" | "flat"; layout: object; motionEnabled: boolean;
 }) {
   const layerRef = useRef<HTMLDivElement>(null);
@@ -298,6 +347,16 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
       if (announcement.current) announcement.current.textContent = "";
       return;
     }
+    // An approved print can arrive while the card is still travelling.
+    // Stack it over the sleeve only for the same public destination.
+    for (const effect of effects.current.values()) {
+      const ref = effect.transfer?.ref;
+      if (!ref || effect.node.dataset.outcome !== "bottom") continue;
+      const src = prints.get(ref)?.src;
+      if (src && zoneShowsTransferCard(motion.view.state.players, effect.transfer!.to, ref)) {
+        effect.node.style.backgroundImage = "url(" + JSON.stringify(src) + ")";
+      }
+    }
     const departures = new Set(advanced ? recentPublicEvents(previous.motion, motion).map(departedRef) : []);
     if (advanced || previous.layout !== layout) for (const [key, effect] of effects.current) {
       const departed = effect.node.dataset.outcome === "values" && effect.node.dataset.outcomeRef
@@ -323,7 +382,7 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
     const batch = layer.ownerDocument.createDocumentFragment();
     for (const cue of cues) {
       if (rendered >= 12) break;
-      const started = play(batch, root, previous, cue, reduced, occupied);
+      const started = play(batch, root, previous, cue, reduced, occupied, prints, sleeves);
       for (const [key, effect] of started) {
         const old = effects.current.get(key);
         if (old) discard(old);
@@ -331,9 +390,16 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
           discard(effect);
           continue;
         }
+        if (!reduced && effect.node.dataset.outcome === "bottom" && effect.transfer) {
+          onBottomFlight(effect.transfer.ref);
+          effect.release = () => onBottomFlight(undefined);
+        }
         effects.current.set(key, effect);
         effect.animation.onfinish = () => {
-          if (effects.current.get(key) === effect) effects.current.delete(key);
+          if (effects.current.get(key) === effect) {
+            releaseArrival(effect);
+            effects.current.delete(key);
+          }
           effect.node.remove();
         };
       }
@@ -343,6 +409,8 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
         if (cue.kind === "values") notices.push(valueLabels(cue).slice(0, 2).map(part => part.text).join(", "));
         else if (cue.kind === "leave" && cue.stateDeath) notices.push("Creature died.");
         else if (cue.kind === "destroy") notices.push("Permanent destroyed.");
+        else if (cue.kind === "bottom") notices.push(cue.destination === "bf"
+          ? "Bottom card moved to the graveyard, then the battlefield." : "Bottom card moved to the graveyard.");
         else if (cue.kind === "mill") notices.push("Cards milled.");
         else if (cue.kind === "transfer") notices.push("Card moved to " + transferNames[cue.to.zone] + ".");
       }

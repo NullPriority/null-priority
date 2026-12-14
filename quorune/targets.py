@@ -153,7 +153,7 @@ def _target_relations(raw: Mapping[str, Any]) -> tuple[str, str, str]:
         if name == "owner":
             allowed.add("spell_owner")
         elif name == "controller":
-            allowed.add(DEFENDING_CONTROLLER_RELATION)
+            allowed.update((DEFENDING_CONTROLLER_RELATION, "active_player"))
         if relation not in allowed:
             raise ValueError(f"Unknown {name} relation {relation!r}")
     return controller, owner, player
@@ -516,7 +516,7 @@ class TargetGroup:
             raise ValueError("Entry exchange requires one battlefield permanent target")
         if self.aura_attachment is not None:
             validate_aura_attachment_target_group(self)
-        if self.controller_relation == DEFENDING_CONTROLLER_RELATION and (
+        if self.controller_relation in (DEFENDING_CONTROLLER_RELATION, "active_player") and (
             (self.zones, self.categories, self.types_any, self.min_targets, self.max_targets)
             != (("battlefield",), ("permanent",), ("creature",), 1, 1)
             or self.controller_seat is not None

@@ -5,7 +5,7 @@ from typing import Any, Callable, Mapping, Protocol, Sequence, TypeAlias
 
 from .damage import damage_proposal, DamageError, resolve_damage_batch
 from .errors import GameRuleError
-from .fixed_mana_results import GAIN_CONTROLLER_LIFE, SOURCE_COUNTER_MANA_OPERATIONS
+from .fixed_mana_results import GAIN_CONTROLLER_LIFE, LOSE_LIFE_ALL, SOURCE_COUNTER_MANA_OPERATIONS
 from .life_state import LifeStateError, pay_life_cost
 from .native_rules import native
 from .rules.activation_counter_cost import SourceCounterRemovalCost
@@ -35,6 +35,11 @@ class DealDamageToController:
 class PayLife:
     effect_index: int
     amount: int
+
+
+@dataclass(frozen=True, slots=True)
+class EachPlayerLosesLife:
+    effect_index: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +92,7 @@ class PlaceManaSourceCounter:
     counter_name: str
 
 
-ManaModeEffect: TypeAlias = (DealDamageToController | PayLife | GainControllerLife | SacrificeManaSource
+ManaModeEffect: TypeAlias = (DealDamageToController | PayLife | EachPlayerLosesLife | GainControllerLife | SacrificeManaSource
                              | ExileHandManaSource | ExertManaSource | SkipActorUntap | RemoveManaSourceCounters | SacrificeDepletedManaSource
                              | PlaceManaSourceCounter | ArmNextCastLibraryAccess)
 
@@ -118,6 +123,12 @@ def _amount(effect: Mapping[str, Any], *, operation: str) -> int:
 
 def _decode_damage(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
     return DealDamageToController(index, _amount(effect, operation="Damage"))
+
+
+def _decode_each_loses(effect, index):
+    if _amount(effect, operation="All-player life loss") != 1:
+        raise GameRuleError("Expected exactly one life loss")
+    return EachPlayerLosesLife(index)
 
 
 def _decode_life_gain(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
@@ -203,6 +214,7 @@ _MODE_EFFECT_DECODERS: Mapping[
     str, Callable[[Mapping[str, Any], int], ManaModeEffect]
 ] = {
     "damage_self": _decode_damage,
+    LOSE_LIFE_ALL: _decode_each_loses,
     GAIN_CONTROLLER_LIFE: _decode_life_gain,
     **dict.fromkeys(SOURCE_COUNTER_MANA_OPERATIONS, _decode_source_counter_placement),
     "pay_life": _decode_life_payment,
@@ -419,6 +431,11 @@ def apply_mana_mode_effects(
             )
         elif isinstance(effect, PayLife):
             _apply_life_payment(host, effect, seat=seat, source=source)
+        elif isinstance(effect, EachPlayerLosesLife):
+            if source is None:
+                raise GameRuleError("Mana life loss requires its source")
+            host.apply_effect({"op": "lose_life", "scope": "all_active_players", "amount": 1,
+                               "source": source.ref, "reason": "mana ability result"}, actor=seat)
         elif isinstance(effect, GainControllerLife):
             from .rules.mana_life_result import apply_mana_life_gain
 

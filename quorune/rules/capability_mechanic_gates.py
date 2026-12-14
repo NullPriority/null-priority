@@ -165,6 +165,7 @@ _SHAPE_GATED_MECHANICS = frozenset(
         'fixed-per-player-target-set',
         'fixed-controller-top-order',
         'ordered-graveyard-library-targets',
+        'scheduled-paid-creature-untap',
         'fixed-untargeted-land-untap',
         'fixed-recipient-control',
         'conditional-library-search-placement',
@@ -322,6 +323,9 @@ def _shape_gated_covered_mechanics(supplied: set[str]) -> set[str]:
         "casting.fact.fixed_alternative_paid": "paid-alternative-cast-results",
     }
     covered: set[str] = set()
+    from .paid_upkeep_untap import MECHANIC as paid_untap, REQUIREMENTS as untap_price
+    if set(untap_price) <= supplied:
+        covered.add(paid_untap)
     if "trigger.event.controlled_cat_combat_player_destroy" in supplied:
         covered.add("controlled-subtype-combat-player-damage-batch")
     if "continuous.resolution.target_vehicle_animation" in supplied:

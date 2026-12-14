@@ -3,6 +3,7 @@ import type { JsonValue } from "../../generated/protocol.ts";
 import type { BoardLayout, CardPlacement } from "../scene/boardLayout.ts";
 import { consecutiveMotion, recentPublicEvents, type BoardMotion } from "./planCues.ts";
 import { landingFor, type Landing } from "./landingWeight.ts";
+import { bottomArrivalMs, publicBottomMove } from "./planOutcomeMotion.ts";
 import { landContact, spellContact } from "./cardTravel.ts";
 
 export const arrivalDuration = 420;
@@ -129,6 +130,8 @@ export function planPermanentArrivals(previous: BoardMotion, current: BoardMotio
       if (!received.has(ref)) received.set(ref, event.id);
     }
   }
+  const bottom = publicBottomMove(previous, current);
+  if (bottom?.destination === "bf") delays.set(bottom.ref, bottomArrivalMs - arrivalContact);
   const groups = new Map<string, { count: number; representative?: PermanentArrival }>();
   for (const [ref, id] of received) {
     const entry = live.get(ref)!;

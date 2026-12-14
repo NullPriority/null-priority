@@ -32,7 +32,7 @@ from .native_rules import native
 from .replacement.immutable import FrozenMap, thaw_value
 from .util import normalize_mana_bundle
 from .fixed_mana_results import (
-    DISCARD_HAND_MANA_SOURCE, EXERT_MANA_SOURCE, FixedManaResultSpec, GAIN_CONTROLLER_LIFE,
+    DISCARD_HAND_MANA_SOURCE, EXERT_MANA_SOURCE, FixedManaResultSpec, GAIN_CONTROLLER_LIFE, LOSE_LIFE_ALL,
     SOURCE_COUNTER_MANA_RESULTS,
 )
 from .next_cast_library_model import (
@@ -397,7 +397,7 @@ class FixedActivatedManaAbilitySpec:
         self._validate_whole_hand_mana_price()
         self._validate_mana_doubling()
         self._validate_next_cast_library_mana()
-        if self.result is not None and self.result.kind == GAIN_CONTROLLER_LIFE and (
+        if self.result is not None and self.result.kind in {GAIN_CONTROLLER_LIFE, LOSE_LIFE_ALL} and (
             self.cost_text != "{T}" or not self.tap_source or any(mana.values())
             or not _life_modes_match(self.result, self.modes)
             or any((self.sacrifice_source, self.life_payment, self.spend_restriction, self.choices,
@@ -901,6 +901,8 @@ def is_hand_exile_mana_text(cost_text: str, effect_text: str) -> bool:
 
 
 def _life_modes_match(result, modes):
+    if result.kind == LOSE_LIFE_ALL:
+        return modes == fixed_mana_modes_from_effect("Add one mana of any color.")
     if result.schema_version == 3:
         return len(modes) == 1
     printed = native.conditional_mana_life_output(result.schema_version, result.amount)
@@ -910,6 +912,8 @@ def _life_modes_match(result, modes):
 def _fixed_mana_result_from_tail(ability, tail: str, source_name: str, *, output, restriction) -> FixedManaResultSpec | None:
     from .rules.source_references import SourceReferenceSpec
 
+    if tail.strip().casefold() == "each player loses 1 life." and output.casefold() == "add one mana of any color":
+        return FixedManaResultSpec(LOSE_LIFE_ALL, 1, schema_version=16)
     gain = re.fullmatch(r"\s*You gain (?P<amount>[1-9]|1[0-9]|20) life\.\s*", tail, re.I)
     if gain is not None:
         return FixedManaResultSpec(GAIN_CONTROLLER_LIFE, int(gain["amount"]), schema_version=3)
@@ -1092,7 +1096,7 @@ def compile_fixed_activated_mana_ability(
                            ability.boast, ability.forecast, ability.saddle_threshold,
                            ability.waterbend, ability.source_counter_placement_cost)):
         return None
-    if result is not None and result.kind == GAIN_CONTROLLER_LIFE and (
+    if result is not None and result.kind in {GAIN_CONTROLLER_LIFE, LOSE_LIFE_ALL} and (
         ability.cost_text != "{T}" or not ability.tap_source or any(ability.mana.values()) or not _life_modes_match(result, modes)
         or any((ability.sacrifice_source, ability.life_payment, restriction, ability.choices,
                 ability.activation_limit, ability.activation_conditions, ability.source_counter_removal_cost,

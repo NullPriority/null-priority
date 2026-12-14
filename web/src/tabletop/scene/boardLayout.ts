@@ -45,6 +45,7 @@ export type SceneSeat = Readonly<{
   hand: number;
   knownHandCount?: number;
   counterSummary?: string;
+  playerCounters?: readonly { kind: string; amount: number }[];
   accent: string;
   active?: boolean;
   priority?: boolean;
@@ -271,7 +272,10 @@ function arrangeBoard(
     const wellLimit = (height - avatarSize - (own ? 55 : 66) - (rows - 1) * space) / (1.38 * rows);
     const well = Math.floor(Math.max(20, Math.min(width * (own && !grid ? 0.075 : 0.155), wellLimit, own ? 102 : 79)));
     const wellHeight = Math.floor(well * 1.38);
-    const headerHeight = Math.min(own ? 37 : 48, Math.max(28, height * 0.12));
+    // Keep the near divider and zone wells fixed. Only tighten the
+    // desktop pilot's title and lane captions, leaving the portrait alone.
+    const desktopPilot = own && mode === "normal" && Boolean(localSeat) && width >= 800;
+    const headerHeight = desktopPilot ? 27 : Math.min(own ? 37 : 48, Math.max(28, height * 0.12));
     const graveStep = well + space + (own ? 0 : Math.ceil(well * .16));
     // Beside the plinth on shallow seats, below it when there is headroom.
     const beside = player && square && height < avatarSize + 2 * wellHeight + space + 59;
@@ -281,7 +285,7 @@ function arrangeBoard(
     const seatRect = { x, y, width, height };
     const avatar = { x, y: y + 2, width: avatarSize, height: avatarSize };
     const headerX = x + avatarSize + space;
-    const header = { x: headerX, y, width: Math.max(0, x + width - headerX), height: headerHeight };
+    const header = { x: headerX, y: desktopPilot ? y - 3 : y, width: Math.max(0, x + width - headerX), height: headerHeight };
     if (seat.retiring) {
       result.seats.push({ ...seatRect, avatar, header, seat, local: own });
       continue;
@@ -311,8 +315,8 @@ function arrangeBoard(
       : Math.min(158, Math.max(110, size.height * .154));
     const permanentHeight = wellHeight + Math.max(0, spaciousHeight - wellHeight) * spareRoom;
     const available = Math.max(0, x + width - right);
-    const start = y + headerHeight;
-    const contentHeight = height - headerHeight;
+    const start = header.y + headerHeight;
+    const contentHeight = y + height - start;
     // A short, single-seat spectator view has no hand to clear. Use that
     // space for the land itself so its counter stays smaller than the card.
     const focused = own && !localSeat && seats.length === 1;
@@ -321,11 +325,15 @@ function arrangeBoard(
       ? Math.min(100, Math.max(focused ? 68 : 40, size.height * .104))
       : Math.max(wellHeight, Math.min(74, contentHeight * .25)));
     const clearance = own && !focused && !player ? Math.min(82, size.height * .088, contentHeight * .25) : 0;
+    // Two minimum-size permanents, a six-pixel gap and a caption. A short
+    // table can borrow a little room without dropping lands under the fan.
+    const shortfall = desktopPilot ? Math.max(0, 152 + clearance + landHeight - contentHeight) : 0;
+    const landTrim = Math.min(shortfall, Math.max(0, landHeight - 64));
     const shallow = player && height < 170 && available > 100;
     const sideBySide = lanes.length > 0 && (focused && height < 300 && available >= 300 || shallow);
     const noLandRow = sideBySide && shallow && !seat.lanes.lands.length;
     const sideWidth = sideBySide && !noLandRow ? Math.round(available * (lanes.length > 1 ? .34 : .42)) : 0;
-    const laneHeight = sideBySide ? contentHeight : contentHeight - landHeight - clearance;
+    const laneHeight = sideBySide ? contentHeight : contentHeight - landHeight - clearance + landTrim;
     let cursor = right;
     const weights = own ? localWeights : opponentWeights;
     const picker = player && lanes.length > 1 && (available-sideWidth) < 77 * lanes.length
@@ -341,7 +349,7 @@ function arrangeBoard(
     if (noLandRow) continue;
     const landBounds = sideBySide
       ? { x: cursor, y: start, width: sideWidth, height: contentHeight }
-      : { x: landStart, y: start + laneHeight, width: Math.max(0, x + width - landStart), height: landHeight };
+      : { x: landStart, y: start + laneHeight, width: Math.max(0, x + width - landStart), height: landHeight - landTrim };
     const landGroups = groupBattlefieldLands(seat.lanes.lands);
     const tapped = landGroups.filter(([card]) => card.tapped);
     const untapped = landGroups.filter(([card]) => !card.tapped);
@@ -377,6 +385,8 @@ function arrangeBoard(
     let labelSpace = (grid || player) && groups.length === 1 && !picker ? 19 : player ? 29 : 26;
     const sideInset = own ? 5 : 3;
     const laneWidth = bounds.width - 2 * sideInset;
+    const nearDesktop = own && mode === "normal" && localSeat && size.width >= 800;
+    if (nearDesktop && bounds.width >= narrowLaneWidth) labelSpace = kind === "lands" ? 21 : 22;
     const usableHeight = bounds.height - labelSpace - 2;
     // A small screen can make zone wells narrower than the stat line on
     // a creature. Keep two rows possible and avoid moving the cards when
@@ -385,6 +395,16 @@ function arrangeBoard(
     const preferredHeight = player && kind !== "lands" ? Math.max(preferred, 42, compactHeight)
       : own && kind === "creatures" && size.width < 650 ? Math.max(preferred, compactHeight) : preferred;
     let fits = layoutBattlefieldLane(representatives, kind, laneWidth, usableHeight, own, preferredHeight);
+    // A few pixels of browser chrome can leave the lane just shy of two
+    // 66px cards. Fit the second row only if it replaces a page, keeping
+    // full-size cards for sparse boards and preserving attachment clearance.
+    if (nearDesktop && kind === "creatures" && fits.length > 1 && !representatives.some(card => card.related?.length)) {
+      const fitHeight = Math.floor((usableHeight - 6) / 2);
+      if (fitHeight >= 59 && fitHeight < 66) {
+        const twoRows = layoutBattlefieldLane(representatives, kind, laneWidth, usableHeight, own, fitHeight);
+        if (twoRows[0].length > fits[0].length) fits = twoRows;
+      }
+    }
     const stackedHeader = fits.length > 1 && bounds.width < (picker ? 103 : narrowLaneWidth)
       && bounds.height >= (picker ? 100 : kind === "lands" ? 71 : 81);
     // A CSS picker retains its height as the far edge recedes. Leave

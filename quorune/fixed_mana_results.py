@@ -13,6 +13,7 @@ from .next_cast_library_model import (
 FIXED_MANA_RESULT_CAPABILITY = 'mana.activated.fixed_result'
 FIXED_MANA_LIFE_GAIN_CAPABILITY = "mana.activated.fixed_life_gain"
 COUNTER_DEPLETION_RESULT_CAPABILITY = 'mana.activated.counter_depletion_result'
+LOSE_LIFE_ALL = "lose_life_all"
 GAIN_CONTROLLER_LIFE = "gain_controller_life"
 CONDITIONAL_MANA_LIFE_VERSIONS = frozenset({13, 14, 15})
 PLACE_MANA_POINT_COUNTER = "place_mana_point_counter"
@@ -61,9 +62,13 @@ class FixedManaResultSpec:
 
     def __post_init__(self):
         if type(self.schema_version) is not int or self.schema_version not in {
-                1, 2, 3, 5, 6, 7, NEXT_CAST_LIBRARY_MANA_RESULT_VERSION, *SOURCE_COUNTER_MANA_RESULTS,
+                1, 2, 3, 5, 6, 7, 16, NEXT_CAST_LIBRARY_MANA_RESULT_VERSION, *SOURCE_COUNTER_MANA_RESULTS,
                 *CONDITIONAL_MANA_LIFE_VERSIONS}:
             raise ValueError('Fixed mana result schema version is unsupported')
+        if self.schema_version == 16:
+            if self.kind != LOSE_LIFE_ALL or type(self.amount) is not int or self.amount != 1 or self.counter_name is not None:
+                raise ValueError("Each active player must lose exactly one life")
+            return
         if self.schema_version == 7:
             if self.kind != DOUBLE_UNSPENT_MANA or type(self.amount) is not int or self.amount or self.counter_name is not None:
                 raise ValueError("Mana doubling requires its exact production marker")
@@ -124,6 +129,8 @@ class FixedManaResultSpec:
             return (EXERT_MANA_CAPABILITY, "untap.step.exert_player")
         if source_counter := SOURCE_COUNTER_MANA_RESULTS.get(self.schema_version):
             return (FIXED_MANA_RESULT_CAPABILITY, source_counter[2])
+        if self.kind == LOSE_LIFE_ALL:
+            return (FIXED_MANA_RESULT_CAPABILITY, "life.change.effect")
         if self.kind == GAIN_CONTROLLER_LIFE:
             return (FIXED_MANA_RESULT_CAPABILITY, FIXED_MANA_LIFE_GAIN_CAPABILITY)
         if self.schema_version == 2:
@@ -145,6 +152,8 @@ class FixedManaResultSpec:
         return cls(**value)
 
     def mode_effect(self):
+        if self.kind == LOSE_LIFE_ALL:
+            return {"op": self.kind, "amount": self.amount}
         if self.schema_version == 7:
             raise ValueError("Doubling is a postpayment mana output")
         if self.schema_version == NEXT_CAST_LIBRARY_MANA_RESULT_VERSION:

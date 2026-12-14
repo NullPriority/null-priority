@@ -30,14 +30,14 @@ export function listenForControls() {
     if (!enabled() || !allowed) return;
     const now = performance.now();
     const result = key === "victory" || key === "defeat";
-    if (!result && now - last < 86) return;
+    if (!result && key !== "turn" && now - last < 86) return;
     const clip = take(key);
     if (!clip || context?.state !== "running") return;
     last = now;
     const source = context.createBufferSource(), gain = context.createGain();
     source.buffer = clip;
     const mix = getMix();
-    const scale = result ? .72 : key === "turn" || key === "chat" ? .5 : .31;
+    const scale = result ? .72 : key === "turn" ? .82 : key === "chat" ? .5 : .31;
     gain.gain.value = scale * ((mix.master * mix.cards) / 10000) ** 1.35;
     source.connect(gain).connect(output(context));
     source.start();

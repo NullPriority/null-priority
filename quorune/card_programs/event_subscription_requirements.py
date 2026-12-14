@@ -30,6 +30,9 @@ def _subscription_observer_requirements(program, subscriptions):
 
     required = set()
     required.update(ninjutsu_activation_trigger_dependencies(program, subscriptions))
+    from ..rules.creature_ability_activation import artifact_activation_dependencies
+
+    required.update(artifact_activation_dependencies(program, subscriptions))
     required.update(creature_ability_activation_runtime_dependencies(program, subscriptions))
     required.update(loyalty_activation_token_runtime_dependencies(program, subscriptions))
     required.update(gift_observer_runtime_dependencies(program, subscriptions))
@@ -97,6 +100,8 @@ def _event_subscription_runtime_requirements(program):
         from ..rules.active_turn_second_action import active_turn_second_action_runtime_dependencies
         from ..rules.one_or_more_combat_proliferate import program_dependencies as combat_proliferate_dependencies
 
+        from ..rules.linked_play_damage import observer_dependencies
+        required.update(observer_dependencies(program))
         required.update(combat_proliferate_dependencies(program))
         required.update(active_turn_second_action_runtime_dependencies(program))
         required.update(retained_dice_runtime_dependencies(program))

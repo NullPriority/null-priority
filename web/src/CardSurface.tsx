@@ -75,9 +75,11 @@ export function cardImageUrl(value: JsonValue, size: string, face = Number(asRec
     } = {}): string | undefined {
   const card = asRecord(value);
   if (card.tok === 1 && card.fd) return undefined;
-  const tokenName = card.tok === 1 && !card.fd && !card.printing && typeof card.n === "string" && card.n !== "?"
-    ? card.n : undefined;
   const existingCid = typeof card.cid === "string" ? card.cid : "";
+  // Generated tokens have a synthetic identifier even when the creating
+  // object carries printing coordinates. Only a real print can use those.
+  const tokenName = card.tok === 1 && !card.fd && (!card.printing || !/^[0-9a-fA-F-]{8,36}$/.test(existingCid))
+    && typeof card.n === "string" && card.n !== "?" ? card.n : undefined;
   const cid = tokenName && !/^[0-9a-fA-F-]{8,36}$/.test(existingCid) ? "token" : existingCid;
   if (!cid || card.n === "?") return undefined;
   const fullSourcePreview = previewWidth === 976 && size === "png";
@@ -90,9 +92,9 @@ export function cardImageUrl(value: JsonValue, size: string, face = Number(asRec
   if (tokenName) {
     query.set("token_name", tokenName);
     const art = typeof card.id === "string" ? tokenArt?.[card.id] : undefined;
-    if (art) query.set("token_art", art);
+    if (art && /^[0-9a-f]{24}$/.test(art)) query.set("token_art", art);
   }
-  const printing = asRecord(card.printing);
+  const printing = asRecord(cid === "token" ? undefined : card.printing);
   // Use the same coordinates as the displayed printing when the import
   // supplies both coordinates and a potentially stale provider UUID.
   if (typeof printing.set_code === "string" && typeof printing.collector_number === "string") {

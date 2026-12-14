@@ -31,6 +31,28 @@ def previous_turn_transform_trigger_node(
 ) -> OracleNode | None:
     """Lower exactly the two historical Innistrad spell-count wordings."""
 
+    if " ".join(material_line.casefold().split()) == (
+        "at the beginning of your upkeep, if each player has 10 or less life, transform this artifact."
+    ):
+        gate = explicit_capabilities_gate(
+            ("trigger.condition.fixed_public_state", "permanent.transform.face_change"),
+            capability_registry=capability_registry, capability_profile=capability_profile,
+        )
+        if gate.blockers:
+            return None
+        return OracleNode(
+            node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+            event="step.begin", lowerable=True, exact=True, template_id="upkeep-all-life-threshold-transform-v1",
+            effects=({"op": "transform", "card": "$source.zone_object",
+                      "expected_transform_count": "$source.transform_count"},),
+            event_condition={"field": "controller_upkeep_each_life_at_most_ten", "op": "eq", "value": True},
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", SPELL_HISTORY_TRANSFORM_COVERAGE),
+            mechanics=("cr-603-handling-triggered-abilities", "upkeep-all-life-threshold-transform"),
+            residual_ids=(), capability_dependencies=gate.capabilities,
+            capability_closure=gate.closure.reachable if gate.closure else (),
+            capability_profile=gate.closure.profile if gate.closure else None,
+            capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+        )
     source_name = SourceReferenceSpec(card_name).regex_pattern
     match = re.fullmatch(
         rf"At the beginning of each upkeep, if (?P<condition>"

@@ -90,6 +90,7 @@ from .token_attack_play import TokenAttackExileHandler
 from .ultimatum_search import UltimatumSearchChoice
 from .florian_top_selection import FlorianTopSelectionHandler
 from .graveyard_copy_cast import GRAVEYARD_COPY_HANDLERS
+from .paid_upkeep_untap import PaidUntapHandler
 from .untargeted_untap import FixedLandUntapChoiceHandler, MandatoryControlledCreatureUntapHandler
 from .tap_attack_result import TapAttackResultChoiceHandler
 from .scry import SCRY_CHOICE_HANDLERS
@@ -315,6 +316,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             *GRAVEYARD_COPY_HANDLERS,
             *LINKED_COPY_HANDLERS,
             FixedLandUntapChoiceHandler(),
+            PaidUntapHandler(),
             MandatoryControlledCreatureUntapHandler(),
             TapAttackResultChoiceHandler(),
             ControlRecipientChoiceHandler(),

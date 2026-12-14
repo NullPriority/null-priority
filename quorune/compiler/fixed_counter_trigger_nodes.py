@@ -1100,6 +1100,10 @@ def _binding_effect_template(binding, body, *, card_name, effect_template):
     from .impulse_access_templates import upkeep_exile_type_tokens_trigger_result
     from .named_counter_bounce import optional_creature_or_arcane_source_counter
 
+    from ..rules.paid_entrant_grant import compile_reward
+    if reward := compile_reward(binding, body):
+        return reward, True
+
     if named_counter := optional_creature_or_arcane_source_counter(binding, body):
         return named_counter, True
 

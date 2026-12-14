@@ -769,7 +769,11 @@ def fixed_effect_clause_sequence_node_capabilities(
     target_schema: Mapping[str, Any] | None,
     mechanic_ids: Iterable[str],
 ) -> tuple[str, ...]:
-    """Own two independently closed effects in their printed order."""
+    """Own independently closed effects in their printed order."""
+    from .paid_entrant_grant import MECHANIC as ENTRANT_GRANT, reward_capabilities
+
+    if ENTRANT_GRANT in mechanic_ids:
+        return reward_capabilities(effects, target_schema)
     from .convoked_connive import MECHANIC as CONVOKED_CONNIVE, node_dependencies as convoked_connive_dependencies
 
     if CONVOKED_CONNIVE in mechanic_ids:

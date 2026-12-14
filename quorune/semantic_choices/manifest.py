@@ -54,26 +54,27 @@ def _manifest_counter_effects(effect, row, intent):
     }),)
 
 
-def _prepare_top_two(effect, context):
+def _prepare_top_cards(effect, context):
     payload = dict(effect)
     entries = payload.pop("_manifest_top_entries", None)
     try:
         validate_manifest_instruction(payload, context.actor, resolved=True)
     except ValueError as exc:
         raise SemanticChoiceError(str(exc)) from exc
+    count = payload.get("count", 2)
     if "_manifest_top_entries" not in effect:
-        refs = context.query.library_refs(context.actor, top_first=True)[:2]
+        refs = context.query.library_refs(context.actor, top_first=True)[:count]
         rows = tuple(context.query.object(ref, zones=("library",)) for ref in refs)
         if any(row is None for row in rows):
             raise SemanticChoiceError("Manifest library snapshot is unavailable")
         entries = tuple((row.ref, row.logical_object_id) for row in rows)
-    if (not isinstance(entries, (list, tuple)) or len(entries) > 2
+    if (not isinstance(entries, (list, tuple)) or len(entries) > count
             or any(not isinstance(entry, (list, tuple)) or len(entry) != 2
                    or any(type(value) is not str or not value for value in entry)
                    or not entry[1].rpartition("@")[0] or not entry[1].rpartition("@")[2].isdecimal()
                    for entry in entries)
             or len(entries) != len({entry[0] for entry in entries})):
-        raise SemanticChoiceError("Manifest needs the original ordered top two library cards")
+        raise SemanticChoiceError("Manifest needs the original ordered top library cards")
     moves = tuple(_manifest_intent(ref, identity, context.actor, context.stack_label) for ref, identity in entries)
     return SemanticChoicePreparation(
         request=None, continuation_effect=FrozenMap({**payload, "_manifest_top_entries": entries}),
@@ -146,8 +147,10 @@ class ManifestChoiceHandler:
     test_modules: tuple[str, ...] = ('tests.test_manifest',)
 
     def prepare(self, effect, context):
-        if effect.get("mode") == "top_two":
-            return _prepare_top_two(effect, context)
+        from ..rules.manifest_shapes import DEATH_COUNT
+
+        if effect.get("mode") in {"top_two", DEATH_COUNT}:
+            return _prepare_top_cards(effect, context)
         try:
             attaches = validate_manifest_instruction(effect, context.actor, resolved=True)
         except ValueError as exc:

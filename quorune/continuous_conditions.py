@@ -95,6 +95,7 @@ class FixedPublicStateConditionKind(StrEnum):
 
 
 class FixedPublicStateFact(StrEnum):
+    CONTROLLER_LARGEST_CREATURE_TYPE_GROUP = "controller_largest_creature_type_group"
     CONTROLLER_UNLOCKED_ROOM_DOORS = "controller_unlocked_room_doors"
     OPPONENT_HAS_GREATER_METRIC = 'opponent_has_greater_metric'
     OPPONENT_CREATURE_COUNT_MAXIMUM = "opponent_creature_count_maximum"

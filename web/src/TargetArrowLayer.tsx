@@ -275,7 +275,7 @@ export function TargetArrowLayer({
             pairs.set(group[0], combatBounds(group[1].from)!);
             pairs.set(group[1], combatBounds(group[0].from)!);
           }
-          if(group.length<3)continue;
+          if(group.length<2)continue;
           obstacles??=Array.from(document.querySelectorAll("#meridian-battlefield :is([data-scene-key],[data-meridian-plinth])"),
             element=>element.getBoundingClientRect()).filter(rect=>!!rect.width&&!!rect.height);
           if(!drawAttackGroup(context,group.map(row=>combatBounds(row.from)!),combatBounds(seat)!,window.innerWidth,obstacles))continue;
@@ -296,6 +296,13 @@ export function TargetArrowLayer({
           ?? target?.getAttribute("data-player-ref") ?? target?.getAttribute("data-seat-anchor"));
         if (ref && combatAim.destinations.includes(ref)) {
           drawCombat({ from: combatAim.source, to: ref, kind: combatAim.kind ?? "attack", staged: true });
+        } else if (meridian && combatAim.kind === "block" && point && pointedAt?.closest('[data-testid="meridian-field"]')) {
+          const from = combatBounds(combatAim.source);
+          const aim = { left: point.x, top: point.y, right: point.x, bottom: point.y };
+          if (from && arrow(context, from, aim, true, false, window.innerWidth, "#8ce9e4", false, "block")) {
+            staged++;
+            blocks++;
+          }
         }
       }
       if (field) context.restore();

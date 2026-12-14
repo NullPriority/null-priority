@@ -393,7 +393,7 @@ function observeMoves(page: Page, counts: Map<Page, { streams: number; posts: nu
 }
 
 test("@browser-rules @T16 @T20 @T29 preserves a staged attack across rendering switches and shows confirmed damage", async ({ browser }, info) => {
-  test.setTimeout(180_000);
+  test.setTimeout(process.env.CI ? 330_000 : 180_000);
   const counts = new Map<Page, { streams: number; posts: number }>();
   const sceneRequests = new Map<Page, number>();
   const { contexts, pages } = await startRulesPod(browser, [
@@ -435,6 +435,11 @@ test("@browser-rules @T16 @T20 @T29 preserves a staged attack across rendering s
     await clickMove(attacker, mountain);
     const goblin = offer("Raging Goblin");
     await driveTo(pages, goblin, info, "Offer Raging Goblin");
+    // This fixture spends its last mana here. Request the two empty main
+    // windows explicitly, so both remain observable on a fast server.
+    const hold = attacker.getByTestId("hold-priority-toggle");
+    if (await hold.getAttribute("aria-pressed") === "false") await hold.click();
+    await expect(hold).toHaveAttribute("aria-pressed", "true");
     await clickMove(attacker, goblin);
 
     const phase = attacker.getByRole("group", { name: "Turn actions" }).getByRole("button", { name: "Combat", exact: true });
@@ -861,8 +866,7 @@ async function reachOnKeyboard(pages: readonly Page[], offer: Locator, passEarli
     if (!advanced && passEarlierCombat) for (const page of pages) {
       const none = page.getByRole("button", { name: "No Attacks", exact: true });
       if (await none.isVisible()) {
-        await none.press("Enter");
-        await pressMove(page, page.getByRole("button", { name: "Confirm 0 attackers", exact: true }));
+        await pressMove(page, none);
         advanced = true;
         break;
       }

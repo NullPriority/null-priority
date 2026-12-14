@@ -168,6 +168,16 @@ test("global and active-seat priority stop scopes cover the supported Magic wind
   assert.equal(selectedPriorityStop("combat", "declare_attackers", false, 0, ["combat"], false, false), "After attackers are declared");
 });
 
+test("auto-mana ignores only tap-only mana colour choices", () => {
+  const pass = { action: "pass" };
+  const mana = { action: "activate", mana_ability: true, cost_summary: { tap: true },
+    form: { v: 1, fields: [{ name: "mana_output" }] } };
+  assert.equal(findSafeAutoPass([pass, mana], { autoMana: true }), pass);
+  assert.equal(findSafeAutoPass([pass, mana], { autoMana: false }), null);
+  assert.equal(findSafeAutoPass([pass, { ...mana, cost_summary: { life: 1 } }], { autoMana: true }), null);
+  assert.equal(findSafeAutoPass([pass, { ...mana, form: { v: 1, fields: [{ name: "target" }] } }], { autoMana: true }), null);
+});
+
 test("optional-activation auto-pass leaves spell, land, and manual mana responses available", () => {
   const pass = { action: "pass" };
   const activation = { action: "activate", id: "activate:lantern", cost_summary: { sacrifice: true } };

@@ -8,6 +8,12 @@ from .untap_step_templates import _descriptor
 
 
 def fixed_untap_selection_limit_handler(text: str, *, source_name: str):
+    if " ".join(text.casefold().split()) == (
+        "as long as this artifact is untapped, each player chooses artifact, creature, or land "
+        "during their untap step. that player can untap only permanents of the chosen type this step."
+    ):
+        from ..rules.untap_type_choices import descriptor
+        return "untap-step-choose-permanent-type-v1", descriptor(), "untap.step.fixed_selection_limit"
     match = re.fullmatch(rf"(?:(?:As long as (?P<source>.+?) is untapped, )?players|(?P<self>You)) "
         rf"can't untap more than (?P<count>{FIXED_COUNT_PATTERN}) (?P<kind>permanent|artifact|creature|nonbasic land|land)s? "
         r"during (?:their untap steps|your untap step)\.?",text.strip(),re.I)

@@ -171,6 +171,8 @@ def _scope_entry_opponent_pair(face: OracleFaceIR) -> OracleFaceIR:
 
 
 def _scope_entry_player_pair(face: OracleFaceIR) -> OracleFaceIR:
+    from ..entry_designations import ENTRY_PAIR_HANDLER_ID
+    from ..rules.paired_damage_loss import TEMPLATE as paired_loss
     choices = [node for node in face.nodes if node.template_id == LINKED_ENTRY_PLAYER_TEMPLATE]
     consumer_sets = {
         frozenset((LINKED_PLAYER_DAMAGE_TEMPLATE,)),
@@ -178,10 +180,11 @@ def _scope_entry_player_pair(face: OracleFaceIR) -> OracleFaceIR:
         frozenset((LINKED_PLAYER_PROTECTION_TEMPLATE,)),
         frozenset((LINKED_PLAYER_GRAVEYARD_DEFINITION_TEMPLATE, LINKED_PLAYER_CAST_MILL_PROGRAM_TEMPLATE)),
     }
-    known_consumers = frozenset().union(*consumer_sets)
+    known_consumers = frozenset().union(*consumer_sets, (paired_loss,))
     consumers = [node for node in face.nodes if node.template_id in known_consumers]
     templates = frozenset(node.template_id for node in consumers)
-    complete = len(templates) == len(consumers) and templates in consumer_sets
+    pair = any(h.get("handler_id") == ENTRY_PAIR_HANDLER_ID for node in choices for h in node.handlers)
+    complete = len(templates) == len(consumers) and (templates == {paired_loss} if pair else templates in consumer_sets)
     return _scope_linked_entry_pair(
         face, choices, consumers, complete=complete,
         reason="Linked player rules require the exact any-player entry choice and all same-face consumers",
@@ -498,6 +501,11 @@ def _entry_control_opponent_handler(text: str):
 
 
 def _linked_entry_opponent_handler(text: str):
+    if text.casefold() == "as this creature enters, choose two players.":
+        from ..entry_designations import ENTRY_PAIR_HANDLER_ID
+        return (LINKED_ENTRY_PLAYER_TEMPLATE,
+                {"handler_id": ENTRY_PAIR_HANDLER_ID, "schema_version": 4, "event": "zone.change"},
+                (ENTRY_DESIGNATION_CAPABILITY,))
     if text.casefold() == "as this creature enters, choose a player.":
         return (
             LINKED_ENTRY_PLAYER_TEMPLATE,

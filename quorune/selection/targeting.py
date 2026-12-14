@@ -509,7 +509,10 @@ class TargetSelectionOwnerMixin:
 
     def _target_row_player_relations_match(self, controller, group, row, acting_source):
         target_controller = str(row.get("controller"))
-        if group.controller_relation == DEFENDING_CONTROLLER_RELATION:
+        if group.controller_relation == "active_player":
+            if target_controller != self.state.active_player or target_controller not in self.active_seats:
+                return False
+        elif group.controller_relation == DEFENDING_CONTROLLER_RELATION:
             if (self.state.phase != "combat" or target_controller == self.state.active_player
                     or target_controller not in self.active_seats):
                 return False
