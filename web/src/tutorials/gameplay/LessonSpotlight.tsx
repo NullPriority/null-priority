@@ -99,6 +99,8 @@ function windowFor(node:Element, pad=6): Box|undefined {
 function find(selector?:string) {
   if (!selector) return;
   const nodes=Array.from(document.querySelectorAll(selector));
+  const hovering = nodes.find(n=>n.matches('[data-tableau-depth="0"]') && windowFor(n));
+  if (hovering) return hovering;
   const active=nodes.find(n=>n.matches('[data-raised],[data-latched],:focus-visible'));
   if(active && windowFor(active))return active;
   return nodes.find(n=>windowFor(n));
@@ -134,12 +136,12 @@ export function LessonSpotlight({cue,seconds,primary:action,secondary,timeline}:
       let detach:(()=>void)|undefined, observed:string|undefined;
       const draw=(d:string)=>{
         mark(pool[index],d);
-        if(rim)mark(rim,current?.hasAttribute("data-guided-hand")?"":d);
+        if(rim)mark(rim,current?.matches("[data-guided-hand],[data-guided-motion]")?"":d);
       };
       const clear=()=>{
         detach?.();
         detach=undefined;
-        if(rim){current?.removeAttribute("data-guided-slab");current?.removeAttribute("data-guided-hand");}
+        if(rim){current?.removeAttribute("data-guided-slab");current?.removeAttribute("data-guided-hand");current?.removeAttribute("data-guided-motion");}
         current=undefined;
         surface=null;
         observed=undefined;
@@ -154,6 +156,11 @@ export function LessonSpotlight({cue,seconds,primary:action,secondary,timeline}:
         surface=canvas;
         observed=key;
         if(!node||!key||!canvas){
+          if (rim && node instanceof HTMLElement && node.matches("[data-hand-departure],[data-tableau-ref],[data-slam-ref],[data-zone-cue-ref]")) {
+            node.setAttribute("data-guided-motion","");
+            draw(handOutline(node));
+            return;
+          }
           const print=node?.matches("[data-fan-entry]") ? node.querySelector<HTMLElement>("[data-fan-face]") : null;
           if(rim && print)node?.setAttribute("data-guided-hand","");
           if(print)draw(handOutline(print));
@@ -178,7 +185,9 @@ export function LessonSpotlight({cue,seconds,primary:action,secondary,timeline}:
     let previous:Element|undefined;
     function paint() {
       const activeMenu = (cue==="commander" || cue==="C6") && find('[data-command-gallery] button[data-playable]');
-      const anchor=activeMenu || find(primary) || find(fallback);
+      const motion = count===1 && (primary?.includes("data-fan-entry") || primary?.includes("tableau-ref"))
+        ? find("[data-hand-departure], [data-slam-ref], [data-zone-cue-ref]") : undefined;
+      const anchor=activeMenu || motion || find(primary) || find(fallback);
       const lesson=shell!.querySelector(".live-lesson");
       const open=document.querySelector('dialog:modal, .lesson-help:popover-open, .game-menu[open], [data-dragging="true"], [data-compact-table] [data-meridian-sheet]:not([hidden])');
       if(!anchor||!lesson||open) {
@@ -211,7 +220,7 @@ export function LessonSpotlight({cue,seconds,primary:action,secondary,timeline}:
       if(performance.now()<until)frame=requestAnimationFrame(tick);
     }
     function schedule(){
-      until=performance.now()+345;
+      until=performance.now()+750;
       if(!frame)frame=requestAnimationFrame(tick);
     }
     // Follow fan lifts, rotations and focus, then stop. Ignore WebGL
@@ -220,7 +229,7 @@ export function LessonSpotlight({cue,seconds,primary:action,secondary,timeline}:
     resize.observe(shell);
     const changes=new MutationObserver(schedule);
     changes.observe(shell,{childList:true,subtree:true,attributes:true,
-      attributeFilter:["data-fan-entry","data-raised","data-latched","data-dragging","data-combat-choice","data-field-renderer","data-scene-key","open","hidden"]});
+      attributeFilter:["data-tableau-depth","data-slam-ref","data-hand-departure","data-flight-ref","data-fan-entry","data-raised","data-latched","data-dragging","data-combat-choice","data-field-renderer","data-scene-key","open","hidden"]});
     const events=["resize","focusin","scroll","transitionrun","pointerover","toggle","pointerup"];
     for(const event of events) window.addEventListener(event,schedule,true);
     paint();

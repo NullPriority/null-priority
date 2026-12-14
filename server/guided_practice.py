@@ -286,7 +286,7 @@ def guided_decision(state: Any, decision: Mapping[str, Any], *, card_db: CardDat
         if suggested:
             offers = [
                 {**offer, "form": {**offer["form"], "fields": [
-                    {**field, "default": suggested} if field["control"] == "damage_assignments" else field
+                    {**field, "default": suggested, "fixed_damage": True} if field["control"] == "damage_assignments" else field
                     for field in offer["form"]["fields"]
                 ]}} if offer["action"] == "assign_damage" else offer for offer in offers
             ]

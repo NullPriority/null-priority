@@ -188,7 +188,7 @@ def suggest_trample(decision):
         return decision
     offers = [
         {**offer, "form": {**offer["form"], "fields": [
-            {**field, "default": split} if field["control"] == "damage_assignments" else field
+            {**field, "default": split, "fixed_damage": True} if field["control"] == "damage_assignments" else field
             for field in offer["form"]["fields"]
         ]}} if offer["action"] == "assign_damage" else offer for offer in decision["legal_actions"]
     ]

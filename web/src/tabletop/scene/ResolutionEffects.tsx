@@ -143,6 +143,7 @@ function Choreography({ act, textures, cards }: { act: Act; textures: Leases; ca
     if(act.sourceWidth)canvas.dataset.heroPickup="tableau";
     if(plan.copy)canvas.dataset.copyCue=plan.sourceRef;
     canvas.dataset.skin = form;
+    if (plan.family === "pulse" || plan.family === "drain") canvas.dataset.opponentEffect = plan.family;
     if (act.wave) {
       canvas.dataset.sweepSize = String(plan.total);
       canvas.dataset.sweepSlots = String(marks.length);
@@ -153,6 +154,7 @@ function Choreography({ act, textures, cards }: { act: Act; textures: Leases; ca
       clashMarker("cancel");
       resetClash();
       jolt.current?.cancel();
+      if (canvas.dataset.opponentEffect === plan.family) delete canvas.dataset.opponentEffect;
       if (canvas.dataset.resolution === plan.family) {
         delete canvas.dataset.resolution;
         delete canvas.dataset.heroPickup;
@@ -293,6 +295,12 @@ function Choreography({ act, textures, cards }: { act: Act; textures: Leases; ca
         beam(cut.from, b, thickness, since < 100 ? hot : light, .86 * fade);
       }
     }
+    if (plan.family === "pulse" && age < impact) {
+      const k = age / impact;
+      const power = Math.sin(Math.PI * k);
+      glow(focus, u * (1 + k), haze, .68 * power);
+      ring(focus, .05 * u, u * (.2 + .96 * k), 1, power);
+    }
     if (plan.family === "blast" && age > impact - 105 && age < impact + 355) {
       const k = clamp((age - impact + 105) / 460);
       const power = Math.sin(Math.PI * k);
@@ -319,6 +327,55 @@ function Choreography({ act, textures, cards }: { act: Act; textures: Leases; ca
         target = m.position;
       const size = m.width;
       const radius = Math.min(0.98, Math.max(0.5, size / u));
+      if (plan.family === "pulse") {
+        // Broad, curved fronts share a launch and a contact frame regardless
+        // of seating distance. Only confirmed recipients get a contact.
+        const dx = target.x - origin.x, dz = target.z - origin.z;
+        const bearing = Math.atan2(dz, dx);
+        for (let arc = 0; arc < 2; arc++) {
+          const k = (age - arc * 59) / impact;
+          if (k < 0 || k > 1.1) continue;
+          const strength = Math.sin(Math.PI * k / 1.1) * (arc ? .52 : 1);
+          const reach = Math.hypot(dx, dz) * k;
+          for (let i = 0; i <= 38; i++) {
+            const side = (i - 19) / 19;
+            const angle = bearing + side * (.76 - .48 * k);
+            const gain = strength * (1 - side * side);
+            a.set(origin.x + reach * Math.cos(angle),
+              origin.y + (target.y - origin.y) * k + u * strength * (.24 + .06 * Math.sin(14 * side + age * .021)),
+              origin.z + reach * Math.sin(angle));
+            if (i) line(b, a, gain * .74, gain);
+            if (i % 3 === 1) glow(a, u * (.3 + .35 * gain), haze, gain * .67);
+            b.copy(a);
+          }
+        }
+      }
+      if (plan.family === "drain") {
+        // A contracting violet halo sheds three curling threads. No damage
+        // contact, avatar recoil or hit sound is dispatched for life loss.
+        const k = clamp((age - hit + 95) / 710);
+        const power = Math.sin(Math.PI * k);
+        ring(target, .08 * size, size * (.63 - .5 * k), 1, power * .88, true);
+        glow(target, size * 1.42, haze, power * .48);
+        for (let strand = 0; strand < 3; strand++) {
+          const lead = clamp(1.35 * k - strand * .082);
+          const phase = strand * tau / 3 + j;
+          for (let i = 0; i <= 20; i++) {
+            const t = clamp(lead - i * .018);
+            const radius = u * (.12 + .33 * Math.sin(Math.PI * t)) * (1 - t);
+            const theta = phase + 9 * t + age * .005;
+            a.copy(target).lerp(origin, t);
+            a.x += radius * Math.cos(theta);
+            a.y += u * .78 * Math.sin(Math.PI * t) + radius * Math.sin(theta);
+            a.z += radius * Math.sin(theta + .6);
+            const gain = power * (1 - i / 20) * (1 - soft((t - .74) / .26));
+            if (!i) glow(a, u * .37, light, gain);
+            else if (t > 0) line(b, a, .43 * gain, .73 * gain);
+            b.copy(a);
+          }
+        }
+        continue;
+      }
       const shot = act.hero && j < pacing.maxRays && !wide && age >= hit - 349 && age < hit + 240;
       if (shot) {
         // Keep the arrival bright, then expose the figure's actual recoil.

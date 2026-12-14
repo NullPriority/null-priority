@@ -155,6 +155,7 @@ class StateProjector(ProjectionPacketOwner):
         read_scope: Callable | None = None,
         hand_visibility_resolver: Callable[[str], bool] | None = None,
         goading_players_resolver: Callable[[CardInstance], tuple[str, ...]] | None = None,
+        activation_inspector: Callable[[CardInstance], list[dict[str, Any]]] | None = None,
         summoning_sickness_resolver: Callable[[CardInstance], bool] | None = None,
         stack_effects_resolver: Callable[[str], Sequence[Mapping[str, Any]]] | None = None,
         stack_program_resolver: Callable[[str], Any] | None = None,
@@ -162,6 +163,7 @@ class StateProjector(ProjectionPacketOwner):
         land_entry_life_resolver: Callable[[CardRecord], int] | None = None,
         unblockable_attackers_resolver: Callable[[Iterable[str]], tuple[str, ...]] | None = None,
         priority_offer_presenter: Callable[[str, Sequence[dict]], None] | None = None,
+        damage_offer_presenter: Callable[[str, list[dict]], None] | None = None,
     ):
         self.card_db = card_db
         self.state = state
@@ -186,6 +188,7 @@ class StateProjector(ProjectionPacketOwner):
         self._land_play_snapshot: dict[str, int] = {}
         self.hand_visibility_resolver = hand_visibility_resolver
         self.goading_players_resolver = goading_players_resolver
+        self.activation_inspector = activation_inspector
         self.summoning_sickness_resolver = summoning_sickness_resolver
         self.stack_effects_resolver = stack_effects_resolver
         self.stack_program_resolver = stack_program_resolver
@@ -193,6 +196,7 @@ class StateProjector(ProjectionPacketOwner):
         self.land_entry_life_resolver = land_entry_life_resolver
         self.unblockable_attackers_resolver = unblockable_attackers_resolver
         self.priority_offer_presenter = priority_offer_presenter
+        self.damage_offer_presenter = damage_offer_presenter
 
     @staticmethod
     def seat_for(principal: str) -> str | None:
@@ -548,6 +552,16 @@ class StateProjector(ProjectionPacketOwner):
             obj.update(self._emblem_display(card))
         elif visible:
             obj["cid"] = card.oracle_id[:8]
+            # Private planning hints. Reuse the engine's current catalog, including
+            # layer changes and grants. Only an issued offer authorizes a command.
+            if (self.activation_inspector is not None and not card.face_down
+                    and card.zone in {"hand", "battlefield"}
+                    and self.seat_for(principal) == card.controller):
+                obj["incarnation"] = card.zone_change_counter
+                if card.zone == "battlefield" and not card.phased_out:
+                    rows = self.activation_inspector(card)
+                    if rows:
+                        obj["activation_rows"] = rows
             if card.printing is not None:
                 obj["printing"] = card.printing.to_dict()
             effective = self._effective(card)
@@ -780,6 +794,9 @@ class StateProjector(ProjectionPacketOwner):
             if form is not None:
                 action["form"] = form
             legal_actions.append(action)
+        if (decision.kind == "combat.damage" and capability.actor and principal == f"pilot:{capability.actor}"
+                and self.damage_offer_presenter is not None):
+            self.damage_offer_presenter(capability.actor, legal_actions)
         if decision.kind == "priority" and capability.actor and principal == f"pilot:{capability.actor}":
             if self.priority_offer_presenter is not None:
                 self.priority_offer_presenter(capability.actor, legal_actions)

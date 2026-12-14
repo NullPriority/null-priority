@@ -593,6 +593,7 @@ export function CardInspector({
   showCurrentKeywords = false,
   foldRepeatedKeywords = false,
   scrollable = false,
+  activations,
   contents = "both",
   onShowDetails,
 }: {
@@ -607,6 +608,7 @@ export function CardInspector({
   showCurrentKeywords?: boolean;
   foldRepeatedKeywords?: boolean;
   scrollable?: boolean;
+  activations?: import("./table/inspection/InlineActivation").ActivationControls;
   contents?: CardViewerContents;
   onShowDetails?: () => void;
 }) {
@@ -751,7 +753,7 @@ export function CardInspector({
         {printingLabel(value) && <small className="printing-label">{printingLabel(value)}</small>}
         {isCurrentFace && <CardConditions view={view} stats={stats} sick={card.summoning_sick === 1} damage={card.dmg} damageSources={card.damage_sources} tapped={Boolean(card.tap)}
           counters={counters} temporaryStats={temporaryStats} statDetails={display.stats} compact={previewOnly} />}
-        <InspectionRules key={identity+":"+faceIndex} view={view} display={display}
+        <InspectionRules activations={isCurrentFace ? activations : undefined} key={identity+":"+faceIndex} view={view} display={display}
           oracle={Array.isArray(keywords) && keywords.length && oracle === "No rules text available." && !card.fd ? "" : oracle}
           printed={printed} keywords={keywords} picker={foldRepeatedKeywords}
           baseline={showCurrentKeywords && isCurrentFace ? printedKeywordBaseline(card, definition) : undefined}

@@ -14,7 +14,7 @@ type Kind = "duel" | "table";
 type Stage = "keep" | "land" | "tap" | "elves" | "bear" | "commander" | "resolve"
   | "combat" | "attack" | "end" | "block" | "complete" | "upkeep" | "draw"
   | "opponent" | "secondDraw" | "ready" | "survived" | "defender" | "cleanup" | "haste"
-  | "trigger" | "bonus" | "trample" | "damage";
+  | "trigger" | "bonus" | "trample";
 type Milestone = {stage:Stage; round:number};
 
 // A narrated automatic beat has a genuine decision behind it. Wait for its
@@ -34,7 +34,6 @@ function milestone(view: ProjectedView | null, round:number, kind?:Kind): Milest
   if (decision.kind === "mulligan.declare") return result("keep");
   if (decision.kind === "combat.attackers" && step === "attack") return result("attack");
   if (decision.kind === "combat.blockers" && step === "block") return result("block");
-  if (decision.kind === "combat.damage" && step === "damage") return result("damage");
   if (decision.kind !== "priority") return;
   if (step === "pass") {
     if (turn.active==="B" && round===1) return result("opponent");
@@ -174,8 +173,6 @@ function instruction(lesson:Lesson, assignedCount:number, aiming:boolean, blockP
     case "trigger":return auto("D6","Find Goreclaw’s triggered ability on the stack.");
     case "bonus":return auto("D7","Find the two creatures with trample.");
     case "trample":return auto("D8","Goreclaw can deal 3 to the blocker and 2 to Seat B.");
-    case "damage":return {stage:"damage",title:"Assign damage",subtitle:"Goreclaw deals 3 to the Bugbear and 2 to Seat B. Gigantic Big Bear deals 11 to Seat B.",
-      task:"Confirm the suggested damage split.",primary:'.damage-assignments'};
     case "complete":return item(round===4?"D9":"C9","complete","Choose what to do next.",'.lesson-complete [data-next-tutorial]');
   }
 }

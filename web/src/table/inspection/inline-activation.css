@@ -1,0 +1,29 @@
+.merged-rules button.inline-activation {
+  display: flex;
+  width: 100%;
+  gap: .45em;
+  align-items: flex-start;
+  padding: .45em .55em;
+  margin: .35em 0;
+  text-align: left;
+  font: inherit;
+  line-height: 1.35;
+  color: inherit;
+  white-space: normal;
+  background: rgb(100 182 190 / 8%);
+  border: 1px solid rgb(126 210 218 / 38%);
+  border-radius: .45em;
+}
+.merged-rules button.inline-activation[aria-disabled="true"] {
+  cursor: default;
+  border-style: dashed;
+  background: transparent;
+}
+.merged-rules .inline-activation:not([aria-disabled="true"]):is(:hover,:focus-visible) {
+  background: rgb(67 177 176 / 22%);
+  border-color: #8ee2d9;
+  outline: 1px solid #8ee2d9;
+}
+.merged-rules .inline-activation small { display: block; margin-top: .18em; font-size: .8em; color: inherit; }
+.merged-rules .inline-activation[aria-disabled="false"] small { color: #87dcd8; }
+.inline-activation:not(:hover,:focus-visible) .activation-preview { display: none; }

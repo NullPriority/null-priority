@@ -1,4 +1,5 @@
 import { readFileSync, statSync } from "node:fs";
+import { resolutionPlan } from "../src/tabletop/motion/resolutionPlan.ts";
 import { takes } from "../src/tabletop/audio/takes.ts";
 import { output, speakOverTable } from "../src/tabletop/audio/output.ts";
 import { joinSeconds, sequenceWindow, validRecording } from "../src/tabletop/audio/recordedScore.ts";
@@ -39,6 +40,38 @@ function frame(index: number, events: Row[] = [], stack: Row[] = []): Hearing {
   };
 }
 const listen = (from: Hearing, to: Hearing) => planAudio(from, to, receipt);
+
+test("opponent waves and drains have separate synchronized local sounds, including in a duel", () => {
+  const marked = { ...damage, a: "A", motion: { ...damage.motion, each_opponent: true } };
+  const loss = { id: 9, pub: true, a: "A", c: "effect.life", motion: { v: 1, kind: "opponent_loss", losses: { B: 4 } } };
+  const batch = (event: Row) => listen(frame(1), frame(2, [event]));
+  const pulse = batch(marked), drain = batch(loss);
+  assert.deepEqual(pulse.flatMap(c => c.bus === "spells" ? [c.family] : []), ["pulse"]);
+  assert.deepEqual(drain.map(c => c.bus === "spells" ? c.family : c.bus), ["drain"]);
+  assert.equal(drain[0].contact, "effect:2-opponents-9");
+  assert.ok(!batch(damage).some(c => c.bus === "spells" && c.family === "pulse"));
+  assert.deepEqual(batch({ ...loss, pub: false }), []);
+  assert.deepEqual(batch({ ...loss, motion: { ...loss.motion, losses: { B: 0 } } }), []);
+  const multiplayer = (event: Row) => {
+    const next = frame(2, [event]).board;
+    const players = { A: { in: 1, life: 41 }, B: { in: 1, life: 39 }, C: { in: 1, life: 39 } };
+    const state = { ...next.view.state, players };
+    return resolutionPlan(frame(1).board, { ...next, view: { ...next.view, state } });
+  };
+  const hits = [hit, { recipient: { kind: "seat", ref: "C" }, amount: 1 }];
+  assert.deepEqual(multiplayer({ ...marked, motion: { ...marked.motion, hits } })[0].targets.map(t => t.ref), ["B", "C"]);
+  assert.equal(multiplayer({ ...marked, motion: { ...damage.motion, hits } }).some(s => s.family === "pulse"), false);
+  const [cutthroat] = multiplayer({ ...loss, motion: { ...loss.motion, losses: { B: 1, C: 1 } } });
+  assert.deepEqual(cutthroat.targets.map(t => [t.ref, t.loss, t.amount]), [["B", 1, undefined], ["C", 1, undefined]]);
+  const textures = (events: Cue[]) => {
+    const result: string[] = [];
+    const rack = { contact: (_bus: string, _time: number, name: string) => result.push(name) } as unknown as Instruments;
+    for (const cue of events) if (cue.bus === "spells") sound(rack, cue, 0, 1);
+    return result;
+  };
+  assert.deepEqual(textures(pulse), ["hide", "ember", "burn"]);
+  assert.deepEqual(textures(drain), ["rift", "current", "crystal"]);
+});
 
 test("all maps have independent patches and two complete phrases on a 24 tick grid", () => {
   assert.deepEqual(Object.keys(scores).sort(), [...worldIds].sort());

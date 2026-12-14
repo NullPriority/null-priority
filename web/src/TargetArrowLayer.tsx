@@ -403,7 +403,10 @@ export function TargetArrowLayer({
       // transition only while it moves, including the final settled frame.
       const hand = meridian && sourceRef && document.querySelector('[data-fan-face="' + CSS.escape(sourceRef) + '"]');
       const casting = meridian && sourceRef && document.querySelector('[data-flight-ref="' + CSS.escape(sourceRef) + '"]');
-      if (casting || (movingSource && movingSource === sourceRef) || (hand && hand.getAnimations().some(a => a instanceof CSSTransition && a.transitionProperty === "transform" && a.playState === "running"))) schedule();
+      // A pending hand spell can remain at rest while its pilot chooses targets.
+      const moving = casting && (!casting.hasAttribute("data-hand-departure") ||
+        casting.getAnimations().some(animation => animation.playState === "running"));
+      if (moving || (movingSource && movingSource === sourceRef) || (hand && hand.getAnimations().some(a => a instanceof CSSTransition && a.transitionProperty === "transform" && a.playState === "running"))) schedule();
     };
     function schedule() {
       if (!frame) frame = window.requestAnimationFrame(draw);

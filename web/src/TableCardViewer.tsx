@@ -106,9 +106,10 @@ export function ViewerSizingSettings({sizing}: {sizing: ReturnType<typeof useVie
     onReset={() => sizing.setSize(defaultViewerSize)} />;
 }
 
-export function TableCardViewer({ sizing, value, view, collapsed, onToggle, onExpand, onExpandRelated, onPin, pinned, meridian, relations, relatedFocus, locked }: {
+export function TableCardViewer({ activations, sizing, value, view, collapsed, onToggle, onExpand, onExpandRelated, onPin, pinned, meridian, relations, relatedFocus, locked }: {
   value: JsonValue | null;
   view: ProjectedView;
+  activations?: import("./table/inspection/InlineActivation").ActivationControls;
   sizing: ReturnType<typeof useViewerSizing>;
   collapsed: boolean;
   onToggle: () => void;
@@ -137,7 +138,7 @@ export function TableCardViewer({ sizing, value, view, collapsed, onToggle, onEx
     "--meridian-rules-scale": size.rules / 100,
   } as CSSProperties : undefined;
   const scaled = meridian && size.portrait < 100;
-  const contents = meridian ? savedContents : "both";
+  const contents = meridian && !(activations && savedContents === "card") ? savedContents : "both";
   function selectContents(next: CardViewerContents) {
     setSavedContents(next);
     try { window.localStorage.setItem(viewerContentsKey, next); }
@@ -163,7 +164,7 @@ export function TableCardViewer({ sizing, value, view, collapsed, onToggle, onEx
   const related: readonly RelatedCard[] | undefined = group?.cards ?? (
     meridian && value && asRecord(value).fd ? [{ card: value, kind: "host" }] : undefined
   );
-  const reader = related && (contents !== "card" || asRecord(value ?? undefined).fd) &&
+  const reader = !activations && related && (contents !== "card" || asRecord(value ?? undefined).fd) &&
     <RelatedCardViewer key={group?.host ?? focusRef} cards={related} onExpand={onExpandRelated}
       selected={focusRef || group?.host || ""} view={view} grouped={Boolean(group)} showArt={contents !== "text"} />;
   const lockStatus = meridian && locked && <span className="table-viewer-lock" role="status">Locked</span>;
@@ -171,9 +172,11 @@ export function TableCardViewer({ sizing, value, view, collapsed, onToggle, onEx
   const liveUpdate = meridian && <LiveInspectionUpdate value={boardPrint ? value : null} view={view} />;
   const popup = host && createPortal(<main className="popped-card-viewer" data-meridian-viewer={meridian || undefined}
     data-portrait-scaled={scaled || undefined} style={viewerStyle}>
-    {meridian && <div className="table-viewer-tools">{contentsControl}{sizeControl}{lockStatus}</div>}
+    {meridian && <div className="table-viewer-tools">{contentsControl}{sizeControl}{lockStatus}
+      {pinned && onPin && <button type="button" className="link-button" onClick={event => onPin(event.currentTarget)}>Unpin</button>}
+    </div>}
     {liveUpdate}
-    {reader || <CardInspector value={value} view={view} expanded showCurrentKeywords={meridian}
+    {reader || <CardInspector activations={activations} value={value} view={view} expanded showCurrentKeywords={meridian}
       contents={contents} onShowDetails={showDetails} boardPrint={boardPrint} artworkWidth={meridian ? 976 : 488} />}
   </main>, host);
   if (meridian && host) return popup;
@@ -196,7 +199,7 @@ export function TableCardViewer({ sizing, value, view, collapsed, onToggle, onEx
     </div>
     {liveUpdate}
     {reader || ((meridian || !collapsed) && (!host || Boolean(onPin)) && hasCard &&
-      <CardInspector value={value} view={view} onExpand={onExpand} showCurrentKeywords={meridian} scrollable={meridian}
+      <CardInspector activations={activations} value={value} view={view} onExpand={onExpand} showCurrentKeywords={meridian} scrollable={meridian}
         contents={contents} onShowDetails={showDetails} boardPrint={boardPrint} artworkWidth={meridian ? 976 : 488} />)}
     {popup}
   </section>;

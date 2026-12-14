@@ -29,6 +29,13 @@ class EffectDamageMotion(TypedDict):
     v: Literal[1]
     kind: Literal["effect_damage"]
     hits: list[DamageMotionHit]
+    each_opponent: NotRequired[Literal[True]]
+
+
+class OpponentLossMotion(TypedDict):
+    v: Literal[1]
+    kind: Literal["opponent_loss"]
+    losses: dict[str, int]
 
 
 class CombatMotion(TypedDict):
@@ -96,7 +103,44 @@ def public_effect_damage_motion(
             return None
         if amount and (recipient := _damage_motion_recipient(state, event, row, public_card)):
             hits.append({"recipient": recipient, "amount": amount})
-    return {"v": 1, "kind": "effect_damage", "hits": hits} if hits else None
+    if not hits:
+        return None
+    motion: EffectDamageMotion = {"v": 1, "kind": "effect_damage", "hits": hits}
+    # Only the simultaneous opponent operation records this roster. A split
+    # damage spell can hit the very same seats, including in a two-seat game.
+    opponents = event.details.get("opponents")
+    if (event.actor in state.players and isinstance(opponents, (list, tuple)) and opponents
+            and all(isinstance(seat, str) and seat != event.actor and seat in state.players for seat in opponents)
+            and len(set(opponents)) == len(opponents)
+            and all(hit["recipient"]["kind"] == "seat" and hit["recipient"]["ref"] in opponents for hit in hits)):
+        motion["each_opponent"] = True
+    return motion
+
+
+def public_opponent_loss_motion(state: GameState, event: Event) -> OpponentLossMotion | None:
+    """Expose actual losses only. An accompanying gain can be replaced or prevented independently."""
+    if (event.code != "effect.life" or event.actor not in state.players
+            or not is_public_visibility(event.visibility, state.players)):
+        return None
+    details = event.details
+    # Actual-total transfers commit loss before gain. Fixed drains commit the
+    # whole batch together and report signed changes, including the controller.
+    transfer = "resolved_losses" in details
+    seats = details.get("players" if transfer else "opponents")
+    changes = details.get("resolved_losses" if transfer else "deltas")
+    if (not isinstance(changes, Mapping) or not isinstance(seats, (list, tuple)) or not 1 <= len(seats) <= 32
+            or not all(isinstance(seat, str) and seat != event.actor and seat in state.players for seat in seats)
+            or len(set(seats)) != len(seats)):
+        return None
+    losses = {}
+    for seat in seats:
+        delta = changes.get(seat, 0)
+        if type(delta) is not int or abs(delta) > (1 << 53) - 1:
+            return None
+        amount = delta if transfer else -delta
+        if amount > 0 and seat in event.changed_players:
+            losses[seat] = amount
+    return {"v": 1, "kind": "opponent_loss", "losses": losses} if losses else None
 
 
 def public_combat_motion(
@@ -502,7 +546,8 @@ def attach_resolved_damage(
                 hits.append({"recipient": {"kind": "card", "ref": old.ref}, "amount": amount})
         else:
             if hits:
-                row["motion"] = {"v": 1, "kind": "effect_damage", "hits": hits}
+                if not row.get("motion", {}).get("each_opponent"):
+                    row["motion"] = {"v": 1, "kind": "effect_damage", "hits": hits}
                 if len(sources) == 1 and len(hits) == len(batch):
                     copy = copy_resolutions.get(next(iter(sources)))
                     if copy is not None and type(row.get("id")) is int:

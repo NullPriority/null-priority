@@ -334,6 +334,7 @@
   outline-offset: 2px;
 }
 
+.flatCard[data-combat-choice], .zoneAnchor[data-combat-choice] { touch-action: none; user-select: none; }
 .flatCard[data-combat-choice="selected"] { outline-color: #b0f3e8; }
 .flatCard[data-choice-highlight] { outline: 2px solid #edc88b; outline-offset: 1px; }
 
@@ -1694,12 +1695,6 @@
 @media (max-height: 730px) {
   .frame[data-compact-table] .plinth strong { font-size: 15px; line-height: 1.15; padding: 2px 4px; }
   .frame[data-compact-table] .plinth small { font-size: 10px; }
-}
-
-.rail > .touchAction {
-  flex: none;
-  min-height: 44px;
-  margin: 4px 6px;
 }
 
 /* Short decisions occupy the activity rail. Library and target browsers

@@ -123,12 +123,13 @@ export function useBattlefieldAttacks(
   const canChooseTarget = (target:string) =>
     enabled && pending.some(ref=>rows.get(ref)?.includes(target));
 
-  function assignTo(target: string) {
-    if (!canChooseTarget(target)) return;
+  function assignTo(target: string, draggedSource?: string) {
+    if (!enabled || (draggedSource ? !rows.get(draggedSource)?.includes(target) : !canChooseTarget(target))) return;
     // A later group can attack a different player. Keep previous declarations
     // and leave restricted attackers awaiting a legal defender.
     const next = { ...staged };
-    for (const ref of pending) if (rows.get(ref)?.includes(target)) next[ref]=target;
+    const group = draggedSource && !pending.includes(draggedSource) ? [draggedSource] : pending;
+    for (const ref of group) if (rows.get(ref)?.includes(target)) next[ref]=target;
     stage(next, "", "staged");
   }
 
@@ -208,6 +209,8 @@ export function useBattlefieldAttacks(
   }
 
   return {
+    scope,
+    destinations: (ref: string) => rows.get(ref),
     actor: decision.actor,
     controlsRef,
     count,

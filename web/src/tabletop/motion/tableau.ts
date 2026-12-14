@@ -21,6 +21,9 @@ export function clearPickups(root: HTMLElement) {
   for (const node of root.querySelectorAll("[data-spell-pickup]")) node.remove();
 }
 
+// Preserve the lift progress when confirmation beats the first animation.
+export type HandLift = { ref: string; elapsed: number; frames?: Keyframe[]; left: string; top: string; width: string };
+
 export type Held = { spell: Spell; node: HTMLElement; src: string; flight?: Animation };
 
 export function dismiss(card: Held) {
@@ -28,7 +31,7 @@ export function dismiss(card: Held) {
   card.node.remove();
 }
 
-function stage(root: HTMLElement, field: DOMRect, depth: number, caster: string) {
+export function stage(root: HTMLElement, field: DOMRect, depth: number, caster: string) {
   const compact = root.closest("[data-compact-table]");
   const region = compact && root.querySelector<HTMLElement>("section[data-seat='" + CSS.escape(caster) + "']")?.getBoundingClientRect();
   if (compact && !region?.width) return;
@@ -44,7 +47,7 @@ function stage(root: HTMLElement, field: DOMRect, depth: number, caster: string)
 }
 
 export function presentSpells(
-  held: Map<string, Held>, layer: HTMLElement, previous: { motion: BoardMotion; sources: Map<string, DOMRect>; fans: Map<string, Fan> },
+  held: Map<string, Held>, layer: HTMLElement, previous: { hovering?: HandLift; motion: BoardMotion; sources: Map<string, DOMRect>; fans: Map<string, Fan> },
   motion: BoardMotion, cues: StackCue[], matched?: ReadonlyMap<string, BoardPrint>, followed?: string,
 ) {
   const root = layer.parentElement!;
@@ -154,8 +157,17 @@ export function presentSpells(
       : origin;
     node.dataset.flightRef = ref;
     const frames = flightFrames(from, dest, false, "cast");
-    item.flight = fan ? revealFromFan(node, fan, dest, riseDuration) : node.animate(shifted ? [frames[0], frames.at(-1)!] : frames,
-      { duration: shifted ? 205 : riseDuration, easing: shifted ? "ease-out" : "linear" });
+    const lift = local && previous.hovering?.ref === local ? previous.hovering : undefined;
+    if (lift?.frames && lift.left === node.style.left && lift.top === node.style.top && lift.width === node.style.width) {
+      item.flight = node.animate(lift.frames, { duration: riseDuration });
+      item.flight.currentTime = lift.elapsed;
+      item.flight.onfinish = () => { delete node.dataset.flightRef; };
+      continue;
+    }
+    // A settled draft or a newly occupied slot needs only a short adjustment.
+    const settling = shifted || Boolean(lift);
+    item.flight = fan ? revealFromFan(node, fan, dest, riseDuration) : node.animate(settling ? [frames[0], frames.at(-1)!] : frames,
+      { duration: settling ? 205 : riseDuration, easing: settling ? "ease-out" : "linear" });
     item.flight.onfinish = () => { delete node.dataset.flightRef; };
   }
 }

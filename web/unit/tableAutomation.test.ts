@@ -296,3 +296,46 @@ test("source yield requires the same opaque owner scope and passive exact top wi
   assert.equal(sourcePriorityYieldStatus(id, offer, "semantic.target", []), "choice");
   assert.equal(sourcePriorityYieldStatus(id, offer, "priority", [pass, { action: "activate" }]), "response");
 });
+
+
+import {responseIntent, responseWindow} from "../src/table/responseIntent.ts";
+
+test("queued removal only consumes the owner's fresh priority offer and expires at turn end", () => {
+  const spell={id:"A1",incarnation:5,cid:"bolt",t:"Instant",n:"Lightning Bolt"};
+  const state={turn:{seq:5},players:{A:{hand:[spell]}},stack:[]};
+  const v={state,definitions:{},principal:"pilot:A",decision:null} as unknown as import("../src/protocol.ts").ProjectedView;
+  const q=responseIntent(v,"game1",spell)!;
+  assert.ok(q);
+  assert.equal(responseIntent(v,"game1",{...spell,t:"Sorcery"}),undefined);
+  assert.ok(responseIntent(v,"game1",{...spell,t:"Creature",k:["Flash"]}));
+  assert.equal(responseIntent({...v,principal:"spectator"},"game1",spell),undefined);
+  const cast={id:"cast:A1",card:"A1",action:"cast"};
+  const decision={kind:"priority",id:"decision",cap:"fresh",legal_actions:[cast],actor:"B",allow:["pass","cast"],ctx:{},sim:0};
+  const offered={...v,decision};
+  assert.deepEqual(responseWindow(offered,"game1",q)?.offers,[]);
+  assert.equal(responseWindow(offered,"game2",q),undefined);
+  decision.actor="A";
+  assert.deepEqual(responseWindow(offered,"game1",q)?.offers,[cast]);
+  assert.equal(responseWindow({...offered,state:{...state,stack:[{id:"S1"}]}},"game1",q)?.changed,true);
+  assert.equal(responseWindow({...offered,state:{...state,turn:{seq:6}}},"game1",q),undefined);
+  spell.incarnation++;
+  assert.equal(responseWindow(offered,"game1",q),undefined);
+});
+
+test("queued activation rejects another ability, revoked text, lost control and a hidden source", () => {
+  const card={id:"A2",n:"Archivist",incarnation:2,t:"Creature",fd:0,activation_rows:[{ref:"draw",text:"Draw a card."}]};
+  const state={turn:{seq:3},players:{A:{bf:[card]}},stack:[]};
+  const action={id:"activate:A2:draw",source:"A2",ability:"draw",action:"activate"};
+  const v={state,definitions:{},principal:"pilot:A",decision:{kind:"priority",actor:"A",cap:"current",legal_actions:[
+    {...action,ability:"scry"},action]}} as unknown as import("../src/protocol.ts").ProjectedView;
+  const q=responseIntent(v,"room",card,"draw")!;
+  assert.deepEqual(responseWindow(v,"room",q)?.offers,[action]);
+  assert.equal(responseWindow({...v,principal:"pilot:B"},"room",q),undefined);
+  card.fd=1;
+  assert.equal(responseWindow(v,"room",q),undefined);
+  card.fd=0;
+  card.activation_rows[0].text="Discard a card.";
+  assert.equal(responseWindow(v,"room",q),undefined);
+  card.activation_rows=[];
+  assert.equal(responseWindow(v,"room",q),undefined);
+});

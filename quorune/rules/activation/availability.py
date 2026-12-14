@@ -214,6 +214,23 @@ def _main_phase_timing(host: ActivationAvailabilityHost, seat: str) -> bool:
     )
 
 
+def loyalty_usage_block(host: ActivationAvailabilityHost, seat: str, card: Any) -> tuple[str, str] | None:
+    """The shared per-permanent allowance, including additional-use permissions."""
+    from ...loyalty_permission_history import may_use_additional_loyalty
+    from ...loyalty_usage import committed_loyalty_uses
+    from ...semantic_runtime.action_permissions import controlled_planeswalker_loyalty_use_limit
+
+    try:
+        uses = committed_loyalty_uses(card.annotations, logical_object_id=card.logical_object_id,
+                                      turn_sequence=host.state.turn_sequence)
+    except ValueError:
+        return "unresolved", "invalid_loyalty_usage"
+    if (uses and uses >= controlled_planeswalker_loyalty_use_limit(host, seat, card)
+            and not may_use_additional_loyalty(host, seat, card)):
+        return "unavailable", "loyalty_already_activated"
+    return None
+
+
 def _loyalty_availability(
     host: ActivationAvailabilityHost,
     seat: str,
@@ -229,18 +246,8 @@ def _loyalty_availability(
 
         if not source_has_instant_loyalty_permission(host, seat, card):
             return "unavailable", "loyalty_timing"
-    from ...loyalty_permission_history import may_use_additional_loyalty
-    from ...loyalty_usage import committed_loyalty_uses
-    from ...semantic_runtime.action_permissions import controlled_planeswalker_loyalty_use_limit
-
-    try:
-        uses = committed_loyalty_uses(card.annotations, logical_object_id=card.logical_object_id,
-                                      turn_sequence=host.state.turn_sequence)
-    except ValueError:
-        return "unresolved", "invalid_loyalty_usage"
-    if (uses and uses >= controlled_planeswalker_loyalty_use_limit(host, seat, card)
-            and not may_use_additional_loyalty(host, seat, card)):
-        return "unavailable", "loyalty_already_activated"
+    if usage := loyalty_usage_block(host, seat, card):
+        return usage
     if ability.loyalty_delta > 0:
         from ...semantic_runtime.counter_permissions import allows_counter_placement_on_card
         if not allows_counter_placement_on_card(host, card, 'loyalty', ability.loyalty_delta):

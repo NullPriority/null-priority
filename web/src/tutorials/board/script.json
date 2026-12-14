@@ -21,7 +21,7 @@
   ],
   "K6": [
     "Battles",
-    "A Siege has defence counters. You choose an opponent to protect it. Attack the Siege to remove those counters."
+    "A Siege has defense counters. You choose an opponent to protect it. Attack the Siege to remove those counters."
   ],
   "K7": [
     "Open the menu",
@@ -194,5 +194,13 @@
   "E3d": [
     "Attack together",
     "Attack with Raging Goblin, Serra Angel and the equipped Bear."
+  ],
+  "K11find": [
+    "Find a Plains",
+    "Choose a basic Plains, then confirm. That gives you a land in hand for a future turn."
+  ],
+  "K12find": [
+    "Find two lands",
+    "Select two basic lands, then confirm. They enter tapped, ready to give you more mana next turn."
   ]
 }

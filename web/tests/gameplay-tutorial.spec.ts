@@ -254,7 +254,7 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await expect(newlyControlled.locator("[data-power-toughness]")).toHaveText("4/1");
     await expect(newlyControlled.locator("[data-remaining-toughness]")).toHaveText("1");
     await newlyControlled.focus();
-    await expect(viewer.locator(".card-inspector-marked-damage")).toHaveText("2 damage marked");
+    await expect(viewer.locator(".card-inspector-marked-damage")).toHaveText("−2 combat · B");
     await expect(viewer.locator(".inspector-print-damage")).toHaveText("2 damage");
     if(players===2){
       await capture("survived");
@@ -293,24 +293,9 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
         await expect(coach).toHaveAttribute("data-lesson-cue",cue,{timeout:45000});
         await capture(cue);
       }
-      await stage("damage");
-      const damage=page.locator(".adaptive-decision-surface[open]:has(.damage-assignments)");
-      await expect(damage).toBeVisible();
-      await expect.poll(async()=>{
-        const frame=await damage.boundingBox(), banner=await coach.boundingBox();
-        return !!frame && !!banner && frame.y >= banner.y+banner.height-1;
-      }).toBe(true);
-      const amount=damage.getByRole("spinbutton").first();
-      await expect(amount).toHaveValue("3");
-      const wheel=damage.locator(".quantity-stepper").first();
-      await wheel.hover();
-      await page.mouse.wheel(0,120);
-      await expect(amount).toHaveValue("2");
-      await page.mouse.wheel(0,-120);
-      await expect(amount).toHaveValue("3");
-      await capture("damage");
-      await page.getByTestId("submit-choice").click();
       await stage("complete");
+      await expect(page.locator(".damage-assignments")).toHaveCount(0);
+      expect(commands.filter(k=>k==="assign_damage")).toHaveLength(1);
       await expect(field.locator('[data-seat-target="B"]')).toHaveAccessibleName(/24/);
       await expect(coach.getByRole("button",{name:"Next tutorial",exact:true})).toBeVisible();
     }

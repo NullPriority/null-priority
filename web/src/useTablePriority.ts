@@ -27,13 +27,14 @@ type PriorityStopSelection = Pick<TablePreferences, "priorityStops" | "seatPrior
 type TableTurnYield = TurnYieldScope & { stopsOnly?: boolean };
 type MatchStopDraft = { scope: string; stops: PriorityStopSelection; retainManualHold: boolean };
 
-export function useTablePriorityLoop({ observer, busy, shortcutHold = false, lastMove, ...table }: {
+export function useTablePriorityLoop({ observer, busy, shortcutHold = false, responseQueued = false, lastMove, ...table }: {
   gameId: string;
   view: ProjectedView | null;
   active: boolean;
   online: boolean;
   busy: boolean;
   shortcutHold?: boolean;
+  responseQueued?: boolean;
   lastMove?: { action: string; receipt: string; revision?:number } | null;
   preferences: TablePreferences;
   prioritySession?: { stream: number; ready: boolean };
@@ -48,7 +49,7 @@ export function useTablePriorityLoop({ observer, busy, shortcutHold = false, las
     ...table,
     blocked: busy || (loop.loop.kind !== "off" && loop.loop.kind !== "held"),
     externalHold: shortcutHold || loop.loop.kind === "held",
-    preserveEmpty: shortcutHold || loop.loop.kind !== "off",
+    preserveEmpty: responseQueued || shortcutHold || loop.loop.kind !== "off",
     lastMove,
   });
   priorityHeld.current = Boolean(priorityAutomation.held) && loop.loop.kind !== "held";

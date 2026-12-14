@@ -10414,5 +10414,185 @@
         "end": 4.12
       }
     ]
+  },
+  "K11find": {
+    "duration": 5.68,
+    "words": [
+      {
+        "text": "Choose",
+        "start": 0.12,
+        "end": 0.36
+      },
+      {
+        "text": "a",
+        "start": 0.44,
+        "end": 0.46
+      },
+      {
+        "text": "basic",
+        "start": 0.58,
+        "end": 0.92
+      },
+      {
+        "text": "Plains,",
+        "start": 1.1,
+        "end": 1.3
+      },
+      {
+        "text": "then",
+        "start": 1.86,
+        "end": 1.98
+      },
+      {
+        "text": "confirm.",
+        "start": 2.08,
+        "end": 2.52
+      },
+      {
+        "text": "That",
+        "start": 3.06,
+        "end": 3.2
+      },
+      {
+        "text": "gives",
+        "start": 3.28,
+        "end": 3.44
+      },
+      {
+        "text": "you",
+        "start": 3.48,
+        "end": 3.56
+      },
+      {
+        "text": "a",
+        "start": 3.64,
+        "end": 3.66
+      },
+      {
+        "text": "land",
+        "start": 3.72,
+        "end": 3.92
+      },
+      {
+        "text": "in",
+        "start": 4.02,
+        "end": 4.06
+      },
+      {
+        "text": "hand",
+        "start": 4.18,
+        "end": 4.44
+      },
+      {
+        "text": "for",
+        "start": 4.56,
+        "end": 4.68
+      },
+      {
+        "text": "a",
+        "start": 4.74,
+        "end": 4.76
+      },
+      {
+        "text": "future",
+        "start": 4.82,
+        "end": 5.14
+      },
+      {
+        "text": "turn.",
+        "start": 5.18,
+        "end": 5.34
+      }
+    ]
+  },
+  "K12find": {
+    "duration": 6.78,
+    "words": [
+      {
+        "text": "Select",
+        "start": 0.24,
+        "end": 0.54
+      },
+      {
+        "text": "two",
+        "start": 0.74,
+        "end": 0.92
+      },
+      {
+        "text": "basic",
+        "start": 1.06,
+        "end": 1.38
+      },
+      {
+        "text": "lands,",
+        "start": 1.48,
+        "end": 1.68
+      },
+      {
+        "text": "then",
+        "start": 2.16,
+        "end": 2.28
+      },
+      {
+        "text": "confirm.",
+        "start": 2.36,
+        "end": 2.78
+      },
+      {
+        "text": "They",
+        "start": 3.26,
+        "end": 3.38
+      },
+      {
+        "text": "enter",
+        "start": 3.52,
+        "end": 3.7
+      },
+      {
+        "text": "tapped,",
+        "start": 3.8,
+        "end": 4.16
+      },
+      {
+        "text": "ready",
+        "start": 4.52,
+        "end": 4.76
+      },
+      {
+        "text": "to",
+        "start": 4.8,
+        "end": 4.86
+      },
+      {
+        "text": "give",
+        "start": 4.92,
+        "end": 5.06
+      },
+      {
+        "text": "you",
+        "start": 5.1,
+        "end": 5.18
+      },
+      {
+        "text": "more",
+        "start": 5.3,
+        "end": 5.52
+      },
+      {
+        "text": "mana",
+        "start": 5.58,
+        "end": 5.82
+      },
+      {
+        "text": "next",
+        "start": 5.94,
+        "end": 6.14
+      },
+      {
+        "text": "turn.",
+        "start": 6.22,
+        "end": 6.48
+      }
+    ]
   }
 }

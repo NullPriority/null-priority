@@ -118,7 +118,7 @@ function authorised(a: Act, board: BoardMotion, layout: BoardLayout, size: Size)
     m.picture
       ? sameModel(m.picture, board)
       : m.kind === "seat"
-        ? layout.seats.some((x) => x.seat.id === m.seat) || Boolean(m.amount && record(record(board.view.state.players)[m.seat]).in===0)
+        ? layout.seats.some((x) => x.seat.id === m.seat) || Boolean((m.amount || m.loss) && record(record(board.view.state.players)[m.seat]).in===0)
         : m.effect === "destroy" || layout.cards.some((x) => !x.zone && !x.card?.faceDown && x.card?.id === m.ref),
   );
 }
@@ -280,10 +280,14 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       const pair = !hero && !wide && pairs.find(p => plan.targets.some(t =>
         t.effect === "destroy" && (t.ref === p.attacker || t.ref === p.blocker)));
       const clash = pair ? clashGeometry(pair, old.layout, size) : undefined;
-      const impact = clash ? (plan.targets.some(t => t.ref === clash.blocker && t.to) ? blockerBreak : attackerBreak) : wide ? (hero ? pacing.sweepStart : 82) : hero ? pacing.impact : 142;
+      const opponents = plan.family === "pulse" || plan.family === "drain";
+      const controller = layout.seats.find(s => s.seat.id === plan.seat);
+      if (opponents && controller) focus.set(...avatarFaceSocket(controller, size));
+      const impact = plan.family === "pulse" || plan.family === "drain" ? pacing[plan.family] :
+        clash ? (plan.targets.some(t => t.ref === clash.blocker && t.to) ? blockerBreak : attackerBreak) : wide ? (hero ? pacing.sweepStart : 82) : hero ? pacing.impact : 142;
       for (const target of plan.targets) {
         const seat = layout.seats.find((s) => s.seat.id === target.seat && !s.seat.retiring) ??
-          (target.amount && target.kind==="seat" ? old.layout.seats.find(s=>s.seat.id===target.seat) : undefined);
+          ((target.amount || target.loss) && target.kind==="seat" ? old.layout.seats.find(s=>s.seat.id===target.seat) : undefined);
         if (!seat) continue;
         const priorRow = rowAt(target.ref, old.layout, !!target.to);
         const liveRow = rowAt(target.ref, layout);
@@ -303,7 +307,7 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
           target.kind === "stack" ? scale * 0.94 : row ? (tapped ? row.height : row.width) : seat.avatar.width;
         const radius = waveDistance(plan.family, position.x - focus.x, position.z - focus.z);
         const reach = waveReach(size);
-        const delay = clash ? (target.ref === clash.attacker ? attackerBreak - impact : 0) : wide
+        const delay = opponents ? 0 : clash ? (target.ref === clash.attacker ? attackerBreak - impact : 0) : wide
           ? Math.round(Math.min(1, radius / reach) * pacing.propagation)
           : marks.length * pacing.spacing;
         marks.push({

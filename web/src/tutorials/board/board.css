@@ -28,7 +28,7 @@
 .academy-action>strong,.academy-action>[role=alert] {display:block;margin-bottom:.24em;overflow-wrap:anywhere}
 .academy-action>[role=alert]{color:#ffce9c}
 .academy-action button,.academy-wheel button { font-size:.9em; margin:.1em .36em .1em 0; padding:.34em .58em; min-height:0; font-weight:700; }
-.academy-action button:only-of-type,.academy-action button:hover:not(:disabled),.academy-action button:focus-visible,.academy-wheel button:not([aria-pressed]) { background:#edc88b; color:#092029; border-color:#edc88b; }
+.academy-wheel button:not([aria-pressed]) { background:#edc88b; color:#092029; border-color:#edc88b; }
 .academy-wheel {
   position:fixed; z-index:900; inset:50% auto auto 50%;transform:translate(-50%,-50%);
   width:min(92vw,48em);max-height:70dvh;overflow:auto;box-sizing:border-box;
@@ -43,6 +43,8 @@
 .academy-orbit button[aria-pressed] {position:absolute;border-radius:50%;width:2.18em;height:2.18em;font-size:1.85em;
   margin:0;display:grid;place-items:center;padding:0; color:#101820;background:var(--pip);border:3px solid #112d2e;
   left:var(--x);top:var(--y);translate:-50% -50%;box-shadow:0 0 0 1px #bd9d68}
+.academy-orbit button[aria-pressed] > .ms { font-size:1.63em; line-height:1; display:grid; place-items:center; }
+.academy-orbit button[aria-pressed] > .ms::before { margin:0; }
 .academy-orbit button[aria-pressed=true],.academy-orbit button:focus-visible { box-shadow:0 0 0 2px #fbe4af,0 0 25px var(--pip) }
 .academy-orbit button[data-seen=true]::after {content:"✓";position:absolute; bottom:0; right:-.42em; background:#0a3535; color:white; font:bold .51em system-ui; border-radius:50%;width:1.55em;height:1.55em }
 .academy-orbit button:nth-child(1){--x:50%;--y:12%;--pip:#fff1c7}
@@ -61,3 +63,30 @@
 .academy-options a {color:#a9ebd7}
 .academy-options button {font-size:.88rem}
 .academy-chapters button[data-course] strong {font:600 .9rem system-ui;white-space:nowrap}
+
+.live-lesson.academy-guide .academy-action button:not(:disabled) {
+  background: #10262c;
+  color: #faebd5;
+  border: 1px solid #658589;
+  transform: none;
+}
+.live-lesson.academy-guide .academy-action button:not(:disabled):is(:hover,:focus-visible) {
+  background: #edc88b;
+  color: #092029;
+  border-color: #edc88b;
+  filter: none;
+}
+.academy-answers[data-count="4"] {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: .28em;
+}
+.live-lesson.academy-guide .academy-answers[data-count="4"] button {
+  min-width: 0;
+  margin: 0;
+  padding: .31em .2em;
+  font-size: .87em;
+  line-height: 1.25;
+  white-space: normal;
+}
+.academy-action:has(.academy-answers[data-count="4"]) > [role=alert] { font-size: .85em; }

@@ -237,17 +237,6 @@
 :global([data-tucked-hand]:not([data-peek]) [data-testid="tabletop-hand"]) {
   clip-path: inset(50%);
 }
-@media (max-height: 680px) {
-  :global(.game-shell[data-tabletop]):has([data-tucked-hand]) > :global(.table-bottom-dock:has([data-ability="picker"])) {
-    --meridian-actions: min(34dvh, 216px);
-    max-height: calc(var(--meridian-actions) + 10px + env(safe-area-inset-bottom));
-  }
-  :global(.game-shell[data-tabletop]):has([data-tucked-hand]) :global([data-ability="picker"]) {
-    gap: 3px;
-    padding-top: 5px;
-    font-size: 12px;
-  }
-}
 /* An ability uses the opposite edge of the table. Never take its height
    out of the projected board while the player is choosing a payment. */
 :global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair]) > :global(.table-bottom-dock:not(.spectator)):has(:global(.decision-dock[data-decision-presentation="inline"] [data-ability])) {
@@ -260,21 +249,6 @@
   border: 0;
   border-radius: 6px;
   --meridian-actions: calc(100dvh - 104px);
-}
-/* A multi-ability menu can borrow room while the user is reading. It
-   releases the full field again before target and cost selection. */
-:global(.game-shell[data-tabletop]):has([data-player-pair]) > :global(.table-bottom-dock:not(.spectator)):has(:global(.decision-dock[data-decision-presentation="inline"] [data-ability="picker"] .ability-options > button:nth-child(2))) {
-  width: min(60vw, 406px);
-}
-:global(.game-shell[data-tabletop]):has([data-player-pair]) :global([data-ability="picker"]) {
-  padding-top: .36em;
-  font-size: clamp(12px, 3.4dvh, 14px);
-  gap: .28em;
-}
-:global(.game-shell[data-tabletop]):has([data-player-pair]) :global(.ability-options > button) {
-  min-height: 39px;
-  padding-block: .36em;
-  font-size: 1em;
 }
 /* During a field choice the hand is idle. Reserve its strip for the
    instructions and confirmation so both boards remain reachable. */

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import copy
 import hashlib
+from contextlib import contextmanager
+from contextvars import ContextVar
 from operator import index
 from typing import Any, Mapping, Sequence
 
@@ -44,6 +46,17 @@ _YIELD_MODES = (
     "auto_if_no_response",
 )
 _DEFAULT_TRANSITION_LIMIT = 1000
+_INSPECTION_STATE: ContextVar[GameState | None] = ContextVar("inspection_state", default=None)
+
+
+@contextmanager
+def inspection_telemetry_scope(state: GameState):
+    """Keep hypothetical target searches out of the authoritative decision counters."""
+    token = _INSPECTION_STATE.set(state)
+    try:
+        yield
+    finally:
+        _INSPECTION_STATE.reset(token)
 
 
 def _activation_offer_digest(offer: Mapping[str, Any]) -> str:
@@ -462,9 +475,12 @@ class TurnPriorityDecisionOwner:
         return self.signature_hash(payload)
 
     def optimization_stats(self, seat: str) -> dict[str, Any]:
-        telemetry = self.state.players[seat].stats.setdefault(
-            "decision_optimization", {}
-        )
+        # Both direct candidate counts and increment_optimization funnel through
+        # here. Never even initialize a player's stats during private inspection.
+        if _INSPECTION_STATE.get() is self.state:
+            telemetry = {}
+        else:
+            telemetry = self.state.players[seat].stats.setdefault("decision_optimization", {})
         for key in (
             "priority_windows_considered",
             "pass_only_windows_skipped",

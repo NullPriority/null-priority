@@ -832,8 +832,11 @@ damage marks a distinct pattern alongside their seat color.
 Under **Saved layouts**, save your current visual settings to **Laptop**,
 **Phone**, or **Spectator**. Choose **Use layout** to restore that setup.
 
-Click a permanent with an offered activated ability to use it. The picker shows
-the effect and available cost information when more than one action is offered.
+Click a permanent to pin it in the card viewer. Hover or focus an activated
+ability in its rules text to inspect the cost. Select the row to prepare the
+action in the bottom right. A simple mana activation can resolve immediately.
+If an ability has no matching rules paragraph, look below the text for the
+additional controls. Press Escape or choose **Unpin** to follow previews again.
 The hand uses the space its cards need, up to your hand-width setting. The
 decision dock uses the remaining width above the bottom table controls.
 The decision dock highlights offered targets and payments on the table when

@@ -67,6 +67,8 @@ function recorded(r: Instruments, cue: Exclude<Cue, { bus: "voices" }>, at: numb
     return true;
   }
   const { family, skin } = cue;
+  // These layered cues use the local foley bank in both audio modes.
+  if (family === "pulse" || family === "drain") return false;
   if (family === "damage") {
     directImpact(r, at, pan, skin, cue.weight ?? 1, variation);
   } else if (family !== "leave") {
@@ -134,6 +136,18 @@ export function sound(r: Instruments, cue: Cue, start: number, variation: number
   }
   const { family, skin } = cue;
   const mass = Math.min(1.2, .55 + Math.sqrt(cue.weight ?? 1) * .16);
+  if (family === "pulse") {
+    contact("hide", .132 * mass, .94, 0, 0);
+    contact("ember", .144, 1.17, .012, -.42);
+    contact("burn", .113, .91, .052, .42);
+    return;
+  }
+  if (family === "drain") {
+    contact("rift", .125, .81);
+    contact("current", .118, 1.12, .121, (pan + (cue.targetPan ?? 0)) / 2);
+    contact("crystal", .079, .76, .443, cue.targetPan);
+    return;
+  }
   if (family === "cast" || family === "ability") {
     const cast = family === "cast";
     contact(cast ? "tension" : "leather", cast ? .153 : .125, cast ? .94 : 1.1);

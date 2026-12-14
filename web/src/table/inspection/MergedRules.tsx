@@ -7,6 +7,7 @@ import { placeInspectionPreview } from "./previewPlacement";
 import { paragraphs, publicSource, ruleGroups, ruleLines, sourceHighlight, type InspectionView, type Row } from "./ruleChanges";
 import { followSlab, slabOutline } from "../../tabletop/scene/slabProjection";
 import "./rule-changes.css";
+import { InlineActivation, placeActivations, type ActivationControls } from "./InlineActivation";
 
 type Target = { node: HTMLElement; point?: { x: number; y: number } };
 
@@ -160,18 +161,23 @@ function caption(reason: Row) {
       : reason.duration === "until_unattached" ? "while attached" : ""].filter(Boolean).join(" · ");
 }
 
-export function RuleChanges({ view, display, oracle, printed, loyalty, keywords, baseline }: {
+export function RuleChanges({ view, display, oracle, printed, loyalty, keywords, baseline, activations }: {
+  activations?: ActivationControls;
   view: InspectionView; display: Row; oracle: string; printed: string; loyalty: boolean;
   keywords?: JsonValue; baseline?: JsonValue;
 }) {
   const lines = ruleLines(display, oracle, printed, keywords, baseline);
   const groups = ruleGroups(lines);
+  const { inline, extra } = placeActivations(activations?.rows ?? [], display.text_mode === "unavailable" ? [] : groups);
   const active = lines.some(line => line.keyword && line.change !== "removed");
   return <section className="oracle-rules merged-rules" aria-label={display.text_mode ? "Current rules text" : "Oracle text"}>
     {display.text_mode === "unavailable" && <small>Current rules text is incomplete.</small>}
     {Array.isArray(display.components) && <small className="rule-composition">Mutated · {display.components.length} cards</small>}
     <div aria-label={active ? "Current abilities" : undefined}>
       {groups.map((group, index) => {
+        const row = inline.get(index);
+        if (row && activations) return <InlineActivation key={row.ref} row={row}
+          controls={activations} added={group[0].change === "added"} />;
         const cost = loyalty && loyaltyRule(group[0].text);
         const reasons = new Map(group.flatMap(line => line.reasons ?? [])
           .map(reason => [JSON.stringify([reason.source_ref, caption(reason)]), reason]));
@@ -192,6 +198,9 @@ export function RuleChanges({ view, display, oracle, printed, loyalty, keywords,
         </p>;
       })}
     </div>
-    {display.text_mode === "override" && !display.text && !active && <small>No current rules text.</small>}
+    {activations && extra.length > 0 && <div aria-label="Additional abilities">
+      {extra.map((row, i) => <InlineActivation key={row.ref || i} row={row} controls={activations} />)}
+    </div>}
+    {display.text_mode === "override" && !display.text && !active && !extra.length && <small>No current rules text.</small>}
   </section>;
 }

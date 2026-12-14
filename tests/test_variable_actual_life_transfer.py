@@ -136,6 +136,25 @@ class VariableActualLifeTransferNativeTests(InheritedNativeFixture,unittest.Test
         self.assertIsNone(self.resolve(s));self.assertEqual((46,46,34,34),tuple(s.state.players[p].life for p in 'ABCD'))
         self.replay(s,load=True)
 
+    def test_inspecting_targeted_activation_does_not_record_priority_searches(self):
+        from quorune.record import authoritative_state_hash
+
+        session = self.session(119700530)
+        source = self.add(session.engine, "Vampire Hexmage")
+        self.prepare(session, mana={"B": 2, "C": 3})
+        player = session.state.players["A"]
+        for recorded in (False, True):
+            if recorded:
+                session.engine._increment_optimization("A", "target_candidates_generated")
+                self.assertEqual(1, player.stats["decision_optimization"]["target_candidates_generated"])
+            else:
+                player.stats.pop("decision_optimization", None)
+            before = authoritative_state_hash(session.state)
+            for _ in range(2):
+                self.assertTrue(session.projector._obj(source, "pilot:A")["activation_rows"])
+                session.packet("pilot:A", full=True)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+
     def test_actual_merchant_reads_current_ability_controller_devotion_after_source_control_changes(self):
         s=self.session(119700530);merchant=self.add(s.engine,'Gray Merchant of Asphodel',zone='hand')
         arena=self.add(s.engine,'Phyrexian Arena');hexmage=self.add(s.engine,'Vampire Hexmage')

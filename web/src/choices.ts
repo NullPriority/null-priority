@@ -157,6 +157,15 @@ export function orderedPartitionNames(field: ChoiceField): string[] {
     .map(([name]) => name);
 }
 
+export function fixedDamageSource(field: ChoiceField, source: string): boolean {
+  const combat = record(field.combat);
+  const row = record(record(combat.damage_sources)[source]);
+  if (!Number.isSafeInteger(row.power) || Number(row.power) < 0 || !Array.isArray(row.targets)) return false;
+  if (row.power === 0 || !row.targets.length) return true;
+  if (Array.isArray(field.default) && (field.fixed_damage === true || list(combat.fixed_sources).includes(source))) return true;
+  return row.targets.length === 1 && row.allowed_totals === undefined && !row.as_unblocked_recipient;
+}
+
 function initialField(field: ChoiceField): JsonValue | undefined {
   if (field.default !== undefined) return structuredClone(field.default);
   const control = stringValue(field.control);
@@ -866,7 +875,7 @@ function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibility: st
     const sources = record(record(field.combat).damage_sources);
     const assignments = list(value).map(record);
     for (const [source, rawSource] of Object.entries(sources)) {
-      const required = Number(record(rawSource).power ?? 0);
+      const required = list(record(rawSource).targets).length ? Number(record(rawSource).power ?? 0) : 0;
       const assigned = assignments
         .filter((row) => row.source === source)
         .reduce((total, row) => total + Number(row.amount ?? 0), 0);

@@ -33,6 +33,7 @@ belongs in the changelog or `docs/history/`.
 ## Product, operations, and protocol
 
 - [Browser product guide](product/browser.md)
+- [Pinned cards and queued responses proposal](product/pinned-cards.md)
 - [Tabletop UI v2 proposal](design/tabletop-ui-v2.md) · [Implementation stories](design/tabletop-ui-v2-stories.md)
 - [Studio template preview assets](../web/src/assets/artwork-recipe-previews/README.md)
 - [Local application operations](operations/local-app.md)

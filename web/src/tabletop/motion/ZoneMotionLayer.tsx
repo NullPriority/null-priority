@@ -15,14 +15,14 @@ import {visibleCardImageUrl} from "../../CardSurface";
 import type { BoardPrint } from "../../MatchArtwork";
 import { list, record } from "../../choices";
 import { flightFrames } from "./flightFrames";
-import { clearPickups, dismiss, presentSpells, type Held } from "./tableau";
+import { clearPickups, dismiss, presentSpells, type HandLift, type Held } from "./tableau";
 import { directPermanentDrops } from "./planPermanentArrivals";
 import { planStackCues } from "./planStackMotion";
 import { changedBattlefieldTaps, tapDuration } from "./planTapMotion";
 import styles from "./zoneMotion.module.css";
 
 type ZonePrint = { src: string; slot: string; tapped: boolean; mask: boolean };
-type Frame = { edition: string; lifted?: LiftedFace; motion: BoardMotion; fans: Map<string,Fan>; sources: Map<string, DOMRect>; prints: ReadonlyMap<string, ZonePrint>; slots: Map<string, DOMRect> };
+type Frame = { hovering?: HandLift; edition: string; lifted?: LiftedFace; motion: BoardMotion; fans: Map<string,Fan>; sources: Map<string, DOMRect>; prints: ReadonlyMap<string, ZonePrint>; slots: Map<string, DOMRect> };
 type Flight = { bounds: DOMRect; draw?: { ref: string; front: HTMLImageElement; original?: string }; released?: boolean; dispose?:()=>void; land?: string; target?: ZonePrint; hand: HTMLElement[]; animation: Animation; image: HTMLImageElement };
 
 function fanFaces(root: HTMLElement) {
@@ -343,6 +343,20 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
       for (const flight of active.current) forget(flight);
       if (speech.current) speech.current.textContent = "";
       return;
+    }
+    // Capture the painted pose before the parent retires its local preview.
+    const preview = fresh && root.querySelector<HTMLElement>("[data-hand-departure]");
+    if (preview && preview.dataset.handDeparture && previous.edition === edition) {
+      const ref = preview.dataset.handDeparture;
+      previous.sources.set(ref, preview.getBoundingClientRect());
+      if (preview.dataset.flightRef) {
+        const lift = preview.getAnimations()[0];
+        const { left, top, width } = preview.style;
+        previous.hovering = { ref, left, top, width, elapsed: Number(lift?.currentTime ?? 0),
+          frames: lift?.effect instanceof KeyframeEffect ? lift.effect.getKeyframes() : undefined };
+      }
+      const image = preview.querySelector("img");
+      if (image?.naturalWidth && image.currentSrc) previous.lifted = { ref, src: image.currentSrc };
     }
     for (const flight of active.current) {
       if (flight.draw && !fresh) {

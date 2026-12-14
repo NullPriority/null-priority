@@ -6,7 +6,7 @@ import { list,record } from "../choices";
 import { usePrintContinuity } from "./motion/usePrintContinuity";
 import { useMatchBoardPrints, type BoardPrint } from "../MatchArtwork";
 import type { JsonValue } from "../generated/protocol";
-import type { CombatGuide } from "./MeridianCombat";
+import { useCombatDrag, type CombatGuide } from "./MeridianCombat";
 import type { TableObjectSelection } from "../PublicActionDraft";
 import { OpponentZones } from "./OpponentZones";
 import { CompactStack, type StackOverview } from "./CompactStack";
@@ -46,7 +46,7 @@ import { OpponentHand } from "./OpponentHand";
 import { evolves, sleevesFor, stockSleeve, type Sleeve, type SleeveStyle } from "./sleeveArt";
 import { useLibraryHistory } from "./LibraryWitness";
 import { dropOutline } from "./handDrop";
-import { guideHeight, laneLabelHeight, layoutBoard, layoutPlayerBoard, layoutWatchBoard, perspectiveBounds, perspectivePoint, placementFace, placementHasAction, type CardPlacement, type Rect, type SceneCard, type SceneSeat } from "./scene/boardLayout";
+import { guideHeight, laneLabelHeight, layoutBoard, layoutPlayerBoard, layoutWatchBoard, perspectiveBounds, perspectivePoint, placementFace, type CardPlacement, type Rect, type SceneCard, type SceneSeat } from "./scene/boardLayout";
 import styles from "./meridianFrame.module.css";
 import feedback from "./seatFeedback.module.css";
 import "./desktopScale.css";
@@ -223,7 +223,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
   const [missingArtwork, setMissingArtwork] = useState<ReadonlySet<string>>(() => new Set());
   const [hovered, setHovered] = useState<string>();
   const [open, setOpen] = useState<OpenGallery>();
-  const [tapped, setTapped] = useState<{ key: string; ref: string; motion: BoardMotion }>();
+
   const [bottomFlight, setBottomFlight] = useState<string>();
   const [traveling, setTraveling] = useState<ReadonlySet<string>>(() => new Set());
   const flatOnly = !sceneEnabled || failed || display.forcedColors;
@@ -352,9 +352,6 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
       owner.removeEventListener("blur", release);
     };
   }, [capture, captured]);
-  const tappedRow = display.panel === "viewer" && tapped && boardMotion && tapped.motion.scope === boardMotion.scope
-    && tapped.motion.view === boardMotion.view
-    ? layout.cards.find(row => row.key === tapped.key && row.card?.id === tapped.ref && placementHasAction(row)) : undefined;
   const choiceHighlight = choiceFocus ? layout.cards.find(row => !row.zone && !row.relation && row.card?.id === choiceFocus) : undefined;
   // Match artwork is authorized per visible reference, including the new
   // stack reference of a spell. Never infer a face from a deck list.
@@ -556,10 +553,10 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
       }
       return;
     }
-    if (compact && touch && rail && row.card && !row.zone && !selectingOnBoard) {
+    if (compact && rail && row.card && !row.zone && !selectingOnBoard) {
       // A single available mana action can be confirmed in place. Opening
       // the viewer over the source here would swallow the second tap.
-      if (boardMotion && !combatSelection && directMana?.(row.card.id)) {
+      if (touch && boardMotion && !combatSelection && directMana?.(row.card.id)) {
         const at = performance.now();
         const second = previousTouch?.key === row.key && previousTouch.id === row.card.id
           && previousTouch.view === boardMotion.view && at - previousTouch.at <= 850;
@@ -568,8 +565,8 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
         activate?.(row, undefined, !second);
         return;
       }
-      setTapped(boardMotion ? { key: row.key, ref: row.card.id, motion: boardMotion } : undefined);
       examine(row, true, anchor);
+      activate?.(row, undefined, true);
       display.showPanel("viewer", anchor);
       return;
     }
@@ -628,12 +625,18 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
     {canRetryScene && <button className={styles.restore} type="button" onClick={() => setFailed(false)}>Retry 3D board</button>}
   </div>;
 
+  const combatDrag = useCombatDrag(combatGuide?.drag, ref => {
+    const row = layout.cards.find(card => !card.zone && card.card?.id === ref);
+    if (row) choose(row);
+  });
   const battlefield = (
     <div ref={field} id="meridian-battlefield" tabIndex={-1} role="region" aria-label="Null Priority battlefield"
       className={styles.field} data-testid="meridian-field" data-static-scene={!motionEnabled || undefined} data-field-renderer={flat ? "dom" : "webgl"} data-field-camera={perspective ? "perspective" : "orthographic"}
       data-board-captured={Boolean(captured) || undefined}
       onFocusCapture={keyboard.onFocus} onKeyDown={keyboard.onKeyDown}
+      {...combatDrag}
       onPointerDownCapture={event => {
+        combatDrag.onPointerDownCapture(event);
         if (scenePending && event.isPrimary) startupPointer.current = event.pointerId;
       }}>
       {!watching && !preview && ownSeat && <YourTurn observation={seatObservation} motion={motionEnabled}
@@ -851,7 +854,11 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
             onBlur={event => inspect?.(card.id, event.currentTarget, false)}
             onMouseEnter={event => inspect?.(card.id, event.currentTarget, true)}
             onMouseLeave={event => inspect?.(card.id, event.currentTarget, false)}
-            onClick={() => { gallery.current?.hidePopover(); activate?.(opened, card); }}>
+            onClick={() => {
+              gallery.current?.hidePopover();
+              activate?.(opened, card);
+              if (compact && !opened.zone && !selectingOnBoard && rail) display.showPanel("viewer");
+            }}>
             {commandGallery && opened.taxes?.[index] !== undefined && <small className={styles.commandTax}>Commander tax +{opened.taxes[index]}</small>}
             {card.art && <img src={card.art} alt="" draggable={false} />}
             {card.name}
@@ -892,17 +899,14 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
       {watching && boardControls}
       {battlefield}
     </div>
-    {rail && <aside ref={display.panelRef} id="meridian-table-panel" tabIndex={-1} className={styles.rail}
+    {rail && <aside onClick={event => {
+      if (compact && (event.target as Element).closest('.inline-activation[aria-disabled="false"]')) display.closePanel();
+    }} ref={display.panelRef} id="meridian-table-panel" tabIndex={-1} className={styles.rail}
       data-meridian-rail data-meridian-sheet={compact ? display.panel : undefined}
       hidden={compact && !display.panel}
       aria-label={compact && display.panel === "viewer" ? "Card viewer panel"
         : display.panel === "zones" ? "Zones panel"
           : compact ? "Activity and stack panel" : "Card viewer, stack and activity"} data-fan-occluder>
-      {!watching && tappedRow?.card && <button type="button" className={styles.touchAction} onClick={() => {
-        display.closePanel();
-        setTapped(undefined);
-        activate?.(tappedRow);
-      }}>Use {tappedRow.card.name}</button>}
       {rail}
       {compact && display.panel === "zones" && <CompactZones rows={layout.cards.filter(row => row.zone)}
         onZone={(row, anchor) => { display.closePanel(); choose(row, anchor); }} />}

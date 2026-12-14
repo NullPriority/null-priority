@@ -1,5 +1,5 @@
 import { PriorityButtonCluster } from "./PriorityButtonCluster";
-import { useId, useState } from "react";
+import { useId, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { executableChoices, initialChoices, list, record, validateChoices, type ChoiceValues } from "../choices";
 import { combatAssignmentRows, combatLinks, toggleCombatAssignment, type CombatAim } from "../combatPresentation";
 import type { JsonValue, LegalAction } from "../generated/protocol";
@@ -10,17 +10,87 @@ import type { useBattlefieldAttacks } from "../BattlefieldAttacks";
 type Blocks = Record<string, JsonValue>;
 export type CombatGuide = Readonly<{
   kind: "attack" | "block";
+  drag?: {
+    scope: string;
+    destinations: (ref: string) => readonly string[] | undefined;
+    preview: (ref: string) => void;
+    drop: (source: string, target: string) => void;
+  };
   source: string;
   visible: readonly string[];
   focus: readonly string[];
   assigned: readonly string[];
 }>;
 
+// The WebGL canvas and flat board share projected, keyboard-accessible card
+// bounds. Only consult those bounds for canvas hits, never through a control.
+function combatHit(field: HTMLElement, x: number, y: number) {
+  const hit = document.elementFromPoint(x, y);
+  if (!hit || !field.contains(hit)) return;
+  const node = hit.closest<HTMLElement>("[data-seat-target], [data-meridian-plinth], [data-scene-key][data-card-ref]:not([data-zone-well])");
+  if (node) return node.dataset.seatTarget ?? node.dataset.playerRef ?? node.dataset.cardRef;
+  if (!(hit instanceof HTMLCanvasElement)) return;
+  for (const card of field.querySelectorAll<HTMLElement>("[data-scene-key][data-card-ref]:not([data-zone-well])")) {
+    const rect = card.getBoundingClientRect();
+    if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return card.dataset.cardRef;
+  }
+}
+
+export function useCombatDrag(drag: CombatGuide["drag"], activate: (ref: string) => void) {
+  const press = useRef<{ id: number; x: number; y: number; source: string; scope: string; moving: boolean } | undefined>(undefined);
+  const released = useRef<{ scope: string; click?: string } | undefined>(undefined);
+  function finish(event: PointerEvent<HTMLElement>, drop = false) {
+    const start = press.current;
+    if (!start || event.pointerId !== start.id) return;
+    press.current = undefined;
+    // The raycast plane snaps to the end of a tap animation while the
+    // projected card still moves. Resolve a canvas click at press time.
+    if (drop && (start.moving || event.target instanceof HTMLCanvasElement)) {
+      released.current = { scope: start.scope, click: start.moving ? undefined : start.source };
+    }
+    if (!start.moving || drag?.scope !== start.scope) return;
+    drag.preview("");
+    if (!drop) return;
+    const target = combatHit(event.currentTarget, event.clientX, event.clientY);
+    if (target && drag.destinations(start.source)?.includes(target)) drag.drop(start.source, target);
+  }
+  return {
+    onPointerDownCapture(event: PointerEvent<HTMLElement>) {
+      released.current = undefined;
+      if (!drag || !event.isPrimary || event.button !== 0) return;
+      const source = combatHit(event.currentTarget, event.clientX, event.clientY);
+      if (!source || !drag.destinations(source)?.length) return;
+      press.current = { id: event.pointerId, x: event.clientX, y: event.clientY, source, scope: drag.scope, moving: false };
+      (event.target as Element).setPointerCapture(event.pointerId);
+    },
+    onPointerMoveCapture(event: PointerEvent<HTMLElement>) {
+      const start = press.current;
+      if (!start || start.moving || start.id !== event.pointerId || start.scope !== drag?.scope) return;
+      if (Math.hypot(start.x - event.clientX, start.y - event.clientY) < 7) return;
+      start.moving = true;
+      drag.preview(start.source);
+    },
+    onPointerUpCapture: (event: PointerEvent<HTMLElement>) => finish(event, true),
+    onPointerCancelCapture: (event: PointerEvent<HTMLElement>) => finish(event),
+    onLostPointerCapture: (event: PointerEvent<HTMLElement>) => finish(event),
+    onClickCapture(event: MouseEvent<HTMLElement>) {
+      const action = released.current;
+      if (action && event.detail) {
+        released.current = undefined;
+        if (action.click && action.scope === drag?.scope) activate(action.click);
+        event.stopPropagation();
+        event.preventDefault();
+      }
+    },
+  };
+}
+
 export function useMeridianCombat(
   view: ProjectedView | null, attack: ReturnType<typeof useBattlefieldAttacks>, enabled: boolean,
   submit: (action: LegalAction, choices: ChoiceValues) => boolean,
 ) {
   const [draft, setDraft] = useState<{ key: string; source: string; blocks: Blocks; last?: readonly string[]; error?: string }>();
+  const [drag, setDrag] = useState<{ scope: string; ref: string }>();
   const decision = view?.decision;
   const action = decision?.kind === "combat.blockers" && view?.principal === "pilot:" + decision.actor
     && decision.legal_actions.length === 1 ? decision.legal_actions[0] : undefined;
@@ -37,7 +107,7 @@ export function useMeridianCombat(
       const options = (Array.isArray(raw) ? raw : [raw]).filter(item => typeof item === "string" && row.options.includes(item));
       if (options.length) blocks[ref] = row.capacity === 1 ? options[0] : options.slice(0, row.capacity);
     }
-    const source = rows.get(state.source);
+    const source = rows.get(enabled && drag?.scope === key ? drag.ref : state.source);
     const options = source?.options ?? [];
     const selection: TableObjectSelection = {
       refs: [...new Set([...rows.keys(), ...options])],
@@ -63,6 +133,15 @@ export function useMeridianCombat(
     for (const row of rows.values()) for (const ref of row.options) incoming.add(ref);
     const assigned = combatLinks(undefined, {}, blocks).flatMap(link => [link.from, link.to]);
     const guide: CombatGuide = {
+      drag: enabled ? {
+        scope: key,
+        destinations: ref => rows.get(ref)?.options,
+        preview: ref => setDrag(ref ? { scope: key, ref } : undefined),
+        drop: (from, to) => {
+          const next = toggleCombatAssignment(rows.get(from), blocks, to);
+          if (next) setDraft({ key, source: "", blocks: next, last: [from, to] });
+        },
+      } : undefined,
       kind: "block", source: source?.ref ?? "",
       visible: [...rows.keys(), ...(source ? options : incoming)],
       focus: source ? [source.ref, ...options] : state.last ?? [],
@@ -72,7 +151,11 @@ export function useMeridianCombat(
   }
 
   if (!view || !attack) return undefined;
-  const targets = attack.targets.filter(attack.canChooseTarget);
+  const dragged = enabled && drag?.scope === attack.scope ? drag.ref : "";
+  const targets = dragged ? attack.destinations(dragged) ?? [] : attack.targets.filter(attack.canChooseTarget);
+  const aim: CombatAim | undefined = dragged ? {
+    source: dragged, sources: attack.pending.includes(dragged) ? attack.pending : [dragged], destinations: targets,
+  } : undefined;
   const selection: TableObjectSelection = {
     refs: [...new Set([...attack.sources, ...targets])],
     selected: Object.keys(attack.staged),
@@ -83,12 +166,17 @@ export function useMeridianCombat(
   };
   const last = Object.keys(attack.staged).at(-1);
   const guide: CombatGuide = {
-    kind: "attack", source: attack.source,
+    drag: enabled ? {
+      scope: attack.scope, destinations: attack.destinations,
+      preview: ref => setDrag(ref ? { scope: attack.scope, ref } : undefined),
+      drop: (from, to) => attack.assignTo(to, from),
+    } : undefined,
+    kind: "attack", source: dragged || attack.source,
     visible: selection.refs,
     focus: attack.source ? [...attack.pending, ...targets] : last ? [last, attack.staged[last]] : [],
     assigned: Object.entries(attack.staged).flatMap(([from,to]) => to ? [from,to] : []),
   };
-  return { selection, guide, blocks: undefined, aim: undefined, confirm: undefined, error: undefined };
+  return { selection, guide, blocks: undefined, aim, confirm: undefined, error: undefined };
 }
 
 export function ConfirmMeridianBlockers({ confirm, disabled, error, blocks, labelFor }: {

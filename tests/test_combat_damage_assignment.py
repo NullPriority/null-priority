@@ -11,6 +11,7 @@ from quorune.combat_damage_assignment import (
     CreatureDamageState,
     TrampleDamageSpec,
 )
+from quorune.combat_damage_projection import damage_assignment_defaults
 from quorune.combat_damage_snapshot import (
     CombatAttackRelationship,
     CombatBlockRelationship,
@@ -165,6 +166,32 @@ class CombatDamageAssignmentProposalTests(unittest.TestCase):
                 {"source": "attacker", "target": "B", "amount": 2},
             ],
         )
+
+    def test_defaults_distinguish_forced_from_optional_spill(self):
+        for power, marked, touch, fixed, lethal in (
+            (0, 0, False, True, 0), (3, 0, False, True, 3),
+            (3, 1, False, False, 2), (5, 0, True, False, 1),
+            (1, 0, True, True, 1), (2, 3, False, False, 0),
+        ):
+            with self.subTest(power=power, marked=marked, touch=touch):
+                proposal = self.proposal(power=power, marked_damage=marked,
+                    deathtouch_sources=frozenset({"attacker"}) if touch else frozenset())
+                forced, rows = damage_assignment_defaults(proposal)
+                self.assertEqual(["attacker"] if fixed else [], forced)
+                allocation = {row["target"]: row["amount"] for row in rows}
+                self.assertEqual(lethal, allocation.get("blocker", 0))
+                self.assertEqual(power - lethal, allocation.get("B", 0))
+
+    def test_another_attacker_can_make_spill_optional(self):
+        extra = CombatDamageSourceSpec("ally", "A", "ally@1", 1, ("blocker",))
+        proposal = self.proposal(power=3, extra_sources=(extra,))
+        forced, _ = damage_assignment_defaults(proposal)
+        self.assertEqual(["ally"], forced)
+        proposal.validate([
+            {"source": "attacker", "target": "blocker", "amount": 2},
+            {"source": "attacker", "target": "B", "amount": 1},
+            {"source": "ally", "target": "blocker", "amount": 1},
+        ])
 
     def test_trample_rejects_spill_before_lethal(self) -> None:
         with self.assertRaisesRegex(

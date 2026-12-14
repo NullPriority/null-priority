@@ -17,7 +17,7 @@ export function useHitReadout(root: RefObject<HTMLElement | null>, motion: Board
        !consecutiveMotion(old,motion) || (motion.view.receivedAt!=null && owner.performance.now()-motion.view.receivedAt>400))return;
     const media=owner.matchMedia("(prefers-reduced-motion: reduce)");
     if(media.matches)return;
-    const targets=resolutionPlan(old,motion).flatMap(plan=>plan.source?
+    const targets=resolutionPlan(old,motion).flatMap(plan=>plan.source || plan.family==="pulse"?
       plan.targets.filter(t=>t.kind==="seat" && t.amount):[]);
     if(!targets.length)return;
     const pending=new Map<string,HTMLElement>();

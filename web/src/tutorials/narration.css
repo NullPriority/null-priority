@@ -49,3 +49,11 @@ body:has([data-static-scene]) .guide-light :is(.shade,.release,.rim),
 .game-shell:has([data-lesson-cue="A3"]) [data-fan-entry][data-guided-hand]:not([data-raised]) [data-fan-face] {
   --shift-y: clamp(-70px,-5vh,-22px) !important;
 }
+
+/* A moving card owns its highlight so the two use the very same transform. */
+.game-shell:has(.live-lesson) :is([data-guided-motion], [data-tableau-depth="0"], [data-hand-departure], [data-slam-ref], [data-zone-cue-ref]) {
+  outline: 2px solid #ffe5a5;
+  outline-offset: 1px;
+  box-shadow: 0 0 10px #faba5999, 0 8px 20px #0008;
+}
+.game-shell:has(.live-lesson) [data-tableau-depth="0"]::after { top: calc(100% + 5px); }

@@ -4,7 +4,7 @@ import { asList, asRecord, cardName, CardTile } from "./CardSurface";
 import { projectedChoiceCards } from "./CardChoiceGrid";
 import { ChoiceFormView } from "./ChoiceForm";
 import { LibraryLookDecision, libraryLookOperation } from "./LibraryLookDecision";
-import { choiceCompatibilityErrors, executableChoices, forcedModalChoices, initialModalChoices, validateChoices, type ChoiceValues } from "./choices";
+import { choiceCompatibilityErrors, executableChoices, fixedDamageSource, forcedModalChoices, initialModalChoices, validateChoices, type ChoiceValues } from "./choices";
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import { decisionDetail, decisionHeading, visibleObjectLabel } from "./tablePresentation";
@@ -67,6 +67,32 @@ export function contextualDecisionAction(view: ProjectedView): LegalAction | und
   return action.form ? action : undefined;
 }
 
+// Keep the original command (and its replay) intact even when every
+// assignment is fixed. A rejected request falls back to manual confirmation.
+export function useFixedDamage(view: ProjectedView | null, enabled: boolean,
+  submit: (action: LegalAction, choices: ChoiceValues, automatic: boolean) => boolean) {
+  const decision = view?.decision;
+  const action = view && decision?.kind === "combat.damage" && decision.cap
+    && view.principal === "pilot:" + decision.actor && decision.allow.includes("assign_damage")
+    ? contextualDecisionAction(view) : undefined;
+  const form = action?.action === "assign_damage" ? action.form : undefined;
+  const field = form?.v === 1 && form.fields.length === 1 ? form.fields[0] : undefined;
+  const sources = Object.keys(asRecord(asRecord(field?.combat).damage_sources));
+  const fixed = field?.control === "damage_assignments" && field.name === "assignments"
+    && sources.length > 0 && sources.every(ref => fixedDamageSource(field, ref));
+  const values = fixed && form ? initialModalChoices(form) : undefined;
+  const key = values && form && !validateChoices(form, values).length && !choiceCompatibilityErrors(form, values).length
+    ? JSON.stringify([asRecord(view?.state.game).id, view?.principal, view?.timeline, decision?.id, view?.viewRevision])
+    : undefined;
+  const [attempt, setAttempt] = useState<string>();
+  useEffect(() => {
+    if (!enabled || !key || key === attempt || !action || !form || !values) return;
+    setAttempt(key);
+    submit(action, executableChoices(form, values), true);
+  }, [enabled, key, attempt, action, form, values, submit]);
+  return !!key && (!enabled || key !== attempt);
+}
+
 function triggerOrderPreference(view: ProjectedView, action: LegalAction, gameId: JsonValue | undefined) {
   const decision = view.decision;
   const field = action.form?.fields[0];
@@ -101,6 +127,7 @@ function triggerOrderPreference(view: ProjectedView, action: LegalAction, gameId
 }
 
 type ContextualDecisionProps = {
+  tutorialSearch?: 1 | 2;
   action: LegalAction;
   view: ProjectedView;
   disabled: boolean;
@@ -126,7 +153,7 @@ export function ContextualDecision(props: ContextualDecisionProps) {
 }
 
 function StandardDecision({
-  action, view, disabled, submitting, autoPass, labelFor, onSubmit, onInspect, onEndInspection, onBlockDraft, presentation, hidden,
+  tutorialSearch, action, view, disabled, submitting, autoPass, labelFor, onSubmit, onInspect, onEndInspection, onBlockDraft, presentation, hidden,
 }: ContextualDecisionProps) {
   const decision = view.decision!;
   const form = action.form!;
@@ -228,6 +255,12 @@ function StandardDecision({
       : visibleObjectLabel(String(context.detail ?? decisionDetail(decision)), labelFor);
   function commit(next: ChoiceValues) {
     if (minimized) return;
+    if (tutorialSearch && asList(next.search_cards).length !== tutorialSearch) {
+      setErrors([tutorialSearch === 1
+        ? "Select a basic Plains. It goes to your hand so you can play it on a future turn."
+        : "Select two basic lands. Both enter tapped and give you more mana next turn."]);
+      return;
+    }
     const problems = validateChoices(form, next);
     setErrors(problems);
     if (!disabled && problems.length === 0) {
@@ -342,6 +375,10 @@ function StandardDecision({
       {!inspectionAcknowledgment && !repeatedExile && <ChoiceFormView form={displayedForm} values={values} onChange={save} labelFor={labelFor} view={view}
         onInspect={onInspect} onEndInspection={onEndInspection} />}
     </div>}
+    {tutorialSearch && !displayedErrors.length && <p className="tutorial-search-count" role="status">
+      {asList(values.search_cards).length} of {tutorialSearch} selected · {tutorialSearch===1
+        ? "Choose a basic Plains for your hand." : "Choose two basic lands to enter tapped."}
+    </p>}
     {displayedErrors.length > 0 && <p className="choice-warning" role="alert">{displayedErrors.join(" ")}</p>}
     {(selectionChanged || lostSelection) && <p className="choice-warning" role="status">Some selected cards are unavailable. Review your choices.</p>}
     <footer>
@@ -381,6 +418,7 @@ function StandardDecision({
         {submitting ? "Submitting…" : isCombat ? (isAttack ? "Confirm attackers" : Object.keys(asRecord(values.blocks)).length ? "Confirm blockers" : "Confirm no blockers")
           : inspectionAcknowledgment ? "Continue"
             : isFetch && !values.search_card ? "Find no land"
+            : tutorialSearch ? "Confirm selection"
             : isSearchWithoutSelection ? "Find no card"
               : topSearch?topAccept
               : decision.kind === "trigger.order" ? "Confirm order" : String(context.accept ?? form.submit_label ?? "Confirm selection")}

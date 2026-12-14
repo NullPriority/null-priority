@@ -4,6 +4,8 @@ export const families = {
   ability: "Activated and triggered abilities",
   resolve: "Spell resolution",
   blast: "Mass damage",
+  pulse: "Damage to each opponent",
+  drain: "Opponent life loss",
   damage: "Damage",
   restore: "Life gain and recovery",
   enhance: "Counters and characteristics",
@@ -46,6 +48,8 @@ export const allowed = {
 export type StyleSlot = keyof typeof allowed;
 export type Loadout = Partial<Record<StyleSlot, Skin>>;
 export function styleFor(effect: Family, styles: Loadout = {}): Skin {
+  if (effect === "drain") return "void";
+  if (effect === "pulse") return "flame";
   const slot: StyleSlot =
     effect === "blast"
       ? "damage"
@@ -84,6 +88,8 @@ export function waveReach(size: {width:number; height:number}) {
 
 // One shared clock governs the visible print, wave front and pile landings.
 export const pacing = {
+  pulse: 435,
+  drain: 115,
   takeoff: 360,
   gather: 490,
   impact: 810,

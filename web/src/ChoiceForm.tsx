@@ -12,6 +12,7 @@ import { projectedCardSeat, SeatLabel, tableSeat } from "./SeatLabel";
 import { usesCardChoiceGrid } from "./table/inspection/choicePresentation";
 import {
   activeFields,
+  fixedDamageSource,
   activeVariants,
   choicesWithDefaults,
   copyTargetGroups,
@@ -909,6 +910,7 @@ function DamageAssignments({
     <fieldset className="choice-field damage-assignments">
       <legend><FieldLabel field={field} /></legend>
       {Object.entries(sources).map(([source, rawSource]) => {
+        if (fixedDamageSource(field, source)) return null;
         const sourceData = record(rawSource);
         const power = Number(sourceData.power ?? 0);
         const assigned = assignments

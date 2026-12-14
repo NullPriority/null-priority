@@ -15,6 +15,8 @@ from .event_motion_projection import (
     DamageMotionHit as DamageMotionHit,
     CombatMotionHit as CombatMotionHit,
     EffectDamageMotion as EffectDamageMotion,
+    OpponentLossMotion,
+    public_opponent_loss_motion,
     CombatMotion as CombatMotion,
     _public_damage_permanent as _public_damage_permanent,
     public_effect_damage_motion as public_effect_damage_motion,
@@ -384,13 +386,15 @@ def live_event_tail(
         details = event.details
         if event.code == "game.created":
             details = {key: value for key, value in details.items() if key != "seed"}
-        motion: (CombatMotion | EffectDamageMotion | StackMotion | DrawMotion | LandMotion |
+        motion: (CombatMotion | EffectDamageMotion | OpponentLossMotion | StackMotion | DrawMotion | LandMotion |
                  DepartureMotion | MillMotion | None) = None
         if public and row.code == event.code:
             if row.code == "combat.damage":
                 motion = public_combat_motion(state, event, public_card)
             elif row.code == "effect.damage":
                 motion = public_effect_damage_motion(state, event, public_card)
+            elif row.code == "effect.life":
+                motion = public_opponent_loss_motion(state, event)
             elif row.code == "card.draw":
                 if drawn is None and principal == f"pilot:{event.actor}":
                     drawn = _motion_incarnations(state, DRAWN_HAND_CARD_EVENT)

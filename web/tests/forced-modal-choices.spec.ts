@@ -5011,6 +5011,49 @@ test("Meridian separates the castable offer trays from a 100-card hand and puts 
   expect(fixture.commands).toHaveLength(0);
 });
 
+test("@browser-rules @T05 carries a dragged land straight from release into its landing", async ({ page }) => {
+  await page.addInitScript(id => localStorage.setItem("np:tabletop:v1:" + id, JSON.stringify({ scene: false })), guestId);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const land = { id: "A13", cid: "f5f5f513", n: "Mountain", t: "Basic Land" };
+  await page.route("**/api/v1/cards/*/image?**", route => route.fulfill({ contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="744" height="1040"><rect width="744" height="1040" fill="red"/></svg>' }));
+  await fixture.publish({ id: "land", kind: "priority", actor: "A", sim: 0, allow: ["play_land", "pass"], cap: "land", ctx: {},
+    legal_actions: [{ id: "pass", action: "pass" }, { id: "play", action: "play_land", card: land.id, from: "hand" }] },
+    "active", [], [], [], [land]);
+  const slot = page.locator("[data-fan-entry=A13]");
+  await expect(slot).toBeVisible();
+  const box = (await slot.boundingBox())!;
+  const own = (await page.getByTestId("own-battlefield").boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height * .8);
+  await page.mouse.down();
+  await page.mouse.move(own.x + own.width * .55, own.y + own.height * .4, { steps: 10 });
+  await expect(slot).toHaveAttribute("data-drop-ready", /.+/);
+  const drop = (await slot.locator("[data-fan-face]").boundingBox())!;
+  await page.mouse.up();
+  const preview = page.locator("[data-hand-departure=A13]");
+  await expect(preview).toBeVisible();
+  await expect(preview).not.toHaveAttribute("data-flight-ref");
+  const held = (await preview.boundingBox())!;
+  expect(Math.hypot(held.x - drop.x, held.y - drop.y)).toBeLessThan(2);
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      const node = document.querySelector<HTMLElement>("[data-zone-cue-ref=A13]");
+      if (!node || document.body.dataset.landOrigin) return;
+      const r = node.getBoundingClientRect();
+      document.body.dataset.landOrigin = JSON.stringify([r.x, r.y]);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  fixture.showMotionEvents([{ id: 1, c: "land.play", a: "A", pub: true, motion: { v: 1, kind: "land", ref: land.id } }]);
+  await fixture.publish(null, "active", [], [land], [], []);
+  await expect(page.locator("body")).toHaveAttribute("data-land-origin", /.+/);
+  const [x, y] = JSON.parse((await page.locator("body").getAttribute("data-land-origin"))!);
+  expect(Math.hypot(x - drop.x, y - drop.y)).toBeLessThan(2);
+  await expect(preview).toHaveCount(0);
+  await expect(page.locator("[data-tableau-ref]")).toHaveCount(0);
+  expect(fixture.commands).toHaveLength(1);
+});
+
 test("@browser-rules @T05 rejects a stale hand drag and never falls through controls or the rail", async ({ page }, info) => {
   await page.addInitScript(id => localStorage.setItem("np:tabletop:v1:" + id, JSON.stringify({ scene: false })), guestId);
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -5210,6 +5253,8 @@ test("Meridian holds a selected source through priority and separates ability pa
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: true, passWithOptionalActivations: true }, "B", "/tabletop");
   const creature = { id: "A07", n: "Vermin Gorger", t: "Creature",
+    activation_rows: [{ref:"ab1",cost:"{T}, Sacrifice another creature",effect:"Each opponent loses 2 life and you gain 2 life.",
+      text:"{T}, Sacrifice another creature: Each opponent loses 2 life and you gain 2 life."}],
     o: "{T}, Sacrifice another creature: Each opponent loses 2 life and you gain 2 life." };
   const payment = { id: "A08", n: "Elvish Mystic", t: "Creature" };
   const second = { id: "A09", n: "Birds of Paradise", t: "Creature" };
@@ -5218,7 +5263,7 @@ test("Meridian holds a selected source through priority and separates ability pa
   const decision: Decision = {
     id: "gorger", cap: "example", actor: "A", kind: "priority", sim: 0, allow: ["pass", "activate"], ctx: {},
     legal_actions: [{ id: "pass", action: "pass" }, {
-      id: "pay", action: "activate", source: creature.id, label: "Vermin Gorger — Each opponent loses 2 life and you gain 2 life.",
+      id: "pay", action: "activate", source: creature.id, ability:"ab1", label: "Vermin Gorger — Each opponent loses 2 life and you gain 2 life.",
       cost_summary: { tap: 1, choose_cost: [{ k: "sacrifice_one", n: 1, z: "battlefield", t: "Creature", other: 1 }] },
       form: { v: 1, fields: [{ name: "cost_cards", control: "refs", minimum: 1, maximum: 1, required: true,
         label: "Sacrifice", options: [{ value: payment.id, label: payment.n }, { value: second.id, label: second.n }] }], submit_label: "Activate" },
@@ -5237,9 +5282,9 @@ test("Meridian holds a selected source through priority and separates ability pa
   await inspectField(source);
   await expect(popover).toContainText(creature.n);
   await source.press("Enter");
-  const panel = page.getByRole("dialog", { name: "Vermin Gorger abilities" });
+  const panel = page.getByRole("region", { name: "Card viewer", exact: true });
   const ability = panel.getByRole("button", { name: /Each opponent loses/ });
-  await expect(ability).toBeDisabled();
+  await expect(ability).toContainText("Queue");
   await expect(popover).toHaveCount(0);
   const reader = page.getByRole("region", { name: "Card viewer", exact: true });
   await expect(reader).toContainText(creature.n);
@@ -5254,8 +5299,7 @@ test("Meridian holds a selected source through priority and separates ability pa
   fixture.showPriority("A");
   await fixture.publish(decision, "active", stack, [payment, second, creature], []);
   await expect(ability).toBeEnabled();
-  await expect(panel.getByRole("status")).toHaveText("Priority held");
-  await expect(page.getByTestId("action-pass")).toHaveCount(0);
+  await expect(ability).toContainText("Activate");
   await ability.click();
   await expect(page.getByTestId("submit-choice")).toHaveText("Choose 1 creature");
   await expect(reader).toContainText(creature.n);
@@ -5331,6 +5375,7 @@ test("@T08 @T18 a keyboard target stays identifiable while its page print decode
     await expect(field).toHaveAttribute("data-field-renderer","webgl");
     await expect(card(target.id)).toHaveCount(0);
     await card(source.id).press("Enter");
+    await page.locator(".inline-activation").click();
     await expect(card(target.id)).toHaveAttribute("data-eligible-target","true");
     await expect.poll(()=>requested).toBe(true);
     await expect(card(target.id)).toContainText(target.n);
@@ -5370,6 +5415,7 @@ test("Meridian picks a target and sacrifice on the field and edits each before c
   const draft = page.getByTestId("public-action-draft");
   const review = page.getByRole("dialog", { name: "Confirm ability" });
   await card(source.n).press("Enter");
+  await page.locator(".inline-activation").click();
   await expect(field.locator("[data-eligible-target]")).toHaveCount(2);
   await expect(draft.getByRole("button", { name: "Choose from list" })).toHaveCount(0);
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -5431,7 +5477,7 @@ test("Desktop optional payment fits the activity rail and keeps confirmation in 
   await expect.poll(() => fixture.commands.map(command => command.choices)).toEqual([{ pay: false }]);
 });
 
-test("Desktop ability menu stays beside its permanent and only commits a reviewed target", async ({ page }) => {
+test("Desktop ability stays in the pinned reader and only commits a reviewed target", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
   const { source, payer, target, decision } = fieldAbility();
@@ -5442,23 +5488,20 @@ test("Desktop ability menu stays beside its permanent and only commits a reviewe
     const rect = (await card(id).boundingBox())!;
     await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
   }
-  const menu = page.locator('[data-ability="picker"][data-placement]');
+  const menu = page.getByRole("region", { name: "Card viewer", exact: true });
+  const row = menu.locator(".inline-activation");
   await expect(card(source.id)).toBeVisible();
   await clickCard(source.id);
-  await expect(menu).toBeVisible();
-  const rect = (await card(source.id).boundingBox())!;
-  const box = (await menu.boundingBox())!;
-  expect(box.x >= rect.x + rect.width || box.x + box.width <= rect.x).toBeTruthy();
+  await expect(row).toBeVisible();
   await page.mouse.move(4, 4);
-  await expect(menu).toBeVisible();
+  await expect(row).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
+  await expect(row).toHaveCount(0);
   await clickCard(source.id);
-  await expect(menu).toBeVisible();
+  await expect(row).toBeVisible();
   await page.mouse.click(4, 4);
-  await expect(menu).toHaveCount(0);
-  await clickCard(source.id);
-  await menu.locator(".ability-options > button:enabled").click();
+  await expect(row).toBeVisible();
+  await row.click();
   await expect(card(target.id)).toHaveAttribute("data-eligible-target", "true");
   await clickCard(target.id);
   const arrow = page.getByTestId("target-arrow-layer");
@@ -5481,26 +5524,64 @@ test("Desktop ability menu stays beside its permanent and only commits a reviewe
   await expect(arrow).toHaveAttribute("data-arrow-count", "1");
 });
 
-test("Meridian opens a planeswalker picker with live and unavailable loyalty abilities", async ({ page }) => {
+test("Meridian binds live paragraphs to exact offers across grants and loss", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const text = "{3}{U}: Target player draws a card.";
+  const source = { id: "king", n: "Kenrith, the Returned King", t: "Legendary Creature", o: "Vigilance\n" + text,
+    activation_rows: [{ ref: "printed", cost: "{3}{U}", effect: "Target player draws a card.", line: 1, text }] };
+  const decision: Decision = { id: "choose", cap: "example", kind: "priority", actor: "A", sim: 0,
+    allow: ["pass","activate"], ctx: {}, legal_actions: [{id:"pass",action:"pass"},
+      ...["grant","printed"].map(ability => ({ id: "use-" + ability, ability, action:"activate", source: source.id,
+        label:"Target player draws a card.", cost_summary:{m:{GENERIC:3,U:1}} }))] };
+  const granted = { ...source, display_v1:{text_mode:"override",text:source.o+"\n"+text},
+    activation_rows:[...source.activation_rows,{ ...source.activation_rows[0], ref:"grant",line:2 }] };
+  await fixture.publish(decision,"active",[],[granted]);
+  const king = page.getByRole("button", { name: "Inspect Kenrith, the Returned King", exact: true });
+  await expect(king).toBeVisible();
+  await king.focus();
+  await page.keyboard.press("Enter");
+  const rows = page.locator(".inline-activation");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toHaveAttribute("data-activation", "printed");
+  await expect(rows.last()).toHaveAttribute("data-activation", "grant");
+  await fixture.publish({ ...decision,id:"lost",legal_actions:[decision.legal_actions[0],decision.legal_actions[2]] },
+    "active",[],[source]);
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAttribute("data-activation", "printed");
+  await rows.click();
+  expect(fixture.commands).toHaveLength(0);
+  await page.getByTestId("submit-choice").click();
+  await expect.poll(()=>fixture.commands.map(command=>command.action_id)).toEqual(["use-printed"]);
+});
+
+test("Meridian pins a planeswalker with live and unavailable loyalty abilities", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
   const karn = { id: "walker", n: "Karn", t: "Legendary Planeswalker — Karn", ctr: { loyalty: 4 },
+    activation_rows: [
+      {ref:"ab0",cost:"+1",text:"+1: Make a Construct.",effect:"Make a Construct."},
+      {ref:"ab1",cost:"0",text:"0: Draw a card.",effect:"Draw a card."},
+      {ref:"ab2",cost:"−X",text:"−X: Exile a permanent.",effect:"Exile a permanent.",
+        queueable:false,reason:"No legal target selection"},
+    ],
     o: "+1: Make a Construct.\n0: Draw a card.\n−X: Exile a permanent." };
   const decision: Decision = {
     id: "activate-karn", kind: "priority", actor: "A", sim: 0, allow: ["activate", "pass"], cap: "example", ctx: {},
     legal_actions: [{ id: "pass", action: "pass" },
-      { id: "plus", action: "activate", source: karn.id, label: "Karn — Make a Construct.", cost_summary: { loyalty: 1 } },
-      { id: "zero", action: "activate", source: karn.id, label: "Karn — Draw a card.", cost_summary: { loyalty: 0 } }],
+      { id: "plus", action: "activate", source: karn.id, ability: "ab0", label: "Karn — Make a Construct.", cost_summary: { loyalty: 1 } },
+      { id: "zero", action: "activate", source: karn.id, ability: "ab1", label: "Karn — Draw a card.", cost_summary: { loyalty: 0 } }],
   };
   await fixture.publish(decision, "active", [], [karn]);
   const walker = page.getByRole("button", { name: "Inspect Karn", exact: true });
   await expect(walker.getByRole("img", { name: "4 loyalty" })).toBeVisible();
   await walker.focus();
   await page.keyboard.press("Enter");
-  const picker = page.getByRole("dialog", { name: "Karn loyalty abilities" });
+  const picker = page.getByRole("region", { name: "Card viewer", exact: true });
   await expect(picker.getByRole("img", { name: "Plus 1 loyalty" })).toBeVisible();
   await expect(picker.getByRole("img", { name: "Zero loyalty" })).toBeVisible();
   await expect(picker.getByRole("button", { name: /Minus X loyalty/ })).toBeDisabled();
+  await expect(picker.getByRole("button", { name: /Minus X loyalty/ })).toContainText("No legal target selection");
   await captureChoiceDock(page, "meridian-loyalty-abilities");
   await picker.getByRole("button", { name: /Zero loyalty/ }).click();
   expect(fixture.commands).toHaveLength(0);
@@ -6131,7 +6212,7 @@ test.describe("Meridian touch", () => {
     const field=page.getByTestId("meridian-field");
     const card=(ref:string)=>field.locator('[data-scene-key][data-card-ref="'+ref+'"]');
     await card(source.id).tap();
-    await page.getByRole("button",{name:"Use Field Observer"}).tap();
+    await page.locator(".inline-activation").tap();
     const draft=page.getByTestId("public-action-draft");
     const skip=draft.getByRole("button",{name:"No target",exact:true});
     await expect(skip).toBeInViewport({ratio:.99});
@@ -6167,7 +6248,7 @@ test.describe("Meridian touch", () => {
     const draft = page.getByTestId("public-action-draft");
     const activate = async () => {
       await card(source.id).tap();
-      await page.getByRole("button",{name:"Use Field Observer"}).tap();
+      await page.locator(".inline-activation").tap();
       await expect(card(target.id)).toHaveAttribute("data-eligible-target","true");
       await expect(seat("C")).toHaveAttribute("aria-pressed","true");
     };
@@ -6288,7 +6369,7 @@ test.describe("Meridian touch", () => {
     await expect(page.locator("[data-player-pair]")).toBeVisible();
     await card(source.id).tap();
     await expect(page.getByTestId("action-pass")).toBeHidden();
-    await page.getByRole("button", { name: "Use Field Observer" }).tap();
+    await page.locator(".inline-activation").tap();
     await card(target.id).tap();
     await expect(card(payer.id)).toHaveAttribute("data-payment", "eligible");
     const arrow = page.getByTestId("target-arrow-layer");
@@ -6643,6 +6724,40 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await info.attach("public-transfers", { contentType: "application/json", body: JSON.stringify(await samples()) });
   });
 }
+
+test("@browser-rules @T15 opponent damage and life loss use distinct 3D and contact cues in a duel", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const publish = (life: number) => fixture.publish(null, "active", [], [], undefined, [], { life, lib_n: 90, gy: [] });
+  await publish(40);
+  const field = page.getByTestId("meridian-field");
+  const canvas = field.locator("canvas[data-environment]");
+  await expect(canvas).toBeVisible();
+  await canvas.evaluate(node => {
+    const log: string[] = [];
+    node.addEventListener("meridian-effect-contact", e => log.push((e as CustomEvent).detail.seat));
+    node.addEventListener("meridian-resolution-marker", e => {
+      const { key, phase } = (e as CustomEvent).detail;
+      if (phase === "impact" && key.includes("-opponents-")) log.push(node.getAttribute("data-opponent-effect") ?? "");
+    });
+    (window as Window & { opponentLog?: string[] }).opponentLog = log;
+  });
+  const log = () => page.evaluate(() => (window as Window & { opponentLog?: string[] }).opponentLog);
+  fixture.showMotionEvents([{ id: 1, a: "A", c: "effect.damage", pub: true, motion: {
+    v: 1, kind: "effect_damage", each_opponent: true, hits: [{ recipient: { kind: "seat", ref: "B" }, amount: 1 }],
+  } }]);
+  await publishOnFreshFrames(page, () => publish(39));
+  await expect.poll(log).toEqual(["pulse", "B"]);
+  fixture.setLocalZones({ life: 44 });
+  fixture.showMotionEvents([{ id: 2, a: "A", c: "effect.life", pub: true,
+    motion: { v: 1, kind: "opponent_loss", losses: { B: 4 } } }]);
+  await publishOnFreshFrames(page, () => publish(35));
+  await expect.poll(log).toEqual(["pulse", "B", "drain"]);
+  await expect(canvas).not.toHaveAttribute("data-opponent-effect");
+  expect(await log()).toEqual(["pulse", "B", "drain"]);
+  expect(fixture.commands).toHaveLength(0);
+});
 
 for (const reducedMotion of ["no-preference", "reduce"] as const) {
   test("@browser-rules @T15 shows static effect damage with " + reducedMotion, async ({ page }, info) => {
@@ -8038,10 +8153,14 @@ for (const keyboard of [false, true]) test(keyboard
     const card = scene.locator(`[data-card-ref="${ref}"]`);
     await expect(card).toBeVisible();
     if (keyboard) { await activate(card); return; }
+    // The projected anchors update after the dock's viewport checks.
+    await expect.poll(() => card.evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.tagName;
+    })).toBe("CANVAS");
     const bounds = (await card.boundingBox())!;
     const x = bounds.x + bounds.width / 2;
     const y = bounds.y + bounds.height / 2;
-    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, { x, y })).toBe("CANVAS");
     await page.mouse.click(x, y);
   };
   const assign = (id: string, action: "attack" | "block", source: string, target: string): Decision => ({
@@ -8292,6 +8411,125 @@ test("@browser-lifecycle @T20 keeps visible cards readable on the flat board whe
   await expect.poll(() => tile.locator("img").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(488);
   await expect(tile.getByText("Swamp", { exact: true })).toHaveCount(0);
   expect(fixture.commands).toHaveLength(0);
+});
+
+test("@browser-rules @T33 only prompts for editable combat damage and retains forced rows", async ({ page }) => {
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  fixture.showTurn("A", "combat", "combat_damage");
+  const dealer = { id: "A1", n: "Adder", t: "Creature", p: 5, q: 5 };
+  const ally = { id: "A2", n: "Owl", t: "Creature", p: 2, q: 2 };
+  const wall = { id: "B1", n: "Wall", t: "Creature", p: 1, q: 4 };
+  const suggested = [
+    { source: "A1", target: "B1", amount: 1 }, { source: "A1", target: "B", amount: 4 },
+    { source: "A2", target: "B", amount: 2 },
+  ];
+  const publish = (id: string, fixed: boolean) => fixture.publish({
+    id, kind: "combat.damage", actor: "A", sim: 0, allow: ["assign_damage"], cap: "cap:" + id, ctx: {},
+    legal_actions: [{ id: "assign_damage", action: "assign_damage", form: { v: 1, submit_label: "Assign damage",
+      fields: [{ name: "assignments", label: "Combat damage", control: "damage_assignments", required: true,
+        fixed_damage: fixed, default: suggested, combat: { fixed_sources: ["A2"], damage_sources: {
+          A1: { power: 5, targets: ["B1", "B"] }, A2: { power: 2, targets: ["B"] },
+          A3: { power: 0, targets: ["B1", "B"] }, A4: { power: 2, targets: [] },
+        } } }] } }],
+  }, "active", [], [dealer, ally], [wall]);
+  await publish("optional-split", false);
+  const damage = page.locator(".damage-assignments:visible");
+  const inputs = damage.getByRole("spinbutton");
+  await expect(inputs).toHaveCount(2);
+  await expect(inputs.first()).toHaveValue("1");
+  await expect(inputs.last()).toHaveValue("4");
+  await expect(damage).not.toContainText("Owl");
+  expect(fixture.commands).toHaveLength(0);
+  await inputs.last().fill("3");
+  await inputs.first().fill("2");
+  await page.getByTestId("submit-choice").filter({ visible: true }).click();
+  await expect.poll(() => fixture.commands[0]?.choices).toEqual({ assignments: expect.arrayContaining([
+    { source: "A1", target: "B1", amount: 2 }, { source: "A1", target: "B", amount: 3 }, suggested[2],
+  ]) });
+  await publish("guided-split", true);
+  await expect.poll(() => fixture.commands[1]?.choices).toEqual({ assignments: suggested });
+  await expect(damage).toHaveCount(0);
+  const automatic = [{ source: "A1", target: "B1", amount: 5 }];
+  await fixture.publish({
+    id: "no-excess", kind: "combat.damage", actor: "A", sim: 0, allow: ["assign_damage"], cap: "cap:no-excess", ctx: {},
+    legal_actions: [{ id: "assign_damage", action: "assign_damage", form: { v: 1, submit_label: "Assign damage",
+      fields: [{ name: "assignments", label: "Combat damage", control: "damage_assignments", required: true,
+        default: automatic, combat: { fixed_sources: ["A1"], damage_sources: {
+          A1: { power: 5, targets: ["B1", "B"] },
+        } } }] } }],
+  }, "active", [], [dealer], [{ ...wall, q: 5 }]);
+  await expect.poll(() => fixture.commands[2]?.choices).toEqual({ assignments: automatic });
+  await expect(damage).toHaveCount(0);
+  expect(fixture.commands).toHaveLength(3);
+});
+
+for (const renderer of ["dom", "webgl"]) test(`@browser-rules @T33 drags combat assignments and preserves attack groups on ${renderer}`, async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  if (renderer === "dom") await page.addInitScript(id =>
+    localStorage.setItem("np:tabletop:v1:" + id, JSON.stringify({ scene: false })), guestId);
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const field = page.getByTestId("meridian-field");
+  const creatures = ["Drake", "Roc", "Falcon", "Owl"].map((n, i) => ({ id: "A3" + i, n, t: "Creature", p: 2, q: 2 }));
+  const enemy = { id: "B9", n: "Wolf", t: "Creature", p: 3, q: 3 };
+  fixture.setAdditionalBoards({ C: { life: 40, hand_n: 0, lib_n: 90, in: 1 } });
+  fixture.showTurn("A", "combat", "declare_attackers");
+  await fixture.publish({
+    id: "group-attack", kind: "combat.attackers", actor: "A", sim: 0, allow: ["attack"],
+    cap: "cap:group-attack", ctx: { allows_empty_attack: true },
+    legal_actions: [{ id: "attack", action: "attack", form: { v: 1, submit_label: "Confirm",
+      fields: [{ name: "attackers", label: "Combat assignment", control: "assignment_map", required: true,
+        allow_none: true, rows: creatures.map(({ id }) => ({ value: id, options: [{ value: "B" }, { value: "C" }] })) }] } }],
+  }, "active", [], creatures, [enemy]);
+  await expect(field).toHaveAttribute("data-field-renderer", renderer);
+  const card = (ref: string) => field.locator(`[data-scene-key][data-card-ref="${ref}"]`);
+  const seat = (ref: string) => field.locator(`[data-seat-target="${ref}"]`);
+  async function center(node: ReturnType<typeof card>) {
+    await expect(node).toBeVisible();
+    const rect = (await node.boundingBox())!;
+    return [rect.x + rect.width / 2, rect.y + rect.height / 2] as const;
+  }
+  async function drag(source: string, target: ReturnType<typeof card>) {
+    await page.mouse.move(...await center(card(source)));
+    await page.mouse.down();
+    const [x, y] = await center(target);
+    await page.mouse.move(x, y, { steps: 6 });
+    await page.mouse.up();
+  }
+  const confirm = page.getByTestId("decision-panel").getByTestId("submit-choice").filter({ visible: true });
+  await drag("A30", seat("A"));
+  await expect(confirm).toHaveText("Confirm attackers");
+  await drag("A30", seat("B"));
+  await expect(confirm).toHaveText("Confirm 1 attacker");
+  await expect(confirm).toBeEnabled();
+  await page.mouse.click(...await center(card("A30")));
+  await expect(confirm).toHaveText("Confirm attackers");
+  for (const [first, second, target] of [["A30", "A31", "B"], ["A32", "A33", "C"]]) {
+    await page.mouse.click(...await center(card(first)));
+    await page.mouse.click(...await center(card(second)));
+    await expect(confirm).toBeDisabled();
+    if (target === "B") await seat(target).click();
+    else await drag(second, seat(target));
+    await expect(confirm).toBeEnabled();
+  }
+  await expect(confirm).toHaveText("Confirm 4 attackers");
+  expect(fixture.commands).toHaveLength(0);
+  await confirm.click();
+  await expect.poll(() => fixture.commands[0]?.choices).toEqual({ attackers: { A30: "B", A31: "B", A32: "C", A33: "C" } });
+
+  fixture.showTurn("B", "combat", "declare_blockers");
+  fixture.showCombat({ atk: { B9: "A" }, blk: {} });
+  await fixture.publish({
+    id: "drag-block", kind: "combat.blockers", actor: "A", sim: 0, allow: ["block"], cap: "cap:drag-block",
+    ctx: { attackers: ["B9"] }, legal_actions: [{ id: "block", action: "block", form: { v: 1, submit_label: "Confirm",
+      fields: [{ name: "blocks", label: "Combat assignment", control: "assignment_map", required: true,
+        allow_none: true, rows: [{ value: "A30", options: [{ value: "B9" }] }] }] } }],
+  }, "active", [], creatures, [enemy]);
+  await expect(confirm).toHaveText("Confirm blockers");
+  await drag("A30", card("B9"));
+  await expect(confirm).toHaveAccessibleDescription("Drake blocks Wolf.");
+  expect(fixture.commands).toHaveLength(1);
+  await confirm.click();
+  await expect.poll(() => fixture.commands[1]?.choices).toEqual({ blocks: { A30: "B9" } });
 });
 
 test("@browser-rules @T33 reviews a split attack without dropping restricted attackers", async ({ page }) => {
@@ -9453,6 +9691,82 @@ test("@browser-lifecycle @T09 overlays a deck search on the right and preserves 
   expect(fixture.commands).toHaveLength(0);
 });
 
+test("@browser-rules @T09 a rapid confirmation continues the moving spell from its painted pose", async ({ page }) => {
+  await page.addInitScript(id => localStorage.setItem("np:tabletop:v1:" + id, JSON.stringify({ scene: false })), guestId);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const card = { id: "A08", cid: "0000afee", n: "Carrion Feeder", t: "Creature" };
+  await fixture.publish({ id: "cast", kind: "priority", actor: "A", sim: 0, allow: ["cast", "pass"], cap: "cast", ctx: {},
+    legal_actions: [{ id: "pass", action: "pass" }, { id: "cast:A08", action: "cast", card: card.id, from: "hand" }] },
+    "active", [], [], [], [card]);
+  // Pause the pilot's lift before the response so the initial public pose
+  // can be measured independently of the speed of the test machine.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      const preview = document.querySelector("[data-hand-departure=A08]");
+      const lift = preview?.getAnimations()[0];
+      if (lift && lift.playState !== "paused") { lift.pause(); lift.currentTime = 180; }
+      const spell = document.querySelector("[data-tableau-ref=S2]");
+      if (!spell || document.body.dataset.castOrigin) return;
+      const r = spell.getBoundingClientRect();
+      document.body.dataset.castOrigin = JSON.stringify([r.x, r.y]);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.locator("[data-fan-entry=A08]").press("Enter");
+  const pending = page.locator("[data-hand-departure=A08]");
+  await expect(pending).toBeVisible();
+  const lift = (await pending.boundingBox())!;
+  fixture.showMotionEvents([{ id: 1, c: "stack.cast", pub: true, a: "A", motion: { v: 1, kind: "stack", ref: "S2" } }]);
+  await fixture.publish(null, "active", [{ ...card, id: "S2", kind: "spell", ctl: "A", trace: { origin: "hand" } }], [], [], []);
+  await expect(page.locator("body")).toHaveAttribute("data-cast-origin", /.+/);
+  const [x, y] = JSON.parse((await page.locator("body").getAttribute("data-cast-origin"))!);
+  expect(Math.hypot(x - lift.x, y - lift.y)).toBeLessThan(2);
+  await expect(pending).toHaveCount(0);
+  await expect(page.locator("[data-tableau-ref=S2]")).not.toHaveAttribute("data-flight-ref");
+  expect(fixture.commands).toHaveLength(1);
+});
+
+test("@browser-rules @T09 returns a pending spell to hand on cancel or rejection", async ({ page }) => {
+  await page.addInitScript(id => localStorage.setItem("np:tabletop:v1:" + id, JSON.stringify({ scene: false })), guestId);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const spell = { id: "A17", n: "Murder", cid: "murder", t: "Instant" };
+  const creature = { id: "B20", n: "Target creature", t: "Creature", p: 2, q: 2 };
+  await fixture.publish({ id: "cancel-cast", kind: "priority", actor: "A", sim: 0, allow: ["cast", "pass"],
+    cap: "cap:cancel", ctx: {}, legal_actions: [
+      { id: "cast:A17", action: "cast", card: "A17", label: "Cast Murder",
+        form: { v: 1, fields: [{ name: "targets", label: "Targets", control: "targets", required: true,
+          schema: { groups: [{ id: "creature", label: "Target creature", min: 1, max: 1, legal_refs: ["B20"] }] } }] } },
+      { id: "pass", action: "pass" },
+    ] }, "active", [], [], [creature], [spell]);
+  const face = page.locator("[data-fan-face=A17]");
+  const slot = page.locator("[data-fan-entry=A17]");
+  const preview = page.locator("[data-hand-departure=A17]");
+  const dock = page.getByTestId("adaptive-decision");
+  await slot.press("Enter");
+  await expect(preview).toBeVisible();
+  await expect(face).toHaveCSS("opacity", "0");
+  await dock.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(preview).toHaveCount(0);
+  await expect(face).toHaveCSS("opacity", "1");
+  expect(fixture.commands).toHaveLength(0);
+
+  await page.route("**/games/*/commands", route => {
+    const command = route.request().postDataJSON() as CommandEnvelope;
+    return route.fulfill({ json: { receipt: {
+      ok: false, code: "stale_action", summary: "Expired", game_id: gameId, command_id: command.command_id,
+      decision_id: command.decision_id, state_revision: 1, state_changed: false, event_ids: [], replayed: false,
+    } } });
+  });
+  await slot.press("Enter");
+  await expect(preview).toBeVisible();
+  await page.getByTestId("battlefield-B").getByRole("button", { name: "Inspect Target creature" }).click();
+  await dock.getByTestId("submit-choice").click();
+  await expect(preview).toHaveCount(0);
+  await expect(face).toHaveCSS("opacity", "1");
+  await expect(page.locator("[data-tableau-ref]")).toHaveCount(0);
+});
+
 test("@browser-rules @T09 aims a spell from hand and hands the arrow to the committed stack item", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
@@ -9484,6 +9798,7 @@ test("@browser-rules @T09 aims a spell from hand and hands the arrow to the comm
   await dock.getByRole("button", { name: "Show battlefield" }).click();
   await expect(dock).toHaveAttribute("data-decision-presentation", "inline");
 
+  await expect(field.locator("[data-hand-departure=A17]")).toBeVisible();
   const victim = field.getByTestId("battlefield-B").getByRole("button", { name: "Inspect Target creature" });
   const box = (await victim.boundingBox())!;
   const arrow = page.getByTestId("target-arrow-layer");
@@ -9525,6 +9840,7 @@ test("@browser-rules @T09 aims a spell from hand and hands the arrow to the comm
   await expect(page.locator("html")).toHaveAttribute("data-saw-spell-flight", "true");
   await expect(page.locator('[data-flight-ref="S12"]')).toHaveCount(0);
   await expect(hand.getByRole("button", { name: /Murder/ })).toHaveCount(0);
+  await expect(field.locator("[data-hand-departure]")).toHaveCount(0);
   await captureChoiceDock(page, "target-arrow-on-stack");
 });
 
@@ -10378,4 +10694,60 @@ test("@browser-lifecycle inspects public effect sources and clears damage and zo
   await expect(page.locator("[data-effect-source], [data-effect-outline]")).toHaveCount(0);
   await expect(tip).toHaveCount(0);
   await expect(viewer.locator(".card-inspector-marked-damage, [data-stat-change]")).toHaveCount(0);
+});
+
+test("@browser-rules queued instant uses fresh priority and never casts without confirmation", async ({page}) => {
+  const f=await table(page,{autoPass:true},"B","/tabletop");
+  const spell={id:"A4",incarnation:1,n:"Opt",t:"Instant",m:"{U}"};
+  const cast={id:"cast:A4",action:"cast",card:"A4",from:"hand"};
+  const queue=page.getByRole("complementary",{name:"Planned response"});
+  const hand=page.locator('[data-fan-entry="A4"]');
+  f.showPriority("B");
+  await f.publish(null,"active",[],[],[],[spell]);
+  const request=async()=>{
+    await hand.press("Enter");
+    await queue.getByRole("button",{name:"Queue for next priority"}).click();
+    await expect(queue).toContainText("Queued until turn end");
+  };
+  await request();
+  await queue.getByRole("button",{name:"Cancel"}).click();
+  await expect(queue).toHaveCount(0);
+  await request();
+  await f.publish(null,"active",[],[],[],[{...spell,incarnation:2}]);
+  await expect(queue).toHaveCount(0);
+  await request();
+  f.showPriority("A");
+  await f.publish({id:"opportunity",kind:"priority",actor:"A",sim:0,cap:"cap:fresh",allow:["cast","pass"],ctx:{},
+    legal_actions:[{id:"pass",action:"pass"},cast]},"active",[{id:"S1",n:"Growth",ctl:"B",kind:"spell"}],[],[],[{...spell,incarnation:2}]);
+  await expect(queue).toContainText("The stack changed");
+  expect(f.commands).toHaveLength(0);
+  await queue.getByRole("button",{name:"Cast spell"}).click();
+  await expect.poll(()=>f.commands.map(c=>[c.capability,c.action_id])).toEqual([["cap:fresh","cast:A4"]]);
+  await expect(queue).toHaveCount(0);
+});
+
+test("@browser-rules queues one exact activation and cancels without paying", async ({page}) => {
+  const f=await table(page,{autoPass:true,passWithOptionalActivations:true},"B","/tabletop");
+  const text="{T}: Draw a card.";
+  const source={id:"A5",incarnation:1,n:"Archivist",t:"Creature",o:text,
+    activation_rows:[{ref:"ab1",cost:"{T}",text,effect:"Draw a card."}]};
+  const queue=page.getByRole("complementary",{name:"Planned response"});
+  f.showPriority("B");
+  await f.publish(null,"active",[],[source]);
+  await page.locator('[data-scene-key="A5"]').press("Enter");
+  const button=page.getByRole("region",{name:"Card viewer",exact:true}).locator('[data-activation="ab1"]');
+  await button.click();
+  await queue.getByRole("button",{name:"Queue for next priority"}).click();
+  await expect(queue).toContainText("Queued until turn end");
+  expect(f.commands).toHaveLength(0);
+  f.showPriority("A");
+  await f.publish({id:"now",kind:"priority",actor:"A",sim:0,cap:"cap:ready",allow:["activate","pass"],ctx:{},
+    legal_actions:[{id:"pass",action:"pass"},{id:"tap",action:"activate",source:"A5",ability:"ab1",label:text,
+      cost_summary:{tap:1}}]},"active",[],[source]);
+  await expect(queue.getByRole("button",{name:"Activate",exact:true})).toBeEnabled();
+  expect(f.commands).toHaveLength(0);
+  await queue.getByRole("button",{name:"Cancel"}).click();
+  await expect(queue).toHaveCount(0);
+  await page.waitForTimeout(450);
+  expect(f.commands).toHaveLength(0);
 });

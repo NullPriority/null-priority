@@ -14,6 +14,7 @@ export type Target = {
   kind: "seat" | "card" | "stack";
   effect: Family;
   amount?: number;
+  loss?: number;
   to?: Destination;
   card?: PublicCard;
 };
@@ -108,12 +109,47 @@ function publicDamage(event: PublicCard) {
   });
 }
 
+// A list of targeted hits can also cover every opponent. Only the public
+// operation marker authorizes one simultaneous wave, even for a single seat.
+function opponentEffect(row: PublicCard, players: PublicCard, revision: number): Sequence | undefined {
+  const motion = record(row.motion);
+  const seat = row.a;
+  if (motion.v !== 1 || typeof seat !== "string" || !Object.hasOwn(players, seat)) return;
+  const pulse = row.c === "effect.damage" && motion.kind === "effect_damage" && motion.each_opponent === true;
+  const drain = row.c === "effect.life" && motion.kind === "opponent_loss";
+  if (!pulse && !drain) return;
+  const targets: Target[] = [];
+  if (pulse) {
+    for (const hit of publicDamage(row)) {
+      if (hit.kind !== "seat") return;
+      targets.push({ kind: "seat", ref: hit.ref, seat: hit.ref, effect: "damage", amount: hit.amount });
+    }
+    if (targets.length !== list(motion.hits).length) return;
+  } else {
+    for (const [ref, loss] of Object.entries(record(motion.losses))) {
+      if (typeof loss !== "number" || !Number.isSafeInteger(loss) || loss <= 0) return;
+      targets.push({ kind: "seat", ref, seat: ref, effect: "drain", loss });
+    }
+  }
+  if (!targets.length || targets.length > 32 || new Set(targets.map(t => t.ref)).size !== targets.length ||
+    targets.some(t => t.ref === seat || !Object.hasOwn(players, t.ref))) return;
+  return { key: revision + "-opponents-" + row.id, family: pulse ? "pulse" : "drain", seat,
+    sourceRef: "", targets, total: targets.length };
+}
+
 export function resolutionPlan(previous: BoardMotion, current: BoardMotion, slots?: ReadonlySet<string>): Sequence[] {
   if (!consecutiveMotion(previous, current)) return [];
   const publicRows = recentPublicEvents(previous, current);
+  const participants = record(current.view.state.players);
+  const result: Sequence[] = [];
+  const grouped = new Set<PublicCard>();
+  for (const row of publicRows) {
+    const effect = opponentEffect(row, participants, current.view.viewRevision);
+    if (effect) { result.push(effect); grouped.add(row); }
+  }
   const ended = planStackCues(previous, current).filter((cue) => cue.kind !== "enter");
   if (
-    !ended.length &&
+    !result.length && !ended.length &&
     !publicRows.some((e) => e.departure_cues || record(e.motion).kind === "depart" || e.c === "life.gain" || e.c === "counter.add")
   )
     return [];
@@ -121,7 +157,6 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion, slot
     after = field(current.view);
   const stack = list(previous.view.state.stack).map(record);
   const changes = planOutcomeCues(previous, current);
-  const participants = record(current.view.state.players);
   const objects = new Map<string, Target>();
   for (const cue of changes) {
     if (cue.kind === "values" && !cue.damage && !cue.commander) {
@@ -153,7 +188,7 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion, slot
       });
     }
   }
-  const hits = publicRows.flatMap((row) => publicDamage(row).map((hit) => ({ ...hit, source: record(row.source) })));
+  const hits = publicRows.filter(row => !grouped.has(row)).flatMap((row) => publicDamage(row).map((hit) => ({ ...hit, source: record(row.source) })));
   for (const hit of hits) {
     const old = before.get(hit.ref),
       live = after.get(hit.ref);
@@ -182,7 +217,6 @@ export function resolutionPlan(previous: BoardMotion, current: BoardMotion, slot
   });
   const used = new Set<string>(),
     consumed = new Set<string>();
-  const result: Sequence[] = [];
   const key = (ref: string) => current.view.viewRevision + "-" + ref;
   // The ordinary effect event carries no damage source. For copies, use
   // only the public event IDs joined by the projector to that exact row.

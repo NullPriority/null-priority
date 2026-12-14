@@ -109,10 +109,13 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
     for (const s of sequences) {
       const target = s.targets.find(t => t.kind === "seat" && t.amount) ?? s.targets[0];
       const wide = isWave(s.family);
-      const nominal = s.source ? (wide ? pacing.sweepStart : pacing.impact) : (wide ? 82 : 142);
+      const nominal = s.family === "pulse" || s.family === "drain" ? pacing[s.family] :
+        s.source ? (wide ? pacing.sweepStart : pacing.impact) : (wide ? 82 : 142);
       const delay = s.copy ? nominal / pacing.copySpeed : nominal;
       const contact = animated ? "effect:" + s.key : undefined;
-      if (s.family !== "leave") spell(s.family, delay, target?.ref ?? s.seat, target?.amount ?? s.total, undefined, contact);
+      if (s.family === "drain") spell("drain", delay, target.ref, target.loss, s.seat, contact);
+      else if (s.family === "pulse") spell("pulse", delay, s.seat, target.amount, target.ref, contact);
+      else if (s.family !== "leave") spell(s.family, delay, target?.ref ?? s.seat, target?.amount ?? s.total, undefined, contact);
       for (const mark of s.targets) {
         covered.add(mark.ref);
         if (mark.kind === "seat" && mark.amount) react(mark.seat, mark.amount, animated ? delay : 0, contact);

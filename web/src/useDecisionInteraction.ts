@@ -262,6 +262,8 @@ export function useDecisionInteraction({
 
   return {
     draft: active, openDraft, closeDraft, stageChoices, submitDraft, act, retry, lastMove,
+    decisionAnswered: answered.current?.scope === scope && answered.current.decision === decision?.id
+      && answered.current.revision === view?.viewRevision,
     pendingRetry: currentSubmission?.kind === "uncertain" ? currentSubmission : null,
     submitting: currentSubmission?.kind === "submitting" || currentSubmission?.kind === "awaiting",
     awaitingProjection: currentSubmission?.kind === "awaiting",

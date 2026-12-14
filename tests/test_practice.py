@@ -67,6 +67,7 @@ class GuidedTurnTests(unittest.TestCase):
         offer = {"action": "assign_damage", "form": {"fields": [field]}}
         decision = {"ctx": {"combat": {"damage_sources": sources}}, "legal_actions": [offer]}
         new = suggest_trample(decision)
+        self.assertTrue(new["legal_actions"][0]["form"]["fields"][0]["fixed_damage"])
         split = new["legal_actions"][0]["form"]["fields"][0]["default"]
         self.assertEqual({"blocker": 2, "B": 3}, {r["target"]: r["amount"] for r in split if r["source"] == "bear"})
         self.assertNotIn("default", field)
@@ -102,7 +103,11 @@ class GuidedTurnTests(unittest.TestCase):
             self.state.phase, self.state.step = "beginning", step
             self.assertTrue(first.matches(self.state, "A"))
         self.student.turns_begun = 2
+        # Turn two pauses for the narrated draw. Later draws play through.
+        self.assertTrue(lesson_priority_holds(self.state).matches(self.state, "A"))
+        self.student.turns_begun = 3
         self.assertFalse(lesson_priority_holds(self.state).matches(self.state, "A"))
+        self.student.turns_begun = 2
         self.state.phase, self.state.step = "precombat_main", "main"
         self.assertTrue(lesson_priority_holds(self.state).matches(self.state, "A"))
         self.state.active_player = "B"
@@ -210,6 +215,7 @@ class GuidedTurnTests(unittest.TestCase):
         decision["legal_actions"][0]["form"] = {"fields": [field]}
         result = guided_decision(self.state, decision, card_db=self.db)
         self.assertEqual("damage", result["ctx"]["lesson_step"])
+        self.assertTrue(result["legal_actions"][0]["form"]["fields"][0]["fixed_damage"])
         assigned = result["legal_actions"][0]["form"]["fields"][0]["default"]
         self.assertEqual([("guard", "defender", 3), ("guard", "B", 2), ("hasty", "B", 11)],
                          [(r["source"], r["target"], r["amount"]) for r in assigned])

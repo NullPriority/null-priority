@@ -562,6 +562,37 @@ class ProjectionCollectionTests(unittest.TestCase):
                      read(details={**hit, "source": "O10"}), read(details={**hit, "amount": 0})):
             self.assertNotIn("damage_events", rows[1]["motion"])
 
+    def test_opponent_motion_uses_public_actual_amounts_without_inventing_damage_or_gain(self):
+        def event(index, code, details, public=True):
+            return Event(index, 5, 2, "A", "precombat_main", "main", "A", code, "Public change",
+                         details, changed_players=["A", "B", "C"],
+                         visibility=list("ABC") + ["spectator"] if public else ["A"], importance=1)
+
+        hit = {"combat": False, "damage_step": None, "first_strike_step": False, "amount": 1,
+               "target_kind": "player", "target": "B", "player": "B"}
+        direct = {"damage_events": [hit]}
+        transfer = {"players": ["B", "C"], "resolved_losses": {"B": 4, "C": 0}, "source": "secret"}
+        events = [
+            event(1, "effect.damage", direct),
+            event(2, "effect.damage", {**direct, "opponents": ["B", "C"]}),
+            event(3, "effect.life", transfer),
+            event(4, "effect.life", {"opponents": ["B", "C"], "deltas": {"A": 1, "B": -1, "C": -1}}),
+            event(5, "effect.life", transfer, False),
+            event(6, "effect.life", {"player": "B", "delta": -3}),
+            event(7, "effect.life", {"players": ["B"], "resolved_losses": {"B": True}}),
+        ]
+        state = GameState("opponents", GameConfig(), {seat: PlayerState(seat, seat) for seat in "ABC"},
+                          {}, {}, {}, list("ABC"), None, None, events=events, event_sequence=7, turn_sequence=2)
+        for principal in ("pilot:A", "spectator"):
+            rows = StateProjector(None, state)._events(principal, 0)
+            cues = {row["id"]: row["motion"] for row in rows if "motion" in row}
+            self.assertEqual({1, 2, 3, 4}, set(cues))
+            self.assertNotIn("each_opponent", cues[1])
+            self.assertEqual({**cues[1], "each_opponent": True}, cues[2])
+            self.assertEqual({"v": 1, "kind": "opponent_loss", "losses": {"B": 4}}, cues[3])
+            self.assertEqual({"v": 1, "kind": "opponent_loss", "losses": {"B": 1, "C": 1}}, cues[4])
+            self.assertNotIn("secret", json.dumps(cues))
+
     def test_effect_damage_motion_exports_dealt_amounts_without_sources_or_combat(self):
         def permanent(obj, ref, **kwargs):
             return CardInstance(obj, ref, "11" * 16, obj, "A", "A", "battlefield",
@@ -1530,6 +1561,44 @@ class PermissionProjectionTests(unittest.TestCase):
         target.marked_damage = 2
         target.logical_object_id = "target:4"
         self.assertEqual(read(), [])
+
+    def test_live_activation_inspection_is_private_and_tracks_ability_loss(self):
+        from quorune.continuous_effect_model import ContinuousOperation, Layer
+        from quorune.continuous_effect_state import (
+            create_resolution_continuous_effect, expire_end_of_turn_continuous_effects, resolution_effect_source,
+        )
+
+        session = make_session(self.db, self.mishra, self.zimone, seed=232)
+        commander = next(card for card in session.state.cards.values() if card.owner == "B" and card.is_commander)
+        session.engine._remove_from_zone(commander)
+        session.engine._reset_zone_change(commander, "battlefield")
+        commander.zone = "battlefield"
+        session.state.players["B"].zones["battlefield"].append(commander.object_id)
+
+        def project(principal):
+            client = ProjectedClientView(principal)
+            return client.ingest(session.packet(principal, full=True))["players"]["B"]["bf"][0]
+
+        initial = authoritative_state_hash(session.state)
+        own = project("pilot:B")
+        self.assertEqual(commander.zone_change_counter, own["incarnation"])
+        row, = own["activation_rows"]
+        self.assertIn("Sacrifice", row["cost"])
+        self.assertIn("Draw", row["effect"])
+        self.assertEqual(session.engine._activated_abilities(commander)[0].ability_id, row["ref"])
+        for principal in ("pilot:A", "spectator"):
+            public = project(principal)
+            self.assertNotIn("activation_rows", public)
+            self.assertNotIn("incarnation", public)
+        self.assertEqual(initial, authoritative_state_hash(session.state))
+        create_resolution_continuous_effect(
+            session.engine, source=resolution_effect_source(session.engine, {}, fallback_card=commander),
+            targets=(commander,), layer=Layer.ABILITY, sublayer="6",
+            operations=(ContinuousOperation("remove_all_abilities", None),),
+        )
+        self.assertNotIn("activation_rows", project("pilot:B"))
+        expire_end_of_turn_continuous_effects(session.state)
+        self.assertEqual([row], project("pilot:B")["activation_rows"])
 
     def test_public_battlefield_stats_include_counters_and_report_damage_separately(self):
         from quorune.continuous_effect_model import ContinuousOperation, Layer
