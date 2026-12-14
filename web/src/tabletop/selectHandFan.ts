@@ -29,6 +29,28 @@ function offerOrder(offers: ReadonlyMap<string, HandZoneOffer>, previous: readon
   return [...retained, ...refs];
 }
 
+// A spell without a payable offer has no price quote. Preview only fixed,
+// public graveyard reductions. Never use this estimate to authorize a cast.
+function graveyardPreview(printed: string, rules: unknown, graveyard: readonly JsonValue[],
+  definitions: ProjectedView["definitions"]) {
+  const cost = /^\{(\d+)\}((?:\{[WUBRGC]\})*)$/.exec(printed);
+  const reduction = typeof rules === "string" &&
+    /^This spell costs \{(\d+)\} less to cast for each (artifact|creature|enchantment|instant|land|planeswalker|sorcery) card in your graveyard\.$/im.exec(rules);
+  if (!cost || !reduction) return printed;
+  const type = reduction[2].toLowerCase();
+  let remaining = Number(cost[1]);
+  for (const entry of graveyard) {
+    const card = record(entry);
+    if (card.fd || card.n === "?" || card.tok) continue;
+    const definition = typeof card.cid === "string" ? definitions[card.cid] : undefined;
+    const front = Array.isArray(definition?.faces) ? record(definition.faces[0]) : {};
+    const types = String(front.t ?? card.t ?? definition?.t ?? "").split("—", 1)[0].toLowerCase().split(/\s+/);
+    if (types.includes(type)) remaining -= Number(reduction[1]);
+    if (remaining <= 0) return cost[2] || "{0}";
+  }
+  return "{" + remaining + "}" + cost[2];
+}
+
 export function selectHandFan(
   hand: readonly JsonValue[],
   offers: ReadonlyMap<string, HandZoneOffer>,
@@ -36,6 +58,7 @@ export function selectHandFan(
   seat: string,
   actionsForCard: (ref: string) => readonly LegalAction[],
   definitions: ProjectedView["definitions"] = {},
+  graveyard: readonly JsonValue[] = [],
 ) {
   const cards: HandFanEntry[] = [];
   const used = new Set<string>();
@@ -57,7 +80,9 @@ export function selectHandFan(
     // and target-dependent pricing when the rules haven't settled on one cost.
     const casts = actions.filter(action=>action.action==="cast");
     const quote = cardActionCost(casts).split(" · ")[0];
-    const cost = typeof printed==="string" && /^(?:\{[0-9WUBRGC]+\})+$/.test(printed)
+    const cost = !offer && !casts.length && typeof printed === "string"
+      ? graveyardPreview(printed, face.o ?? definition?.o ?? row.o, graveyard, definitions)
+      : typeof printed==="string" && /^(?:\{[0-9WUBRGC]+\})+$/.test(printed)
       && /^(?:\{[0-9WUBRGC]+\})+$/.test(quote) ? quote : printed;
     cards.push({
       id: row.id,

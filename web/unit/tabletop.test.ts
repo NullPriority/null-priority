@@ -517,6 +517,20 @@ test("@T03 release text follows only legal drop actions, including alternatives"
   assert.equal(releaseLabel([cast, channel]), "Release to choose");
 });
 
+test("@T03 previews a graveyard discount even when the colored mana is missing", () => {
+  const spell = { id: "a", n: "The Cauldron of Eternity", m: "{10}{B}{B}",
+    o: "This spell costs {2} less to cast for each creature card in your graveyard.\nAnother ability." };
+  const golem = { t: "Artifact Creature — Golem" };
+  const preview = (count: number, actions: import("../src/generated/protocol").LegalAction[] = []) => selectHandFan([spell], new Map(), [], "A",
+    () => actions, {}, [...Array(count).fill(golem), {t:"Artifact"}, {t:"Creature", tok:1}, {t:"Creature", fd:1}]).cards[0];
+  assert.equal(preview(4).manaCost, "{2}{B}{B}");
+  assert.equal(preview(5).manaCost, "{B}{B}");
+  assert.equal(preview(6).manaCost, "{B}{B}");
+  assert.equal(preview(6).castable, false);
+  assert.equal(preview(6, [{id:"cast:a", action:"cast", card:"a",
+    cost_options:[{id:"normal", requirements:{GENERIC:1,B:2}}]}]).manaCost, "{1}{B}{B}");
+});
+
 test("@T03 combines only issued offers, preserves the physical hand and expires exact refs", () => {
   const current = view();
   const hand = [{ id: "hand-a", n: "Basic land" }];

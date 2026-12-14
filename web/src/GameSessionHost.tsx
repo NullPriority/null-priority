@@ -585,7 +585,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
     offers: legalActions, current: () => viewRef.current === rawView, enabled: showCardActions, owns: !!ownsMeridianChoice,
     queue: queueActivation, close: () => setPinnedCardRef(null),
   }) : undefined;
-  const fan = tabletop ? selectHandFan(hand, zoneOffers, previousOffers.current, ownSeat, actionsForCard, view.definitions) : null;
+  const fan = tabletop ? selectHandFan(hand, zoneOffers, previousOffers.current, ownSeat, actionsForCard, view.definitions, asList(ownPlayer.gy)) : null;
   function freshFanEntry(ref: string, at: TableEpoch) {
     const latest = viewRef.current;
     return latest && tabletop && sameTableEpoch(at, tableEpoch(gameId, latest, streamGeneration.current))
