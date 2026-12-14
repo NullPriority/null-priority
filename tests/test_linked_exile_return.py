@@ -461,6 +461,24 @@ class LinkedAbilityExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(interrupted, load=True)
         self.assert_loop_draw(resumed)
 
+    def test_visible_exile_belongs_to_exact_source_and_target_incarnations(self):
+        session, _, _ = self.linked_loop("Faceless Butcher", 104040190)
+        held, holder = (next(card for card in session.state.cards.values() if card.ref == ref)
+                        for ref in ("loop-held", "loop-holder"))
+
+        def links():
+            return session.projector._obj(holder, "spectator").get("linked_exile")
+
+        self.assertEqual([held.ref], links())
+        held.face_down = True
+        self.assertIsNone(links())
+        held.face_down = False
+        held.zone_change_counter += 1
+        self.assertIsNone(links())
+        held.zone_change_counter -= 1
+        holder.zone_change_counter += 1
+        self.assertIsNone(links())
+
     def test_mandatory_creature_exile_loop_draws_under_distinct_owners(self):
         for index, name in enumerate(("Faceless Butcher", "Faceless Devourer")):
             with self.subTest(name=name):

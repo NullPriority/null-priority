@@ -330,18 +330,35 @@ function arrangeBoard(
     // Two minimum-size permanents, a six-pixel gap and a caption. A short
     // table can borrow a little room without dropping lands under the fan.
     const shortfall = desktopPilot ? Math.max(0, 152 + clearance + landHeight - contentHeight) : 0;
-    const landTrim = Math.min(shortfall, Math.max(0, landHeight - 64));
+    let landTrim = Math.min(shortfall, Math.max(0, landHeight - 64));
     const shallow = player && height < 170 && available > 100;
     const sideBySide = lanes.length > 0 && (focused && height < 300 && available >= 300 || shallow);
     const noLandRow = sideBySide && shallow && !seat.lanes.lands.length;
     const sideWidth = sideBySide && !noLandRow ? Math.round(available * (lanes.length > 1 ? .34 : .42)) : 0;
-    const laneHeight = sideBySide ? contentHeight : contentHeight - landHeight - clearance + landTrim;
+    let laneHeight = sideBySide ? contentHeight : contentHeight - landHeight - clearance + landTrim;
     let cursor = right;
     const weights = own ? localWeights : opponentWeights;
     const picker = player && lanes.length > 1 && (available-sideWidth) < 77 * lanes.length
       ? chooseLane(seat, pages, choice) : undefined;
     const visible = picker ? lanes.filter(lane => lane.kind === picker.current.kind) : lanes;
     const totalWeight = visible.reduce((sum, { kind }) => sum + weights[kind], 0);
+    // Leave the fan clearance intact. Borrow only land height that buys
+    // a third row of full-size targets, and only on a crowded near board.
+    const thirdRowHeight = 24 + 3 * 66 + 2 * 6;
+    const extra = thirdRowHeight - laneHeight;
+    if (desktopPilot && !sideBySide && extra > 0 && landHeight - landTrim - extra >= 64 &&
+        visible.some(({kind, groups}) => {
+          if (kind === "planeswalkers" || groups.length < 3) return false;
+          const width = available * weights[kind] / totalWeight - 10;
+          const cards = groups.map(group => group[0]);
+          const current = layoutBattlefieldLane(cards, kind, width, laneHeight - 24, true, permanentHeight);
+          if (current.length < 2) return false;
+          const expanded = layoutBattlefieldLane(cards, kind, width, thirdRowHeight - 24, true, permanentHeight);
+          return expanded[0].length > current[0].length;
+        })) {
+      laneHeight += extra;
+      landTrim += extra;
+    }
 
     for (const { kind, groups } of visible) {
       const laneWidth = (available - sideWidth) * weights[kind] / totalWeight;

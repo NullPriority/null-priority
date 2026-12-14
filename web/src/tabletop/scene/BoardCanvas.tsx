@@ -384,6 +384,7 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
       const sideways = (row.card?.tapped || row.card?.landscape) && !row.zone && !row.relation;
       const center = screenToWorld(rectCenter(row), size, elevation);
       const candidate = !row.zone && ref && candidates?.includes(ref);
+      const hitPadding = candidate || combat || (ref && payment?.eligible.includes(ref)) ? 4 : 0;
       const payer = !row.zone && ref && payment?.selected.includes(ref);
       const eligible = !row.zone && ref && payment?.eligible.includes(ref);
       const targeted = Boolean(!row.zone && ref && cardTargets?.includes(ref));
@@ -400,17 +401,6 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
       const faceRotation: [number, number, number] = [-Math.PI / 2, 0, sideways ? (row.card?.landscape ? -Math.PI / 2 : Math.PI / 2) : 0];
       const faceSize: [number, number] = sideways ? [length - 3, width - 3] : [width - 3, length - 3];
       return <group key={row.key} position={[center[0], 0, center[2]]}>
-        <mesh geometry={hitPlane} material={hitMaterial} scale={[...faceSize, 1]}
-          position={[0, elevation + lift, 0]} rotation={faceRotation}
-          onPointerOver={inspectFace}
-          onPointerMove={row.partner ? inspectFace : undefined}
-          onPointerOut={() => { if (hoveredMember.current?.well === row.key) hoveredMember.current = null; inspect(row, false); }}
-          onPointerDown={event => { stop(event); if (event.button === 0) pressed.current = row.key; }}
-          onClick={event => {
-            event.stopPropagation();
-            if (event.delta < 7 && pressed.current === row.key) activate(row, event.nativeEvent.detail);
-            pressed.current = null;
-          }} />
         {/* The motion rig controls visibility inside this guard. Cancelling
             an old drop must never unmask a replacement before its texture. */}
         <group visible={(!bottomFlight || bottomFlight !== ref) && !awaitingPrint && !(row.card?.artKey === "withheld-print" && !split)}>
@@ -431,6 +421,19 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
             } : undefined}>
               <PermanentBody row={row} width={width} depth={length} elevation={elevation+lift} clock={clock}
                 enabled={!ref || !traveling?.has(ref)} target={targeted}>
+              {/* Match the whole slab and its targeting rim. Keep picking in the
+                  same transform as the face, including flight and tap motion. */}
+              <mesh geometry={hitPlane} material={hitMaterial} scale={[width + hitPadding, length + hitPadding, 1]}
+                position={[0, elevation + lift, 0]} rotation={[-Math.PI / 2, 0, 0]}
+                onPointerOver={inspectFace}
+                onPointerMove={row.partner ? inspectFace : undefined}
+                onPointerOut={() => { if (hoveredMember.current?.well === row.key) hoveredMember.current = null; inspect(row, false); }}
+                onPointerDown={event => { stop(event); if (event.button === 0) pressed.current = row.key; }}
+                onClick={event => {
+                  event.stopPropagation();
+                  if (event.delta < 7 && pressed.current === row.key) activate(row, event.nativeEvent.detail);
+                  pressed.current = null;
+                }} />
               {(!ref || !traveling?.has(ref)) && (candidate || payer || eligible || combat || source || placementHasAction(row)) && <mesh position={[0, elevation + lift - .32, 0]} rotation={[-Math.PI / 2, 0, 0]} raycast={noPicking}>
                 <planeGeometry args={[width + (source || payer ? 8 : eligible || candidate ? 5 : 3), length + (source || payer ? 8 : eligible || candidate ? 5 : 3)]} />
                 <meshBasicMaterial color={payer ? "#ff9266" : eligible ? "#ffd76a" : candidate ? "#6cddfa" : staged ? "#b0f3e8" : combat ? "#78b9b6" : source ? "#ffe5a4" : "#edc88b"} />

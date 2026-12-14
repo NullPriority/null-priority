@@ -190,14 +190,18 @@ def _project_permanent_designations(obj, card, *, visible, cards, is_public):
     if card.zone == "battlefield":
         if card.phased_out:
             obj["phased_out"] = True
-        if CONDITIONAL_EXILE_BINDINGS in card.annotations and is_public(card):
-            links = list(dict.fromkeys(
-                linked.ref for binding in source_conditional_bindings(card)
-                for linked in conditional_return_objects(binding, cards)
-                if is_public(linked)
-            ))
+        if visible and not card.face_down and is_public(card):
+            from .linked_ability_exile_state import public_linked_exile_refs
+
+            links = list(public_linked_exile_refs(card, cards, is_public))
+            if CONDITIONAL_EXILE_BINDINGS in card.annotations:
+                links.extend(
+                    linked.ref for binding in source_conditional_bindings(card)
+                    for linked in conditional_return_objects(binding, cards)
+                    if is_public(linked)
+                )
             if links:
-                obj["linked_exile"] = links
+                obj["linked_exile"] = list(dict.fromkeys(links))
     if visible and card.zone == "battlefield" and "chosen_number" in card.annotations:
         from .entry_designations import EntryDesignationKind, validate_designation
         obj["chosen_number"] = int(validate_designation(

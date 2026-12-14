@@ -637,6 +637,27 @@ test("the last opposing elimination leaves the pilot and their cards at the same
   }
 });
 
+test("@T22 a crowded near board borrows land space for a third row without moving the hand", () => {
+  const empty = { count: 0 };
+  const make = (count: number, prefix: string) => Array.from({length: count}, (_, i) =>
+    ({id: prefix + i, name: prefix + i, tapped: true}));
+  function layout(count: number) {
+    const seat: SceneSeat = { id:"A", name:"A", life:40, hand:3, accent:"#fff",
+      zones:{ex:empty, cmd:empty, lib:empty, gy:empty},
+      lanes:{creatures:make(count,"c"),support:make(3,"s"),lands:make(9,"l"),planeswalkers:[]} };
+    return layoutBoard({width:1320,height:880},[seat],"A",{},false);
+  }
+  const sparse = layout(2).lanes.find(lane => lane.label.includes("lands"))!;
+  const board = layout(18);
+  const lands = board.lanes.find(lane => lane.label.includes("lands"))!;
+  const cards = board.cards.filter(card => card.lane === "creatures");
+  assert.equal(cards.length, 18);
+  assert.equal(new Set(cards.map(card => card.y)).size, 3);
+  assert.ok(lands.y > sparse.y);
+  assert.ok(cards.every(card => card.y + card.height <= lands.y));
+  assert.ok(Math.abs(lands.y + lands.height - sparse.y - sparse.height) < .01);
+});
+
 test("@T22 resolves the original group through representative loss and uniform updates", () => {
   const empty = { count: 0 };
   const copies = Array.from({ length: 36 }, (_, index): SceneCard =>

@@ -268,6 +268,7 @@ struct Search<'a> {
     groups: &'a [Source],
     demand: &'a Demand,
     suffix_capacity: Vec<i64>,
+    provider_mask: u128,
     target_total: i64,
     prefer_lower_life: bool,
     visited: HashMap<VisitKey, (usize, i64)>,
@@ -293,7 +294,18 @@ impl Search<'_> {
         if self.best.as_ref().is_some_and(|(_, value)| score >= *value) {
             return Some(());
         }
-        let key = (index, pool, snow, mask);
+        // For ordinary payments, surplus colors are interchangeable. Only
+        // normalize the lookup key, keeping the first exact winning plan.
+        let mask = mask & self.provider_mask;
+        let key = if self.demand.snow == 0 {
+            let mut needed = [0; 6];
+            for (i, amount) in needed.iter_mut().enumerate() {
+                *amount = pool[i].min(self.demand.fixed[i].checked_add(self.demand.reserve[i])?);
+            }
+            (index, needed, [sum(pool)?, 0, 0, 0, 0, 0], mask)
+        } else {
+            (index, pool, snow, mask)
+        };
         let previous = self.visited.get(&key);
         if previous.is_some_and(|value| *value <= score) {
             return Some(());
@@ -373,10 +385,22 @@ pub fn select_mana_sources(
     {
         return None;
     }
+    // A sacrificed source matters to later outputs only when referenced
+    // by a multiplier or a triggered bonus. Identical Treasures can merge.
+    let mut provider_mask = 0u128;
     let mut suffix_capacity = vec![0i64; groups.len() + 1];
     for index in (0..groups.len()).rev() {
         let mut upper = 0;
         for mode in &groups[index].modes {
+            for &(provider, _) in &mode.multipliers {
+                provider_mask |= 1u128 << provider;
+            }
+            for &(provider, modifier, ..) in &mode.bonuses {
+                provider_mask |= 1u128 << provider;
+                if let Some(id) = modifier {
+                    provider_mask |= 1u128 << id;
+                }
+            }
             upper = upper.max(sum(funding(mode, false, 0)?.0)?);
         }
         suffix_capacity[index] = suffix_capacity[index + 1].checked_add(upper)?;
@@ -389,6 +413,7 @@ pub fn select_mana_sources(
         groups,
         demand,
         suffix_capacity,
+        provider_mask,
         target_total,
         prefer_lower_life,
         visited: HashMap::new(),
@@ -423,6 +448,42 @@ mod tests {
             ordinary_mana_payment(pool, fixed, 4, Some([1, 0, 0, 0, 0, 3])),
             None
         );
+    }
+
+    #[test]
+    fn flexible_sacrifices_share_equivalent_surplus_states() {
+        let sources = (0..20)
+            .map(|index| Source {
+                index,
+                snow: false,
+                modes: (0..5)
+                    .map(|color| {
+                        let mut base = [0; 6];
+                        base[color] = 1;
+                        Mode {
+                            base,
+                            multipliers: vec![],
+                            bonuses: vec![],
+                            base_fundable: true,
+                            conditional: false,
+                            consumed: true,
+                            life: 0,
+                        }
+                    })
+                    .collect(),
+            })
+            .collect::<Vec<_>>();
+        let demand = Demand {
+            fixed: [0, 0, 2, 0, 0, 0],
+            reserve: [0; 6],
+            generic: 16,
+            snow: 0,
+        };
+        let (ok, choices, visits) =
+            select_mana_sources(&sources, [0; 6], [0; 6], &demand, false).unwrap();
+        assert!(ok);
+        assert_eq!(choices.len(), 18);
+        assert!(visits < 5000);
     }
 
     #[test]

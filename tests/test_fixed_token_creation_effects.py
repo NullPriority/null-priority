@@ -1643,6 +1643,17 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
             for ability in engine._activated_abilities(spawn)
             if ability.mana_ability
         )
+        from quorune.mana_source_discovery import available_mana_sources
+        from quorune.cost_payments import cost_is_affordable
+
+        spawns = [card for card in engine.state.cards.values()
+                  if card.zone == "battlefield" and card.printed_name == spawn.printed_name]
+        for token in spawns:
+            token.tapped = True
+        sources = {source.ref: source for source in available_mana_sources(engine, "A")}
+        for token in spawns:
+            self.assertTrue(all(not mode.tap_source and mode.consumes_source for mode in sources[token.ref].modes))
+        self.assertTrue(cost_is_affordable(engine, "A", {"GENERIC": 4}))
         colorless_before = engine.state.players["A"].mana_pool["C"]
         engine._activate(
             "A",

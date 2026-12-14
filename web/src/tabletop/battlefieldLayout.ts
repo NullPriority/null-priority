@@ -127,7 +127,7 @@ export function layoutBattlefieldLane(
 ) {
   if (!items.length || width < 8 || height < 8) return [[]];
   const lands = kind === "lands";
-  const maxRows = lands ? 1 : !local || kind === "support" ? 3 : 2;
+  const maxRows = lands ? 1 : local && kind === "planeswalkers" ? 2 : 3;
   const widthLimit = width / (items.some(item => item.tapped || item.landscape) ? 1 : 0.715);
   const heightLimit = items.some(item => item.related?.some(entry => entry.placement === "under"))
     ? Math.max(1, Math.min(height - 11, Math.floor(height / 1.18))) : height;
@@ -142,7 +142,9 @@ export function layoutBattlefieldLane(
     const pages = pack(items, width, height, size, maxRows, lands, gap);
     const fillsSecondRow = local && !lands && !best[0].some(slot => slot.y > 0)
       && pages[0].some(slot => slot.y > 0);
-    const showsMore = !lands && (!local || fillsSecondRow) && pages.length === best.length && pages[0].length > best[0].length;
+    const fillsThirdRow = local && !lands && new Set(pages[0].map(slot => slot.y)).size === 3
+      && new Set(best[0].map(slot => slot.y)).size < 3;
+    const showsMore = !lands && (!local || fillsSecondRow || fillsThirdRow) && pages.length === best.length && pages[0].length > best[0].length;
     if (pages.length < best.length || showsMore) best = pages;
   }
   return best;
