@@ -51,6 +51,7 @@ export async function startPlaytestPod(
   entryPaths?: readonly ("/" | "/tabletop")[],
   beforeKeep?: (page: Page, index: number) => void | Promise<void>,
   keep = clickMove,
+  renderer: "default" | "flat" = "default",
 ): Promise<{ contexts: BrowserContext[]; pages: Page[] }> {
   const contexts = await Promise.all(decks.map((_, index) => index === 0 && hostContext
     ? hostContext : browser.newContext({ viewport })));
@@ -71,6 +72,17 @@ export async function startPlaytestPod(
       await page.getByTestId("create-guest").click();
       await expect(page.getByRole("heading", { name: "Find your table" })).toBeVisible();
     }));
+    // Rules and journal witnesses use the existing 2D setting. Running a
+    // software GPU per player can starve the next seat's decision stream.
+    // Renderer, motion and recovery scenarios keep their explicit settings.
+    if (renderer === "flat") await Promise.all(pages.map(page => page.evaluate(async () => {
+      const response = await fetch("/api/v1/me");
+      if (!response.ok) throw new Error("Unable to select a table renderer for the rules witness");
+      const { guest } = await response.json();
+      const key = "np:tabletop:v1:" + guest.guest_id;
+      const current = JSON.parse(localStorage.getItem(key) ?? "{}");
+      localStorage.setItem(key, JSON.stringify({ ...current, scene: false }));
+    })));
     await prepareHost?.(host);
     await host.getByTestId("room-size").selectOption(String(decks.length));
     await host.getByTestId("create-room").click();
@@ -154,13 +166,12 @@ export async function evidence(page: Page, testInfo: TestInfo, scenario: string)
 }
 
 // The rules journeys verify real decisions, keyboard navigation and public
-// projections. Keep the WebGL renderer, with idle animation disabled on
-// every seat. Motion and context-loss tests use startPlaytestPod directly.
+// projections with the built-in 2D table. Tests that check rendering
+// switches request the default scene and exercise real 3D placement.
 export function startRulesPod(...args: Parameters<typeof startPlaytestPod>) {
-  const setup = args[5];
-  args[5] = async page => {
+  const [browser, decks, seed, viewport, host, setup, prepare, paths, beforeKeep, keep, renderer = "flat"] = args;
+  return startPlaytestPod(browser, decks, seed, viewport, host, async page => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await setup?.(page);
-  };
-  return startPlaytestPod(...args);
+  }, prepare, paths, beforeKeep, keep, renderer);
 }

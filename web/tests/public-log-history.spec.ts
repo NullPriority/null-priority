@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { clickMove, driveTo, projectedState, startPlaytestPod } from "./support/playtest";
+import { clickMove, driveTo, projectedState, startPlaytestPod, startRulesPod } from "./support/playtest";
 import { driveUntil } from "./support/progress";
 import { openGameMenu } from "./support/startup";
 
@@ -101,7 +101,7 @@ for (const viewport of [{ width: 1366, height: 768 }, { width: 1920, height: 108
     test.setTimeout(120_000);
     const deck = { commander: "Yargle and Multani", cards: "99 Swamp" };
     const streams = new Map<Page, number>();
-    const { contexts, pages } = await startPlaytestPod(browser, [deck, deck], 92119, viewport, undefined,
+    const { contexts, pages } = await startRulesPod(browser, [deck, deck], 92119, viewport, undefined,
       page => page.on("websocket", socket => {
         if (new URL(socket.url()).pathname.endsWith("/stream")) streams.set(page, (streams.get(page) ?? 0) + 1);
       }), undefined, ["/tabletop", "/"]);
@@ -186,7 +186,7 @@ for (const viewport of [{ width: 1366, height: 768 }, { width: 1920, height: 108
 
 test("@browser-rules @T11 shows actual plays, the target, and the counter outcome in the public log", async ({ browser }, info) => {
   test.setTimeout(150_000);
-  const { contexts, pages } = await startPlaytestPod(browser, [
+  const { contexts, pages } = await startRulesPod(browser, [
     { commander: "Yargle and Multani", cards: "1 Sol Ring\n98 Swamp" },
     { commander: "Mishra, Eminent One", cards: "1 An Offer You Can't Refuse\n98 Island" },
   ], 323, { width: 1366, height: 768 }, undefined, undefined, undefined, ["/", "/tabletop"]);

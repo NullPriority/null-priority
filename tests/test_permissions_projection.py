@@ -498,6 +498,35 @@ class ProjectionCollectionTests(unittest.TestCase):
         self.assertNotIn("A05", json.dumps(expected))
         self.assertEqual(expected, read())
 
+    def test_public_storm_batch_tracks_each_confirmed_copy_without_exposing_targets(self):
+        from quorune.event_log_projection import TargetActivity, public_stack_motion
+
+        seats = ["A", "B", "C", "D", "spectator"]
+        refs = [f"S{i}" for i in range(63, 83)]
+        def index(copies, public=True):
+            batch = Event(12, 4, 29, "A", "precombat_main", "main", "A", "stack.storm.copy", "Storm",
+                          {"source_trigger": "S62", "copies": copies, "targets": [["hidden"]] * len(copies)},
+                          visibility=seats if public else ["A"])
+            state = GameState("storm", GameConfig(), {s: PlayerState(s, s) for s in "ABCD"},
+                              {}, {}, {}, list("ABCD"), None, None, events=[batch], event_sequence=12, revision=4)
+            activity = TargetActivity()
+            activity.refresh(state.events, (), {}, is_public=lambda event: "spectator" in event.visibility)
+
+            def motion(ref, code="stack.resolve"):
+                end = Event(13, 5, 29, "A", "precombat_main", "main", "A", code, "Left stack",
+                            {"stack": ref}, visibility=seats)
+                return public_stack_motion(state, end, {}, activity.stack_commit, lambda _: True)
+            return motion
+
+        committed = index(refs)
+        for ref in reversed(refs):
+            self.assertEqual({"v": 1, "kind": "stack", "ref": ref}, committed(ref))
+        self.assertEqual("S63", committed("S63", "stack.counter")["ref"])
+        self.assertIsNone(committed("S62"))
+        self.assertIsNone(index(refs, public=False)("S63"))
+        for malformed in (["S63", "S63"], ["S63", None], ["S63", "invalid"], ["S63", "S62"]):
+            self.assertIsNone(index(malformed)("S63"))
+
     def test_copy_resolution_only_links_public_damage_by_exact_incarnation(self):
         from quorune.event_log_projection import PublicSpellPosition, attach_resolved_damage
 

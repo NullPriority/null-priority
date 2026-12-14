@@ -1,5 +1,5 @@
 import { expect, test, type Browser } from "@playwright/test";
-import { clickMove, projectedPacket, startPlaytestPod } from "./support/playtest";
+import { clickMove, projectedPacket, startRulesPod } from "./support/playtest";
 import { openGameMenu } from "./support/startup";
 
 test("@browser-lifecycle an authenticated seat reconnects after a dropped browser tab", async ({ browser }) => {
@@ -16,7 +16,7 @@ test("@browser-lifecycle Meridian shows remote reconnect presence on the affecte
 
 async function exerciseReconnect(browser: Browser, path: "/" | "/tabletop", meridian: boolean) {
   test.setTimeout(120_000);
-  const { contexts, pages: [host, player] } = await startPlaytestPod(browser, [
+  const { contexts, pages: [host, player] } = await startRulesPod(browser, [
     { commander: "Yargle and Multani", cards: "99 Swamp" },
     { commander: "Adeline, Resplendent Cathar", cards: "99 Plains" },
   ], 67267, { width: 1440, height: 820 }, undefined, async (page) => {

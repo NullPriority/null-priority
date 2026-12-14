@@ -3323,6 +3323,8 @@ test("@browser-lifecycle @T22 shows an upright lore numeral and retains an exact
 });
 
 test("@browser-lifecycle @T18 compact spectator switches all seats without displacing the board or log", async ({page}) => {
+  // Five WebGL resizes, each followed by three viewpoint changes.
+  test.setTimeout(180_000);
   await page.setViewportSize({ width: 390, height: 844 });
   const fixture = await table(page, { autoPass: false }, "C", "/tabletop");
   fixture.watchAsConceded(true);
@@ -3816,6 +3818,7 @@ test("@T14 Meridian keeps the roster responsive on large and phone views",async 
 
 test("@browser-lifecycle @T14 compares the full roster in game without sending an emote",async ({page},info)=>{
   test.setTimeout(90_000);
+  await page.addInitScript(id => localStorage.setItem("np:tabletop:v1:" + id, JSON.stringify({ scene: false })), guestId);
   await page.setViewportSize({width:1366,height:768});
   const fixture=await table(page,{autoPass:false},"A","/tabletop");
   const posts:unknown[]=[];
@@ -4823,6 +4826,7 @@ test("Meridian separates the castable offer trays from a 100-card hand and puts 
 });
 
 test("@browser-rules @T05 rejects a stale hand drag and never falls through controls or the rail", async ({ page }, info) => {
+  await page.addInitScript(id => localStorage.setItem("np:tabletop:v1:" + id, JSON.stringify({ scene: false })), guestId);
   await page.setViewportSize({ width: 1920, height: 1080 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
   const source = { id: "A9", n: "Fixture Island", t: "Basic Land" };

@@ -7484,138 +7484,126 @@
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
           "flow_id": "card-identity-flow:5ce237396ee4edfe2318",
-          "line": 622,
+          "line": 642,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 622,
+          "source_line": 642,
           "symbol": "TargetActivity._index_event"
         },
         {
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
           "flow_id": "card-identity-flow:3abfbdb3e4e27b68bd91",
-          "line": 770,
+          "line": 790,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 770,
+          "source_line": 790,
           "symbol": "public_activity_target_label"
         },
         {
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
           "flow_id": "card-identity-flow:49eb564997089ea62837",
-          "line": 828,
+          "line": 848,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 828,
+          "source_line": 848,
           "symbol": "public_activity_cards"
         },
         {
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
           "flow_id": "card-identity-flow:3ca9d9dc92d23a65b41f",
-          "line": 831,
+          "line": 851,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 831,
+          "source_line": 851,
           "symbol": "public_activity_cards"
         },
         {
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
           "flow_id": "card-identity-flow:d12e994ee988e2e83bcd",
-          "line": 831,
+          "line": 851,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 831,
+          "source_line": 851,
           "symbol": "public_activity_cards"
         },
         {
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
           "flow_id": "card-identity-flow:52f78753fea873562a67",
-          "line": 966,
+          "line": 986,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 966,
+          "source_line": 986,
           "symbol": "_public_search_result"
         },
         {
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
           "flow_id": "card-identity-flow:740853a6e87b5567ffe7",
-          "line": 966,
+          "line": 986,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 966,
+          "source_line": 986,
           "symbol": "_public_search_result"
         },
         {
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
           "flow_id": "card-identity-flow:01cb15211d3232bff287",
-          "line": 1018,
+          "line": 1038,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1018,
+          "source_line": 1038,
           "symbol": "present_card_event"
         },
         {
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
           "flow_id": "card-identity-flow:3589df5493fda2a78651",
-          "line": 1019,
+          "line": 1039,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1019,
+          "source_line": 1039,
           "symbol": "present_card_event"
         },
         {
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
           "flow_id": "card-identity-flow:f90097845aec9da8c4ea",
-          "line": 1019,
+          "line": 1039,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 1019,
+          "source_line": 1039,
           "symbol": "present_card_event"
         },
         {
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
           "flow_id": "card-identity-flow:f766341996fdb5620d03",
-          "line": 1067,
-          "selector": null,
-          "sink_kind": "identity_as_data",
-          "source_field": "printed_name",
-          "source_kind": "attribute",
-          "source_line": 1067,
-          "symbol": "_committed_damage_source"
-        },
-        {
-          "classification": "rules_value",
-          "file": "quorune/event_log_projection.py",
-          "flow_id": "card-identity-flow:ef13f9a3da78fef4519c",
           "line": 1087,
           "selector": null,
           "sink_kind": "identity_as_data",
@@ -7627,49 +7615,61 @@
         {
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
-          "flow_id": "card-identity-flow:38af3d7673f5ebe30d8d",
-          "line": 1122,
+          "flow_id": "card-identity-flow:ef13f9a3da78fef4519c",
+          "line": 1107,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1122,
+          "source_line": 1107,
+          "symbol": "_committed_damage_source"
+        },
+        {
+          "classification": "rules_value",
+          "file": "quorune/event_log_projection.py",
+          "flow_id": "card-identity-flow:38af3d7673f5ebe30d8d",
+          "line": 1142,
+          "selector": null,
+          "sink_kind": "identity_as_data",
+          "source_field": "printed_name",
+          "source_kind": "attribute",
+          "source_line": 1142,
           "symbol": "compact_activity_summary"
         },
         {
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
           "flow_id": "card-identity-flow:129f0b8e9bf802ec20db",
-          "line": 1129,
+          "line": 1149,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1129,
+          "source_line": 1149,
           "symbol": "compact_activity_summary"
         },
         {
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
           "flow_id": "card-identity-flow:582c6ed95d31f9cef010",
-          "line": 1165,
+          "line": 1185,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1165,
+          "source_line": 1185,
           "symbol": "public_event_source"
         },
         {
           "classification": "rules_value",
           "file": "quorune/event_log_projection.py",
           "flow_id": "card-identity-flow:f8a80948847075f545f2",
-          "line": 1190,
+          "line": 1210,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 1190,
+          "source_line": 1210,
           "symbol": "public_event_source"
         },
         {
@@ -41886,7 +41886,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 722641,
+      "logical_lines": 722658,
       "methods": {
         "dunder": 1596,
         "private": 1499,
@@ -42490,18 +42490,18 @@
           "physical_lines": 1130
         },
         {
+          "file": "quorune/event_log_projection.py",
+          "functions_and_methods": 56,
+          "language": "python",
+          "logical_lines": 1107,
+          "physical_lines": 1248
+        },
+        {
           "file": "server/codex_seat_runner.py",
           "functions_and_methods": 48,
           "language": "python",
           "logical_lines": 1102,
           "physical_lines": 1258
-        },
-        {
-          "file": "quorune/event_log_projection.py",
-          "functions_and_methods": 56,
-          "language": "python",
-          "logical_lines": 1090,
-          "physical_lines": 1228
         },
         {
           "file": "quorune/fixed_mana_abilities.py",
@@ -74096,7 +74096,7 @@
           "physical_lines": 1650
         }
       ],
-      "physical_lines": 821657,
+      "physical_lines": 821677,
       "python_file_count": 3990,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -131556,7 +131556,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "1693d1301547a3ff1a0def75b8b6285038ea76d2e5214a797b1018fa26d10662",
+      "fingerprint": "1f69e2a495641f071b77644c38357bcc4fbc6db492885c40b4af4c8d54022fa1",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -132415,8 +132415,8 @@
       "named_deterministic_fuzz_cases": 1
     },
     "python": {
-      "conventional_ast_cases": 25485,
-      "discovered_total": 28794,
+      "conventional_ast_cases": 25486,
+      "discovered_total": 28795,
       "generated_rule_conformance_cases": 3309,
       "named_cross_cutting_counts": {
         "compiler_named": 532,

@@ -565,7 +565,9 @@ def life_payment_summary(event: Event, public_source, effective) -> str | None:
     return None
 
 
+_COPY_BATCHES = {"stack.storm.copy": "a storm copy", "stack.gravestorm.copy": "a gravestorm copy"}
 _STACK_SOURCE_KINDS: dict[str, ActivitySourceKind] = {
+    **{code: "copy" for code in _COPY_BATCHES},
     "stack.cast": "spell", "stack.activate": "ability", "stack.copy": "copy", "stack.trigger": "ability",
 }
 _STACK_END_CODES = {"stack.resolve", "stack.counter", "stack.retarget"}
@@ -613,6 +615,24 @@ class TargetActivity:
 
     def _index_event(self, event: Event, cards: Mapping[str, CardInstance]) -> None:
         details = event.details
+        if event.code in _COPY_BATCHES:
+            # One public commit creates the whole batch. Index its distinct
+            # references so a later resolution can identify the exact copy.
+            # Never derive its target or damage from the original spell.
+            copies = details.get("copies")
+            trigger = details.get("source_trigger")
+            if not isinstance(copies, (list, tuple)) or not isinstance(trigger, str):
+                return
+            seen = set()
+            for ref in copies:
+                if (not isinstance(ref, str) or not 2 <= len(ref) <= 24 or ref[0] != "S"
+                        or not ref[1:].isascii() or not ref[1:].isdecimal()
+                        or ref == trigger or ref in seen or ref in self._stacks):
+                    return
+                seen.add(ref)
+            for ref in copies:
+                self._stacks[ref] = event, _COPY_BATCHES[event.code]
+            return
         if event.code == "token.create":
             refs = _strings(details.get("objects"))
             name = details.get("base_name")

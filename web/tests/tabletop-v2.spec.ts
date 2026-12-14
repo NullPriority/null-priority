@@ -31,7 +31,7 @@ for (const { width, height } of [{ width: 1366, height: 768 }, { width: 1920, he
 
     await expect(page.getByText("Sample table · no server", { exact: true })).toBeVisible();
     await page.getByText("Sample options", { exact: true }).click();
-    const field = page.getByRole("main", { name: "Meridian sample table" });
+    const field = page.getByRole("main", { name: "Null Priority sample table" });
     const pass = page.getByRole("button", { name: "Pass priority", exact: true });
     const slots = field.getByRole("group", { name: "Hand and playable offers" }).getByRole("button");
     const raised = field.locator("[data-fan-entry][data-raised]");
@@ -419,7 +419,7 @@ test("@browser-rules @T16 @T20 @T29 preserves a staged attack across rendering s
       });
       observer.observe(document, { subtree: true, childList: true });
     });
-  }, undefined, ["/tabletop", "/tabletop", "/", "/"]);
+  }, undefined, ["/tabletop", "/tabletop", "/", "/"], undefined, clickMove, "default");
   const [defender, attacker, classicC, classicD] = pages;
   const classicSeats = [classicC, classicD];
   const cues = () => defender.evaluate(() => (window as unknown as { testDamageCues: Array<{
@@ -669,7 +669,7 @@ test("@browser-rules @T03 @T05 drops a physical land and stages a targeted spell
 
 test("@browser-rules @T11 @T15 names the resolving damage spell in activity and history", async ({ browser }, info) => {
   test.setTimeout(150_000);
-  const { contexts, pages } = await startPlaytestPod(browser, [
+  const { contexts, pages } = await startRulesPod(browser, [
     { commander: "Mishra, Eminent One", cards: "1 Lightning Bolt\n98 Mountain" },
     { commander: "Yargle and Multani", cards: "99 Swamp" },
   ], 323, { width: 1366, height: 768 }, undefined, undefined, undefined, ["/tabletop", "/tabletop"]);
@@ -1282,14 +1282,16 @@ test("@browser-lifecycle keeps Meridian spectator controls clear of public seat 
 });
 
 test("@browser-lifecycle @T02 keeps the active command owner and session while changing renderer", async ({ browser }, info) => {
-  test.setTimeout(240_000);
+  // Four isolated players and the detached board share one software GPU.
+  // Keep every action and projection deadline independent of total runtime.
+  test.setTimeout(process.env.CI ? 330_000 : 240_000);
   const production = Boolean(process.env.MTG_WEB_DIST);
   const counts = new Map<Page, { streams: number; posts: number }>();
-  const { contexts, pages } = await startPlaytestPod(browser, livePod, 97249, { width: 1366, height: 768 },
+  const { contexts, pages } = await startRulesPod(browser, livePod, 97249, { width: 1366, height: 768 },
     undefined, page => observeMoves(page, counts), async host => {
       await host.evaluate(search => window.history.replaceState(window.history.state, "", "/" + search),
         production ? "?tabletop=1&compare=1" : "?compare=1");
-    }, ["/", "/tabletop", "/", "/"]);
+    }, ["/", "/tabletop", "/", "/"], undefined, clickMove, "default");
   const [host, peer] = pages;
   try {
     await requireManualPriority(pages);
@@ -1358,7 +1360,12 @@ test("@browser-lifecycle @T02 keeps the active command owner and session while c
       window.history.replaceState(window.history.state, "", url);
     });
     await openChat(host).click();
-    await clickMove(host, fanOffer(host, "Memnite"));
+    // Leaving the comparison changes the available hand width. Focus the
+    // live slot before the two clicks so its centre is stable on slow GPUs.
+    const memnite = fanOffer(host, "Memnite");
+    await memnite.focus();
+    await expect(memnite).toHaveAttribute("data-raised", "true");
+    await clickMove(host, memnite);
     await expect(compare).toHaveCount(0);
     expect(hostCount.posts).toBe(posts + 2);
 
@@ -1967,7 +1974,7 @@ test("@browser-lifecycle @T07 inspects each partner on the physical command well
 
 test("@browser-lifecycle @T35 restores a pinned reference when hover leaves and updates the detached viewer", async ({ browser }, info) => {
   const counts = new Map<Page, { streams: number; posts: number }>();
-  const { contexts, pages } = await startPlaytestPod(browser, impulseDuel, 6710, { width: 1366, height: 768 },
+  const { contexts, pages } = await startRulesPod(browser, impulseDuel, 6710, { width: 1366, height: 768 },
     undefined, page => observeMoves(page, counts), undefined, ["/tabletop", "/"]);
   const [host] = pages;
   try {

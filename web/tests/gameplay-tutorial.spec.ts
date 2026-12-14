@@ -2,7 +2,9 @@ import { serveOfflinePrints } from "./support/offlinePrints";
 import {expect, test} from "@playwright/test";
 
 for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real "+players+"-seat game and guides three turns through blocking", async ({page})=>{
-  test.setTimeout(340000);
+  // Keep the 12-second per-revision stall check. The animated duel
+  // traverses more than 50 packets on software WebGL.
+  test.setTimeout(players === 2 ? 480_000 : 340_000);
   // A real image request can briefly mount badges and then fail in the compact catalog.
   await serveOfflinePrints(page, "Goreclaw");
   await page.setViewportSize({width:1366,height:768});
