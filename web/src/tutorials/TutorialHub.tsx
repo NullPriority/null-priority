@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { preparePosition } from "./board/positions";
 import styles from "./tutorial.module.css";
 
 const courses = [
@@ -18,6 +20,7 @@ export function finished(guestId: string, course: string) {
 }
 
 export default function TutorialHub({ guestId }: { guestId: string }) {
+  useEffect(() => { preparePosition("duel"); }, []);
   return <section className={styles.hub} aria-label="Tutorials">
     <p>Start with a guided duel or jump into a match. Repeat lessons without changing your saved decks. Narration is AI-generated.</p>
     <div className={styles.courses}>{courses.map(({ id, name, tag, figure, art, summary }) =>

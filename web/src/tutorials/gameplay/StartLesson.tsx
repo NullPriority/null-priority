@@ -3,7 +3,7 @@ import { request } from "../../api";
 import "./liveLesson.css";
 import "../board/board.css";
 import {finished as courseDone} from "../TutorialHub";
-import {finished,topics,puzzles,progress,type Topic} from "../board/positions";
+import {finished,topics,puzzles,progress,preparePosition,type Topic} from "../board/positions";
 
 export default function StartLesson({guestId,onGame, onExit}: {
   guestId:string;
@@ -13,7 +13,11 @@ export default function StartLesson({guestId,onGame, onExit}: {
   const running = useRef<AbortController | null>(null);
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
-  useEffect(()=>()=>running.current?.abort(),[]);
+  useEffect(() => {
+    preparePosition("duel");
+    void import("../../tabletop/scene/BoardCanvas").catch(() => {});
+    return () => running.current?.abort();
+  }, []);
   async function start(kind:"duel"|"table"|Topic) {
     if (running.current) return;
     const controller = new AbortController();

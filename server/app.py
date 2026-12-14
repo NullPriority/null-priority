@@ -102,7 +102,7 @@ from .openai_artwork_provider import OpenAIArtworkProvider, OpenAIArtworkSetting
 from .guided_practice import GuidedPracticeService
 from .lesson_checkpoints import fork_lesson
 from .practice import lesson_for_room, practice_game_view
-from .practice_routes import register_practice_routes
+from .practice_routes import prepare_first_duel, register_practice_routes
 from .practice_seat import attach_practice_runner
 from .discord_auth import DiscordOAuthSettings
 from .replay_clip_routes import register_replay_clip_routes
@@ -1284,6 +1284,10 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
                     runtime.room_artwork = RoomArtworkWarmup(runtime.store, app.state.match_artwork)
                     app.state.runtime = runtime
                     runtime.profile_metrics.start()
+                    # A fresh, anonymous session is consumed once. Never delay health
+                    # checks or store a practice game until the player clicks.
+                    if (resolved.static_dir / "index.html").is_file():
+                        runtime.spawn(prepare_first_duel(runtime), name="prepare-first-duel")
                     runtime.spawn(maintain_lobby_leases(runtime.store), name="room-lobby-leases")
                     runtime.spawn(publish_pending_bug_reports(runtime.store), name="player-bug-reports")
                     runtime.spawn(maintain_unused_artwork(artwork_store), name="artwork-retention")

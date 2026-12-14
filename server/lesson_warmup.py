@@ -10,6 +10,7 @@ from quorune import CommanderSession, GameConfig
 from quorune.rules.evidence import _capability_validation_snapshot
 from .lesson_checkpoints import fork_lesson
 from .lesson_positions import position
+from .guided_practice import DUEL, SEED, opponent_decks, student_deck
 from .room_rules import BROWSER_REVIEW_PROFILE, _catalog_file_pin, _deck_review_hash
 from .community_games import current_runtime_capability_fingerprints
 
@@ -32,7 +33,10 @@ class PreparedLesson:
 
 
 def prepare(runtime, topic, review):
-    seed, first, pair = position(topic)
+    if topic == "duel":
+        seed, first, pair = SEED, "A", (student_deck(DUEL), *opponent_decks(DUEL))
+    else:
+        seed, first, pair = position(topic)
     pin = _catalog_file_pin(runtime.card_db)
     if not pin:
         return None

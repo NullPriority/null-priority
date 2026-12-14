@@ -23,8 +23,8 @@ export function progress(guestId:string) {
 export function boardTopic(token?: string): Topic | undefined {
   return order.find(key => key === token);
 }
-const warming = new Map<Topic,Promise<void>>();
-export function preparePosition(key:Topic) {
+const warming = new Map<Topic | "duel",Promise<void>>();
+export function preparePosition(key:Topic | "duel") {
   if(warming.has(key))return;
   // The server constructs only an anonymous position. Start still owns
   // the new game, visibility checks, room and subscription.

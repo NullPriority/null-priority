@@ -17,7 +17,7 @@ from quorune.session import PreparedDeckRules
 
 from .community_games import describe_game_open_status
 from .deck_readiness import has_integrity_blocker
-from .guided_practice import COURSES, TABLE, opponent_decks
+from .guided_practice import COURSES, DUEL, TABLE, opponent_decks
 from .lesson_warmup import LessonPool
 from .lesson_positions import RECIPES, TOPICS, position
 from .practice import (
@@ -41,6 +41,8 @@ class _Runtime(RequestRuntime, Protocol):
     lesson_pool: LessonPool
     room_rules: RoomRulesWarmup
     settings: _Settings
+
+    def spawn(self, coroutine: Any, *, name: str) -> None: ...
 
     def retained_card_databases(self) -> Iterable[CardDatabase]: ...
 
@@ -86,6 +88,14 @@ def _current_owner(runtime: _Runtime, request: Request, owner: str) -> None:
         raise StoreForbidden("The practice session changed.")
 
 
+async def prepare_first_duel(runtime: _Runtime) -> None:
+    try:
+        await runtime.lesson_pool.warm(runtime, "duel", _review_deck)
+    except (StoreConflict, CardProgramSourceMismatch, KeyError, ValueError, OSError):
+        # The normal start path reports unavailable or invalid catalog data.
+        return
+
+
 def register_practice_routes(app: FastAPI) -> None:
     @app.get("/api/v1/me/practice")
     def owner_practice(
@@ -120,7 +130,7 @@ def register_practice_routes(app: FastAPI) -> None:
 
     @app.post("/api/v1/me/practice/learn/{lesson}/prepare", dependencies=[Depends(_csrf)])
     async def prepare_position(
-        lesson: Annotated[str, Path(pattern="^(" + "|".join(TOPICS) + ")$")],
+        lesson: Annotated[str, Path(pattern="^(duel|" + "|".join(TOPICS) + ")$")],
         request: Request, guest=Depends(_guest), runtime=Depends(_runtime),
     ) -> dict[str, bool]:
         _current_owner(runtime, request, guest["guest_id"])
@@ -167,9 +177,10 @@ def register_practice_routes(app: FastAPI) -> None:
                 semantic_policy="trusted_only", auto_pass_empty_priority=guided,
                 manual_active_main_phase=True, trace_level="debug",
             )
+            pool_key = "duel" if setup.opponent_recipe == DUEL else topic
             ready = await runtime.lesson_pool.take(
-                runtime, topic, (setup.deck, *opponents), setup.first_player, config,
-            ) if topic else None
+                runtime, pool_key, (setup.deck, *opponents), setup.first_player, config,
+            ) if pool_key else None
             reviews = ready.reviews if ready else await asyncio.gather(*(
                 asyncio.to_thread(_review_deck, runtime, deck, guided) for deck in (setup.deck, *opponents)
             ))
@@ -193,6 +204,8 @@ def register_practice_routes(app: FastAPI) -> None:
                 )
             finally:
                 close_unstarted_practice_room(runtime.store, room.room_id)
+            if pool_key == "duel" and ready:
+                runtime.spawn(prepare_first_duel(runtime), name="replenish-first-duel")
             return {"game_id": session.state.game_id, "room_id": room.room_id}
         except CardProgramSourceMismatch as exc:
             raise HTTPException(409, "Practice decks need a card data review.") from exc
