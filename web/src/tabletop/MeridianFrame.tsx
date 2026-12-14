@@ -405,7 +405,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
   const printRow = (row: CardPlacement) => prints.size
     ? { ...row, card: usePrint(row.card), partner: usePrint(row.partner) } : row;
   const publicPrints = new Map(layout.cards.flatMap(row => {
-    if ((row.zone && row.zone !== "gy") || row.relation || !row.card) return [];
+    if ((row.zone && row.zone !== "gy" && row.zone !== "ex") || row.relation || !row.card) return [];
     const members = row.stack?.length ? row.stack : [row.card];
     return members.flatMap(member => {
       const card = !member.faceDown ? usePrint(member) : undefined;

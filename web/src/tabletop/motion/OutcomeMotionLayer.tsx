@@ -3,12 +3,14 @@ import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } 
 import { bottomArrivalMs, departureNotice, planOutcomeCues, zoneShowsTransferCard, type OutcomeCue } from "./planOutcomeMotion";
 import { captureFans } from "./fanTravel";
 import { meridianCardBackImage } from "../cardBack";
+import { list, record } from "../../choices";
+import { visibleCardImageUrl } from "../../CardSurface";
 import styles from "./outcomeMotion.module.css";
 
 type Transfer = Extract<OutcomeCue, { kind: "transfer" }>;
 type PublicPrints = ReadonlyMap<string, {src: string}>;
 type Previous = { prints: PublicPrints; edition: string; motion: BoardMotion; layout?: object; renderer: "scene" | "flat"; cards: Map<string, DOMRect>; wells: Map<string, DOMRect> };
-type Effect = { release?: () => void; node: HTMLElement; animation: Animation; anchor?: HTMLElement; rect?: DOMRect; transfer?: Transfer };
+type Effect = { advance?: () => Animation | undefined; valid?: (motion: BoardMotion) => boolean; release?: () => void; node: HTMLElement; animation: Animation; anchor?: HTMLElement; rect?: DOMRect; transfer?: Transfer };
 
 const transferNames = { bf: "the battlefield", gy: "the graveyard", ex: "exile", cmd: "the command zone" };
 
@@ -112,6 +114,74 @@ function anchored(effect: Effect) {
   if (!anchor.isConnected) return false;
   const position = anchor.getBoundingClientRect();
   return position.x === rect.x && position.y === rect.y && position.width === rect.width && position.height === rect.height;
+}
+
+// Keep both wells mounted and interactive. Only their painted faces and
+// counters trail the projection. One moving node bounds even a long exile.
+function exileSeries(layer: DocumentFragment, root: HTMLElement, previous: Previous, current: BoardMotion,
+  moves: Transfer[], prints: PublicPrints): Effect | undefined {
+  const seat = moves[0].to.seat;
+  const source = seatAnchor(root, seat, "[data-zone-well='gy']");
+  const anchor = seatAnchor(root, seat, "[data-zone-well='ex']");
+  const from = source?.getBoundingClientRect(), to = anchor?.getBoundingClientRect();
+  if (!source || !anchor || !from?.width || !to?.width || overlaps(from, to)) return;
+  const table = root.getBoundingClientRect();
+  const player = (m: BoardMotion) => record(record(m.view.state.players)[seat]);
+  const count = (m: BoardMotion, zone: "gy" | "ex") => Number(player(m)[zone + "_n"] ?? list(player(m)[zone]).length);
+  const grave = count(previous.motion, "gy"), exile = count(previous.motion, "ex");
+  const top = list(player(previous.motion).ex).map(record).find(card => !card.fd && card.n && card.n !== "?");
+  const valid = (m: BoardMotion) => (!top || zoneShowsTransferCard(m.view.state.players, moves[0].to, String(top.id)))
+    && count(m, "gy") === grave - moves.length && count(m, "ex") === exile + moves.length
+    && moves.every(move => zoneShowsTransferCard(m.view.state.players, move.to, move.ref));
+  if (!valid(current)) return;
+  const refs = new Set(moves.map(move => move.ref));
+  const cards = list(player(previous.motion).gy).map(record).reverse().filter(c => refs.has(String(c.id)));
+  if (cards.length !== moves.length || cards.some(card => card.fd || card.phased_out || !card.n || card.n === "?")) return;
+  const node = root.ownerDocument.createElement("div");
+  node.dataset.exileSeries = seat;
+  layer.append(node);
+  function tile(rect: DOMRect, zone?: string) {
+    const card = root.ownerDocument.createElement("div");
+    card.className = styles.pileCard;
+    if (zone) card.dataset.pileLabel = zone;
+    Object.assign(card.style, box(rect, table));
+    node.append(card);
+    return card;
+  }
+  const left = tile(from, "Grave"), right = tile(to, "Exile"), flying = tile(from);
+  flying.dataset.outcome = "transfer";
+  flying.dataset.outcomeFrom = "gy";
+  flying.dataset.outcomeTo = "ex";
+  flying.dataset.outcomeTravel = "true";
+  function paint(tile: HTMLElement, card?: ReturnType<typeof record>) {
+    const ref = String(card?.id);
+    const image = card && (previous.prints.get(ref)?.src ?? prints.get(ref)?.src ??
+      (!previous.edition ? visibleCardImageUrl(card, "png", current.view, 976) : undefined));
+    tile.style.backgroundImage = image ? "url(" + JSON.stringify(image) + ")" : "";
+    tile.textContent = !image && card ? String(card.n) : "";
+  }
+  const x = to.left - from.left, y = to.top - from.top;
+  const arc = y * .48 - from.height * .24;
+  const scale = to.width / from.width + "," + to.height / from.height;
+  let index = 0;
+  function advance() {
+    // Lift the top card first. The destination keeps its prior face until
+    // the first contact, and never starts counting from an empty pile.
+    paint(right, index ? cards[index - 1] : top);
+    right.dataset.pileCount = String(exile + index);
+    if (index === cards.length) return;
+    paint(flying, cards[index]);
+    flying.dataset.outcomeRef = String(cards[index].id);
+    index++;
+    paint(left, cards[index]);
+    left.dataset.pileCount = String(grave - index);
+    return flying.animate([
+      { transform: "translate(0,0)" },
+      { transform: `translate(${x * .48}px,${arc}px) rotate(${Math.sign(x) * 7}deg) scale(1.13)`, offset: .48 },
+      { transform: `translate(${x}px,${y}px) scale(${scale})` },
+    ], { duration: Math.max(42, Math.min(170, 2200 / cards.length)), easing: "ease-in-out", fill: "both" });
+  }
+  return { node, animation: advance()!, anchor, rect: to, advance, valid };
 }
 
 function playTransfer(layer: DocumentFragment, root: HTMLElement, table: DOMRect, previous: Previous,
@@ -393,7 +463,8 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
         effects.current.delete(key);
         continue;
       }
-      const revoked = transfer && !zoneShowsTransferCard(motion.view.state.players, transfer.to, transfer.ref);
+      const revoked = (transfer && !zoneShowsTransferCard(motion.view.state.players, transfer.to, transfer.ref))
+        || (effect.valid && !effect.valid(motion));
       if (!departed && !revoked && anchored(effect)) continue;
       discard(effect);
       effects.current.delete(key);
@@ -412,9 +483,22 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
     // effect at a time forces another style and layout pass for the next
     // graveyard, which can stall the first frame of a board wipe.
     const batch = layer.ownerDocument.createDocumentFragment();
+    const exiles = new Map<string, Transfer[]>();
+    for (const cue of cues) if (cue.kind === "transfer" && cue.from.zone === "gy" && cue.to.zone === "ex"
+      && cue.from.seat === cue.to.seat) {
+      const group = exiles.get(cue.to.seat) ?? [];
+      group.push(cue);
+      exiles.set(cue.to.seat, group);
+    }
     for (const cue of cues) {
       if (rendered >= 12) break;
-      const started = play(batch, root, previous, cue, reduced, occupied, prints, sleeves);
+      const group = cue.kind === "transfer" && exiles.get(cue.to.seat);
+      let started: Array<[string, Effect]>;
+      if (group && cue.kind === "transfer" && group.includes(cue)) {
+        if (group[0] !== cue) continue;
+        const series = !reduced && exileSeries(batch, root, previous, motion, group, prints);
+        started = series ? [["exile:" + group[0].to.seat, series]] : playTransfer(batch, root, root.getBoundingClientRect(), previous, group[0], reduced);
+      } else started = play(batch, root, previous, cue, reduced, occupied, prints, sleeves);
       for (const [key, effect] of started) {
         const old = effects.current.get(key);
         if (old) discard(old);
@@ -427,13 +511,21 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
           effect.release = () => onBottomFlight(undefined);
         }
         effects.current.set(key, effect);
-        effect.animation.onfinish = () => {
+        const finish = () => {
           if (effects.current.get(key) === effect) {
+            const next = effect.advance?.();
+            if (next) {
+              effect.animation.cancel();
+              effect.animation = next;
+              next.onfinish = finish;
+              return;
+            }
             releaseArrival(effect);
             effects.current.delete(key);
           }
           effect.node.remove();
         };
+        effect.animation.onfinish = finish;
       }
       if (!started.length) continue;
       rendered++;

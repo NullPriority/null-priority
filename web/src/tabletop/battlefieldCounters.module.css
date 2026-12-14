@@ -37,10 +37,10 @@
   max-inline-size: 86%;
   justify-items: end;
 }
-.counterRail[data-abbreviated] b {
+.counterRail b[data-battlefield-counter]:not([data-battlefield-counter="lore"]) {
   display: inline-flex;
   align-items: center;
-  gap: .18em;
+  gap: .05em;
   box-sizing: border-box;
   line-height: 1.1;
 }
@@ -137,12 +137,9 @@
   .loreMark, .loreMark > span { clip-path: none; background: Canvas; color: CanvasText; }
   .loreMark { outline: 2px solid CanvasText; border-radius: 25%; }
 }
-.counterRail .statCount {
-  display: inline-block;
-  padding: .08em .18em;
-  border-radius: .22em;
-  margin-left: .25em;
-  background: #041419aa;
-  color: white;
-  font-size: .92em;
+
+[data-board-nav-key]:has(> [data-power-toughness]) .counterRail[data-abbreviated] b[data-dense-count] {
+  font-size: clamp(8px, 8cqmin, 14px);
+  padding-inline: 1px;
+  letter-spacing: -.04em;
 }

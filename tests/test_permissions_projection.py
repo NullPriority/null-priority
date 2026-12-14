@@ -641,6 +641,25 @@ class ProjectionCollectionTests(unittest.TestCase):
                 self.assertNotIn("motion", json.dumps(projector.event_page("spectator")))
         self.assertEqual(before, authoritative_state_hash(state))
 
+    def test_graveyard_exile_set_only_animates_public_cards_committed_to_the_same_seat(self):
+        from quorune.event_motion_projection import PublicZonePosition, attach_public_zone_transfers
+
+        players = {seat: PlayerState(seat, seat) for seat in "AB"}
+        ids = ["shown", "hidden", "replaced", "moved-twice"]
+        event = Event(1, 6, 2, "A", "precombat_main", "main", "A", "effect.public_zone_move_set", "Moved",
+                      {"origin": "graveyard", "requested_destination": "exile", "affected_count": len(ids)},
+                      changed_objects=ids, changed_players=["B"], visibility=["A", "B", "spectator"], importance=2)
+        state = GameState("bog", GameConfig(), players, {}, {}, {}, list(players), None, None,
+                          turn_sequence=2, revision=6, events=[event], event_sequence=1)
+        before = {oid: PublicZonePosition("B" + str(i), "B", "graveyard", 1) for i, oid in enumerate(ids)}
+        after = {"shown": PublicZonePosition("B0", "B", "exile", 2),
+                 "replaced": PublicZonePosition("B2", "B", "command", 2),
+                 "moved-twice": PublicZonePosition("B3", "B", "exile", 3)}
+        row = {"id": 1, "c": event.code, "pub": True}
+        attach_public_zone_transfers(state, [row], before, after)
+        self.assertEqual({"v": 1, "kind": "transfer_set", "from": "gy", "to": "ex",
+                          "cards": [{"ref": "B0", "seat": "B"}]}, row["motion"])
+
     def test_public_set_motion_checks_both_cursors_and_the_committed_destination(self):
         db, _, _ = load_assets()
         print_record = db.lookup("Memnite", fuzzy=False)

@@ -150,7 +150,7 @@ export function InspectorCardBadges({ keywords, counters, stats, damage }: {
       </div>)}
     {(markedDamage > 0 || activeCounters.length > 0) && <div className="inspector-print-counters">
       {markedDamage > 0 && <b className="inspector-print-damage">{markedDamage} damage</b>}
-      {activeCounters.slice(0, 3).map(([name, count]) => <b key={name} data-printed-counter={name}>{count} × {name}</b>)}
+      {activeCounters.slice(0, 3).map(([name, count]) => <b key={name} data-printed-counter={name}><CounterSymbol name={name}/>{count}</b>)}
       {activeCounters.length > 3 && <b>+{activeCounters.length - 3}</b>}
     </div>}
     {defense !== undefined && <div className="inspector-print-defense" data-current-defense={defense}>
@@ -163,7 +163,78 @@ export function InspectorCardBadges({ keywords, counters, stats, damage }: {
   </div>;
 }
 
+const emblems = new Map([
+  ["invitation", "M1 2h14L8 8ZM0 4l8 7 8-7v10H0Z"],
+  ["+1/+1", "M8 0l8 8H11v7H5V8H0Z"],
+  ["-1/-1", "M8 16l8-8H11V1H5v7H0Z"],
+  ["time", "M2 0h12v3L9 8l5 5v3H2v-3l5-5-5-5ZM5 2l3 3 3-3ZM5 14h6l-3-3Z"],
+  ["oil", "M8 0Q2 7 2 10a6 6 0 0 0 12 0Q14 7 8 0M4 9q0 5 4 5v-2L6 9Z"],
+  ["quest", "M2 0h2v16H2ZM5 1h10l-3 4 3 4H5Z"],
+  ["finality", "M0 7 7 0v5L5 7l3 4 3-4-2-2V0l7 7-8 9Z"],
+  ["level", "M0 6l8-6 8 6v3L8 4 0 9ZM0 13l8-6 8 6v3l-8-5-8 5Z"],
+  ["age", "M8 0a8 8 0 1 0 .01 0M7 2h2v5l4 3-1 2-5-4Z"],
+  ["lore", "M0 1q5 0 7 2v12q-2-2-7-2ZM16 1q-5 0-7 2v12q2-2 7-2Z"],
+  ["charge", "M10 0 2 9h5l-1 7 8-10H9Z"],
+  ["shield", "M8 0 1 3v4c0 4 3 7 7 9 4-2 7-5 7-9V3ZM8 3v10c-2-1-4-3-4-6V5Z"],
+  ["stun", "M8 0l1.7 4.5L14 2l-2.5 4L16 8l-4.5 1.6L14 14l-4.3-2.3L8 16l-1.7-4.3L2 14l2.3-4.4L0 8l4.3-2L2 2l4.3 2.5Z"],
+]);
+
+// Distinguish catalog markers that share initials, e.g. spore and spark.
+// Unrecognized markers still have a seal and their full accessible name.
+const counterSeals: Record<string, string> = {
+  "arrow": "AO", "arrowhead": "AW", "awakening": "AA", "bargle": "BE", "blaze": "BZ",
+  "blessing": "BS", "blight": "BG", "bloodline": "LD", "bloodstain": "BT", "bore": "BR",
+  "bounty": "BU", "brain": "BN", "bribery": "BB", "brick": "BI", "burden": "BD",
+  "carrion": "CI", "chorus": "HS", "collection": "OL", "component": "CM", "conqueror": "CQ",
+  "contested": "ON", "contract": "CT", "control": "CN", "corpse": "CP", "corruption": "OP",
+  "credit": "CD", "crystal": "CY", "currency": "CC", "curse": "CS", "death": "DT",
+  "deceit": "DC", "depletion": "DL", "descent": "DS", "despair": "DP", "devotion": "DV",
+  "discovery": "DY", "dream": "DM", "elixir": "EI", "enlightened": "EH", "experience": "EP",
+  "eyestalk": "EE", "fate": "FT", "feather": "FH", "feeding": "FD", "fellowship": "FW",
+  "filibuster": "FB", "film": "FL", "flame": "FM", "flood": "FO", "foreshadow": "FS",
+  "fungus": "FG", "funk": "FN", "fury": "FR", "glass": "GA", "glyph": "GY",
+  "growth": "GW", "harmony": "HM", "hatching": "HT", "hatchling": "HC", "healing": "HL",
+  "hone": "HN", "hoofprint": "HF", "hope": "HP", "hour": "HR", "hourglass": "OU",
+  "hunger": "HG", "incarnation": "IA", "incubation": "IU", "infection": "IF", "influence": "IL",
+  "ingenuity": "IG", "ingredient": "IR", "intervention": "IT", "invasion": "IV", "kick": "KC",
+  "knickknack": "KK", "landmark": "LN", "magnet": "AG", "manabond": "MB", "manifestation": "MF",
+  "mannequin": "MQ", "matrix": "MT", "midway": "MD", "mine": "MN", "mining": "MG",
+  "mire": "MR", "muster": "MS", "necrodermis": "NC", "nest": "NS", "page": "PG",
+  "palliation": "AL", "paralyzation": "PZ", "pause": "PS", "peace": "PC", "petrification": "PF",
+  "phylactery": "HY", "plague": "LA", "plot": "PO", "point": "PN", "poison": "OI",
+  "polyp": "PY", "possession": "OS", "pressure": "RR", "primeval": "PM", "promotion": "RM",
+  "rally": "RL", "rebuilding": "RB", "recording": "RC", "refine": "RF", "rejection": "RJ",
+  "release": "RS", "reprieve": "RP", "resonance": "RN", "revival": "RV", "ritual": "RT",
+  "saurian": "SN", "scroll": "CL", "shadow": "SW", "shell": "HE", "shoe": "SE",
+  "shred": "SD", "silver": "SV", "skewer": "KE", "sleep": "LE", "sleight": "LI",
+  "slumber": "SM", "soot": "ST", "spark": "SK", "spell": "EL", "spite": "PT",
+  "spooky": "PK", "stall": "TL", "stash": "SA", "storage": "SG", "story": "SR",
+  "strife": "SF", "stroopwafel": "TP", "study": "SU", "style": "SY", "supply": "UP",
+  "suspect": "SS", "takeover": "TV", "taste": "TS", "third-degree-burn": "TD", "ticket": "TC",
+  "token": "TK", "traffic": "TF", "training": "TN", "transformation": "TM", "treasure": "TE",
+  "unlock": "UL", "velocity": "VL", "vitality": "VT", "void": "VI", "vortex": "VR",
+  "voyage": "VY", "winch": "WC", "wind": "WN",
+};
+
+export function CounterSymbol({ name }: { name: string }) {
+  const path = emblems.get(name);
+  const glyph = abilityGlyph(name);
+  if (!path && glyph) return <i className={"ms ms-ability-" + glyph} aria-hidden="true" />;
+  if (!path) {
+    const code = Object.hasOwn(counterSeals, name) ? counterSeals[name]
+      : name.includes("/") ? name.replaceAll(/[+/]/g, "").replaceAll("-", "−")
+      : name.match(/\d+$/)?.[0] ?? name.slice(0, 2).toUpperCase();
+    return <span data-counter-symbol={name} data-counter-seal={code} aria-hidden="true"/>;
+  }
+  return <svg data-counter-symbol={name} width="1em" height="1em" style={{verticalAlign:"-.13em", marginInlineEnd:".12em"}}
+    viewBox="0 0 16 16" aria-hidden="true">
+    <path fill="currentColor" fillRule="evenodd" d={path}/>
+  </svg>;
+}
+
 const standardCounterDetails: Record<string, string> = {
+  invitation: "Wedding Announcement checks for three or more invitations as its end-step ability resolves, then transforms if it has enough.",
+  charge: "The card’s abilities say how to add or spend charges.",
   lore: "On a Saga, adding lore triggers the chapter abilities it reaches.",
   loyalty: "On a planeswalker, tracks loyalty. At zero loyalty it goes to its owner's graveyard.",
   defense: "On a battle, tracks defense. Damage to it removes that many defense counters.",
@@ -245,6 +316,7 @@ export function CardConditions({ view, stats, damage, damageSources, tapped, sic
       {reasons.length > 0 ? <span className="stat-deltas">{reasons.map(({reason, amount, count}, index) => {
         const label = (count > 1 ? count + " × " : "") + statReason(reason);
         return <ChangeText key={index} view={view} reason={reason} label={label} stat>
+          {reason.operation === "counters" && !!reason.counter && <CounterSymbol name={String(reason.counter)}/>}
           {count > 1 && <small>{count} × </small>}{amount || (reason.operation === "set_power_toughness" ? "Base " + reason.p + "/" + reason.q : statReason({...reason,source:null,duration:null}))}
         </ChangeText>;
       })}</span>
@@ -281,12 +353,13 @@ export function CardConditions({ view, stats, damage, damageSources, tapped, sic
                 label={count + " × " + statReason(reason)}>{count > 1 && <small>{count} × </small>}{amount}</ChangeText>)}
             </li>;
           return <li className="card-inspector-counter" key={name} data-counter-name={name}>
-            {name === "loyalty" ? <LoyaltyIcon value={count} current />
-              : name === "defense" ? <DefenseIcon value={count} /> : <>
-            <span className="card-inspector-counter-count">{count} ×</span>
+            {name === "loyalty" || name === "defense" ? <span title={info?.detail}>
+              {name === "loyalty" ? <LoyaltyIcon value={count} current /> : <DefenseIcon value={count} />}
+              <span className="stat-accessible">{info?.detail}</span>
+            </span> : <>
+            <span className="card-inspector-counter-count"><CounterSymbol name={name}/>{count} ×</span>
             <span className="card-inspector-counter-content">
               <span className="card-inspector-counter-name">
-                {info?.glyph && <i className={`ms ms-ability-${info.glyph}`} aria-hidden="true" />}
                 <strong>{name}</strong>
               </span>
               {info?.detail && !compact && <span className="card-inspector-counter-detail">{info.detail}</span>}

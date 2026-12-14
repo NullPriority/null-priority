@@ -598,7 +598,8 @@ def _attach_departure_set(
         return
     details = event.details
     destroying = event.code == "effect.permanent.destroy_set"
-    if not destroying and (details.get("origin") != "battlefield" or details.get("requested_destination") != "exile"):
+    source = "battlefield" if destroying else details.get("origin")
+    if not destroying and (source not in ("battlefield", "graveyard") or details.get("requested_destination") != "exile"):
         return
     ids = event.changed_objects
     if (not ids or type(details.get("affected_count")) is not int
@@ -629,12 +630,19 @@ def _attach_departure_set(
     cards = []
     for oid in ids:
         origin, destination = previous.get(oid), current.get(oid)
-        if (not origin or origin.zone != "battlefield" or not destination or destination.zone != target
+        if (not origin or origin.zone != source or not destination or destination.zone != target
                 or origin.ref != destination.ref or destination.counter != origin.counter + 1):
             continue
-        cards.append({"ref": destination.ref, "seat": destination.seat, "to": _MOTION_PUBLIC_PILES[target]})
+        if source == "graveyard":
+            if origin.seat == destination.seat:
+                cards.append({"ref": destination.ref, "seat": destination.seat})
+        else:
+            cards.append({"ref": destination.ref, "seat": destination.seat, "to": _MOTION_PUBLIC_PILES[target]})
     if 0 < len(cards) <= 128:
-        row["departure_cues"] = {"v": 1, "cards": cards}
+        if source == "graveyard":
+            row["motion"] = {"v": 1, "kind": "transfer_set", "from": "gy", "to": "ex", "cards": cards}
+        else:
+            row["departure_cues"] = {"v": 1, "cards": cards}
 
 
 def attach_public_zone_transfers(

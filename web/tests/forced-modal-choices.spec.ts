@@ -3767,7 +3767,51 @@ test("@browser-rules @T26 pauses for selected attacks and targets, ignores chang
   expect(fixture.commands.map(command => command.decision_id)).toEqual(["arm", "target", "attack", "changed"]);
 });
 
-test("@browser-rules @T26 pass until my turn crosses new spells, save effects, new targets and activations without configured stops", async ({page}) => {
+for (const mode of ["pass until my turn", "auto-pass with optional activations"]) {
+  test("@browser-rules @T26 protects a targeted artifact creature with an offered library move during " + mode, async ({ page }) => {
+    const autoPass = mode !== "pass until my turn";
+    const fixture = await table(page, { autoPass, passWithOptionalActivations: autoPass }, "B", "/tabletop");
+    fixture.enableFastEmptyPriority();
+    const golem = { id: "A1", n: "Epitaph Golem", t: "Artifact Creature — Golem", p: 3, q: 5 };
+    const stylus = { id: "A2", n: "Tel-Jilad Stylus", t: "Artifact" };
+    const threat = { id: "S1", kind: "activated_ability", ctl: "B", label: "Seal of Cleansing — Destroy target artifact or enchantment.",
+      targets: [golem.id] };
+    const priority = (id: string, refs: string[]): Decision => ({
+      id, kind: "priority", actor: "A", sim: 0, allow: ["pass", "activate"], cap: "cap:" + id, ctx: {},
+      legal_actions: [{ id: "pass", action: "pass" }, {
+        id: "activate:A2:ab1", action: "activate", source: stylus.id, cost_summary: { tap: 1 },
+        label: "Tel-Jilad Stylus — Put target permanent you own on the bottom of your library.",
+        form: { v: 1, fields: [{ name: "targets", control: "targets", required: true,
+          schema: { groups: [{ id: "target_0", min: 1, max: 1, legal_refs: refs }] } }], submit_label: "Activate" },
+      }],
+    });
+    const refs = [golem.id, stylus.id];
+    await fixture.publish(priority("arm", refs), "active", [], [golem, stylus]);
+    if (!autoPass) await page.getByRole("button", { name: "Pass until my turn", exact: true }).click();
+    await expect.poll(() => fixture.commands.length).toBe(1);
+    await fixture.publish(priority("save", refs), "active", [threat], [golem, stylus]);
+    await expect(page.getByTestId("priority-label")).toHaveText("Possible response to protect Epitaph Golem");
+    expect(fixture.commands).toHaveLength(1);
+    await page.getByTestId("action-pass").click();
+    await expect.poll(() => fixture.commands.length).toBe(2);
+    await fixture.publish(priority("wrong-target", [stylus.id]), "active", [{ ...threat, id: "S2" }], [golem, stylus]);
+    await expect.poll(() => fixture.commands.map(c => c.decision_id)).toEqual(["arm", "save", "wrong-target"]);
+    const alternate = priority("intersect", refs);
+    alternate.legal_actions[1].label = "Exile target creature you control, then return it to the battlefield.";
+    await fixture.publish(alternate, "active", [{ ...threat, id: "S3", kind: "triggered_ability",
+      label: "Exile target creature." }], [golem, stylus]);
+    await expect(page.getByTestId("priority-label")).toHaveText("Can respond for Epitaph Golem");
+    expect(fixture.commands).toHaveLength(3);
+    await page.getByTestId("action-pass").click();
+    await expect.poll(() => fixture.commands.length).toBe(4);
+    const buff = priority("buff", refs);
+    buff.legal_actions[1].label = "Target creature gets +2/+2 until end of turn.";
+    await fixture.publish(buff, "active", [{ ...threat, id: "S4", label: "Exile target creature." }], [golem, stylus]);
+    await expect.poll(() => fixture.commands.length).toBe(5);
+  });
+}
+
+test("@browser-rules @T26 pass until my turn pauses for legal saves and resumes over routine offers without configured stops", async ({page}) => {
   const fixture = await table(page, { autoPass:false }, "B", "/tabletop");
   fixture.enableFastEmptyPriority();
   const creature = {id:"A17",n:"Ally",t:"Creature",p:2,q:2};
@@ -3783,10 +3827,13 @@ test("@browser-rules @T26 pass until my turn crosses new spells, save effects, n
   const reply = (id:string):Decision => ({...starting,id,ctx:{counterable_spells:["S19"]},
     allow:["pass","activate","cast"],legal_actions:[...starting.legal_actions,cast]});
   await fixture.publish(reply("protection"),"active",[removal],[creature],[],[spell]);
+  await expect(page.getByTestId("priority-label")).toHaveText("Possible response to protect Ally");
+  expect(fixture.commands).toHaveLength(1);
+  await page.getByTestId("action-pass").click();
   await expect.poll(()=>fixture.commands.length).toBe(2);
   fixture.showTurn("C","combat","declare_attackers",2);
   fixture.showCombat({atk:{C6:"A"}});
-  await fixture.publish(reply("attack"),"active",[{...removal,kind:"triggered_ability",id:"S20"}],[creature],[],[spell]);
+  await fixture.publish(reply("attack"),"active",[{...removal,kind:"triggered_ability",id:"S20",targets:["B9"]}],[creature],[],[spell]);
   await expect.poll(()=>fixture.commands.length).toBe(3);
   const decision = modal("required",[{name:"objects",control:"refs",label:"Choose",minimum:1,maximum:1,
     required:true,options:[{value:"first",label:"First"},{value:"second",label:"Second"}]}],"choose_cards");
@@ -6844,6 +6891,53 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
   });
 }
 
+test("@browser-rules @T15 graveyard exiles keep both wells and land one card at a time", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const field = page.getByTestId("meridian-field");
+  const cards = (seat: string) => [1,2,3].map(n => ({ id: seat + n, n: "Relic " + n, t: "Artifact" }));
+  const prior = [{ id: "B9", n: "Previously exiled", t: "Artifact" }];
+  const event = (id: number, seat: string) => ({ id, c: "effect.public_zone_move_set", pub: true, a: "A",
+    motion: { v: 1, kind: "transfer_set", from: "gy", to: "ex", cards: cards(seat).map(c => ({seat, ref:c.id})) } });
+  const publish = (moved: boolean) => {
+    fixture.setLocalZones({ gy: moved ? [] : cards("A"), ex: moved ? cards("A") : [], lib_n: 80 });
+    return fixture.publish(null, "active", [], [], [], [], { lib_n: 81, gy: moved ? [] : cards("B"),
+      ex: moved ? [...prior, ...cards("B")] : prior });
+  };
+  await publish(false);
+  await expect(field.getByTestId("zone-B-exile")).toHaveAccessibleName("Exile 1");
+  await expect(field.locator("canvas[data-environment]")).toBeVisible();
+  await field.evaluate(root => {
+    const log: Record<string,string[]> = { A: [], B: [] };
+    (window as Window & { exileLog?: typeof log }).exileLog = log;
+    new MutationObserver(() => {
+      for (const node of root.querySelectorAll<HTMLElement>("[data-exile-series]")) {
+        const entries = log[node.dataset.exileSeries!];
+        const moving = node.querySelectorAll<HTMLElement>("[data-outcome=transfer]");
+        const count = node.querySelector<HTMLElement>("[data-pile-label=Exile]")?.dataset.pileCount;
+        const value = [moving.length,moving[0]?.dataset.outcomeRef,count].join("/");
+        if (entries.at(-1) !== value) entries.push(value);
+      }
+    }).observe(root,{ childList:true, subtree:true, attributes:true, attributeFilter:["data-outcome-ref"] });
+  });
+  fixture.showMotionEvents([event(1,"A"),event(2,"B")]);
+  await publishOnFreshFrames(page, () => publish(true));
+  const log = () => page.evaluate(() => (window as Window & { exileLog?: Record<string,string[]> }).exileLog);
+  const expected = { A:["1/A3/0","1/A2/1","1/A1/2"], B:["1/B3/1","1/B2/2","1/B1/3"] };
+  await expect.poll(log).toEqual(expected);
+  await expect(field.locator("[data-exile-series]")).toHaveCount(0);
+  await expect(field.getByTestId("zone-B-exile")).toHaveAccessibleName("Exile 4");
+  await expect(field.getByTestId("zone-A-exile")).toHaveAccessibleName("Exile 3");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await publish(false);
+  fixture.showMotionEvents([event(3,"A"),event(4,"B")]);
+  await publish(true);
+  await expect(field.locator("[data-exile-series]")).toHaveCount(0);
+  expect(await log()).toEqual(expected);
+  expect(fixture.commands).toHaveLength(0);
+});
+
 test("@browser-rules @T15 opponent damage and life loss use distinct 3D and contact cues in a duel", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -9511,8 +9605,9 @@ test("@browser-lifecycle @T22 fits signed and mixed counters above stats on a cr
   const field=page.getByTestId("meridian-field");
   const cards=field.locator('[data-seat="B"] [data-scene-key]:has([data-battlefield-counters])');
   await expect(cards).toHaveCount(9);
-  await expect(cards.locator('[data-battlefield-counter="+1/+1"]').first()).toHaveText(/^(?:\+1\/\+1×3|\+3)$/);
-  await expect(field.locator('[data-scene-key="B21"] [data-battlefield-counter]')).toHaveText(/^(?:-1\/-1×2|−2)$/);
+  await expect(cards.locator('[data-battlefield-counter="+1/+1"]').first()).toHaveText("3");
+  await expect(cards.locator('[data-counter-symbol="+1/+1"]').first()).toBeVisible();
+  await expect(field.locator('[data-scene-key="B21"] [data-battlefield-counter]')).toHaveText("2");
   await expect(field.locator('[data-scene-key="B23"]')).toHaveAccessibleDescription(/128671 -1[/]-1 counters/);
   const tapped=field.locator('[data-scene-key="B25"]');
   await expect(tapped).toHaveAccessibleDescription(/11 charge counters.*5 shield counters.*2 stun counters/);
@@ -9530,6 +9625,18 @@ test("@browser-lifecycle @T22 fits signed and mixed counters above stats on a cr
   expect(fixture.commands).toHaveLength(0);
 });
 
+test("@browser-lifecycle @T22 explains the invitation emblem in the card viewer", async ({ page }) => {
+  const fixture = await table(page, {}, "A", "/tabletop");
+  await fixture.publish(null, "active", [], [{id:"A91", n:"Wedding Announcement", t:"Enchantment", ctr:{invitation:1}}], []);
+  const card = page.getByTestId("own-battlefield").getByRole("button", {name:"Inspect Wedding Announcement"});
+  await expect(card.locator('[data-battlefield-counter="invitation"]')).toHaveText("1");
+  await expect(card.locator('[data-counter-symbol="invitation"]')).toBeVisible();
+  await card.focus();
+  const viewer = page.getByRole("region", { name: "Card viewer", exact: true });
+  await expect(viewer.locator('[data-counter-name="invitation"]')).toContainText("invitation");
+  await expect(viewer.locator('[data-counter-name="invitation"] svg')).toBeVisible();
+});
+
 test("@browser-lifecycle @T22 keeps exact dense counters, damage and negative stats available", async ({ page }, info) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, {}, "A", "/tabletop");
@@ -9543,14 +9650,14 @@ test("@browser-lifecycle @T22 keeps exact dense counters, damage and negative st
   await expect(slab).toBeVisible();
   await expect(slab).toHaveAccessibleDescription(/Power and toughness -1\/0\. 11 damage marked\. 123456 charge counters/);
   // At a laptop width the charge emblem and one aggregate conserve the
-  // art. The larger desktop restores two explicit types and full names.
+  // art. The larger desktop restores two explicit types.
   await expect(slab.locator("[data-battlefield-counter]")).toHaveCount(1);
   await expect(slab.locator('[data-battlefield-counter="charge"]')).toHaveText("123k+");
   await expect(slab.locator('[data-battlefield-counter="charge"] svg')).toBeVisible();
   await expect(slab.locator("[data-counter-overflow]")).toHaveText("+19");
   await page.setViewportSize({width:2560,height:1440});
   await expect(slab.locator("[data-battlefield-counter]")).toHaveCount(2);
-  await expect(slab.locator('[data-battlefield-counter="charge"]')).toHaveText("123k+ charge");
+  await expect(slab.locator('[data-battlefield-counter="charge"]')).toHaveText("123k+");
   await expect(slab.locator("[data-counter-overflow]")).toHaveText("+18 types");
   await expect(slab.locator("[data-remaining-toughness]")).toHaveText("0");
   const track = (await slab.locator("[data-battlefield-counters]").boundingBox())!;

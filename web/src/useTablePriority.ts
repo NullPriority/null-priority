@@ -23,7 +23,7 @@ import { usePriorityHoldSync } from "./table/session/usePriorityHoldSync";
 type PriorityObservation = PriorityActivity & { meridian?: MeridianPriorityActivity };
 type PriorityStopSelection = Pick<TablePreferences, "priorityStops" | "seatPriorityStops">;
 // The explicit off-turn shortcut yields optional responses until the
-// player's turn. A chosen stop or a required decision still suspends it.
+// player's turn. Chosen stops, legal saves and required choices suspend it.
 type TableTurnYield = TurnYieldScope & { stopsOnly?: boolean };
 type MatchStopDraft = { scope: string; stops: PriorityStopSelection; retainManualHold: boolean };
 
@@ -268,9 +268,12 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     ?? priorityActivityHold(previousActivity ?? activity, activity, {
       stack: !meridian && preferences.holdNewStack && !sourcePassing, graveyard: preferences.holdGraveyard,
     });
-  const protection = useMemo(() => !stopsOnly && (passingTurn || advancingPhase) && priority && view && ownSeat && stack[0]
+  // An unchanged activation can become urgent when a new stack item targets
+  // one of its legal objects. Recheck before honoring an earlier waiver.
+  const checkProtection = !resolvingStack && (activelyPassing || preferences.autoPass);
+  const protection = useMemo(() => checkProtection && priority && view && ownSeat && stack[0]
     ? possiblePermanentProtection(view, ownSeat, stack[0], view.decision?.legal_actions ?? []) : undefined,
-  [stopsOnly, passingTurn, advancingPhase, priority, view, ownSeat, stack]);
+  [checkProtection, priority, view, ownSeat, stack]);
   const protectionHold = protection && turnYield?.releasedThreat !== protection.key ? protection : undefined;
   const counterable = [...asList(decision?.ctx.counterable_spells),
     ...(meridian ? asList(decision?.ctx.counterable_abilities) : [])].filter((ref): ref is string => typeof ref === "string");
@@ -282,7 +285,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const counterHold = counterableItem ? `Can counter ${String(counterName)}` : undefined;
   const releasedPhase = passingTurn && turnYield?.releasedPoint === stopPoint || advancingPhase && phaseAdvance?.released === decisionKey;
   const configuredHold = (releasedPhase ? undefined : boundaryHold) ?? counterHold ?? activityHold
-    ?? (protectionHold ? `Possible response to protect ${protectionHold.name}` : undefined)
+    ?? protectionHold?.reason
     ?? (passingTurn && !stopsOnly ? stackInterruption || priorityPause || undefined : undefined);
   const autoMana = meridian && preferences.autoMana;
   // A reserved main phase is offered to the client even after the last play.

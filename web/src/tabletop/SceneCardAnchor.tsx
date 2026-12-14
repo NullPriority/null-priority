@@ -2,7 +2,7 @@ import { useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { placementHasAction, sceneArtworkKey, zoneNames, type CardPlacement, type SceneCard } from "./scene/boardLayout";
 import { meridianCardBackImage } from "./cardBack";
 import { faceTransform, LibraryWitness, visibleTop, type Witness } from "./LibraryWitness";
-import { battlefieldAbilities } from "../CardConditions";
+import { CounterSymbol } from "../CardConditions";
 import { DefenseIcon, LoyaltyIcon } from "../ManaText";
 import styles from "./meridianFrame.module.css";
 import marks from "./battlefieldCounters.module.css";
@@ -38,25 +38,6 @@ function loreMark(count: number) {
 
 function adjustment(name: string) {
   return name === "+1/+1" ? "+" : name === "-1/-1" ? "−" : undefined;
-}
-
-const emblems = new Map([
-  ["charge", "M10 0 2 9h5l-1 7 8-10H9Z"],
-  ["shield", "M8 0 1 3v4c0 4 3 7 7 9 4-2 7-5 7-9V3ZM8 3v10c-2-1-4-3-4-6V5Z"],
-  ["stun", "M8 0l1.7 4.5L14 2l-2.5 4L16 8l-4.5 1.6L14 14l-4.3-2.3L8 16l-1.7-4.3L2 14l2.3-4.4L0 8l4.3-2L2 2l4.3 2.5Z"],
-]);
-
-function counterMark(name: string, count: number, small: boolean) {
-  if (name === "lore") return loreMark(count);
-  const sign = adjustment(name);
-  if (sign && (count >= 100 || (small && count > 1))) return sign + compactCount(count).replace(/k\+$/, "k");
-  if (sign) return <>{name}{count > 1 && <span className={marks.statCount}>×{compactCount(count).replace(/k\+$/, "k")}</span>}</>;
-  if (!small) return compactCount(count) + " " + name;
-  const emblem = emblems.get(name);
-  const glyph = !emblem && battlefieldAbilities([name])[0]?.glyph;
-  return <>{compactCount(count)}{emblem
-    ? <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" fillRule="evenodd" d={emblem}/></svg>
-    : glyph ? <i className={"ms ms-ability-" + glyph}/> : " " + name.slice(0, 3)}</>;
 }
 
 function counterDescription([name, count]: readonly [string, number]) {
@@ -113,8 +94,7 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
   // A sideways card has space for a single row above its stats. Reserve
   // a second line only if damage and the stats leave enough space for it.
   const short = height < (damage ? 86 : 62);
-  // Dense rails also need room for the overflow label. A single
-  // counter can keep its name on a narrower card.
+  // Dense rails also need room for the overflow label.
   const compact = width < (counters.length > 2 ? 120 : 88) || short;
   const shown = compact && counters.length > 1 && (short || counters.length > 2) ? 1 : 2;
   const top = visibleTop(row, library);
@@ -213,8 +193,8 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
       data-stat-only={counters.length === 1 && !right.length && Boolean(adjustment(counters[0][0])) || undefined}
       data-lore-only={counters.length === 1 && counters[0][0] === "lore" && !abilities.length && stackCount < 2 || undefined}>
       {counters.slice(0, shown).map(([name, count]) => <b key={name} title={counterDescription([name, count])}
-        data-battlefield-counter={name}>
-        {counterMark(name, count, compact)}
+        data-battlefield-counter={name} data-dense-count={compact && count >= 100 || undefined}>
+        {name === "lore" ? loreMark(count) : <><CounterSymbol name={name}/>{compactCount(count)}</>}
       </b>)}
       {counters.length > shown && <b data-counter-overflow title={counters.slice(shown).map(counterDescription).join(", ")}>
         +{counters.length - shown}{!compact && (counters.length === 3 ? " type" : " types")}

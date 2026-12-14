@@ -148,6 +148,19 @@ function planPublicTransfers(events: ReadonlyArray<Record<string, JsonValue>>,
   const candidates = new Map<string, TransferCue | null>();
   for (const event of events) {
     const motion = record(event.motion);
+    if (event.c === "effect.public_zone_move_set" && motion.v === 1 && motion.kind === "transfer_set"
+        && motion.from === "gy" && motion.to === "ex") {
+      const cards = list(motion.cards);
+      if (cards.length > 128) continue;
+      for (const { ref, seat } of cards.map(record)) {
+        if (typeof ref !== "string" || typeof seat !== "string") continue;
+        const from = { seat, zone: "gy" } as const, to = { seat, zone: "ex" } as const;
+        if (!zoneShowsTransferCard(before, from, ref) || !zoneShowsTransferCard(after, to, ref)
+            || zoneShowsTransferCard(before, to, ref) || zoneShowsTransferCard(after, from, ref)) continue;
+        candidates.set(ref, candidates.has(ref) ? null : { kind: "transfer", ref, from, to });
+      }
+      continue;
+    }
     if (motion.v !== 1 || motion.kind !== "transfer" || typeof motion.ref !== "string"
       || (event.c !== "zone.move" && event.c !== "state.commander_zone")) continue;
     const { ref } = motion;
