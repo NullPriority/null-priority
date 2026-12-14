@@ -729,7 +729,7 @@ export function CardInspector({
         const url = cardImageUrl(value, imageSize, index, { preview });
         return url && <PrintedFacePreload key={url} url={url} inspector={inspector} />;
       })}
-      {!previewOnly && faces.length > 1 && (
+      {(!previewOnly || pinnedPreview) && !card.fd && faces.length > 1 && (
         <div className="face-switcher" aria-label="Card faces">
           {faces.map((candidate, index) => (
             <button

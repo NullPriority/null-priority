@@ -74,7 +74,7 @@
 .card-inspector-counter-name { display: flex; align-items: baseline; gap: .3rem; }
 .card-inspector-counter-name > strong { min-width: 0; }
 .card-inspector-counter-name > i { flex: 0 0 auto; color: var(--accent); }
-.card-inspector-counter-detail { color: var(--muted); }
+.card-inspector-counter-detail { color: var(--muted); font-size: .9em; line-height: 1.3; }
 
 .card-inspector-conditions[data-compact] .card-inspector-counters {
   display: flex;

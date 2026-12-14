@@ -233,7 +233,7 @@ export function CounterSymbol({ name }: { name: string }) {
 }
 
 const standardCounterDetails: Record<string, string> = {
-  invitation: "Wedding Announcement checks for three or more invitations as its end-step ability resolves, then transforms if it has enough.",
+  invitation: "Transforms at three or more as the end-step ability resolves.",
   charge: "The card’s abilities say how to add or spend charges.",
   lore: "On a Saga, adding lore triggers the chapter abilities it reaches.",
   loyalty: "On a planeswalker, tracks loyalty. At zero loyalty it goes to its owner's graveyard.",

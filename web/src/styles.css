@@ -557,7 +557,18 @@ p { line-height: 1.65; }
 .inspector-art img { display: block; width: 100%; max-height: min(56vh, 430px); object-fit: contain; }
 .inspector-art-fallback { min-height: 250px; display: grid; place-content: center; gap: .5rem; padding: 1.2rem; text-align: center; background: radial-gradient(circle at 50% 25%, #263a2c, #0a100c 68%); }
 .inspector-art-fallback span { color: var(--muted); font-size: .7rem; }
-.face-switcher { display: flex; gap: .35rem; overflow-x: auto; }
+.face-switcher { display: flex; flex: none; min-width: 0; gap: .25rem; }
+.card-inspector-panel .face-switcher button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 2em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-transform: none;
+  padding: .35em .45em;
+  line-height: 1.25;
+}
+.permanent-inspection .card-inspector-panel > .face-switcher { grid-column: 1/-1; grid-row: 2; }
 .face-switcher button { flex: 1 0 auto; padding: .4rem .55rem; border-color: #3c5143; color: #b9c6bc; background: #17221b; font-size: .55rem; }
 .face-switcher button.active { border-color: var(--accent); color: #172315; background: var(--accent); }
 .inspector-text { display: grid; gap: .35rem; padding: .65rem; border: 1px solid #29382e; border-radius: 7px; background: #0a100c; }

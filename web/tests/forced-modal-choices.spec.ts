@@ -9655,6 +9655,32 @@ test("@browser-lifecycle @T22 fits signed and mixed counters above stats on a cr
   expect(fixture.commands).toHaveLength(0);
 });
 
+test("@browser-lifecycle @T22 keeps both faces selectable in a short text viewer", async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 810});
+  const fixture = await table(page, {}, "A", "/tabletop");
+  const front = { n:"Wedding Announcement", t:"Enchantment", o:"At the beginning of your end step, put an invitation counter on this enchantment. ".repeat(5) };
+  const back = { n:"Wedding Festivity", t:"Enchantment", o:"Creatures you control get +1/+1." };
+  const wedding = { ...front, cid:"00000012", faces:[front, back] };
+  fixture.setDefinitions([wedding]);
+  await fixture.publish(null, "active", [], [{...wedding, id:"A91", ctr:{invitation:2}}], []);
+  await page.getByLabel("Card viewer contents").selectOption("text");
+  const card = page.getByTestId("own-battlefield").getByRole("button", {name:"Inspect Wedding Announcement"});
+  await card.focus();
+  const panel = page.getByTestId("card-inspector");
+  for (const name of [back.n, front.n]) {
+    const tab = panel.getByRole("button", {name, exact:true});
+    await expect(tab).toBeInViewport({ratio: .99});
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-pressed", "true");
+  }
+  await card.click({force:true});
+  const pinned = page.getByTestId("pinned-permanent");
+  await expect(pinned).toBeVisible();
+  await pinned.getByRole("button", {name:back.n, exact:true}).click();
+  await expect(pinned).toContainText(back.o);
+  expect(fixture.commands).toHaveLength(0);
+});
+
 test("@browser-lifecycle @T22 explains the invitation emblem in the card viewer", async ({ page }) => {
   const fixture = await table(page, {}, "A", "/tabletop");
   await fixture.publish(null, "active", [], [{id:"A91", n:"Wedding Announcement", t:"Enchantment", ctr:{invitation:1}}], []);
