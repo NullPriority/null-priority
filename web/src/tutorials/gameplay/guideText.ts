@@ -26,7 +26,7 @@ export const instructions = {
   C7: ["Keep a blocker", "Choose Combat. Send Runeclaw Bear at Seat B. Leave Goreclaw back to block."],
   C8: ["Block", "End your turn."],
   C8b: ["Block", "Watch the gold arrow. Goblin Piker is attacking you. Select Goreclaw, then the attacker, and confirm the block."],
-  C9: ["Surviving damage", "Goreclaw takes two damage. Its toughness is three, so it survives. Goblin Piker dies and goes to the graveyard."],
+  C9: ["Surviving damage", "Goreclaw has three toughness and takes two damage. One more would be lethal. Goblin Piker takes lethal damage and dies. A creature also dies if its toughness drops to zero or less."],
   C10: ["Second main phase", "Your opponent has one more play. Hulking Bugbear has three power and three toughness. Remember that second number when it blocks."],
   C11: ["Cleanup", "The damage on Goreclaw clears as the turn ends. You still have your commander, ready to lead your next attack."],
   D1: ["Find the discount", "Play your fourth Forest."],

@@ -88,7 +88,7 @@ export function Narration({cue, onTime, onComplete, fallback="manual"}: Props) {
       const levels = getMix();
       audio.volume = .59 * (levels.master/100) * (levels.voices/100);
       audio.preload = "auto";
-      audio.src = "/meridian-audio/guide/" + encodeURIComponent(clip) + ".mp3?v=43da8f14";
+      audio.src = "/meridian-audio/guide/" + encodeURIComponent(clip) + ".mp3?v=" + (clip === "C9" ? "toughness2" : "43da8f14");
       disconnect = connectNarration(audio);
       track.current = audio;
       const check=()=>{
