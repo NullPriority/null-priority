@@ -1028,10 +1028,14 @@ passing. Costs with sacrifice, life payment, restrictions, or other side
 effects are not locally reversible.
 
 **Pass priority** or **Resolve** passes once from your seat. On someone
-else’s turn, **Pass until my turn** passes every optional response until
-your next turn, including newly available spells, changed abilities and
-ways to protect a permanent. Set **Priority stops** first for events you
-want to answer, such as an attack or a spell targeting your creature.
+else’s turn, **Pass until my turn** skips routine responses until your
+next turn. Automatic passing pauses if it recognizes a way to save a
+permanent from destruction or lethal damage. For example, you can use an
+offered ability to move a threatened artifact to your library. When a
+response shares the opponent’s target but its effect is unclear, the game
+can still pause for you to decide. Pass once to release that hold. Set
+**Priority stops** for other events you want to answer, such as an attack
+or any spell targeting your creature.
 At a stop, pass once to resume, play a response, or select **Cancel**
 to regain control. Required choices such as declaring blockers still wait
 for your input. The shortcut ends on your next turn or when you refresh.
