@@ -174,7 +174,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
       if (screen === "lobby") return <Lobby meridian={meridian} guest={guest} system={system} onRoom={enterRoom} onGame={enterGame} onSignOut={finishSignOut} />;
       if (screen === "room" && room) return <RoomView key={room.room_id} meridian={meridian} guest={guest} initial={room} invite={invite}
         onGame={enterGame} onRoom={enterRoom} onLeave={leaveRoomScreen} initialSavedDeck={preferredDeck} />;
-      if (screen === "game" && gameId) return <GameSessionHost key={gameId} gameId={gameId} accountTable={accountTable}
+      if (screen === "game" && gameId) return <GameSessionHost key={gameId} gameId={gameId} accountTable={accountTable} onGame={enterGame}
         renderer={renderer} onRendererChange={allowSwitch ? setTableRenderer : undefined}
         guest={guest} system={system} onExit={leaveRoomScreen} onRoom={enterRoom} />;
       return null;

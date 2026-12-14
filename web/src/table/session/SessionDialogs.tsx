@@ -22,7 +22,7 @@ export function SessionInspectionDialog({ card, view, seat, dialogRef, close }: 
         <div><SeatLabel seat={seat} /><h2>{title}</h2></div>
         <button type="button" className="secondary-button" onClick={close}>Close</button>
       </header>
-      {card && <CardInspector value={card} view={view} expanded />}
+      {card && <CardInspector value={card} view={view} expanded showCurrentKeywords />}
     </section>
   </div>;
 }

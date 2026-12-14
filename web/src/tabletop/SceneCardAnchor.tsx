@@ -3,7 +3,7 @@ import { placementHasAction, sceneArtworkKey, zoneNames, type CardPlacement, typ
 import { meridianCardBackImage } from "./cardBack";
 import { faceTransform, LibraryWitness, visibleTop, type Witness } from "./LibraryWitness";
 import { battlefieldAbilities } from "../CardConditions";
-import { LoyaltyIcon } from "../ManaText";
+import { DefenseIcon, LoyaltyIcon } from "../ManaText";
 import styles from "./meridianFrame.module.css";
 import marks from "./battlefieldCounters.module.css";
 
@@ -98,7 +98,10 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
   const overflow = abilities.slice(split + right.length);
   const counters = !zone && !row.relation ? row.card?.counters ?? [] : [];
   const damage = !zone && !row.relation ? row.card?.damage : undefined;
-  const stats = !zone ? row.card?.stats : undefined;
+  const actualStats = !zone ? row.card?.stats : undefined;
+  const numeric = damage && actualStats?.match(/^(-?\d+)\/(-?\d+)$/);
+  const remaining = numeric ? Math.max(0,Number(numeric[2])-Number(damage)) : undefined;
+  const stats = numeric ? numeric[1]+"/"+remaining : actualStats;
   // Below the 9px minimum text size, keep the digits at full height and
   // use the already projected width. A CSS-only fit must not read layout
   // while a board resize or regroup is in flight.
@@ -118,8 +121,9 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
     top && top + " · " + row.card?.name,
     combat ? "Combat assignment available" : playable ? "Action available" : "",
     stackCount > 1 ? `${stackCount} copies` : "",
-    stats ? "Power and toughness " + stats : "",
+    actualStats ? "Power and toughness " + actualStats : "",
     damage ? `${damage} damage marked` : "",
+    row.card?.defense!==undefined ? `${row.card.defense} defense` : "",
     ...counters.map(counterDescription),
   ].filter(Boolean).join(". ");
   const label = zone ? zoneNames[zone] + " " + (row.count ?? 0)
@@ -146,7 +150,8 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
     data-testid={zone ? "zone-" + row.seat + "-" + zoneNames[zone].toLowerCase() : undefined}
     data-library-plane={library?.animate ? faceTransform(row, library.projection) : undefined}
     data-card-ref={row.card?.id} data-tapped={row.card?.tapped || undefined} data-marked-damage={damage}
-    data-sideways={row.card?.tapped && !zone && !row.relation || undefined}
+    data-sideways={(row.card?.tapped || row.card?.landscape) && !zone && !row.relation || undefined}
+    data-landscape={row.card?.landscape || undefined}
     data-print-in-flight={traveling || undefined}
     data-print-pending={row.card?.artKey === "waiting-for-print" || undefined}
     data-command-partners={Boolean(row.partner) || undefined}
@@ -214,9 +219,10 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
         +{counters.length - shown}{!compact && (counters.length === 3 ? " type" : " types")}
       </b>}
     </span>}
-    {damage && <span data-damage-badge="" className={styles.markedDamage} aria-hidden="true" title={`${damage} damage marked`}>{compactCount(damage)}</span>}
+    {damage && !numeric && <span data-damage-badge="" className={styles.markedDamage} aria-hidden="true" title={`${damage} damage marked`}>{compactCount(damage)}</span>}
     {stats && <span className={styles.stats} aria-hidden="true" data-power-toughness=""
-      style={{ "--stat-length": stats.length, "--stat-fit": statFit } as CSSProperties}><span>{stats}</span></span>}
+      style={{ "--stat-length": stats.length, "--stat-fit": statFit } as CSSProperties}><span>{numeric ? <>{numeric[1]}/<b data-remaining-toughness="">{remaining}</b></> : stats}</span></span>}
+    {!zone && row.card?.defense !== undefined && <span className={styles.defense}><DefenseIcon value={row.card.defense} /></span>}
     {!zone && row.card?.loyalty !== undefined && <span className={styles.loyalty}><LoyaltyIcon value={row.card.loyalty} current /></span>}
     {stackCount > 1 && <b className={styles.stack} aria-hidden="true" title={`${stackCount} copies`}>×{compactCount(stackCount)}</b>}
   </button>;

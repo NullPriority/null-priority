@@ -45,3 +45,33 @@
   .quantity-field .quantity-stepper input { min-block-size: 2.25rem; }
   .quantity-stepper button { min-inline-size: 2.25rem; min-block-size: 2.25rem; }
 }
+
+/* Size the damage dialog from its longest line, leaving the table visible. */
+.game-shell[data-tabletop] .decision-dock[data-decision-presentation="wide-dock"]
+  > .adaptive-decision-surface[open]:has(.damage-assignments) {
+  container-type:normal;
+  width:max-content;
+  max-width:min(100vw - 12px, 39em);
+  min-width:min(100vw - 12px, 21em);
+  top:auto;
+  height:fit-content;
+  max-height:calc(100dvh - var(--meridian-choice-top,48px) - 8px);
+  border:1px solid #61777b;
+  border-radius:12px 0 0 0;
+}
+.game-shell[data-tabletop] .decision-dock[data-decision-presentation="wide-dock"]:has(.damage-assignments) {
+  & .decision-panel > .contextual-decision { height:auto; width:auto; max-width:none; gap:.55em; padding:.4em; }
+  & .contextual-decision > header { display:none; }
+  & .contextual-fields { flex:0 1 auto; min-height:0; overflow:auto; }
+  & .damage-assignments { display:grid; min-inline-size:0; gap:.5em; margin:0; padding:.24em; border:0; }
+  & .damage-assignments > legend { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
+  & .damage-source { padding:.72em; gap:.32em; border-radius:.5em; background:#152a31; min-width:0; }
+  & .damage-source strong { overflow-wrap:anywhere; }
+  & .damage-source .choice-help { margin:0 0 .32em; }
+  & .quantity-field { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:1em; }
+  & .quantity-field label { overflow-wrap:anywhere; }
+  & .quantity-stepper { cursor:ns-resize; }
+  & .quantity-stepper button:disabled { pointer-events:none; }
+  & .contextual-decision > footer { margin:0; flex:0 0 auto; }
+  & .contextual-decision > footer button[type="submit"] { width:100%; }
+}

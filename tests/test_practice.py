@@ -33,6 +33,9 @@ from server.practice import (
 )
 from server.practice_seat import _boundary, _lesson_action, _script_action, run_practice_seat
 from server.practice_routes import register_practice_routes
+from server.lesson_positions import RECIPES, position
+from server.lesson_checkpoints import _load, save_checkpoint
+from server.lesson_opponent import academy_action
 from server.profile_metrics import ProfileMetrics
 from server.request_auth import PrivateResponseHeaders
 from server.room_presence import _public_rooms
@@ -56,6 +59,20 @@ def offered(kind, action, context=None, *, seat="B", principal="pilot:B", revisi
 
 
 class GuidedTurnTests(unittest.TestCase):
+    def test_keyword_trample_suggestion_keeps_the_original_offer(self):
+        from server.lesson_positions import suggest_trample
+        sources = {"angel": {"power": 4, "targets": ["B"]}, "goblin": {"power": 1, "targets": ["B"]},
+                   "bear": {"power": 5, "targets": ["blocker", "B"]}}
+        field = {"control": "damage_assignments"}
+        offer = {"action": "assign_damage", "form": {"fields": [field]}}
+        decision = {"ctx": {"combat": {"damage_sources": sources}}, "legal_actions": [offer]}
+        new = suggest_trample(decision)
+        split = new["legal_actions"][0]["form"]["fields"][0]["default"]
+        self.assertEqual({"blocker": 2, "B": 3}, {r["target"]: r["amount"] for r in split if r["source"] == "bear"})
+        self.assertNotIn("default", field)
+        sources["bear"]["power"] = 4
+        self.assertIs(decision, suggest_trample(decision))
+
     def setUp(self):
         self.records = {}
         self.db = SimpleNamespace(by_oracle_id=self.records.__getitem__)
@@ -155,6 +172,71 @@ class GuidedTurnTests(unittest.TestCase):
         only_concede = offered("priority", "concede", seat="A", principal="pilot:A")["decision"]
         self.assertNotIn("lesson_step", guided_decision(self.state, only_concede, card_db=self.db)["ctx"])
 
+    def test_extended_deal_does_not_change_the_opening_or_a_four_player_deck(self):
+        import random
+        def deal(deck, seat):
+            cards = [row.name for row in deck.entries if row.board != "commander" for _ in range(row.quantity)]
+            self.assertEqual(len(cards), 99)
+            random.Random(f"{SEED}|{seat}|initial").shuffle(cards)
+            return cards[::-1]
+        duel = deal(student_deck(DUEL), "A")
+        table = deal(student_deck(TABLE), "A")
+        self.assertEqual(duel[:9], table[:9])
+        self.assertEqual("Gigantic Big Bear", duel[9])
+        self.assertEqual("Forest", table[9])
+        self.assertEqual(["Goblin Piker", "Hulking Bugbear"], deal(opponent_decks(DUEL)[0], "B")[:2])
+
+    def test_turn_four_teaches_the_real_pair_and_trample_assignment(self):
+        self.student.turns_begun = 4
+        self.add("hasty", "Gigantic Big Bear")
+        self.add("defender", "Hulking Bugbear", seat="B")
+        self.records["hasty"].mana_cost = "{5}{G}{G}"
+        self.records["defender"].mana_cost = "{1}{R}{R}"
+        self.state.phase, self.state.step = "combat", "declare_attackers"
+        self.assertEqual("attack", lesson_step(self.state, "combat.attackers", card_db=self.db))
+        ctx = {"declaration_constraints": {"domains": {"guard": ["B"], "hasty": ["B"], "bear": ["B"]}}}
+        self.assertEqual({"guard": "B", "hasty": "B"}, lesson_assignment(self.state, "attack", ctx, card_db=self.db))
+        self.state.stack = [object()]
+        self.assertEqual("trigger", lesson_step(self.state, "priority", card_db=self.db))
+        self.state.stack = []
+        self.assertEqual("bonus", lesson_step(self.state, "priority", card_db=self.db))
+        self.state.step = "declare_blockers"
+        self.assertEqual("trample", lesson_step(self.state, "priority", card_db=self.db))
+        ctx = {"combat": {"damage_sources": {
+            "guard": {"power": 5, "targets": ["defender", "B"]}, "hasty": {"power": 11, "targets": ["B"]},
+        }}}
+        decision = offered("combat.damage", "assign_damage", ctx, seat="A", principal="pilot:A")["decision"]
+        field = {"name": "assignments", "control": "damage_assignments"}
+        decision["legal_actions"][0]["form"] = {"fields": [field]}
+        result = guided_decision(self.state, decision, card_db=self.db)
+        self.assertEqual("damage", result["ctx"]["lesson_step"])
+        assigned = result["legal_actions"][0]["form"]["fields"][0]["default"]
+        self.assertEqual([("guard", "defender", 3), ("guard", "B", 2), ("hasty", "B", 11)],
+                         [(r["source"], r["target"], r["amount"]) for r in assigned])
+        self.assertNotIn("default", field)
+        self.state.step = "combat_damage"
+        self.assertEqual("complete", lesson_step(self.state, "priority", card_db=self.db))
+
+    def test_guided_opponent_waits_for_second_main_and_blocks_only_goreclaw(self):
+        packet = offered("priority", "pass")
+        packet["decision"]["allow"].append("cast")
+        packet["decision"]["legal_actions"].append({
+            "action": "cast", "from": "hand", "id": "cast:B03", "card": "B03",
+        })
+        packet["state"] = {"turn": {"phase": "precombat_main"}, "players": {
+            "B": {"hand": [{"id": "B03", "n": "Hulking Bugbear"}]},
+        }}
+        self.assertEqual(("pass", {}), _lesson_action(packet))
+        packet["state"]["turn"]["phase"] = "postcombat_main"
+        self.assertEqual(("cast:B03", {}), _lesson_action(packet))
+        packet = offered("combat.blockers", "block", {
+            "declaration_constraints": {"domains": {"B03": ["A01", "A12"]}, "maximum_requirements": 0,
+                                        "restrictions": [], "requirements": []},
+        })
+        packet["state"] = {"players": {"B": {"bf": [{"id": "B03", "n": "Hulking Bugbear"}]},
+                                       "A": {"bf": [{"id": "A01", "n": "Goreclaw, Terror of Qal Sisma"}]}}}
+        self.assertEqual(("block", {"blocks": {"B03": "A01"}}), _lesson_action(packet))
+
     def test_lesson_opponent_can_continue_after_its_preferred_defender_is_eliminated(self):
         packet = offered("combat.attackers", "attack", {
             "defenders": ["A"], "declaration_constraints": {
@@ -183,12 +265,60 @@ class PracticeStoreTests(unittest.TestCase):
         return save_practice_setup(self.store, self.owner, name="My opening", deck_id=self.deck_id,
                                    deck=self.deck, catalog_hash="a" * 64, first_player="B")
 
+    def test_advanced_recipes_retain_seed_order_and_credentialless_opponents(self):
+        from collections import Counter
+        from random import Random
+
+        baseline = None
+        for index, (recipe, topic) in enumerate(RECIPES.items()):
+            with self.subTest(topic=topic):
+                setup = lesson_setup(self.store, self.owner, recipe, "a" * 64)
+                seed, first, (student, opponent) = position(topic)
+                self.assertEqual(("B" if topic == "response" else "A", seed), (setup.first_player, setup.seed))
+                self.assertEqual(student.to_dict(), setup.deck.to_dict())
+                for seat, deck in (("A", student), ("B", opponent)):
+                    names = [entry.name for entry in deck.entries if entry.board == "mainboard"]
+                    self.assertEqual(99, len(names))
+                    if baseline is None:
+                        baseline = Counter(names)
+                    self.assertEqual(baseline, Counter(names))
+                    Random(f"{seed}|{seat}|initial").shuffle(names)
+                    if seat == "A" and topic == "types":
+                        self.assertEqual("Gigantic Big Bear", names[-15])
+                    if seat == "A" and topic == "copy":
+                        self.assertEqual(["Reverberate", "Lightning Bolt"], names[-14:-12])
+                room = create_practice_room(self.store, self.owner, setup, opponent, ({}, {}))
+                spec = self.store.start_spec(room.room_id, self.owner)
+                gid = format(index + 1, "032x")
+                self.store.commit_started_game(room.room_id, gid, "fixture", 7, expected_roster=spec.roster,
+                                               save_record=lambda: None)
+                self.assertIsNone(practice_script_for_game(self.store, gid, "A"))
+                self.assertIsNone(practice_game_view(self.store, gid, self.stranger, 7))
+                self.assertEqual(topic, practice_script_for_game(self.store, gid).topic)
+                self.assertEqual(topic, practice_game_view(self.store, gid, self.owner, 7)["lesson"])
+
+    def test_tutorial_cache_needs_the_same_programs_and_an_intact_state(self):
+        from quorune.record_checkpoint import authoritative_state_hash
+
+        path = self.store.path.parent / "tutorial-positions" / "types.json.gz"
+        state = {"game_id": "example", "revision": 12}
+        snapshot = {"state": state, "state_hash": authoritative_state_hash(state)}
+        self.assertIsNone(_load(path, "catalog-a"))
+        save_checkpoint(path, "catalog-a", snapshot)
+        self.assertEqual(snapshot, _load(path, "catalog-a"))
+        self.assertIsNone(_load(path, "catalog-b"))
+        state["revision"] = 13
+        save_checkpoint(path, "catalog-a", snapshot)
+        self.assertIsNone(_load(path, "catalog-a"))
+        path.write_bytes(b"truncated")
+        self.assertIsNone(_load(path, "catalog-a"))
+
     def test_guided_rooms_use_distinct_private_seats_and_reuse_the_seed(self):
         for recipe, seats in ((DUEL, "AB"), (TABLE, "ABCD")):
             setup = lesson_setup(self.store, self.owner, recipe, "a" * 64)
             again = lesson_setup(self.store, self.owner, recipe, "a" * 64)
             self.assertEqual((setup.setup_id, SEED), (again.setup_id, again.seed))
-            self.assertEqual(student_deck().to_dict(), again.deck.to_dict())
+            self.assertEqual(student_deck(recipe).to_dict(), again.deck.to_dict())
             self.assertRaises(StoreNotFound, practice_setup, self.store, self.stranger, setup.setup_id)
             enemies = opponent_decks(recipe)
             room = create_practice_room(self.store, self.owner, setup, enemies[0],
@@ -415,6 +545,20 @@ class PracticeAppRestartTests(unittest.TestCase):
 
 
 class PracticePolicyTests(unittest.TestCase):
+    def test_responding_opponent_only_spends_life_on_its_own_legal_offer(self):
+        p = offered("priority", "pass")
+        p["state"] = {"turn": {"step": "declare_blockers"}, "stack": [], "players": {"B": {
+            "hand": [{"id": "spell", "n": "Hatred"}], "bf": [{"id": "cat", "n": "Savannah Lions"}],
+            "life": 40,
+        }}}
+        fallback = ("pass", {})
+        self.assertEqual(fallback, academy_action("response", p, fallback))
+        p["decision"]["legal_actions"].append({"id": "cast:spell", "action": "cast", "card": "spell"})
+        self.assertEqual(("cast:spell", {"x": 34, "targets": ["cat"]}), academy_action("response", p, fallback))
+        p["state"]["stack"] = [{"id": "prior"}]
+        self.assertEqual(fallback, academy_action("response", p, fallback))
+        self.assertIsNone(academy_action("response", {**p, "principal": "pilot:A"}, fallback))
+
     def test_only_the_exact_scripted_actor_and_closed_offers_are_used(self):
         keep = offered("mulligan.declare", "keep")
         self.assertEqual(("keep", {}), _script_action(keep))

@@ -12,7 +12,8 @@ from uuid import uuid4
 from quorune import deck_list_fingerprint
 from quorune.deck import DeckDefinition, DeckEntry
 
-from .guided_practice import COURSES, DUEL, SEED, TABLE, student_deck
+from .guided_practice import COURSES, DUEL, LEGACY_DUEL, SEED, TABLE, student_deck
+from .lesson_positions import RECIPES, TOPICS, position
 from .store import ServerStore, StoreConflict, StoreNotFound, token_hash, utc_now
 
 
@@ -86,6 +87,7 @@ class PracticeScript:
     opponent_guest_id: str
     seat: str = "B"
     lesson: bool = False
+    topic: str | None = None
 
 
 def _setup(row: sqlite3.Row) -> PracticeSetup:
@@ -122,7 +124,7 @@ def save_practice_setup(
 
 
 def lesson_setup(store: ServerStore, owner: str, recipe: str, catalog_hash: str) -> PracticeSetup:
-    if recipe not in COURSES:
+    if recipe not in COURSES and recipe not in RECIPES:
         raise StoreConflict("Unknown lesson.")
     with store._connection(write=True) as connection:
         row = connection.execute("""
@@ -131,8 +133,12 @@ def lesson_setup(store: ServerStore, owner: str, recipe: str, catalog_hash: str)
         """, (owner, recipe, catalog_hash)).fetchone()
         if row is not None:
             return _setup(row)
-        deck = student_deck()
-        title = "Learn to play · " + ("Four players" if recipe == TABLE else "Duel")
+        if topic := RECIPES.get(recipe):
+            seed, first, (deck, _) = position(topic)
+            title = "Learn to play · " + TOPICS[topic]
+        else:
+            seed, first, deck = SEED, "A", student_deck(recipe)
+            title = "Learn to play · " + ("Four players" if recipe == TABLE else "Duel")
         deck_id, setup_id, now = uuid4().hex, uuid4().hex, utc_now()
         payload = json.dumps(deck.to_dict(), sort_keys=True)
         # As with normal practice decks, this private snapshot never appears
@@ -145,9 +151,9 @@ def lesson_setup(store: ServerStore, owner: str, recipe: str, catalog_hash: str)
         connection.execute("""
             INSERT INTO practice_setups(setup_id,owner_guest_id,name,source_deck_id,definition_json,
                 catalog_hash,seed,first_player,opponent_recipe,created_at)
-            VALUES (?,?,?,?,?,?,?,'A',?,?)
-        """, (setup_id, owner, title, deck_id, payload, catalog_hash, SEED, recipe, now))
-        return PracticeSetup(setup_id, title, deck_id, deck, catalog_hash, SEED, "A", recipe)
+            VALUES (?,?,?,?,?,?,?,?,?,?)
+        """, (setup_id, owner, title, deck_id, payload, catalog_hash, seed, first, recipe, now))
+        return PracticeSetup(setup_id, title, deck_id, deck, catalog_hash, seed, first, recipe)
 
 
 def lesson_for_room(store: ServerStore, *, room_id: str | None = None, game_id: str | None = None) -> str | None:
@@ -156,7 +162,7 @@ def lesson_for_room(store: ServerStore, *, room_id: str | None = None, game_id: 
             SELECT s.opponent_recipe FROM practice_rooms p JOIN practice_setups s USING(setup_id)
             WHERE p.room_id = COALESCE(?, (SELECT room_id FROM games WHERE game_id = ?))
         """, (room_id, game_id)).fetchone()
-        return COURSES.get(row["opponent_recipe"]) if row is not None else None
+        return (COURSES | RECIPES).get(row["opponent_recipe"]) if row is not None else None
 
 
 def practice_setup(store: ServerStore, owner: str, setup_id: str) -> PracticeSetup:
@@ -265,7 +271,7 @@ def practice_game_view(
     if row is None:
         return None
     result = dict(row)
-    lesson = COURSES.get(result.pop("opponent_recipe"))
+    lesson = (COURSES | RECIPES).get(result.pop("opponent_recipe"))
     if lesson:
         result["lesson"] = lesson
     result["blocked"] = bool(row["blocked"])
@@ -289,13 +295,14 @@ def practice_script_for_game(store: ServerStore, game_id: str, seat: str = "B") 
               AND r.visibility = 'invite'
               AND r.owner_guest_id = p.owner_guest_id AND bot.revoked_at IS NOT NULL
               AND ((s.opponent_recipe=? AND r.seat_count=4)
-                OR (s.opponent_recipe IN (?,?) AND r.seat_count=2 AND pilot.seat='B'))
+                OR (s.opponent_recipe IN (SELECT value FROM json_each(?)) AND r.seat_count=2 AND pilot.seat='B'))
               AND NOT EXISTS (SELECT 1 FROM room_members m WHERE m.room_id = p.room_id AND m.guest_id = pilot.guest_id)
               AND NOT EXISTS (SELECT 1 FROM room_codex_seats codex WHERE codex.room_id = p.room_id)
-        """, (seat, game_id, TABLE, _OPPONENT_RECIPE, DUEL)).fetchone()
+        """, (seat, game_id, TABLE, json.dumps([_OPPONENT_RECIPE, DUEL, LEGACY_DUEL, *RECIPES]))).fetchone()
     if row is None:
         return None
-    return PracticeScript(game_id, row["room_id"], row["opponent_guest_id"], seat, row["opponent_recipe"] in COURSES)
+    return PracticeScript(game_id, row["room_id"], row["opponent_guest_id"], seat,
+                          row["opponent_recipe"] in COURSES, RECIPES.get(row["opponent_recipe"]))
 
 
 def hold_practice_decision(store: ServerStore, binding: PracticeScript, revision: int, decision_id: str) -> bool:

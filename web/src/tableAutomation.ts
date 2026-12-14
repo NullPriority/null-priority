@@ -86,6 +86,15 @@ export function priorityResponseSignatures(actions: readonly AutoPassAction[]): 
   return new Set(actions.filter((action) => hasPriorityResponse([action])).map(activationStopSignature));
 }
 
+// Only the immediate post-cast window belongs to the cast receipt. Payment
+// preferences don't control response timing. Later windows keep normal holds.
+export function immediateCastPass(autoPass:boolean, seat:string|undefined,
+    top:{kind?:unknown;ctl?:unknown}|undefined, revision:number|undefined,
+    move?:{action:string;receipt:string;revision?:number}|null) {
+  return Boolean(autoPass && seat && top?.kind==="spell" && top.ctl===seat && revision!==undefined &&
+    move?.action==="cast" && move.receipt==="accepted" && move.revision===revision);
+}
+
 export function ownSpellResponseHold(top: { kind?: unknown; ctl?: unknown } | undefined,
     seat: string | undefined, offers: readonly AutoPassAction[], autoMana = false): boolean {
   return Boolean(seat && top?.kind === "spell" && top.ctl === seat && hasPriorityResponse(offers, autoMana));

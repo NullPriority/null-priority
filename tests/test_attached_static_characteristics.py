@@ -1317,6 +1317,10 @@ class AttachedStaticEngineTests(unittest.TestCase):
                 engine._effective_card_data(mishra)["keywords"]
             ),
         )
+        bf = session.packet("spectator", full=True)["state"]["players"]["A"]["bf"]
+        grants = next(row for row in bf if row["id"] == mishra.ref)["display_v1"]["changes"]
+        self.assertEqual({"Haste", "Shroud"}, {row["value"] for row in grants
+                         if row.get("source_ref") == greaves.ref and row["operation"] == "add_ability"})
         engine.change_control(
             mishra.object_id, "B", reason="attached target control witness"
         )
@@ -3243,6 +3247,12 @@ class WitnessProtectionNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((6, 5), self.stats(game, target))
         self.cast_resolve(game, "A", aura, [target.ref])
         self.assert_transformed(game, target, stats=(7, 5))
+        bf = game.packet("spectator", full=True)["state"]["players"]["B"]["bf"]
+        inspection = next(row for row in bf if row["id"] == target.ref)["display_v1"]
+        self.assertEqual("", inspection["text"])
+        self.assertTrue(any(row.get("source_ref") == aura.ref and row["operation"] == "remove_all_abilities"
+                            for row in inspection["changes"]))
+        self.assertTrue(any(row.get("source_ref") == equipment.ref for row in inspection["stats"]["reasons"]))
         self.assert_observer_views(game, private)
         game = self.replay(game, load=True)
 

@@ -58,6 +58,12 @@
   transition: transform 165ms cubic-bezier(.2,.82,.3,1), box-shadow 165ms ease;
 }
 
+.fan[data-live-hand]:not([data-sweeping]) .slot:not([data-raised]) {
+  pointer-events: none;
+}
+.fan[data-live-hand]:not([data-sweeping]) .slot:not([data-dragging]) .face {
+  pointer-events: auto;
+}
 .fan[data-live-hand] .face {
   border: 1px solid #bf9e6a;
   box-shadow: 0 0 4px #edc88b55, 0 3px 6px #02060bcc;
@@ -121,8 +127,8 @@
 }
 
 .slot[data-playable] .face {
-  outline: 2px solid #edc88b;
-  box-shadow: 0 0 12px #edc88b80, 0 4px 8px #02060bd9;
+  outline: 2px solid #92dfff;
+  box-shadow: 0 0 10px 2px #159de9cf, 0 -3px 24px 3px #007cff8a, 0 4px 8px #02060bd9;
 }
 
 /* Use the same cast cue at rest and lifted. Keep the bright part at the
@@ -132,13 +138,13 @@
   --aura: var(--meridian-unit, 1px);
   border-color: #4dbdff;
   outline: max(2px, calc(2 * var(--aura))) solid #8deaff;
-  box-shadow: 0 0 calc(5 * var(--aura)) calc(2 * var(--aura)) #16aaff,
-    0 calc(-4 * var(--aura)) calc(16 * var(--aura)) #007cffee,
+  box-shadow: 0 0 calc(10 * var(--aura)) calc(2 * var(--aura)) #16afffe0,
+    0 calc(-3 * var(--aura)) calc(24 * var(--aura)) calc(3 * var(--aura)) #007cffaf,
     0 7px 14px #030b15d6;
 }
 .fan[data-live-hand] .slot[data-castable][data-raised] .face {
-  box-shadow: 0 0 calc(7 * var(--aura)) calc(2 * var(--aura)) #29bcff,
-    0 0 calc(20 * var(--aura)) #0089ffbf, 0 16px 35px #010810b5;
+  box-shadow: 0 0 calc(10 * var(--aura)) calc(2 * var(--aura)) #29bcff,
+    0 0 calc(26 * var(--aura)) calc(4 * var(--aura)) #0089ffb0, 0 16px 35px #010810b5;
 }
 .fan[data-live-hand] .slot[data-castable] .manaCost {
   filter: drop-shadow(0 0 max(2px, calc(3 * var(--aura))) #28b6ff);

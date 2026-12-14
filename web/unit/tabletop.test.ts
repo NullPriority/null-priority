@@ -1,3 +1,4 @@
+import { timedFocus, nextPause } from "../src/tutorials/guideClock.ts";
 import { placeInspectionPreview } from "../src/table/inspection/previewPlacement.ts";
 import { choiceArtworkHeight, compactChoiceCardHeight } from "../src/tabletop/choiceCardCapacity.ts";
 import { rendererForPath, tableRendererMode } from "../src/tabletop/tabletopRoute.ts";
@@ -185,6 +186,18 @@ test("@T01 wraps and shrinks other permanents before paging and overlaps smaller
   assert.ok(lands[0][1].x < lands[0][0].width);
   const single = layoutBattlefieldLane(items.slice(0, 1), "creatures", 270, 156, true, 80);
   assert.equal(single[0][0].height, 80);
+});
+
+test("lands keep their own slots while the lane has space, even when both tap", () => {
+  const lands = Array.from({length:10},(_,i)=>({
+    id:"f"+i,landProfile:{mana:["G"],equivalence:"Forest"},tapped:false,
+  }));
+  const open=groupBattlefieldLands(lands,550);
+  assert.equal(open.length,10);
+  lands[0].tapped=true;
+  lands[1].tapped=true;
+  assert.deepEqual(groupBattlefieldLands(lands,550).map(g=>g[0].id),lands.map(c=>c.id));
+  assert.deepEqual(groupBattlefieldLands(lands,170).map(g=>g.length),[2,8]);
 });
 
 test("@T01 keeps lands with different abilities or tapped state separately reachable", () => {
@@ -1681,4 +1694,16 @@ test("seat motion follows an accepted turn, priority or emote and resets on reco
   assert.equal(avatarCueProgress(0, undefined, 220), 0);
   assert.equal(avatarCueProgress(210, 100, 220), 1);
   assert.equal(avatarCueProgress(320, 100, 220), 0);
+});
+
+test("guided attention follows aligned words and waits at a real sentence boundary",()=>{
+  const timing={duration:4,words:[{text:"Forest.",start:.2,end:1},
+    {text:"Select",start:1.2,end:1.6},{text:"Llanowar",start:2,end:2.3},{text:"Elves.",start:2.4,end:3}]};
+  const cues=[{word:"forest",selector:"land"},{word:"Llanowar Elves",selector:"creature"}];
+  assert.equal(timedFocus(timing,1.87,cues),"land");
+  assert.equal(timedFocus(timing,1.89,cues),"creature");
+  assert.equal(timedFocus(undefined,1.89,cues),undefined);
+  assert.equal(timedFocus(timing,Infinity,cues),undefined);
+  assert.equal(nextPause(timing,.8),1);
+  assert.equal(nextPause(timing,1.4),3);
 });

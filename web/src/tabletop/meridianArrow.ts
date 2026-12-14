@@ -66,7 +66,10 @@ export function drawMeridianArrow(
   const dx = end.x - o.x,
     dy = end.y - o.y,
     len = Math.hypot(dx, dy);
-  if (len < 9 * unit) return false;
+  // The layer reuses the exact source bounds only for a public self-target.
+  // Overlapping unrelated cards must not acquire a loop.
+  const self = kind === "target" && from.fieldCard && from === target;
+  if (len < 9 * unit && !self) return false;
   const adjacent = !stackLink && !direct && Math.abs(dy) < 22 * unit && Math.abs(dx) < 148 * unit;
   const bend = direct ? 0 : Math.min(100 * unit, len * 0.14);
   // Always aim the curve back into the board, including a nearly vertical attack.
@@ -150,6 +153,15 @@ export function drawMeridianArrow(
       c1 = { x: start.x + run + (vertical ? bow : 0), y: start.y + rise + (vertical ? 0 : bow) };
       c2 = { x: end.x - run + (vertical ? bow : 0), y: end.y - rise + (vertical ? 0 : bow) };
     }
+  }
+  if (self) {
+    const radius = Math.min(24 * unit, (from.right - from.left) * .28, (from.bottom - from.top) * .28);
+    const sign = from.top < 24 * unit ? 1 : -1;
+    const y = o.y + sign * (from.bottom - from.top) * .18;
+    start = { x: o.x - radius * .65, y };
+    to = { x: o.x + radius * .55, y: y - sign * radius * .52 };
+    c1 = { x: o.x - radius * 2, y: y + sign * radius * 2.25 };
+    c2 = { x: o.x + radius * 2, y: y + sign * radius * 2.25 };
   }
   if (combat) ({start,c1,c2,to} = combat);
   const length = Math.hypot(to.x - start.x, to.y - start.y);

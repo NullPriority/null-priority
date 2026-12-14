@@ -300,6 +300,9 @@ function StandardDecision({
   }
 
   return <form className={`contextual-decision${isCombat ? " combat-decision" : ""}${binary || isOptional ? " compact-decision" : ""}${checkingLandEntry && !minimized ? " land-entry-decision" : ""}${decision.kind === "trigger.order" ? " trigger-order-decision" : ""}${isSearch ? " search-decision" : ""}`}
+    data-rail-choice={!isSearch && !isFetch && !isCombat && !inspectedCards.length && !exileCard
+      && (binary || isOptional || (form.fields.length === 1 && ["integer", "select"].includes(String(field.control))
+        && asList(field.options).length <= 6)) || undefined}
     data-testid="contextual-decision" data-optional-counter={optionalCounter || undefined} aria-label={title}
     hidden={hidden || undefined} inert={hidden || undefined} style={hidden ? { display: "none" } : undefined}
     onSubmit={(event) => { event.preventDefault(); if (!checkingLandEntry) submitCurrentChoice(); }}>

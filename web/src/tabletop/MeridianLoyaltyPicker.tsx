@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import { asRecord, cardName } from "../CardSurface";
 import { LoyaltyIcon, loyaltyRule, ManaText, type LoyaltyCost } from "../ManaText";
 import type { JsonValue, LegalAction } from "../generated/protocol";
@@ -67,6 +67,73 @@ function rowsFor(card: JsonValue, view: ProjectedView, actions: readonly LegalAc
   return [...rows, ...offers];
 }
 
+// A manual popover escapes the scrolling action dock without trapping the board.
+// Keep compact layouts and sources hidden inside a group in their original dock.
+function useAbilityAnchor(panel: React.RefObject<HTMLDivElement | null>, ref: string, close: () => void) {
+  const dismiss = useEffectEvent(close);
+  useLayoutEffect(() => {
+    const node = panel.current!;
+    const field = document.querySelector("#meridian-battlefield");
+    if (!field) return;
+    const selector = '[data-scene-key][data-card-ref="' + CSS.escape(ref) + '"]:not([data-zone-well])';
+    const anchor = () => field.querySelector(selector);
+    const place = () => {
+      const rect = anchor()?.getBoundingClientRect();
+      if (!rect?.width || !rect.height || field.closest("[data-compact-table]")) {
+        if (node.matches(":popover-open")) node.hidePopover();
+        node.removeAttribute("popover");
+        delete node.dataset.placement;
+        node.style.removeProperty("left");
+        node.style.removeProperty("top");
+        return;
+      }
+      const gap = 12;
+      const rail = document.querySelector("[data-meridian-rail]")?.getBoundingClientRect();
+      const rightEdge = rail?.width ? rail.left : innerWidth;
+      const fitsLeft = rect.left >= 352 + 2 * gap;
+      node.dataset.placement = fitsLeft && rect.right + 352 + 2 * gap > rightEdge ? "left" : "right";
+      if (!node.matches(":popover-open")) {
+        node.popover = "manual";
+        node.showPopover();
+      }
+      const x = node.dataset.placement === "right" ? rect.right + gap : rect.left - gap - node.offsetWidth;
+      const y = rect.top + (rect.height - node.offsetHeight) / 2;
+      node.style.left = Math.round(Math.max(gap, Math.min(x, innerWidth - gap - node.offsetWidth))) + "px";
+      node.style.top = Math.round(Math.max(gap, Math.min(y, innerHeight - gap - node.offsetHeight))) + "px";
+    };
+    const outside = (event: PointerEvent) => {
+      if (!node.dataset.placement || event.composedPath().includes(node)) return;
+      const box = anchor()?.getBoundingClientRect();
+      // WebGL clicks hit the canvas, not the accessible card button.
+      if (box && event.clientX >= box.left && event.clientX <= box.right &&
+          event.clientY >= box.top && event.clientY <= box.bottom && field.contains(event.target as Node)) return;
+      dismiss();
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !node.dataset.placement || document.querySelector(":modal")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      dismiss();
+    };
+    place();
+    const resize = new ResizeObserver(place);
+    resize.observe(field);
+    resize.observe(node);
+    const changes = new MutationObserver(place);
+    changes.observe(field, { subtree: true, childList: true, attributes: true, attributeFilter: ["style", "data-card-ref"] });
+    window.addEventListener("resize", place);
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", escape, true);
+    return () => {
+      resize.disconnect();
+      changes.disconnect();
+      window.removeEventListener("resize", place);
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("keydown", escape, true);
+    };
+  }, [ref, panel]);
+}
+
 export function PermanentAbilities({ card, view, actions, choose, close, waiting }: {
   card: JsonValue;
   view: ProjectedView;
@@ -77,9 +144,10 @@ export function PermanentAbilities({ card, view, actions, choose, close, waiting
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const name = cardName(card);
-  const loyalty = asRecord(asRecord(card).ctr).loyalty;
+  const currentLoyalty = asRecord(asRecord(card).ctr).loyalty;
   const rows = rowsFor(card, view, actions);
-  const walker = typeof loyalty === "number" || rows.some(row => row.loyalty !== undefined);
+  useAbilityAnchor(panel, String(asRecord(card).id), close);
+  const walker = typeof currentLoyalty === "number" || rows.some(row => row.loyalty !== undefined);
   useLayoutEffect(() => {
     const prior = document.activeElement;
     const node = panel.current;
@@ -106,11 +174,17 @@ export function PermanentAbilities({ card, view, actions, choose, close, waiting
     <div className="ability-options">
       {rows.map(({ price, effect, loyalty, action }, index) => {
         const long = price.replace(/\{[^{}]+\}|[, ]/g, "").length > 0 || price.length > 12;
+        const reason = action ? undefined : waiting ? "Waiting for priority"
+          : typeof loyalty === "number" && typeof currentLoyalty === "number" && loyalty < -currentLoyalty ? "Not enough loyalty"
+          : price.includes("{T}") && asRecord(card).tap ? "Already tapped"
+          : "Unavailable this window";
         return <button type="button" key={action?.id ?? "preview-" + index} data-long-cost={long || undefined}
           disabled={!action} onClick={event => { if (action) choose(action, event.currentTarget); }}>
           {loyalty !== undefined && <LoyaltyIcon value={loyalty} />}
           {price && <ManaText text={price} className="ability-row-cost" />}
-          <ManaText text={effect} className="ability-row-effect" />
+          <span><ManaText text={effect} className="ability-row-effect" />
+            {reason && <small className="ability-unavailable">{reason}</small>}
+          </span>
         </button>;
       })}
     </div>

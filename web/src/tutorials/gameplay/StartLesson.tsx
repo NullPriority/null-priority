@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { request } from "../../api";
 import "./liveLesson.css";
+import "../board/board.css";
+import {finished as courseDone} from "../TutorialHub";
+import {finished,topics,puzzles,progress,type Topic} from "../board/positions";
 
-export default function StartLesson({onGame, onExit}: {
+export default function StartLesson({guestId,onGame, onExit}: {
+  guestId:string;
   onGame: (gameId:string,roomId?:string)=>void;
   onExit: ()=>void;
 }) {
@@ -10,7 +14,7 @@ export default function StartLesson({onGame, onExit}: {
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
   useEffect(()=>()=>running.current?.abort(),[]);
-  async function start(kind:"duel"|"table") {
+  async function start(kind:"duel"|"table"|Topic) {
     if (running.current) return;
     const controller = new AbortController();
     running.current = controller;
@@ -27,23 +31,27 @@ export default function StartLesson({onGame, onExit}: {
       running.current = null;
     }
   }
-  return <main className="lesson-entry" data-meridian-lobby="">
-    <header><span>Commander practice</span><button type="button" onClick={onExit}>← Tutorials</button></header>
+  const king=progress(guestId);
+  const lessons=[
+    {key:"duel",title:"Your first duel",info:"Make mana, cast creatures and attack with Goreclaw.",done:courseDone(guestId,"gameplay")},
+    {key:king.resume,title:"Kenrith’s five-color duel",info:"Activate a planeswalker, compare keywords and explore attachments.",done:king.done},
+    ...puzzles.map((key,i)=>({key,title:"Puzzle "+(i+1)+" · "+topics[key][0],
+      info:topics[key][1].replace(/^Puzzle [0-9] · /,""),done:finished(guestId,key)}))
+  ] as const;
+  return <main className="academy-index" data-meridian-lobby="">
+    <header><span>COMMANDER　 /　 {lessons.filter(l=>l.done).length} OF 5 COMPLETE</span><button onClick={onExit}>All tutorials</button></header>
     <h1>Learn to play</h1>
-    <p>Learn with a green deck led by Goreclaw. For three turns, only the moves in the lesson are available. Your opponents play automatically. Take as long as you like.</p>
-    <div className="lesson-tables">
-      {(["duel","table"] as const).map(kind=><article key={kind}>
-        <img src={"/assets/figures/"+(kind==="duel"?"keeper":"drake")+".webp"} alt=""/>
-        <small>{kind==="duel"?"01 · One opponent":"02 · Three opponents"}</small>
-        <h2>{kind==="duel"?"Your first duel":"Four-player table"}</h2>
-        <p>{kind==="duel"?"Make mana, cast your commander and learn to attack and block. After your first block, keep playing the match or come back here.":"Practice the opening with three opponents. Learn when to pass, who to attack and how to keep a blocker ready."}</p>
-        <button type="button" disabled={!!pending} onClick={()=>void start(kind)}>
-          {pending===kind?"Preparing the table…":kind==="duel"?"Start guided duel":"Start four-player lesson"}
-        </button>
-      </article>)}
-    </div>
-    {pending && <p role="status">Checking the decks and shuffling your opening hand. This can take a moment.</p>}
-    {error && <p role="alert">{error}</p>}
-    <footer>Private practice · No Codex access needed · Resume from Practice</footer>
+    <p>Play the lessons in order or pick any starting point. Replaying a lesson keeps your progress.</p>
+    {error&&<p role="alert">{error}</p>}
+    <div className="academy-chapters">{lessons.map(({key,title,info,done},i)=>
+      <button key={key} type="button" data-course={i+1} disabled={!!pending} onClick={()=>void start(key)}
+        aria-label={i===0?"Start guided duel":title}>
+        <span>{done?"✓":"0"+(i+1)}</span>
+        <span><b>{title}</b><small>{info}</small></span>
+        <strong>{pending===key?"Preparing…":done?"Replay":i===1&&king.count?"Resume · "+king.count+"/4":"Start →"}</strong>
+      </button>)}</div>
+    <div className="academy-options"><a href="#/tutorials/board">Choose a chapter</a>
+      <button type="button" disabled={!!pending} onClick={()=>void start("table")}>Start four-player lesson</button></div>
+    <small>Private practice · AI narration · Progress is saved in this browser.</small>
   </main>;
 }

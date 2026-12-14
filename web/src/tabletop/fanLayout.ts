@@ -122,7 +122,12 @@ export function spreadFan(base:ReturnType<typeof layoutFan>, width:number, selec
       // Keep the exposed stripes distributed instead of stacking them on
       // the same pixel. The lifted face stays wholly within the viewport.
       const step=Math.min(pitch,space/count);
-      for(let i=1;i<=count;i++)centers[index+direction*i]=liftX+direction*(radius+(i-.37)*step);
+      for(let i=1;i<=count;i++){
+        // Budget the edge facing the viewport, including the inward lean
+        // of the card, rather than pushing the last face beyond the screen.
+        const lean=Math.sin(Math.min(15,2.8+i*2.05)*Math.PI/180)*base.height*.19;
+        centers[index+direction*i]=liftX+direction*(radius+i*step-half+lean);
+      }
       continue;
     }
     const far=extent-half-base.height*.045;

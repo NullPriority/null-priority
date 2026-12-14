@@ -1,4 +1,5 @@
 import { Component, lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { ProjectedFocus } from "./scene/ProjectedFocus";
 import { interfaceSound } from "./audio/interfaceSound";
 import { CommanderDamage } from "../TableStatus";
 import { list,record } from "../choices";
@@ -20,6 +21,7 @@ import { useHitReadout } from "./motion/useHitReadout";
 import type { useLoopPlayback } from "../useLoopPlayback";
 import { useSeatReflow } from "./useSeatReflow";
 import { useTapLabels } from "./motion/useTapLabels";
+import { useAttachmentPeek } from "./scene/useAttachmentPeek";
 import { useRemovalLayout } from "./motion/useRemovalLayout";
 import { useMeridianAudio } from "./audio/useMeridianAudio";
 import type { CombatMotion } from "./renderingOptions";
@@ -301,14 +303,23 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
   const grid = watching && compact && !followed && present.seats.length > 1;
   const settledLayout = useMemo(() => {
     if (grid) return layoutWatchBoard(size, present.seats, visiblePages, perspective, handClearance);
-    const visible = watching ? followed ? present.seats.filter(seat => seat.id === followed) : present.seats
+    const shown = watching ? followed ? present.seats.filter(seat => seat.id === followed) : present.seats
       : compact ? present.seats.filter(seat => seat.id === present.local || seat.id === opponent?.id) : present.seats;
+    // Only the local presentation turns while declaring attackers. The
+    // engine still owns the tap and no mutation reaches the projected view.
+    const attackers = !watching && combatGuide?.kind === "attack" && combatSelection?.selected;
+    const visible = attackers && attackers.length ? shown.map(seat => seat.id !== present.local ? seat : {
+      ...seat, lanes: { ...seat.lanes, creatures: seat.lanes.creatures.map(card =>
+        attackers.includes(card.id) && !card.tapped && !card.abilities?.some(a => a.keyword === "vigilance")
+          ? { ...card, tapped: true, attackPreview: true } : card) },
+    }) : shown;
     if (compact && !watching) return layoutPlayerBoard(size, visible, present.local, visiblePages, perspective, handClearance, pair, navigation);
     return layoutBoard(size, visible, present.local, visiblePages, perspective, ultrawide ? 2100 : undefined,
       handClearance, 0, navigation);
-  }, [size, present, visiblePages, navigation, perspective, compact, ultrawide, opponent?.id, handClearance, pair, watching, followed, grid]);
+  }, [size, present, visiblePages, navigation, perspective, compact, ultrawide, opponent?.id, handClearance, pair, watching, followed, grid, combatGuide?.kind, combatSelection?.selected]);
   const survivors = useSeatReflow(settledLayout,animatedMotion,size,!flat && !captured && !preview && !compact);
-  const layout = useRemovalLayout(survivors, animatedMotion, !flat && !captured && !preview);
+  const stableLayout = useRemovalLayout(survivors, animatedMotion, !flat && !captured && !preview);
+  const layout = useAttachmentPeek(stableLayout,field,hovered,choiceFocus,cardTargets,motionEnabled && !captured);
   useTapLabels(anchors.current, flat || preview ? undefined : animatedMotion, layout, size, perspective);
   useMeridianAudio({ field, board: preview ? undefined : boardMotion, observation: seatObservation, world, effects,
     volley: motionEnabled ? volley : undefined,
@@ -619,7 +630,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
 
   const battlefield = (
     <div ref={field} id="meridian-battlefield" tabIndex={-1} role="region" aria-label="Null Priority battlefield"
-      className={styles.field} data-testid="meridian-field" data-field-renderer={flat ? "dom" : "webgl"} data-field-camera={perspective ? "perspective" : "orthographic"}
+      className={styles.field} data-testid="meridian-field" data-static-scene={!motionEnabled || undefined} data-field-renderer={flat ? "dom" : "webgl"} data-field-camera={perspective ? "perspective" : "orthographic"}
       data-board-captured={Boolean(captured) || undefined}
       onFocusCapture={keyboard.onFocus} onKeyDown={keyboard.onKeyDown}
       onPointerDownCapture={event => {
@@ -627,6 +638,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
       }}>
       {!watching && !preview && ownSeat && <YourTurn observation={seatObservation} motion={motionEnabled}
         active={currentSeats.some(seat => seat.id === ownSeat && seat.active === true)} />}
+      {!flat && <ProjectedFocus />}
       {scenePending && <TerrainBridge world={world} perspective={perspective}/>}
       <div className={styles.canvas} data-field-paint data-scene-loading={scenePending || undefined}
         style={captured ? { width: size.width, height: size.height } : undefined}>
@@ -816,7 +828,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
         }}>{hand}</div>}
       {handControls && <div className={styles.handControls} data-fan-occluder>{handControls}</div>}
       {!preview && motionEnabled && <ZoneMotionLayer followed={followed}
-        viewpoint={[size.width,size.height,compact && opponent?.id].join("/")} inspectSpell={selectingOnBoard || combatSelection || captured ? undefined : inspectSpell} edition={selectedPrints.edition} matched={prints} motion={animatedMotion} sleeves={sleeves} ownSeat={ownSeat}
+        viewpoint={[size.width,size.height,compact && opponent?.id].join("/")} inspectSpell={(selectingOnBoard && !spellTargets?.some(ref=>stackRefs.includes(ref))) || combatSelection || captured ? undefined : inspectSpell} edition={selectedPrints.edition} matched={prints} motion={animatedMotion} sleeves={sleeves} ownSeat={ownSeat}
         renderer={renderer} prints={publicPrints} onLands={setTraveling} arrivalStyle={arrivalStyle} />}
       {!preview && <OutcomeMotionLayer onBottomFlight={setBottomFlight} sleeves={sleeves} prints={publicPrints} edition={selectedPrints.edition} motion={boardMotion} renderer={renderer} layout={layout} motionEnabled={motionEnabled} />}
       {opened && members && <div ref={gallery} className={styles.gallery} data-fan-occluder

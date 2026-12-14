@@ -8,9 +8,9 @@ import { MAX_CARD_SIZE, MIN_CARD_SIZE } from "../tablePreferences";
 const sceneAvailable = import.meta.env.VITE_TABLETOP_SCENE_ENABLED !== "0";
 const motionAvailable = import.meta.env.VITE_TABLETOP_MOTION_ENABLED !== "0";
 export const combatHitCuesEnabled = import.meta.env.VITE_TABLETOP_HIT_CUES_ENABLED !== "0";
-export const combatContactEnabled = import.meta.env.VITE_TABLETOP_CONTACT_ENABLED === "1";
+export const combatContactEnabled = import.meta.env.VITE_TABLETOP_CONTACT_ENABLED !== "0";
 
-export type HoverPreviewOptions = Readonly<{ mode: "card-and-text" | "text-first" | "off"; scale: number }>;
+export type HoverPreviewOptions = Readonly<{ toggleAlt?: boolean; mode: "card-and-text" | "text-first" | "off"; scale: number }>;
 
 export type CombatMotion="impact"|"amount";
 export function readCombatMotion(value:unknown):CombatMotion {
@@ -41,6 +41,7 @@ export function useMeridianDeviceOptions(guestId: string, enabled = true, look?:
         motion: value?.motion !== false,
         globalShortcuts: value?.globalShortcuts !== false,
         hoverPreview: {
+          toggleAlt: value?.hoverPreview?.toggleAlt === true,
           mode: mode === "text-first" || mode === "off" ? mode : defaults.hoverPreview.mode,
           scale: typeof scale === "number" && scale >= MIN_CARD_SIZE && scale <= MAX_CARD_SIZE
             ? scale : defaults.hoverPreview.scale,

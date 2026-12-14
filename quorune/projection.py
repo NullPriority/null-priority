@@ -455,11 +455,82 @@ class StateProjector(ProjectionPacketOwner):
     def _event_card_public(self, card: CardInstance) -> bool:
         return self._card_visible(card, "spectator")
 
-    def _inspection_source_name(self, source_id: str) -> str | None:
+    def _marked_damage_sources(self, card: CardInstance) -> list[dict[str, Any]]:
+        """Only explain marks reconciled to this public incarnation this turn."""
+        remaining = card.marked_damage
+        rows = []
+        for event in reversed(self.state.events[-512:]):
+            if event.turn_sequence != self.state.turn_sequence or remaining <= 0:
+                break
+            if event.code not in {"combat.damage", "effect.damage", "effect.damage.fixed_set"}:
+                continue
+            if not self._event_visible(event, "spectator"):
+                continue
+            hits = event.details.get("damage_events") or (event.details.get("damage_event"),)
+            for hit in hits:
+                if (not isinstance(hit, Mapping) or hit.get("target_kind") != "permanent"
+                        or hit.get("target_logical_object_id") != card.logical_object_id
+                        or hit.get("target_object_id") != card.object_id):
+                    continue
+                amount = hit.get("amount")
+                if type(amount) is not int or amount <= 0:
+                    continue
+                if amount > remaining or hit.get("source_controller") not in self.state.players:
+                    return []
+                row = {"operation": "damage", "amount": amount, "seat": hit["source_controller"],
+                       "combat": bool(hit.get("combat"))}
+                source = self.state.cards.get(hit.get("source_object_id"))
+                if (source and source.ref == hit.get("source") and source.zone in {"battlefield", "graveyard", "exile", "command"}
+                        and hit.get("source_zone") in {"battlefield", "stack"}):
+                    row.update(self._inspection_source(source.object_id))
+                rows.append(row)
+                remaining -= amount
+        return rows[::-1] if remaining == 0 else []
+
+    def _counter_origins(self, card: CardInstance, name: str, count: int) -> list[dict[str, Any]]:
+        # Reconcile only a contiguous public placement history for this incarnation.
+        # After a removal we cannot say which indistinguishable counters survived.
+        remaining = count
+        rows = []
+        moved = set()
+        for event in reversed(self.state.events[-512:]):
+            if event.code == "zone.move":
+                moved.update(event.changed_objects)
+                if card.object_id in moved or event.details.get("object") == card.ref:
+                    break
+            if event.code != "counter.add":
+                continue
+            data = event.details
+            if data.get("object") != card.ref or data.get("counter") != name:
+                continue
+            if not self._event_visible(event, "spectator"):
+                break
+            amount = data.get("placed")
+            if amount == 0:
+                continue
+            if (type(amount) is not int or not 0 < amount <= remaining or data.get("after") != remaining
+                    or data.get("before") != remaining - amount):
+                break
+            ref = data.get("source")
+            source = self._event_public_source(ref) if isinstance(ref, str) and ref else None
+            if source is None or source.object_id in moved:
+                break
+            identity = self._inspection_source(source.object_id)
+            if not identity:
+                break
+            if event.actor in self.state.players:
+                identity["seat"] = event.actor
+            rows.append({**identity, "count": amount})
+            remaining -= amount
+            if not remaining:
+                return rows[::-1]
+        return []
+
+    def _inspection_source(self, source_id: str) -> dict[str, str]:
         source = self.state.cards.get(source_id)
         if source is not None and not source.face_down and self._event_card_public(source):
-            return self._effective(source)["n"]
-        return None
+            return {"source": self._effective(source)["n"], "source_ref": source.ref}
+        return {}
 
     def _obj(
         self, card: CardInstance, principal: str, *, public_hand: bool = False, known_library_top: bool = False,
@@ -543,7 +614,7 @@ class StateProjector(ProjectionPacketOwner):
                         and self.summoning_sickness_resolver(card)):
                     obj["summoning_sick"] = 1
                 if not card.phased_out and (display := build_card_inspection(
-                    card, effective, obj, self._inspection_source_name,
+                    card, effective, obj, self._inspection_source, self._counter_origins,
                 )):
                     obj["display_v1"] = display
         else:
@@ -564,6 +635,8 @@ class StateProjector(ProjectionPacketOwner):
             obj["ctr"] = dict(card.counters)
         if card.marked_damage:
             obj["dmg"] = card.marked_damage
+            if card.zone == "battlefield" and (sources := self._marked_damage_sources(card)):
+                obj["damage_sources"] = sources
         if card.regeneration_shields:
             obj["regen"] = card.regeneration_shields
         if card.is_token:

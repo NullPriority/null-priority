@@ -1037,6 +1037,6 @@ def evaluate_card_characteristics(
         temporary_pt.update(zip(("p", "q"), evaluated.temporary_pt))
     if display_effects is not None:
         by_id = {effect.effect_id: effect for effect in effects
-                 if effect.layer in {Layer.COPY, Layer.ABILITY, Layer.POWER_TOUGHNESS}}
+                 if effect.layer in {Layer.COPY, Layer.TEXT, Layer.ABILITY, Layer.POWER_TOUGHNESS}}
         display_effects.extend(by_id[key] for key in evaluated.applied_effects if key in by_id)
     return _render_layered_evaluation(card, result, evaluated, effects, include_base_power=include_base_power)

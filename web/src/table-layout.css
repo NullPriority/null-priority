@@ -694,6 +694,7 @@
   font-variant-numeric: tabular-nums;
 }
 .layout-moves button { min-width: 36px; min-height: 30px; padding: 0; }
+.floating-card-preview[data-interactive] { pointer-events: auto; overflow-y: auto; overscroll-behavior: contain; }
 .floating-card-preview { position: fixed; z-index: 48; pointer-events: none; overflow: hidden; border-radius: var(--radius); box-shadow: var(--shadow); }
 .floating-card-preview .card-inspector-panel { border-color: #80a98a; }
 .floating-card-preview :is(.inspector-art, .inspector-art-fallback) { min-height: 0; }
@@ -1444,3 +1445,12 @@
   .card-choice-preview .inspector-art { display: none; }
   .card-choice-preview .inspector-text { padding-block: .25rem; }
 }
+
+.viewer-sizing-settings { display: flex; align-items: baseline; gap: .5rem; margin-block: .5rem; }
+.viewer-sizing-settings details { flex: 1; }
+.viewer-sizing-settings .table-viewer-size-panel { position: static; max-inline-size: none; box-shadow: none; }
+[data-meridian-viewer] .table-viewer-tools button:has(svg) { display: grid; place-items: center; min-width: 26px; min-height: 26px; color: #b4c9cc; }
+[data-meridian-viewer] .table-viewer-tools button:is(:hover,[aria-pressed="true"]) { color: #ffdc98; }
+.inspector-art[role="button"] { cursor: zoom-in; }
+.inspector-art[role="button"]:focus-visible { outline: 2px solid #edc88b; outline-offset: -2px; }
+.card-inspector-condition-summary > strong { font-variant-numeric: tabular-nums; font-size: 1.25em; line-height: 1.2; }

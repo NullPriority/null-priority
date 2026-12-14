@@ -1,4 +1,4 @@
-"""Seeded, legal practice decks and guided choices through the first block."""
+"""Seeded, legal practice decks and guided choices through the turn-four attack."""
 
 from __future__ import annotations
 
@@ -11,10 +11,13 @@ from quorune.characteristic_evaluation import type_parts
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.turn_priority_model import PriorityWindowHolds
 
+from .lesson_positions import TOPICS
 
-DUEL = "meridian-duel-v1"
+
+LEGACY_DUEL = "meridian-duel-v1"
+DUEL = "meridian-duel-v2"
 TABLE = "meridian-table-v1"
-COURSES = {DUEL: "duel", TABLE: "table"}
+COURSES = {DUEL: "duel", TABLE: "table", LEGACY_DUEL: "duel"}
 SEED = 720
 
 # The order belongs to this lesson version. A normal engine shuffle deals
@@ -35,10 +38,16 @@ _TIMBER = (
 )
 
 
-def student_deck() -> DeckDefinition:
+def student_deck(recipe: str = DUEL) -> DeckDefinition:
     leader = "Goreclaw, Terror of Qal Sisma"
+    forests = 99 - len(_TIMBER)
+    # In the duel, main-deck index ten is the third card drawn after the
+    # seeded opening hand. Keep old saved lessons on their original list.
+    opening = [DeckEntry("Forest", forests)]
+    if recipe == DUEL:
+        opening = [DeckEntry("Forest", 10), DeckEntry("Gigantic Big Bear", 1), DeckEntry("Forest", forests - 11)]
     return DeckDefinition("Tall Timber", [
-        DeckEntry(leader, 1, "commander"), DeckEntry("Forest", 99 - len(_TIMBER)),
+        DeckEntry(leader, 1, "commander"), *opening,
         *(DeckEntry(name, 1) for name in _TIMBER),
     ], [leader])
 
@@ -50,23 +59,28 @@ def opponent_decks(recipe: str) -> tuple[DeckDefinition, ...]:
     if recipe == TABLE:
         seats += [("Ayara, First of Locthwain", "Swamp", "Walking Corpse"),
                   ("Talrand, Sky Summoner", "Island", "Coral Merfolk")]
-    return tuple(_opponent(seat, *cards) for seat, cards in zip("BCD", seats))
+    return tuple(_opponent(seat, *cards, extended=recipe == DUEL) for seat, cards in zip("BCD", seats))
 
 
-def _opponent(seat: str, commander: str, land: str, creature: str) -> DeckDefinition:
+def _opponent(seat: str, commander: str, land: str, creature: str, *, extended: bool = False) -> DeckDefinition:
     import random
 
-    # One simple creature and no complex triggers. Put it in the ordered
+    # Put the practice creatures in the ordered
     # deck at an index that will be in this seat's seeded opening seven.
     order = list(range(99))
     random.Random(f"{SEED}|{seat}|initial").shuffle(order)
-    split = order[-1]
+    creatures = {order[-1]: creature}
+    if extended:
+        creatures[order[-2]] = "Hulking Bugbear"
     entries = [DeckEntry(commander, 1, "commander")]
-    if split:
-        entries.append(DeckEntry(land, split))
-    entries.append(DeckEntry(creature, 1))
-    if split < 98:
-        entries.append(DeckEntry(land, 98 - split))
+    start = 0
+    for index, name in sorted(creatures.items()):
+        if index > start:
+            entries.append(DeckEntry(land, index - start))
+        entries.append(DeckEntry(name, 1))
+        start = index + 1
+    if start < 99:
+        entries.append(DeckEntry(land, 99 - start))
     return DeckDefinition(f"Practice {seat}", entries, [commander])
 
 
@@ -90,11 +104,29 @@ def _public_piece(state: Any, db: CardDatabase, seat: str, role: str, zone: str 
     return None
 
 
+def _extended(state: Any) -> bool:
+    # Own-deck membership survives a reconnect, unlike a client cue counter.
+    return any(card.owner == "A" and getattr(card, "printed_name", "") == "Gigantic Big Bear"
+               for card in state.cards.values())
+
+
 def lesson_priority_holds(state: Any) -> PriorityWindowHolds | None:
     """Use normal fast priority, preserving only windows that teach a decision."""
     turns = state.players["A"].turns_begun
+    if turns <= 4 and _extended(state):
+        student = ["precombat_main", "postcombat_main"]
+        if turns < 2 or (turns == 2 and state.phase == "beginning"):
+            student.append("upkeep")
+        if turns <= 2:
+            student.append("draw")
+        if turns == 4:
+            student.extend(("declare_attackers", "declare_blockers", "combat_damage"))
+        opponent = ("combat_damage", "postcombat_main", "end_step") if turns == 3 else ("precombat_main",)
+        return PriorityWindowHolds((), False, seat_steps=(("A", tuple(student)), ("B", opponent)))
     if turns == 0 or (turns == 1 and state.active_player == "A" and state.phase == "beginning"):
         # The final keep can advance directly into the first upkeep.
+        steps = ("upkeep", "draw", "precombat_main")
+    elif turns == 2 and state.phase == "beginning" and state.active_player == "A":
         steps = ("upkeep", "draw", "precombat_main")
     elif turns <= 3 and state.active_player == "A":
         # Casting must still yield a real opportunity to respond or resolve.
@@ -112,7 +144,30 @@ def lesson_step(state: Any, kind: str, *, card_db: CardDatabase) -> str:
     if kind == "mulligan.declare":
         return "keep"
     turn = state.players["A"].turns_begun
-    if turn > 3 or (turn == 3 and state.active_player not in ("A", "B")):
+    if turn >= 3 and _extended(state):
+        if turn > 4 or (turn == 4 and state.active_player != "A"):
+            return "complete"
+        if turn == 3 and state.active_player == "B" and kind == "priority":
+            if state.step == "combat_damage":
+                return "survived"
+            if state.phase == "postcombat_main" and not state.stack and _public_piece(state, card_db, "B", "guard"):
+                return "defender"
+            return "pass"
+        if turn == 4:
+            if kind == "combat.attackers":
+                return "attack"
+            if kind == "combat.damage":
+                return "damage"
+            if kind == "priority" and state.phase == "combat":
+                if state.step == "declare_attackers":
+                    return "trigger" if state.stack else "bonus"
+                if state.step == "declare_blockers":
+                    return "trample"
+                if state.step in {"combat_damage", "end_combat"}:
+                    return "complete"
+            if state.phase == "postcombat_main":
+                return "complete"
+    elif turn > 3 or (turn == 3 and state.active_player not in ("A", "B")):
         return "complete"
     if turn == 3 and state.active_player == "B" and (
         state.phase in {"postcombat_main", "ending"} or state.step in {"combat_damage", "end_combat"}
@@ -131,7 +186,7 @@ def lesson_step(state: Any, kind: str, *, card_db: CardDatabase) -> str:
         return "pass"
     if state.phase == "postcombat_main":
         return "pass" if turn == 1 else "end"
-    if state.phase != "precombat_main" or turn not in (1, 2, 3):
+    if state.phase != "precombat_main" or turn not in _CAST_STEP:
         return "pass"
     if state.players["A"].land_plays_remaining > 0:
         return "land" if _public_piece(state, card_db, "A", "land", "hand") else "complete"
@@ -145,13 +200,13 @@ def lesson_step(state: Any, kind: str, *, card_db: CardDatabase) -> str:
     return _CAST_STEP[turn]
 
 
-_ROLE_COST = {"elves": "{G}", "bear": "{1}{G}", "attacker": "{1}{R}"}
-_CAST_STEP = {1: "elves", 2: "bear", 3: "commander"}
+_ROLE_COST = {"elves": "{G}", "bear": "{1}{G}", "attacker": "{1}{R}", "guard": "{1}{R}{R}", "haste": "{5}{G}{G}"}
+_CAST_STEP = {1: "elves", 2: "bear", 3: "commander", 4: "haste"}
 
 
 def _allowed(state: Any, step: str, offer: Mapping[str, Any], card_db: CardDatabase) -> bool:
     action = offer.get("action")
-    if action == "concede" or step == "complete":
+    if action == "concede" or step in {"complete", "damage"}:
         return True
     if step in _CAST_STEP.values():
         turn = state.players["A"].turns_begun
@@ -191,8 +246,31 @@ def lesson_assignment(state: Any, step: str, context: Mapping[str, Any], *, card
         return None
     domains = (context.get("declaration_constraints") or {}).get("domains", {})
     if source and not source.tapped and target and target in domains.get(source.ref, ()):
+        if step == "attack" and state.players["A"].turns_begun == 4:
+            hastened = _public_piece(state, card_db, "A", "haste")
+            if not hastened or hastened.tapped or target not in domains.get(hastened.ref, ()):
+                return None
+            return {source.ref: target, hastened.ref: target}
         return {source.ref: target}
     return None
+
+
+def guided_damage(state: Any, context: Mapping[str, Any], *, card_db: CardDatabase) -> list[dict[str, Any]]:
+    """Guide the split only when the actual damage offer matches this lesson."""
+    leader = _public_piece(state, card_db, "A", "commander")
+    bear = _public_piece(state, card_db, "A", "haste")
+    guard = _public_piece(state, card_db, "B", "guard")
+    sources = context.get("combat", {}).get("damage_sources", {})
+    if not (leader and bear and guard and set(sources) == {leader.ref, bear.ref}):
+        return []
+    if (sources[leader.ref].get("power") != 5 or set(sources[leader.ref]["targets"]) != {guard.ref, "B"}
+            or sources[bear.ref].get("power") != 11 or sources[bear.ref]["targets"] != ["B"]):
+        return []
+    return [
+        {"source": leader.ref, "target": guard.ref, "amount": 3},
+        {"source": leader.ref, "target": "B", "amount": 2},
+        {"source": bear.ref, "target": "B", "amount": 11},
+    ]
 
 
 def guided_decision(state: Any, decision: Mapping[str, Any], *, card_db: CardDatabase) -> dict[str, Any]:
@@ -203,6 +281,17 @@ def guided_decision(state: Any, decision: Mapping[str, Any], *, card_db: CardDat
     step = lesson_step(state, decision["kind"], card_db=card_db)
     ctx = dict(decision["ctx"])
     offers = [o for o in actions if _allowed(state, step, o, card_db)]
+    if step == "damage":
+        suggested = guided_damage(state, ctx, card_db=card_db)
+        if suggested:
+            offers = [
+                {**offer, "form": {**offer["form"], "fields": [
+                    {**field, "default": suggested} if field["control"] == "damage_assignments" else field
+                    for field in offer["form"]["fields"]
+                ]}} if offer["action"] == "assign_damage" else offer for offer in offers
+            ]
+        else:
+            step = "complete"
     if step in ("attack", "block"):
         pair = lesson_assignment(state, step, ctx, card_db=card_db)
         form = (offers[0].get("form") or {}) if len(offers) == 1 else {}
@@ -239,13 +328,17 @@ class GuidedPracticeService(GameService):
     def observe(self, principal: str, **kwargs: Any) -> dict[str, Any]:
         packet = super().observe(principal, **kwargs)
         decision = packet.get("decision")
-        if not self.lesson or principal != "pilot:A" or not decision or decision.get("actor") != "A":
+        if (self.lesson == "keywords" and principal == "pilot:A" and decision
+                and decision.get("kind") == "combat.damage" and decision.get("actor") == "A"):
+            from .lesson_positions import suggest_trample
+            return {**packet, "decision": suggest_trample(decision)}
+        if self.lesson not in ("duel", "table") or principal != "pilot:A" or not decision or decision.get("actor") != "A":
             return packet
         return {**packet, "decision": guided_decision(self.session.state, decision, card_db=self.session.card_db)}
 
     def _command_availability_error(self, envelope: CommandEnvelope, principal: str) -> CommandReceipt | None:
         error = super()._command_availability_error(envelope, principal)
-        if error or not self.lesson or principal != "pilot:A" or envelope.action_id not in ("attack", "block"):
+        if error or self.lesson not in ("duel", "table") or principal != "pilot:A" or envelope.action_id not in ("attack", "block", "assign_damage"):
             return error
         state = self.session.state
         current = state.pending_decision
@@ -253,6 +346,13 @@ class GuidedPracticeService(GameService):
                 or state.revision != envelope.expected_view_revision):
             return None
         step = lesson_step(state, current.kind, card_db=self.session.card_db)
+        if step == "damage":
+            expected = guided_damage(state, current.payload_by_actor.get("A", {}), card_db=self.session.card_db)
+            values = envelope.choices.get("assignments")
+            if expected and (not isinstance(values, list) or len(values) != len(expected)
+                             or any(row not in values for row in expected)):
+                return self._receipt(envelope, ok=False, code="invalid_choices",
+                    summary="Assign 3 to the Bugbear, 2 to Seat B and all 11 from Gigantic Big Bear to Seat B.")
         pair = lesson_assignment(state, step, current.payload_by_actor.get("A", {}), card_db=self.session.card_db)
         if pair and envelope.choices.get("attackers" if step == "attack" else "blocks") != pair:
             return self._receipt(envelope, ok=False, code="invalid_choices",
@@ -261,7 +361,7 @@ class GuidedPracticeService(GameService):
 
     def _selected_action(self, principal: str, action_id: str) -> tuple[Mapping[str, Any] | None, str | None]:
         selected, kind = super()._selected_action(principal, action_id)
-        if (self.lesson and principal == "pilot:A" and selected and kind
+        if (self.lesson in ("duel", "table") and principal == "pilot:A" and selected and kind
                 and not lesson_action_allowed(self.session.state, kind, selected, card_db=self.session.card_db)):
             return None, kind
         return selected, kind
@@ -274,10 +374,20 @@ class GuidedPracticeService(GameService):
         commit_idempotency: bool = True,
         priority_window_holds: Mapping[str, PriorityWindowHolds] | None = None,
     ) -> CommandReceipt:
-        if self.lesson and self.session.state.config.auto_pass_empty_priority:
+        if self.lesson in ("duel", "table") and self.session.state.config.auto_pass_empty_priority:
             hold = lesson_priority_holds(self.session.state)
             if hold is not None:
                 priority_window_holds = {**(priority_window_holds or {}), "A": hold}
+        elif self.lesson in TOPICS and self.session.state.config.auto_pass_empty_priority:
+            # Show the real stack to the student, including responses from the
+            # scripted opponent. Only freeze teaching boundaries on empty boards.
+            state = self.session.state
+            stacking = bool(state.stack) or envelope.action_id.startswith(("cast:", "activate:"))
+            steps = ("precombat_main",)
+            if self.lesson in ("keywords", "strike"):
+                steps += ("first_strike_damage", "combat_damage", "end_combat")
+            hold = PriorityWindowHolds((), stacking, seat_steps=(("A", steps),))
+            priority_window_holds = {**(priority_window_holds or {}), "A": hold}
         return super().command(
             envelope,
             principal=principal,

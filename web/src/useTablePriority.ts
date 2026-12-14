@@ -5,7 +5,7 @@ import { validateChoices, type ChoiceValues } from "./choices";
 import type { LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import {
-  activationStopSignature, findSafeAutoPass, interruptsPriorityAutomation, isIgnoredActivation, observePriorityStop, ownSpellResponseHold,
+  activationStopSignature, findSafeAutoPass, interruptsPriorityAutomation, isIgnoredActivation, observePriorityStop, ownSpellResponseHold, immediateCastPass,
   priorityActivityHold, priorityHoldForScope, priorityResponseSignatures, readSourcePriorityYieldOffer, remainsOfCapturedStack,
   sourcePriorityYieldStatus,
   selectedPriorityStop, skipsOptionalActivation, stackItemSignature, turnYieldProgress,
@@ -34,7 +34,7 @@ export function useTablePriorityLoop({ observer, busy, shortcutHold = false, las
   online: boolean;
   busy: boolean;
   shortcutHold?: boolean;
-  lastMove?: { action: string; receipt: string } | null;
+  lastMove?: { action: string; receipt: string; revision?:number } | null;
   preferences: TablePreferences;
   prioritySession?: { stream: number; ready: boolean };
   act: (action: LegalAction, choices?: ChoiceValues, automatic?: boolean) => boolean;
@@ -92,7 +92,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   blocked: boolean;
   externalHold?: boolean;
   preserveEmpty?: boolean;
-  lastMove?: { action: string; receipt: string } | null;
+  lastMove?: { action: string; receipt: string; revision?:number } | null;
   preferences: TablePreferences;
   prioritySession?: { stream: number; ready: boolean };
   act: (action: LegalAction, choices?: ChoiceValues, automatic?: boolean) => boolean;
@@ -290,11 +290,12 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     && (autoMana || !offers.some(action => action.mana_ability));
   const manualMainHold = meridian && decision?.ctx.manual_main_priority === true && !emptyMain
     ? "Manual main priority" : undefined;
-  // Auto-pass our own spell when the only alternatives are abilities.
+  // Yield the new cast immediately, including after manual mana payment.
   // Holding priority, configured stops and an open ability draft take precedence.
-  const yieldOwnSpell = meridian && preferences.autoPass && autoMana && ownSeat !== undefined
+  const yieldOwnSpell = meridian && (immediateCastPass(preferences.autoPass,ownSeat,stack[0],view?.viewRevision,lastMove)
+    || preferences.autoPass && autoMana && ownSeat !== undefined
     && stack[0]?.kind === "spell" && stack[0].ctl === ownSeat
-    && offers.every(action => ["pass", "activate", "concede"].includes(action.action));
+    && offers.every(action => ["pass", "activate", "concede"].includes(action.action)));
   const ordinaryHold = (returnedToPriority && !resolvingStack ? "Your turn" : undefined)
     ?? (holdAfterCancel ? "Pass turn canceled" : stackInterruption || sourcePause || priorityPause
       || (!resolvingStack && !yieldOwnSpell && ownSpellResponseHold(stack[0], ownSeat, offers, autoMana) ? "Response to your spell" : undefined))

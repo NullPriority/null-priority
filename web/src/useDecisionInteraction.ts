@@ -25,12 +25,13 @@ type Submission = { scope: string } & (
 );
 
 export function useDecisionInteraction({
-  view, gameId, timeline, enabled, onNotice, actionObserver, preserveEquivalentDraft, chooseAbilityPayer, castSources,
+  view, gameId, timeline, enabled, onNotice, actionObserver, chapter, preserveEquivalentDraft, chooseAbilityPayer, castSources,
 }: {
   view: ProjectedView | null;
   gameId: string;
   timeline?: string;
   enabled: boolean;
+  chapter?: Pick<import("./tutorials/board/useChapter").Chapter,"check"|"accepted">;
   preserveEquivalentDraft?: boolean;
   chooseAbilityPayer?: boolean;
   castSources?: ReadonlyMap<string, { incarnation: string }>;
@@ -204,6 +205,7 @@ export function useDecisionInteraction({
       // A receipt can arrive while the old offers are still on screen. An
       // accepted action has already answered that priority window, even
       // when the receipt carries no state change to wait for.
+      if (observed) chapter?.accepted(observed.action);
       answered.current = { scope, decision: envelope.decision_id, revision: envelope.expected_view_revision };
       closeDraft();
       onNotice("");
@@ -221,7 +223,7 @@ export function useDecisionInteraction({
     if (automatic && answered.current?.scope === scope && answered.current.decision === view.decision.id
       && answered.current.revision === view.viewRevision) return false;
     const currentAction = view.decision.legal_actions.find((row) => row.id === action.id);
-    if (!currentAction) return false;
+    if (!currentAction || (chapter && !chapter.check(currentAction,choices,automatic))) return false;
     const errors = currentAction.form ? validateChoices(currentAction.form, choices) : [];
     if (errors.length > 0) {
       onNotice(errors.join(" "));
@@ -236,7 +238,7 @@ export function useDecisionInteraction({
       capability: view.decision.cap,
       expected_view_revision: view.viewRevision,
       choices,
-    }, actionTitle(action), actionObserver?.current ? {
+    }, actionTitle(action), actionObserver?.current || chapter ? {
       before: view, action: currentAction, choices: structuredClone(choices),
     } : undefined, automatic);
     return true;

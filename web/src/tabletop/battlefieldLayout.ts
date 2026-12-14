@@ -12,6 +12,7 @@ export type RelatedPosition = "side" | "under";
 export type BattlefieldItem = Readonly<{
   id: string;
   tapped?: boolean;
+  landscape?: boolean;
   related?: readonly Readonly<{ placement: RelatedPosition }>[];
   landProfile?: Readonly<{ mana: readonly string[]; equivalence: string }>;
 }>;
@@ -23,7 +24,13 @@ export function battlefieldLandGroupKey(item: BattlefieldItem): string | undefin
     : undefined;
 }
 
-export function groupBattlefieldLands<Entry extends BattlefieldItem>(items: readonly Entry[]): Entry[][] {
+export function groupBattlefieldLands<Entry extends BattlefieldItem>(items: readonly Entry[], availableWidth?: number): Entry[][] {
+  // Preserve the identity of every visible copy across taps. Count room
+  // using the same budget whether a copy is tapped or untapped, so tapping
+  // one does not turn the rest of the row into a pile mid-animation.
+  if (availableWidth !== undefined && items.length <= Math.max(2, Math.floor(availableWidth / 52))) {
+    return items.map(card => [card]);
+  }
   const groups: Entry[][] = [];
   const byProfile = new Map<string, Entry[]>();
   for (const item of items) {
@@ -42,7 +49,7 @@ export function groupBattlefieldLands<Entry extends BattlefieldItem>(items: read
 type Placement = Readonly<{ index: number; x: number; y: number; width: number; height: number }>;
 
 export function battlefieldFootprint(item: BattlefieldItem, height: number, laneWidth: number) {
-  const hostWidth = item.tapped ? height : Math.floor(height * .715);
+  const hostWidth = item.tapped || item.landscape ? height : Math.floor(height * .715);
   const side = item.related?.some(entry => entry.placement === "side");
   const under = item.related?.some(entry => entry.placement === "under");
   const childHeight = Math.max(32, Math.round(height * .72));
@@ -85,7 +92,7 @@ function pack(items: readonly BattlefieldItem[], width: number, height: number, 
       width: footprint.host,
       height: cardHeight,
     });
-    x += overlap && !item.tapped && !item.related?.length ? Math.max(18, Math.ceil(portrait * 0.6)) : footprint.width + gap;
+    x += overlap && !item.tapped && !item.landscape && !item.related?.length ? Math.max(18, Math.ceil(portrait * 0.6)) : footprint.width + gap;
   }
   if(overlap)for(const page of pages){
     if(page.length<2)continue;
@@ -96,7 +103,7 @@ function pack(items: readonly BattlefieldItem[], width: number, height: number, 
     // number of cards already packed per page. Small sets separate fully.
     const extra=page.slice(0,-1).map((card,i)=>{
       const pitch=page[i+1].x-card.x;
-      if(pitch>=card.width||items[card.index].tapped||items[card.index].related?.length)return 0;
+      if(pitch>=card.width||items[card.index].tapped||items[card.index].landscape||items[card.index].related?.length)return 0;
       const preferred=page.length<=4?card.width+gap:card.width*.88;
       return Math.max(0,preferred-pitch);
     });
@@ -121,7 +128,7 @@ export function layoutBattlefieldLane(
   if (!items.length || width < 8 || height < 8) return [[]];
   const lands = kind === "lands";
   const maxRows = lands ? 1 : !local || kind === "support" ? 3 : 2;
-  const widthLimit = width / (items.some(item => item.tapped) ? 1 : 0.715);
+  const widthLimit = width / (items.some(item => item.tapped || item.landscape) ? 1 : 0.715);
   const heightLimit = items.some(item => item.related?.some(entry => entry.placement === "under"))
     ? Math.max(1, Math.min(height - 11, Math.floor(height / 1.18))) : height;
   const maximum = Math.max(1, Math.floor(Math.min(

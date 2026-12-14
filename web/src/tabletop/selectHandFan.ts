@@ -52,7 +52,13 @@ export function selectHandFan(
       : actions.length > 1 ? "Choose an action" : costs[0] ?? "Action available";
     const definition = typeof row.cid === "string" ? definitions[row.cid] : undefined;
     const face = Array.isArray(definition?.faces) ? record(definition.faces[Number(row.face ?? 0)]) : {};
-    const cost = face.m ?? definition?.m ?? row.m;
+    const printed = face.m ?? definition?.m ?? row.m;
+    // A quote represents this decision only. Keep printed X, hybrid choices,
+    // and target-dependent pricing when the rules haven't settled on one cost.
+    const casts = actions.filter(action=>action.action==="cast");
+    const quote = cardActionCost(casts).split(" · ")[0];
+    const cost = typeof printed==="string" && /^(?:\{[0-9WUBRGC]+\})+$/.test(printed)
+      && /^(?:\{[0-9WUBRGC]+\})+$/.test(quote) ? quote : printed;
     cards.push({
       id: row.id,
       name: typeof row.n === "string" && row.n !== "?" ? row.n : "Card",

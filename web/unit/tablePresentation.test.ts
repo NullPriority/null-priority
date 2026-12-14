@@ -1,3 +1,4 @@
+import { battleSeats, faceKeywords, landscapePrint, paragraphs, publicSource, ruleGroups, ruleLines, sourceHighlight } from "../src/table/inspection/ruleChanges.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { activityAction, activityRowSummary, activityTurns } from "../src/activityPresentation.ts";
@@ -344,4 +345,102 @@ test("recent activity labels each seat's own completed turn starts, including ex
   assert.equal(activityRowSummary("Seat B drew 1 card.", "B"), "Drew 1 card.");
   assert.equal(activityRowSummary("B lost 2 life.", "B"), "Lost 2 life.");
   assert.equal(activityRowSummary("A player drew 1 card.", "A"), "A player drew 1 card.");
+});
+
+
+test("inspection keeps the Bear's printed order and renders the one new ability just once", () => {
+  const printed = "This spell can't be countered. / Hexproof, haste";
+  const reason = { operation: "add_ability", value: "Trample", source: "Goreclaw", source_ref: "A9" };
+  const abilities = ["Hexproof", "Haste", "Trample"];
+  const rows = ruleLines({ changes: [reason] }, printed, printed, abilities, ["Hexproof", "Haste"]);
+  assert.deepEqual(rows.map(row => [row.text, row.change]), [
+    ["This spell can't be countered.", undefined], ["Hexproof", undefined], ["haste", undefined], ["Trample", "added"],
+  ]);
+  assert.deepEqual(rows.at(-1)?.reasons, [reason]);
+  assert.equal(ruleGroups(rows)[1].map(row => row.text).join(" · "), "Hexproof · Haste · Trample");
+  const attack = "Whenever Goreclaw attacks, each creature you control with power 4 or greater gets +1/+1 and gains trample until end of turn.";
+  const source = ["Creature spells you cast with power 4 or greater cost {2} less to cast.", attack];
+  assert.equal(sourceHighlight(reason, source), attack);
+  assert.equal(sourceHighlight({ operation: "modify_power_toughness", p: 1, q: 1 }, source), attack);
+  assert.equal(sourceHighlight(reason, [...source, "Target creature gains trample."]), undefined);
+  assert.equal(sourceHighlight(reason, ["Trample", "Whenever another creature gains flying, draw a card."]), undefined);
+});
+
+test("only the public referenced face is eligible for a source preview", () => {
+  const reason = { source: "Grant", source_ref: "A9" };
+  const linked = { n: "Grant", id: "A9", cid: "abc" };
+  const view = { definitions: { abc: { n: "Grant", o: "Equipped creature has first strike. / Equip {2}" } },
+    state: { players: { A: { bf: [linked], hand: [linked] } } } };
+  const source = publicSource(reason, view);
+  const text = paragraphs(String(source?.o));
+  assert.equal(sourceHighlight({ operation: "add_ability", value: "First strike" }, text), text[0]);
+  assert.equal(publicSource({ source: "Grant" }, view), undefined);
+  Object.assign(linked, { fd: 1 });
+  assert.equal(publicSource(reason, view), undefined);
+  view.state.players.A.bf = [];
+  assert.equal(publicSource(reason, view), undefined);
+});
+
+test("a printed keyword and parameter, a gained rule and a removed paragraph each appear once", () => {
+  const before = "Flying, vigilance\nWard {1}\nThis creature can't block.";
+  const after = "Vigilance\nWard {1}\nTrample";
+  const rows = ruleLines({ text_mode: "override", text: after }, after, before,
+    ["Vigilance", "Ward", "Trample"], ["Flying", "Vigilance", "Ward"]);
+  assert.deepEqual(rows.map(row => [row.text.toLowerCase(), row.change]), [
+    ["flying", "removed"], ["vigilance", undefined], ["ward {1}", undefined],
+    ["trample", "added"], ["this creature can't block.", "removed"],
+  ]);
+  const jace = "+2: Each player draws a card.\n−10: Target player mills twenty cards.";
+  assert.equal(ruleLines({}, jace, jace, ["Mill"], ["Mill"]).length, 2);
+});
+
+test("a wipe removes the actual Oracle paragraphs, with later gains preserved", () => {
+  const wipe = { operation: "remove_all_abilities", source: "Aura", source_ref: "B1" };
+  const rows = ruleLines({ text_mode: "override", text: "", changes: [wipe] },
+    "", "Flying\nWhenever this attacks, draw a card.", ["Reach"], ["Flying"]);
+  assert.deepEqual(rows.map(row => row.change), ["removed", "removed", "added"]);
+  assert.deepEqual(rows[1].reasons, [wipe]);
+  assert.equal(sourceHighlight(wipe, ["Enchant creature", "Enchanted creature loses all abilities."]),
+    "Enchanted creature loses all abilities.");
+});
+
+test("mutate projects lower text and keywords once without inferring the top card's identity", () => {
+  const lower = { n: "Heron", o: "Flying\nWhenever this creature mutates, draw a card.", k: ["Flying"] };
+  const rows = ruleLines({ components: [{ n: "Bear", k: [], o: "" }, lower] }, "", "", ["Flying"], []);
+  assert.deepEqual(rows.map(row => row.text), paragraphs(lower.o));
+  assert.equal(rows[0].reasons?.[0].component, lower);
+  assert.equal(rows[1].change, "added");
+  assert.equal(sourceHighlight(rows[1].reasons![0], paragraphs(lower.o)), rows[1].text);
+});
+
+test("only the printed Battle face rotates and visible seats follow public control", () => {
+  const battle = { id: "B3", n: "Invasion", protect: "B" };
+  const front = { t: "Battle — Siege" };
+  const back = { t: "Creature — Elemental" };
+  const view = { definitions: {}, state: { players: { A: { bf: [battle] } } } };
+  const definition = { faces: [{ ...front, o: "As a Siege enters, choose an opponent." }, { ...back, o: "Vigilance, haste" }] };
+  assert.deepEqual(faceKeywords(battle, definition, ["Vigilance", "Haste"]), []);
+  assert.deepEqual(faceKeywords({ ...battle, face: 1 }, definition, ["Vigilance", "Haste"]), ["Vigilance", "Haste"]);
+  assert.equal(landscapePrint({ ...battle, t: "Creature" }, front, front), true);
+  assert.equal(landscapePrint(battle, back, front), false);
+  assert.equal(landscapePrint({ ...battle, fd: 1 }, front, front), false);
+  assert.deepEqual(battleSeats(battle, view), { controller: "A", protector: "B" });
+  assert.deepEqual(battleSeats({ ...battle, ctl: "C" }, view), { controller: "C", protector: "B" });
+  assert.equal(battleSeats({ ...battle, n: "?" }, view), undefined);
+  assert.equal(battleSeats({ ...battle, protect: null }, view), undefined);
+});
+
+test("an intrinsic replacement can highlight Riot without guessing from other haste mentions", () => {
+  const riot = { operation: "add_ability", origin: "replacement", mechanic: "Riot", value: "haste" };
+  const lines = ["Riot (This creature enters with your choice of a +1/+1 counter or haste.)",
+    "Other creatures you control have haste."];
+  assert.equal(sourceHighlight(riot, lines), lines[0]);
+});
+
+test("consecutive keyword attributes keep their costs, qualifications and unique order", () => {
+  const text = "First strike, vigilance\nWard {2}\nHexproof from green\nVigilance";
+  const keywords = ["First strike", "Vigilance", "Ward", "Hexproof"];
+  const groups = ruleGroups(ruleLines({}, text, text, keywords, keywords));
+  assert.equal(groups.length, 1);
+  assert.deepEqual(groups[0].map(row => row.text), ["First strike", "Vigilance", "Ward {2}", "Hexproof from green"]);
 });

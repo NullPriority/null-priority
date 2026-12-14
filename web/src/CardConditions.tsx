@@ -1,6 +1,9 @@
+import { enamel } from "./tabletop/keywordColor";
 import {useState} from "react";
 import type { JsonValue } from "./generated/protocol";
-import { ManaText, OracleText } from "./ManaText";
+import { statGroups, type InspectionView } from "./table/inspection/ruleChanges";
+import { ChangeText, RuleChanges } from "./table/inspection/MergedRules";
+import { DefenseIcon, LoyaltyIcon, ManaText, OracleText } from "./ManaText";
 import { projectedKeywords } from "./tablePresentation";
 import { list, record } from "./choices";
 import "./card-conditions.css";
@@ -81,27 +84,10 @@ function keywordLabels(keywords: readonly string[]) {
   return keywords.map(keyword => keyword.charAt(0).toUpperCase() + keyword.slice(1)).join(" · ");
 }
 
-export function CurrentCardKeywords({ value, printed }: {
-  value: JsonValue | undefined;
-  printed?: JsonValue;
-}) {
-  const keywords = projectedKeywords(value);
-  const baseline = Array.isArray(value) && Array.isArray(printed) ? projectedKeywords(printed) : null;
-  const currentKeys = new Set(keywords.map(keyword => keyword.toLowerCase()));
-  const printedKeys = new Set(baseline?.map(keyword => keyword.toLowerCase()));
-  const gained = baseline ? keywords.filter(keyword => !printedKeys.has(keyword.toLowerCase())) : [];
-  const lost = baseline?.filter(keyword => !currentKeys.has(keyword.toLowerCase())) ?? [];
-  return <>
-    {keywords.length > 0 && <p className="token-current-abilities" aria-label="Current abilities">
-      <ManaText text={keywordLabels(keywords)} />
-    </p>}
-    {gained.length > 0 && <p className="inspector-keyword-change" aria-label="Gained abilities">
-      <strong>Gained</strong> <ManaText text={keywordLabels(gained)} />
-    </p>}
-    {lost.length > 0 && <p className="inspector-keyword-change" aria-label="Lost abilities">
-      <strong>Lost</strong> <ManaText text={keywordLabels(lost)} />
-    </p>}
-  </>;
+function PickerKeywords({ value }: { value: JsonValue }) {
+  return <p className="token-current-abilities" aria-label="Current abilities">
+    <ManaText text={keywordLabels(projectedKeywords(value))} />
+  </p>;
 }
 
 export function printedKeywordBaseline(card: Record<string, JsonValue>, definition: Record<string, JsonValue> | undefined) {
@@ -131,24 +117,12 @@ function PickerRules({oracle,keywords}:{oracle:string;keywords:JsonValue}){
   </>;
 }
 
-export function InspectionRules({ display, oracle, printed, loyalty, expandPrinted = false,summarized }: {
-  summarized?:JsonValue;
-  display: Record<string, JsonValue>; oracle: string; printed: string; loyalty: boolean; expandPrinted?: boolean;
-}) {
-  if (display.text_mode === "override" && typeof display.text === "string") return <>
-    <strong>Current rules</strong>
-    <OracleText text={display.text || "No current rules text."} loyalty={loyalty} label="Current rules text" />
-    {printed && printed !== display.text && <details open={expandPrinted || undefined} className="inspector-printed-oracle">
-      <summary>Printed Oracle text</summary>
-      <OracleText text={printed} loyalty={loyalty} label="Printed Oracle text" />
-    </details>}
-  </>;
-  if (display.text_mode === "unavailable") return <>
-    <small>Current rules text is incomplete.</small>
-    <OracleText text={printed || "Printed rules are unavailable."} loyalty={loyalty} label="Printed Oracle text" />
-  </>;
-  if(!loyalty&&Array.isArray(summarized)&&summarized.length)return <PickerRules oracle={oracle} keywords={summarized}/>;
-  return <OracleText text={oracle} loyalty={loyalty} />;
+export function InspectionRules({ picker, ...props }: Parameters<typeof RuleChanges>[0] & { picker?: boolean }) {
+  const { display, keywords, loyalty, oracle } = props;
+  if (picker && !loyalty && !display.text_mode && !display.changes && Array.isArray(keywords) && keywords.length) {
+    return <><PickerKeywords value={keywords} /><PickerRules oracle={oracle} keywords={keywords} /></>;
+  }
+  return <RuleChanges {...props} />;
 }
 
 export function projectedCounters(counters: Record<string, JsonValue>) {
@@ -162,12 +136,14 @@ export function InspectorCardBadges({ keywords, counters, stats, damage }: {
 }) {
   const badges = battlefieldAbilities(keywords, true);
   const markedDamage = typeof damage === "number" && damage > 0 ? damage : 0;
-  const activeCounters = projectedCounters(counters);
+  const loyalty = typeof counters.loyalty === "number" ? counters.loyalty : undefined;
+  const defense = typeof counters.defense === "number" ? counters.defense : undefined;
+  const activeCounters = projectedCounters(counters).filter(([name]) => name !== "loyalty" && name !== "defense");
   const columnBreak = Math.max(3, Math.ceil(Math.min(12,badges.length) / 2));
   return <div className="inspector-card-badges" aria-hidden="true">
     {[badges.slice(0, columnBreak), badges.slice(columnBreak)].map((side, index) => side.length > 0 &&
       <div key={index} className={index === 0 ? "inspector-keywords-left" : "inspector-keywords-right"}>
-        {side.slice(0, side.length > 6 ? 5 : 6).map(({ keyword, glyph, label }) => <span key={keyword} data-ability={keyword} title={label}>
+        {side.slice(0, side.length > 6 ? 5 : 6).map(({ keyword, glyph, label }) => <span key={keyword} data-ability={keyword} title={label} style={{color:enamel(glyph || keyword)}}>
           {glyph ? <i className={`ms ms-ability-${glyph}`} /> : label}
         </span>)}
         {side.length > 6 && <span title={side.slice(5).map(({ label }) => label).join(", ")}>+{side.length - 5}</span>}
@@ -177,7 +153,13 @@ export function InspectorCardBadges({ keywords, counters, stats, damage }: {
       {activeCounters.slice(0, 3).map(([name, count]) => <b key={name} data-printed-counter={name}>{count} × {name}</b>)}
       {activeCounters.length > 3 && <b>+{activeCounters.length - 3}</b>}
     </div>}
-    {stats && <strong className="inspector-print-stats">{stats}</strong>}
+    {defense !== undefined && <div className="inspector-print-defense" data-current-defense={defense}>
+      <DefenseIcon value={defense} />
+    </div>}
+    {loyalty !== undefined && <div className="inspector-print-loyalty" data-current-loyalty={loyalty}>
+      <LoyaltyIcon current value={loyalty} />
+    </div>}
+    {stats && <strong className="inspector-print-stats" data-beside-loyalty={loyalty !== undefined || undefined}>{stats}</strong>}
   </div>;
 }
 
@@ -228,10 +210,12 @@ function statReason(value: JsonValue) {
   return [description, row.source && `from ${row.source}`, duration].filter(Boolean).join(" ");
 }
 
-export function CardConditions({ stats, damage, tapped, sick, counters, temporaryStats, statDetails, compact }: {
+export function CardConditions({ view, stats, damage, damageSources, tapped, sick, counters, temporaryStats, statDetails, compact }: {
+  view: InspectionView;
   sick?: boolean;
   stats: string;
   damage: JsonValue | undefined;
+  damageSources?: JsonValue;
   tapped: boolean;
   counters: Record<string, JsonValue>;
   temporaryStats: Record<string, JsonValue>;
@@ -244,32 +228,61 @@ export function CardConditions({ stats, damage, tapped, sick, counters, temporar
   const activeCounters = projectedCounters(counters);
   const statData = record(statDetails);
   const base = list(statData.base);
-  const reasons = list(statData.reasons);
+  const printed = base.length === 2 && base.every(value => typeof value === "string" || typeof value === "number")
+    ? "Printed " + base.join("/") : undefined;
+  const groups = statGroups(list(statData.reasons));
+  const additive = printed && groups.length > 0 && base.every(n => /^-?\d+$/.test(String(n))) &&
+    groups.every(group => group.amount) && ["p", "q"].map((key, index) =>
+      groups.reduce((total, {reason, count}) => total + Number(reason[key]) * count, Number(base[index]))
+    ).join("/") === stats;
+  const reasons = additive ? groups : groups.filter(({ reason }) =>
+    reason.operation !== "counters" || !reason.counter || !counters[String(reason.counter)]);
   if (!stats && !markedDamage && !tapped && !sick && !activeCounters.length && !temporary && !statDetails) return null;
 
+  const separateCounters = additive ? activeCounters.filter(([name]) =>
+    !groups.some(({reason}) => reason.operation === "counters" && reason.counter === name)) : activeCounters;
+  const modifiers = statDetails ? <span className="card-inspector-stat-details" aria-label="Power and toughness changes">
+      {reasons.length > 0 ? <span className="stat-deltas">{reasons.map(({reason, amount, count}, index) => {
+        const label = (count > 1 ? count + " × " : "") + statReason(reason);
+        return <ChangeText key={index} view={view} reason={reason} label={label} stat>
+          {count > 1 && <small>{count} × </small>}{amount || (reason.operation === "set_power_toughness" ? "Base " + reason.p + "/" + reason.q : statReason({...reason,source:null,duration:null}))}
+        </ChangeText>;
+      })}</span>
+        : !groups.length && <small>The effect source is unavailable.</small>}
+    </span> : temporary && <span className="card-inspector-temporary-stats">Temporary {temporary}</span>;
   return <section className="card-inspector-conditions" data-compact={compact || undefined} aria-label="Card condition">
     {(stats || markedDamage > 0 || tapped || sick) && <div className="card-inspector-condition-summary">
-      {stats && <strong>{sick ? <span className="condition-prefix">Current </span> : "Current "}{stats}</strong>}
-      {markedDamage > 0 && <span className="card-inspector-marked-damage" title="Marked damage is normally removed during cleanup.">
-        {markedDamage} damage marked
+      {additive && <><span className="stat-base">{base.join("/")}</span>{modifiers}<span>=</span></>}
+      {stats && <strong title={printed} data-current-stats={stats}><span className="stat-accessible">Current </span>{stats}</strong>}
+      {stats && !additive && modifiers}
+      {markedDamage > 0 && <span className="card-inspector-marked-damage">
+        {list(damageSources).length ? list(damageSources).map((hit, i) => {
+          const reason = record(hit);
+          return <ChangeText key={i} reason={reason} view={view} label={String(reason.amount) + " damage from Seat " + reason.seat}>
+            −{String(reason.amount)} {reason.combat ? "combat" : "damage"} · {String(reason.seat)}
+          </ChangeText>;
+        }) : <span title="Marked damage is normally removed during cleanup.">{markedDamage} damage marked</span>}
       </span>}
       {tapped && <span>Tapped</span>}
       {sick && <span data-condition="summoning-sickness" title="Normally can’t attack or use abilities with a tap or untap symbol in the cost until its controller’s next turn. Summoning sickness itself doesn’t prevent blocking.">
         Summoning sickness
       </span>}
     </div>}
-    {statDetails ? <div className="card-inspector-stat-details" aria-label="Power and toughness changes">
-      {base.length === 2 && base.every(value => typeof value === "string" || typeof value === "number") &&
-        <strong>Printed {base.join("/")}</strong>}
-      {reasons.length > 0 ? <ul>{reasons.map((reason, index) => <li key={index}>{statReason(reason)}</li>)}</ul>
-        : <small>The effect source is unavailable.</small>}
-    </div> : temporary && <span className="card-inspector-temporary-stats">Temporary {temporary}</span>}
-    {activeCounters.length > 0 && <>
+    {!stats && modifiers}
+    {separateCounters.length > 0 && <>
       <strong className="card-inspector-counter-heading">Counters</strong>
       <ul className="card-inspector-counters" aria-label="Counters">
-        {activeCounters.map(([name, count]) => {
+        {separateCounters.map(([name, count]) => {
           const info = counterInfo(name);
+          const sources = groups.filter(({reason}) => reason.operation === "counters" && reason.counter === name);
+          if (sources.length && sources.reduce((sum, item) => sum + item.count, 0) === count)
+            return <li key={name} data-counter-name={name} className="stat-deltas">
+              {sources.map(({reason, amount, count}, i) => <ChangeText key={i} view={view} stat reason={reason}
+                label={count + " × " + statReason(reason)}>{count > 1 && <small>{count} × </small>}{amount}</ChangeText>)}
+            </li>;
           return <li className="card-inspector-counter" key={name} data-counter-name={name}>
+            {name === "loyalty" ? <LoyaltyIcon value={count} current />
+              : name === "defense" ? <DefenseIcon value={count} /> : <>
             <span className="card-inspector-counter-count">{count} ×</span>
             <span className="card-inspector-counter-content">
               <span className="card-inspector-counter-name">
@@ -278,6 +291,7 @@ export function CardConditions({ stats, damage, tapped, sick, counters, temporar
               </span>
               {info?.detail && !compact && <span className="card-inspector-counter-detail">{info.detail}</span>}
             </span>
+            </>}
           </li>;
         })}
       </ul>

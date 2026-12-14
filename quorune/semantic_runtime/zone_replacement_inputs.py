@@ -535,6 +535,10 @@ def intrinsic_saga_aware_entry_preview(
     from ..ability_fragment_primitives import current_saga_read_ahead_grants
     from ..entry_counters import intrinsic_entry_counters
 
+    # A double-faced Siege in a library has no combined defence value.
+    # CR 310.4 grants defence counters on battlefield entry only.
+    if destination != "battlefield" and "battle" in card_types:
+        return (), ()
     if destination != "battlefield" and "saga" in subtypes and current_saga_read_ahead_grants(host.state):
         return (), ()
     name = str(characteristics.get("name") or "")

@@ -255,6 +255,14 @@ export function Fan<Entry extends FanEntry>({
       }
       return;
     }
+    // A rotating card can cover a neighbouring slot's invisible hit strip.
+    // The painted face under the pointer owns that overlap, including while
+    // cards are spreading. Only the overflow hand uses proportional scrubbing.
+    const face = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-fan-face]") : null;
+    if (face && field.contains(face) && face.dataset.fanFace) {
+      setHovered(face.dataset.fanFace);
+      return;
+    }
     const previous = entries.findIndex(entry => entry.id === (hovered ?? focused));
     const index = pickFanSlot(presented, { x: now.x - rect.left, y: now.y - rect.top }, previous);
     setHovered(index == null ? undefined : entries[index]?.id);
@@ -512,7 +520,8 @@ export function Fan<Entry extends FanEntry>({
       if (!reorderable || (highlightPlayable && entry.dropHint && overPlayArea(event.currentTarget.ownerDocument, x, y))) {
         onDrop?.(entry, { x, y });
       }
-    } else if (hit && hit.closest("[data-fan-entry]") === gesture.source &&
+    } else if (hit && (hit.closest("[data-fan-entry]") === gesture.source ||
+        Math.hypot(x - gesture.x, y - gesture.y) <= 3 && root.current?.contains(hit)) &&
         !hit.closest("[data-fan-occluder], dialog[open]")) {
       setHovered(entry.id);
       if (reorderable && !immediateSelection && chosen !== entry.id) {
@@ -541,7 +550,7 @@ export function Fan<Entry extends FanEntry>({
       if(sweeping && touchSweep.current===event.pointerId) scrub(event.clientX-event.currentTarget.getBoundingClientRect().left);
     }}
     onLostPointerCapture={event=>{if(touchSweep.current===event.pointerId) touchSweep.current=undefined;}}
-    data-live-hand={!showSummary || undefined} data-reduced-motion={reducedMotion || undefined}>
+    data-live-hand={!showSummary || undefined} data-lift-inset={Math.max(24, bounds.liftInset ?? 0)} data-reduced-motion={reducedMotion || undefined}>
     <div role="group" style={sweeping && !offset ? {clipPath:"inset(0 0 0 "+left+"px)"} : undefined}
       aria-label={showSummary ? "Hand and playable offers" : "Hand cards"} className={styles.slots} data-engaged={hot ? "true" : undefined}>
       {sweeping && <span className={styles.sweepTrack} data-sweep-track aria-hidden="true"
@@ -559,11 +568,29 @@ export function Fan<Entry extends FanEntry>({
         // small hand its neighbours make room at the insertion point.
         const displaced = to !== undefined && !sweeping && !raised && slot.index >= Math.min(to, hotIndex)
           && slot.index <= Math.max(to, hotIndex) ? layout.slots[index + Math.sign(hotIndex - to)] : undefined;
+        // Place the button centre on the exposed part of the print, not
+        // under the neighbour painted above it. The transformed face owns
+        // all its visible pixels. The proportional long-hand rail is separate.
+        const side = spread && slot.index > hotIndex ? 1 : -1;
+        const neighbour = presented.slots[index - side];
+        const edge = (s: typeof slot) => {
+          const radians = s.angle * Math.PI / 180;
+          return s.x + side * layout.width / (2 * Math.cos(radians))
+            - Math.tan(radians) * ((layout.bottom + slot.hitTop) / 2 - s.top);
+        };
+        const exposed = !showSummary && !sweeping && !raised && neighbour;
+        const boundary = exposed && neighbour.index === hotIndex
+          ? neighbour.liftX + side * layout.width * neighbour.liftScale / 2
+          : exposed ? edge(neighbour) : 0;
+        const hitWidth = exposed ? Math.min(slot.hitRight-slot.hitLeft, Math.max(1, Math.abs(boundary-edge(slot))))
+          : slot.hitRight-slot.hitLeft;
+        const hitLeft = exposed && (!bounds.desktop || spread || index > 0) ? Math.max(left, gutter, Math.min(right - hitWidth,
+          (edge(slot) + boundary - hitWidth) / 2)) : slot.hitLeft;
         const style = {
-          left: slot.hitLeft, width: slot.hitRight - slot.hitLeft,
+          left: hitLeft, width: hitWidth,
           top: Math.max(0, slot.hitTop), height: layout.bottom - Math.max(0, slot.hitTop),
           zIndex: raised ? layout.slots.length + 2 : sweeping ? layout.slots.length-Math.abs(slot.index-position) : spread ? layout.slots.length-Math.abs(slot.index-hotIndex) : index+1,
-          "--face-x": `${rest.x - slot.hitLeft}px`,
+          "--face-x": `${rest.x - hitLeft}px`,
           "--face-y": `${rest.top - Math.max(0, slot.hitTop)}px`,
           "--face-width": `${layout.width}px`,
           "--face-height": `${layout.height}px`,

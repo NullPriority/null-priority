@@ -905,6 +905,7 @@
       "test_kicked_same_target_replacements",
       "test_landfall_life_loss_counters",
       "test_legend_rule_exemptions",
+      "test_lesson_warmup",
       "test_level_up_granted_attack",
       "test_leveler_bands",
       "test_library_bottom_results",

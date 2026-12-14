@@ -202,6 +202,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
             [
                 "damage.prevention.prohibition.v1",
                 "prevention.damage.all.v1",
+                "prevention.damage.controller-twice-mill.v1",
                 "prevention.damage.fixed-self-counter.v1",
                 "prevention.damage.fixed.untapped.v3",
                 "prevention.damage.fixed.v1",

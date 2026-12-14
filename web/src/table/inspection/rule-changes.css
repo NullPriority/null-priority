@@ -1,0 +1,60 @@
+.merged-rules { min-width: 0; overflow-wrap: anywhere; }
+.merged-rules > div { display: grid; gap: .45em; }
+.inspector-text .card-inspector-conditions,
+.inspector-text .merged-rules {
+  font-size: calc(.875rem * var(--meridian-rules-scale, 1));
+  line-height: 1.46;
+}
+.card-inspector-panel[data-viewer-contents="text"] .inspector-text :is(.card-inspector-conditions, .merged-rules) {
+  font-size: calc(1rem * var(--meridian-rules-scale, 1));
+  line-height: 1.5;
+}
+.merged-rules ins { color: #94e9b3; text-decoration: none; }
+.merged-rules del { color: #ff9898; text-decoration: line-through solid #000 1px; }
+.rule-cause, .rule-composition { display: block; color: #afc5c8; }
+.oracle-loyalty-ability .rule-cause { grid-column: 2; }
+.merged-rules [tabindex], [data-stat-change][tabindex] { cursor: help; font-weight: 550; }
+.merged-rules [tabindex]:hover, [data-stat-change][tabindex]:hover { filter: brightness(1.18); }
+.merged-rules [tabindex]:focus-visible, [data-stat-change][tabindex]:focus-visible {
+  outline: none;
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: .2em;
+}
+.stat-deltas [data-stat-change="increase"] { color: #a2e9bd; }
+.stat-deltas [data-stat-change="decrease"] { color: #f0adaa; }
+.rule-source-preview {
+  pointer-events: none;
+  position: fixed;
+  box-sizing: border-box;
+  z-index: 2147483646;
+  width: min(320px, 95vw);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  padding: 14px;
+  color: #f9efdb;
+  border-radius: 13px;
+  border: 1px solid #91b3ad;
+  background: linear-gradient(140deg,#17333a,#0a171e 65%);
+  box-shadow: 0 12px 36px #000a, inset 0 0 0 3px #071419;
+  font: 500 14px/1.4 system-ui,sans-serif;
+  text-align: left;
+  white-space: normal;
+}
+.rule-source-heading { display: flex; align-items: center; gap: 12px; }
+.rule-source-heading img { width: 68px; border-radius: 5px; }
+.rule-source-heading strong { display: block; font: 700 17px/1.22 Georgia, serif; margin-bottom: 5px; }
+.rule-source-heading small { display: block; margin-top: 3px; color: #bacacb; }
+.rule-source-preview p { margin: .65em 0 0; }
+.rule-source-preview [data-source-muted] { color: #97aeb6; }
+.rule-source-preview [data-source-highlight] {
+  color: #efffda;
+  font-weight: 600;
+}
+
+.merged-rules del[tabindex]:focus-visible { text-decoration-line: underline line-through; text-decoration-thickness: 1px; }
+.merged-rules [tabindex]:hover, [data-stat-change][tabindex]:hover { outline:none; text-shadow:0 0 .45em #97ffbc47; }
+.rule-source-meta { color: #ffd790; font-weight: 700; margin-bottom: .5em; }
+.card-inspector-marked-damage { display: inline-flex; gap: .5em; flex-wrap: wrap; }
+.card-inspector-marked-damage [tabindex] { cursor: help; color: #ffaaa1; font-weight: 650; }
+[data-field-renderer] [data-effect-source]:not([data-effect-projected]) { outline: 2px solid #ffe19a; outline-offset: 2px; }

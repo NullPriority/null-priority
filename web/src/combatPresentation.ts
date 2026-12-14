@@ -4,7 +4,7 @@ import type { JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 
 export type CombatLink = { from: string; to: string; kind: "attack" | "block"; staged?: boolean };
-export type CombatAim = { source: string; destinations: readonly string[]; kind?: CombatLink["kind"] };
+export type CombatAim = { source: string; sources?: readonly string[]; destinations: readonly string[]; kind?: CombatLink["kind"] };
 
 function references(value: JsonValue | undefined): string[] {
   const rows = Array.isArray(value) ? value : [value];

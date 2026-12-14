@@ -147,11 +147,19 @@ export function AdaptiveDecisionSurface({ decisionKey, mode, label, suspended, m
 
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
-    const header = surface?.closest(".game-shell")?.querySelector(".game-topbar");
+    const shell = surface?.closest(".game-shell");
+    const header = shell?.querySelector(".game-topbar");
     if (!wide || !surface || !header) return;
-    const place = () => surface.style.setProperty("--meridian-choice-top", Math.ceil(header.getBoundingClientRect().bottom) + "px");
+    // Keep the guide visible during assignment, search and other wide choices.
+    // Both tutorial types can change height independently of the phase rail.
+    const guide = shell?.querySelector(".live-lesson");
+    const place = () => {
+      const bottom = Math.max(header.getBoundingClientRect().bottom, guide?.getBoundingClientRect().bottom ?? 0);
+      surface.style.setProperty("--meridian-choice-top", Math.ceil(bottom) + "px");
+    };
     const resize = new ResizeObserver(place);
     resize.observe(header);
+    if (guide) resize.observe(guide);
     window.addEventListener("resize", place);
     place();
     return () => {

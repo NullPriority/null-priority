@@ -19,9 +19,11 @@ export type SceneCard = Omit<BattlefieldItem, "related"> & Readonly<{
   playable?: boolean;
   faceDown?: boolean;
   summoningSick?: boolean;
+  attackPreview?: boolean;
   abilities?: readonly BattlefieldAbilityBadge[];
   stats?: string;
   loyalty?: number;
+  defense?: number;
   counters?: readonly (readonly [name: string, count: number])[];
   damage?: number;
   stackKey?: string;
@@ -350,7 +352,7 @@ function arrangeBoard(
     const landBounds = sideBySide
       ? { x: cursor, y: start, width: sideWidth, height: contentHeight }
       : { x: landStart, y: start + laneHeight, width: Math.max(0, x + width - landStart), height: landHeight - landTrim };
-    const landGroups = groupBattlefieldLands(seat.lanes.lands);
+    const landGroups = groupBattlefieldLands(seat.lanes.lands, landBounds.width);
     const tapped = landGroups.filter(([card]) => card.tapped);
     const untapped = landGroups.filter(([card]) => !card.tapped);
     if (player && landBounds.width < 148 && tapped.length) {
@@ -451,7 +453,7 @@ function arrangeBoard(
       : { from: { x: boundary, y: bounds.y }, to: { x: boundary, y: bounds.y + bounds.height - 4 }, tone: "muted" });
     for (const slot of fits[current]) {
       const card = representatives[slot.index];
-      const visibleHeight = card.tapped ? Math.round(slot.height * 0.715) : slot.height;
+      const visibleHeight = card.tapped || card.landscape ? Math.round(slot.height * 0.715) : slot.height;
       const footprint = battlefieldFootprint(card, slot.height, laneWidth);
       const top = kind === "lands" ? bounds.height - visibleHeight - footprint.underDrop
         : labelSpace + slot.y + (slot.height - visibleHeight) / 2;

@@ -47,9 +47,11 @@ export function QuantityField({ label, accessibleName, labelAfter, suffix, class
   useEffect(() => {
     const input = ref.current;
     if (!meridian || !input) return;
+    const damage = input.closest(".damage-source");
+    const control = damage ? input.closest<HTMLElement>(".quantity-stepper") ?? input : input;
     const reset = () => { wheelProgress.current = undefined; };
     function wheel(event: WheelEvent) {
-      if (!input || event.defaultPrevented || input.disabled || input.readOnly || input.ownerDocument.activeElement !== input
+      if (!input || event.defaultPrevented || input.disabled || input.readOnly || (!damage && input.ownerDocument.activeElement !== input)
         || !input.ownerDocument.hasFocus() || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
         reset();
         return;
@@ -64,14 +66,14 @@ export function QuantityField({ label, accessibleName, labelAfter, suffix, class
       wheelProgress.current = delta;
       if (delta.complete) nudge(input, delta.direction);
     }
-    input.addEventListener("wheel", wheel, { passive: false });
+    control.addEventListener("wheel", wheel, { passive: false });
     input.addEventListener("blur", reset);
-    input.addEventListener("pointerleave", reset);
+    control.addEventListener("pointerleave", reset);
     input.ownerDocument.defaultView?.addEventListener("blur", reset);
     return () => {
-      input.removeEventListener("wheel", wheel);
+      control.removeEventListener("wheel", wheel);
       input.removeEventListener("blur", reset);
-      input.removeEventListener("pointerleave", reset);
+      control.removeEventListener("pointerleave", reset);
       input.ownerDocument.defaultView?.removeEventListener("blur", reset);
       reset();
     };

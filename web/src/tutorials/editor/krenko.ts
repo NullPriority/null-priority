@@ -6,7 +6,7 @@ export const roles = ["Land", "Ramp", "Draw", "Interaction", "Threat", "Finisher
 
 type Role = typeof roles[number] | "Commander";
 // A small teaching catalog. Compact costs here contain only generic and red symbols.
-// Leave cid empty so the exercise works without a local image database.
+import { selectedPrint } from "../selectedPrints.ts";
 const picks: [Role, string, string, string, string?][] = [
   ["Commander", captain, "2RR", "Legendary Creature — Goblin Warrior"],
   ["Land", "Mountain", "", "Basic Land — Mountain", "R"],
@@ -76,7 +76,7 @@ const picks: [Role, string, string, string, string?][] = [
 ];
 
 export const catalog: CatalogDeckCard[] = picks.map(([, name, cost, type_line, mana = ""]) => ({
-  name, cid: "", type_line, produced_mana: [...mana],
+  name, cid: selectedPrint(name)?.cid ?? "", type_line, produced_mana: [...mana],
   mana_cost: cost.replace(/./g, "{$&}"),
   mana_value: [...cost].reduce((sum, token) => sum + (token === "R" ? 1 : Number(token)), 0),
   color_identity: cost.includes("R") || name === "Mountain" || name === "Fire Diamond" ? ["R"] : [],
@@ -85,7 +85,7 @@ export const details = Object.fromEntries(catalog.map((card) => [card.name, card
 
 export function krenkoDeck(): EditableDeckEntry[] {
   return picks.map(([role, name]) => ({
-    name, quantity: name === "Mountain" ? 36 : 1, tags: role === "Commander" ? [] : [role],
+    name, printing:selectedPrint(name)?.printing, quantity: name === "Mountain" ? 36 : 1, tags: role === "Commander" ? [] : [role],
     board: role === "Commander" ? "commander" : "mainboard",
   }));
 }

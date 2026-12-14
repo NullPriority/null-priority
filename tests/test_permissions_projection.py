@@ -1504,6 +1504,33 @@ class PermissionProjectionTests(unittest.TestCase):
                 damage,
             )
 
+    def test_damage_inspection_reconciles_public_marks_and_never_reveals_hidden_sources(self):
+        from types import SimpleNamespace
+        from quorune.projection import StateProjector
+
+        target = SimpleNamespace(object_id="target", logical_object_id="target:3", marked_damage=2)
+        source = SimpleNamespace(object_id="origin", ref="B10", zone="graveyard")
+        hit = dict(target_kind="permanent", target_object_id="target", target_logical_object_id="target:3",
+                   amount=2, source_controller="B", source="B10", source_object_id="origin",
+                   source_zone="battlefield", combat=True)
+        event = SimpleNamespace(turn_sequence=4, code="combat.damage", details={"damage_events": [hit]})
+        state = SimpleNamespace(turn_sequence=4, players={"A": {}, "B": {}}, events=[event], cards={"origin":source})
+        owner = SimpleNamespace(state=state, _event_visible=lambda *_: True,
+                                _inspection_source=lambda _: {"source": "Goblin Piker", "source_ref": "B10"})
+        read = lambda: StateProjector._marked_damage_sources(owner, target)
+        self.assertEqual(read(), [dict(operation="damage", seat="B", amount=2, combat=True,
+                                      source="Goblin Piker", source_ref="B10")])
+        source.zone = "hand"
+        self.assertNotIn("source", read()[0])
+        owner._event_visible = lambda *_: False
+        self.assertEqual(read(), [])
+        owner._event_visible = lambda *_: True
+        target.marked_damage = 0
+        self.assertEqual(read(), [])
+        target.marked_damage = 2
+        target.logical_object_id = "target:4"
+        self.assertEqual(read(), [])
+
     def test_public_battlefield_stats_include_counters_and_report_damage_separately(self):
         from quorune.continuous_effect_model import ContinuousOperation, Layer
         from quorune.continuous_effect_state import (
@@ -1547,6 +1574,8 @@ class PermissionProjectionTests(unittest.TestCase):
         full = session.packet("spectator", full=True, cursor_key="display-proof")
         changed, = client.ingest(full)["players"]["A"]["bf"]
         self.assertEqual(("override", long_rules), (changed["display_v1"]["text_mode"], changed["display_v1"]["text"]))
+        self.assertEqual("replace_text", changed["display_v1"]["changes"][0]["operation"])
+        self.assertEqual(commander.ref, changed["display_v1"]["changes"][0]["source_ref"])
         self.assertLessEqual(len(changed["o"]), 520)
         self.assertEqual(before_inspection, authoritative_state_hash(session.state))
         create_resolution_continuous_effect(
@@ -1564,9 +1593,12 @@ class PermissionProjectionTests(unittest.TestCase):
                 display = projected["display_v1"]
                 self.assertEqual(("override", "", []), (display["text_mode"], display["text"], display["keywords"]))
                 self.assertEqual(["5", "4"], display["stats"]["base"])
+                self.assertEqual([{"operation": "remove_all_abilities", "source": commander.printed_name,
+                                   "source_ref": commander.ref, "duration": "until_end_of_turn",
+                                   "origin": "resolution"}], display["changes"])
                 self.assertIn({
                     "operation": "modify_power_toughness", "p": 2, "q": 3,
-                    "duration": "until_end_of_turn", "source": commander.printed_name,
+                    "duration": "until_end_of_turn", "source": commander.printed_name, "source_ref": commander.ref,
                 }, display["stats"]["reasons"])
                 self.assertIn({
                     "operation": "modify_power_toughness", "p": 0, "q": 1, "duration": "until_end_of_turn",

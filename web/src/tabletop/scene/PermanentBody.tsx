@@ -1,3 +1,4 @@
+import { enamel } from "../keywordColor";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { CanvasTexture, Color, Float32BufferAttribute, Group, MeshBasicMaterial, SRGBColorSpace, type ShaderMaterial } from "three";
@@ -7,16 +8,6 @@ import type { CardPlacement } from "./boardLayout";
 import { hash } from "./atlas/motionMath";
 
 const miss=()=>undefined;
-const pearl="#ffedc9";
-function enamel(glyph: string) {
-  if (/^(flying|reach|vigilance)$/.test(glyph)) return "#ace9ff";
-  if (/^(trample|infect|toxic)/.test(glyph)) return "#b7f293";
-  if (/^(haste|menace|first-strike|double-strike|battle-cry)/.test(glyph)) return "#ffb282";
-  if (/^(shroud|deathtouch|fear|shadow)/.test(glyph)) return "#e5c4ff";
-  if (/^(hexproof|ward)/.test(glyph)) return "#77ffe3";
-  return pearl;
-}
-
 function badgeKey(b:BattlefieldAbilityBadge) { return b.glyph || b.keyword; }
 export function visiblePucks(list: readonly BattlefieldAbilityBadge[]) {
   const limit=list.length>12 ? 11 : 12;

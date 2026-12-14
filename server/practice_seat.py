@@ -14,6 +14,7 @@ from quorune.protocol import PROTOCOL_VERSION
 from quorune.runtime import GameActor, GameActorClosed, GameActorUnavailable, GameManager
 from quorune.service import CommandEnvelope
 
+from .lesson_opponent import academy_action
 from .practice import PracticeScript, hold_practice_decision, practice_script_for_game
 from .store import ServerStore
 
@@ -105,6 +106,16 @@ def _lesson_action(packet: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | No
     normal = _script_action(packet)
     if normal is None:
         return None
+    if decision["kind"] == "combat.blockers" and decision.get("actor") == "B":
+        domains = (decision["ctx"].get("declaration_constraints") or {}).get("domains") or {}
+        players = packet.get("state", {}).get("players", {})
+        # Use the public battlefield and only the pairs offered to this seat.
+        leader = next((c["id"] for c in players.get("A", {}).get("bf", ())
+                       if c.get("n") == "Goreclaw, Terror of Qal Sisma"), None)
+        guard = next((c["id"] for c in players.get("B", {}).get("bf", ())
+                      if c.get("n") == "Hulking Bugbear"), None)
+        if guard and leader and leader in domains.get(guard, ()):
+            return "block", {"blocks": {guard: leader}}
     if decision["kind"] == "combat.attackers":
         context = decision["ctx"]
         constraints = context.get("declaration_constraints")
@@ -130,6 +141,12 @@ def _lesson_action(packet: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | No
                     or action not in decision["allow"] or entry.get("from") != "hand"
                     or not isinstance(entry.get("id"), str)):
                 continue
+            if action == "cast" and decision.get("actor") == "B":
+                state = packet.get("state", {})
+                hand = state.get("players", {}).get("B", {}).get("hand", ())
+                name = next((c.get("n") for c in hand if c.get("id") == entry.get("card")), None)
+                if name in {"Goblin Piker", "Hulking Bugbear"} and state.get("turn", {}).get("phase") != "postcombat_main":
+                    continue
             form = entry.get("form")
             if not form:
                 return entry["id"], {}
@@ -161,6 +178,7 @@ async def _wait(hub: _Hub, game_id: str, version: int) -> None:
 async def _run_pending(
     *, actor: GameActor, hub: _Hub, seat: str, cursor: str,
     still_bound: Callable[[], bool], hold: Callable[[int, str], bool], lesson: bool = False,
+    topic: str | None = None,
 ) -> None:
     game_id, principal = actor.game_id, f"pilot:{seat}"
     blocked: _Boundary | None = None
@@ -173,7 +191,10 @@ async def _run_pending(
             blocked = None
             await _wait(hub, game_id, version)
             continue
-        capture = await actor.observe(principal, cursor_key=cursor, include_lifecycle=True)
+        # A lesson script reads the current phase and visible card identities.
+        # Deltas omit unchanged permanents and cannot drive those decisions.
+        capture = await actor.observe(principal, cursor_key=cursor, include_lifecycle=True,
+                                      **({"full": True} if lesson or topic else {}))
         packet = capture["packet"]
         current = _boundary(packet, seat)
         if current is None or current == blocked or not _matches_lifecycle(capture["lifecycle"], current, principal):
@@ -184,6 +205,8 @@ async def _run_pending(
         if hub.version(game_id) != version:
             continue
         action = _lesson_action(packet) if lesson else _script_action(packet)
+        if topic:
+            action = academy_action(topic, packet, action)
         if action is None:
             blocked = current
             if await asyncio.to_thread(hold, current.revision, current.decision_id):
@@ -211,7 +234,7 @@ async def run_practice_seat(
         raise ValueError("Practice requires its original game and scripted seat B.")
     cursor = f"practice-seat:{uuid4().hex}"
     try:
-        await _run_pending(actor=actor, hub=hub, seat=binding.seat, cursor=cursor, still_bound=still_bound, hold=hold, lesson=binding.lesson)
+        await _run_pending(actor=actor, hub=hub, seat=binding.seat, cursor=cursor, still_bound=still_bound, hold=hold, lesson=binding.lesson, topic=binding.topic)
     except (GameActorClosed, GameActorUnavailable):
         return
     finally:

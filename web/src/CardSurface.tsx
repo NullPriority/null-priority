@@ -1,5 +1,6 @@
 import { HoverPreviewContext, useInspectionAnchor } from "./table/inspection/InspectionProvider";
 import { intersectPreviewBounds, placeInspectionPreview, type PreviewBounds } from "./table/inspection/previewPlacement";
+import { battleSeats, faceKeywords, landscapePrint } from "./table/inspection/ruleChanges";
 import { visibleCardRules } from "./table/inspection/visibleCardRules";
 import {
   KeyboardEvent as ReactKeyboardEvent,
@@ -19,7 +20,7 @@ import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import type { AttackDropHandlers, AttackSourceDrag } from "./BattlefieldAttacks";
 import { ManaText, spokenMana } from "./ManaText";
-import { battlefieldAbilities, BattlefieldAbilityBadges, CardConditions, CurrentCardKeywords, effectiveCardKeywords, InspectionRules, InspectorCardBadges, printedKeywordBaseline } from "./CardConditions";
+import { battlefieldAbilities, BattlefieldAbilityBadges, CardConditions, effectiveCardKeywords, InspectionRules, InspectorCardBadges, printedKeywordBaseline } from "./CardConditions";
 import { ArtworkCardFace } from "./ArtworkCardFace";
 import { useMatchArtwork, useMatchPreview, useOriginalArtworkWarmup } from "./MatchArtwork";
 import { useArtworkPreload } from "./cardArtworkPreload";
@@ -651,23 +652,25 @@ export function CardInspector({
   const face = faces[faceIndex] ?? {};
   const isCurrentFace = faceIndex === projectedFace;
   const name = isCurrentFace ? cardName(value) : String(face.n ?? cardName(value));
-  const mana = String((isCurrentFace ? card.m : face.m) ?? definition?.m ?? "");
+  const mana = String((isCurrentFace ? card.m : undefined) ?? face.m ?? definition?.m ?? "");
   const commanderTax = isCurrentFace ? Number(card.cmd_tax ?? 0) : 0;
   const emblem = card.kind === "emblem";
   const emblemEvent = emblem && !card.o ? view.events?.find((event) =>
     event.c === "emblem.create" && event.pub === true && asRecord(event.d).object === card.id) : undefined;
   const emblemRules = asList(asRecord(emblemEvent?.d).abilities).filter((line): line is string => typeof line === "string").join("\n");
-  const typeLine = String((isCurrentFace ? card.t : face.t) ?? definition?.t ?? (emblem ? "Emblem" : ""));
+  const typeLine = String((isCurrentFace ? card.t : undefined) ?? face.t ?? definition?.t ?? (emblem ? "Emblem" : ""));
+  const landscape = hasImage && (!themed || themed.card.artwork_kind === "full_card") && landscapePrint(card, face, definition);
+  const seats = isCurrentFace && battleSeats(card, view);
   const visibleRules = showCurrentKeywords ? visibleCardRules(card, definition, faceIndex) : undefined;
   const display = visibleRules?.display ?? {};
   const printed = visibleRules?.printed ?? String(face.o_full ?? face.o ?? definition?.o_full ?? definition?.o ?? "");
   const legacyText = isCurrentFace && card.o !== (face.o ?? definition?.o) ? card.o : undefined;
-  const oracle = visibleRules ? visibleRules.oracle || emblemRules || "No rules text available."
+  const oracle = visibleRules ? visibleRules.oracle || emblemRules || (definition?.o==="" ? "" : "No rules text available.")
     : (card.n === "?" ? "This card’s identity is hidden." :
     String(legacyText ?? (printed || emblemRules || "No rules text available.")));
   const stats = isCurrentFace && (!showCurrentKeywords || /\bCreature\b/.test(typeLine)) ? currentStats(card, definition) : "";
   const showKeywords = isCurrentFace && (showCurrentKeywords || (card.tok && !card.fd && card.n !== "?"));
-  const keywords = showKeywords ? effectiveCardKeywords(card, face.k ?? definition?.k) : undefined;
+  const keywords = showKeywords ? faceKeywords(card, definition, effectiveCardKeywords(card, face.k ?? definition?.k)) : undefined;
   const counters = asRecord(card.ctr);
   const temporaryStats = asRecord(card.temp_pt);
   const changed = isCurrentFace && Boolean(card.summoning_sick || card.tap || card.dmg || Object.keys(counters).length
@@ -681,9 +684,20 @@ export function CardInspector({
       data-testid={previewOnly ? "hover-card-preview" : expanded ? "card-inspector-expanded" : "card-inspector"}>
       <header>
         <div className="inspector-heading"><strong>{name}</strong>{mana && <ManaText text={mana} className="mana-cost" />}</div>
-        {onExpand && <button type="button" className="link-button" onClick={onExpand}>Enlarge</button>}
+        {onExpand && (!showCurrentKeywords || !showArt) && <button type="button" className="link-button" onClick={onExpand}>{showCurrentKeywords ? "View card" : "Enlarge"}</button>}
       </header>
       {showArt && <div className="inspector-art" aria-busy={artworkPending || undefined}
+        role={onExpand && showCurrentKeywords ? "button" : undefined}
+        tabIndex={onExpand && showCurrentKeywords ? 0 : undefined}
+        aria-label={onExpand && showCurrentKeywords ? "View " + name : undefined}
+        onClick={showCurrentKeywords ? onExpand : undefined}
+        onKeyDown={event => {
+          if (showCurrentKeywords && onExpand && (event.key === "Enter" || event.key === " ")) {
+            event.preventDefault();
+            onExpand();
+          }
+        }}
+        data-landscape={landscape || undefined}
         data-flipped={isCurrentFace && card.flip === 1 && !card.fd ? "true" : undefined}>
         {themed ? (
           <ArtworkCardFace key={themed.asset} face={themed.card} src={themed.src} frameSpec={themed.frame}
@@ -729,26 +743,31 @@ export function CardInspector({
       </div> : <div className="inspector-text">
         {showCurrentKeywords && !isCurrentFace && <small>Printed face</small>}
         {typeLine && <small>{typeLine}</small>}
+        {seats && <div className="inspector-battle-seats">
+          {seats.controller && <span>Controller • Seat {seats.controller}</span>}
+          <span>Protector • Seat {seats.protector}</span>
+        </div>}
         {commanderTax > 0 && <small>Commander tax +{commanderTax}</small>}
         {printingLabel(value) && <small className="printing-label">{printingLabel(value)}</small>}
-        {isCurrentFace && <CardConditions stats={stats} sick={card.summoning_sick === 1} damage={card.dmg} tapped={Boolean(card.tap)}
+        {isCurrentFace && <CardConditions view={view} stats={stats} sick={card.summoning_sick === 1} damage={card.dmg} damageSources={card.damage_sources} tapped={Boolean(card.tap)}
           counters={counters} temporaryStats={temporaryStats} statDetails={display.stats} compact={previewOnly} />}
-        {showKeywords && <CurrentCardKeywords value={keywords}
-          printed={showCurrentKeywords ? printedKeywordBaseline(card, definition) : undefined} />}
-        <InspectionRules key={identity+":"+faceIndex} display={display} oracle={oracle} printed={printed}
-          summarized={foldRepeatedKeywords&&showKeywords?keywords:undefined}
-          loyalty={/\bPlaneswalker\b/.test(typeLine)} expandPrinted={previewOnly} />
+        <InspectionRules key={identity+":"+faceIndex} view={view} display={display}
+          oracle={Array.isArray(keywords) && keywords.length && oracle === "No rules text available." && !card.fd ? "" : oracle}
+          printed={printed} keywords={keywords} picker={foldRepeatedKeywords}
+          baseline={showCurrentKeywords && isCurrentFace ? printedKeywordBaseline(card, definition) : undefined}
+          loyalty={/\bPlaneswalker\b/.test(typeLine)} />
       </div>}
     </section>
   );
 }
 
 export function FloatingTablePreview({
-  anchor, children, point, className = "", fullPrint = false,
+  anchor, children, point, className = "", fullPrint = false, interactive = false,
 }: {
   anchor: HTMLElement;
   children: ReactNode;
   point?: { x: number; y: number };
+  interactive?: boolean;
   className?: string;
   fullPrint?: boolean;
 }) {
@@ -832,19 +851,20 @@ export function FloatingTablePreview({
     "--floating-preview-scale": meridian ? scale : undefined } as CSSProperties;
   return createPortal(<div ref={previewRef} className={("floating-card-preview " + className).trim()}
     data-full-print={fullPrint || undefined} data-preview-text-first={mode === "text-first" || undefined}
-    style={style} aria-hidden="true">
+    data-interactive={interactive || undefined} style={style} aria-hidden={interactive ? undefined : true}>
     {children}
   </div>, anchor.closest("dialog[open], [popover]:popover-open") ?? anchor.closest(".game-shell") ?? anchor.ownerDocument.body);
 }
 
-export function FloatingCardPreview({ anchor, value, view, fullPrint, showCurrentKeywords }: {
+export function FloatingCardPreview({ anchor, value, view, fullPrint, showCurrentKeywords, interactive }: {
+  interactive?: boolean;
   anchor: HTMLElement;
   value: JsonValue;
   view: ProjectedView;
   fullPrint?: boolean;
   showCurrentKeywords?: boolean;
 }) {
-  return <FloatingTablePreview anchor={anchor} fullPrint={fullPrint}>
+  return <FloatingTablePreview anchor={anchor} fullPrint={fullPrint} interactive={interactive}>
     <CardInspector value={value} view={view} showCurrentKeywords={showCurrentKeywords} previewOnly
       boardPrint={Boolean(fullPrint && anchor.closest("[data-field-renderer]"))} />
   </FloatingTablePreview>;

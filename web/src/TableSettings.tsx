@@ -1,3 +1,4 @@
+import { ViewerSizingSettings } from "./TableCardViewer";
 import { useState } from "react";
 import { arrivalStyles, entries, type ArrivalStyle } from "./tabletop/arrivalAppearance";
 import { worldIds, worlds, worldSetting } from "./tabletop/scene/worlds";
@@ -52,7 +53,7 @@ export function TableSettings({
   onApplyLayout,
   opponentSeats = [],
   arrivalAppearance,
-  meridianOptions,
+  sizing, meridianOptions,
   sleeveSeat,
 }: {
   ownerName: string;
@@ -64,6 +65,7 @@ export function TableSettings({
   onApplyLayout: (layout: TableLayout) => void;
   opponentSeats?: readonly Exclude<TablePreferences["opponentView"], "all">[];
   arrivalAppearance?: { style: ArrivalStyle; select: (style: ArrivalStyle) => void };
+  sizing?: React.ComponentProps<typeof ViewerSizingSettings>["sizing"];
   meridianOptions?: ReturnType<typeof useMeridianDeviceOptions>;
   sleeveSeat?: string;
 }) {
@@ -81,6 +83,7 @@ export function TableSettings({
         <p>Your layout and colors follow this sign-in across games on this server.</p>
       </section>
       {meridianOptions && <AudioSettings />}
+      {meridianOptions && sizing && <div className="viewer-sizing-settings">Card viewer <ViewerSizingSettings sizing={sizing} /></div>}
       <div className="table-settings-grid">
         {meridianOptions && <>
           <label className="check-setting"><input type="checkbox" checked={meridianOptions.scene}
@@ -91,6 +94,15 @@ export function TableSettings({
             onChange={event => meridianOptions.update("motion", event.target.checked)} /> Board animations</label>
           <label className="check-setting"><input type="checkbox" checked={meridianOptions.globalShortcuts}
             onChange={event => meridianOptions.update("globalShortcuts", event.target.checked)} /> Global table shortcuts</label>
+          <label>Alt key for hover preview
+            <select value={meridianOptions.hoverPreview.toggleAlt ? "toggle" : "hold"}
+              onChange={event => meridianOptions.update("hoverPreview", {
+                ...meridianOptions.hoverPreview, toggleAlt: event.target.value === "toggle",
+              })}>
+              <option value="hold">Hold to inspect</option>
+              <option value="toggle">Press to toggle</option>
+            </select>
+          </label>
           <label>Hover preview
             <select value={meridianOptions.hoverPreview.mode} onChange={event => {
               const mode = event.target.value;

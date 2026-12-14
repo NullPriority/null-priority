@@ -86,6 +86,15 @@ class RoomRulesWarmup:
         self, revision: SavedRevision, deck: DeckDefinition, *, retained_snapshots: Callable[[], Iterable[CardDatabase]],
     ) -> dict[str, Any]:
         """Retain a Check only after its caller has matched the owned saved revision."""
+        return self._remember_review(revision, deck, retained_snapshots)[0]
+
+    def review_lesson_deck(
+        self, deck: DeckDefinition, *, retained_snapshots: Callable[[], Iterable[CardDatabase]],
+    ) -> ReviewResult:
+        """Cache only immutable teaching decks, keyed by their entire ordered definition."""
+        return self._remember_review(("built-in-lesson", _deck_review_hash(deck)), deck, retained_snapshots)
+
+    def _remember_review(self, revision, deck, retained_snapshots) -> ReviewResult:
         catalog_pin = _catalog_file_pin(self._card_db)
         report, prepared = self.review_deck(
             deck, retained_snapshots=retained_snapshots, checked_revision=revision,
@@ -99,7 +108,7 @@ class RoomRulesWarmup:
                 self._checked_revisions.move_to_end(revision)
                 if len(self._checked_revisions) > MAX_PREPARED_DECKS:
                     self._checked_revisions.popitem(last=False)
-        return report
+        return report, prepared
 
     def _reuse_checked_revision(
         self, revision: SavedRevision, deck: DeckDefinition,

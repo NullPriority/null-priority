@@ -144,14 +144,19 @@ function measureLift(entry: HandFanEntry, anchor: HTMLButtonElement, strip: HTML
   const viewport = anchor.ownerDocument.defaultView!;
   const fanHeight = Math.min(Math.max(282, viewport.innerHeight * .262), viewport.innerHeight * .279);
   const desired = viewport.innerWidth > 1000 ? fanHeight * .715 * 1.68 : Math.max(196, card.width * 1.85);
-  const width = Math.min(desired, field.width - 12, (button.top - field.top - 34) * .715);
+  const alignBottom = entry.zone === "cmd" || entry.zone === "gy" || entry.zone === "ex";
+  const fan = root.querySelector<HTMLElement>("[data-live-hand]");
+  const handBottom = fan ? fan.getBoundingClientRect().bottom - Number(fan.dataset.liftInset) : viewport.innerHeight - 28;
+  const bottom = alignBottom ? handBottom : button.top;
+  const width = Math.min(desired, field.width - 12, (bottom - Math.max(0, field.top) - 34) * .715);
   if (width <= 0) return;
   const left = Math.max(6, Math.min(field.width - width - 6, card.left - field.left + (card.width - width) / 2));
   return {
     entry, anchor, root,
     style: {
-      left, bottom: field.bottom - button.top, width,
-      "--lift-gap": `${card.top - button.top}px`,
+      left, bottom: field.bottom - bottom, width,
+      "--strip-overlap": `${Math.max(0, bottom - button.top)}px`,
+      "--lift-gap": `${card.top - bottom}px`,
       "--lift-offset": `${card.left - field.left + card.width / 2 - left - width / 2}px`,
       "--lift-start": card.width / width,
     } as CSSProperties,

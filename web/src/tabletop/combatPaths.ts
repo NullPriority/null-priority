@@ -81,7 +81,7 @@ export function combatPaths(field: Bounds, labels: readonly Bounds[], cards: rea
         consider({start,c1,c2,to},depth*10);
       }
     }
-    for (const offset of [.44,-.44,.85,-.85,0,1.2,-1.2]) {
+    for (const offset of [.44,-.44,.85,-.85,1.2,-1.2]) {
       const bx=-dy/length*sweep*offset, by=dx/length*sweep*offset;
       const c1={x:a.x+dx*.31+bx, y:a.y+dy*.31+by};
       const c2={x:b.x-dx*.31+bx, y:b.y-dy*.31+by};

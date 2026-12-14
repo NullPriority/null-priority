@@ -72,6 +72,14 @@ function selectSceneSeats(
 ): SceneSeat[] {
   const turn = record(view.state.turn);
   const individual = new Set(pending);
+  // A Siege is defended across the table. Only move its visible placement.
+  // Never rewrite the controller, the offered actions or the card's identity.
+  const fields=new Map(displayed.map(([seat])=>[seat,[] as JsonValue[]]));
+  for(const [seat,data] of displayed)for(const card of list(record(data).bf)){
+    const row=record(card);
+    const protector=!row.fd && typeof row.protect==="string" && fields.has(row.protect)?row.protect:seat;
+    fields.get(protector)!.push(card);
+  }
   return displayed.map(([id, value]) => {
     const row = record(value);
     const counters = record(row.counters);
@@ -79,7 +87,7 @@ function selectSceneSeats(
       .flatMap(([kind, amount]) => typeof amount === "number" && Number.isSafeInteger(amount) && amount > 0
         ? [{ kind, amount }] : []);
     const lanes: Record<BattlefieldLaneKind, SceneCard[]> = { creatures: [], support: [], planeswalkers: [], lands: [] };
-    for (const card of list(row.bf)) {
+    for (const card of fields.get(id) ?? []) {
       const raw = record(card);
       const visible = sceneCard(card);
       if (!visible || attachments.hiddenFromLanes.has(visible.id)) continue;
@@ -103,6 +111,7 @@ function selectSceneSeats(
       const sick = raw.summoning_sick === 1 && !visible.faceDown && !raw.phased_out;
       lanes[lane].push({
         ...visible,
+        landscape: !visible.faceDown && (typeof raw.protect==="string" || /\bBattle\b/.test(type)),
         summoningSick: sick,
         abilities: badges,
         related,
@@ -157,6 +166,7 @@ function selectSceneSeats(
     const rawStats = row.p != null && row.q != null ? `${row.p}/${row.q}` : undefined;
     const counters = record(row.ctr);
     const loyalty = counters.loyalty;
+    const defense = typeof row.protect==="string" && typeof counters.defense==="number" ? counters.defense : undefined;
     const faceDown = Boolean(row.fd || row.n === "?");
     return {
       id: row.id, tapped: Boolean(row.tap), faceDown, playable: canPlay(row.id),
@@ -164,8 +174,9 @@ function selectSceneSeats(
       art: visibleCardImageUrl(value, "png", view, 976),
       // A failed variant should not strand an entire token pile without art.
       fallbackArt: visibleCardImageUrl(value, "normal", row.tok ? {} : view), stats: rawStats,
+      defense,
       loyalty: typeof loyalty === "number" ? loyalty : undefined,
-      counters: projectedCounters(counters).filter(([name]) => name !== "loyalty")
+      counters: projectedCounters(counters).filter(([name]) => name !== "loyalty" && (name!=="defense" || defense===undefined))
         .sort(([left], [right]) => left.localeCompare(right)),
       damage: typeof row.dmg === "number" && Number.isInteger(row.dmg) && row.dmg > 0 ? row.dmg : undefined,
     };

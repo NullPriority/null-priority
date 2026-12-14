@@ -106,7 +106,7 @@
 
 .offer[data-castable] .window {
   border-color: #8deaff;
-  box-shadow: 0 0 0 var(--meridian-unit, 1px) #8deaff, 0 0 5px 2px #16aaff, 0 -4px 14px #007cffee;
+  box-shadow: 0 0 0 var(--meridian-unit, 1px) #8deaff, 0 0 10px 2px #16afffe0, 0 -3px 24px 3px #007cffaf;
 }
 
 .offer:hover:not(:disabled), .offer:focus-visible {
@@ -136,6 +136,14 @@
   position: absolute;
   z-index: 40;
   aspect-ratio: .715;
+  pointer-events: none;
+}
+
+/* Leave the resting buttons available for dragging and switching offers. */
+.lifted[data-offer-lift="raised"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 var(--strip-overlap);
   pointer-events: auto;
   cursor: pointer;
 }
@@ -163,7 +171,7 @@
 
 .lifted[data-castable] .liftedFace {
   border-color: #8deaff;
-  box-shadow: 0 0 7px 2px #29bcff, 0 0 20px #0089ffbf, 0 12px 24px #02060bc9;
+  box-shadow: 0 0 10px 2px #29bcff, 0 0 26px 4px #0089ffb0, 0 12px 24px #02060bc9;
 }
 
 .lifted[data-offer-lift="lowering"] { pointer-events: none; }
@@ -195,7 +203,8 @@
   z-index: 1;
   padding: 2px 4px;
   border-radius: 3px;
-  background: #0c1d28ed;
+  background: transparent;
+  filter: drop-shadow(0 1px 2px #050a0fd9);
   color: #eef3ed;
   font: 600 11px/1.15 system-ui, sans-serif;
 }

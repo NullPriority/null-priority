@@ -64,6 +64,15 @@ class AwakenedLandTypeTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.preflight._has_intrinsic_siege_creature_cast", return_value=False):
             self.assertIn("keyword:transform", row()["unresolved"])
 
+    def test_draw_front_only_defense_does_not_request_battlefield_counters(self):
+        game = self.session(31090124)
+        siege = self.add(game.engine, RECORD, zone="library")
+        self.assertIsNone(self.db.lookup(RECORD).defense)
+        self.assertEqual("3", self.db.lookup(RECORD).faces[0]["defense"])
+        game.engine.draw("A", 1)
+        self.assertEqual("hand", siege.zone)
+        self.assertNotIn("defense", siege.counters)
+
     def test_defeated_siege_casts_a_creature_and_adds_land_only_after_entry(self):
         game = self.session(31090123)
         battle = self.add(game.engine, BATTLE, ref="awakened-battle")

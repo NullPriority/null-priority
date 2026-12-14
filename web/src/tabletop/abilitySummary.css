@@ -410,3 +410,51 @@
 }
 .game-shell[data-tabletop] .ability-summary .ability-source { width: 100%; flex-wrap: wrap; }
 .game-shell[data-tabletop] .decision-dock:has(.ability-review[open]) form[data-ability] { visibility: hidden; }
+
+/* Desktop picker sits in the browser top layer beside the scene anchor. */
+.game-shell[data-tabletop] [data-ability="picker"][data-placement] {
+  position: fixed;
+  inset: auto;
+  width: 352px;
+  max-height: min(75dvh, 38rem);
+  margin: 0;
+  border: 1px solid #ac905e;
+  border-radius: 12px;
+  background: linear-gradient(155deg,#1c3742,#0d1d28 60%);
+  color: #edf3ed;
+  box-shadow: 0 12px 34px #020c16ba, inset 0 1px #f7da991f;
+  font: 15px/1.35 system-ui, sans-serif;
+  overflow: hidden;
+}
+.game-shell[data-tabletop] [data-ability="picker"][data-placement] > button {
+  border-radius: 0;
+  background: #10232f;
+  border: 0;
+  border-top: 1px solid #38515d;
+}
+.game-shell[data-tabletop] [data-ability="picker"][data-placement] .ability-options > button {
+  padding: .68em .82em;
+  min-height: 3.15em;
+  overflow-wrap: anywhere;
+}
+.ability-unavailable {
+  display: block;
+  color: #eccda0;
+  font-size: .85em;
+  margin-top: .2em;
+}
+.game-shell[data-tabletop]:has(.decision-dock [data-ability="picker"][data-placement]) {
+  --meridian-actions: 0px;
+}
+.game-shell[data-tabletop] > .table-bottom-dock:not(.spectator):has([data-ability="picker"][data-placement]) {
+  height: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.game-shell[data-tabletop] .ability-review-actions {
+  position: sticky;
+  bottom: 0;
+  background: #0c1b26;
+  padding-top: .4em;
+}

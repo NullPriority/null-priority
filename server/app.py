@@ -100,6 +100,7 @@ from .match_artwork_routes import register_match_artwork_routes
 from .room_artwork_warmup import RoomArtworkWarmup
 from .openai_artwork_provider import OpenAIArtworkProvider, OpenAIArtworkSettings
 from .guided_practice import GuidedPracticeService
+from .lesson_checkpoints import fork_lesson
 from .practice import lesson_for_room, practice_game_view
 from .practice_routes import register_practice_routes
 from .practice_seat import attach_practice_runner
@@ -515,6 +516,8 @@ class ServerRuntime:
         self._background: set[asyncio.Task[Any]] = set()
         self.room_artwork: RoomArtworkWarmup | None = None
         self._warming_spectator_games: set[str] = set()
+        from .lesson_warmup import LessonPool
+        self.lesson_pool = LessonPool()
         self._starting_games: set[asyncio.Task[tuple[GameService, BinaryIO]]] = set()
 
     def spawn(self, coroutine: Any, *, name: str) -> None:
@@ -557,14 +560,15 @@ class ServerRuntime:
         first_player: str,
         use_reviewed_card_data: bool,
         token: str | None = None,
+        lesson_session: CommanderSession | None = None,
     ) -> CommanderSession:
         self.warm_room_artwork(room_id)
         prepared = (
-            None if use_reviewed_card_data else await self.room_rules.for_start(room_id, spec)
+            None if use_reviewed_card_data or lesson_session is not None else await self.room_rules.for_start(room_id, spec)
         )
         task = asyncio.create_task(asyncio.to_thread(
             self._create_and_commit_game, room_id, spec, config, first_player,
-            use_reviewed_card_data, prepared, token,
+            use_reviewed_card_data, prepared, token, lesson_session,
         ))
         self._starting_games.add(task)
         task.add_done_callback(self._starting_games.discard)
@@ -604,6 +608,7 @@ class ServerRuntime:
         use_reviewed_card_data: bool,
         prepared: PreparedSessionRules | None,
         token: str | None,
+        lesson_session: CommanderSession | None = None,
     ) -> tuple[GameService, BinaryIO]:
         card_db = self.card_db
         if use_reviewed_card_data:
@@ -617,14 +622,15 @@ class ServerRuntime:
                 )
             card_db = reviewed
         with _capability_validation_snapshot():
-            session = CommanderSession.create(
-                card_db, spec.decks, first_player=first_player, config=config,
-                prepared_rules=prepared,
-            )
-            # Assemble rule groups before the SQLite write transaction.
+            lesson = lesson_for_room(self.store, room_id=room_id)
+            session = lesson_session
+            if session is None:
+                session = CommanderSession.create(card_db, spec.decks, first_player=first_player,
+                                                  config=config, prepared_rules=prepared)
+                session = fork_lesson(session, lesson, self.settings.game_root)
             session.engine.semantics.card_programs()
             service = _BrowserGameService(session, idempotency=self.idempotency)
-            service.lesson = lesson_for_room(self.store, room_id=room_id)
+            service.lesson = lesson
             game_id = session.state.game_id
             with ExitStack() as opening:
                 lease = opening.enter_context(self._acquire_game_writer(game_id))
@@ -1003,6 +1009,7 @@ class ServerRuntime:
             task.cancel()
         if self._background:
             await asyncio.gather(*self._background, return_exceptions=True)
+        await self.lesson_pool.close()
         await self.room_rules.close()
         if self._starting_games:
             await asyncio.gather(*self._starting_games, return_exceptions=True)

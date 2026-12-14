@@ -105,7 +105,7 @@ export function SessionBanners({
       {sleeveNotice && <small>{sleeveNotice}</small>}
       <div className="game-over-actions">
         {lifecycle.practice
-          ? <button type="button" onClick={returnToPractice}>Return to practice</button>
+          ? <button type="button" onClick={returnToPractice}>{lifecycle.practice.lesson ? "Return to lessons" : "Return to practice"}</button>
           : <>
             {lifecycle.seat !== null && <button type="button" disabled={preparingRematch || leavingRoom} onClick={() => void playAgain()}>
               {preparingRematch ? "Opening the next room…" : "Start a new game"}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { activationStopSignature, findSafeAutoPass, observePriorityStop, ownSpellResponseHold, priorityActivityHold, priorityHoldForScope,
+import { activationStopSignature, findSafeAutoPass, observePriorityStop, ownSpellResponseHold, immediateCastPass, priorityActivityHold, priorityHoldForScope,
   priorityResponseSignatures, readSourcePriorityYieldOffer, remainsOfCapturedStack, selectedPriorityStop,
   sourcePriorityYieldStatus, stackItemSignature, turnYieldProgress, PRIORITY_STOPS, type PriorityStop } from "../src/tableAutomation.ts";
 import { loopFrame, opponentResponded, repeatableOffer } from "../src/loopShortcuts.ts";
@@ -212,6 +212,17 @@ test("routine mana can pass the active main without passing a strategic mana cho
   assert.equal(findSafeAutoPass([pass, mana, { action: "play_land" }]), null);
   assert.equal(findSafeAutoPass([pass, { ...mana, form: { fields: [] } }]), null);
   assert.equal(findSafeAutoPass([pass, { ...mana, cost_summary: { sac_self: 1 } }]), null);
+});
+
+test("immediate passes require auto-pass and an exact own cast receipt", () => {
+  const move = {action:"cast", receipt:"accepted", revision:12};
+  const spell = {kind:"spell", ctl:"A"};
+  assert.equal(immediateCastPass(true,"A",spell,12,move),true);
+  assert.equal(immediateCastPass(false,"A",spell,12,move),false);
+  assert.equal(immediateCastPass(true,"B",spell,12,move),false);
+  assert.equal(immediateCastPass(true,"A",spell,13,move),false);
+  assert.equal(immediateCastPass(true,"A",spell,12,{...move,receipt:"rejected"}),false);
+  assert.equal(immediateCastPass(true,"A",{...spell,kind:"triggered_ability"},12,move),false);
 });
 
 test("a represented response to your own spell stays available", () => {

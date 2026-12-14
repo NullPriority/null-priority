@@ -85,7 +85,7 @@ export function useMeridianCombat(
   const guide: CombatGuide = {
     kind: "attack", source: attack.source,
     visible: selection.refs,
-    focus: attack.source ? [attack.source, ...targets] : last ? [last, attack.staged[last]] : [],
+    focus: attack.source ? [...attack.pending, ...targets] : last ? [last, attack.staged[last]] : [],
     assigned: Object.entries(attack.staged).flatMap(([from,to]) => to ? [from,to] : []),
   };
   return { selection, guide, blocks: undefined, aim: undefined, confirm: undefined, error: undefined };

@@ -420,6 +420,11 @@ class RiotRuntimeTests(unittest.TestCase):
                 for effect in haste_session.state.continuous_effects
             )
         )
+        projected = haste_session.packet("spectator", full=True)["state"]["players"]
+        row = next(row for player in projected.values() for row in player["bf"] if row["id"] == haste_card.ref)
+        self.assertIn({"operation": "add_ability", "value": "haste", "origin": "replacement",
+                       "duration": "zone_object", "mechanic": "Riot", "source_ref": haste_card.ref,
+                       "source": haste_card.printed_name}, row["display_v1"]["changes"])
         expire_end_of_turn_continuous_effects(haste_session.state)
         self.assertTrue(has_effective_haste(haste_session.engine, haste_card))
         haste_session.engine.move_card(

@@ -486,7 +486,10 @@ test("@browser-rules @T16 @T20 @T29 preserves a staged attack across rendering s
     const secondMain = attacker.getByTestId("phase-rail").locator('[aria-current="step"]')
       .and(attacker.getByRole("button", { name: "Main 2", exact: true }));
     await driveTo(pages, secondMain, info, "Advance an unblocked attack to Seat B's second main");
-    const expectedMode = process.env.VITE_TABLETOP_CONTACT_ENABLED === "1" ? "flight" : "amount";
+    // startRulesPod requests reduced motion on every seat. Real contact
+    // animation is covered by the dedicated flight-and-clash browser test.
+    expect(await defender.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
+    const expectedMode = "amount";
     await expect.poll(cues).toEqual([expect.objectContaining({ step: "1", recipient: "A",
       source: await piece.getAttribute("data-card-ref"), mode: expectedMode, text: "−1" })]);
     const state = await projectedState(defender);

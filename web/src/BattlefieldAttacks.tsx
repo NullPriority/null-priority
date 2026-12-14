@@ -107,6 +107,7 @@ export function useBattlefieldAttacks(
   const extras = attackExtras(form, decision.ctx, assigned, current.values);
   const pendingDefender = count !== Object.keys(assigned).length;
   const canPass = decision.ctx.allows_empty_attack !== false;
+  const needsGroup = decision.ctx.lesson_step==="attack" && count < rows.size;
 
   function stage(next: AttackAssignments, source: string, bulk = current.bulk) {
     setProblem(undefined);
@@ -118,19 +119,17 @@ export function useBattlefieldAttacks(
     stage(Object.fromEntries([...rows.keys()].map((ref) => [ref, ""])), "", "choose");
   }
 
-  const canAssignBulk = (target: string) => Object.keys(staged).some((ref) => rows.get(ref)?.includes(target));
-  const canChooseTarget = (target: string) => enabled && (current.bulk === "choose"
-    ? canAssignBulk(target) : Boolean(rows.get(selected)?.includes(target)));
+  const pending = Object.keys(staged).filter(ref=>!staged[ref]);
+  const canChooseTarget = (target:string) =>
+    enabled && pending.some(ref=>rows.get(ref)?.includes(target));
 
   function assignTo(target: string) {
-    if (current.bulk !== "choose") {
-      assign(selected, target);
-      return;
-    }
     if (!canChooseTarget(target)) return;
-    stage(Object.fromEntries(Object.entries(staged).map(([ref, prior]) =>
-      [ref, rows.get(ref)?.includes(target) ? target : prior],
-    )), "", "staged");
+    // A later group can attack a different player. Keep previous declarations
+    // and leave restricted attackers awaiting a legal defender.
+    const next = { ...staged };
+    for (const ref of pending) if (rows.get(ref)?.includes(target)) next[ref]=target;
+    stage(next, "", "staged");
   }
 
   function choose(ref: string, keyboard = false) {
@@ -141,9 +140,9 @@ export function useBattlefieldAttacks(
       delete next[ref];
       stage(next, "");
     } else {
-      next[ref] = options.length === 1 ? options[0] : "";
-      stage(next, options.length > 1 ? ref : "");
-      if (keyboard && options.length > 1) {
+      next[ref] = "";
+      stage(next, ref);
+      if (keyboard) {
         const buttons = controlsRef.current?.querySelectorAll<HTMLButtonElement>("[data-attack-ref]") ?? [];
         Array.from(buttons).find((button) => options.includes(button.dataset.attackRef ?? ""))?.focus();
       }
@@ -194,7 +193,7 @@ export function useBattlefieldAttacks(
   }
 
   function confirm(noAttack: boolean) {
-    if (!enabled || (noAttack ? !canPass : !count || pendingDefender)) return;
+    if (!enabled || (noAttack ? !canPass : !count || pendingDefender || needsGroup)) return;
     const values: ChoiceValues = noAttack ? { ...defaults, attackers: {} } : extras.values;
     const errors = validateChoices(form!, values);
     const methods = record(values.phyrexian_payments);
@@ -217,13 +216,14 @@ export function useBattlefieldAttacks(
     targets,
     enabled,
     canPass,
-    pendingDefender,
+    pendingDefender, needsGroup,
     bulk: current.bulk,
     attackWithAll,
     canAttackWithAll: enabled && rows.size > 0,
     problem: problem?.scope === scope ? problem.text : "",
     extras,
     source: selected,
+    pending,
     isSource: (ref: string) => rows.has(ref),
     isTarget: (ref: string) => targetSet.has(ref),
     canChooseTarget,
@@ -316,7 +316,7 @@ export function BattlefieldAttackControls({ attack, view, labelFor, detached, on
           title={attack.canPass ? undefined : "An attack is required."} onClick={() => attack.confirm(true)}>No Attacks</button>
       </>}
       primary={<button type="submit" data-testid="submit-choice" aria-describedby={instruction ? messageId : undefined}
-        disabled={!attack.enabled || attack.pendingDefender || !attack.count}>{!attack.count ? (guided ? "Confirm attacker" : "Confirm attackers") : submitLabel}</button>}
+        disabled={!attack.enabled || attack.pendingDefender || attack.needsGroup || !attack.count}>{!attack.count ? (guided ? "Confirm attacker" : "Confirm attackers") : submitLabel}</button>}
     /> : <div className="battlefield-attack-confirm">
       <button type="button" className="secondary-button" disabled={!attack.canAttackWithAll}
         onClick={attack.attackWithAll}>Attack with all creatures</button>

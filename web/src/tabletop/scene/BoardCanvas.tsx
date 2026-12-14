@@ -380,7 +380,7 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
       const slabGeometry = empty ? slabs.empty : show ? slabs.highlighted : slabs.normal;
       const thickness = placementThickness(row);
       const elevation = placementFace(row);
-      const sideways = row.card?.tapped && !row.zone && !row.relation;
+      const sideways = (row.card?.tapped || row.card?.landscape) && !row.zone && !row.relation;
       const center = screenToWorld(rectCenter(row), size, elevation);
       const candidate = !row.zone && ref && candidates?.includes(ref);
       const payer = !row.zone && ref && payment?.selected.includes(ref);
@@ -396,7 +396,7 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
         hoveredMember.current = row.partner && member ? { well: row.key, ref: member.id } : null;
         inspect(row, true, member);
       }
-      const faceRotation: [number, number, number] = [-Math.PI / 2, 0, sideways ? Math.PI / 2 : 0];
+      const faceRotation: [number, number, number] = [-Math.PI / 2, 0, sideways ? (row.card?.landscape ? -Math.PI / 2 : Math.PI / 2) : 0];
       const faceSize: [number, number] = sideways ? [length - 3, width - 3] : [width - 3, length - 3];
       return <group key={row.key} position={[center[0], 0, center[2]]}>
         <mesh geometry={hitPlane} material={hitMaterial} scale={[...faceSize, 1]}

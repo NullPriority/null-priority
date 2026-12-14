@@ -84,12 +84,36 @@ function ViewerSizeMenu({ size, onChange, onReset }: {
   </details>;
 }
 
-export function TableCardViewer({ value, view, collapsed, onToggle, onExpand, onPin, pinned, meridian, relations, relatedFocus, locked }: {
+export function useViewerSizing(meridian: boolean) {
+  const [size, setSize] = useState(storedViewerSize);
+  const changeSize = useCallback((option: ViewerSizeOption, value: number, adjust = false) => {
+    const { min, max } = viewerSizeOptions[option];
+    setSize(previous => {
+      const next = Math.min(max, Math.max(min, adjust ? previous[option] + value : value));
+      return previous[option] === next ? previous : { ...previous, [option]: next };
+    });
+  }, []);
+  useEffect(() => {
+    if (!meridian) return;
+    try { window.localStorage.setItem(viewerSizeKey, JSON.stringify(size)); }
+    catch { /* Keep the selected size for this session. */ }
+  }, [meridian, size]);
+  return { size, changeSize, setSize };
+}
+
+export function ViewerSizingSettings({sizing}: {sizing: ReturnType<typeof useViewerSizing>}) {
+  return <ViewerSizeMenu size={sizing.size} onChange={sizing.changeSize}
+    onReset={() => sizing.setSize(defaultViewerSize)} />;
+}
+
+export function TableCardViewer({ sizing, value, view, collapsed, onToggle, onExpand, onExpandRelated, onPin, pinned, meridian, relations, relatedFocus, locked }: {
   value: JsonValue | null;
   view: ProjectedView;
+  sizing: ReturnType<typeof useViewerSizing>;
   collapsed: boolean;
   onToggle: () => void;
   onExpand: () => void;
+  onExpandRelated?: (card:JsonValue)=>void;
   onPin?: (anchor: HTMLButtonElement) => void;
   pinned?: boolean;
   meridian?: boolean;
@@ -107,19 +131,7 @@ export function TableCardViewer({ value, view, collapsed, onToggle, onExpand, on
     try { return parseViewerContents(window.localStorage.getItem(viewerContentsKey)); }
     catch { return "both"; }
   });
-  const [size, setSize] = useState(storedViewerSize);
-  const changeSize = useCallback((option: ViewerSizeOption, value: number, adjust = false) => {
-    const { min, max } = viewerSizeOptions[option];
-    setSize(previous => {
-      const next = Math.min(max, Math.max(min, adjust ? previous[option] + value : value));
-      return previous[option] === next ? previous : { ...previous, [option]: next };
-    });
-  }, []);
-  useEffect(() => {
-    if (!meridian) return;
-    try { window.localStorage.setItem(viewerSizeKey, JSON.stringify(size)); }
-    catch { /* Keep the selected size for this session. */ }
-  }, [meridian, size]);
+  const { size, changeSize, setSize } = sizing;
   const viewerStyle = meridian ? {
     "--meridian-portrait-scale": size.portrait / 100,
     "--meridian-rules-scale": size.rules / 100,
@@ -152,7 +164,7 @@ export function TableCardViewer({ value, view, collapsed, onToggle, onExpand, on
     meridian && value && asRecord(value).fd ? [{ card: value, kind: "host" }] : undefined
   );
   const reader = related && (contents !== "card" || asRecord(value ?? undefined).fd) &&
-    <RelatedCardViewer key={group?.host ?? focusRef} cards={related}
+    <RelatedCardViewer key={group?.host ?? focusRef} cards={related} onExpand={onExpandRelated}
       selected={focusRef || group?.host || ""} view={view} grouped={Boolean(group)} showArt={contents !== "text"} />;
   const lockStatus = meridian && locked && <span className="table-viewer-lock" role="status">Locked</span>;
   const pinLabel = pinned ? "Unpin card" : "Pin card";
@@ -172,14 +184,14 @@ export function TableCardViewer({ value, view, collapsed, onToggle, onExpand, on
       {meridian ? contentsControl : <button type="button" className="link-button" aria-expanded={!collapsed} onClick={onToggle}>
         {collapsed ? "Open card viewer" : "Collapse viewer"}
       </button>}
-      {sizeControl}
       {lockStatus}
       {onPin && hasCard && <button type="button" className="link-button" aria-label={meridian ? pinLabel : undefined}
+        title={pinned ? "Unpin and follow hovered cards" : "Keep this card visible when you move away"}
         aria-pressed={Boolean(pinned)} onClick={event => onPin(event.currentTarget)}>
-        {meridian ? (pinned ? "Unpin" : "Pin") : pinLabel}
+        {meridian ? <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill={pinned ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M14 3l7 7-3 1-5 5-1 4-8-8 4-1 5-5zM8 16l-6 6"/></svg> : pinLabel}
       </button>}
-      <button type="button" className="link-button" data-card-viewer-open aria-label={meridian ? "Open in window" : undefined} onClick={() => open()}>
-        {meridian ? <>Open <span aria-hidden="true">↗</span></> : "Open in window"}
+      <button type="button" className="link-button" data-card-viewer-open title="Open card viewer in a separate window" aria-label={meridian ? "Open in window" : undefined} onClick={() => open()}>
+        {meridian ? <svg width="17" height="17" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M10 5H4v15h15v-6M13 4h7v7M20 4 10 14"/></svg> : "Open in window"}
       </button>
     </div>
     {liveUpdate}

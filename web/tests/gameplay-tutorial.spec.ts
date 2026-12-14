@@ -51,9 +51,11 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     const voice=coach.getByRole("button",{name:"Lesson narration"});
     await expect(voice).toHaveAttribute("aria-pressed","true");
     const cue=coach.locator("[data-narration]");
-    await expect(cue).toHaveAttribute("data-narration",players===2?"inspect":"inspectPod");
+    await expect(cue).toHaveAttribute("data-narration",players===2?"A1":"A1pod");
     await expect(page.locator(".guide-light")).toBeVisible();
     await expect(page.locator(".guide-light")).toHaveCSS("pointer-events","none");
+    await expect(page.locator("[data-guided-hand] [data-fan-face]")).toHaveCount(1);
+    await expect(page.locator(".guide-light .rim").first()).toHaveAttribute("d","");
     await expect(cue).toHaveAttribute("data-speaking","true");
     await voice.click();
     await expect(cue).not.toHaveAttribute("data-speaking","true");
@@ -77,23 +79,27 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await field.locator("[data-fan-entry]").first().press("Shift+ArrowRight");
     await expect.poll(ids).toEqual([shuffled[1],shuffled[0],...shuffled.slice(2)]);
     await capture("opening");
-    await hand("Forest").click();
+    await hand("Forest").click({timeout:8000});
     await stage("elf");
     await capture("inspect");
-    await hand("Llanowar Elves").click();
+    await hand("Llanowar Elves").click({timeout:8000});
     await stage("keep");
+    await expect(page.locator("[data-guided-hand]")).toHaveCount(2,{timeout:13500});
+    await capture("two-forests");
+    await expect(page.locator("[data-guided-hand]")).toHaveCount(3,{timeout:18000});
+    await capture("three-forests");
     expect(commands).toHaveLength(0);
     await keep.click();
     await stage("pass");
     await capture("upkeep");
-    await page.getByTestId("action-pass").click();
-    await expect(page.locator(".game-shell")).toHaveAttribute("data-step","draw",{timeout:12000});
-    await page.getByTestId("action-pass").click();
+    await expect(coach).toHaveAttribute("data-lesson-cue","A4");
+    await expect(page.getByTestId("action-pass")).toHaveCount(0);
+    await expect(coach).toHaveAttribute("data-lesson-cue","A5",{timeout:35000});
     await stage("land");
     await capture("land");
     const forest=hand("Forest");
     const id=await forest.getAttribute("data-fan-entry");
-    await forest.click();
+    await forest.click({timeout:8000});
     await expect(forest).toHaveAttribute("data-latched","true");
     expect(commands.filter(k=>k.startsWith("play-land:"))).toHaveLength(0);
     if(players===2){
@@ -104,7 +110,7 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
       await page.mouse.move(table.x+table.width*.54,table.y+table.height*.35,{steps:4});
       await expect(forest).toHaveAttribute("data-drop-ready","true");
       await page.mouse.up();
-    }else await forest.click();
+    }else await forest.click({timeout:8000});
     await stage("auto");
     await page.getByTestId("auto-mana-top-toggle").click();
     await stage("tap");
@@ -118,9 +124,11 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await expect(source).toHaveAttribute("data-tapped","true");
     await capture("mana");
     const elf=hand("Llanowar Elves");
-    await elf.click();
+    await elf.click({timeout:8000});
     await expect(elf).toHaveAttribute("data-latched","true");
-    await elf.click();
+    await elf.click({timeout:8000});
+    await expect(coach).toHaveAttribute("data-lesson-cue","B5");
+    await expect(page.getByTestId("action-pass")).toHaveCount(0);
     // No manual Resolve action after the student casts a spell.
     await stage("end");
     const newlyControlled = field.locator('[data-seat="A"] [data-scene-key][data-summoning-sick]');
@@ -175,12 +183,22 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     const selectCombatant=(seat:string)=>field.locator('[data-seat="'+seat+'"] [data-scene-key][data-combat-choice="available"]');
     const playHand=async(name:string)=>{
       const card=hand(name);
-      await card.click();
+      await card.click({timeout:8000});
       await expect(card).toHaveAttribute("data-latched","true");
-      await card.click();
+      await card.click({timeout:8000});
     };
     const passButton=page.getByTestId("action-pass");
+    if(players===2) {
+      await expect(coach).toHaveAttribute("data-lesson-cue","C1draw",{timeout:30000});
+      await expect(shell).toHaveAttribute("data-step","draw");
+      await capture("second-draw");
+    }
     for(const turn of [2,3]) {
+      // Give the three opponents their own progress windows. A stalled
+      // table must still fail even on the slow software renderer.
+      if (players === 4) {
+        await expect(shell).toHaveAttribute("data-active-player", "A", {timeout:65_000});
+      }
       await stage("land");
       await expect(newlyControlled).toHaveCount(0);
       await capture("turn"+turn+"-land");
@@ -212,6 +230,8 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
       await expect(selectCombatant("A")).toHaveAccessibleName(turn===2?/Llanowar Elves/:/Runeclaw Bear/);
       await selectCombatant("A").click({force:true});
       await capture("turn"+turn+"-assign");
+      await expect(submit).toBeDisabled();
+      await field.locator('[data-seat-target="B"][data-combat-choice="available"]').click({force:true});
       await expect(submit).toHaveText("Confirm 1 attacker");
       await submit.click();
       await stage("end");
@@ -228,28 +248,89 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await selectCombatant("B").click({force:true});
     await capture("confirm-block");
     await submit.click();
-    await stage("complete");
+    if(players===2)await expect(coach).toHaveAttribute("data-lesson-cue","C9");
+    else await stage("complete");
     await expect(page.locator(".game-shell")).toHaveAttribute("data-step","combat_damage");
+    await expect(newlyControlled.locator("[data-power-toughness]")).toHaveText("4/1");
+    await expect(newlyControlled.locator("[data-remaining-toughness]")).toHaveText("1");
     await newlyControlled.focus();
     await expect(viewer.locator(".card-inspector-marked-damage")).toHaveText("2 damage marked");
     await expect(viewer.locator(".inspector-print-damage")).toHaveText("2 damage");
+    if(players===2){
+      await capture("survived");
+      await expect(coach).toHaveAttribute("data-lesson-cue","C10",{timeout:45000});
+      await expect(field.locator('[data-seat="B"] [aria-label*="Hulking Bugbear"]').first()).toBeVisible();
+      await expect(coach).toHaveAttribute("data-lesson-cue","C11",{timeout:45000});
+      await stage("land");
+      await playHand("Forest");
+      await stage("inspect");
+      const leader=field.locator('[data-scene-key][aria-label*="Goreclaw"]:not([data-zone-well])').first();
+      await leader.hover({force:true});
+      await expect(viewer.getByText("Goreclaw, Terror of Qal Sisma", {exact:true}).first()).toBeVisible();
+      await stage("discount");
+      await hand("Gigantic Big Bear").hover({force:true});
+      await expect(coach).toHaveAttribute("data-lesson-cue","D2");
+      await expect(viewer.getByText("Goreclaw, Terror of Qal Sisma",{exact:true}).first()).toBeVisible();
+      await stage("haste");
+      await expect(hand("Gigantic Big Bear").locator("[data-fan-face] .ms-3").first()).toHaveCount(1);
+      await capture("discount");
+      await playHand("Gigantic Big Bear");
+      await stage("combat");
+      await passButton.click();
+      await stage("attack");
+      await expect(selectCombatant("A")).toHaveCount(2);
+      for(const name of ["Goreclaw","Gigantic Big Bear"]){
+        await selectCombatant("A").and(page.getByRole("button",{name:new RegExp(name)})).click({force:true});
+        await expect(submit).toBeDisabled();
+      }
+      await page.mouse.move(570,260);
+      await expect(page.locator("canvas[data-attack-arrow-count]")).toHaveAttribute("data-attack-arrow-count","2");
+      await capture("two-arrows");
+      await field.locator('[data-seat-target="B"][data-combat-choice="available"]').click({force:true});
+      await expect(submit).toHaveText("Confirm 2 attackers");
+      await submit.click();
+      for(const cue of ["D6","D7","D8"]){
+        await expect(coach).toHaveAttribute("data-lesson-cue",cue,{timeout:45000});
+        await capture(cue);
+      }
+      await stage("damage");
+      const damage=page.locator(".adaptive-decision-surface[open]:has(.damage-assignments)");
+      await expect(damage).toBeVisible();
+      await expect.poll(async()=>{
+        const frame=await damage.boundingBox(), banner=await coach.boundingBox();
+        return !!frame && !!banner && frame.y >= banner.y+banner.height-1;
+      }).toBe(true);
+      const amount=damage.getByRole("spinbutton").first();
+      await expect(amount).toHaveValue("3");
+      const wheel=damage.locator(".quantity-stepper").first();
+      await wheel.hover();
+      await page.mouse.wheel(0,120);
+      await expect(amount).toHaveValue("2");
+      await page.mouse.wheel(0,-120);
+      await expect(amount).toHaveValue("3");
+      await capture("damage");
+      await page.getByTestId("submit-choice").click();
+      await stage("complete");
+      await expect(field.locator('[data-seat-target="B"]')).toHaveAccessibleName(/24/);
+      await expect(coach.getByRole("button",{name:"Next tutorial",exact:true})).toBeVisible();
+    }
     await coach.getByRole("button",{name:"Continue playing"}).focus();
     await capture("complete");
     const measured=await coach.evaluate(node=>(node as HTMLElement & {
       readLesson:()=>{cues:string[]; heights:number[]}
     }).readLesson());
     expect(measured.heights).toHaveLength(1);
-    expect(measured.cues.slice(0,3)).toEqual(["Your first creature","Between turns","Your second land"]);
-    expect(measured.cues).not.toContain("Combat damage");
-    expect(measured.cues.filter(cue=>cue==="Declare attackers")).toHaveLength(2);
+    expect(measured.cues[0]).toBe("Summoning sickness");
+    expect(measured.cues).toContain("Turn two • Main 1");
+    expect(measured.cues).toContain("Surviving damage");
     await coach.getByRole("button",{name:players===2?"Continue playing":"Return to tutorials"}).click();
     await expect(coach).toHaveCount(0);
     await expect(page.locator(".guide-light")).toHaveCount(0);
     if (players===2) await expect(page.getByTestId("hold-priority-toggle")).toBeVisible();
     else await expect(page.getByRole("link",{name:"Learn to play",exact:true})).toBeVisible();
     await capture("after");
-    expect(commands.filter(k=>k.startsWith("play-land:"))).toHaveLength(3);
-    expect(commands.filter(k=>k.startsWith("cast:"))).toHaveLength(3);
+    expect(commands.filter(k=>k.startsWith("play-land:"))).toHaveLength(players===2?4:3);
+    expect(commands.filter(k=>k.startsWith("cast:"))).toHaveLength(players===2?4:3);
     expect(commands).not.toContain("concede");
   } catch(error) {
     await capture("problem");
@@ -279,19 +360,18 @@ test.describe("touch lesson", () => {
     await expect(forest).toBeInViewport();
     await lesson.getByRole("button", { name: "Explain" }).tap();
     await lesson.getByRole("button", { name: "Back to the table" }).tap();
-    await forest.tap();
+    await forest.tap({timeout:8000});
     await stage("elf");
-    await page.locator('[data-fan-entry][aria-label^="Llanowar Elves,"]').first().tap();
+    await page.locator('[data-fan-entry][aria-label^="Llanowar Elves,"]').first().tap({timeout:8000});
     await stage("keep");
     expect(posted).toEqual([]);
     await page.getByTestId("action-keep").tap();
     await stage("pass");
-    await page.getByTestId("action-pass").tap();
-    await expect(lesson).toHaveAttribute("data-lesson-cue", "drawPod");
-    await page.getByTestId("action-pass").tap();
+    await expect(lesson).toHaveAttribute("data-lesson-cue", "A5",{timeout:35000});
     await stage("land");
-    await forest.tap();
-    await forest.tap();
+    await forest.tap({timeout:8000});
+    await expect(forest).toHaveAttribute("data-latched","true");
+    await forest.tap({timeout:8000});
     await stage("auto");
     const mana = page.getByTestId("auto-mana-top-toggle");
     await expect(mana).toBeInViewport({ ratio: .95 });
@@ -299,8 +379,9 @@ test.describe("touch lesson", () => {
     await stage("tap");
     const land = page.locator('[data-local-seat] [data-playable][data-scene-key]:not([data-zone-well])').first();
     const commands = posted.length;
-    await page.clock.install();
-    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 500));
+    const pausedAt = Date.now();
+    await page.clock.install({time: pausedAt - 60_000});
+    await page.clock.pauseAt(pausedAt);
     const box = (await land.boundingBox())!;
     const tapSource = () => page.touchscreen.tap(box.x + box.width/2, box.y + box.height/2);
     await tapSource();

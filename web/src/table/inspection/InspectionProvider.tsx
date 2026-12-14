@@ -30,7 +30,7 @@ export function TableInspectionScope({ enabled, channel, options, children }: {
   </InspectionContext.Provider>;
 }
 
-export function useInspectionHoldShortcut(channel: InspectionChannel, enabled: boolean) {
+export function useInspectionHoldShortcut(channel: InspectionChannel, enabled: boolean, toggle = false) {
   useEffect(() => {
     if (!enabled) return;
     let held = false;
@@ -40,18 +40,20 @@ export function useInspectionHoldShortcut(channel: InspectionChannel, enabled: b
       channel.hold(false);
     }
     function keydown(event: KeyboardEvent) {
+      if (held && event.key === "Escape") { release(); return; }
       if (event.key !== "Alt" || event.repeat || event.defaultPrevented || event.isComposing
         || event.ctrlKey || event.metaKey || event.shiftKey || document.querySelector("dialog:modal, [aria-modal='true']")) return;
       if (event.target instanceof HTMLElement
         && (event.target.isContentEditable || event.target.closest("input, textarea, select"))) return;
       event.preventDefault();
+      if (toggle && held) { release(); return; }
       held = true;
       channel.hold(true);
     }
     function keyup(event: KeyboardEvent) {
       if (event.key !== "Alt" || !held) return;
       event.preventDefault();
-      release();
+      if (!toggle) release();
     }
     window.addEventListener("keydown", keydown);
     window.addEventListener("keyup", keyup);
@@ -62,7 +64,7 @@ export function useInspectionHoldShortcut(channel: InspectionChannel, enabled: b
       window.removeEventListener("blur", release);
       release();
     };
-  }, [channel, enabled]);
+  }, [channel, enabled, toggle]);
 }
 
 export function useInspectionOwner(
@@ -76,7 +78,7 @@ export function useInspectionOwner(
     return candidate?.incarnation === row.incarnation;
   };
   const active = activeInspection(state, allowed);
-  const contextual = active && active.token === state.hover?.token ? active : undefined;
+  const contextual = active && (active.token === state.hover?.token || state.held && active.token === state.lock?.token) ? active : undefined;
   const pinned = state.pin && allowed(state.pin) ? state.pin : undefined;
   const reading = state.reading && allowed(state.reading) ? state.reading : undefined;
   const companionReading = state.held && active?.scope === "public-companion" ? active : state.companionReading;

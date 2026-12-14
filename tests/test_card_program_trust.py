@@ -1008,6 +1008,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "casting.miracle.trigger",
                 "modification.activation.loyalty-cost",
                 "prevention.damage.all",
+                "prevention.damage.controller-twice-mill",
                 "prevention.damage.static-self-triggered-reflection",
                 "prevention.damage.static-source-incarnation-counter",
                 "prevention.damage.other-controlled-creature-counters",
