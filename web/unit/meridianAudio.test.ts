@@ -532,6 +532,51 @@ test("an invitation batch rings once, with silent initial, reconnect, expired an
   assert.equal(inbox.update([{...watch, id: "new"}], true, now), true);
 });
 
+test("a dying attacker shares a single impact clock with the blocker, ahead of destruction", () => {
+  const old = frame(8);
+  old.board.view.state.combat = { atk: { B27: "A" } };
+  const cards = [{ id: "B27" }, { id: "A1" }];
+  const damage = { ...combat, cards, motion: { ...combat.motion,
+    hits: [{recipient: { kind: "card", ref: "A1" }, amount: 2}] } };
+  const death = { c:"permanent.destroyed", id:10, pub:true, cards, motion:{kind:"depart", v:1, ref:"B27", to:"gy", seat:"B"} };
+  const contact = (f: Hearing) => listen(old, f).find(c => c.bus === "combat")?.contact;
+  assert.equal(contact(frame(9, [damage,death])), "effect:clash-9");
+  assert.equal(contact(frame(9, [damage,{...death,pub:false}])), undefined);
+  assert.equal(contact(frame(9, [damage,{...death,cards:cards.slice(0,1)}])), undefined);
+  assert.equal(contact(frame(10, [damage,death])), undefined);
+});
+
+test("the landing voice waits for the painted frame even if the flight mounted late", async () => {
+  const css = Object.getOwnPropertyDescriptor(globalThis, "CSS");
+  Object.defineProperty(globalThis, "CSS", { configurable: true, value: { escape: String } });
+  let frame: (() => void) | undefined;
+  let loaded = false;
+  const field = Object.assign(new EventTarget(), {
+    ownerDocument: { defaultView: { document: {hidden:false}, requestAnimationFrame(f:()=>void){ frame=f;return 1; }, cancelAnimationFrame(){ frame=undefined; }}},
+    querySelector: () => loaded ? {} : null,
+  });
+  const calls: Cue[] = [];
+  const queue = contactQueue(field as unknown as HTMLElement, cue => calls.push(cue));
+  const cue = {bus:"cards",action:"land",delay:3,pan:0,contact:"drop:A3"} as const;
+  const land = () => field.dispatchEvent(new CustomEvent("meridian-touchdown", {detail:"A3"}));
+  try {
+    queue.send(cue);
+    loaded = true;
+    await new Promise(resolve => setTimeout(resolve, 14));
+    land(); land();
+    assert.equal(calls.length, 0);
+    frame!();
+    assert.deepEqual(calls, [{ ...cue, delay: 0 }]);
+    queue.send(cue); land(); queue.clear();
+    assert.equal(frame, undefined);
+    assert.equal(calls.length, 1);
+  } finally {
+    queue.dispose();
+    if (css) Object.defineProperty(globalThis, "CSS", css);
+    else Reflect.deleteProperty(globalThis, "CSS");
+  }
+});
+
 test("renderer contacts release only matching public effects and reactions once", async () => {
   const field = new EventTarget();
   const calls: Cue[] = [];

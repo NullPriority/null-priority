@@ -10,12 +10,14 @@ import {
   PlaneGeometry,
   ShaderMaterial,
 } from "three";
+import { contactArrival, contactLength, contactRecoil } from "../motion/contactPose";
+import { clashPose } from "../motion/combatClash";
 import { pacing } from "../motion/effectLibrary";
 import type { Act } from "../motion/useResolution";
 import { fracturePaths } from "./fracturePaths";
 import { SweepFront } from "./SweepFront";
 import { ResolutionCards, spellApproach, type Leases } from "./ResolutionCards";
-import { pitch } from "./boardLayout";
+import { pitch, sceneArtworkKey } from "./boardLayout";
 import { streakFragment, streakVertex } from "./arrivalShaders";
 
 const tau = Math.PI * 2;
@@ -27,16 +29,16 @@ const clamp = (v: number) => Math.max(0, Math.min(1, v));
 const soft = (t: number) => clamp(t) ** 2 * (3 - 2 * clamp(t));
 const inert = () => {};
 const budget = 1100;
-export function ResolutionEffects({ acts, textures }: { acts: Act[]; textures: Leases }) {
+export function ResolutionEffects({ acts, textures, cards }: { acts: Act[]; textures: Leases; cards: Map<string, Object3D> }) {
   return (
     <>
       {acts.map((a) => (
-        <Choreography key={a.plan.key} act={a} textures={textures} />
+        <Choreography key={a.plan.key} act={a} textures={textures} cards={cards} />
       ))}
     </>
   );
 }
-function Choreography({ act, textures }: { act: Act; textures: Leases }) {
+function Choreography({ act, textures, cards }: { act: Act; textures: Leases; cards: Map<string, Object3D> }) {
   const { gl, invalidate } = useThree(),
     canvas = gl.domElement;
   const world = canvas.ownerDocument.defaultView!;
@@ -44,15 +46,66 @@ function Choreography({ act, textures }: { act: Act; textures: Leases }) {
   const elapsed = () => clock.current.time;
   const marker = (phase: "start" | "impact" | "cancel") =>
     canvas.dispatchEvent(new CustomEvent("meridian-resolution-marker", { detail: { key: act.plan.key, phase } }));
+  const clash = act.clash;
+  const clashMarker = (phase: "start" | "impact" | "cancel") => {
+    if (!clash) return;
+    canvas.dispatchEvent(new CustomEvent("meridian-resolution-marker",
+      { detail: { key: "clash-" + clash.event, phase } }));
+  };
+  const posed = useRef<Object3D[]>([]);
+  function resetClash() {
+    for (const card of posed.current) {
+      card.rotation.set(0, 0, 0);
+      card.position.set(0, 0, 0);
+      card.scale.setScalar(1);
+    }
+    posed.current = [];
+  }
+  useFrame(() => {
+    if (!clash) return;
+    resetClash();
+    const age = elapsed();
+    if (age >= contactLength) return;
+    const attacker = cards.get(clash.attacker);
+    const blocker = cards.get(clash.blocker);
+    if (attacker) {
+      const pose = clashPose(clash, age);
+      const [x, y, z] = clash.from;
+      attacker.position.set(pose.point[0] - x, pose.point[1] - y, pose.point[2] - z);
+      attacker.rotation.set(0, pose.yaw, pose.bank);
+      attacker.scale.set(pose.compression, 1, pose.compression);
+      posed.current.push(attacker);
+    }
+    if (blocker && age >= contactArrival) {
+      blocker.rotation.x = .105 * contactRecoil(age);
+      posed.current.push(blocker);
+    }
+  });
   // All pieces use the same presented frame. A cold shader or a busy browser
   // should not consume the entire lift or skip the moment the front arrives.
   useFrame(() => {
     const now = world.performance.now(),
       step = clock.current;
     if (step.done) return;
+    const print = sceneArtworkKey(act.hero?.image.card);
+    const lease = print ? textures.get(print) : undefined;
+    if (print && !lease?.texture && !lease?.failed && step.time === 0 && now < act.deadline - 5750) {
+      step.previous = now;
+      invalidate();
+      return;
+    }
     const before = step.time;
     if (step.previous >= 0) step.time += Math.min(58, Math.max(0, now - step.previous)) * (act.plan.copy ? pacing.copySpeed : 1);
     step.previous = now;
+    if (clash && before < contactArrival && step.time >= contactArrival) {
+      step.time = contactArrival;
+      const { from, target, event, width, attacker, blocker } = clash;
+      clashMarker("impact");
+      canvas.dispatchEvent(new CustomEvent("meridian-impact-sparks", { detail: {
+        key: "clash-" + event, id: event, source: attacker, ref: blocker, point: target, width,
+        angle: Math.atan2(target[2] - from[2], target[0] - from[0]),
+      }}));
+    }
     if (before < act.impact && step.time >= act.impact) marker("impact");
     if (step.time >= act.duration) {
       step.done = true;
@@ -83,6 +136,7 @@ function Choreography({ act, textures }: { act: Act; textures: Leases }) {
   const jolt = useRef<Animation | undefined>(undefined);
   useLayoutEffect(() => {
     marker("start");
+    clashMarker("start");
     canvas.dataset.resolution = plan.family;
     if(act.sourceWidth)canvas.dataset.heroPickup="tableau";
     if(plan.copy)canvas.dataset.copyCue=plan.sourceRef;
@@ -94,6 +148,8 @@ function Choreography({ act, textures }: { act: Act; textures: Leases }) {
     invalidate();
     return () => {
       marker("cancel");
+      clashMarker("cancel");
+      resetClash();
       jolt.current?.cancel();
       if (canvas.dataset.resolution === plan.family) {
         delete canvas.dataset.resolution;

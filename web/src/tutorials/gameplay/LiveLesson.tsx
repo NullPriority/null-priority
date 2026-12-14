@@ -122,10 +122,31 @@ export function LiveLesson({lesson,blocked,assigned,choosingBlock,guestId,onExit
 }) {
   const [folded,fold]=useState(false);
   const help=useId();
-  const id=instruction(lesson,assigned,choosingBlock);
+  const prompt=instruction(lesson,assigned,choosingBlock);
+  const [watchingCombat, watch] = useState(false);
+  useLayoutEffect(() => {
+    if (!["complete", "end2", "end3"].includes(prompt) || document.hidden ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const field = document.querySelector('[data-field-renderer="webgl"]');
+    if (!field) return;
+    // Only the lesson text and spotlight wait. All game controls and
+    // priority decisions remain on the real server clock.
+    let frame = 0;
+    const start = performance.now();
+    watch(true);
+    function check() {
+      const elapsed = performance.now() - start;
+      const playing = field?.querySelector('canvas[data-card-strike]:not([data-card-strike="settled"]), canvas[data-resolution], canvas[data-turning]');
+      if (elapsed < 240 || (playing && elapsed < 2600)) frame = requestAnimationFrame(check);
+      else watch(false);
+    }
+    frame = requestAnimationFrame(check);
+    return () => { cancelAnimationFrame(frame); watch(false); };
+  }, [prompt]);
+  const id = watchingCombat ? "after" : prompt;
   const [title,body,task,step]=instructions[id];
   const [elapsed, mark]=useState(0);
-  const speech = blocked || folded || (!lesson.now && id!=="between") ? undefined : id;
+  const speech = blocked || folded || watchingCombat || (!lesson.now && id!=="between") ? undefined : id;
   const waiting = !lesson.now && step!=="between";
   const finished = step==="complete";
   function finish(exit:boolean) {
@@ -150,6 +171,6 @@ export function LiveLesson({lesson,blocked,assigned,choosingBlock,guestId,onExit
       <button type="button" className="lesson-explain" popoverTarget={help}>Explain</button>
       <button type="button" className="lesson-fold" aria-expanded={!folded} onClick={()=>fold(!folded)}>{folded?"Explain":"Less"}</button>
     </div>
-    {!blocked && !folded && !waiting && <LessonSpotlight cue={id} seconds={elapsed}/>}
+    {!blocked && !folded && !waiting && !watchingCombat && <LessonSpotlight cue={id} seconds={elapsed}/>}
   </aside>;
 }

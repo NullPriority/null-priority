@@ -1,6 +1,7 @@
 import { list, record } from "../../choices.ts";
 import type { JsonValue } from "../../generated/protocol";
 import type { BoardLayout, Rect } from "../scene/boardLayout";
+import { publicClashes } from "../motion/combatClash.ts";
 import { contactArrival, strikeTiming } from "../motion/contactPose.ts";
 import { defaultFigure, gestures, isFigure } from "../motion/figureCatalog.ts";
 import type { SeatAvatarObservation } from "../motion/seatAvatarMotion";
@@ -81,6 +82,7 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
       ...(contact ? { contact } : {}), ...(target ? { targetPan: pan(target) } : {}) });
   };
   if (events.some(e => e.c === "combat.damage")) {
+    const clashes = animated && contacts ? publicClashes(previous, current) : [];
     const entities = combatCueEntities(current.view);
     const { cues } = planCombatCues(0, { ...current.view, events }, entities);
     const sources = new Set(cues.flatMap(c => c.source?.kind === "card" ? [c.source.ref] : []));
@@ -89,9 +91,11 @@ export function planAudio(before: Hearing, next: Hearing, now: number): Cue[] {
       const timing = strikeTiming(i, Math.min(limit, sources.size));
       const travel = animated && contacts && hit.source?.kind === "card";
       const delay = travel ? timing.stagger + contactArrival / timing.speed : i * 47;
-      const contact = travel ? "strike:" + hit.key : undefined;
+      const clash = !hit.source && clashes.find(c => c.event === hit.event &&
+        (hit.recipient.ref === c.blocker || hit.recipient.ref === c.attacker));
+      const contact = clash ? "effect:clash-" + clash.event : travel ? "strike:" + hit.key : undefined;
       out.push({ bus: "combat", contact, amount: hit.amount, firstStrike: hit.firstStrike, pan: pan(hit.recipient.ref),
-        from: travel ? pan(hit.source!.ref) : undefined, delay,
+        from: travel ? pan(hit.source!.ref) : undefined, delay: clash ? contactArrival : delay,
         ...(hit.recipient.kind === "card" ? { blocked: true } : {}) });
       if (hit.recipient.kind === "seat") react(hit.recipient.ref, hit.amount, delay, contact);
     }

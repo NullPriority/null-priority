@@ -16,7 +16,7 @@ type Selection = {
 // Keep the existing face on a travelling card while the server authorizes
 // its new reference. Never infer a player's hand from an opponent's view.
 export function usePrintContinuity({edition, prints, pending, faces}: Selection, motion?: BoardMotion) {
-  const last = useRef<{motion: BoardMotion; pending: ReadonlyMap<string,string>; edition: string; faces: ReadonlyMap<string,string>; prints: ReadonlyMap<string, BoardPrint>}>(undefined);
+  const last = useRef<Selection & { motion: BoardMotion; ordinary: ReadonlyMap<string,string> }>(undefined);
   const old = last.current;
   let result = prints;
   let unresolved = pending;
@@ -27,7 +27,18 @@ export function usePrintContinuity({edition, prints, pending, faces}: Selection,
       const source = from && old?.prints.get(from);
       if (source && !source.pending && pending.has(to)) carry.set(to, source);
     }
-    for (const [ref, identity] of pending) if (old.faces.get(ref) === identity) retain(ref, ref);
+    for (const [ref, identity] of pending) {
+      if (old.faces.get(ref) !== identity) continue;
+      retain(ref, ref);
+      // React may commit the same receipt several times before the scene
+      // draws. Preserve an already verified ordinary arrival for this exact
+      // face only. A fresh request or a different face remains withheld.
+      if (old.ordinary.get(ref) === identity && !prints.has(ref)) {
+        const rest = new Map(unresolved);
+        rest.delete(ref);
+        unresolved = rest;
+      }
+    }
     if (old.motion.view !== motion.view) {
       // Keep the face visible through a draw from the owner's revealed top.
       // Never infer a hidden card by position, name, or an opponent's count.
@@ -71,8 +82,10 @@ export function usePrintContinuity({edition, prints, pending, faces}: Selection,
     if (carry.size > prints.size) result = carry;
   }
   useLayoutEffect(() => {
-    last.current = motion && edition ? { motion, edition, faces, pending, prints: result } : undefined;
-  }, [motion, edition, faces, pending, result]);
+    const ordinary = new Map<string, string>();
+    for (const [ref, identity] of pending) if (!unresolved.has(ref)) ordinary.set(ref, identity);
+    last.current = motion && edition ? { motion, edition, faces, pending, ordinary, prints: result } : undefined;
+  }, [motion, edition, faces, pending, unresolved, result]);
   // Pending is deliberately not an image. A sleeve here used to become an
   // actual travelling face, and even a GPU texture, before the reply arrived.
   if (!unresolved.size) return result;

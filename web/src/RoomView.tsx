@@ -3,7 +3,8 @@ import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "re
 import { inviteLink } from "./lobbyRoutes";
 import { warmLobbyPrints } from "./MatchArtwork";
 import { api, ApiError, type EditableDeckEntry, type DeckCardSummary, type FollowedDeck, type Guest, type LegalityConfirmationRequired, type Room, type SavedDeck, type StartingPlayer } from "./api";
-import { dressRoom, rememberSource, sourceDeck } from "./tabletop/deckAppearance";
+import { defaultFigure, roster } from "./tabletop/motion/figureCatalog";
+import { dressRoom, readLook, rememberSource, sourceDeck } from "./tabletop/deckAppearance";
 import { DeckAppearance } from "./tabletop/DeckStyleStudio";
 import type { DeckEditorPayload, RoomRuleZero as RuleZeroChecklist } from "./api";
 import { DeckEditor, deckEditorText } from "./DeckEditor";
@@ -88,6 +89,7 @@ export function RoomView({
   const [pasteOpen, setPasteOpen] = useState(false);
   const [savedDecks, setSavedDecks] = useState<SavedDeck[]>([]);
   const [followedDecks, setFollowedDecks] = useState<FollowedDeck[]>([]);
+  const [, refreshPortrait] = useState(0);
   const [savedDeckId, setSavedDeckId] = useState(() => {
     if (initialSavedDeck?.followed) return FOLLOWED_DECK_PREFIX + initialSavedDeck.id;
     return initialSavedDeck?.id ?? (initialDeck?.followed ? "" : initialDeck?.deck_id) ?? "";
@@ -542,11 +544,17 @@ export function RoomView({
           }} />
       );
 
+  const localDeck = mine?.deck && !mine.deck.followed ? sourceDeck(guest.guest_id, "submitted", mine.deck.deck_id) : undefined;
+  const localFigure = localDeck && readLook(guest.guest_id, localDeck).figure;
   const seating = <>
     <section aria-label={meridian ? "Table seats" : undefined} className={`seat-row seats-${room.seat_count}`}>
-      {room.seats.map((seat) => (
-        <article key={seat.seat} className={`seat-card ${seat.mine ? "mine" : ""}`} data-testid={`seat-${seat.seat}`} data-meridian-seat={meridian ? seat.seat : undefined}>
-          {meridian ? <div className="meridian-seat-portrait"><span className="seat-letter">{seat.seat}</span></div>
+      {room.seats.map((seat) => {
+        const figure = (seat.mine && !seat.codex && localFigure) || defaultFigure(seat.seat);
+        return <article key={seat.seat} className={`seat-card ${seat.mine ? "mine" : ""}`} data-testid={`seat-${seat.seat}`} data-meridian-seat={meridian ? seat.seat : undefined}>
+          {meridian ? <div className="meridian-seat-portrait">
+            {(seat.guest_id || seat.codex) && <img src={`/assets/figures/${figure}.webp`} alt={roster[figure].name} />}
+            <span className="seat-letter">{seat.seat}</span>
+          </div>
             : <div className="seat-letter">{seat.seat}</div>}
           <div>
             <strong>{seat.display_name ?? (seat.codex ? "Codex" : "Open seat")}</strong>
@@ -559,8 +567,8 @@ export function RoomView({
           {owner && (seat.guest_id || seat.codex) && !seat.mine && (
             <button type="button" className="seat-remove" data-testid={`remove-seat-${seat.seat}`} disabled={busy} onClick={() => void removeSeat(seat.seat, seat.removal_token)}>Remove</button>
           )}
-        </article>
-      ))}
+        </article>;
+      })}
     </section>
     {room.status === "open" && !room.game_id && (owner || mine) && <RoomRules value={room.rule_zero}
       disabled={busy} onSave={owner ? saveRuleZero : undefined} />}
@@ -662,7 +670,7 @@ export function RoomView({
             <DeckReadiness deck={mine.deck} />
           </div>
           <div className="deck-ready-actions">
-            {meridian && !mine.deck.followed && <DeckAppearance guest={guest.guest_id} deck={sourceDeck(guest.guest_id, "submitted", mine.deck.deck_id)!} name={mine.deck.name} />}
+            {meridian && !mine.deck.followed && <DeckAppearance guest={guest.guest_id} deck={localDeck!} onSaved={() => refreshPortrait(n => n + 1)} name={mine.deck.name} />}
             {mine.ready || mine.deck.followed ? <button type="button" className="quiet-button" data-testid="unready-deck" disabled={busy} onClick={unready}>Change deck</button>
               : <button type="button" className="quiet-button" disabled={busy} onClick={() => void loadDeckForEditing()}>Edit saved draft</button>}
           </div>

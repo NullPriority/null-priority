@@ -1,6 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useThree } from "@react-three/fiber";
 import { Vector3 } from "three";
+import { contactLength } from "./contactPose";
+import { clashGeometry, publicClashes, type Clash } from "./combatClash";
+import { combatContactEnabled } from "../renderingOptions";
 import { list, record } from "../../choices";
 import { visibleCardImageUrl } from "../../CardSurface";
 import type { BoardMotion } from "./planCues";
@@ -53,6 +56,7 @@ type Mark = Target & {
 };
 export type Act = {
   plan: Sequence;
+  clash?: Clash;
   impact: number;
   wave: boolean;
   duration: number;
@@ -120,7 +124,7 @@ function authorised(a: Act, board: BoardMotion, layout: BoardLayout, size: Size)
   );
 }
 const none: Act[] = [];
-export function useResolution(motion: BoardMotion | undefined, layout: BoardLayout, size: Size, setting: Loadout, readyForLighting=true, matches?:Prints) {
+export function useResolution(motion: BoardMotion | undefined, layout: BoardLayout, size: Size, setting: Loadout, readyForLighting=true, matches?:Prints, contacts=true) {
   const gl = useThree((state) => state.gl),
     camera = useThree((state) => state.camera),
     invalidate = useThree((state) => state.invalidate);
@@ -244,6 +248,7 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
         width: destination.width,
       };
     }
+    const pairs = contacts && combatContactEnabled ? publicClashes(old.motion, motion) : [];
     const batch: Act[] = [];
     for (const plan of choices) {
       let hero = picture(plan.source, plan.to, plan.sourceRef);
@@ -273,7 +278,10 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
         }
       }
       if (plan.source && !hero) continue;
-      const impact = wide ? (hero ? pacing.sweepStart : 82) : hero ? pacing.impact : 142;
+      const pair = !hero && !wide && pairs.find(p => plan.targets.some(t =>
+        t.effect === "destroy" && (t.ref === p.attacker || t.ref === p.blocker)));
+      const clash = pair ? clashGeometry(pair, old.layout, size) : undefined;
+      const impact = clash ? contactLength + 85 : wide ? (hero ? pacing.sweepStart : 82) : hero ? pacing.impact : 142;
       for (const target of plan.targets) {
         const seat = layout.seats.find((s) => s.seat.id === target.seat && !s.seat.retiring) ??
           (target.amount && target.kind==="seat" ? old.layout.seats.find(s=>s.seat.id===target.seat) : undefined);
@@ -312,6 +320,7 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       if (!hero && !marks.length) continue;
       batch.push({
         plan,
+        clash,
         impact,
         wave: wide,
         scope: motion.scope,
@@ -338,7 +347,7 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
       if (!batch.length && keep.length === current.length) return current;
       return [...batch, ...keep].slice(0, 3);
     });
-  }, [motion, layout, size, canvas, camera, owner, media, setting, matches]);
+  }, [motion, layout, size, canvas, camera, owner, media, setting, matches, contacts]);
   useLayoutEffect(() => {
     if (!acts.length) return;
     // Cleanup still runs after a lost rendering surface or a suspended tab.

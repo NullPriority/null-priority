@@ -17,8 +17,26 @@ export function contactQueue(field: HTMLElement | null, play: (cue: Cue) => void
       if (!cancel) play({ ...item.cue, delay: item.cue.bus === "voices" ? 49 : 0 });
     }
   }
+  const owner = field?.ownerDocument?.defaultView;
+  const paints = new Map<string, number>();
   function landed(event: Event) {
-    release("drop:" + (event as CustomEvent<string>).detail);
+    const key = "drop:" + (event as CustomEvent<string>).detail;
+    if (!owner || !field || paints.has(key)) return;
+    const waiting = [...pending].filter(item => item.cue.contact === key);
+    if (!waiting.length) return;
+    // The slab reports contact inside useFrame, before the renderer submits
+    // that frame. Let the browser present it first. Never block on the GPU.
+    for (const item of waiting) {
+      clearTimeout(item.timer);
+      item.timer = setTimeout(() => remove(item), 600);
+    }
+    paints.set(key, owner.requestAnimationFrame(() => {
+      paints.delete(key);
+      for (const item of waiting) if (pending.has(item)) {
+        remove(item);
+        if (!owner.document.hidden) play({ ...item.cue, delay: 0 });
+      }
+    }));
   }
   function struck(event: Event) {
     release("strike:" + (event as CustomEvent).detail.key);
@@ -38,6 +56,10 @@ export function contactQueue(field: HTMLElement | null, play: (cue: Cue) => void
 
   function clear(bus?: Cue["bus"]) {
     for (const item of pending) if (!bus || item.cue.bus === bus) remove(item);
+    if (!bus || bus === "cards") {
+      for (const frame of paints.values()) owner?.cancelAnimationFrame(frame);
+      paints.clear();
+    }
   }
 
   return {
@@ -45,10 +67,20 @@ export function contactQueue(field: HTMLElement | null, play: (cue: Cue) => void
     send(cue: Cue) {
       const key = cue.contact;
       if (!field || !key) return play(cue);
-      // Zone and combat flights are installed in layout effects. If a
-      // renderer falls back to static cards, use its ordinary arrival clock.
-      if (key.startsWith("drop:") && !field.querySelector('[data-landing-destination="' + CSS.escape(key.slice(5)) + '"]')) {
-        return play(cue);
+      // A custom face can finish loading after this cue was enqueued.
+      // Check again at nominal contact before taking the static fallback.
+      if (key.startsWith("drop:")) {
+        const selector = '[data-landing-destination="' + CSS.escape(key.slice(5)) + '"]';
+        const item: Pending = { cue };
+        const claimed = Boolean(field.querySelector(selector));
+        pending.add(item);
+        item.timer = setTimeout(() => {
+          if (!claimed && !field.querySelector(selector) && !field.querySelector("[data-waiting-land]")) {
+            remove(item);
+            play({ ...cue, delay: 0 });
+          } else item.timer = setTimeout(() => remove(item), 6400);
+        }, cue.delay);
+        return;
       }
       if (key.startsWith("strike:") && !field.querySelector('[data-contact-mode="flight"][data-combat-cue="' + CSS.escape(key.slice(7)) + '"]')) {
         return play({ ...cue, delay: cue.bus === "voices" ? 49 : 0 });
@@ -61,7 +93,7 @@ export function contactQueue(field: HTMLElement | null, play: (cue: Cue) => void
       item.timer = key.startsWith("effect:") ? setTimeout(() => {
         if (!active.has(key)) release(key);
         else item.timer = setTimeout(expire, 1800);
-      }, cue.delay) : setTimeout(expire, key.startsWith("drop:") && field.querySelector("[data-waiting-land]") ? 6400 : 2200);
+      }, cue.delay) : setTimeout(expire, 2200);
     },
     dispose() {
       clear();

@@ -13,7 +13,7 @@ const Figure = lazy(() => import("./scene/FigureStage").then(({ FigureStage }) =
 const Entry = lazy(() => import("./scene/DeckStage"));
 const panels = ["Sleeves", "Character", "Entry effects", "Spells & table"] as const;
 type Panel = typeof panels[number];
-type Props = { guest: string; deck: string; name: string };
+type Props = { guest: string; deck: string; name: string; onSaved?: () => void };
 
 class Preview extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -38,7 +38,7 @@ export function DeckAppearance(props: Props) {
   </>;
 }
 
-function Studio({ guest, deck, name, close }: Props & { close: () => void }) {
+function Studio({ guest, deck, name, close, onSaved }: Props & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [panel, select] = useState<Panel>("Sleeves");
   const [look, set] = useState<DeckLook>(() => readLook(guest, deck));
@@ -74,7 +74,7 @@ function Studio({ guest, deck, name, close }: Props & { close: () => void }) {
   }, []);
 
   function equip() {
-    if (saveLook(guest, deck, look)) close();
+    if (saveLook(guest, deck, look)) { onSaved?.(); close(); }
     else report(true);
   }
   const item = <K extends keyof DeckLook,>(key: K, value: DeckLook[K]) => {

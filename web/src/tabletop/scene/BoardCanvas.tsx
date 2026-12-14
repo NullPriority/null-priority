@@ -181,7 +181,7 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
     const canvas = texture.image as HTMLCanvasElement;
     return total + rgbaTextureBytes(canvas.width, canvas.height);
   }, 0);
-  const resolved = useResolution(boardMotion,layout,size,effects ?? defaultEffects,!world || Boolean(floor.image),matches);
+  const resolved = useResolution(boardMotion,layout,size,effects ?? defaultEffects,!world || Boolean(floor.image),matches,Boolean(contactDriver));
   const textures = useBoardTextures(layout.cards, resolved.extras, Math.max(1, Math.min(8, gl.capabilities.getMaxAnisotropy())),
     mainBoardTextureBudget - sceneTextureBytes, gl.capabilities.maxTextureSize, unavailable, onArtworkFallbacks, candidates ?? payment?.eligible ?? combatSelection?.refs);
   const rig = useMemo(() => ({ avatars: new Map<string, AvatarPose>(), cards: new Map<string, Group>() }), []);
@@ -344,7 +344,7 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
         }} />;
     })}
     {contacts}
-    <ResolutionEffects acts={resolved.acts} textures={textures}/>
+    <ResolutionEffects acts={resolved.acts} textures={textures} cards={rig.cards}/>
     <FaceClearance />
     <ArrivalEffects active={arrivals} size={size} style={arrivalStyle} slabs={arrivalSlabs} />
     {layout.cards.map(row => {

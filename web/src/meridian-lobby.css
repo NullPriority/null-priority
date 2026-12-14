@@ -316,12 +316,22 @@ body:has([data-meridian-lobby]) {
   place-items: end start;
   inline-size: 62px;
   block-size: 70px;
-  background: url("../../docs/design/tabletop-ui-v2/avatars.webp") no-repeat var(--seat-image, 0%) center / 400% auto;
 }
 
-[data-meridian-seat="B"] { --seat-image: 33.333%; }
-[data-meridian-seat="C"] { --seat-image: 66.667%; }
-[data-meridian-seat="D"] { --seat-image: 100%; }
+.meridian-seat-portrait img {
+  position: absolute;
+  inset: -19% auto auto -14%;
+  width: 136%;
+  max-width: none;
+  height: 134%;
+  pointer-events: none;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 3px #0007);
+}
+
+.meridian-seat-portrait .seat-letter { position: relative; }
+.meridian-seat-portrait img + .seat-letter { translate: -5px 4px; }
+.meridian-seat-portrait .seat-letter:only-child { place-self: center; }
 
 [data-meridian-seat] .seat-letter {
   inline-size: 1.5rem;

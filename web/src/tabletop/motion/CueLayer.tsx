@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import type { ProjectedView } from "../../protocol";
 import type { CombatContactDriver } from "../scene/CombatContacts";
+import { publicClashes } from "./combatClash";
 import { strikeTiming, lateContactLimit } from "./contactPose";
 import { combatCueEntities, combatCueEntity, planCombatCues, type CombatCue } from "./planCues";
 import styles from "./combatCues.module.css";
@@ -17,6 +18,7 @@ type MountedCue = {
   expire: number;
   amount: HTMLElement;
   total: number;
+  cleanup?: () => void;
 };
 
 function anchorFor(field: HTMLElement, endpoint: CombatCue["recipient"]) {
@@ -50,6 +52,7 @@ export default function CueLayer({
   combatMotion: CombatMotion;
 }) {
   const root = useRef<HTMLDivElement>(null);
+  const previous = useRef<ProjectedView | undefined>(undefined);
   const seen = useRef<number | undefined>(undefined);
   const active = useRef<MountedCue[]>([]);
 
@@ -62,6 +65,7 @@ export default function CueLayer({
       for (const item of active.current) {
         owner!.clearTimeout(item.expire);
         driver.current?.cancel(item.cue.key);
+        item.cleanup?.();
         item.node.remove();
       }
       active.current = [];
@@ -88,6 +92,10 @@ export default function CueLayer({
     const layer = root.current;
     const owner = layer?.ownerDocument.defaultView;
     const field = layer?.closest<HTMLElement>("[data-testid=meridian-field]");
+    const old = previous.current;
+    previous.current = view;
+    // The parent remounts this layer whenever the game or pilot changes.
+    const clashes = old && old !== view ? publicClashes({ view: old, scope: old.principal }, { view, scope: view.principal }) : [];
     const entities = combatCueEntities(view);
     const planned = planCombatCues(seen.current, view, entities);
     seen.current = planned.seen;
@@ -104,6 +112,7 @@ export default function CueLayer({
       }
       owner.clearTimeout(item.expire);
       driver.current?.cancel(item.cue.key);
+      item.cleanup?.();
       item.node.remove();
       return false;
     });
@@ -172,6 +181,8 @@ export default function CueLayer({
       const index = next.get(cue.event) ?? 0;
       const rank = cue.source ? ranks.get(cue.source.ref) : undefined;
       const timing = strikeTiming(rank ?? index, Math.min(limit, sources.size));
+      const clash = allowContact && !cue.source && clashes.find(c => c.event === cue.event &&
+        (cue.recipient.ref === c.blocker || cue.recipient.ref === c.attacker));
       const launched = Boolean(
         allowContact &&
         from &&
@@ -226,14 +237,14 @@ export default function CueLayer({
       amount.style.left = Math.max(23, Math.min(rect.width - 23, to.x + side)) + "px";
       amount.style.top = Math.max(34 * unit, to.y - line * 18 * unit) + "px";
       amount.style.fontSize = Math.round(13 * unit) + "px";
-      if (launched) amount.hidden = true;
+      if (launched || clash) amount.hidden = true;
       node.append(amount);
       layer.append(node);
       function expireCue() {
         node.remove();
         active.current = active.current.filter((item) => item.node !== node);
       }
-      const expire = owner.setTimeout(expireCue, launched ? 3400 : cueLifetime);
+      const expire = owner.setTimeout(expireCue, launched || clash ? 3400 : cueLifetime);
       mounted = {
         cue,
         node,
@@ -244,6 +255,23 @@ export default function CueLayer({
         total: cue.amount,
       };
       active.current.push(mounted);
+      if (clash) {
+        node.dataset.contactMode = "clash";
+        const badge = anchor.querySelector<HTMLElement>("[data-damage-badge]");
+        const previousVisibility = badge?.style.visibility ?? "";
+        if (badge) badge.style.visibility = "hidden";
+        mounted.cleanup = () => {
+          field.removeEventListener("meridian-impact-sparks", contact, true);
+          owner.clearTimeout(timeout);
+          if (badge) badge.style.visibility = previousVisibility;
+        };
+        const show = () => { mounted.cleanup?.(); mounted.cleanup = undefined; strike(); };
+        const contact = (event: Event) => {
+          if ((event as CustomEvent).detail?.key === "clash-" + cue.event) show();
+        };
+        const timeout = owner.setTimeout(show, 1150);
+        field.addEventListener("meridian-impact-sparks", contact, true);
+      }
       if (!launched) residual.set(group, mounted);
     }
   }, [view, driver, motionEnabled, combatMotion]);

@@ -77,6 +77,10 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await expect(lobby.getByRole("region", { name: "Join by invite" })).toBeVisible();
     expect(observed.get(host)).toEqual([]);
     await host.getByTestId("create-room").click();
+    const hostFigure = host.getByTestId("seat-A").locator(".meridian-seat-portrait img");
+    await expect(hostFigure).toHaveAttribute("src", "/assets/figures/keeper.webp");
+    await expect.poll(() => hostFigure.evaluate(n => (n as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    await expect(host.getByTestId("seat-B").locator(".meridian-seat-portrait img")).toHaveCount(0);
     const invite = await host.getByTestId("room-invite").textContent();
     expect(invite).toBeTruthy();
 

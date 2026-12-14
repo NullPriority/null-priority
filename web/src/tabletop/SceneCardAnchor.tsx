@@ -212,7 +212,7 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
         +{counters.length - shown}{!compact && (counters.length === 3 ? " type" : " types")}
       </b>}
     </span>}
-    {damage && <span className={styles.markedDamage} aria-hidden="true" title={`${damage} damage marked`}>{compactCount(damage)}</span>}
+    {damage && <span data-damage-badge="" className={styles.markedDamage} aria-hidden="true" title={`${damage} damage marked`}>{compactCount(damage)}</span>}
     {stats && <span className={styles.stats} aria-hidden="true" data-power-toughness=""
       style={{ "--stat-length": stats.length, "--stat-fit": statFit } as CSSProperties}><span>{stats}</span></span>}
     {!zone && row.card?.loyalty !== undefined && <span className={styles.loyalty}><LoyaltyIcon value={row.card.loyalty} current /></span>}

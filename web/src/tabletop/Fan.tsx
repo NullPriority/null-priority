@@ -87,7 +87,10 @@ export function Fan<Entry extends FanEntry>({
   const initial = gutter ? layoutFan({ ...bounds, leftInset: gutter }, entries.length, activeIndex, start) : full;
   const sweeping = !showSummary && size.maximumSlots === undefined
     && initial.capacity > 0 && entries.length > initial.capacity;
-  const hot = offset ? drag.current?.id : hovered ?? focused ?? chosen;
+  // A draft remains in front while its controller selects targets or pays.
+  // A selected permanent elsewhere must not suppress ordinary hand hovers.
+  const casting = selectedId && entries.some(entry => entry.id === selectedId) ? selectedId : undefined;
+  const hot = offset ? drag.current?.id : casting ?? hovered ?? focused ?? chosen;
   const hotIndex=hot ? entries.findIndex(entry=>entry.id===hot) : -1;
   const spread=!showSummary && hotIndex>=0 && !offset;
   const left = size.leftInset ?? 0;

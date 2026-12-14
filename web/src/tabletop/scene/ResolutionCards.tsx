@@ -13,6 +13,8 @@ import {
 } from "three";
 import { useFrame } from "@react-three/fiber";
 import { useRef, useMemo, useEffect } from "react";
+import { clashPose } from "../motion/combatClash";
+import { contactLength } from "../motion/contactPose";
 import { pitch, sceneArtworkKey } from "./boardLayout";
 import { publicSpellTitle } from "../motion/publicSpellTitle";
 import { pacing } from "../motion/effectLibrary";
@@ -138,6 +140,7 @@ function Piece({
   const group = useRef<Group>(null),
     front = useRef<ShaderMaterial>(null),
     back = useRef<Mesh>(null);
+  const handedOff = useRef(false);
   const print = sceneArtworkKey(picture.image.card);
   const useTitle = !mark && (!print || textures.get(print)?.failed === true);
   const title = useMemo(() => {
@@ -220,6 +223,14 @@ function Piece({
     const roll = entry ? -0.045 * tip - 0.095 * angular : mark?.tapped ? (Math.PI / 2) * (1 - retreat) : 0;
     g.rotation.set(tilt, yaw, roll + retreat * 0.19 + (mark ? jolt * 0.16 : 0));
     g.scale.set(w, h, Math.max(2, w * 0.018));
+    // A lethal attacker uses the departing face. The rules have already
+    // removed its interactive slab, so never reinsert a pickable creature.
+    if (act.clash && mark?.ref === act.clash.attacker && age < contactLength) {
+      const pose = clashPose(act.clash, age);
+      g.position.set(...pose.point);
+      g.rotation.set(-Math.PI / 2, 0, pose.yaw + (act.clash.tapped ? Math.PI / 2 : 0));
+      g.scale.set(act.clash.width * pose.compression, act.clash.length * pose.compression, 2);
+    }
     const alpha = retreat > 0.86 ? 1 - soft((retreat - 0.86) / 0.14) : 1;
     face.alpha.value = alpha;
     face.fracture.value = burst;
@@ -250,7 +261,14 @@ function Piece({
       </mesh>
       {/* Compose the suspended face after the additive halo. Intersecting
           glow planes otherwise leave a hard diagonal across the print. */}
-      <mesh geometry={sheet} raycast={skip} frustumCulled={false} renderOrder={mark ? 3 : 12}>
+      <mesh geometry={sheet} raycast={skip} frustumCulled={false} renderOrder={mark ? 3 : 12}
+        onAfterRender={renderer => {
+          if (mark || handedOff.current) return;
+          handedOff.current = true;
+          const key = act.nonce + "/" + plan.sourceRef;
+          renderer.domElement.closest("[data-testid=meridian-field]")
+            ?.querySelector('[data-spell-pickup="' + CSS.escape(key) + '"]')?.remove();
+        }}>
         <shaderMaterial
           ref={front}
           vertexShader={vertex}

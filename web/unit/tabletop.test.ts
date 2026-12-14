@@ -596,6 +596,19 @@ test("@T06 projects CSS anchors through a pitched orthographic plane without DPR
 });
 
 
+test("the last opposing elimination leaves the pilot and their cards at the same screen coordinates", () => {
+  const empty = { count: 0 };
+  const seat: SceneSeat = { id: "A", name: "Seat A", life: 38, hand: 4, accent: "#82e5d0",
+    zones: { ex: empty, cmd: empty, lib: empty, gy: empty },
+    lanes: { creatures: [{id: "A42", name: "Llanowar Elves"}], lands: [], support: [], planeswalkers: [] } };
+  for (const size of [{width: 1126, height: 716}, {width: 3110, height: 2040}]) {
+    const duel = layoutBoard(size, [seat, {...seat, id: "B"}], "A", {});
+    const win = layoutBoard(size, [seat], "A", {});
+    assert.deepEqual(win.seats[0].avatar, duel.seats.find(s => s.seat.id === "A")?.avatar);
+    assert.deepEqual(win.cards, duel.cards.filter(c => c.seat === "A"));
+  }
+});
+
 test("@T22 resolves the original group through representative loss and uniform updates", () => {
   const empty = { count: 0 };
   const copies = Array.from({ length: 36 }, (_, index): SceneCard =>

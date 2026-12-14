@@ -239,7 +239,9 @@ function arrangeBoard(
   const bottom = Math.max(20, size.height - bottomInset);
   const split = Math.ceil((topInset + bottom) * .50);
   const far = bandBounds(size, topInset + 9, split - 4, perspective, playWidth);
-  const near = bandBounds(size, opponents.length ? split + 5 : topInset + 9, bottom - 9, perspective, playWidth);
+  // A surviving pilot stays in the near half through the victory transition.
+  // A single-seat spectator focus can still fill the entire view.
+  const near = bandBounds(size, opponents.length || (mode === "normal" && localSeat) ? split + 5 : topInset + 9, bottom - 9, perspective, playWidth);
   const pad = Math.min(9, Math.max(4, size.width * .006));
   const opponentWidth = far.width / Math.max(opponents.length, 1);
   const grid = mode === "pair" || mode === "watch";

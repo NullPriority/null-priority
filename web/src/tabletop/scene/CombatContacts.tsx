@@ -253,9 +253,22 @@ export function useCombatContacts({
     const moving = new Set<string>();
     let stage = "";
     for (const item of tracks.values()) {
-      const { source, cue, rest, art, from, target, width, length, tapped, anchor } = item;
-      const row = object(model.layout, source),
-        current = point(model, cue.recipient, from);
+      const { source, cue, rest, art, anchor } = item;
+      const row = object(model.layout, source);
+      // A pass through attackers and damage can arrive in one update.
+      // The R3F layout may still be untapped at launch. Rebase only the
+      // same visible slab during windup, then let its parent finish tapping.
+      if (row && !item.tapped && row.card?.tapped && item.time < 105 &&
+          rig.cards.get(source) === rest && model.artFor(row) === art) {
+        item.tapped = true;
+        item.from = center(row, model.size);
+        item.width = row.height / Math.cos(pitch) - 3;
+        item.length = row.width - 3;
+        item.target = point(model, cue.recipient, item.from) ?? item.target;
+        item.time = 0;
+      }
+      const { from, target, width, length, tapped } = item;
+      const current = point(model, cue.recipient, from);
       const receiver =
         cue.recipient.kind === "seat" ? rig.avatars.get(cue.recipient.ref) : rig.cards.get(cue.recipient.ref);
       if (
@@ -274,6 +287,8 @@ export function useCombatContacts({
         tracks.delete(item.key);
         continue;
       }
+      if (!item.time && tapped && canvas.dataset.turning && rest.parent &&
+          (Math.abs(rest.parent.rotation.y) > .001 || rest.parent.position.lengthSq() > .01)) continue;
       const waiting = item.wait;
       item.wait = Math.max(0, waiting - dt);
       if (item.wait > 0) continue;
@@ -364,7 +379,8 @@ export function useCombatContacts({
       if (!stage || moment === "contact") stage = moment;
     }
     if (!tracks.size) labels.current = [];
-    if (canvas.dataset.cardStrike !== (stage || "settled")) canvas.dataset.cardStrike = stage || "settled";
+    const phase = stage || (tracks.size ? "windup" : "settled");
+    if (canvas.dataset.cardStrike !== phase) canvas.dataset.cardStrike = phase;
     if (tracks.size) invalidate();
   });
   return <ContactSparks />;

@@ -15,7 +15,7 @@ import {visibleCardImageUrl} from "../../CardSurface";
 import type { BoardPrint } from "../../MatchArtwork";
 import { list, record } from "../../choices";
 import { flightFrames } from "./flightFrames";
-import { dismiss, presentSpells, type Held } from "./tableau";
+import { clearPickups, dismiss, presentSpells, type Held } from "./tableau";
 import { directPermanentDrops } from "./planPermanentArrivals";
 import { planStackCues } from "./planStackMotion";
 import { changedBattlefieldTaps, tapDuration } from "./planTapMotion";
@@ -238,6 +238,7 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
   }
 
   function clearSpells() {
+    if (surface.current) clearPickups(surface.current);
     for (const card of held.current.values()) dismiss(card);
     held.current.clear();
   }
@@ -336,6 +337,7 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
       return;
     }
     const fresh = previous && motion && previous.motion.view !== motion.view;
+    if (fresh) clearPickups(layer);
     if (!motion || !previous || owner.document.visibilityState !== "visible"
       || previous.motion.scope !== motion.scope || fresh && !consecutiveMotion(previous.motion, motion)) {
       landingQueue.current.clear();

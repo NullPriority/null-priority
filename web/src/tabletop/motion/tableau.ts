@@ -2,7 +2,7 @@ import { visibleCardImageUrl } from "../../CardSurface";
 import type { BoardPrint } from "../../MatchArtwork";
 import { list, record } from "../../choices";
 import { publicSpellTitle } from "./publicSpellTitle";
-import { localCastOrigin, riseDuration, tableauSpace, tableauSpells, type Spell } from "./cardTravel";
+import { localCastOrigin, riseDuration, spellPrintDestination, tableauSpace, tableauSpells, type Spell } from "./cardTravel";
 import { revealFromFan, type Fan } from "./fanTravel";
 import { flightFrames } from "./flightFrames";
 import type { BoardMotion } from "./planCues";
@@ -15,6 +15,10 @@ const handoffs=new WeakMap<HTMLElement, {view:BoardMotion["view"]; slots:Map<str
 export function leavingRect(root:HTMLElement, motion:BoardMotion, ref:string) {
   const record=handoffs.get(root);
   return record?.view===motion.view ? record.slots.get(ref) : undefined;
+}
+
+export function clearPickups(root: HTMLElement) {
+  for (const node of root.querySelectorAll("[data-spell-pickup]")) node.remove();
 }
 
 export type Held = { spell: Spell; node: HTMLElement; src: string; flight?: Animation };
@@ -49,7 +53,9 @@ export function presentSpells(
     const r=card.node.getBoundingClientRect();
     if(r.width && r.height) slots.set(ref,r);
   }
-  handoffs.set(root,{view:motion.view,slots});
+  const prior = handoffs.get(root);
+  if (prior?.view !== motion.view) clearPickups(root);
+  if (prior?.view !== motion.view || slots.size) handoffs.set(root,{view:motion.view,slots});
   const stack=list(motion.view.state.stack).map(record);
   const spells = tableauSpells(motion);
   if (!spells.length && !held.size) return;
@@ -60,7 +66,24 @@ export function presentSpells(
     const live = spells.find(s => s.ref === ref);
     if (space && live && !matched?.get(ref)?.pending && card.spell.seat === live.seat && card.spell.card.n === live.card.n
       && live.card.cid===card.spell.card.cid && live.card.face===card.spell.card.face)continue;
-    dismiss(card);
+    const cue = cues.find(c => c.ref === ref && c.kind === "resolve");
+    const to = cue && spellPrintDestination(card.spell, motion, cue);
+    const print = to && matched?.get(to.ref);
+    if (to && (to.zone === "gy" || to.zone === "ex") && root.dataset.fieldRenderer === "webgl"
+        && !(print?.pending && print.withheld) && slots.has(ref)) {
+      // Hold the already-public face until the first submitted 3D frame.
+      // It is no longer a stack button and cannot receive input or focus.
+      card.flight?.pause();
+      const node = card.node;
+      node.inert = true;
+      node.style.pointerEvents = "none";
+      node.setAttribute("aria-hidden", "true");
+      delete node.dataset.tableauRef;
+      delete node.dataset.tableauDepth;
+      node.style.filter = "none";
+      node.dataset.spellPickup = motion.view.viewRevision + "/" + ref;
+      root.ownerDocument.defaultView?.setTimeout(() => dismiss(card), 750);
+    } else dismiss(card);
     held.delete(ref);
   }
   if (!space) return;

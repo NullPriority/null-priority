@@ -5,6 +5,8 @@ import type { ArtworkFace } from "./ArtworkCardFace";
 import type { ArtworkCrop, ArtworkFrameSpec } from "./artwork-frame";
 import type { JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
+import { localCastOrigin, spellPrintDestination, tableauSpells } from "./tabletop/motion/cardTravel";
+import { planStackCues } from "./tabletop/motion/planStackMotion";
 import { queueArtwork } from "./cardArtworkPreload";
 
 type Status = {
@@ -41,6 +43,7 @@ type ReadScope = {
   tabletop: boolean;
   stream: number;
   visibleFaces: ReadonlyMap<string, VisibleFace>;
+  previousPrint: (reference: string, width: ArtworkPreviewWidth) => Asset | null | undefined;
   ownerRevision?: string;
   publicVersion?: string;
   savedVersion?: string;
@@ -413,14 +416,45 @@ export function MatchArtworkProvider({ gameId, view, children, tabletop = false 
     return pending;
   }
 
-  return <ArtworkContext.Provider value={{
+  // The inspector and the field change references at the same two public
+  // boundaries. Bridge only those moves for the exact visible face. Keep
+  // doing a fresh read for the destination, including explicit denials.
+  const transfers = useMemo(() => {
+    const moved = new Map<string, { ref: string; face: VisibleFace }>();
+    if (!tabletop || !before || reset || before.view === view) return moved;
+    const old = { scope: path, view: before.view };
+    const current = { scope: path, view };
+    for (const cue of planStackCues(old, current)) {
+      const entering = cue.kind === "enter";
+      const spell = tableauSpells(entering ? current : old).find(s => s.ref === cue.ref);
+      if (!spell) continue;
+      const from = entering ? localCastOrigin(old, current, spell) : cue.ref;
+      const to = entering ? cue.ref : spellPrintDestination(spell, current, cue)?.ref;
+      if (!from || !to) continue;
+      const face = before.visible.get(from), next = visibleFaces.get(to);
+      if (face && next && face.oracle === next.oracle && face.face === next.face &&
+          face.seat === next.seat && !face.token && !next.token && !next.fromPack) {
+        moved.set(to, {ref:from, face});
+      }
+    }
+    return moved;
+  }, [view, path, tabletop, stream]);
+  const scope: ReadScope = {
+    previousPrint: (reference, width) => {
+      const old = transfers.get(reference);
+      if (!old) return;
+      const { identity, cacheKey } = artworkIdentity(scope, old.ref, old.face, width);
+      const absent = identity + (old.face.ownHand ? ":hand" : ":public");
+      return authorized.current.get(absent) === null ? null : loaded(identity, cacheKey, width);
+    },
     path, active: status.active, epoch: status.epoch, ownerRevision: status.owner_revision, publicVersion: status.public_version,
     savedVersion: status.saved_version, approvedSeats: status.approved_seats ?? [],
     checkingStatus,
     manifestReady,
     revision: view.viewRevision, viewer: view.principal, visibleFaces, load, update, loaded, stream, tabletop,
     packed: (face) => manifestReady ? packed.current.images.get(preloadKey(face.seat, face.oracle, face.face, face.token)) : undefined,
-  }}>{children}</ArtworkContext.Provider>;
+  };
+  return <ArtworkContext.Provider value={scope}>{children}</ArtworkContext.Provider>;
 }
 
 function artworkIdentity(scope: ReadScope, reference: string, face: VisibleFace, width: ArtworkPreviewWidth = 488) {
@@ -465,7 +499,7 @@ export function useMatchArtwork(value: JsonValue | undefined, face: number, prel
   const width = scope?.tabletop && current && (!current.fromPack || current.publicTop) ? 976 : requestedWidth;
   const { cacheKey, identity } = scope && visible ? artworkIdentity(scope, id, projected, width) : { cacheKey: "", identity: "" };
   const version = scope?.revision ?? -1;
-  const [resolved, setResolved] = useState<{ identity: string; image: Asset | null }>();
+  const [resolved, setResolved] = useState<{ identity: string; image: PrintRead }>();
   const cached = identity && scope && projected
     ? authorizedPrint(scope, projected, identity, cacheKey, width)
     : undefined;
@@ -475,16 +509,18 @@ export function useMatchArtwork(value: JsonValue | undefined, face: number, prel
       || (scope.tabletop && !canHavePrint(scope, projected))) return;
     let current = true;
     void scope.load(id, projected, identity, cacheKey, String(version),width).then((image) => {
-      if (current && image !== "unconfirmed") setResolved((previous) =>
+      if (current) setResolved((previous) =>
         previous?.identity === identity && previous.image === image ? previous : { identity, image });
     });
     return () => { current = false; };
     // Recheck the authorized face in each projection without clearing a still-current image.
   }, [identity, cacheKey, version, cached, scope?.manifestReady, projected?.ownHand]);
 
-  const artwork = cached ?? (identity && resolved?.identity === identity ? resolved.image ?? undefined : undefined);
+  const result = cached ?? (identity && resolved?.identity === identity ? resolved.image :
+    visible && current === projected && !scope?.checkingStatus ? scope?.previousPrint(ref, width) : undefined);
+  const artwork = result && result !== "unconfirmed" ? result : undefined;
   return { artwork, pending: Boolean(visible && (scope?.checkingStatus ||
-    (identity && !artwork && resolved?.identity !== identity && scope && canHavePrint(scope, projected)))) };
+    (identity && !artwork && result !== null && scope && canHavePrint(scope, projected)))) };
 }
 
 export function useMatchBoardPrints(references: readonly string[]) {

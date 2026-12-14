@@ -605,7 +605,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
               combatSelection={combatSelection} inspect={(row, entered, member) => examine(row, entered, undefined, member)}
               activate={(row, detail) => choose(row, undefined, false, detail)} perspective={perspective} unavailable={unsupported} ready={ready}
               onArtworkFallbacks={setMissingArtwork}
-              contactDriver={contactDriver} seatObservation={motionEnabled ? seatObservation : seatObservation && { ...seatObservation, online: false, emotes: [] }}
+              contactDriver={combatMotion === "amount" ? undefined : contactDriver} seatObservation={motionEnabled ? seatObservation : seatObservation && { ...seatObservation, online: false, emotes: [] }}
               boardMotion={animatedMotion} traveling={motionEnabled ? traveling : undefined}
               arrivals={arrivals} arrivalStyle={import.meta.env.VITE_TABLETOP_ARRIVALS_ENABLED === "0" ? "neutral" : arrivalStyle} />
           </Suspense>
