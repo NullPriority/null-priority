@@ -554,7 +554,9 @@ export function useMatchArtwork(value: JsonValue | undefined, face: number, prel
   const result = cached ?? (identity && resolved?.identity === identity ? resolved.image :
     visible && current === projected && !scope?.checkingStatus ? scope?.previousPrint(ref, width) : undefined);
   const artwork = result && result !== "unconfirmed" ? result : undefined;
-  return { artwork, pending: Boolean(visible && (scope?.checkingStatus ||
+  // Face-up generated tokens already have public catalog art. An unanswered
+  // cosmetic request must never replace that print with an empty rectangle.
+  return { artwork, pending: Boolean(visible && !projected?.token && (scope?.checkingStatus ||
     (identity && !artwork && result !== null && scope && canHavePrint(scope, projected)))) };
 }
 
@@ -602,7 +604,8 @@ export function useMatchBoardPrints(references: readonly string[]) {
   const pending = new Map<string,string>();
   const faces = new Map(candidates.map(c => [c.reference,c.identity]));
   if (!scope?.active) {
-    return { prints: NO_BOARD_ARTWORK, pending: faces, faces, edition: "", playbackEdition: "" };
+    for (const {reference,identity,face} of candidates) if (!face.token) pending.set(reference, identity);
+    return { prints: NO_BOARD_ARTWORK, pending, faces, edition: "", playbackEdition: "" };
   }
   // An authoritative loop result can arrive as a full snapshot after all
   // approved seats have been removed. Preserve the edition independently of
@@ -612,6 +615,7 @@ export function useMatchBoardPrints(references: readonly string[]) {
   const prints = new Map<string, BoardPrint>();
   for (const { reference, identity, face, cacheKey } of candidates) {
     const asset = authorizedPrint(scope, face, identity, cacheKey, width) ?? resolved.get(identity);
+    if (face.token && (!asset || asset === "unconfirmed")) continue;
     if (asset === "unconfirmed") prints.set(reference, { pending: true, withheld: true });
     else if (asset?.card.artwork_kind === "full_card") prints.set(reference, asset);
     else if (!asset && !resolved.has(identity)) pending.set(reference, identity);

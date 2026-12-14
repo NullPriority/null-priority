@@ -7229,6 +7229,11 @@ test("@T35 a variable flying Shark keeps the same token art on the board and in 
   const card = { id:"T1", cid:"custom-t", tok:1, n:"Shark Token", t:"Creature - Shark", p:1, q:1, k:["Flying"] };
   const key = "0ec3e537bd373fbb0d7963e7";
   fixture.setTokenArt({ T1: key });
+  // No custom print was confirmed for this face. Use the publicly visible
+  // token artwork even while the custom-art layer retries the request.
+  await page.route("**/artwork/status", r => r.fulfill({json:{active:true,epoch:0,saved_version:"1",approved_seats:["D"]}}));
+  await page.route("**/artwork/preload**", r => r.fulfill({json:{version:"1",faces:[]}}));
+  await page.route("**/artwork/image?**", r => r.fulfill({json:{png:null}}));
   fixture.setAdditionalBoards({ D: { life: 40, in: 1, bf: [card], lib_n: 90, hand_n: 2 } });
   const seen: string[] = [];
   await page.route("**/api/v1/cards/token/image?**", route => {
@@ -11017,4 +11022,22 @@ test("@browser-rules click pins Grenzo beside its source until an activation is 
   expect(f.commands).toHaveLength(0);
   await submit.click();
   await expect.poll(()=>f.commands.map(c=>c.action_id)).toEqual([activate.id]);
+});
+
+test("@browser-rules X payment keeps Cancel and Cast spell equally wide in manual mode",async({page})=>{
+  await page.setViewportSize({width:1920,height:1080});
+  const f=await table(page,{autoPass:false,autoMana:false},"A","/tabletop");
+  const spell={id:"A12",n:"Grenzo, Dungeon Warden",t:"Creature",m:"{X}{B}{R}"};
+  const cast:LegalAction={action:"cast",id:"cast:A12",card:"A12",from:"hand",
+    form:{v:1,fields:[{control:"integer",name:"x",required:true,label:"X",minimum:0,maximum:4}],submit_label:"Cast spell"}};
+  await f.publish({id:"pick-x",cap:"pick-x",actor:"A",kind:"priority",allow:["cast","pass"],sim:0,ctx:{},
+    legal_actions:[cast,{action:"pass",id:"pass"}]},"active",[],[],[],[spell]);
+  await page.locator('[data-fan-entry="A12"]').press("Enter");
+  const form=page.locator("form[data-compact-payment]");
+  await expect(form).toBeVisible();
+  const cancel=form.getByTestId("cancel-choice");
+  const send=form.getByTestId("submit-choice");
+  await expect.poll(async()=>Math.abs((await cancel.boundingBox())!.width-(await send.boundingBox())!.width)).toBeLessThan(1);
+  await cancel.click();
+  expect(f.commands).toHaveLength(0);
 });

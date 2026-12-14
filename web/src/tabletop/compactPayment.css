@@ -123,3 +123,33 @@ form[data-compact-payment] .choice-option:has(:focus-visible) { outline: 2px sol
 @media (max-width: 600px) {
   .game-shell[data-tabletop] form[data-compact-payment] :is(.choice-option,.choice-submit-row button) { min-height: 44px; }
 }
+
+/* A single secondary action occupies the entire first row. */
+.game-shell[data-tabletop] form[data-compact-payment] .choice-submit-row:has(> [data-testid="cancel-choice"]:first-child:nth-last-child(2)) {
+  grid-template-columns: minmax(0,1fr);
+}
+.game-shell[data-tabletop] form[data-compact-payment]:has(.quantity-field) #choice-dialog-title {
+  font: 700 clamp(16px, .82rem, 22px)/1.25 system-ui, sans-serif;
+  text-wrap: balance;
+}
+.game-shell[data-tabletop] form[data-compact-payment] .quantity-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .35em;
+  padding: .22em .55rem;
+  font-size: clamp(15px, .78rem, 20px);
+}
+.game-shell[data-tabletop] form[data-compact-payment] .quantity-stepper {
+  display: grid;
+  grid-template-columns: 2.2em 3.5em 2.2em;
+  gap: 4px;
+}
+.game-shell[data-tabletop] form[data-compact-payment] .quantity-stepper > * {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.2em;
+  font-size: inherit;
+  padding: .18em;
+}

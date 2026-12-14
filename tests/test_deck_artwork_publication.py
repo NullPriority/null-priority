@@ -47,6 +47,26 @@ def _png(color: bytes, width: int = 1, height: int = 1) -> bytes:
 
 
 class MatchTokenArtworkTests(unittest.TestCase):
+    def test_preload_matches_the_public_generated_token_request_only_for_its_owner(self):
+        from server.match_artwork_routes import _preload
+        from server.match_artwork_tokens import catalog_token_art_key
+        from unittest.mock import Mock, patch
+        catalog = SimpleNamespace(oracle_id="abcd1234", name="Shark", layout="token", faces=[],
+                                  type_line="Token Creature — Shark", power="*", toughness="*",
+                                  colors=["U"], keywords=["Flying"])
+        runtime, store = Mock(), Mock()
+        store.preload_faces.return_value = []
+        deck = SimpleNamespace(owner="owner", deck_id="deck")
+        runtime.store.saved_deck.return_value.entries = [SimpleNamespace(board="tokens", printing=None)]
+        with patch("server.match_artwork_routes.resolve_saved_deck_card", return_value=catalog):
+            def originals(owner):
+                return json.loads(_preload(runtime, store, owner, {"D":deck}, {}).body)["originals"]
+            self.assertEqual(originals("visitor"), [])
+            self.assertEqual(originals("owner"), [
+                "/api/v1/cards/token/image?size=png&face=0&preview=true&preview_width=976"
+                "&token_name=Shark+Token&token_art=" + catalog_token_art_key(catalog)
+            ])
+
     def test_visible_wurm_matches_deck_art_only_for_its_own_ability(self):
         from quorune.carddb import token_art_key
         from server.match_artwork_tokens import match_token_artwork

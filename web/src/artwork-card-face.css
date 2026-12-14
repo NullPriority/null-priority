@@ -35,6 +35,13 @@
 .floating-card-preview .inspector-art > .artwork-card-face {
   max-inline-size: min(100%, 200px, 30dvh);
 }
+.game-shell .permanent-inspection[data-full-print] .inspector-art:not([data-landscape]) > .artwork-card-face {
+  max-inline-size: 100%;
+  max-block-size: 100%;
+}
+.game-shell .permanent-inspection[data-full-print] .inspector-art:has(> .artwork-card-face) {
+  --inspector-badge-print-width: 100%;
+}
 
 .artwork-card-frame {
   box-sizing: border-box;

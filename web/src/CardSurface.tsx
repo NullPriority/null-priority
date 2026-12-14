@@ -755,7 +755,7 @@ export function CardInspector({
           <span>Protector • Seat {seats.protector}</span>
         </div>}
         {commanderTax > 0 && <small>Commander tax +{commanderTax}</small>}
-        {printingLabel(value) && <small className="printing-label">{printingLabel(value)}</small>}
+        {!showCurrentKeywords && printingLabel(value) && <small className="printing-label">{printingLabel(value)}</small>}
         {isCurrentFace && <CardConditions view={view} stats={stats} sick={card.summoning_sick === 1} damage={card.dmg} damageSources={card.damage_sources} tapped={Boolean(card.tap)}
           counters={counters} temporaryStats={temporaryStats} statDetails={display.stats} compact={previewOnly} />}
         <InspectionRules activations={isCurrentFace ? activations : undefined} key={identity+":"+faceIndex} view={view} display={display}

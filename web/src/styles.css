@@ -430,6 +430,13 @@ p { line-height: 1.65; }
   visibility: hidden;
 }
 .commander-damage-chip:is(:hover, :focus-visible) .commander-damage-tooltip { visibility: visible; }
+.game-shell .commander-damage-chip .commander-damage-tooltip {
+  inset-block: auto calc(100% + 6px);
+  inset-inline: 0 auto;
+  font-size: clamp(13px, .65rem, 19px);
+  padding: .32em .58em;
+}
+.game-shell .commander-damage-chip:is(:hover,:focus-visible) { z-index: 12; }
 .player-name { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .45rem; }
 .you-chip { padding: .15rem .35rem; border-radius: 99px; color: var(--accent); background: rgb(166 237 114 / 10%); font: 600 .52rem var(--mono); text-transform: uppercase; }
 .life { display: grid; text-align: right; }

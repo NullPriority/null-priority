@@ -28,10 +28,6 @@
   line-height: 1.4;
 }
 .permanent-inspection .inline-activation { text-transform: none; }
-.permanent-inspection .inspector-text .inline-activation[aria-disabled="false"] {
-  border-color: #70ceb4;
-  background: #194039;
-}
 .game-shell .permanent-inspection[data-interactive] { pointer-events:auto; }
 @container (min-width: 460px) {
   .game-shell .permanent-inspection[data-full-print] > .card-inspector-panel:has(.inspector-art) {

@@ -85,6 +85,13 @@ def _preload(runtime, store, owner, decks, revisions):
                 if (seat, record.oracle_id, face) in alternate_faces:
                     continue
                 query = {"size": "png", "face": str(face), "preview": "true", "preview_width": "976"}
+                if face == 0 and record.layout in {"token", "double_faced_token"}:
+                    # Generated tokens use a synthetic ID. Preloading the catalog
+                    # UUID instead leaves a cold cache when the token arrives.
+                    token_name = record.name if record.name.endswith(" Token") else record.name + " Token"
+                    query.update(token_name=token_name, token_art=catalog_token_art_key(record))
+                    originals.add(f"/api/v1/cards/token/image?{urlencode(query)}")
+                    continue
                 if entry.printing and entry.printing.set_code and entry.printing.collector_number:
                     query.update(edition=entry.printing.set_code, collector=entry.printing.collector_number)
                     if entry.printing.language:
