@@ -885,6 +885,7 @@ function AssignmentMap({
 }
 
 function DamageAssignments({
+  cards, onInspect, onEndInspection,
   field,
   value,
   onValue,
@@ -894,8 +895,18 @@ function DamageAssignments({
   value: JsonValue | undefined;
   onValue: (value: JsonValue) => void;
   labelFor: (value: string) => string;
+  cards?: Map<string, JsonValue>;
+  onInspect?: Props["onInspect"];
+  onEndInspection?: Props["onEndInspection"];
 }) {
   const { meridian } = useContext(ChoiceDockContext);
+  function damageName(ref: string) {
+    const card = cards?.get(ref);
+    if (!card || !onInspect) return labelFor(ref);
+    const inspect = () => onInspect(card);
+    return <span data-damage-ref={ref} tabIndex={0} onFocus={inspect} onBlur={onEndInspection}
+      onMouseEnter={inspect} onMouseLeave={onEndInspection}>{labelFor(ref)}</span>;
+  }
   const sources = record(record(field.combat).damage_sources);
   const assignments = list(value).map(record);
   function amount(source: string, target: string): number {
@@ -919,18 +930,18 @@ function DamageAssignments({
         const remaining = power - assigned;
         return (
           <div key={source} className="damage-source">
-            <strong>{labelFor(source)} assigns {power} damage</strong>
+            <strong>{damageName(source)} assigns {power} damage</strong>
             <p className="choice-help" role="status">
               {assigned} assigned · {remaining < 0 ? `${-remaining} over the limit` : `${remaining} remaining`}
             </p>
             {sourceData.as_unblocked_recipient && (
-              <p>Assign all damage to {labelFor(text(sourceData.as_unblocked_recipient))}, or use the ordinary assignment to blockers.</p>
+              <p>Assign all damage to {damageName(text(sourceData.as_unblocked_recipient))}, or use the ordinary assignment to blockers.</p>
             )}
             {list(sourceData.targets).map((rawTarget) => {
               const target = text(rawTarget);
               const current = amount(source, target);
               const label = labelFor(target);
-              return <QuantityField key={target} label={label}
+              return <QuantityField key={target} label={damageName(target)}
                 accessibleName={meridian ? `${labelFor(source)} damage to ${label}` : label} meridian={meridian}
                 min={0} max={power} stepLimit={remaining + current} value={current}
                 onValue={raw => update(source, target, Number(raw))} />;
@@ -1229,7 +1240,8 @@ function ChoiceControl({
     {!tableTargetGroups && selectedTargetCostLabel(field, values) && <p role="status">{selectedTargetCostLabel(field, values)}</p>}
   </>;
   if (control === "assignment_map") return <AssignmentMap field={field} value={value} onValue={set} labelFor={labelFor} />;
-  if (control === "damage_assignments") return <DamageAssignments field={field} value={value} onValue={set} labelFor={labelFor} />;
+  if (control === "damage_assignments") return <DamageAssignments cards={cards} onInspect={onInspect} onEndInspection={onEndInspection}
+    field={field} value={value} onValue={set} labelFor={labelFor} />;
   if (control === "object_map") return <ObjectMap field={field} value={value} onValue={set} labelFor={labelFor} />;
   if (control === "quantity_map") return <QuantityMap field={field} value={value} onValue={set} labelFor={labelFor} />;
   if (control === "boolean") {
@@ -1315,7 +1327,7 @@ export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTa
   const { meridian } = useContext(ChoiceDockContext);
   const entryTypes = record(view?.decision?.ctx.entry_creature_types);
   const cardPicker = (field: ChoiceField) => usesCardChoiceGrid(field, view?.decision, meridian);
-  const needsCards = fields.some((field) => cardPicker(field) || field.control === "refs" || field.name === "aura_target");
+  const needsCards = fields.some((field) => cardPicker(field) || field.control === "damage_assignments" || field.control === "refs" || field.name === "aura_target");
   const cards = useMemo(() => view && needsCards ? projectedChoiceCards(view) : undefined, [view, needsCards]);
   return (
     <div className="choice-form-fields" onMouseLeave={onEndInspection}>

@@ -75,3 +75,10 @@
   & .contextual-decision > footer { margin:0; flex:0 0 auto; }
   & .contextual-decision > footer button[type="submit"] { width:100%; }
 }
+
+.damage-source [data-damage-ref] { cursor: help; }
+.damage-source [data-damage-ref]:is(:hover, :focus-visible) {
+  color: #ffdc96;
+  text-decoration: underline;
+  text-underline-offset: .16em;
+}

@@ -1046,8 +1046,12 @@ step when legal. **End turn** skips optional attacks. Required attacks and
 other required choices still need your input. A pass releases the counterable
 stop for the current stack. New spells can still trigger a selected stop.
 When **Auto-pass** is on, the browser declines Rhystic Study and Esper Sentinel
-payments if the server confirms you cannot pay them. Other payment prompts
-still wait for your choice.
+payments if the server confirms you cannot pay them. It also declines your
+own triggered mana payment when the server offers only **Decline** and says
+the cost is unpayable. If you can pay, you still choose.
+For a recurring optional effect such as Pawn of Ulamog’s token creation,
+check **Remember for this ability** before choosing **Apply** or **Decline**.
+Auto-pass repeats that answer for the same ability this game.
 Use **Concede on my next turn** in the game menu to pass priority until the
 first priority window you control on your next turn, when the server concedes
 for you. You can cancel the scheduled concession before then. **Cancel pass turn** holds your

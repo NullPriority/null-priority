@@ -74,6 +74,17 @@ function selectSceneSeats(
   const individual = new Set(pending);
   // A Siege is defended across the table. Only move its visible placement.
   // Never rewrite the controller, the offered actions or the card's identity.
+  // Identical blockers must have distinct anchors throughout damage assignment.
+  const damageRefs = new Set<JsonValue>();
+  for (const action of view.decision?.legal_actions ?? []) {
+    if (action.action !== "assign_damage") continue;
+    for (const field of action.form?.fields ?? []) {
+      for (const [source, data] of Object.entries(record(record(field.combat).damage_sources))) {
+        damageRefs.add(source);
+        for (const target of list(record(data).targets)) damageRefs.add(target);
+      }
+    }
+  }
   const fields=new Map(displayed.map(([seat])=>[seat,[] as JsonValue[]]));
   for(const [seat,data] of displayed)for(const card of list(record(data).bf)){
     const row=record(card);
@@ -104,7 +115,7 @@ function selectSceneSeats(
         : /\bLand\b/.test(type) ? "lands" : "support";
       const mana = list(definition?.produced_mana).filter((part): part is string => typeof part === "string");
       const manaKey = manaSignature(visible.id);
-      const groupable = !related.length && !raw.at && !visible.faceDown && !raw.cmd && !raw.phased_out
+      const groupable = !damageRefs.has(visible.id) && !related.length && !raw.at && !visible.faceDown && !raw.cmd && !raw.phased_out
         && !raw.attacking && !raw.blocking && !individual.has(visible.id);
       const exposedState = Object.entries(raw).filter(([key]) => key !== "id").sort(([a], [b]) => a.localeCompare(b));
       const badges = battlefieldAbilities(effectiveCardKeywords(raw, definition?.k), true);

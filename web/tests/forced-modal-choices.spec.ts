@@ -554,18 +554,20 @@ test("Meridian selects mulligan bottoms and cleanup discards directly in the han
   }
 });
 
-for (const answer of ["put", "decline"]) test("remembers Thoctar counter placement only for that trigger · " + answer, async ({page}) => {
+for (const [accept, operation, labelText] of [
+  ["put", "offer_optional_counter_placement", "Deathbringer Thoctar — Whenever another creature dies, you may put a +1/+1 counter on this creature."],
+  ["apply", "offer_optional_effect", "Pawn of Ulamog — Whenever another nontoken creature you control dies, you may create a token."],
+]) for (const answer of [accept, "decline"]) test("remembers only the matching trigger · " + operation + " · " + answer, async ({page}) => {
   const fixture = await table(page, { autoPass:true }, "A", "/tabletop");
-  const ask = (id: string, label = "Deathbringer Thoctar — Whenever another creature dies, you may put a +1/+1 counter on this creature.") => {
+  const ask = (id: string, label = labelText) => {
     const stack = {id:"S"+id,kind:"triggered_ability",cid:"db790afb",ctl:"A",label};
-    const operation = "offer_optional_counter_placement";
     return fixture.publish({...modal(id,[{name:"choice",control:"select",required:true,
-      options:[{value:"put",label:"Put"},{value:"decline",label:"Decline"}]}], operation),
-      ctx:{operation,stack:stack.id,prompt:"Put the counters?"}}, "active", [stack]);
+      options:[{value:accept,label:accept === "put" ? "Put" : "Apply"},{value:"decline",label:"Decline"}]}], operation),
+      ctx:{operation,stack:stack.id,prompt:accept === "put" ? "Put the counters?" : "Apply the optional effect?"}}, "active", [stack]);
   };
   await ask("1");
   const panel = page.getByTestId("contextual-decision");
-  await expect(panel).toContainText("Put a +1/+1 counter on Deathbringer Thoctar?");
+  if (accept === "put") await expect(panel).toContainText("Put a +1/+1 counter on Deathbringer Thoctar?");
   await expect.poll(async () => (await panel.boundingBox())?.height ?? Infinity).toBeLessThan(400);
   await panel.getByRole("checkbox",{name:/Remember for this ability/}).check();
   await panel.getByTestId("decision-"+answer).click();
@@ -1243,13 +1245,18 @@ test("Auto-pass declines only a server-confirmed unaffordable trigger payment", 
   await fixture.publish(payment("other-unaffordable-payment", false), "active", stack);
   await expect(page.getByRole("radio", { name: "Decline", exact: true })).toBeVisible();
   expect(fixture.commands).toHaveLength(0);
-  await fixture.publish(payment("cannot-pay", false, true), "active", stack);
+  const own = [{ ...stack[0], ctl: "A", label: "Nim Deathmantle" }];
+  await fixture.publish(payment("can-pay-own", true), "active", own);
+  await expect(page.getByRole("radio", { name: "Pay", exact: true })).toBeVisible();
+  await fixture.publish(payment("cannot-pay-own", false), "active", own);
   await expect.poll(() => fixture.commands.map((command) => command.choices)).toEqual([{ pay: false }]);
+  await fixture.publish(payment("cannot-pay", false, true), "active", stack);
+  await expect.poll(() => fixture.commands.map((command) => command.choices)).toEqual([{ pay: false }, { pay: false }]);
   await fixture.publish(null);
   await page.getByTestId("auto-pass-toggle").click();
   await fixture.publish(payment("autopass-off", false, true), "active", stack);
   await expect(page.getByRole("radio", { name: "Decline", exact: true })).toBeVisible();
-  expect(fixture.commands).toHaveLength(1);
+  expect(fixture.commands).toHaveLength(2);
 });
 
 test("shares the dock toolbar and resizes the right column and activity independently", async ({ page }) => {
@@ -8739,6 +8746,29 @@ test("@browser-lifecycle @T20 keeps visible cards readable on the flat board whe
   await fixture.publish(null, "active", [], [{ ...land, cid: "00000018" }, mountain, hidden]);
   await expect.poll(() => tile.locator("img").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(488);
   await expect(tile.getByText("Swamp", { exact: true })).toHaveCount(0);
+  expect(fixture.commands).toHaveLength(0);
+});
+
+test("@browser-rules @T33 damage names highlight individual identical blockers and the source", async ({ page }) => {
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  fixture.showTurn("A", "combat", "combat_damage");
+  const source = { id: "A1", n: "Pitiless Plunderer", t: "Creature", p: 1, q: 4 };
+  const sharks = ["B1", "B2"].map(id => ({id, n: "Shark Token", tok: 1, t: "Creature", p: 1, q: 1}));
+  await fixture.publish({
+    id: "sharks", kind: "combat.damage", actor: "A", sim: 0, allow: ["assign_damage"], cap: "damage", ctx: {},
+    legal_actions: [{ id: "assign_damage", action: "assign_damage", form: { v: 1, submit_label: "Assign damage",
+      fields: [{ name: "assignments", label: "Combat damage", control: "damage_assignments", required: true,
+        default: [{ source: "A1", target: "B1", amount: 1 }],
+        combat: { damage_sources: { A1: { power: 1, targets: ["B1","B2"] } } } }] } }],
+  }, "active", [], [source], sharks);
+  const damage = page.locator(".damage-assignments:visible");
+  const highlighted = page.getByTestId("meridian-field").locator("[data-choice-highlight]");
+  for (const id of ["B1", "B2", "A1"]) {
+    await damage.locator('[data-damage-ref="' + id + '"]').hover();
+    await expect(highlighted).toHaveAttribute("data-scene-key", id);
+  }
+  await damage.getByRole("status").hover();
+  await expect(highlighted).toHaveCount(0);
   expect(fixture.commands).toHaveLength(0);
 });
 

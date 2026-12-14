@@ -202,10 +202,12 @@ function StandardDecision({
   const visibleInspectedCards = inspectedCards.length ? projectedChoiceCards(view) : undefined;
   const inspectionAcknowledgment = inspectedCards.length > 0 && form.fields.length === 1 && field.name === "choice"
     && asList(field.options).length === 1 && asRecord(asList(field.options)[0]).value === "continue";
-  const counterOptions = asList(field?.options).map(asRecord);
-  const optionalCounter = operation === "offer_optional_counter_placement" && form.fields.length === 1
-    && field?.name === "choice" && counterOptions.length === 2 && counterOptions.every(o => o.available !== false)
-    && counterOptions.some(o => o.value === "put") && counterOptions.some(o => o.value === "decline");
+  const choices = asList(field?.options).map(asRecord);
+  const optionalPair = (accept: string) => form.fields.length === 1 && field?.name === "choice"
+    && choices.length === 2 && choices.every(o => o.available !== false && o.disabled !== true)
+    && choices.some(o => o.value === accept) && choices.some(o => o.value === "decline");
+  const optionalCounter = operation === "offer_optional_counter_placement" && optionalPair("put");
+  const optionalEffect = operation === "offer_optional_effect" && optionalPair("apply");
   const isOptional = (operation === "offer_optional_effect" || operation === "offer_draw" || optionalCounter)
     && field?.name === "choice" && Array.isArray(field.options) && field.options.length > 0;
   const exactBoolean = asList(field?.legal_values).filter((value): value is boolean => typeof value === "boolean");
@@ -218,13 +220,16 @@ function StandardDecision({
   const trigger = asRecord(asList(view.state.stack).find((item) => asRecord(item).id === decision.ctx.stack));
   const unableToPay = optionalPayment && trigger.kind === "triggered_ability"
     && view.principal === `pilot:${decision.actor}` && decision.ctx.payable === false
-    && decision.ctx.allow_automatic_decline === true
+    && (decision.ctx.allow_automatic_decline === true || (trigger.ctl === decision.actor
+      && operation === "offer_optional_mana_payment" && decision.ctx.allow_automatic_decline !== false
+      && decision.legal_actions.length === 1 && decision.legal_actions[0] === action
+      && Array.isArray(field.legal_values) && field.legal_values.length === 1))
     && exactBoolean.length === 1 && exactBoolean[0] === false;
   const gameId = asRecord(view.state.game).id;
   const triggerOrder = triggerOrderPreference(view, action, gameId);
-  const rememberCounter = optionalCounter && view.principal === "pilot:" + decision.actor
+  const rememberAbility = (optionalCounter || optionalEffect) && view.principal === "pilot:" + decision.actor
     && trigger.ctl === decision.actor && typeof trigger.label === "string" && !!trigger.label;
-  const preferenceKey = (optionalPayment || optionalDraw || rememberCounter) && gameId && trigger.cid && trigger.kind === "triggered_ability"
+  const preferenceKey = (optionalPayment || optionalDraw || rememberAbility) && gameId && trigger.cid && trigger.kind === "triggered_ability"
     ? `${TRIGGER_RESPONSE_PREFIX}${gameId}:${JSON.stringify([view.principal, decision.actor, trigger.cid, trigger.ctl, trigger.label, operation, decision.ctx.cost])}`
     : "";
   const namedDecision = ["state.legend", "battle.enter_protector", "state.battle_protector"].includes(decision.kind);
@@ -297,7 +302,7 @@ function StandardDecision({
       if (refs.some((ref) => ref === undefined) || new Set(refs).size !== refs.length) return;
       next = { triggers: refs as string[] };
     } else {
-      if (!optionalPayment && !optionalDraw && !rememberCounter) return;
+      if (!optionalPayment && !optionalDraw && !rememberAbility) return;
       const saved = preferenceKey ? sessionStorage.getItem(preferenceKey) : null;
       const answer = unableToPay ? false : optionalValues.find((value) => JSON.stringify(value) === saved);
       if (answer === undefined) return;
@@ -307,7 +312,7 @@ function StandardDecision({
     if (triggerOrder && !recordAutomaticAttempt(JSON.stringify([gameId, view.principal, decision.id]))) return;
     automated.current = true;
     onSubmit(action, executableChoices(form, next), true);
-  }, [action, autoPass, decision.id, disabled, field, form, gameId, minimized, onSubmit, optionalDraw, optionalPayment, rememberCounter,
+  }, [action, autoPass, decision.id, disabled, field, form, gameId, minimized, onSubmit, optionalDraw, optionalPayment, rememberAbility,
     optionalValues, preferenceKey, submitting, triggerOrder, unableToPay, view.principal, selectionChanged, lostSelection]);
   const save = (next: ChoiceValues) => {
     setValues(next);
@@ -438,7 +443,7 @@ function StandardDecision({
       {submitting && isOptional && <small role="status">Submitting…</small>}
       {!minimized && preferenceKey && optionalValues.length > 1 && <label className="remember-choice">
         <input type="checkbox" checked={remember} disabled={submitting} onChange={(event) => setRemember(event.target.checked)} />
-        <span>{rememberCounter ? "Remember for this ability" : "Remember for this trigger this game"}{!autoPass && <small>Applies with Auto-pass</small>}</span>
+        <span>{rememberAbility ? "Remember for this ability" : "Remember for this trigger this game"}{!autoPass && <small>Applies with Auto-pass</small>}</span>
       </label>}
       {!minimized && triggerOrder && <label className="remember-choice">
         <input type="checkbox" checked={remember} disabled={commitDisabled || submitting} onChange={(event) => setRemember(event.target.checked)} />
