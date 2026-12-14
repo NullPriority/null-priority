@@ -168,8 +168,9 @@
 .inspector-print-counters { inset-inline: .35rem 2.7rem; display: flex; flex-wrap: wrap; gap: .2rem; }
 .inspector-card-badges .inspector-print-stats {
   --print: min(100cqw, 71.59cqh);
-  inset-inline-end: calc(50% - var(--print) * .473);
-  inset-block-end: calc(50% - var(--print) * .635);
+  /* Anchor to the contained print, not the surrounding letterbox. */
+  inset-inline-end: max(0px, calc(50% - min(50cqw, 35.795cqh)));
+  inset-block-end: max(0px, calc(50% - min(50cqh, 69.84cqw)));
   min-inline-size: calc(var(--print) * .28);
   min-block-size: calc(var(--print) * .15);
   padding: 0 .21em;
