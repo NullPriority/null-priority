@@ -451,6 +451,8 @@ export interface DeckPreflight {
   trusted_only_ready: boolean;
   card_rules_ready?: boolean;
   data_integrity_issue?: boolean;
+  programs_ready?: boolean;
+  problem_card_names?: string[];
   card_behavior_ready?: boolean;
   format_verification_pending?: boolean;
   affected_cards?: { name: string; reasons: string[] }[];
@@ -538,6 +540,7 @@ export interface Room {
   seat_count: 2 | 4;
   spectator: boolean;
   seats: Seat[];
+  needs_deck_repair?: boolean;
   rule_zero?: RoomRuleZero;
   spectator_delay_seconds?: number;
   join_requests?: { id: string; display_name: string }[];

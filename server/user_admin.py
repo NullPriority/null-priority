@@ -10,6 +10,7 @@ from typing import Annotated, Literal, Protocol
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from pydantic import Field
 
+from .site_controls import controls
 from .deck_artwork import erase_account_artwork
 from .permissions import PERMISSIONS, bootstrap_admin, effective_permissions, role_permissions
 from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime
@@ -26,6 +27,11 @@ class _Hub(Protocol):
 
 class _Runtime(RequestRuntime, Protocol):
     hub: _Hub
+
+
+class SiteControlEdit(StrictModel):
+    control: Literal["closed", "frozen"]
+    enabled: bool
 
 
 class RoleEdit(StrictModel):
@@ -159,7 +165,38 @@ def admin_dashboard(request: Request, guest: dict = Depends(_guest), runtime: Re
         for permission in ("admin.manage_roles", "account.read"):
             _require(db, store, guest["guest_id"], permission, request)
         data = dashboard(db, request.app.state.runtime.settings.game_root)
+        data["controls"] = controls(db)
     return JSONResponse(data, headers={"Cache-Control": "private, no-store"})
+
+
+async def site_controls(
+    body: SiteControlEdit, request: Request, guest: dict = Depends(_guest),
+) -> dict:
+    runtime = request.app.state.runtime
+    store = runtime.store
+    async with runtime.site_control_lock:
+        with store._connection(write=True) as db:
+            for permission in ("admin.manage_roles", "account.read", "match.pause" if body.enabled else "match.resume"):
+                _require(db, store, guest["guest_id"], permission, request)
+            statement = ("UPDATE site_controls SET closed=?" if body.control == "closed"
+                         else "UPDATE site_controls SET frozen=?")
+            db.execute(statement, (body.enabled,))
+            state = controls(db)
+            games = db.execute("SELECT game_id, status FROM games WHERE status IN ('active','paused')").fetchall()
+        # Commit the gate before touching actors. Never hold SQLite across an await.
+        failed = []
+        if body.control == "frozen":
+            for game_id, status in games:
+                try:
+                    if body.enabled and status == "active":
+                        actor = await runtime.actor(game_id)
+                        await actor.pause("The administrator has paused all matches.")
+                except Exception:
+                    # Continue with independent tables. An idempotent retry picks up stragglers.
+                    failed.append(game_id)
+                finally:
+                    runtime.hub.notify(game_id)
+        return {"controls": state, "failed": failed}
 
 
 def register_user_admin_routes(app: FastAPI) -> None:
@@ -167,6 +204,8 @@ def register_user_admin_routes(app: FastAPI) -> None:
 
     app.get("/api/v1/me/permissions")(my_permissions)
     router.get("/dashboard")(admin_dashboard)
+
+    router.put("/site-controls", dependencies=[Depends(_csrf)])(site_controls)
 
     @router.get("")
     def administration(

@@ -7061,6 +7061,68 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
   });
 }
 
+test("@browser-rules @T15 settles an owner draw in the moving fan when a commander becomes castable", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
+  const commander = { id: "A1", n: "Captain", cmd: true, t: "Legendary Creature" };
+  const plains = { id: "A30", n: "Plains", t: "Basic Land — Plains" };
+  const angel = { id: "A121", n: "Serra Angel", t: "Creature" };
+  const drawn = { ...plains, id: "A19" };
+  const decision = (id: string): Decision => ({
+    id, kind: "priority", actor: "A", sim: 0, allow: ["cast", "pass"], cap: "cap:" + id, ctx: {},
+    legal_actions: [{ id: "pass", action: "pass" },
+      { id: "cast-captain", action: "cast", card: commander.id, from: "command", label: "Cast Captain" }],
+  });
+  fixture.setLocalZones({ hand_n: 2, lib_n: 28, cmd: [commander] });
+  await fixture.publish(null, "active", [], [], [], [plains, angel]);
+  const hand = page.getByTestId("tabletop-hand");
+  await expect(page.getByTestId("meridian-field")).toHaveAttribute("data-field-renderer", "webgl");
+  const old = hand.locator('[data-fan-face="A30"]');
+  await expect(old).toBeVisible();
+  await old.evaluate(node => Promise.all(node.parentElement!.getAnimations().map(a => a.finished)));
+  const start = (await old.boundingBox())!.x;
+  await page.evaluate(() => {
+    new MutationObserver((_, observer) => {
+      const travel = document.querySelector("[data-draw-face]");
+      if (!travel) return;
+      observer.disconnect();
+      for (const element of document.querySelectorAll('[data-zone-cue="draw"],[data-draw-face]')) {
+        for (const animation of element.getAnimations()) {
+          animation.pause();
+          animation.currentTime = Number(animation.effect!.getTiming().duration) * .45;
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  fixture.setLocalZones({ hand_n: 3, lib_n: 27, cmd: [commander] });
+  fixture.showMotionEvents([{ id: 51, c: "card.draw", a: "A", pub: true,
+    motion: { v: 1, kind: "draw", count: 1, ref: drawn.id } }]);
+  await fixture.publish(decision("one"), "active", [], [], [], [plains, angel, drawn]);
+  await expect(hand.locator("[data-zone-offer=cmd]")).toBeVisible();
+  await expect(page.locator("[data-draw-face]")).toHaveCount(1);
+  const face = hand.locator('[data-fan-face="A19"]');
+  await expect(face).toHaveAttribute("data-dealing", "true");
+  fixture.showMotionEvents([]);
+  await fixture.publish(decision("two"), "active", [], [], [], [plains, angel, drawn]);
+  await expect(face).toHaveAttribute("data-dealing", "true");
+  await old.evaluate(node => Promise.all(node.parentElement!.getAnimations().map(a => a.finished)));
+  const end = (await old.boundingBox())!.x;
+  expect(Math.abs(end - start)).toBeLessThan(100);
+  const error = await face.evaluate(node => {
+    const travelling = document.querySelector("[data-draw-face]")!;
+    for (const element of document.querySelectorAll('[data-zone-cue="draw"],[data-draw-face]')) {
+      for (const animation of element.getAnimations()) animation.finish();
+    }
+    const to = node.getBoundingClientRect(), from = travelling.getBoundingClientRect();
+    return Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y),
+      Math.abs(to.width - from.width), Math.abs(to.height - from.height));
+  });
+  expect(error).toBeLessThan(1);
+  await expect(face).not.toHaveAttribute("data-dealing");
+  expect(fixture.commands).toHaveLength(0);
+});
+
 test("@browser-rules @T15 deals the exact local draw and moves a played exile land without consuming the hand", async ({ page }, info) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");

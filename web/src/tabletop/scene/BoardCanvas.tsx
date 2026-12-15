@@ -390,7 +390,7 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
       const targeted = Boolean(!row.zone && ref && cardTargets?.includes(ref));
       const airborne = !row.zone && !row.relation && row.card?.abilities?.some(a=>a.keyword==="flying");
       const water = !airborne && (world==="lido" || world==="tide") && !row.zone && !row.relation;
-      const lift = show && !row.zone && !row.relation ? 5 : 0;
+      const lift = (row.transferLift ?? 0) + (show && !row.zone && !row.relation ? 5 : 0);
       function inspectFace(event: ThreeEvent<PointerEvent>) {
         stop(event);
         const member = event.point.x > center[0] && row.partner ? row.partner : row.card;

@@ -70,14 +70,12 @@ export function PracticeReview({ entries }: { entries: EditableDeckEntry[] }) {
       </button>
       {check && <CheckResult check={check} />}
     </section>
-    <section>
+    {permission && <section>
       <h3>Ask for a second opinion</h3>
       <p>Optional · A useful brief gives Codex a goal, a risk and a constraint. Test any proposed swap in a new hand.</p>
       <label>Deck brief<textarea rows={3} maxLength={2000} value={brief} disabled={!!busy || !!review}
         onChange={event => setBrief(event.target.value)} /></label>
-      {permission === undefined ? <p role="status">Checking review access…</p>
-        : !permission ? <p>Codex review is unavailable for this account. You can finish without it.</p>
-        : !review && <>
+      {!review && <>
           <label className="rally-consent"><input type="checkbox" checked={consent} disabled={!!busy}
             onChange={event => setConsent(event.target.checked)} />Send the practice list and brief to Codex using the default model. This may use paid credits.</label>
           <button type="button" disabled={!consent || !!busy} onClick={() => void run("review")}>
@@ -85,7 +83,7 @@ export function PracticeReview({ entries }: { entries: EditableDeckEntry[] }) {
           </button>
           {busy === "review" && <p role="status">Stay here to read the result. Leaving may let the job continue without showing the review.</p>}
         </>}
-    </section>
+    </section>}
     {error && <p role="alert">{error}</p>}
     {review && <CodexDeckReviewView result={review} focus />}
     <section>

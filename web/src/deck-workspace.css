@@ -46,6 +46,9 @@
 
 .deck-workspace-error { background: #37201c; color: #ffd5ca; }
 .deck-workspace-status { background: #1e3021; color: var(--ink); }
+[data-rules-review] { box-shadow: inset 0 0 0 2px var(--gold); border-radius: .5rem; }
+[data-rules-review] .workspace-row-actions { flex-wrap: wrap; }
+[data-rules-review] .deck-replace { color: var(--gold); font-size: .8rem; }
 .deck-rules-status {
   justify-self: start;
   inline-size: fit-content;

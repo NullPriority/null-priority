@@ -16,6 +16,7 @@
 }
 
 .command {
+  transition-property: none;
   --offer-size: var(--command-card-size);
   left: calc(var(--command-position) + var(--to-hand, 0px));
   max-width: var(--command-rail-width);
@@ -42,6 +43,14 @@
 }
 .zones { right: 5px; max-width: var(--zone-rail-width); }
 .command .offer { touch-action: pan-x; }
+@media (min-width: 901px) and (prefers-reduced-motion: no-preference) {
+  :global(#meridian-hand:not([data-motion-off])) .command {
+    transition: left 215ms cubic-bezier(.22,.55,.29,1), opacity 170ms ease-out, translate 210ms ease-out;
+  }
+  @starting-style {
+    :global(#meridian-hand:not([data-motion-off])) .command { opacity: 0; translate: 0 28%; }
+  }
+}
 :global(#meridian-hand):has(.command [data-dragging]) .lifted { visibility: hidden; pointer-events: none; }
 .draggedOffer b {
   position: absolute;

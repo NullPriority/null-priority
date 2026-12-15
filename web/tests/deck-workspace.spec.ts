@@ -218,9 +218,15 @@ test("@browser-lifecycle links checked rules reasons to each affected printing a
   await expect(selected.getByText("DMU #272", { exact: true })).toBeVisible();
   await expect(editor.locator('[data-deck-entry="2"]')).toBeFocused();
   await expect(editor.getByText("Rules review needed", { exact: true })).toHaveCount(2);
+  await expect(editor.locator("[data-deck-entry]").first()).toHaveAttribute("data-deck-entry", "1");
+  await expect(editor.locator("[data-rules-review]")).toHaveCount(2);
   await selected.getByLabel("Quantity", { exact: true }).fill("38");
   await expect(overview.getByText("Rules review needed", { exact: true })).toHaveCount(0);
   await expect(editor.getByText("Rules review needed", { exact: true })).toHaveCount(0);
+  await workspace.getByRole("button", { name: "Check legality and card coverage", exact: true }).click();
+  await editor.getByRole("button", { name: "Remove Mountain and find a replacement" }).first().click();
+  await expect(editor.locator("[data-deck-catalog-search]")).toBeFocused();
+  await expect(editor.getByRole("button", { name: "Remove one Mountain" })).toHaveCount(1);
 });
 
 test("@browser-lifecycle filters exact saved tag groups alongside board and text", async ({ page }) => {

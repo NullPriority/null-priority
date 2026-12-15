@@ -257,3 +257,14 @@ class DeckLibraryStore:
                 raise StoreNotFound("The reviewed revision is no longer the active saved deck")
             return (DeckDefinition.from_dict(json.loads(row["definition_json"])), _saved_review(connection, review_id, deck_id),
                     _review_decisions(connection, review_id))
+
+
+def share_revision_definition(connection: sqlite3.Connection, guest_id: str, deck_id: str) -> str:
+    row = connection.execute(
+        """SELECT definition_json FROM decks
+           WHERE deck_id = ? AND owner_guest_id = ? AND library_removed_at IS NULL""",
+        (deck_id, guest_id),
+    ).fetchone()
+    if row is None:
+        raise StoreNotFound("Saved deck not found")
+    return row["definition_json"]

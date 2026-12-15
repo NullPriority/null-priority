@@ -6,6 +6,7 @@ import sqlite3
 from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
+from .store_errors import StoreForbidden
 from .lobby_lifecycle import BANNED_MESSAGE, is_room_banned, lobby_time
 
 if TYPE_CHECKING:
@@ -213,3 +214,11 @@ def decide_spectator_admission(
             UPDATE game_spectator_requests SET status = ?, member_joined_at = ? WHERE request_id = ?
         """, (next_status, membership, request_id))
     return next_status, decision == "revoke"
+
+
+def require_spectator_access(
+    connection: sqlite3.Connection, room: sqlite3.Row, guest_id: str, spectator: bool,
+) -> None:
+    if spectator and room["visibility"] != "public" and room["owner_guest_id"] != guest_id:
+        if not has_approved_spectator_admission(connection, room["room_id"], guest_id):
+            raise StoreForbidden("Guest cannot access this game")

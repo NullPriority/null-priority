@@ -130,7 +130,8 @@ class RoomPresenceTests(unittest.TestCase):
         self.assertEqual(200, host.put(path, headers=BROWSER, json=posted).status_code)
         for participant in (host_id, seat_id):
             deck = DeckDefinition.from_dict({"name": "Fixture deck", "entries": [], "commanders": []})
-            self.store.save_deck(participant, room_id, deck, fingerprint=deck_list_fingerprint(deck), preflight={})
+            with patch("server.store.programs_ready", return_value=True):
+                self.store.save_deck(participant, room_id, deck, fingerprint=deck_list_fingerprint(deck), preflight={})
         start = self.store.start_spec(room_id, host_id)
         self.assertEqual("commander_duel", start.profile)
         self.assertTrue(all(ready for _, _, _, ready in start.roster))
@@ -393,7 +394,8 @@ class RoomPresenceTests(unittest.TestCase):
         self.store.join_room(player_id, invite_code=code, seat="B")
         for participant in (host_id, player_id):
             deck = DeckDefinition.from_dict({"name": "Private deck name", "entries": [], "commanders": []})
-            self.store.save_deck(participant, room_id, deck, fingerprint=deck_list_fingerprint(deck), preflight={})
+            with patch("server.store.programs_ready", return_value=True):
+                self.store.save_deck(participant, room_id, deck, fingerprint=deck_list_fingerprint(deck), preflight={})
 
         game_id = "a" * 32
         self.store.commit_started_game(

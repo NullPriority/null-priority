@@ -58,6 +58,7 @@ export type SceneSeat = Readonly<{
 
 export type CardPlacement = Rect & Readonly<{
   key: string;
+  transferLift?: number;
   card?: SceneCard;
   partner?: SceneCard;
   seat: string;

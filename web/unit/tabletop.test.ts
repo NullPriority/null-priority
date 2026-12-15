@@ -12,7 +12,7 @@ import { changedBattlefieldTaps, sampleTapPose, tapDuration } from "../src/table
 import { planStackCues } from "../src/tabletop/motion/planStackMotion.ts";
 import { planZoneCues } from "../src/tabletop/motion/planZoneMotion.ts";
 import {landingFor, landingWeight} from "../src/tabletop/motion/landingWeight.ts";
-import { localCastOrigin, spellLanding, spellPrintDestination, tableauSpace, tableauSpells } from "../src/tabletop/motion/cardTravel.ts";
+import { continuesHandCast, localCastOrigin, spellLanding, spellPrintDestination, tableauSpace, tableauSpells } from "../src/tabletop/motion/cardTravel.ts";
 import { flightFrames } from "../src/tabletop/motion/flightFrames.ts";
 import { resolutionPlan } from "../src/tabletop/motion/resolutionPlan.ts";
 import { styleFor, readEffects } from "../src/tabletop/motion/effectLibrary.ts";
@@ -1172,6 +1172,12 @@ test("@T15 public moves preserve 36 confirmed faces beyond the 24-row live tail"
   const players = {A:{gy:[{id:"A01",cid:spell.cid,n:spell.n}]},B:{bf:[],gy:cards}};
   const before=frame(7,{A:{gy:[]},B:{bf:cards}},[spell],[]);
   const current=frame(8,players,[],events);
+  const batched = frame(11,players,[],events);
+  const linked = {...batched,view:{...batched.view,baseViewHash:before.view.viewHash}};
+  assert.equal(resolutionPlan(before,linked)[0].total,36);
+  assert.equal(departureNotice(planOutcomeCues(before,linked)),"36 permanents destroyed.");
+  assert.deepEqual(resolutionPlan(before,batched),[]);
+  assert.deepEqual(planOutcomeCues(before,batched),[]);
   const [act]=resolutionPlan(before,current,new Set(cards.map(c=>c.id)));
   assert.equal(act.family,"sweep");
   assert.equal(act.total,36);
@@ -1572,6 +1578,10 @@ test("tap motion uses continuous battlefield incarnations and ignores replacemen
   ] }, B: { in: 0, bf: [{ id: "take", tap: 1 }] } });
   assert.deepEqual([...changedBattlefieldTaps(previous, next)], [["tap", true], ["untap", false], ["back", true]]);
   assert.equal(changedBattlefieldTaps(next, next).size, 0);
+  const batch = { ...next, view: { ...next.view, packetNumber: 16, viewRevision: 18, baseViewHash: previous.view.viewHash } };
+  assert.deepEqual(changedBattlefieldTaps(previous, batch), changedBattlefieldTaps(previous, next));
+  assert.equal(changedBattlefieldTaps(previous, { ...batch, view: { ...batch.view, baseViewHash: "other" } }).size, 0);
+  assert.equal(changedBattlefieldTaps(previous, { ...batch, view: { ...batch.view, fullSnapshot: true } }).size, 0);
   const interrupted = { ...next, view: { ...next.view, events: [{
     id: 1, c: "zone.move", pub: true, motion: { v: 1, kind: "depart", ref: "tap" },
   }] } };
@@ -1637,6 +1647,11 @@ test("a hand cast remains in the tableau until an exact public permanent arrival
   const held = frame(1, [spell]);
   const [shown] = tableauSpells(held);
   assert.equal(localCastOrigin(before, held, shown), "A58");
+  assert.ok(continuesHandCast(shown, { ...shown, depth: 1 }));
+  for (const other of [{ ...shown, ref: "S2" }, { ...shown, seat: "B" },
+    { ...shown, card: { ...spell, face: 1 } }, { ...shown, card: { ...spell, trace: { origin: "ex" } } }]) {
+    assert.equal(continuesHandCast(shown, other), false);
+  }
   assert.equal(localCastOrigin(frame(0, [], [card, { ...card, id: "A51" }]), held, shown), undefined);
   assert.equal(localCastOrigin(before, { ...held, view: { ...held.view, principal: "spectator" } }, shown), undefined);
   for (let pass = 2; pass < 6; pass++) assert.deepEqual(tableauSpells(frame(pass, [spell])), [shown]);

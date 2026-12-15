@@ -273,7 +273,7 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
           sharedArtworkCache={artworkCache} artworkPending={Boolean(artworkDeckId && !sharedFaces)} browseControls />
         {entries.length > 0 && <DeckWorkspaceOverview entries={entries} details={details} />}
       </div>
-      {selected.primer && <details className="deck-primer-panel" open>
+      {selected.primer?.trim() && <details className="deck-primer-panel" open>
         <summary>Deck primer</summary>
         <DeckPrimerReader markdown={selected.primer} />
       </details>}

@@ -3,7 +3,7 @@ import type { JsonValue } from "../../generated/protocol.ts";
 import type { BoardMotion } from "./planCues.ts";
 import type { StackCue } from "./planStackMotion.ts";
 
-export const landContact = 465;
+export const landContact = 620;
 export const spellContact = 594;
 export const releaseDuration = 210;
 export const riseDuration = 520;
@@ -28,6 +28,15 @@ export function tableauSpells(motion: BoardMotion): Spell[] {
 function sameFace(a: Row, b: Row) {
   return !a.fd && !b.fd && !b.phased_out && a.n === b.n && a.cid === b.cid
     && Number(a.face ?? 0) === Number(b.face ?? 0);
+}
+
+// A priority pass may arrive before the stack print decodes. Carry geometry
+// only while the same public hand cast is still displayed.
+export function continuesHandCast(previous: Spell, live: Spell) {
+  return previous.ref === live.ref && previous.seat === live.seat
+    && previous.card.kind === "spell" && live.card.kind === "spell"
+    && record(previous.card.trace).origin === "hand" && record(live.card.trace).origin === "hand"
+    && Boolean(previous.card.cid) && sameFace(previous.card, live.card);
 }
 
 // Resolve only the local player's unambiguous departing hand *position*.

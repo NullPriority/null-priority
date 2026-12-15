@@ -1,3 +1,4 @@
+import { ServiceNotices } from "./ServiceNotices";
 import { useEffect, useState } from "react";
 import { api, type SystemStatus } from "./api";
 import { BuildIdentity } from "./GameMenu";
@@ -52,6 +53,7 @@ export function SetupScreen({ initial, onReady, meridian = false }: { initial: S
           <p>{data.detail}</p>{data.last_error && data.last_error !== data.detail && <p>{data.last_error}</p>}
           <BuildIdentity system={status} />
         </details>
+        <ServiceNotices />
       </section>
     </main>
   );

@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import type { DeckAdviceAccess } from "./useDeckAdviceAccess";
 import { CodexDeckReviewView } from "./CodexDeckReview";
 import { api, type CodexDeckReview, type DeckAdviceModels, type DeckAdvicePurpose, type DeckAdviceSettings,
   type DeckBracket, type GeneratedDeckPrimer, type ReviewDecision, type ReviewRowTags,
@@ -49,9 +50,10 @@ const research = [
 ];
 
 export function CodexDeckTools({
-  guestId, draft, snapshot, savedRevision, revisionNumber, archived, eligible, disabled, primerDirty, primerMarkdown, replacement,
+  access, guestId, draft, snapshot, savedRevision, revisionNumber, archived, eligible, disabled, primerDirty, primerMarkdown, replacement,
   onClearReplacement, onReviewRoles, onPrimer, onRefreshPrimer, onStage, bracket,
 }: {
+  access?: DeckAdviceAccess;
   guestId: string;
   draft: WorkspaceDeckInput;
   snapshot: string;
@@ -70,7 +72,7 @@ export function CodexDeckTools({
   onStage: (proposal: StagedDeckReview, snapshot: string) => boolean;
   bracket: DeckBracket | null;
 }) {
-  const [access, setAccess] = useState<{ review: boolean; primer: boolean }>();
+
   const [catalog, setCatalog] = useState<DeckAdviceModels>();
   const [catalogState, setCatalogState] = useState<"loading" | "ready" | "failed">("loading");
   const [catalogAttempt, setCatalogAttempt] = useState(0);
@@ -112,17 +114,14 @@ export function CodexDeckTools({
   });
 
   useEffect(() => {
-    if (archived) return;
+    if (archived || !access || !canGenerate) return;
     const controller = new AbortController();
     void (async () => {
-      const [available, active] = await Promise.all([
-        api.deckCodexAccess(controller.signal),
-        api.activeDeckAdvice(draft.previous_id, controller.signal).catch(() => ({ jobs: [] })),
-      ]);
+      const active = await api.activeDeckAdvice(draft.previous_id, controller.signal);
       if (controller.signal.aborted) return;
-      setAccess(available);
+
       for (const job of active.jobs) {
-        if (running.current[job.purpose] || !available[job.purpose]) continue;
+        if (running.current[job.purpose] || !access[job.purpose]) continue;
         running.current[job.purpose] = controller;
         setBusy((previous) => ({ ...previous, [job.purpose]: true }));
         void (async () => {
@@ -150,7 +149,7 @@ export function CodexDeckTools({
       controller.abort();
       for (const request of Object.values(running.current)) request.abort();
     };
-  }, [archived, draft.previous_id]);
+  }, [access, canGenerate, archived, draft.previous_id]);
 
   useEffect(() => {
     const deckId = draft.previous_id;
@@ -212,7 +211,7 @@ export function CodexDeckTools({
   }
 
   async function run(purpose: DeckAdvicePurpose) {
-    if (!modelsReady || disabled || !eligible || busy[purpose] || running.current[purpose] || (purpose === "review" && !hasCommander)) return;
+    if (!access?.[purpose] || archived || !modelsReady || disabled || !eligible || busy[purpose] || running.current[purpose] || (purpose === "review" && !hasCommander)) return;
     const controller = new AbortController();
     running.current[purpose] = controller;
     setBusy((previous) => ({ ...previous, [purpose]: true }));
@@ -333,7 +332,7 @@ export function CodexDeckTools({
   }
 
   return <>
-    {!archived && <section className="deck-primer-panel deck-codex-tools" aria-labelledby={toolsTitle}>
+    {!archived && canGenerate && <section className="deck-primer-panel deck-codex-tools" aria-labelledby={toolsTitle}>
       <header>
         <h3 id={toolsTitle} ref={toolsHeading} tabIndex={-1}>Codex deck tools</h3>
         {eligible && canGenerate && <button type="button" className="link-button" disabled={catalogState === "loading"}
@@ -342,12 +341,12 @@ export function CodexDeckTools({
         </button>}
         {eligible && canGenerate && <span>{savedRevision && !replacement ? "Saved revision " + (revisionNumber ?? "") : "Draft analysis"}</span>}
       </header>
-      {!eligible ? <p>Codex deck review and primer generation currently support Commander.</p>
-        : canGenerate ? <>
+      {!eligible ? <p>These tools currently support Commander.</p>
+        : <>
           {catalogState === "failed" && <p role="alert" className="deck-workspace-error">
             Couldn’t load Codex models. Refresh models to continue.
           </p>}
-          {replacement && <p>Replacement target <strong>{replacement.name}</strong> <button type="button" className="link-button"
+          {access?.review && replacement && <p>Replacement target <strong>{replacement.name}</strong> <button type="button" className="link-button"
             disabled={busy.review} onClick={onClearReplacement}>Review the whole deck</button></p>}
           <label>Deck brief (optional)
             <textarea rows={2} maxLength={2000} value={brief}
@@ -387,9 +386,9 @@ export function CodexDeckTools({
               {problems.primer && <p role="alert" className="deck-workspace-error">{problems.primer}</p>}
             </fieldset>}
           </div>
-        </> : access && <p>Codex generation is unavailable for this account.</p>}
+        </>}
       {outdated && <p role="status">The deck or brief changed. Run the request again for this draft.</p>}
-      {primer && <div className="deck-workspace-tools">
+      {access?.primer && primer && <div className="deck-workspace-tools">
         {confirmReplacement ? <>
           <span>Replace the unsaved text in the primer editor?</span>
           <button type="button" onClick={() => useDraft(primer)}>Replace unsaved primer</button>
@@ -399,14 +398,14 @@ export function CodexDeckTools({
           else useDraft(primer);
         }}>Open generated primer in editor</button>}
       </div>}
-      <details className="deck-review-resources">
+      {access?.review && <details className="deck-review-resources">
         <summary>Review methodology and references</summary>
         <p>Reviews check mana access, interaction and sweepers, recovery, finishers, and openings where the commander is unavailable.
           They use pinned card text and distinguish observed evidence from lines that need testing.</p>
         <ul>{research.map(([name, url]) => <li key={url}><a href={url} target="_blank" rel="noreferrer">{name}</a></li>)}</ul>
-      </details>
+      </details>}
     </section>}
-    {(draft.previous_id || result || decisionStatus || decisionProblem) && <section className="deck-primer-panel deck-review-history" aria-labelledby={historyTitle}>
+    {((access?.review && draft.previous_id) || selected || result) && <section className="deck-primer-panel deck-review-history" aria-labelledby={historyTitle}>
       <h3 id={historyTitle}>Deck reviews{revisionNumber !== undefined ? " · Revision " + revisionNumber : ""}</h3>
       {result && <><h4>{replacement ? "Replacement analysis"
         : result.validation.built_from_commander ? "Proposed Commander deck" : "Unsaved draft review"}</h4>
@@ -422,7 +421,7 @@ export function CodexDeckTools({
       </>}
       {historyProblem && <p role="alert">{historyProblem}</p>}
       {historyLoading && <p role="status">Loading saved reviews…</p>}
-      {!selected && !historyLoading && draft.previous_id && <p>No saved reviews for this revision.</p>}
+      {access?.review && !selected && !historyLoading && draft.previous_id && <p>No saved reviews for this revision.</p>}
       {selected && <>
         <label>Saved review
           <select value={selected.id} onChange={(event) => setViewing(event.target.value)}>

@@ -134,7 +134,7 @@ from .store import (
     require_session,
 )
 from .data import CardImageCache, IMAGE_SIZES, ManagedScryfallData
-from .deck_readiness import reviewed_match_snapshot
+from .deck_readiness import assess_deck, programs_ready, reviewed_match_snapshot
 from .room_rules import BROWSER_REVIEW_PROFILE, RoomRulesWarmup
 
 
@@ -480,6 +480,7 @@ class ServerRuntime:
             initialize_game_recaps(connection)
             initialize_replay_playlists(connection)
             initialize_game_response_times(connection)
+        self.site_control_lock = asyncio.Lock()
         self.rewinds = GameRewinds(self.store)
         self.priority_policies = MatchPrioritySettings(self.store)
         self.profile_metrics = ProfileMetrics(settings.database, settings.game_root)
@@ -622,6 +623,11 @@ class ServerRuntime:
                 )
             card_db = reviewed
         with _capability_validation_snapshot():
+            # Open rooms can outlive a catalog or code change. Recheck the actual
+            # match snapshot before creating or persisting any game state.
+            for deck in spec.decks.values():
+                if not programs_ready(assess_deck(card_db, deck)):
+                    raise StoreConflict("A deck needs trusted card programs. Have each player check their deck again.")
             lesson = lesson_for_room(self.store, room_id=room_id)
             session = lesson_session
             if session is None:
@@ -652,6 +658,9 @@ class ServerRuntime:
                 require_session(connection, guest_id, token)
             except StoreForbidden as exc:
                 raise HTTPException(401, str(exc)) from exc
+            if permission == "match.resume":
+                from .site_controls import require_resumable
+                require_resumable(connection)
             if permission in effective_permissions(connection, self.store, guest_id, game_id):
                 return True
         if permission == "match.pause":
@@ -992,6 +1001,7 @@ class ServerRuntime:
             "can_resume": bool(
                 not resident and (control["owner"] or control["seat"] is not None)
                 and lifecycle["status"] == "paused"
+                and not self.store.matches_frozen()
                 and not self.rewinds.pending(game_id)
                 and (lifecycle.get("pause_reason") or {}).get("kind") in BROWSER_RESUMABLE_PAUSE_KINDS
             ),
@@ -1347,6 +1357,13 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
             "message": "The match is recovering. An unacknowledged move can be retried with the same command ID.",
         }})
 
+    from .site_controls import CreationLimit
+
+    @app.exception_handler(CreationLimit)
+    async def creation_limit(request: Request, exc: CreationLimit) -> JSONResponse:
+        return JSONResponse(status_code=429, content={"detail": str(exc)},
+                            headers={"Retry-After": str(exc.seconds), "Cache-Control": "no-store"})
+
     _register_catalog_routes(app, resolved)
     if restart_control is not None:
         restart_control.install(app)
@@ -1382,12 +1399,15 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
         runtime: ServerRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
         seed = body.seed if body.seed is not None else secrets.randbits(63)
-        room, invite = runtime.store.create_room(
-            guest["guest_id"],
-            seed=seed,
-            player_count=body.player_count,
-            visibility=body.visibility,
-        )
+        try:
+            room, invite = runtime.store.create_room(
+                guest["guest_id"],
+                seed=seed,
+                player_count=body.player_count,
+                visibility=body.visibility,
+            )
+        except StoreConflict as exc:
+            raise _translate_store_error(exc) from exc
         return {"room": room, "invite_code": invite}
 
     @app.post("/api/v1/rooms/join", dependencies=[Depends(_csrf)])

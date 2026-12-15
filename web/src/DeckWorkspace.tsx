@@ -11,6 +11,7 @@ import { DeckExport } from "./DeckExport";
 import { DeckAppearance } from "./tabletop/DeckStyleStudio";
 import { readLook, saveLook } from "./tabletop/deckAppearance";
 import { DeckWorkspaceOverview, DeckCheckResults } from "./DeckWorkspaceOverview";
+import { useDeckAdviceAccess } from "./useDeckAdviceAccess";
 import { DeckRevisionSummary } from "./DeckWorkspaceComparison";
 import { DeckWorkspaceShare } from "./DeckWorkspaceShare";
 import { DeckPerformancePanel } from "./DeckPerformance";
@@ -154,13 +155,23 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
   const publication = { kind: publicationDraft.kind, note: publicationDraft.kind ? publicationDraft.note.trim() : "" };
   const publicationDirty = publication.kind !== (revision?.publication?.kind ?? null)
     || publication.note !== (revision?.publication?.note ?? "");
+  const access = useDeckAdviceAccess(guestId + ":" + (revision?.id ?? "new"));
+  const showPrimer = Boolean(access?.primer || savedPrimer.markdown.trim() || primer.markdown.trim());
   const primerDirty = primer.markdown !== savedPrimer.markdown || primer.visibility !== savedPrimer.visibility;
   const transferDirty = Boolean(transfer.link.trim() || (transfer.text.trim()
     && (!transfer.editingCurrentText || transfer.text !== deckEditorText(entries))));
   const editsDirty = contentDirty || visibilityDirty || bracketDirty || publicationDirty || primerDirty;
   const dirty = !archived && (editsDirty || transferDirty);
   const check = openedCheck?.snapshot === snapshot ? openedCheck.result : null;
-  const rulesReviewRows = useMemo(() => new Set(check?.preflight?.affected_rows?.map(({ index }) => index)), [check]);
+  const rulesReviewRows = useMemo(() => {
+    const rows = new Set(check?.preflight?.affected_rows?.map(({ index }) => index));
+    // Keep the other flagged cards visible after a removal shifts row indices.
+    const names = new Set(openedCheck?.result.preflight?.problem_card_names);
+    entries.forEach(({ name, board }, index) => {
+      if (names.has(name) && ["commander", "mainboard", "companion"].includes(board)) rows.add(index);
+    });
+    return rows;
+  }, [check, openedCheck, entries]);
   const valid = Boolean(name.trim()) && entries.every((entry) =>
     Boolean(entry.name.trim()) && Number.isInteger(entry.quantity) && entry.quantity > 0);
   const draft = { name, entries, previous_id: revision?.id, origin };
@@ -585,7 +596,7 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
           onRulesFocused={() => setRulesFocus(undefined)}
           rowArtwork={rowArtwork} onArtwork={contentDirty ? undefined : openRowArtwork}
           reviewTags={assignedTags}
-          onSuggestReplacement={commanderFormat ? (row, name) => setReplacement({ row, name, snapshot }) : undefined}
+          onSuggestReplacement={commanderFormat && access?.review && !archived ? (row, name) => setReplacement({ row, name, snapshot }) : undefined}
           onSelectArtwork={!contentDirty && artwork?.deckRevision ? async (oracle, face, candidate) => {
             setArtwork(await selectDeckArtworkFace(artwork, oracle, face, candidate));
           } : undefined}
@@ -621,12 +632,12 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
     </fieldset>
     {view === "visual" && revision && !archived && !contentDirty &&
       <DeckPerformancePanel key={"performance:" + revision.id} deckId={revision.id} />}
-    <DeckPrimerEditor deckId={revision?.id} publicDraft={revision ? Boolean(revision.public) : publicDraft}
-      value={primer} saved={savedPrimer} editingOnMount={Boolean(restored && primerDirty)} generated={generatedPrimer}
-      dirty={primerDirty} saving={primerSaving} locked={locked} archived={archived}
-      unknown={archived && !initial?.primer} onChange={setPrimer} onSave={() => void savePrimer()} />
+    {showPrimer && <DeckPrimerEditor key={access?.primer ? "editor" : "reader"} deckId={revision?.id} publicDraft={revision ? Boolean(revision.public) : publicDraft}
+      value={primer} saved={!access?.primer && !savedPrimer.markdown.trim() ? primer : savedPrimer} editingOnMount={Boolean(access?.primer && restored && primerDirty)} generated={generatedPrimer}
+      dirty={primerDirty} saving={primerSaving} locked={locked} archived={archived || !access?.primer}
+      unknown={archived && !initial?.primer} onChange={setPrimer} onSave={() => void savePrimer()} />}
     {commanderFormat && entries.length > 0 && <DeckComboPanel entries={entries} />}
-    <CodexDeckTools key={"codex:" + (revision?.id ?? "new")} guestId={guestId} draft={draft}
+    <CodexDeckTools access={access} key={"codex:" + (revision?.id ?? "new")} guestId={guestId} draft={draft}
       snapshot={snapshot} archived={archived} eligible={commanderFormat}
       savedRevision={contentDirty ? undefined : revision?.id} revisionNumber={revision?.draft?.revision}
       replacement={replacement?.snapshot === snapshot ? replacement : undefined}
@@ -655,6 +666,6 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
       <button ref={removalTrigger} type="button" className="link-button" aria-haspopup="dialog"
         disabled={locked} onClick={askToRemove}>Remove saved deck</button>
     </div>}
-    {revision?.draft && <DeckRevisionSummary key={revision.id + ":" + primerVersion} current={revision} />}
+    {revision?.draft && <DeckRevisionSummary key={revision.id + ":" + primerVersion} current={revision} showPrimer={showPrimer} />}
   </section>;
 }

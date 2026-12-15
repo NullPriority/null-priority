@@ -396,6 +396,92 @@ class ServerApplicationTests(unittest.TestCase):
         self.client.__exit__(None, None, None)
         self.temp.cleanup()
 
+    def test_emergency_hold_persists_and_prevents_resuming(self):
+        game_id, tokens, _ = self.create_ready_game()
+        runtime = self.client.app.state.runtime
+        headers = self.auth(tokens[0])
+        guest_id = runtime.store.authenticate(tokens[0])["guest_id"]
+        path = "/api/v1/admin/site-controls"
+        game = f"/api/v1/games/{game_id}"
+
+        def switch(control, enabled):
+            return self.client.put(path, headers=headers, json={"control": control, "enabled": enabled})
+
+        self.assertEqual(403, switch("frozen", True).status_code)
+        with runtime.store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?,?,?)", ("site", "Site",
+                       '["admin.manage_roles","account.read","match.pause","match.resume"]'))
+            db.execute("INSERT INTO access_grants(guest_id,role_id) VALUES (?,?)", (guest_id, "site"))
+        self.assertEqual(200, switch("closed", True).status_code)
+        self.assertEqual(409, self.client.post("/api/v1/rooms", headers=headers, json={}).status_code)
+        self.assertEqual("active", self.client.get(game, headers=headers).json()["game"]["status"])
+        response = switch("frozen", True)
+        self.assertEqual([], response.json()["failed"])
+        self.restart_client()
+        self.assertFalse(self.client.get(game, headers=headers).json()["game"]["can_resume"])
+        for token in tokens[:2]:
+            self.assertEqual(409, self.client.post(game + "/resume", headers=self.auth(token), json={}).status_code)
+        self.assertEqual({"closed": True, "frozen": False}, switch("frozen", False).json()["controls"])
+        self.assertEqual("paused", self.client.get(game, headers=headers).json()["game"]["status"])
+        self.assertEqual(200, self.client.post(game + "/resume", headers=headers, json={}).status_code)
+        self.assertEqual(200, switch("closed", False).status_code)
+
+    def test_creation_rate_limits_expire(self):
+        with patch("server.site_controls.time", return_value=1000):
+            token, _ = self.guest("Host")
+            for i in range(29):
+                self.guest(f"Player {i}")
+            limited = self.client.post("/api/v1/guests", json={"display_name": "Too soon"})
+            self.assertEqual(429, limited.status_code)
+            self.assertEqual("60", limited.headers["Retry-After"])
+            for _ in range(8):
+                self.assertEqual(201, self.client.post("/api/v1/rooms", headers=self.auth(token), json={}).status_code)
+            self.assertEqual(429, self.client.post("/api/v1/rooms", headers=self.auth(token), json={}).status_code)
+        self.guest("New player")
+        self.assertEqual(201, self.client.post("/api/v1/rooms", headers=self.auth(token), json={}).status_code)
+
+    def test_match_capacity_serializes_final_slot_and_warns_new_hosts(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from server.store import StoreConflict
+
+        token, _ = self.guest("Host")
+        auth = self.auth(token)
+        store = self.client.app.state.runtime.store
+        host, _ = store.create_guest("Other host")
+        rooms = []
+        for i in range(21):
+            with patch("server.site_controls.time", return_value=1000 + i * 10):
+                rooms.append(store.create_room(host["guest_id"], seed=i)[0]["room_id"])
+        writes = []
+
+        def start(room):
+            try:
+                store.commit_started_game(
+                    room, room, "fixture", 0, expected_roster=(("A", host["guest_id"], None, 0),),
+                    save_record=lambda: writes.append(room),
+                )
+            except StoreConflict as exc:
+                self.assertIn("20 match slots", str(exc))
+                return False
+            return True
+
+        for room in rooms[:19]:
+            self.assertTrue(start(room))
+        store.update_game_state(rooms[0], 1, "paused")
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            self.assertEqual([False, True], sorted(workers.map(start, rooms[19:])))
+        self.assertEqual(20, len(writes))
+        waiting = next(room for room in rooms if room not in writes)
+        with self.assertRaisesRegex(StoreConflict, "20 match slots"):
+            store.start_spec(waiting, host["guest_id"])
+        for visibility in ("invite", "public"):
+            response = self.client.post("/api/v1/rooms", headers=auth, json={"visibility": visibility})
+            self.assertEqual(409, response.status_code, response.text)
+            self.assertIn("All 20 match slots", response.json()["detail"])
+        store.update_game_state(rooms[1], 1, "complete")
+        self.assertEqual(201, self.client.post("/api/v1/rooms", headers=auth, json={}).status_code)
+        self.assertTrue(start(waiting))
+
     def restart_client(self) -> None:
         self.client.__exit__(None, None, None)
         self.client = TestClient(create_app(self.settings))
@@ -3540,8 +3626,10 @@ class ServerApplicationTests(unittest.TestCase):
         room_id = created["room"]["room_id"]
         store = self.client.app.state.runtime.store
         deck = DeckDefinition("Library list", [DeckEntry("Mountain", 99)], [])
-        first = store.save_deck(owner_id, room_id, deck, fingerprint="same", preflight={})
-        latest = store.save_deck(owner_id, room_id, deck, fingerprint="same", preflight={})
+        with patch("server.store.programs_ready", return_value=True):
+            first = store.save_deck(owner_id, room_id, deck, fingerprint="same", preflight={})
+        with patch("server.store.programs_ready", return_value=True):
+            latest = store.save_deck(owner_id, room_id, deck, fingerprint="same", preflight={})
         endpoint = "/api/v1/me/decks/" + first["deck_id"]
         self.assertEqual(403, self.client.delete(endpoint).status_code)
         self.assertEqual(latest["deck_id"], self.client.get("/api/v1/me/decks", headers=auth).json()["decks"][0]["id"])
@@ -3552,7 +3640,8 @@ class ServerApplicationTests(unittest.TestCase):
             "invite_code": created["invite_code"], "seat": "B",
         })
         self.assertEqual(200, joined.status_code, joined.text)
-        other = store.save_deck(stranger["guest"]["guest_id"], room_id, deck, fingerprint="same", preflight={})
+        with patch("server.store.programs_ready", return_value=True):
+            other = store.save_deck(stranger["guest"]["guest_id"], room_id, deck, fingerprint="same", preflight={})
         self.assertEqual(404, self.client.delete(endpoint, headers=outsider).status_code)
 
         removed = self.client.delete(endpoint, headers=auth)
@@ -3579,7 +3668,8 @@ class ServerApplicationTests(unittest.TestCase):
                 "name": deck.name, **archived_selection,
             })
             self.assertEqual(404, rejected.status_code, rejected.text)
-        restored = store.save_deck(owner_id, fresh, deck, fingerprint="same", preflight={})
+        with patch("server.store.programs_ready", return_value=True):
+            restored = store.save_deck(owner_id, fresh, deck, fingerprint="same", preflight={})
         self.assertNotEqual(latest["deck_id"], restored["deck_id"])
         self.assertEqual(404, self.client.delete(endpoint, headers=auth).status_code)
         self.assertEqual([restored["deck_id"]], [row["id"] for row in store.saved_decks(owner_id)])
@@ -3800,6 +3890,7 @@ class ServerApplicationTests(unittest.TestCase):
         ready = submit()
         self.assertEqual(100, ready["fully_playable_cards"])
         self.assertTrue(ready["card_rules_ready"])
+        self.assertTrue(ready["programs_ready"])
         self.assertFalse(ready["trusted_only_ready"])
 
         commander = self.client.app.state.runtime.card_db.lookup(deck["commander"])
@@ -3814,6 +3905,24 @@ class ServerApplicationTests(unittest.TestCase):
             blocked = submit()
         self.assertFalse(blocked["card_rules_ready"])
         self.assertFalse(blocked["trusted_only_ready"])
+        self.assertTrue(blocked["programs_ready"])
+
+        def untrusted_commander(program, **kwargs):
+            binding = missing_commander_binding(program, **kwargs)
+            if program.oracle_id == commander.oracle_id:
+                binding["compatible_ready"] = False
+            return binding
+
+        with patch("quorune.preflight.bind_card_program_runtime", side_effect=untrusted_commander):
+            rejected = submit()
+        self.assertFalse(rejected["programs_ready"])
+        self.assertEqual([commander.name], rejected["problem_card_names"])
+        path = f"/api/v1/rooms/{room}"
+        seat = self.client.get(path, headers=self.auth(player)).json()["room"]["seats"][0]
+        self.assertFalse(seat["ready"])
+        editor = self.client.get(path + "/deck", headers=self.auth(player))
+        self.assertEqual(200, editor.status_code)
+        self.assertIn(commander.name, editor.text)
 
     def test_websocket_origin_accepts_exact_same_origin_and_rejects_foreign(self):
         configured = ("http://127.0.0.1:5173",)
@@ -4143,6 +4252,12 @@ class ServerApplicationTests(unittest.TestCase):
             with self.subTest(options=options):
                 invalid = self.client.post(start_path, headers=self.auth(alice), json=options)
                 self.assertEqual(422, invalid.status_code, invalid.text)
+        # A warm or restored room must recheck the current programs before mutation.
+        with patch("server.app.assess_deck", return_value={"cards": [], "compatibility_ready": True}):
+            blocked = self.client.post(start_path, headers=self.auth(alice), json={"first_player": "B"})
+        self.assertEqual(409, blocked.status_code, blocked.text)
+        self.assertIn("trusted card programs", blocked.text)
+        self.assertEqual([], list(self.settings.game_root.glob("*/manifest.json")))
         add = GameManager.add
 
         async def checked_add(manager, *args, **kwargs):

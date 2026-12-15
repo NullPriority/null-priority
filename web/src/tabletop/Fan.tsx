@@ -36,6 +36,7 @@ interface FanProps<Entry extends FanEntry> {
   shortcutsEnabled?: boolean;
   immediateSelection?: boolean;
   leadingSpace?: (width: number) => void;
+  railLayout?: string;
   renderFace: (entry: Entry) => ReactNode;
   onInspect?: (entry: Entry | null, source?: HTMLButtonElement) => void;
   onActivate: (entry: Entry) => void;
@@ -59,7 +60,7 @@ type Drag = {
 export function Fan<Entry extends FanEntry>({
   entries: hand, physicalCount, selectedId, selectedCards, epoch, bottomInset, reducedMotion, highlightPlayable, showSummary = true, renderFace,
   reorderable = false, shortcutsEnabled = true, immediateSelection = false,
-  onInspect, onActivate, onPin, onDrop, leadingSpace,
+  onInspect, onActivate, onPin, onDrop, leadingSpace, railLayout,
 }: FanProps<Entry>) {
   const [order, setOrder] = useState<readonly string[]>([]);
   const entries = orderedHand(hand, order);
@@ -91,8 +92,10 @@ export function Fan<Entry extends FanEntry>({
   // A draft remains in front while its controller selects targets or pays.
   // A selected permanent elsewhere must not suppress ordinary hand hovers.
   const casting = selectedId && entries.some(entry => entry.id === selectedId) ? selectedId : undefined;
-  const hot = offset ? drag.current?.id : casting ?? hovered ?? focused ?? chosen;
-  const hotIndex=hot ? entries.findIndex(entry=>entry.id===hot) : -1;
+  const inspectedId = offset ? drag.current?.id : casting ?? hovered ?? focused ?? chosen;
+  const hotIndex = inspectedId ? entries.findIndex(entry => entry.id === inspectedId) : -1;
+  // A departing print no longer holds its neighbours above the resting arc.
+  const hot = hotIndex >= 0 ? inspectedId : undefined;
   const spread=!showSummary && hotIndex>=0 && !offset;
   const left = size.leftInset ?? 0;
   const right = size.width - 3;
@@ -101,7 +104,11 @@ export function Fan<Entry extends FanEntry>({
   // Anchor the command strip to the resting fan. Moving a pointer through
   // the hand should never move a second cast target under that pointer.
   const space = leadingSpace && bounds.desktop && !sweeping ? Math.max(0, (initial.slots[0]?.hitLeft ?? 0) - 6) : 0;
-  useLayoutEffect(() => { leadingSpace?.(space); }, [leadingSpace, space]);
+  useLayoutEffect(() => {
+    // A newly mounted rail has already changed the containing block. Its
+    // old width would put the commander in the middle of the new hand.
+    if (leadingSpace && root.current?.clientWidth === size.width) leadingSpace(space);
+  }, [leadingSpace, space, size.width]);
   const presented=sweeping ? layout : spread ? spreadFan(layout,size.width,hotIndex,Math.max(space,gutter)) : layout;
   const stripTop = layout.bottom-layout.height*.31;
   const touchSweep = useRef<number | undefined>(undefined);
@@ -188,6 +195,10 @@ export function Fan<Entry extends FanEntry>({
     if (!drag.current) setHovered(undefined);
     setSize({ width, height, referenceHeight, preferredCenter, maximumSlots, pageWidth, liftInset, leftInset });
   });
+
+  // Offers and the next hand can arrive in the same projection. Measure
+  // the changed insets before paint rather than waiting a frame for resize.
+  useLayoutEffect(() => { measure(); }, [railLayout]);
 
   const handlePointerMove = useEffectEvent((event: PointerEvent) => {
     if (!event.isPrimary) return;
@@ -389,6 +400,8 @@ export function Fan<Entry extends FanEntry>({
       setOrder(entries.length ? entries.map(card => card.id) : []);
     }
     if (latched && (!chosen || !entries.some(entry => entry.id === chosen))) latch(undefined);
+    if (hovered && !entries.some(entry => entry.id === hovered)) setHovered(undefined);
+    if (focused && !entries.some(entry => entry.id === focused)) setFocused(undefined);
     const gesture = drag.current;
     if (gesture && (gesture.epoch !== epoch || !buttons.current.has(gesture.id))) stopDrag(true);
 
@@ -419,6 +432,11 @@ export function Fan<Entry extends FanEntry>({
 
   useLayoutEffect(() => {
     const mediaMotion = root.current?.ownerDocument.defaultView?.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const field = root.current;
+    if (!field || field.clientWidth !== size.width || field.clientHeight !== size.height) return;
+    // The command strip can move the hand's containing block even when
+    // these slots have identical local coordinates. Reflow in screen space.
+    const bounds = field.getBoundingClientRect();
     const resting = layout.slots;
     const opening = !showSummary && !opened.current && resting.length > 0;
     if (opening && !mediaMotion && !reducedMotion) interfaceSound("deal");
@@ -429,13 +447,14 @@ export function Fan<Entry extends FanEntry>({
     const nextPositions = new Map<string, { x: number; top: number }>();
     for (const slot of resting) {
       const { id } = entries[slot.index];
-      if (!sweeping) nextPositions.set(id, { x: slot.x, top: slot.top });
+      const x = bounds.left + slot.x, top = bounds.top + slot.top;
+      if (!sweeping) nextPositions.set(id, { x, top });
       const before = previousPositions.current.get(id);
       const surface = buttons.current.get(id)?.firstElementChild;
       if (!surface?.animate) continue;
       const old = surface.getAnimations()[0];
       if (reducedMotion || mediaMotion || offset) { old?.cancel(); continue; }
-      if (before && before.x === slot.x && before.top === slot.top) continue;
+      if (before && before.x === x && before.top === top) continue;
       const current = old ? getComputedStyle(surface).translate : "none";
       old?.cancel();
       if (opening) {
@@ -448,8 +467,8 @@ export function Fan<Entry extends FanEntry>({
         continue;
       }
       const prior = current === "none" ? [] : current.split(" ").map(value => Number.parseFloat(value));
-      const dx = before ? before.x - slot.x + (prior[0] || 0) : 0;
-      const dy = before ? before.top - slot.top + (prior[1] || 0) : 10;
+      const dx = before ? before.x - x + (prior[0] || 0) : 0;
+      const dy = before ? before.top - top + (prior[1] || 0) : 10;
       surface.animate([
         { translate: `${dx}px ${dy}px`, opacity: before ? 1 : 0.25 },
         { translate: "0px 0px", opacity: 1 },
@@ -457,7 +476,7 @@ export function Fan<Entry extends FanEntry>({
     }
     previousPositions.current = nextPositions;
     // Read visual coordinates only when slots moved, or when reduced motion changes.
-  }, [size, windowKey, bottomInset, reducedMotion, sweeping, showSummary]);
+  }, [size, windowKey, bottomInset, reducedMotion, sweeping, showSummary, railLayout]);
 
   const inspected = entries.find(entry => entry.id === hot);
   const reportInspection = useEffectEvent(() => {

@@ -24,12 +24,12 @@ from .deck_discovery import (
     DeckPublicationEdit, library_draft_metadata, list_library_decks, public_deck_row, update_library_publication,
 )
 from .deck_follows import FollowedDeckSource, draft_lineage_id, followed_deck_rows
-from .deck_library_store import DeckLibraryStore, initialize_saved_deck_reviews
+from .deck_library_store import DeckLibraryStore, initialize_saved_deck_reviews, share_revision_definition
 from .deck_primers import (
     DeckPrimer, carry_legacy_primer, initialize_deck_primers, opponent_primer, own_submitted_primer, read_primer,
     active_revision_id, snapshot_primer, submitted_primer_rows, write_primer,
 )
-from .deck_readiness import has_integrity_blocker
+from .deck_readiness import has_integrity_blocker, programs_ready
 from .discord_auth import DiscordIdentity
 from .lobby_lifecycle import (
     BANNED_MESSAGE, LEASE_RENEWAL, can_request_seat, close_expired_lobbies, close_lobby,
@@ -40,7 +40,7 @@ from .lobby_lifecycle import (
 from .replay_clips import ReplayClipRequest, active_replay_draft, create_replay_draft, preview_replay_draft
 from .room_projection import project_room, room_deck_editor_source, room_projection_row, room_seat_rows
 from .spectator_admission import (
-    approved_spectator_games, has_approved_spectator_admission, initialize_spectator_admission,
+    approved_spectator_games, require_spectator_access, initialize_spectator_admission,
     public_watch_target,
 )
 from .room_codex_backfill import (
@@ -49,6 +49,7 @@ from .room_codex_backfill import (
 )
 from .spectator_delay import initialize_spectator_delay
 from .spectator_share import clear_game_spectator_shares, initialize_spectator_share
+from . import site_controls
 from .store_errors import RoomJoinNeedsApproval, StoreConflict, StoreForbidden, StoreNotFound
 from .table_settings import TableSettingsPatch, read_table_settings, write_table_settings
 
@@ -147,26 +148,6 @@ def _revoke_session(connection: sqlite3.Connection, credential_hash: str) -> Non
     )
 
 
-def _share_revision_definition(connection: sqlite3.Connection, guest_id: str, deck_id: str) -> str:
-    row = connection.execute(
-        """SELECT definition_json FROM decks
-           WHERE deck_id = ? AND owner_guest_id = ? AND library_removed_at IS NULL""",
-        (deck_id, guest_id),
-    ).fetchone()
-    if row is None:
-        raise StoreNotFound("Saved deck not found")
-    return row["definition_json"]
-
-
-
-def _require_spectator_access(
-    connection: sqlite3.Connection, room: sqlite3.Row, guest_id: str, spectator: bool,
-) -> None:
-    if spectator and room["visibility"] != "public" and room["owner_guest_id"] != guest_id:
-        if not has_approved_spectator_admission(connection, room["room_id"], guest_id):
-            raise StoreForbidden("Guest cannot access this game")
-
-
 class ServerStore(DeckLibraryStore):
     """Small SQLite control-plane store; game state stays in Game Record v3."""
 
@@ -179,6 +160,7 @@ class ServerStore(DeckLibraryStore):
         self.admin_guest_id = admin_guest_id
         initialize_sqlite(self.path)
         with self._connection(write=True) as connection:
+            site_controls.initialize(connection)
             initialize_lobby_lifecycle(connection)
             initialize_codex_backfills(connection)
             initialize_spectator_admission(connection)
@@ -229,6 +211,7 @@ class ServerStore(DeckLibraryStore):
         created_at = datetime.now(timezone.utc)
         expires_at = created_at + ttl
         with self._connection(write=True) as connection:
+            site_controls.reserve(connection, "account")
             if discord_tab_id is not None:
                 connection.execute("DELETE FROM discord_oauth_attempts WHERE tab_id = ?", (discord_tab_id,))
             connection.execute(
@@ -371,6 +354,7 @@ class ServerStore(DeckLibraryStore):
             if guest_id is None:
                 guest_id = uuid.uuid4().hex
                 created_at = now.isoformat()
+                site_controls.reserve(connection, "account")
                 # Discord-only players have no issued primary credential.
                 connection.execute(
                     """
@@ -489,6 +473,8 @@ class ServerStore(DeckLibraryStore):
             raise StoreConflict("A browser room must have capacity for 2 or 4 seats")
         if visibility not in {"invite", "public"}:
             raise StoreConflict("Choose an invite-only or public table")
+        site_controls.require_match_capacity(connection)
+        site_controls.reserve(connection, "lobby", owner_guest_id)
         room_id = room_id or uuid.uuid4().hex
         invite_code = secrets.token_urlsafe(18)
         now = utc_now()
@@ -817,7 +803,7 @@ class ServerStore(DeckLibraryStore):
             room = room_projection_row(connection, room_id)
             if room is None:
                 raise StoreNotFound("Room not found")
-            _require_spectator_access(connection, room, guest_id, bool(member["spectator"]))
+            require_spectator_access(connection, room, guest_id, bool(member["spectator"]))
             seats = room_seat_rows(connection, room_id)
             open_lobby = room["status"] == "open" and room["game_id"] is None
             expires = room["lobby_expires"]
@@ -958,13 +944,13 @@ class ServerStore(DeckLibraryStore):
         with self._connection(write=update is not None) as connection:
             if update is None:
                 connection.execute("BEGIN")
-            _share_revision_definition(connection, guest_id, deck_id)
+            share_revision_definition(connection, guest_id, deck_id)
             return read_primer(connection, deck_id) if update is None else write_primer(connection, deck_id, update)
 
     def save_first_generated_primer(self, guest_id: str, deck_id: str, markdown: str) -> DeckPrimer | None:
         with self._connection(write=True) as connection:
             try:
-                _share_revision_definition(connection, guest_id, deck_id)
+                share_revision_definition(connection, guest_id, deck_id)
             except StoreNotFound:
                 return None
             primer = read_primer(connection, deck_id)
@@ -1032,7 +1018,7 @@ class ServerStore(DeckLibraryStore):
 
     def deck_share_active(self, guest_id: str, deck_id: str) -> bool:
         with self._connection() as connection:
-            definition = _share_revision_definition(connection, guest_id, deck_id)
+            definition = share_revision_definition(connection, guest_id, deck_id)
             return connection.execute(
                 """SELECT 1 FROM deck_share_links s JOIN decks d ON d.deck_id = s.deck_id
                    WHERE d.owner_guest_id = ? AND d.definition_json = ? AND d.library_removed_at IS NULL
@@ -1044,7 +1030,7 @@ class ServerStore(DeckLibraryStore):
         """Revoke or rotate the link for this exact owner-visible definition."""
         token = secrets.token_urlsafe(24) if active else None
         with self._connection(write=True) as connection:
-            definition = _share_revision_definition(connection, guest_id, deck_id)
+            definition = share_revision_definition(connection, guest_id, deck_id)
             # Exact copies, including the immutable copy made at table submission,
             # remain one library entry and must expose the same owner controls.
             connection.execute(
@@ -1318,7 +1304,7 @@ class ServerStore(DeckLibraryStore):
                 UPDATE room_seats SET deck_id = ?, ready = ?
                 WHERE room_id = ? AND guest_id = ?
                 """,
-                (deck_id, int(not has_integrity_blocker(preflight)), room_id, guest_id),
+                (deck_id, int(programs_ready(preflight)), room_id, guest_id),
             )
             connection.execute(
                 "UPDATE rooms SET updated_at = ? WHERE room_id = ?",
@@ -1379,6 +1365,7 @@ class ServerStore(DeckLibraryStore):
                 raise StoreConflict("Room has already started")
             if not lobby_is_active(connection, room_id, lobby_time()):
                 raise StoreConflict("Room is no longer open")
+            site_controls.require_match_capacity(connection)
             rows = connection.execute(
                 """
                 SELECT s.seat, s.guest_id, s.ready, d.deck_id, d.definition_json,
@@ -1491,7 +1478,7 @@ class ServerStore(DeckLibraryStore):
             )
             place_prepared_codex(
                 connection, room_id, seat, guest_id, deck_id, config, source_deck_id,
-                ready=not has_integrity_blocker(preflight), backfill=backfill,
+                ready=programs_ready(preflight), backfill=backfill,
             )
             connection.execute("UPDATE rooms SET updated_at = ? WHERE room_id = ?", (now, room_id))
         return deck_id
@@ -1685,6 +1672,8 @@ class ServerStore(DeckLibraryStore):
             ).fetchall()
             if tuple(map(tuple, roster)) != expected_roster:
                 raise StoreConflict("The roster or a deck changed while the game was starting. Review the table and try again.")
+            # BEGIN IMMEDIATE serializes the final check with the game insert.
+            site_controls.require_match_capacity(connection)
             save_record()
             connection.execute(
                 """
@@ -1703,6 +1692,10 @@ class ServerStore(DeckLibraryStore):
                 (game_id, now, room_id),
             )
             connection.execute("DELETE FROM room_lobby_leases WHERE room_id = ?", (room_id,))
+
+    def matches_frozen(self) -> bool:
+        with self._connection() as connection:
+            return site_controls.controls(connection)["frozen"]
 
     def game_access(self, game_id: str, guest_id: str) -> tuple[str, str]:
         with self._connection() as connection:
@@ -1737,7 +1730,7 @@ class ServerStore(DeckLibraryStore):
             if row is None:
                 raise StoreForbidden("Guest cannot access this game")
             spectator = bool(row["spectator"])
-            _require_spectator_access(connection, row, guest_id, spectator)
+            require_spectator_access(connection, row, guest_id, spectator)
         seat = None if spectator or row["seat"] is None else str(row["seat"])
         if not spectator and seat is None:
             raise StoreForbidden("Guest cannot access this game")
@@ -1789,7 +1782,7 @@ class ServerStore(DeckLibraryStore):
             if row is None:
                 raise StoreForbidden("Guest cannot access this game")
             spectator = bool(row["spectator"])
-            _require_spectator_access(connection, row, guest_id, spectator)
+            require_spectator_access(connection, row, guest_id, spectator)
         seat = None if spectator or row["seat"] is None else str(row["seat"])
         if not spectator and seat is None:
             raise StoreForbidden("Guest cannot access this game")

@@ -3,11 +3,12 @@ import type { Cue } from "./effects";
 // Only an already validated, budgeted cue can wait here. A renderer event
 // supplies its clock, never an effect, identity, position or game action.
 export function contactQueue(field: HTMLElement | null, play: (cue: Cue) => void) {
-  type Pending = { cue: Cue; timer?: ReturnType<typeof setTimeout> };
+  type Pending = { cue: Cue; probe?: number; timer?: ReturnType<typeof setTimeout> };
   const pending = new Set<Pending>();
   const active = new Set<string>();
   function remove(item: Pending) {
     clearTimeout(item.timer);
+    if (item.probe != null) owner?.cancelAnimationFrame(item.probe);
     pending.delete(item);
   }
   function release(key: string, cancel = false) {
@@ -28,6 +29,8 @@ export function contactQueue(field: HTMLElement | null, play: (cue: Cue) => void
     // that frame. Let the browser present it first. Never block on the GPU.
     for (const item of waiting) {
       clearTimeout(item.timer);
+      if (item.probe != null) owner?.cancelAnimationFrame(item.probe);
+      item.probe = undefined;
       item.timer = setTimeout(() => remove(item), 600);
     }
     paints.set(key, owner.requestAnimationFrame(() => {
@@ -72,8 +75,21 @@ export function contactQueue(field: HTMLElement | null, play: (cue: Cue) => void
       if (key.startsWith("drop:")) {
         const selector = '[data-landing-destination="' + CSS.escape(key.slice(5)) + '"]';
         const item: Pending = { cue };
-        const claimed = Boolean(field.querySelector(selector));
+        let claimed = Boolean(field.querySelector(selector));
         pending.add(item);
+        // An unanimated placement is visible on the next paint. Do not
+        // simulate the entire flight delay when there is no flight to wait for.
+        if (!claimed && owner && cue.bus === "cards" && cue.action === "land") {
+          item.probe = owner.requestAnimationFrame(() => {
+            item.probe = undefined;
+            if (!pending.has(item)) return;
+            claimed = Boolean(field.querySelector(selector));
+            if (!claimed && !field.querySelector("[data-waiting-land]")) {
+              remove(item);
+              if (!owner.document.hidden) play({ ...cue, delay: 0 });
+            }
+          });
+        }
         item.timer = setTimeout(() => {
           if (!claimed && !field.querySelector(selector) && !field.querySelector("[data-waiting-land]")) {
             remove(item);

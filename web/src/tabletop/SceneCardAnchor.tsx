@@ -192,7 +192,7 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
       data-abbreviated={compact || undefined} data-single-row={short || undefined}
       data-stat-only={counters.length === 1 && !right.length && Boolean(adjustment(counters[0][0])) || undefined}
       data-lore-only={counters.length === 1 && counters[0][0] === "lore" && !abilities.length && stackCount < 2 || undefined}>
-      {counters.slice(0, shown).map(([name, count]) => <b key={name} title={counterDescription([name, count])}
+      {counters.slice(0, shown).map(([name, count]) => <b key={name + ":" + count} title={counterDescription([name, count])}
         data-battlefield-counter={name} data-dense-count={compact && count >= 100 || undefined}>
         {name === "lore" ? loreMark(count) : <><CounterSymbol name={name}/>{compactCount(count)}</>}
       </b>)}
@@ -201,10 +201,10 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
       </b>}
     </span>}
     {damage && !numeric && <span data-damage-badge="" className={styles.markedDamage} aria-hidden="true" title={`${damage} damage marked`}>{compactCount(damage)}</span>}
-    {stats && <span className={styles.stats} aria-hidden="true" data-power-toughness=""
+    {stats && <span key={"stats:" + stats} className={styles.stats} aria-hidden="true" data-power-toughness=""
       style={{ "--stat-length": stats.length, "--stat-fit": statFit } as CSSProperties}><span>{numeric ? <>{numeric[1]}/<b data-remaining-toughness="">{remaining}</b></> : stats}</span></span>}
-    {!zone && row.card?.defense !== undefined && <span className={styles.defense}><DefenseIcon value={row.card.defense} /></span>}
-    {!zone && row.card?.loyalty !== undefined && <span className={styles.loyalty}><LoyaltyIcon value={row.card.loyalty} current /></span>}
+    {!zone && row.card?.defense !== undefined && <span key={"defense:" + row.card.defense} className={styles.defense}><DefenseIcon value={row.card.defense} /></span>}
+    {!zone && row.card?.loyalty !== undefined && <span key={"loyalty:" + row.card.loyalty} className={styles.loyalty}><LoyaltyIcon value={row.card.loyalty} current /></span>}
     {stackCount > 1 && <b className={styles.stack} aria-hidden="true" title={`${stackCount} copies`}>×{compactCount(stackCount)}</b>}
   </button>;
 }

@@ -1,3 +1,4 @@
+import { ServiceNotices } from "./ServiceNotices";
 import { useEffect, useRef, useState } from "react";
 import { ArtworkTemplateRecipe } from "./ArtworkTemplateRecipe";
 import { recipeFamilies } from "./artworkCuratedRecipes";
@@ -87,5 +88,6 @@ export default function ArtworkPublicGallery() {
         </div>
       </>}
     </dialog>
+    <ServiceNotices />
   </main>;
 }

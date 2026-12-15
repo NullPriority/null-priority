@@ -603,6 +603,12 @@ test("the landing voice waits for the painted frame even if the flight mounted l
     queue.send(cue); land(); queue.clear();
     assert.equal(frame, undefined);
     assert.equal(calls.length, 1);
+    // With no flight, play on the first paint instead of a phantom landing.
+    loaded = false;
+    queue.send({ ...cue, delay: 620 });
+    const paint = frame as (() => void) | undefined;
+    paint!();
+    assert.equal(calls.length, 2);
   } finally {
     queue.dispose();
     if (css) Object.defineProperty(globalThis, "CSS", css);

@@ -23,7 +23,7 @@ const lessons: Record<Step, [string, string, string]> = {
     "One Bolt, 36 Mountains. Tokens are made during play and maybeboard ideas stay outside the starting 100."],
   "Opening hand": ["Rehearse turn one", "Read the curve. Most spells here cost one or two mana, so you can develop before Krenko. Open Opening hand and sample seven cards.", ""],
   Review: ["Ready for review", "Keep, cut or test? When a review suggests a swap, check its cost, the job it replaces and how it plays if Krenko is removed.",
-    "Your list is complete. Checks and Codex are optional. Copy the deck before finishing if you want to keep it."],
+    "Your list is complete. Checks are optional. Copy the deck before finishing if you want to keep it."],
 };
 
 const leaders = [

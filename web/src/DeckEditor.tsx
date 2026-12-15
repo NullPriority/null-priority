@@ -318,7 +318,8 @@ export function DeckEditor({
   const listing = entries.map((value, index) => ({ value, index })).filter(({ value, index }) => matchesFilters(value, index));
   sortDeckRows(listing, sort, details, boardOrder, ({ value, index }) => tagsFor(value, reviewTags?.get(index))[0]);
   type Row = (typeof listing)[number];
-  const cardRows = listing.filter(({ value }) => value.board !== "tokens");
+  const flagged = listing.filter(({ index }) => rulesReviewRows?.has(index));
+  const cardRows = listing.filter(({ value, index }) => value.board !== "tokens" && !rulesReviewRows?.has(index));
   const starts = workspace && sort === "type" && !groupTags ? sectionStarts(cardRows, details) : undefined;
   const tokenRows = listing.filter(({ value }) => value.board === "tokens");
   const tagRows = new Map<string, Row[]>();
@@ -332,12 +333,13 @@ export function DeckEditor({
       }
     }
   }
-  const cardGroups = browseControls && groupTags
+  const cardGroups: { key: string; tag?: string; rows: Row[] }[] = browseControls && groupTags
     ? [...tagGroups.keys(), ""].flatMap((key) => {
       const rows = tagRows.get(key);
       return rows?.length ? [{ key: "tag:" + key, tag: tagGroups.get(key) ?? "Untagged", rows }] : [];
     })
-    : cardRows.length || !tokenRows.length ? [{ key: "deck", tag: undefined, rows: cardRows }] : [];
+    : cardRows.length || (!flagged.length && !tokenRows.length) ? [{ key: "deck", tag: undefined, rows: cardRows }] : [];
+  if (flagged.length) cardGroups.unshift({ key: "problems", tag: "Review these cards first", rows: flagged });
   const displayedGroups = tokenRows.length ? [...cardGroups, { key: "tokens", tag: "Tokens", rows: tokenRows }] : cardGroups;
   const keyboardGroup = displayedGroups.find(({ rows }) => rows.some(({ index }) => index === (entry ? selected : listing[0]?.index)));
   const counts = entries.reduce((byBoard, card) => {
@@ -674,7 +676,7 @@ export function DeckEditor({
                 {section.title} <span>{section.copies}</span>
               </h4>
             </li>}
-            <li data-leader={starts && (value.board === "commander" || value.board === "companion") || undefined} className={onDiscover && !value.token_oracle_id ? "workspace-deck-row" : undefined}>
+            <li data-rules-review={rulesReviewRows?.has(index) || undefined} data-leader={starts && (value.board === "commander" || value.board === "companion") || undefined} className={onDiscover && !value.token_oracle_id ? "workspace-deck-row" : undefined}>
             <button type="button" className="deck-editor-row" data-deck-entry={index}
               tabIndex={index === (entry ? selected : listing[0]?.index) && keyboardGroup?.key === key ? 0 : -1}
               aria-pressed={index === selected} onPointerEnter={event => {
@@ -726,6 +728,13 @@ export function DeckEditor({
                   select(index);
                   onArtwork(artwork.oracle);
                 }}>Artwork</button>}
+              {rulesReviewRows?.has(index) && <button type="button" className="secondary-button deck-replace"
+                aria-label={"Remove " + value.name + " and find a replacement"} onClick={(event) => {
+                  const search = event.currentTarget.closest(".visual-deck-editor")?.querySelector<HTMLInputElement>("[data-deck-catalog-search]");
+                  removeAt(index);
+                  search?.focus();
+                  search?.select();
+                }}>Remove &amp; search</button>}
               <div className="workspace-row-quantity">
                 <button type="button" className="secondary-button" aria-label={`Remove one ${value.name}`}
                   title={value.quantity === 1 ? "Remove " + value.name : "Remove one " + value.name}

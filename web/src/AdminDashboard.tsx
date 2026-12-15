@@ -12,7 +12,9 @@ type Activity = Omit<Usage, "tokens_per_turn"> & Settings & {
   kind: keyof typeof kinds; game_id: string | null; seat: string | null;
   label: string; at: string; matched: boolean;
 };
+type Controls = {closed: boolean; frozen: boolean};
 type Dashboard = {
+  controls?: Controls;
   ai_activity: Activity[];
   as_of: string;
   online_window_seconds: number;
@@ -230,6 +232,38 @@ function TokenHistory({ data }: { data: Dashboard }) {
   </section>;
 }
 
+function SiteControls({state, refresh}: {state: Controls; refresh: () => void}) {
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState("");
+  async function change(control: keyof Controls, enabled: boolean) {
+    if (control === "frozen" && enabled && !window.confirm("Pause all active matches and block starts and resumes?")) return;
+    setPending(true);
+    setMessage("");
+    try {
+      const result = await request<{failed: string[]}>("/api/v1/admin/site-controls", {
+        method: "PUT", body: JSON.stringify({control, enabled}),
+      });
+      if (result.failed.length) setMessage(`Hold enabled. Could not pause ${result.failed.length} matches. Retry the pause.`);
+      refresh();
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "Could not update match controls.");
+    } finally { setPending(false); }
+  }
+  return <section className="admin-panel" aria-label="Match controls">
+    <div className="monitor-heading">
+      <h3>Match controls</h3>
+      <button type="button" disabled={pending} onClick={() => void change("closed", !state.closed)}>
+        {state.closed ? "Lift start restriction" : "Disable new matches"}</button>
+      <button type="button" disabled={pending} onClick={() => void change("frozen", !state.frozen)}>
+        {state.frozen ? "Release pause" : "Pause all matches"}</button>
+      {state.frozen && <button type="button" disabled={pending} onClick={() => void change("frozen", true)}>Retry pause</button>}
+    </div>
+    <p>{state.frozen ? "Emergency hold. Starts and resumes are blocked. Releasing the hold lets players resume manually."
+      : state.closed ? "New lobbies and starts are disabled. Existing matches can continue." : "Matches are open."}</p>
+    {message && <p role="alert">{message}</p>}
+  </section>;
+}
+
 export default function AdminDashboard({tokens}: {tokens: boolean}) {
   const [data, setData] = useState<Dashboard>();
   const [error, setError] = useState(false);
@@ -276,6 +310,7 @@ export default function AdminDashboard({tokens}: {tokens: boolean}) {
     {error && <p role="alert">Couldn’t load site activity. Check your access and try refreshing.</p>}
     {data && tokens && <TokenUsage data={data}/> }
     {data && !tokens && totals && <>
+      {data.controls && <SiteControls state={data.controls} refresh={() => setRefresh(n => n + 1)}/>}
       <div className="monitor-totals">
         <div><span>Online</span><strong>{number(totals.online)}</strong>of {number(totals.accounts)} accounts</div>
         <div><span>Active games</span><strong>{number(totals.active)}</strong>{number(totals.paused)} paused</div>

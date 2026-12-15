@@ -85,6 +85,7 @@ def project_room(
 ) -> dict[str, Any]:
     redact_spectator = spectator and not is_owner
     seat_payloads: list[dict[str, Any]] = []
+    needs_replacement = False
     for row in seats:
         mine = not spectator and row["guest_id"] == guest_id
         deck_payload = None
@@ -112,6 +113,8 @@ def project_room(
             if is_owner and "trusted_only_ready" in preflight:
                 # Only the submitting player may see the actual cards.
                 checks = compact_deck_preflight(preflight)
+                if not row["ready"] and not checks["data_integrity_issue"]:
+                    needs_replacement = True
                 deck_payload["coverage_complete"] = bool(
                     preflight.get("card_rules_ready", checks["trusted_only_ready"]) and not checks["data_integrity_issue"]
                     and not checks["affected_card_count"]
@@ -152,6 +155,7 @@ def project_room(
         "game_id": room["game_id"],
         "spectator": spectator,
         "seats": seat_payloads,
+        **({"needs_deck_repair": True} if is_owner and needs_replacement else {}),
         **({"join_requests": requests} if requests is not None else {}),
         **({"rule_zero": _rule_zero(room)} if show_rule_zero else {}),
         **({"spectator_delay_seconds": room["spectator_delay_seconds"]} if room["spectator_delay_seconds"] else {}),

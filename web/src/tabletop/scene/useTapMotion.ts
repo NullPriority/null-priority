@@ -7,7 +7,7 @@ import { pitch, placementFace, rectCenter, screenToWorld, type BoardLayout, type
 
 import { claimShift, positionLabels, projectedShift, type Anchor } from "../motion/useTapLabels";
 
-type Track = { anchor?: Anchor; turning: boolean; rate: number; from: TapPose; to: TapPose; last: number; elapsed: number; destination: string; lift: number; sx: number; sz: number };
+type Track = { anchor?: Anchor; turning: boolean; from: TapPose; to: TapPose; last: number; elapsed: number; destination: string; lift: number; sx: number; sz: number };
 type Presented = { motion?: BoardMotion; layout: BoardLayout; size: Size; perspective?: boolean };
 const maxTurningSlabs = 48;
 const measureTap = import.meta.env.DEV || import.meta.env.VITE_TABLETOP_METRICS === "1";
@@ -142,10 +142,9 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
         const swap = Math.abs(from.yaw - to.yaw) > Math.PI / 4;
         const depth = Math.cos(pitch);
         const land = row.lane === "lands";
-        const rate = land ? tapDuration / 300 : 1;
         const delay = land && turning && !running ? Math.min(movingLands++, 4) * 55 : 0;
         starts.set(row.key, {
-          from, to, turning, anchor, rate, last: now, elapsed: -delay * rate, destination: destinationKey(row),
+          from, to, turning, anchor, last: now, elapsed: -delay, destination: destinationKey(row),
           lift: Math.min(source.width, row.width) * .30,
           sx: swap ? source.height / (depth * row.width) : source.width / row.width,
           sz: swap ? source.width * depth / row.height : source.height / row.height,
@@ -170,7 +169,7 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
     }
     if (measureTap) {
       const turning = [...starts].filter(([,track]) => track.turning);
-      if (turning.length) canvas.dataset.tapMotion = JSON.stringify(turning.map(([ref, track]) => ({ ref, from: track.from, to: track.to, delay: -track.elapsed / track.rate, duration: tapDuration / track.rate })));
+      if (turning.length) canvas.dataset.tapMotion = JSON.stringify(turning.map(([ref, track]) => ({ ref, from: track.from, to: track.to, delay: -track.elapsed, duration: tapDuration })));
       else if (!tracks.current.size) delete canvas.dataset.tapMotion;
     }
     if (tracks.current.size) {
@@ -184,7 +183,7 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
     const now = owner.performance.now();
     for (const [key, track] of tracks.current) {
       // A cold GPU frame should not consume the quarter-turn.
-      track.elapsed += track.rate * Math.min(32, Math.max(0, now - track.last));
+      track.elapsed += Math.min(32, Math.max(0, now - track.last));
       track.last = now;
       place(nodes.current.get(key), sampleTapPose(track.from, track.to, track.elapsed), track.to,
         track, tapProgress(track.elapsed));

@@ -74,7 +74,8 @@ export class LandingFlights {
   play(layer: HTMLElement, cue: Land, previous: Origin, motion: BoardMotion, edition: string, now: number, lifted?: LiftedFace) {
     const count = (m: BoardMotion) => record(record(m.view.state.players)[cue.seat]).hand_n;
     const before = count(previous.motion);
-    const remote = cue.origin === "arrival" && typeof before === "number" && count(motion) === before - 1;
+    const remote = motion.view.principal !== "pilot:" + cue.seat && (cue.origin === "hand"
+      || cue.origin === "arrival" && typeof before === "number" && count(motion) === before - 1);
     const local = motion.view.principal === "pilot:" + cue.seat && cue.origin === "hand" && lifted?.ref === cue.ref;
     let departed: string | undefined;
     if (local) {

@@ -57310,6 +57310,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/site_controls.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/spectator_admission.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -57582,5 +57599,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "9f29428ae07aae2cb5bce081d53bf39104bc2baebd541d873e589ddff9d17adc"
+  "fingerprint": "f684f034de87d93652726b20cb2e4e45b0ad551002f07c65cb813d569d450545"
 }

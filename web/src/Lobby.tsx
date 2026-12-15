@@ -1,3 +1,4 @@
+import { ServiceNotices } from "./ServiceNotices";
 import { lazy, Suspense, type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FullscreenToggle } from "./FullscreenToggle";
 import { BugReport } from "./BugReport";
@@ -282,6 +283,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, meridian = fal
           <button data-testid="create-room" type="button" disabled={opening}
             onClick={() => void openRoom(() => api.createRoom(playerCount, visibility))}>Create room</button>
         </div>
+        {error && <div className="error-banner" role="alert">{error}</div>}
       </div>
     </section>;
   const tableEntry = tables && (tableDirectory ? <div className="meridian-table-directory">
@@ -369,12 +371,12 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, meridian = fal
       {tableDirectory ? <RecentGames onRoom={onRoom} onGame={onGame}
         tableEntry={tableEntry} /> : tableEntry}
       {opening && <p role="status">Opening table…</p>}
-      {error && <div className="error-banner" role="alert">{error}</div>}
       {!meridian && route.kind === "lobby" && <>
         <InvitationInbox />
         <RecentGames onRoom={onRoom} onGame={onGame} />
       </>}
       <details className="lobby-build"><summary>Build details</summary><BuildIdentity system={system} /></details>
+      <ServiceNotices />
     </main>
   );
 }
@@ -451,6 +453,7 @@ export function Welcome({ onReady, meridian = false }: { onReady: (guest: Guest)
             {error && <div className="error-banner" role="alert">{error}</div>}
           </form>
           <DiscordSignIn disabled={joining} onOpeningChange={setOpeningDiscord} />
+          <ServiceNotices entry />
         </div>
       </section>
     </main>

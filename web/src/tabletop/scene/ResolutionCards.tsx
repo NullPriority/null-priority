@@ -1,3 +1,4 @@
+import { pileLanding } from "../motion/pileLanding";
 import {
   PlaneGeometry,
   Float32BufferAttribute,
@@ -193,6 +194,8 @@ function Piece({
     const isBroken = interrupted || kind === "destroy";
     const released = mark || interrupted || kind === "fizzle";
     const retreat = soft((released ? hit - 244 : age - pacing.release) / (released ? 459 : 409));
+    const top = picture.pileDepth !== undefined;
+    const landing = pileLanding(retreat, top);
     const burst = isBroken ? Math.min(1, Math.max(0, hit / pacing.crumble)) : 0;
     const rift = kind === "exile" && act.wave;
     const phase = dissolving ? soft(hit / 414) : 0;
@@ -201,10 +204,11 @@ function Piece({
     const a = mark ? mark.width : unit;
     const fromWidth = suspended ? act.sourceWidth! / unit : mark ? .095 : .18;
     const w = (fromWidth + (1 - fromWidth) * approach) * (1 - retreat) * a + picture.width * retreat;
-    const h = w * (mark && mark.kind === "card" ? mark.depth / mark.width : 1.4);
+    const initialHeight = w * (mark && mark.kind === "card" ? mark.depth / mark.width : 1.4);
+    const h = initialHeight + ((picture.pileDepth ?? initialHeight) - initialHeight) * retreat;
     const angular = Math.sin(Math.PI * approach);
     const bob = entry ? Math.sin(Math.max(0, age - 390) * 0.006) * unit * 0.022 : 0;
-    g.visible = age >= 0 && (!entry || suspended || approach > 0.005) && retreat < 1;
+    g.visible = age >= 0 && (!entry || suspended || approach > 0.005) && (top || retreat < 1);
     if (!g.visible) return;
     g.position.copy(source).lerp(origin, approach).lerp(picture.end, retreat);
     if (kind === "resolve") g.position.x += unit * 0.19 * Math.sin(Math.PI * retreat);
@@ -221,7 +225,9 @@ function Piece({
     const tip = suspended ? approach : 1;
     const tilt = entry ? pitch - Math.PI / 2 - 0.18 * (1 - retreat) * tip : -Math.PI / 2 + soft((hit + 176) / 225) * 0.24;
     const roll = entry ? -0.045 * tip - 0.095 * angular : mark?.tapped ? (Math.PI / 2) * (1 - retreat) : 0;
-    g.rotation.set(tilt, yaw, roll + retreat * 0.19 + (mark ? jolt * 0.16 : 0));
+    const settle = top ? soft((retreat - .42) / .58) : 0;
+    g.rotation.set(tilt + (-Math.PI / 2 - tilt) * settle, yaw * (1 - settle),
+      (roll + retreat * .19 + (mark ? jolt * .16 : 0)) * (1 - settle));
     g.scale.set(w, h, Math.max(2, w * 0.018));
     // A lethal attacker uses the departing face. The rules have already
     // removed its interactive slab, so never reinsert a pickable creature.
@@ -238,18 +244,18 @@ function Piece({
       g.rotation.x += force * .125;
       g.rotation.z += kick.roll;
     }
-    const alpha = retreat > 0.86 ? 1 - soft((retreat - 0.86) / 0.14) : 1;
+    const alpha = landing.alpha;
     face.alpha.value = alpha;
-    face.fracture.value = burst;
+    face.fracture.value = burst * landing.fracture;
     face.rift.value = rift ? 1 : 0;
-    face.erase.value = phase * 1.12 + (kind === "resolve" ? 0.064 * soft((age - 1200) / 240) : 0);
+    face.erase.value = phase * landing.erase + (!top && kind === "resolve" ? 0.064 * soft((age - 1200) / 240) : 0);
     face.charge.value = entry ? spark + angular * 0.44 : Math.max(0, 1 - Math.abs(hit) / 120);
     back.current.visible = phase < 0.01 && burst < 0.002 && alpha > 0.99;
     // The face breaks or dissolves first. A shrinking ember carries its trajectory to the pile.
     if (isBroken || dissolving) {
-      if (retreat > 0.045) {
-        g.scale.x *= 1 - 0.38 * retreat;
-        g.scale.y *= 1 - 0.38 * retreat;
+      if (!top) {
+        g.scale.x *= landing.shrink;
+        g.scale.y *= landing.shrink;
       }
     }
   });

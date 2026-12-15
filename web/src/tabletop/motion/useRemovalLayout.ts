@@ -1,12 +1,15 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { BoardLayout, Rect } from "../scene/boardLayout";
+import type { BoardLayout } from "../scene/boardLayout";
 import type { BoardMotion } from "./planCues";
-import { consecutiveMotion } from "./planCues";
+import { consecutiveMotion, departedRef, recentPublicEvents } from "./planCues";
+import { changedBattlefieldTaps } from "./planTapMotion";
+import { equipmentPath, attachmentLifts, type Origin } from "./equipmentPath";
+import { reflowStarts } from "./reflowStarts";
 import { clashClearance, publicClashes } from "./combatClash";
 import { pacing } from "./effectLibrary";
 import { resolutionPlan } from "./resolutionPlan";
 
-type Hold = { target: BoardLayout; starts: Map<string, Rect>; progress: number; until: number };
+type Hold = { target: BoardLayout; starts: Map<string, Origin>; progress: number; until: number };
 function sameSlots(before: BoardLayout, after: BoardLayout) {
   return before === after || before.cards.length === after.cards.length && before.cards.every((a, index) => {
     const b = after.cards[index];
@@ -41,34 +44,25 @@ export function useRemovalLayout(layout: BoardLayout, motion: BoardMotion | unde
     // Keep the same deadline while the actual card geometry is unchanged.
     const carry = active && sameSlots(active.target, layout) ? active : undefined;
     const timed = carry ? [] : resolutionPlan(old.motion, motion).filter((c) => c.targets.some((t) => t.kind === "card" && t.to));
-    if (!carry && !timed.length) { setHold(undefined); return; }
-    const before = new Map(old.layout.cards.filter((c) => c.card && !c.zone).map((c) => [c.card!.id, c]));
-    const starts = carry?.starts ?? new Map<string, Rect>();
-    if (!carry) for (const row of layout.cards) {
-      if (row.zone || !row.card) continue;
-      const same = before.get(row.card.id);
-      if (
-        !same ||
-        row.card.faceDown ||
-        row.seat !== same.seat ||
-        same.card?.faceDown ||
-        !!row.relation !== !!same.relation
-      )
-        return;
-      if (same.x !== row.x || same.y !== row.y || same.width !== row.width || same.height !== row.height) {
-        starts.set(row.key, { x: same.x, y: same.y, width: same.width, height: same.height });
-      }
-    }
-    if (!starts.size) return;
-    const delay = publicClashes(old.motion, motion).length ? clashClearance
+    // Same-view geometry belongs to resizing, seat exits or attack previews.
+    if (!carry && old.motion.view === motion.view) { setHold(undefined); return; }
+    const starts = carry?.starts ?? reflowStarts(old.layout.cards, layout.cards,
+      new Set(recentPublicEvents(old.motion, motion).map(departedRef)),
+      changedBattlefieldTaps(old.motion, motion), active);
+    if (!starts.size) { setHold(undefined); return; }
+    const delay = !timed.length ? 0 : publicClashes(old.motion, motion).length ? clashClearance
       : timed.some(c => !!c.source) ? pacing.impact + 448 : 675;
     const until = carry?.until ?? start + delay;
+    const duration = layout.cards.some(row => {
+      const origin = starts.get(row.key);
+      return origin && (row.relation?.placement === "side" || ("sideHost" in origin && origin.sideHost));
+    }) ? 840 : 315;
     const cue = { target:layout, starts, progress:carry?.progress ?? 0, until };
     current.current = cue;
     setHold(cue);
     let frame = 0;
     function step() {
-      const t = Math.max(0, Math.min(1, (performance.now() - until) / 257));
+      const t = Math.max(0, Math.min(1, (performance.now() - until) / duration));
       if (t >= 1) {
         current.current = undefined;
         setHold(undefined);
@@ -93,23 +87,17 @@ export function useRemovalLayout(layout: BoardLayout, motion: BoardMotion | unde
       document.removeEventListener("visibilitychange", clear);
       media.removeEventListener("change", clear);
     };
-  }, [layout, motion?.view, enabled]);
+  }, [layout, motion?.view, motion?.scope, enabled]);
   return useMemo(() => {
     if (!hold || !enabled || hold.target !== layout) return layout;
-    const f = (first: number, last: number) => first + (last - first) * hold.progress;
+    const lifts = attachmentLifts(layout.cards, hold.starts, hold.progress);
     return {
       ...layout,
       cards: layout.cards.map((row) => {
         const start = hold.starts.get(row.key);
-        return !start
-          ? row
-          : {
-              ...row,
-              x: f(start.x, row.x),
-              y: f(start.y, row.y),
-              width: f(start.width, row.width),
-              height: f(start.height, row.height),
-            };
+        const transferLift = row.card && !row.zone ? lifts.get(row.card.id) : undefined;
+        if (!start && !transferLift) return row;
+        return { ...row, ...(start && equipmentPath(start, row, hold.progress)), transferLift };
       }),
     };
   }, [layout, hold, enabled]);

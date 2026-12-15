@@ -82,7 +82,8 @@ export function DeckReadiness({ deck }: { deck: NonNullable<Seat["deck"]> }) {
       {dataIssue ? <div><dt>Match readiness</dt><dd>Draft saved for review</dd></div> : <>
         <div><dt>Card data</dt><dd>{support ? "Passed deck data check" : "Run the deck checks"}</dd></div>
         <div><dt>Card behavior</dt><dd>{behaviorReady ? "Passed current checks" : "Needs review"}</dd></div>
-        <div><dt>Match readiness</dt><dd>{support?.trusted_only_ready ? "Ready" : "Submitted with review items"}</dd></div>
+        <div><dt>Match readiness</dt><dd>{support?.programs_ready === false ? "Blocked until the deck passes review"
+          : support?.programs_ready || support?.trusted_only_ready ? "Ready" : "Submitted with review items"}</dd></div>
       </>}
     </dl>
     {dataIssue && <div className="deck-data-review">

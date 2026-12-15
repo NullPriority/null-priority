@@ -60,7 +60,7 @@ function changedEntries(previous: EditableDeckEntry[], current: EditableDeckEntr
 
 type Summary = Awaited<ReturnType<typeof api.previousDeckRevision>>;
 
-export function DeckRevisionSummary({ current }: { current: SavedDeck }) {
+export function DeckRevisionSummary({ current, showPrimer }: { current: SavedDeck; showPrimer: boolean }) {
   const hasPrevious = Boolean(current.draft?.previous_id && current.draft.revision > 1);
   const [result, setResult] = useState<Summary>();
   const [problem, setProblem] = useState("");
@@ -95,9 +95,9 @@ export function DeckRevisionSummary({ current }: { current: SavedDeck }) {
                 ? <ul aria-label={label}>{changes[key].map((change) => <li key={change}>{change}</li>)}</ul>
                 : <p>None</p>}
             </div>)}
-        <div><strong>Primer</strong><p>
+        {showPrimer && <div><strong>Primer</strong><p>
           {result.primer_changed === true ? "Changed" : result.primer_changed === false ? "Unchanged" : "History unavailable"}
-        </p></div>
+        </p></div>}
       </div>
       {!current.archived && <details className="deck-revision-legality">
         <summary>Commander legality</summary><DeckRevisionLegality deckId={current.id} />

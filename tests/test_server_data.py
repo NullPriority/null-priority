@@ -290,13 +290,15 @@ class GamesDirectoryTests(unittest.TestCase):
         })
         fingerprint = deck_list_fingerprint(deck)
         saved = self.store.save_library_deck(owner_id, deck, fingerprint=fingerprint, previous_id=None)
-        frozen = self.store.save_deck(owner_id, room_id, self.store.saved_deck(owner_id, saved["id"]),
-                                      fingerprint=fingerprint, preflight={})
+        with patch("server.store.programs_ready", return_value=True):
+            frozen = self.store.save_deck(owner_id, room_id, self.store.saved_deck(owner_id, saved["id"]),
+                                          fingerprint=fingerprint, preflight={})
         other_deck = DeckDefinition.from_dict({
             "name": "Other frozen deck", "commanders": [],
             "entries": [{"name": "Other private list card", "quantity": 100, "board": "mainboard"}],
         })
-        self.store.save_deck(other_id, room_id, other_deck, fingerprint=deck_list_fingerprint(other_deck), preflight={})
+        with patch("server.store.programs_ready", return_value=True):
+            self.store.save_deck(other_id, room_id, other_deck, fingerprint=deck_list_fingerprint(other_deck), preflight={})
 
         pinned = _build_database(
             self.root / "pinned", name="Pinned Fixture Card", image_host=None,

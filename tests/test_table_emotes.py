@@ -87,7 +87,8 @@ class TableEmoteTests(unittest.TestCase):
         for viewer in observers:
             self.store.join_spectator(viewer[0], invite_code=invite)
         for participant in (owner, *other_seats):
-            self.store.save_deck(participant[0], room_id, self.deck, fingerprint=deck_list_fingerprint(self.deck), preflight={})
+            with patch("server.store.programs_ready", return_value=True):
+                self.store.save_deck(participant[0], room_id, self.deck, fingerprint=deck_list_fingerprint(self.deck), preflight={})
         start = self.store.start_spec(room_id, owner[0])
         self.store.commit_started_game(
             room_id, game_id, record_path, 0, expected_roster=start.roster, save_record=save_record,

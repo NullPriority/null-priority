@@ -1,3 +1,4 @@
+import { ServiceNotices } from "./ServiceNotices";
 import { interfaceSound } from "./tabletop/audio/interfaceSound";
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { inviteLink } from "./lobbyRoutes";
@@ -145,7 +146,7 @@ export function RoomView({
   }, [meridian, room.room_id, room.game_id, occupiedSeats.length, readyCount]);
   const allReady = readyCount === requiredDeckCount;
   const allDecksSubmitted = enoughPlayers && occupiedSeats.every((seat) => seat.deck !== null);
-  const reviewingDraft = !mine?.ready && Boolean(mine?.deck?.preflight?.data_integrity_issue);
+  const reviewingDraft = !mine?.ready && Boolean(mine?.deck?.preflight);
   const startingSeat = occupiedSeats.some((seat) => seat.seat === firstPlayer) ? firstPlayer : "random";
   const startingLife = startingLifeInput === "" ? undefined : Number(startingLifeInput);
   const invalidStartingLife = startingLife !== undefined && (!Number.isSafeInteger(startingLife) || startingLife < 1);
@@ -191,7 +192,7 @@ export function RoomView({
         const preferred = decks.find((deck) => deck.id === initialSavedDeck?.id);
         if (preferred && initialSavedDeck?.edit) void loadDeckForEditing(preferred.id);
         else if (preferred) setName(preferred.name);
-        else if (!initialSavedDeck && !initialDeck?.followed && initialDeck?.preflight?.data_integrity_issue && !initialSeat?.ready) {
+        else if (!initialSavedDeck && !initialDeck?.followed && initialDeck?.preflight && !initialSeat?.ready) {
           void loadDeckForEditing();
         }
       }
@@ -434,7 +435,11 @@ export function RoomView({
         const { deck_id: id, name, commanders } = result.deck;
         setSavedDecks((decks) => [{ id, name, commanders }, ...decks.filter((deck) => deck.id !== id)]);
       }
-      if (result.preflight.data_integrity_issue) {
+      if (result.preflight.programs_ready === false && !result.preflight.data_integrity_issue) {
+        setMessage("This deck needs trusted card programs. Replace the flagged cards, then check the deck again.");
+        setMessageKind("warning");
+        if (!submittedFollow) await loadDeckForEditing();
+      } else if (result.preflight.data_integrity_issue) {
         setMessage(imported ? "Draft saved. Review the card data before starting a game with this deck."
           : "Review the card data before starting a game with this deck.");
         setMessageKind("warning");
@@ -723,7 +728,11 @@ export function RoomView({
                 onClick={() => void loadDeckForEditing(savedDeckId)}>Edit saved list</button> : visualEditor && editor ? <>
               <label className="wide">Deck name<input data-testid="deck-name" value={name} onChange={(event) => setName(event.target.value)} required /></label>
               <DeckEditor key={editor.id ?? "new"} entries={editor.entries} cardRefs={editor.refs} cardDetails={editor.details}
-                onChange={(entries) => setEditor({ ...editor, entries })} />
+                rulesReviewRows={new Set(editor.entries.flatMap((entry, index) =>
+                  ["commander", "mainboard", "companion"].includes(entry.board)
+                    && mine?.deck?.preflight?.problem_card_names?.includes(entry.name) ? [index] : []))}
+                onDiscover={(card) => setEditor(old => old && ({ ...old, details: { ...old.details, [card.name]: card } }))}
+                onChange={(entries) => setEditor(old => old && ({ ...old, entries }))} />
               <button type="button" className="secondary-button" onClick={() => {
                 setDecklist(deckEditorText(editor.entries));
                 setCommander(editor.entries.find((entry) => entry.board === "commander")?.name ?? "");
@@ -799,7 +808,7 @@ export function RoomView({
             <strong>{readyCount} of {requiredDeckCount} decks ready</strong>
             <span>{allReady ? "You can start the game."
               : !enoughPlayers ? `At least ${minimumPlayers} players must join.`
-              : allDecksSubmitted ? "A submitted deck needs a card data review."
+              : allDecksSubmitted ? "A submitted deck needs review before play."
               : "Each seated player needs to submit a deck."}</span>
           </div>
           <div className="readiness-meter" aria-hidden="true"><span style={{ width: `${readyCount / requiredDeckCount * 100}%` }} /></div>
@@ -822,7 +831,7 @@ export function RoomView({
             </label>
             {invalidStartingLife && <small id="starting-life-error" role="alert">Enter a valid whole number greater than zero.</small>}
           </details>
-          {allDecksSubmitted && !allReady && <details className="reviewed-rules-action">
+          {allDecksSubmitted && !allReady && !room.needs_deck_repair && <details className="reviewed-rules-action">
             <summary>Use earlier card data</summary>
             <div>
               <p>Start this match using one retained version of the card data for the whole table. Every submitted deck must pass its checks with that version.</p>
@@ -836,6 +845,7 @@ export function RoomView({
       </div>
       {messageText && <div className={`${messageKind}-banner`} role={messageKind === "error" ? "alert" : "status"}>{messageText}</div>}
       {savedDeckProblem && <div className="warning-banner" role="status">{savedDeckProblem}</div>}
+      <ServiceNotices />
     </main>
   );
 }

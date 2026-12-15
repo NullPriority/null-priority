@@ -88,6 +88,7 @@ export interface ProjectedView {
   principal: string;
   state: Record<string, JsonValue>;
   viewHash: string;
+  baseViewHash?: string;
   viewRevision: number;
   packetNumber: number;
   fullSnapshot?: boolean;
@@ -182,6 +183,7 @@ export async function ingestPacket(
     principal: packet.principal,
     state,
     viewHash: packet.view,
+    ...(packet.mode === "delta" && packet.base ? { baseViewHash: packet.base } : {}),
     viewRevision: packet.view_revision,
     packetNumber: packet.pkt,
     fullSnapshot: packet.mode === "full",
