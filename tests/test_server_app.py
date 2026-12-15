@@ -3329,19 +3329,23 @@ class ServerApplicationTests(unittest.TestCase):
         check_url = "/api/v1/me/deck-editor/check"
         request = {"name": draft["name"], "saved_deck_id": revision}
         with patch.object(deck_readiness, "semantic_preflight", wraps=deck_readiness.semantic_preflight) as review:
+            # Background lessons also run preflight while this server is live.
+            def review_count():
+                return sum(call.args[1].name == draft["name"] for call in review.call_args_list)
+
             checked = self.client.post(check_url, headers=auth, json={**draft, "previous_id": revision})
             self.assertEqual(200, checked.status_code, checked.text)
-            self.assertEqual(1, review.call_count)
+            self.assertEqual(1, review_count())
             repeated = self.client.post(check_url, headers=auth, json={**draft, "previous_id": revision})
             self.assertEqual(200, repeated.status_code, repeated.text)
             self.assertEqual(checked.json(), repeated.json())
-            self.assertEqual(1, review.call_count)
+            self.assertEqual(1, review_count())
             submitted = self.client.put(endpoint, headers=auth, json=request)
             self.assertEqual(200, submitted.status_code, submitted.text)
             checked_preflight = checked.json()["preflight"]
             self.assertEqual([], checked_preflight.pop("affected_rows"))
             self.assertEqual(checked_preflight, submitted.json()["preflight"])
-            self.assertEqual(1, review.call_count)
+            self.assertEqual(1, review_count())
             self.assertEqual(404, self.client.post(check_url, headers=self.auth(outsider), json={
                 **draft, "previous_id": revision,
             }).status_code)
@@ -3355,7 +3359,7 @@ class ServerApplicationTests(unittest.TestCase):
                 self.assertTrue(rejected_check.json()["legality_issues"])
                 denied = self.client.put(endpoint, headers=auth, json=request)
             self.assertEqual(409, denied.status_code, denied.text)
-            self.assertEqual(1, review.call_count)
+            self.assertEqual(1, review_count())
 
     def test_checked_saved_workspace_falls_back_for_changes_and_stale_inputs(self):
         import os
