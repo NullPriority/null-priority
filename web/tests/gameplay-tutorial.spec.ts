@@ -6,7 +6,7 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
   // traverses more than 50 packets on software WebGL.
   // The duel includes narrated combat after the last attack. Software
   // rendering on CI can consume eight minutes before the trigger resolves.
-  test.setTimeout(players === 2 ? 620_000 : 340_000);
+  test.setTimeout(players === 2 ? 840_000 : 480_000);
   // A real image request can briefly mount badges and then fail in the compact catalog.
   await serveOfflinePrints(page, "Goreclaw");
   await page.setViewportSize({width:1366,height:768});
@@ -94,7 +94,9 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await hand("Forest").click({timeout:8000});
     await stage("elf");
     await capture("inspect");
-    await hand("Llanowar Elves").click({timeout:8000});
+    // Keyboard activation addresses the intended card while reordered
+    // neighbors are still fanning out. Pointer casting is exercised below.
+    await hand("Llanowar Elves").press("Enter");
     await stage("keep");
     await expect(page.locator("[data-guided-hand]")).toHaveCount(2,{timeout:13500});
     await capture("two-forests");

@@ -6733,6 +6733,15 @@ class ServerApplicationTests(unittest.TestCase):
             json={**draft, "audience": "public_preview"}).status_code)
         self.assertEqual(422, self.client.post(create, headers=first,
             json={**draft, "consent": False}).status_code)
+        # A terminal command can acknowledge before the derived review has
+        # replaced its manifest. Read a settled record on Windows as well.
+        import time
+        records = self.client.app.state.runtime.records
+        deadline = time.monotonic() + 30
+        while game_id in records.pending_terminal_review_game_ids():
+            if time.monotonic() >= deadline:
+                self.fail("Terminal review did not finish before replay projection")
+            time.sleep(0.05)
         opened = self.client.post(create, headers=first, json=draft)
         self.assertEqual(201, opened.status_code, opened.text)
         clip = opened.json()

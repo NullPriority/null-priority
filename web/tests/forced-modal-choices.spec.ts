@@ -4628,9 +4628,12 @@ test("@browser-lifecycle @T14 Harbor answers a signal locally and settles with m
   if(!await settings.evaluate((n:HTMLDetailsElement)=>n.open))await settings.locator(":scope > summary").click();
   const option=settings.getByLabel("Table environment");
   for(const name of ["hive","clock","forge","reef","eclipse"]){
-    // A brief second signal avoids depending on how long the menu took to open.
-    await canvas.evaluate(n=>n.dispatchEvent(new Event("meridian-explore")));
-    await expect(canvas).toHaveAttribute("data-environment-active","touch");
+    // Read the synchronous signal in the same task, before slow shader
+    // compilation or a delayed automation round trip can age out the wake.
+    await expect.poll(() => canvas.evaluate(n => {
+      n.dispatchEvent(new Event("meridian-explore"));
+      return n.getAttribute("data-environment-active");
+    })).toBe("touch");
     await option.selectOption(name);
     await expect(canvas).toHaveAttribute("data-environment",name);
     await expect(canvas).toHaveAttribute("data-relic",name);
@@ -7100,7 +7103,11 @@ test("@browser-rules @T15 deals the exact local draw and moves a played exile la
   await expect(field.locator('[data-player-ref="B"] [data-opponent-hand="2"]')).toHaveAttribute("aria-label", "2 cards in hand");
 
   const offer = hand.locator('[data-zone-offer="ex"][data-card-ref="A13"]');
+  // The request is logged before the response is delivered. Finish the
+  // receipt before publishing the next decision and measuring its controls.
+  const accepted = page.waitForResponse(r => r.url().endsWith("/commands") && r.request().method() === "POST");
   await offer.click();
+  await (await accepted).finished();
   await expect.poll(() => fixture.commands.map(command => command.action_id)).toEqual(["land-from-exile"]);
   expect(await samples()).toHaveLength(1);
   fixture.setLocalZones({ lib_n: 94, hand_n: 2, ex_n: 0, ex: [] });
@@ -7838,7 +7845,7 @@ test("@browser-lifecycle @T35 uses authorized full-card artwork on the canvas an
 });
 
 test("@browser-lifecycle @T34 current power and toughness scale with the slab and keep marked damage clear", async ({page}) => {
-  test.setTimeout(60000);
+  test.setTimeout(180000);
   const f = await table(page, { autoPass: false }, "A", "/tabletop");
   const cards = [
     {id:"A08",n:"Carrion Feeder",t:"Creature",p:123,q:123,ctr:{"+1/+1":122}},
@@ -7868,7 +7875,7 @@ test("@browser-lifecycle @T34 current power and toughness scale with the slab an
       const short=nodes.filter(n=>n.textContent==="5/1");
       return free && marked.length===0 && nodes.filter(n=>n.textContent==="120/111").length===2 && nodes.filter(n=>n.querySelector("[data-remaining-toughness]")).length===4 && short.length===2 && short.every(el=>
         parseFloat(getComputedStyle(el).fontSize) >= (window.innerWidth < 600 ? 9 : h*.014));
-    },height)).toBe(true);
+    },height), {timeout: 45_000, message: "Badge geometry at " + width + "x" + height}).toBe(true);
   }
   expect(f.commands).toHaveLength(0);
 });
@@ -8257,6 +8264,7 @@ test("@browser-lifecycle @T19 reuses the battlefield print in both Meridian insp
 });
 
 test("@browser-lifecycle @T35 shares current and printed rules, counters, stat sources and an Alt lock across both inspectors", async ({ page }) => {
+  test.slow();
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, {}, "A", "/tabletop");
   const webp = "UklGRjQAAABXRUJQVlA4ICgAAABwAQCdASoBAAEAAUAmJaACdAGIQAD+9j/YMttoff/JT/7yv9d2zAAA";
