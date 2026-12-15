@@ -57,6 +57,7 @@ import atmosphere from "./atmosphere.module.css";
 const BoardCanvas = lazy(() => import("./scene/BoardCanvas"));
 
 type Props = Readonly<{
+  finished?: boolean;
   seats: readonly SceneSeat[];
   playback?: ReturnType<typeof useLoopPlayback>;
   ownSeat: string;
@@ -166,7 +167,7 @@ function YourTurn({ observation, active, motion }: {
     role="status" data-testid="your-turn-banner">Your turn</div> : null;
 }
 
-export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, out, openingSeats, reconnectingSeats, watching = false, watchFocus, hand, hasHandEntries = Boolean(hand), handControls, rail, controls, compactStack, stackFocus, inspectSpell, choiceFocus, selectingOnBoard, choiceStep, choiceSource, fieldAbility, combatSelection, combatGuide, seatObservation, boardMotion, preview, arrivalStyle = "neutral", perspective = true,
+export default function MeridianFrame({ finished, seats: currentSeats, playback, ownSeat, out, openingSeats, reconnectingSeats, watching = false, watchFocus, hand, hasHandEntries = Boolean(hand), handControls, rail, controls, compactStack, stackFocus, inspectSpell, choiceFocus, selectingOnBoard, choiceStep, choiceSource, fieldAbility, combatSelection, combatGuide, seatObservation, boardMotion, preview, arrivalStyle = "neutral", perspective = true,
   directMana, sceneEnabled = true, motionEnabled: allowMotion = true, combatMotion="impact", inspect, activate, groupMana, spellTargets, cardTargets, payment, targetSeat, openEmotes, sleeve, botSleeves, onKnownHand, world, effects }: Props) {
   // Keep the previously visible battlefield while an approved prefix is
   // being shown. Never bridge a reconnect, principal or timeline change.
@@ -869,7 +870,7 @@ export default function MeridianFrame({ seats: currentSeats, playback, ownSeat, 
     </div>
   );
 
-  return <div className={styles.frame} data-meridian-frame={preview ? "preview" : "live"}
+  return <div className={styles.frame} inert={finished} data-meridian-final={finished ? world ?? "felt" : undefined} data-meridian-frame={preview ? "preview" : "live"}
     data-player-pair={pair || undefined} data-watch-grid={grid || undefined} data-compact-table={compact || undefined} data-compact-hand={handClearance > 48 || undefined}
     style={compact ? {"--compact-reserve":handClearance+"px"} as CSSProperties : undefined}
     data-wide-table={ultrawide || undefined}

@@ -1,0 +1,82 @@
+.game-shell[data-tabletop] .target-control[data-mode-options] {
+  gap: .4rem;
+  & > .choice-help { margin: 0; font-size: .85rem; }
+  & > .choice-options { grid-template-columns: minmax(0, 1fr); }
+  & > .choice-options .choice-option {
+    cursor: pointer;
+    font-size: .9rem;
+    font-weight: 500;
+    line-height: 1.35;
+  }
+  & .choice-option:has(input:checked) { border-color: var(--accent); }
+}
+
+/* Keep the inspector above the draft, and use the space beside the stack
+   card for the effects. Only the fields scroll on long lists. */
+.game-shell[data-tabletop] > .table-bottom-dock:not(.spectator):has(.decision-dock[data-decision-presentation="inline"] form[data-modes]) {
+  width: min(100%, 1.92 * var(--meridian-rail));
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+
+  & .decision-dock .decision-panel {
+    display: block;
+    padding: .55rem;
+    max-height: none;
+    overflow: visible;
+  }
+  & .decision-dock .decision-panel form[data-modes] {
+    display: grid;
+    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+    align-items: stretch;
+    height: auto;
+    max-height: min(68dvh, 38rem);
+    gap: .5rem;
+
+    & > :is(.public-draft-fields, .x-target-draft-fields) {
+      display: grid;
+      gap: .35rem;
+      min-height: 0;
+      overflow: auto;
+      overscroll-behavior: contain;
+    }
+    & .contextual-fields { max-height: none; overflow: visible; }
+    & .draft-spell-text { font-size: .82rem; }
+    & > footer, & .x-target-actions {
+      margin: 0;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      align-items: center;
+      gap: .45rem;
+    }
+    & footer button { min-height: 2.35rem; }
+    & footer button[type="submit"] { min-width: 8rem; }
+  }
+}
+
+/* On short landscape screens use the full dock. Keep the source beside
+   the options so the last line of rules stays above the action row. */
+@media (min-width: 560px) and (max-height: 500px) {
+  .game-shell[data-tabletop] > .table-bottom-dock:not(.spectator):has(.decision-dock[data-decision-presentation="inline"] form[data-modes]) {
+    width: 100%;
+
+    & .decision-dock .decision-panel form[data-modes] {
+      & > .public-draft-fields:has(> .meridian-draft-source):not(:has(.draft-steps > button)) {
+        grid-template-columns: minmax(8rem, 22%) minmax(0, 1fr);
+        align-items: start;
+
+        & > .draft-steps:empty { display: none; }
+        & > .choice-warning { grid-column: 1 / -1; }
+      }
+      & .target-control[data-mode-options] {
+        padding: .3rem;
+        gap: .25rem;
+        & > .choice-options {
+          grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+        }
+        & > .choice-options .choice-option { padding: .35rem; font-size: .84rem; }
+      }
+    }
+  }
+}

@@ -55950,6 +55950,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/card_name_search.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/codex_artwork_auth.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -57599,5 +57616,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "f684f034de87d93652726b20cb2e4e45b0ad551002f07c65cb813d569d450545"
+  "fingerprint": "784b4490546f8caa6c452af478041affb83af41e4893c9d93d245828f17c21e7"
 }

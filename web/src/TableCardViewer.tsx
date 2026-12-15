@@ -20,7 +20,7 @@ const defaultViewerSize: ViewerSize = { portrait: 100, rules: 100 };
 const viewerSizeStep = 5;
 
 function parseViewerContents(value: string | null): CardViewerContents {
-  return value === "text" || value === "card" ? value : "both";
+  return value === "both" || value === "card" ? value : "text";
 }
 
 function storedViewerSize(): ViewerSize {
@@ -131,7 +131,7 @@ export function TableCardViewer({ controlsFor, sizing, value, view, collapsed, o
   const boardPrint = value !== null && Boolean(battlefield?.has(value));
   const [savedContents, setSavedContents] = useState<CardViewerContents>(() => {
     try { return parseViewerContents(window.localStorage.getItem(viewerContentsKey)); }
-    catch { return "both"; }
+    catch { return "text"; }
   });
   const { size, changeSize, setSize } = sizing;
   const viewerStyle = meridian ? {
@@ -139,8 +139,11 @@ export function TableCardViewer({ controlsFor, sizing, value, view, collapsed, o
     "--meridian-rules-scale": size.rules / 100,
   } as CSSProperties : undefined;
   const scaled = meridian && size.portrait < 100;
-  const contents = meridian && !(activations && savedContents === "card") ? savedContents : "both";
+  const [windowContents, setWindowContents] = useState<CardViewerContents>("both");
+  const selected = host ? windowContents : savedContents;
+  const contents = meridian && !(activations && selected === "card") ? selected : "both";
   function selectContents(next: CardViewerContents) {
+    if (host) { setWindowContents(next); return; }
     setSavedContents(next);
     try { window.localStorage.setItem(viewerContentsKey, next); }
     catch { /* Keep the selected mode for this session. */ }
@@ -194,7 +197,7 @@ export function TableCardViewer({ controlsFor, sizing, value, view, collapsed, o
         aria-pressed={Boolean(pinned)} onClick={event => onPin(event.currentTarget)}>
         {meridian ? <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill={pinned ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M14 3l7 7-3 1-5 5-1 4-8-8 4-1 5-5zM8 16l-6 6"/></svg> : pinLabel}
       </button>}
-      <button type="button" className="link-button" data-card-viewer-open title="Open card viewer in a separate window" aria-label={meridian ? "Open in window" : undefined} onClick={() => open()}>
+      <button type="button" className="link-button" data-card-viewer-open title="Open card viewer in a separate window" aria-label={meridian ? "Open in window" : undefined} onClick={() => { setWindowContents("both"); open(); }}>
         {meridian ? <svg width="17" height="17" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M10 5H4v15h15v-6M13 4h7v7M20 4 10 14"/></svg> : "Open in window"}
       </button>
     </div>

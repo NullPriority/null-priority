@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "fe80fb8e914b11881fc031b82a5f32c9faa666b1b5c47c7b57627ba5382f2870"
+verified: "9b2d7c6bf2aeffd111daf846d95987fb3a79eb641ff4a5816e8ce17f69d646c1"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `374168b02c481cfbd1dadab07761889000ee6784ab46fa0d649f8c4c6bf75a63`
+Source fingerprint: `142734e5ff7cc66927d8a15d7551e80b8e286edad7f5263828acdee903dc1b09`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `246`
+- HTTP operations: `248`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -53,6 +53,7 @@ Source fingerprint: `374168b02c481cfbd1dadab07761889000ee6784ab46fa0d649f8c4c6bf
 | `GET` | `/api/v1/admin/matches/{game_id}` | `read_match_api_v1_admin_matches__game_id__get` |
 | `DELETE` | `/api/v1/admin/roles/{role_id}` | `remove_role_api_v1_admin_roles__role_id__delete` |
 | `PUT` | `/api/v1/admin/roles/{role_id}` | `edit_role_api_v1_admin_roles__role_id__put` |
+| `PUT` | `/api/v1/admin/site-controls` | `site_controls_api_v1_admin_site_controls_put` |
 | `GET` | `/api/v1/ai-games` | `ai_games_api_v1_ai_games_get` |
 | `GET` | `/api/v1/artwork/templates` | `list_public_templates_api_v1_artwork_templates_get` |
 | `GET` | `/api/v1/artwork/templates/recipe-catalog` | `recipe_catalog_api_v1_artwork_templates_recipe_catalog_get` |
@@ -121,6 +122,7 @@ Source fingerprint: `374168b02c481cfbd1dadab07761889000ee6784ab46fa0d649f8c4c6bf
 | `POST` | `/api/v1/local-print/end` | `end_local_print_api_v1_local_print_end_post` |
 | `POST` | `/api/v1/local-print/side` | `print_side_api_v1_local_print_side_post` |
 | `GET` | `/api/v1/me` | `me_api_v1_me_get` |
+| `POST` | `/api/v1/me/card-names` | `suggest_card_names_api_v1_me_card_names_post` |
 | `GET` | `/api/v1/me/decision-bookmarks` | `my_decision_bookmarks_api_v1_me_decision_bookmarks_get` |
 | `POST` | `/api/v1/me/deck-editor/check` | `check_list_api_v1_me_deck_editor_check_post` |
 | `GET` | `/api/v1/me/deck-editor/codex` | `codex_options_api_v1_me_deck_editor_codex_get` |

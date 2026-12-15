@@ -149,6 +149,20 @@ export function publicEventSummary(
   return hideInternalRefs(event.summary || "Game event recorded.");
 }
 
+// Canonical mode IDs retain their printed ordinal even when some choices
+// are unavailable. Never index by the filtered list or mix distinct abilities.
+export function modeEffects(oracle: unknown): Record<string, string> {
+  if (typeof oracle !== "string") return {};
+  const lines = oracle.trim().split(/\r?\n| \/ /).map(line => line.trim()).filter(Boolean);
+  const first = lines.findIndex(line => line.startsWith("•"));
+  if (first < 0) return {};
+  const bullets = lines.slice(first);
+  const end = bullets.findIndex(line => !line.startsWith("•"));
+  if (end >= 0 && bullets.slice(end).some(line => line.startsWith("•"))) return {};
+  return Object.fromEntries(bullets.slice(0, end < 0 ? undefined : end)
+    .map((line, index) => [`mode_${index + 1}`, line.slice(1).trim()]));
+}
+
 export function modeLabel(mode: JsonValue, index: number): string {
   if (typeof mode !== "string" || !mode.trim() || /^[a-f\d-]{20,}$/i.test(mode)) return `Mode ${index + 1}`;
   const text = mode.replace(/[_-]/g, " ").replace(/^mode(\d+)/i, "mode $1").trim();

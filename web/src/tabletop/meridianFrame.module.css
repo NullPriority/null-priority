@@ -71,6 +71,11 @@
   z-index: 4;
 }
 
+/* The frontmost spell uses level 7. Keep a lifted card above the entire stack. */
+.hand:has([data-raised], [data-dragging]) {
+  z-index: 8;
+}
+
 .hand [data-testid="tabletop-hand"] {
   position: absolute;
   inset: 0;
@@ -1690,16 +1695,4 @@
 :global(.game-shell[data-tabletop]) :global(.adaptive-decision-surface[open]) :global(.meridian-choice-header) {
   font-family: "Segoe UI",system-ui,sans-serif;
   & > strong, & > button { font-family: inherit; font-weight: 650; letter-spacing:0; text-transform:none; }
-}
-
-/* Scale independently of the board's projected transform. */
-@keyframes badge-arrival {
-  0% { scale: .84; opacity: .65; }
-  46% { scale: 1.09; opacity: 1; }
-  100% { scale: 1; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  :is(.anchor, .flatCard) :is(.stats, .loyalty, .defense, [data-ability], [data-battlefield-counter]) {
-    animation: badge-arrival 320ms ease-out;
-  }
 }

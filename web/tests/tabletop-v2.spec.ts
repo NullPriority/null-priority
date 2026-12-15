@@ -1617,6 +1617,7 @@ test("@browser-rules @T05 shows private Flashback and Unearth prices beside the 
       const viewer = host.getByRole("region", { name: "Card viewer", exact: true });
       const details = viewer.getByRole("region", { name: "Card details", exact: true });
       await expect(details).toContainText(name);
+      await viewer.getByLabel("Card viewer contents").selectOption("both");
       const viewerPrint = details.locator(".inspector-art img");
       await expect.poll(async () => (await viewerPrint.boundingBox())?.width ?? 0).toBeGreaterThan(120);
       const [printed, frame] = await Promise.all([

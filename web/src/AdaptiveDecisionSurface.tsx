@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import "./adaptive-decision.css";
+import "./tabletop/choiceSizing.css";
 
 type ChoiceDock = {
   meridian: boolean;

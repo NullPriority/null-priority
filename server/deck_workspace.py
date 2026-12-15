@@ -20,6 +20,7 @@ from quorune.deck import (
 from quorune.deck_imports import DeckImportError, fetch_public_deck, public_deck_source
 from quorune.record import database_fingerprint
 
+from .card_name_search import suggest_card_names
 from .codex_deck_review import (
     commander_build_issues, commander_only_review, complete_deck_primer, deck_advice_prompt, deck_build_prompt,
     resolve_deck_build, resolve_deck_review,
@@ -342,6 +343,8 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
             return runtime.profile_metrics.deck_performance(guest["guest_id"], deck_id)
         except StoreNotFound as exc:
             raise _translate_store_error(exc) from exc
+
+    app.post("/api/v1/me/card-names", dependencies=[Depends(_csrf)])(suggest_card_names)
 
     @app.get("/api/v1/me/deck-editor/search")
     def search_cards(

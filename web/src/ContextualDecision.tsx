@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DecisionPresentation } from "./AdaptiveDecisionSurface";
 import { asList, asRecord, cardName, CardTile } from "./CardSurface";
 import { projectedChoiceCards } from "./CardChoiceGrid";
-import { ChoiceFormView } from "./ChoiceForm";
+import { choiceRules, ChoiceFormView } from "./ChoiceForm";
 import { LibraryLookDecision, libraryLookOperation } from "./LibraryLookDecision";
 import { choiceCompatibilityErrors, executableChoices, fixedDamageSource, forcedModalChoices, initialModalChoices, validateChoices, type ChoiceValues } from "./choices";
 import type { JsonValue, LegalAction } from "./generated/protocol";
@@ -249,6 +249,8 @@ function StandardDecision({
   const traceSource = asRecord(asRecord(trigger.trace).source);
   const sourceCard = typeof traceSource.ref === "string"
     ? projectedChoiceCards(view).get(traceSource.ref) ?? trigger : trigger;
+  const modeSource = typeof context.source === "string" && displayedForm.fields.some(field => field.control === "targets")
+    ? projectedChoiceCards(view).get(context.source) ?? sourceCard : sourceCard;
   const sourceName = typeof asRecord(sourceCard).cid === "string" ? cardName(sourceCard) : "";
   const sourceOffset = sourceName ? title.indexOf(sourceName) : -1;
   const detail = thoctar ? "" : isCombat
@@ -377,7 +379,7 @@ function StandardDecision({
       {exileCard && <div className="inspected-library-cards" aria-label="Exiled card">
         <CardTile value={exileCard} view={view} highResolution showPrintedCost={false} />
       </div>}
-      {!inspectionAcknowledgment && !repeatedExile && <ChoiceFormView form={displayedForm} values={values} onChange={save} labelFor={labelFor} view={view}
+      {!inspectionAcknowledgment && !repeatedExile && <ChoiceFormView form={displayedForm} modeText={choiceRules(modeSource, view)} values={values} onChange={save} labelFor={labelFor} view={view}
         onInspect={onInspect} onEndInspection={onEndInspection} />}
     </div>}
     {tutorialSearch && !displayedErrors.length && <p className="tutorial-search-count" role="status">

@@ -396,7 +396,11 @@ test("@browser-lifecycle @T24 skips to named table areas and separates text entr
   await expect(tray).toBeFocused();
   expect(await page.evaluate(() => location.hash)).toBe(match);
 
-  const input = tray.getByRole("textbox", { name: "Card name" });
+  await page.route("**/api/v1/me/card-names", route => route.fulfill({ json: { names: ["Sol Ring"] } }));
+  const input = tray.getByRole("combobox", { name: "Card name" });
+  await input.fill("Sol");
+  await expect(tray.getByRole("option", {name:"Sol Ring",exact:true})).toHaveCount(1);
+  expect(fixture.commands).toHaveLength(0);
   await input.fill("Island");
   await input.evaluate((element: HTMLInputElement) => {
     element.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", isComposing: true, bubbles: true, cancelable: true }));
@@ -5595,6 +5599,7 @@ test("Bloodstained Mire keeps its art and rules through activation and enlarged 
   const row = viewer.locator(".inline-activation");
   await mire.focus();
   await expect(row).toBeVisible();
+  await viewer.getByLabel("Card viewer contents").selectOption("both");
   const picture = viewer.locator(".inspector-art img");
   await expect(picture).toBeVisible();
   const image = await picture.elementHandle();
@@ -7609,6 +7614,7 @@ test("@browser-lifecycle @T35 holds the first frame for a revealed print, includ
     trace: { source: { ref: other.id } } };
   await fixture.publish(null, "active", [ability], [], [other]);
   const viewer = page.getByRole("region", { name: "Card viewer", exact: true });
+  await viewer.getByLabel("Card viewer contents").selectOption("both");
   await expect(viewer.getByTestId("artwork-card-face")).toHaveAttribute("data-kind", "full_card");
   expect(lookups).not.toContain("S17");
   fixture.setLocalZones({ lib_n: 8, hand_n: 1 });
@@ -7907,6 +7913,7 @@ test("@browser-lifecycle @T35 uses authorized full-card artwork on the canvas an
   })).toEqual([976, 1363, true]);
   await field.getByRole("button", { name: "Inspect Complete print" }).focus();
   const viewer = page.getByRole("region", { name: "Card viewer", exact: true });
+  await viewer.getByLabel("Card viewer contents").selectOption("both");
   await expect(viewer.getByTestId("artwork-card-face")).toHaveAttribute("data-kind", "full_card");
 
   await fixture.publish(null, "active", [], [{ id: complete.id, n: "?", fd: 1 }, illustration]);
@@ -8121,7 +8128,25 @@ test("@browser-lifecycle @T34 uses the resting mesh for mana-scaled contact and 
   expect(fixture.commands).toHaveLength(0);
 });
 
-test("@browser-lifecycle @T14 a confirmed victory removes all seats while keeping the terminal actions", async ({page})=>{
+test("@browser-lifecycle @T14 victory preserves the final opponent board without a playable hand", async ({ page }) => {
+  const fixture = await table(page, {}, "A", "/tabletop");
+  const bear = { id: "B91", n: "Grizzly Bears", p: 2, q: 2, t: "Creature" };
+  const angel = { id: "A75", n: "Serra Angel", p: 4, q: 4, t: "Creature" };
+  await fixture.publish(null, "active", [], [angel], [bear], [{ id: "A90", n: "Plains" }]);
+  await expect(page.locator('[data-scene-key][data-card-ref="B91"]')).toHaveCount(1);
+  fixture.setWinner("A");
+  fixture.setOpponentEliminated(true);
+  await fixture.publish(null, "complete", [], [angel], []);
+  await expect(page.getByTestId("game-over-banner")).toContainText("You win!");
+  const end = page.locator("[data-meridian-final][inert]");
+  await expect(end.locator('[data-card-ref="B91"]')).toHaveCount(1);
+  await expect(end.locator('[data-card-ref="A75"]')).toHaveCount(1);
+  await expect(page.getByTestId("tabletop-hand")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Leave room" })).toBeEnabled();
+  expect(fixture.commands).toHaveLength(0);
+});
+
+test("@browser-lifecycle @T14 an empty victory board keeps the terminal actions", async ({page})=>{
   await page.addInitScript(id=>localStorage.setItem("np:tabletop:v1:"+id,JSON.stringify({environment:"grove"})),guestId);
   const fixture=await table(page,{},"A","/tabletop");
   await fixture.publish(null,"active",[],[],[]);
@@ -8309,6 +8334,7 @@ test("@browser-lifecycle @T19 recovers a failed large print on the WebGL and fla
   await anchor.focus();
   const viewer = page.getByRole("region", { name: "Card viewer", exact: true });
   await expect(viewer).toContainText("Draw a card.");
+  await viewer.getByLabel("Card viewer contents").selectOption("both");
   await expect(viewer.locator(".inspector-art > img")).toHaveAttribute("src", /size=normal&face=0&preview=true$/);
   await expect(page.getByTestId("hover-card-preview").locator(".inspector-art > img"))
     .toHaveAttribute("src", /size=normal&face=0&preview=true$/);
@@ -9121,7 +9147,7 @@ test("@browser-lifecycle @T36 changes floating preview settings independently of
   await other.focus();
   await expect(preview).toHaveCount(0);
   await expect(viewer.getByText("Island Drake", { exact: true })).toBeVisible();
-  await expect(viewer.getByRole("combobox", { name: "Card viewer contents", exact: true })).toHaveValue("both");
+  await expect(viewer.getByRole("combobox", { name: "Card viewer contents", exact: true })).toHaveValue("text");
   expect(fixture.commands).toHaveLength(0);
 });
 
@@ -9148,6 +9174,7 @@ test("@browser-lifecycle @T36 resizes the fitted print and rules independently i
   await fixture.publish(null, "active", [], [original]);
   await page.getByRole("button", { name: "Inspect Readable Drake", exact: true }).focus();
   const viewer = page.getByRole("region", { name: "Card viewer", exact: true });
+  await viewer.getByLabel("Card viewer contents").selectOption("both");
   const art = viewer.locator(".inspector-art > img");
   const rules = viewer.getByLabel("Oracle text").locator("p").first();
   await expect(art).toBeVisible();
@@ -9189,14 +9216,15 @@ test("@browser-lifecycle @T36 resizes the fitted print and rules independently i
   await open.click();
   const popup = await opening;
   try {
-    await expect(popup.getByRole("combobox", { name: "Card viewer contents" })).toHaveValue("text");
+    await expect(popup.getByRole("combobox", { name: "Card viewer contents" })).toHaveValue("both");
     await popup.locator("summary").filter({ hasText: "Size" }).click();
     await expect(popup.getByRole("slider", { name: "Card size" })).toHaveValue("70");
     await expect(popup.getByRole("slider", { name: "Rules text size" })).toHaveValue("130");
+    const fontSize = () => popup.getByLabel("Oracle text").locator("p").first().evaluate(node =>
+      Number.parseFloat(getComputedStyle(node).fontSize));
+    const at130 = await fontSize();
     await popup.getByRole("slider", { name: "Rules text size" }).fill("145");
-    await expect.poll(() => popup.getByLabel("Oracle text").locator("p").first().evaluate(node =>
-      Number.parseFloat(getComputedStyle(node).fontSize) / Number.parseFloat(getComputedStyle(node.ownerDocument.documentElement).fontSize)
-    )).toBeCloseTo(1.45);
+    await expect.poll(fontSize).toBeCloseTo(at130 * 145 / 130);
   } finally {
     await popup.close();
   }

@@ -4,7 +4,7 @@ import test from "node:test";
 import { activityAction, activityRowSummary, activityTurns } from "../src/activityPresentation.ts";
 import { deckSubmissionNotice } from "../src/deckSubmissionNotice.ts";
 import type { LegalAction } from "../src/generated/protocol.ts";
-import { activationCosts, activationTargetQuote, activationText } from "../src/tablePresentation.ts";
+import { modeEffects, activationCosts, activationTargetQuote, activationText } from "../src/tablePresentation.ts";
 
 import { paymentPrompt, actionTitle, activationCostLabel, battlefieldStackShape, cardActionCost, projectedKeywords, decisionDetail, isMandatorySelection, needsActivationConfirmation, orderedTableSeats, personalTurnNumber, manaCostOptionLabels, presentTurn, publicEventSummary, summarizeTableActivity, visibleActionLabel, visibleObjectLabel } from "../src/tablePresentation.ts";
 
@@ -448,4 +448,13 @@ test("consecutive keyword attributes keep their costs, qualifications and unique
   const groups = ruleGroups(ruleLines({}, text, text, keywords, keywords));
   assert.equal(groups.length, 1);
   assert.deepEqual(groups[0].map(row => row.text), ["First strike", "Vigilance", "Ward {2}", "Hexproof from green"]);
+});
+
+test("modal effects preserve printed ordinals, symbols and ability boundaries", () => {
+  const effects = modeEffects("Choose one —\n• Draw.\n• Add {G}.\nOther text.");
+  assert.equal(effects.mode_2, "Add {G}.");
+  assert.equal(effects.mode_3, undefined);
+  assert.deepEqual(modeEffects("Choose one — / • Draw. / • Add {G}."), effects);
+  assert.deepEqual(modeEffects("Choose —\n• Draw.\nChoose —\n• Add {G}."), {});
+  assert.deepEqual(modeEffects(undefined), {});
 });

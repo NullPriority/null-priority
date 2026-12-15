@@ -132,8 +132,7 @@ import { useSessionInput, useChoiceTrap, useCompactBoards, useLoopHeader } from 
 
 const TableComparison = lazy(() => import("./table/session/TableComparison"));
 const TabletopHand = lazy(() => import("./tabletop/TabletopView"));
-const MeridianFinale = lazy(() => import("./tabletop/MeridianFinale"));
-const MeridianFrame = lazy(() => import("./tabletop/MeridianFrame"));
+const MatchStage = lazy(() => import("./tabletop/MatchStage"));
 
 type AccountTableSettings = ReturnType<typeof useAccountTableSettings>;
 const noStackTargets: string[] = [];
@@ -1091,9 +1090,8 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
         playAgain={playAgain} leaveGameRoom={leaveGameRoom} />
       {!tabletop && <TableMotion key={gameId} view={view} ownSeat={ownSeat} />}
       {tabletop ? <Suspense fallback={<div role="status">Preparing the battlefield…</div>}>
-        {!loopPlayback && lifecycle?.status==="complete" && lifecycle.winner && !lifecycle.draw
-          ? <MeridianFinale key={gameId} world={tableWorld} motion={deviceOptions.motion} />
-          : <MeridianFrame inspectSpell={id => {
+        <MatchStage key={gameId} finished={Boolean(lifecycle?.status === "complete" && lifecycle.winner && !lifecycle.draw)}
+          inspectSpell={id => {
             if (publicSelection) {
               if (publicSelection.refs.includes(id)) publicSelection.select(id);
               return;
@@ -1167,7 +1165,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
               selectedRef={selectedCardRef} view={{ tokenArt: view.tokenArt }} epoch={epoch} highlightPlayable={Boolean(ownsMeridianChoice && showCardActions && !holdForAbility && !battlefieldAttacks && !showPublicDraft)}
               onActivate={activateFan} onDrop={dropFan} />
           </Suspense>}
-        />}
+        />
       </Suspense> : <div className={`table-workspace main-table-workspace has-stack-rail${hasStack && showRail ? " has-active-stack" : ""}`}>
         <div className="board-view-bar">
           {watchBoardView}

@@ -2770,6 +2770,21 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(deck.to_dict(), json.loads(definition))
         self.assertTrue(removed_at)
 
+    def test_public_card_name_suggestions_are_commander_faces_only(self):
+        owner, _ = self.guest("Name picker")
+
+        def names(query, scope="any"):
+            response = self.client.post("/api/v1/me/card-names", headers=self.auth(owner),
+                                        json={"query": query, "scope": scope})
+            self.assertEqual(200, response.status_code, response.text)
+            return response.json()["names"]
+
+        self.assertEqual(["Sol Ring"], names("Sol Ring"))
+        self.assertEqual([], names("A-Lantern of Revealing"))
+        self.assertIn("Agadeem, the Undercrypt", names("Agadeem", "land"))
+        self.assertEqual(["Agadeem's Awakening"], names("Agadeem's Awakening", "nonland"))
+        self.assertNotIn("Agadeem, the Undercrypt", names("Agadeem", "nonland"))
+
     def test_library_workspace_saves_private_immutable_drafts_without_a_room(self):
         workspace = "/api/v1/me/decks/draft"
         search = "/api/v1/me/deck-editor/search"
@@ -3350,6 +3365,13 @@ class ServerApplicationTests(unittest.TestCase):
         from quorune.rules.capabilities import load_default_capability_registry
         from quorune.semantics import SemanticRegistry
 
+        # The full catalog also warms a tutorial on startup. Finish that
+        # independent review before counting calls from workspace requests.
+        async def finish_lesson_warmup():
+            pool = self.client.app.state.runtime.lesson_pool
+            await asyncio.gather(*tuple(pool.active), return_exceptions=True)
+
+        self.client.portal.call(finish_lesson_warmup)
         token, _ = self.guest("Workspace player")
         auth = self.auth(token)
         imported = self.client.post("/api/v1/me/deck-editor/import", headers=auth, json={

@@ -143,3 +143,18 @@
   padding-inline: 1px;
   letter-spacing: -.04em;
 }
+
+/* Keep badge emphasis independent of each card's projected transform. */
+@keyframes badge-arrival {
+  0% { scale: .84; opacity: .65; }
+  46% { scale: 1.09; opacity: 1; }
+  100% { scale: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-scene-key] :is([data-power-toughness], [data-stat-shield], [data-ability], [data-battlefield-counter]) {
+    animation: badge-arrival 320ms ease-out;
+  }
+}
+
+/* Preserve the damage-label layout box. The WebGL plate owns the pixels. */
+[data-scene-key] [data-slab-stats] { visibility: hidden; }

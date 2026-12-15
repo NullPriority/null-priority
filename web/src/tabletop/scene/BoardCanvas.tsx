@@ -2,6 +2,7 @@ import type { Volley } from "../../useLoopPlayback";
 import { LoopVolley } from "./LoopVolley";
 import { WaterContact } from "./WaterContact";
 import { SummoningVortex } from "./SummoningVortex";
+import { SlabStats } from "./SlabStats";
 import { PermanentBody, Pucks, usePermanentClock, usePuckKit } from "./PermanentBody";
 import { InitialPrograms } from "./InitialPrograms";
 import {Daylight, Terrain} from "./atlas/Terrain";
@@ -452,6 +453,8 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
                 {row.card && !row.card.faceDown && !row.zone && !row.relation && !traveling?.has(row.card.id) &&
                   <SummoningVortex key={row.card.id} clock={clock} size={faceSize} rotation={faceRotation}
                     active={!!row.card.summoningSick} animate={Boolean(boardMotion)} id={row.card.id} />}
+                {row.card?.stats && !row.zone && !row.card.faceDown &&
+                  <SlabStats card={row.card} width={width} depth={length} />}
                 <Pucks row={row} width={width} depth={length} kit={kit} />
                 {split && <group>
                   <mesh geometry={commandFaces[0]} onAfterRender={paintedFirst} scale={[partnerWidth - 0.5, length - 3, 1]}
