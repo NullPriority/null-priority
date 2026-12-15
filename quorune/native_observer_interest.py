@@ -332,3 +332,18 @@ def can_skip_state_observer(host, source):
         return not any(_effect_requires_read(effect) for effect in active_resolution_effects(host.state, source))
     except (TypeError, ValueError, KeyError, UnicodeError):
         return False
+
+
+def no_observer_in_pinned_batch(host, event, sources):
+    # The shared Evoke, Blitz, Prowess, and synthetic Cipher events are
+    # outside this set. Outside a pinned batch, use normal discovery.
+    from .characteristic_read_frames import read_pinned_trigger_events
+
+    events = read_pinned_trigger_events(host.semantics, registered_trigger_events)
+    if events is None or event in events:
+        return False
+    return not resolution_observers_possible(host, event) and not any(
+        source.object_kind == "emblem" or source.permanent_composition is not None
+        or {"object_characteristics", "token_characteristics", "copy_overrides"} & source.annotations.keys()
+        for source in sources
+    )

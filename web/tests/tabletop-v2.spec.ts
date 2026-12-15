@@ -553,7 +553,14 @@ test("@browser-rules @T03 @T05 drops a physical land and stages a targeted spell
   const { contexts, pages } = await startPlaytestPod(browser, [
     { commander: "Mishra, Eminent One", cards: "1 Lightning Bolt\n98 Mountain" },
     { commander: "Yargle and Multani", cards: "99 Swamp" },
-  ], 323, { width: 1366, height: 768 }, undefined, page => observeMoves(page, counts), undefined,
+  ], 323, { width: 1366, height: 768 }, undefined, page => observeMoves(page, counts), async host => {
+    // The peer verifies public state only. Keep the caster on the live renderer.
+    const peer = [...counts.keys()].find(page => page !== host)!;
+    await peer.evaluate(async () => {
+      const { guest } = await (await fetch("/api/v1/me")).json();
+      localStorage.setItem("np:tabletop:v1:" + guest.guest_id, JSON.stringify({ scene: false }));
+    });
+  },
   ["/tabletop", "/tabletop"]);
   const [caster, peer] = pages;
   const field = caster.getByTestId("own-battlefield");

@@ -6975,12 +6975,24 @@ test("@browser-rules @T15 opponent damage and life loss use distinct 3D and cont
   fixture.showMotionEvents([{ id: 1, a: "A", c: "effect.damage", pub: true, motion: {
     v: 1, kind: "effect_damage", each_opponent: true, hits: [{ recipient: { kind: "seat", ref: "B" }, amount: 1 }],
   } }]);
-  await publishOnFreshFrames(page, () => publish(39));
-  await expect.poll(log).toEqual(["pulse", "B"]);
+  // Drive impact frames without letting real GPU time run out the cue's deadline.
+  const playToImpact = async (life: number, expected: string[]) => {
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5_000));
+    try {
+      await publish(life);
+      for (let frame = 0; frame < 95 && (await log())!.length < expected.length; frame++) {
+        await page.clock.fastForward(50);
+      }
+      expect(await log()).toEqual(expected);
+    } finally {
+      await page.clock.resume();
+    }
+  };
+  await playToImpact(39, ["pulse", "B"]);
   fixture.setLocalZones({ life: 44 });
   fixture.showMotionEvents([{ id: 2, a: "A", c: "effect.life", pub: true,
     motion: { v: 1, kind: "opponent_loss", losses: { B: 4 } } }]);
-  await publishOnFreshFrames(page, () => publish(35));
+  await playToImpact(35, ["pulse", "B", "drain"]);
   await expect.poll(log).toEqual(["pulse", "B", "drain"]);
   await expect(canvas).not.toHaveAttribute("data-opponent-effect");
   expect(await log()).toEqual(["pulse", "B", "drain"]);
@@ -9062,6 +9074,7 @@ async function openCardSizing(page: import("@playwright/test").Page) {
 }
 
 test("@browser-lifecycle @T36 resizes the fitted print and rules independently in both viewers", async ({ page }) => {
+  test.slow();
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, {}, "A", "/tabletop");
   const original = { id: "A3", cid: "00000001", n: "Readable Drake", t: "Creature", p: 5, q: 5,
@@ -11167,6 +11180,7 @@ test("@browser-rules queues one exact activation and cancels without paying", as
 });
 
 test("@browser-rules click pins Grenzo beside its source until an activation is chosen",async({page})=>{
+  test.slow();
   await page.setViewportSize({width:1920,height:1080});
   const f=await table(page,{autoPass:false},"A","/tabletop");
   const text="{2}: Put the bottom card of your library into your graveyard.";

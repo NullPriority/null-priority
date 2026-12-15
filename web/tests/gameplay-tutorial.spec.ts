@@ -6,7 +6,7 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
   // traverses more than 50 packets on software WebGL.
   // The duel includes narrated combat after the last attack. Software
   // rendering on CI can consume eight minutes before the trigger resolves.
-  test.setTimeout(players === 2 ? 840_000 : 480_000);
+  test.setTimeout(players === 2 ? 840_000 : 600_000);
   // A real image request can briefly mount badges and then fail in the compact catalog.
   await serveOfflinePrints(page, "Goreclaw");
   await page.setViewportSize({width:1366,height:768});
@@ -211,7 +211,7 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
       // Give the three opponents their own progress windows. A stalled
       // table must still fail even on the slow software renderer.
       if (players === 4) {
-        await expect(shell).toHaveAttribute("data-active-player", "A", {timeout:65_000});
+        await expect(shell).toHaveAttribute("data-active-player", "A", {timeout:150_000});
       }
       await stage("land");
       await expect(newlyControlled).toHaveCount(0);

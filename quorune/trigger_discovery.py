@@ -1431,19 +1431,8 @@ def _no_registered_observers(host, event, sources) -> bool:
     if (event not in _REGISTERED_ONLY_EVENTS
             or getattr(host.semantics, "runtime_handler_compatibility_enabled", True)):
         return False
-    # The shared Evoke, Blitz, Prowess, and synthetic Cipher events are
-    # outside this set. Outside a pinned batch, use normal discovery.
-    from .characteristic_read_frames import read_pinned_trigger_events
-    from .native_observer_interest import registered_trigger_events, resolution_observers_possible
-
-    events = read_pinned_trigger_events(host.semantics, registered_trigger_events)
-    if events is None or event in events:
-        return False
-    return not resolution_observers_possible(host, event) and not any(
-        source.object_kind == "emblem" or source.permanent_composition is not None
-        or {"object_characteristics", "token_characteristics", "copy_overrides"} & source.annotations.keys()
-        for source in sources
-    )
+    from .native_observer_interest import no_observer_in_pinned_batch
+    return no_observer_in_pinned_batch(host, event, sources)
 
 
 def _event_source_reader(host, event, discovery_context, *, source_zones, source_characteristics):
@@ -1484,6 +1473,21 @@ def _event_source_reader(host, event, discovery_context, *, source_zones, source
     return read_programs
 
 
+def _event_observers(host, event, context, discovery_context, participation_sources, source_zones,
+                     source_characteristics, shared_reads):
+    read_programs = _event_source_reader(
+        host, event, discovery_context, source_zones=source_zones, source_characteristics=source_characteristics,
+    )
+    interest_context = discovery_context if event == SOURCE_MANA_TAP_EVENT and source_characteristics is None and source_zones is None else None
+    from .rules.trigger_participation_runtime import bind_trigger_observer_prevention
+    prevents = bind_trigger_observer_prevention(host, event, context, participation_sources, source_characteristics)
+    return _iter_event_observers(
+        host, participation_sources, event, read_programs, context=interest_context, prevents=prevents, shared_reads=shared_reads,
+        entrant=context.get("card") if event in {"permanent.enter", "creature.enter", "artifact.enter",
+                                                "land.enter", "enchantment.enter"} else None,
+    )
+
+
 def dispatch_semantic_event(
     host: TriggerDiscoveryHost,
     event: str,
@@ -1511,16 +1515,8 @@ def dispatch_semantic_event(
     participation_sources = _ordered_event_sources(host, sources, source_zones)
     if _no_registered_observers(host, event, participation_sources):
         return []
-    read_programs = _event_source_reader(
-        host, event, discovery_context, source_zones=source_zones, source_characteristics=source_characteristics,
-    )
-    interest_context = discovery_context if event == SOURCE_MANA_TAP_EVENT and source_characteristics is None and source_zones is None else None
-    from .rules.trigger_participation_runtime import bind_trigger_observer_prevention
-    prevents = bind_trigger_observer_prevention(host, event, context, participation_sources, source_characteristics)
-    source_programs = _iter_event_observers(
-        host, participation_sources, event, read_programs, context=interest_context, prevents=prevents, shared_reads=shared_reads,
-        entrant=context.get("card") if event in {"permanent.enter", "creature.enter", "artifact.enter",
-                                                "land.enter", "enchantment.enter"} else None,
+    source_programs = _event_observers(
+        host, event, context, discovery_context, participation_sources, source_zones, source_characteristics, shared_reads,
     )
     for source, (active_zone, characteristics, programs) in source_programs:
         evoke_item = _shared_evoke_trigger_item(host, source, event, context, characteristics=characteristics)
