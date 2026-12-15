@@ -27,6 +27,16 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await page.getByTestId("create-guest").click();
     await page.getByRole("link",{name:"Learn to play",exact:true}).click();
     const opened=page.waitForResponse(r=>r.url().endsWith("/practice/learn/"+(players===2?"duel":"table")),{timeout:105000});
+    // Capture the first playback even if rendering the initial board outlasts the clip.
+    await page.evaluate(() => {
+      const observer = new MutationObserver(() => {
+        const speaking = document.querySelector(".live-lesson [data-speaking=true]");
+        if (!speaking) return;
+        document.documentElement.dataset.firstSpeech = speaking.getAttribute("data-narration") ?? "";
+        observer.disconnect();
+      });
+      observer.observe(document.body, { subtree:true, childList:true, attributes:true, attributeFilter:["data-speaking"] });
+    });
     await page.getByRole("button",{name:players===2?"Start guided duel":"Start four-player lesson"}).click();
     const result=await opened;
     expect(result.status()).toBe(201);
@@ -58,7 +68,7 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await expect(page.locator(".guide-light")).toHaveCSS("pointer-events","none");
     await expect(page.locator("[data-guided-hand] [data-fan-face]")).toHaveCount(1);
     await expect(page.locator(".guide-light .rim").first()).toHaveAttribute("d","");
-    await expect(cue).toHaveAttribute("data-speaking","true");
+    await expect(page.locator("html")).toHaveAttribute("data-first-speech",players===2?"A1":"A1pod");
     await voice.click();
     await expect(cue).not.toHaveAttribute("data-speaking","true");
     await expect(coach).toContainText("Select a highlighted Forest");

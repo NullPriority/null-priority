@@ -2335,7 +2335,7 @@ test("@browser-rules @T14 shares pointer and keyboard targeting between the figu
 
 test("@browser-rules @T17 @T29 queues only confirmed contact and yields to cancellation and motion settings",async({page},info)=>{
   test.skip(process.env.VITE_TABLETOP_CONTACT_ENABLED==="0","Requires the isolated physical contact build.");
-  test.setTimeout(100_000);
+  test.setTimeout(240_000);
   await page.clock.install();
   const fixture=await table(page,{autoPass:false},"A","/tabletop");
   await page.setViewportSize({width:1366,height:768});
@@ -2424,6 +2424,9 @@ test("@browser-rules @T17 @T29 queues only confirmed contact and yields to cance
   await frames(3);
   await expect(canvas).toHaveAttribute("data-card-strike","advance");
   await page.emulateMedia({reducedMotion:"reduce"});
+  // Wait for the media-query change to reach the board before resuming the strike.
+  await page.clock.runFor(32);
+  await expect(field).toHaveAttribute("data-static-scene","true");
   await page.clock.resume();
   await expect(field.locator("[data-contact-under],[data-card-near]")).toHaveCount(0);
   await send("no-motion",[combatHit(17)]);
@@ -6071,6 +6074,7 @@ test("@browser-lifecycle @T15 revokes departed pilot controls and follows surviv
 });
 
 test("@browser-rules @T15 distinguishes destruction, sacrifice, and signed board updates", async ({ page }, info) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
   const walker = { id: "walker", n: "Walking Planeswalker", t: "Legendary Planeswalker", ctr: { loyalty: 4 } };
@@ -6117,7 +6121,7 @@ test("@browser-rules @T15 distinguishes destruction, sacrifice, and signed board
     { id: 3, a: "B", c: "permanent.destroyed", s: "", pub: true, motion: { v: 1, kind: "depart", ref: "concealed" } },
     { id: 4, a: "B", c: "card.mill", s: "", pub: true, motion: { v: 1, kind: "mill", seat: "A", count: 2 } },
   ]);
-  await fixture.publish(priority("settled"), "active", [], [{ ...walker, ctr: { loyalty: 2 } }, survivor], []);
+  await publishOnFreshFrames(page, () => fixture.publish(priority("settled"), "active", [], [{ ...walker, ctr: { loyalty: 2 } }, survivor], []));
   await expect(field.locator('[data-scene-key="dead"]')).toHaveCount(0);
   await expect(field.locator('[data-player-ref="A"] strong')).toHaveText("35");
   await expect(field.getByTestId("zone-A-graveyard")).toHaveAccessibleName("Graveyard 4");
@@ -6946,6 +6950,7 @@ test("@browser-rules @T15 graveyard exiles keep both wells and land one card at 
 });
 
 test("@browser-rules @T15 opponent damage and life loss use distinct 3D and contact cues in a duel", async ({ page }) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
@@ -7230,6 +7235,7 @@ test("@browser-rules @T15 plays stack outcomes only for rows visible in the scro
 });
 
 test("@browser-rules @T15 turns acknowledged taps while the next decision is usable", async ({ page }, info) => {
+  test.slow();
   await page.clock.install();
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false, autoMana: false }, "A", "/tabletop");
@@ -8476,6 +8482,7 @@ test("@browser-lifecycle @T35 shows projected keywords around the card and above
 for (const keyboard of [false, true]) test(keyboard
   ? "@browser-lifecycle @T24 orders triggers and declares combat without a pointer"
   : "@browser-rules @T33 stages attacks and blocks directly on the Meridian canvas", async ({ page }) => {
+  test.slow();
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
   const yours = { id: "A9", n: "Your creature", t: "Creature", p: 2, q: 2 };

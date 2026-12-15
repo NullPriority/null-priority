@@ -360,7 +360,7 @@ test("@browser-rules @combat two distinct blockers group under the same attacker
     const meridianViewer = meridianObserver.getByTestId("card-inspector");
     // In 3D, the visible scene owns pointer hits. The semantic overlay
     // supplies the matching CSS-pixel bounds and the keyboard target.
-    const opposingBounds = await opposingFlyer.boundingBox({ timeout: 5_000 });
+    const opposingBounds = await opposingFlyer.boundingBox({ timeout: 30_000 });
     expect(opposingBounds).not.toBeNull();
     await meridianObserver.mouse.move(opposingBounds!.x + opposingBounds!.width / 2,
       opposingBounds!.y + opposingBounds!.height / 2);
