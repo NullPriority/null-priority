@@ -69,7 +69,7 @@ test("@browser-lifecycle only administrators can open game performance and drill
       ready_to_receive_ms: 158, server_to_stream_ms: 60, request_intake_ms: 19,
       stream_schedule_ms: 3, stream_observation_ms: 49, stream_preparation_ms: 8 },
     phases: [
-      { name: "Rules execution", wall_ms: 120, cpu_ms: 80, unmapped_samples: 1,
+      { name: "Rules execution", wall_ms: 120, cpu_ms: 80, mapped_samples: 11, unmapped_samples: 1,
         spans: [{ name: "Apply rules action", wall_ms: 103, cpu_ms: 73, spans: [] }],
         stacks: [{ frames: ["quorune.service:command:458", "quorune.session:act:30"], samples: 5 }] },
       { name: "Persistence", wall_ms: 100, cpu_ms: 8, unmapped_samples: 0,
@@ -139,7 +139,7 @@ test("@browser-lifecycle only administrators can open game performance and drill
   await perf.getByRole("button", { name: "Reset zoom" }).click();
   await perf.getByRole("combobox", { name: "Breakdown" }).selectOption("sampled");
   const functionBlock = graph.getByRole("button", { name: /quorune.session:act:30/ });
-  await expect(functionBlock).toBeVisible();
+  await expect(functionBlock).toHaveAccessibleName(/quorune.session:act:30 · 110 ms/);
   await perf.getByRole("searchbox", { name: "Highlight a function" }).fill("session");
   await expect(graph.getByRole("button", { name: /quorune.service:command:458/ })).toHaveAttribute("data-dim", "true");
   await perf.getByRole("combobox", { name: "Turn", exact: true }).selectOption("3");

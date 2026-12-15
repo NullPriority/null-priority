@@ -117,6 +117,8 @@ def render_layered_type_line(values: Mapping[str, Any]) -> str:
 
 
 def _numeric(value: Any) -> int | None:
+    if value is None or type(value) is int:
+        return value
     try:
         return int(str(value))
     except (TypeError, ValueError):
@@ -124,6 +126,8 @@ def _numeric(value: Any) -> int | None:
 
 
 def _printed_stat(value: Any) -> int | None:
+    if value is None:
+        return None
     number=_numeric(value)
     if number is not None:return number
     text=str(value).replace(' ','')
@@ -173,6 +177,8 @@ def _annotation_terms(
 
 
 def _activation_models(values):
+    if type(values) in (tuple, list) and not values:
+        return ()
     models = compiled_activation_models(values)
     if models is not None:
         return models
@@ -185,19 +191,14 @@ def _base_characteristic_state(
     card_types, subtypes, supertypes = type_parts(
         str(result.get("type_line") or "")
     )
+    text = result.get("oracle_text") or ""
     return CharacteristicState(
         name=str(result.get("name", "") if card.shared_type_doors is not None else result.get("name") or card.printed_name),
         controller=card.controller,
         mana_cost=str(result.get("mana_cost") or ""),
         mana_value=float(result.get("mana_value") or 0),
-        text=str(result.get("oracle_text") or ""),
-        executable_text=str(
-            result.get(
-                "executable_oracle_text",
-                result.get("oracle_text") or "",
-            )
-            or ""
-        ),
+        text=str(text),
+        executable_text=str(result.get("executable_oracle_text", text) or ""),
         supertypes=supertypes,
         card_types=card_types,
         subtypes=subtypes,

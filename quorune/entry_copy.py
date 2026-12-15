@@ -81,9 +81,9 @@ def copiable_oracle_id(card: Any, characteristics: Mapping[str, Any] | None = No
         values = values.get("copy_overrides")
         if values is None:
             return card.oracle_id
-        if isinstance(values,Mapping) and DEFINED_TOKEN_FACES_FIELD in values:
+        if (type(values) is dict or isinstance(values, Mapping)) and DEFINED_TOKEN_FACES_FIELD in values:
             values=defined_token_current_characteristics(card,values)
-    if isinstance(values, Mapping) and COPIABLE_ORACLE_FIELD in values:
+    if (type(values) is dict or isinstance(values, Mapping)) and COPIABLE_ORACLE_FIELD in values:
         value = values[COPIABLE_ORACLE_FIELD]
         if type(value) is not str or not value:
             raise ValueError('Copiable program provenance must be one retained identity')

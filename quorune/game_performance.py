@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from collections import Counter
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from random import Random
 import sys
 from threading import Condition, Thread, get_ident
 from time import monotonic, perf_counter_ns, thread_time_ns, time_ns
@@ -13,7 +15,8 @@ from typing import Awaitable, Callable, TypeVar
 
 _T = TypeVar("_T")
 _ROOT = Path(__file__).resolve().parents[1]
-_MAX_STACKS = 32
+_RESERVOIR_SIZE = 256
+_sample_index = Random().randrange  # Independent of rules and replay randomness.
 _MAX_DEPTH = 23
 _ROOT_DEPTH = 8
 _INTERVAL = 0.005
@@ -80,18 +83,29 @@ def measure_game_work(name: str, work: Callable[..., _T], /, *args, **kwargs) ->
 
 @dataclass(slots=True)
 class GameWorkPhase(GameWorkSpan):
-    stacks: dict[tuple[str, ...], int] = field(default_factory=dict)
+    reservoir: list[tuple[str, ...]] = field(default_factory=list)
+    mapped_samples: int = 0
     unmapped_samples: int = 0
 
     def capture(self, stack: tuple[str, ...]) -> None:
-        if stack and (stack in self.stacks or len(self.stacks) < _MAX_STACKS):
-            self.stacks[stack] = self.stacks.get(stack, 0) + 1
-        else:
+        if not stack:
             self.unmapped_samples += 1
+            return
+        self.mapped_samples += 1
+        if len(self.reservoir) < _RESERVOIR_SIZE:
+            self.reservoir.append(stack)
+        else:
+            # Algorithm R gives each mapped observation equal inclusion
+            # probability, including paths first encountered late in a phase.
+            slot = _sample_index(self.mapped_samples)
+            if slot < _RESERVOIR_SIZE:
+                self.reservoir[slot] = stack
 
     def payload(self) -> dict:
+        counts = Counter(self.reservoir)
         return {**GameWorkSpan.payload(self), "unmapped_samples": self.unmapped_samples,
-                "stacks": [{"frames": frames, "samples": count} for frames, count in self.stacks.items()]}
+                "mapped_samples": self.mapped_samples,
+                "stacks": [{"frames": frames, "samples": count} for frames, count in counts.items()]}
 
 
 class GameStackSampler:

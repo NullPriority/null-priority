@@ -322,25 +322,20 @@ def dispatch_card_draw_event(
     pending: list[StackItem] = []
     context = event.semantic_context()
     dispatched = ["card.drawn"]
-    host._dispatch_semantic_event(
-        "card.drawn",
-        context,
-        trigger_batch=pending,
-    )
     if event.is_second_draw:
         dispatched.append("card.second_draw")
-        host._dispatch_semantic_event(
-            "card.second_draw",
-            context,
-            trigger_batch=pending,
-        )
     if not event.is_first_own_draw_step_draw:
         dispatched.append(DRAW_EXCEPT_FIRST_OWN_STEP_EVENT)
-        host._dispatch_semantic_event(
-            DRAW_EXCEPT_FIRST_OWN_STEP_EVENT,
-            context,
-            trigger_batch=pending,
-        )
+    # A single committed draw may emit three notifications. Never carry a
+    # frame over to the next card or through a mutating observer.
+    from .zone_trigger_processing import committed_trigger_source_reads
+    from .characteristic_read_frames import invalidate_characteristic_reads
+    with committed_trigger_source_reads(host):
+        for kind in dispatched:
+            before = len(pending)
+            host._dispatch_semantic_event(kind, context, trigger_batch=pending)
+            if len(pending) != before:
+                invalidate_characteristic_reads(host)
     enqueue_trigger_batch(host, pending)
     return tuple(dispatched)
 

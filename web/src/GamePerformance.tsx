@@ -5,7 +5,7 @@ import "./game-performance.css";
 type Match = { id: string; status: string; created_at: string; recorded: number };
 type Stack = { frames: string[]; samples: number };
 type Span = { name: string; wall_ms: number; cpu_ms?: number; spans?: Span[] };
-type Phase = Span & { unmapped_samples: number; stacks: Stack[] };
+type Phase = Span & { mapped_samples?: number; unmapped_samples: number; stacks: Stack[] };
 type Event = { id: number; turn: number; revision: number; kind: string; at_ms: number;
   wall_ms: number; queue_ms: number; phases: Phase[];
   response?: {
@@ -79,13 +79,15 @@ function aggregate(events: Event[], mode: GraphMode): Node {
         addMeasurement(root, phase);
         continue;
       }
-      const total = phase.stacks.reduce((count, stack) => count + stack.samples, phase.unmapped_samples);
+      const kept = phase.stacks.reduce((count, stack) => count + stack.samples, 0);
+      const mapped = phase.mapped_samples ?? kept; // Original profiles kept every mapped observation.
+      const total = mapped + phase.unmapped_samples;
       if (!total) {
         add(root, [phase.name], phase.wall_ms);
         continue;
       }
       for (const stack of phase.stacks) {
-        add(root, [phase.name, ...stack.frames], phase.wall_ms * stack.samples / total);
+        add(root, [phase.name, ...stack.frames], phase.wall_ms * (mapped / total) * (stack.samples / kept));
       }
       if (phase.unmapped_samples) {
         add(root, [phase.name, "Unmapped samples"], phase.wall_ms * phase.unmapped_samples / total);
@@ -127,6 +129,16 @@ function Flamegraph({ events }: { events: Event[] }) {
   const activePath = focused === tree ? [] : focus;
   const blocks = useMemo(() => layout(focused, activePath), [focused, activePath]);
   const levels = Math.max(0, ...blocks.map(block => block.depth));
+  const coverage = useMemo(() => {
+    let mapped = 0, kept = 0, missing = 0;
+    for (const event of events) for (const phase of event.phases) {
+      const count = phase.stacks.reduce((sum, row) => sum + row.samples, 0);
+      mapped += phase.mapped_samples ?? count;
+      kept += count;
+      missing += phase.unmapped_samples;
+    }
+    return { mapped, kept, missing };
+  }, [events]);
   const search = query.trim().toLowerCase();
   if (!blocks.length) return <p>No measurable server work in this selection.</p>;
 
@@ -148,6 +160,8 @@ function Flamegraph({ events }: { events: Event[] }) {
       {focused.cpu !== undefined && <> · {millis.format(focused.cpu)} ms running on its thread
         · {millis.format(Math.max(0, focused.ms - focused.cpu))} ms off-thread or waiting</>}
     </p>
+    {mode === "sampled" && <p>Selected work · {coverage.kept} retained of {coverage.mapped} mapped observations
+      {" · "}{coverage.missing} unmapped. Widths estimate elapsed time within each phase.</p>}
     <div className="game-flamegraph-plot" role="group" aria-label="Interactive server performance flamegraph"
       style={{ "--stack-rows": levels + 1 } as CSSProperties}>
       {blocks.map(({ node, path, depth, start, width }) => {

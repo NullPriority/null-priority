@@ -1286,7 +1286,7 @@ def _new_semantic_trigger_item(host, *, source, program, event, context, active_
     )
 
 
-def _source_may_observe_event(source, event, programs, *, context=None, characteristics=None):
+def _source_may_observe_event(source, event, programs, *, context=None, characteristics=None, entrant=None):
     """Retain sources with shared keywords or a potentially matching subscription."""
     if event == "permanent.enter" and is_evoked_annotation(source.annotations.get("evoked")):
         return True
@@ -1302,7 +1302,11 @@ def _source_may_observe_event(source, event, programs, *, context=None, characte
         if program.trust_level == "unresolved" or not isinstance(program.event, str):
             return True
         try:
-            matched, _, condition = _selected_event_subscription(program, event)
+            matched, self_only, condition = _selected_event_subscription(program, event)
+            # Apply the same self-only check as semantic_event_matches before
+            # evaluating global prohibitions or suspending the read frame.
+            if self_only and entrant is not None and entrant != source.ref:
+                continue
             if matched and not source_mana_tap_observer_mismatch(source, program, event, condition, context):
                 return True
         except (TypeError, ValueError, KeyError):
@@ -1337,7 +1341,8 @@ def _unrelated_copied_token_enter_observer(host, source, event, context) -> bool
     return True
 
 
-def _iter_event_observers(host, sources, event, read_programs, *, context=None, prevents=None, shared_reads=False):
+def _iter_event_observers(host, sources, event, read_programs, *, context=None, prevents=None,
+                          shared_reads=False, entrant=None):
     if event in {"card.drawn", "card.second_draw", DRAW_EXCEPT_FIRST_OWN_STEP_EVENT}:
         # Draw observers are read from the same committed state before any
         # trigger usage, pending control duration, or stack writes.
@@ -1345,7 +1350,8 @@ def _iter_event_observers(host, sources, event, read_programs, *, context=None, 
             observations = [(source, read_programs(source)) for source in sources]
         for source, (active_zone, characteristics, programs) in observations:
             if _source_may_observe_event(source, event, programs) and not (prevents and prevents(source, active_zone, characteristics)):
-                yield source, (active_zone, characteristics, programs)
+                with release_characteristic_reads(host):
+                    yield source, (active_zone, characteristics, programs)
         return
 
     remaining = iter(sources)
@@ -1354,7 +1360,7 @@ def _iter_event_observers(host, sources, event, read_programs, *, context=None, 
             for source in remaining:
                 active_zone, characteristics, programs = read_programs(source)
                 if _source_may_observe_event(
-                    source, event, programs, context=context, characteristics=characteristics,
+                    source, event, programs, context=context, characteristics=characteristics, entrant=entrant,
                 ):
                     prevented = prevents is not None and prevents(source, active_zone, characteristics)
                     break
@@ -1513,6 +1519,8 @@ def dispatch_semantic_event(
     prevents = bind_trigger_observer_prevention(host, event, context, participation_sources, source_characteristics)
     source_programs = _iter_event_observers(
         host, participation_sources, event, read_programs, context=interest_context, prevents=prevents, shared_reads=shared_reads,
+        entrant=context.get("card") if event in {"permanent.enter", "creature.enter", "artifact.enter",
+                                                "land.enter", "enchantment.enter"} else None,
     )
     for source, (active_zone, characteristics, programs) in source_programs:
         evoke_item = _shared_evoke_trigger_item(host, source, event, context, characteristics=characteristics)

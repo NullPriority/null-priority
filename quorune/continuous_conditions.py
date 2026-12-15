@@ -28,6 +28,23 @@ class OwnerRelativeConditionSource:
     def controller(self):
         return self.source.owner
 
+    # These fields are queried on every pass over graveyard sources.
+    @property
+    def oracle_id(self):
+        return self.source.oracle_id
+
+    @property
+    def object_id(self):
+        return self.source.object_id
+
+    @property
+    def zone(self):
+        return self.source.zone
+
+    @property
+    def annotations(self):
+        return self.source.annotations
+
     def __getattr__(self, field):
         return getattr(self.source, field)
 

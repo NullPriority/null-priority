@@ -210,6 +210,26 @@ class GamePerformanceSamplerTests(unittest.TestCase):
         self.assertEqual(f"quorune.fixture:call_{_MAX_DEPTH * 2 - 1}:1", frames[-1])
         self.assertIn("[intermediate frames omitted]", frames)
 
+    def test_sampler_keeps_late_hot_paths_and_counts_missing_frames_separately(self):
+        from random import Random
+        from quorune.game_performance import GameWorkPhase, _RESERVOIR_SIZE
+
+        phase = GameWorkPhase("Rules")
+        for n in range(_RESERVOIR_SIZE):
+            phase.capture((str(n),))
+        self.assertEqual(_RESERVOIR_SIZE, len(phase.payload()["stacks"]))
+        with patch("quorune.game_performance._sample_index", Random(582).randrange):
+            for n in range(_RESERVOIR_SIZE, 5000):
+                phase.capture((str(n),))
+            for _ in range(5000):
+                phase.capture(("late",))
+        phase.capture(())
+        data = phase.payload()
+        self.assertEqual((10000, 1), (data["mapped_samples"], data["unmapped_samples"]))
+        counts = {row["frames"]: row["samples"] for row in data["stacks"]}
+        self.assertEqual(_RESERVOIR_SIZE, sum(counts.values()))
+        self.assertAlmostEqual(0.5, counts[("late",)] / _RESERVOIR_SIZE, delta=0.1)
+
     def test_profiles_exact_nested_wait_and_samples_only_code_labels(self):
         from time import perf_counter
 
