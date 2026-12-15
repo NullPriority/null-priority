@@ -87,7 +87,7 @@ for (const review of [false, true]) {
       await expect(page.getByText("Practice review response")).toBeVisible();
     } else await expect(ask).toHaveCount(0);
     await page.getByText("View tagged list").click();
-    await expect(page.getByLabel("Completed deck list")).toHaveValue(/36 Mountain #Land/);
+    await expect(page.getByLabel("Completed deck list")).toHaveValue(/36 Mountain \(woe\) 265 #Land/i);
     expect(requests).toEqual([api + "codex", api + "check", ...(review ? [api + "codex/review"] : [])]);
     await button(/Finish →/).click();
     await expect(page.getByRole("link", { name: "Tutorials", exact: true })).toBeVisible();

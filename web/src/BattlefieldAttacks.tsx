@@ -130,7 +130,7 @@ export function useBattlefieldAttacks(
     const next = { ...staged };
     const group = draggedSource && !pending.includes(draggedSource) ? [draggedSource] : pending;
     for (const ref of group) if (rows.get(ref)?.includes(target)) next[ref]=target;
-    stage(next, "", "staged");
+    stage(next, "", current.bulk ? "staged" : undefined);
   }
 
   function choose(ref: string, keyboard = false) {

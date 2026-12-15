@@ -6559,7 +6559,7 @@ test.describe("Meridian touch", () => {
     await page.touchscreen.tap(position.x + position.width / 2, position.y + position.height / 2);
     const sheet = page.locator("#meridian-table-panel");
     await expect(sheet).toHaveAccessibleName("Card viewer panel");
-    const use = sheet.getByRole("button", { name: "Use Touch Relic" });
+    const use = sheet.getByRole("button", { name: /^Activate relic/ });
     await expect(use).toBeEnabled();
     expect(fixture.commands).toHaveLength(0);
     await use.tap();
@@ -8823,6 +8823,7 @@ test("@browser-rules @T33 only prompts for editable combat damage and retains fo
 });
 
 for (const renderer of ["dom", "webgl"]) test(`@browser-rules @T33 drags combat assignments and preserves attack groups on ${renderer}`, async ({ page }) => {
+  if (renderer === "webgl") test.slow();
   await page.setViewportSize({ width: 1366, height: 768 });
   if (renderer === "dom") await page.addInitScript(id =>
     localStorage.setItem("np:tabletop:v1:" + id, JSON.stringify({ scene: false })), guestId);

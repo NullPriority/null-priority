@@ -55,6 +55,7 @@ test("@browser-rules @T33 pays an actual Norn's Annex attack cost through Meridi
     const body = attacker.getByTestId("own-battlefield").getByRole("button", { name: /^Inspect Raging Goblin/ });
     const ref = await body.getAttribute("data-card-ref");
     await body.press("Enter");
+    await attacker.getByTestId("player-A").getByRole("button", { name: /^Seat A,/ }).press("Enter");
     const payment = form.getByRole("combobox", { name: /Norn's Annex/ });
     await expect(payment.getByRole("option", { name: "Pay 2 life" })).toHaveCount(1);
     await choice.press("Enter");

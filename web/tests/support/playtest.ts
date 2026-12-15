@@ -126,6 +126,15 @@ export function boardCard(page: Page, name: string) {
 
 export async function submitSingleCleanupDiscard(pages: readonly Page[]): Promise<boolean> {
   for (const page of pages) {
+    const direct = page.locator("[data-meridian-hand-choice]").filter({ hasText: "Select 1 card to discard" });
+    if (await direct.isVisible()) {
+      const submit = direct.getByTestId("submit-choice");
+      if (!(await submit.isEnabled())) {
+        await page.getByTestId("tabletop-hand").getByRole("button", { name: / · Hand/ }).first().press("Enter");
+      }
+      await clickMove(page, submit);
+      return true;
+    }
     const form = page.locator('[data-testid="decision-panel"][data-decision-kind="cleanup.discard"]')
       .getByTestId("contextual-decision");
     const submit = form.getByTestId("submit-choice");

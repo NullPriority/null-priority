@@ -377,18 +377,18 @@ test("@browser-rules @combat two distinct blockers group under the same attacker
     await expect(flyer.getByTestId("card-current-stats")).toHaveText("0/2");
     await flyer.hover();
     await expect(host.getByTestId("hover-card-preview")).toContainText("Current 0/2");
-    await expect(host.getByTestId("hover-card-preview")).toContainText("1 damage marked");
+    await expect(host.getByTestId("hover-card-preview")).toContainText("−1 combat · B");
     await expect(opposingFlyer).toHaveAttribute("data-marked-damage", "1");
-    await expect(meridianPreview).toContainText("1 damage marked");
-    await expect(meridianViewer).toContainText("1 damage marked");
+    await expect(meridianPreview).toContainText("−1 combat · B");
+    await expect(meridianViewer).toContainText("−1 combat · B");
     expect(await viewRevision(attacker)).toBe(damageRevision);
     await evidence(meridianObserver, info, "meridian-marked-damage-with-current-stats");
 
     await clickMove(attacker, attacker.getByTestId("action-pass"));
     await expect(marked).toHaveCount(0);
     await expect(meridianPreview).toContainText("Current 0/2");
-    await expect(meridianPreview.getByText("1 damage marked")).toHaveCount(0);
-    await expect(meridianViewer.getByText("1 damage marked")).toHaveCount(0);
+    await expect(meridianPreview.getByText("−1 combat · B")).toHaveCount(0);
+    await expect(meridianViewer.getByText("−1 combat · B")).toHaveCount(0);
     await expect(flyer.getByTestId("card-current-stats")).toHaveText("0/2");
   } finally {
     await Promise.all(contexts.map((context) => context.close()));

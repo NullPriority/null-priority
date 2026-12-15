@@ -637,16 +637,12 @@ test("@browser-rules @T03 @T05 drops a physical land and stages a targeted spell
     await expect(draft.getByText("1 selected", { exact: true })).toBeVisible();
     expect(posts()).toBe(beforeCast);
     await expect(draft.getByRole("button", { name: "Cast spell", exact: true })).toBeInViewport({ ratio: 1 });
-    // Follow the settled hand card, even when there is no further pointer input.
-    const settled = caster.getByTestId("tabletop-hand").getByRole("button", { name: /^Lightning Bolt, A · Hand/ });
-    await expect(settled).toBeVisible();
-    await settled.locator("[data-fan-face]").evaluate(async face => {
-      await new Promise(requestAnimationFrame);
-      await Promise.allSettled(face.getAnimations().map(animation => animation.finished));
-    });
+    // The spell stays at its drop position while the player picks targets.
+    const flight = caster.locator("[data-flight-ref]");
+    await expect(flight).toBeVisible();
     const layer = caster.getByTestId("target-arrow-layer");
     await expect.poll(() => layer.evaluate((node: HTMLCanvasElement) => {
-      const source = document.querySelector('[data-fan-face="' + CSS.escape(node.dataset.sourceRef!) + '"]');
+      const source = document.querySelector('[data-flight-ref="' + CSS.escape(node.dataset.sourceRef!) + '"]');
       const portrait = document.querySelector('[data-meridian-avatar="B"]');
       const context = node.getContext("2d");
       if (!source || !portrait || !context) return false;

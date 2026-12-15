@@ -260,7 +260,7 @@ export function Fan<Entry extends FanEntry>({
     // The painted face under the pointer owns that overlap, including while
     // cards are spreading. Only the overflow hand uses proportional scrubbing.
     const face = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-fan-face]") : null;
-    if (face && field.contains(face) && face.dataset.fanFace) {
+    if ((spread || now.y - rect.top < stripTop) && face && field.contains(face) && face.dataset.fanFace) {
       setHovered(face.dataset.fanFace);
       return;
     }
