@@ -1,3 +1,4 @@
+import { rulesAction, rulesCards } from "./deckFeedback";
 import type { CardDataMismatch, CardSourceExcerpt, Seat } from "./api";
 
 function changeSummary(comparison: CardDataMismatch["comparison"]): string {
@@ -68,12 +69,12 @@ export function DeckReadiness({ deck }: { deck: NonNullable<Seat["deck"]> }) {
   const support = deck.preflight;
   const status = deck.format_legality.status;
   const preview = status === "preview_override_confirmed";
-  const cardCount = support?.affected_card_count ?? 0;
-  const affected = support?.affected_cards ?? [];
+  const affected = rulesCards(support);
+  const cardCount = affected.length;
   const blockers = support?.data_integrity_blockers ?? [];
   const mismatchCount = new Set(blockers.map(({ oracle_id }) => oracle_id)).size;
   const dataIssue = support?.data_integrity_issue;
-  const cardLabel = `${cardCount} ${cardCount === 1 ? "card needs" : "cards need"} review`;
+  const cardLabel = `${cardCount} unsupported ${cardCount === 1 ? "card" : "cards"}`;
   const behaviorReady = support?.card_behavior_ready ?? support?.trusted_only_ready;
   return <section className="deck-review-result" aria-label="Your deck checks">
     <dl className="deck-review-summary">
@@ -82,23 +83,23 @@ export function DeckReadiness({ deck }: { deck: NonNullable<Seat["deck"]> }) {
       {dataIssue ? <div><dt>Match readiness</dt><dd>Draft saved for review</dd></div> : <>
         <div><dt>Card data</dt><dd>{support ? "Passed deck data check" : "Run the deck checks"}</dd></div>
         <div><dt>Card behavior</dt><dd>{behaviorReady ? "Passed current checks" : "Needs review"}</dd></div>
-        <div><dt>Match readiness</dt><dd>{support?.programs_ready === false ? "Blocked until the deck passes review"
+        <div><dt>Match readiness</dt><dd>{support?.programs_ready === false ? "Replace unsupported cards to play"
           : support?.programs_ready || support?.trusted_only_ready ? "Ready" : "Submitted with review items"}</dd></div>
       </>}
     </dl>
     {dataIssue && <div className="deck-data-review">
       <h3>{mismatchCount ? `${mismatchCount} ${mismatchCount === 1 ? "card needs" : "cards need"} a card data review`
         : "Card data needs review"}</h3>
-      <p>The current card data differs from the data used to verify these cards.</p>
+      <p>The card text or rulings changed since verification. Replace these cards and recheck, or wait for verification.</p>
       {blockers.map((blocker) => <CardDataReview key={blocker.diagnostic_id} mismatch={blocker} />)}
     </div>}
-    {support?.format_verification_pending && !dataIssue && <p>Some rules in this format are still awaiting verification.</p>}
-    {affected.length > 0 && <details>
+    {support?.format_verification_pending && !dataIssue && !cardCount && <p>Some rules in this format are still awaiting verification.</p>}
+    {affected.length > 0 && <details open>
       <summary>{cardLabel}</summary>
+      {support?.programs_ready === false && <p>{rulesAction}</p>}
       <ul>{affected.map((card) => <li key={card.name}>
-        <strong>{card.name}</strong> · {card.reasons.join(", ")}
+        <strong>{card.name}</strong>{card.reasons.length > 0 && " · " + card.reasons.join(", ")}
       </li>)}</ul>
-      {cardCount > affected.length && <p>Showing {affected.length} of {cardCount} cards that need review.</p>}
     </details>}
   </section>;
 }

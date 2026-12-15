@@ -110,7 +110,10 @@ export function RoomView({
   const deckSubmission = useRef(false);
   const busy = roomBusy;
   const deckBusy = roomBusy || checkingDeck;
-  const startBusy = deckBusy || codexSetupBusy;
+  const [reconnecting, setReconnecting] = useState(false);
+  const startHold = room.restarting ? "Server update in progress. Your lobby is saved. Start will return automatically."
+    : reconnecting ? "Reconnecting to the server. Start will return when the lobby reconnects." : "";
+  const startBusy = deckBusy || codexSetupBusy || Boolean(startHold);
   const [legalityReview, setLegalityReview] = useState<LegalityConfirmationRequired | null>(null);
   const [nextPlayerCount, setNextPlayerCount] = useState<2 | 4>(initial.seat_count);
   const [firstPlayer, setFirstPlayer] = useState<StartingPlayer>("random");
@@ -290,17 +293,14 @@ export function RoomView({
     let stopped = false;
     let timer = 0;
     let delay = 750;
-    let startupWaiting = false;
+
     async function pollRoom() {
       if (stopped) return;
       let continuePolling = true;
       try {
         const result = await api.room(room.room_id);
         delay = 750;
-        if (startupWaiting) {
-          startupWaiting = false;
-          setMessage("");
-        }
+        if (!stopped) setReconnecting(false);
         if (result.room.status === "closed") {
           continuePolling = false;
           if (!stopped) onLeave();
@@ -315,11 +315,9 @@ export function RoomView({
         if (caught instanceof ApiError && (caught.status === 403 || caught.status === 404)) {
           continuePolling = false;
           if (!stopped) onLeave();
-        } else if (!stopped && caught instanceof ApiError && caught.status === 503) {
-          startupWaiting = true;
-          delay = Math.min(delay * 2, 5000);
-          setMessageKind("warning");
-          setMessage("The server is finishing its card-data startup check. Room updates will resume automatically.");
+        } else if (!stopped && (caught instanceof TypeError || (caught instanceof ApiError && caught.status >= 500))) {
+          setReconnecting(true);
+          delay = Math.min(delay * 2, 3000);
         } else if (!stopped) {
           delay = Math.min(delay * 2, 5000);
           setMessageKind("error");
@@ -436,7 +434,7 @@ export function RoomView({
         setSavedDecks((decks) => [{ id, name, commanders }, ...decks.filter((deck) => deck.id !== id)]);
       }
       if (result.preflight.programs_ready === false && !result.preflight.data_integrity_issue) {
-        setMessage("This deck needs trusted card programs. Replace the flagged cards, then check the deck again.");
+        setMessage("Some cards lack verified rules support. See your deck checks for the full list.");
         setMessageKind("warning");
         if (!submittedFollow) await loadDeckForEditing();
       } else if (result.preflight.data_integrity_issue) {
@@ -510,6 +508,7 @@ export function RoomView({
   }
 
   async function start(useReviewedCardData = false) {
+    if (startHold) return;
     setBusy(true);
     try {
       const result = await api.start(room.room_id, {
@@ -589,7 +588,9 @@ export function RoomView({
             <small>{seat.deck?.name ?? "No deck submitted"}</small>
           </div>
           <span className={`seat-state ${seat.ready ? "ready" : "waiting"}`}><i aria-hidden="true" />
-            {seat.ready ? "Deck submitted" : seat.deck ? "Deck needs review" : seat.guest_id || seat.codex ? "Choosing a deck" : "Open"}
+            {seat.ready ? "Deck submitted" : seat.deck ? seat.mine && seat.deck.preflight?.programs_ready === false
+              ? seat.deck.preflight.data_integrity_issue ? "Card data changed" : "Unsupported cards"
+              : "Deck needs review" : seat.guest_id || seat.codex ? "Choosing a deck" : "Open"}
           </span>
           {owner && (seat.guest_id || seat.codex) && !seat.mine && (
             <button type="button" className="seat-remove" data-testid={`remove-seat-${seat.seat}`} disabled={busy} onClick={() => void removeSeat(seat.seat, seat.removal_token)}>Remove</button>
@@ -806,10 +807,10 @@ export function RoomView({
         <div className="start-bar">
           <div className="readiness-copy">
             <strong>{readyCount} of {requiredDeckCount} decks ready</strong>
-            <span>{allReady ? "You can start the game."
+            <span role={startHold ? "status" : undefined}>{startHold || (allReady ? "You can start the game."
               : !enoughPlayers ? `At least ${minimumPlayers} players must join.`
-              : allDecksSubmitted ? "A submitted deck needs review before play."
-              : "Each seated player needs to submit a deck."}</span>
+              : allDecksSubmitted ? room.needs_deck_repair ? "A player needs to replace unsupported cards." : "A submitted deck needs review before play."
+              : "Each seated player needs to submit a deck.")}</span>
           </div>
           <div className="readiness-meter" aria-hidden="true"><span style={{ width: `${readyCount / requiredDeckCount * 100}%` }} /></div>
           <div className="room-start-actions">
@@ -819,7 +820,9 @@ export function RoomView({
                 {occupiedSeats.map((seat) => <option key={seat.seat} value={seat.seat}>Seat {seat.seat} · {seat.display_name}</option>)}
               </select>
             </label>
-            <button data-testid="start-game" disabled={startBusy || invalidStartingLife || !allReady} onClick={() => void start()}>{room.seat_count === 2 ? "Start duel" : "Start game"}</button>
+            <span title={startHold || undefined} tabIndex={startHold ? 0 : undefined} aria-label={startHold || undefined}>
+              <button data-testid="start-game" title={startHold || undefined} disabled={startBusy || invalidStartingLife || !allReady} onClick={() => void start()}>{room.seat_count === 2 ? "Start duel" : "Start game"}</button>
+            </span>
           </div>
           <details className="advanced-start-settings">
             <summary>Advanced settings</summary>
@@ -835,7 +838,7 @@ export function RoomView({
             <summary>Use earlier card data</summary>
             <div>
               <p>Start this match using one retained version of the card data for the whole table. Every submitted deck must pass its checks with that version.</p>
-              <button type="button" className="quiet-button" disabled={busy || invalidStartingLife} onClick={() => void start(true)}>
+              <button type="button" className="quiet-button" title={startHold || undefined} disabled={startBusy || invalidStartingLife} onClick={() => void start(true)}>
                 {busy ? "Checking decks…" : "Start with earlier card data"}
               </button>
             </div>

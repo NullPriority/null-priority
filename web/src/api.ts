@@ -541,6 +541,7 @@ export interface Room {
   spectator: boolean;
   seats: Seat[];
   needs_deck_repair?: boolean;
+  restarting?: boolean;
   rule_zero?: RoomRuleZero;
   spectator_delay_seconds?: number;
   join_requests?: { id: string; display_name: string }[];

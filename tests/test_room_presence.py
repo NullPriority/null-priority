@@ -251,6 +251,23 @@ class RoomPresenceTests(unittest.TestCase):
         self.assertEqual("B", next(row["seat"] for row in self.store.join_room(
             target_id, invite_code=independent_code, seat="B")["seats"] if row["mine"]))
 
+    def test_release_handoff_reserves_room_and_blocks_starts_until_expiry(self):
+        owner, _ = self.player("Host")
+        room, _ = self.room(owner, seats=2)
+        before = self.store.room(room, owner)
+        self.assertNotIn("restarting", before)
+        with self.store._connection(write=True) as db:
+            db.execute("INSERT INTO release_handoff VALUES(1, unixepoch() + 60)")
+        self.assertTrue(self.store.room(room, owner)["restarting"])
+        with self.assertRaisesRegex(StoreConflict, "Server update"):
+            self.store.start_spec(room, owner)
+        with self.store._connection(write=True) as db:
+            db.execute("UPDATE release_handoff SET expires_at = unixepoch() - 1")
+        reopened = self.store.room(room, owner)
+        self.assertNotIn("restarting", reopened)
+        self.assertEqual(before["seats"], reopened["seats"])
+        self.assertEqual("open", reopened["status"])
+
     def test_lease_renews_for_seated_humans_and_closes_only_unstarted_rooms(self):
         host_id, host = self.player("Host")
         watcher_id, _ = self.player("Watcher")

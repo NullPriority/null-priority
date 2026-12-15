@@ -41874,7 +41874,7 @@
       ]
     },
     "production": {
-      "file_count": 4609,
+      "file_count": 4610,
       "largest_functions_and_methods": [
         {
           "end_line": 1900,
@@ -42207,7 +42207,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 732247,
+      "logical_lines": 732269,
       "methods": {
         "dunder": 1598,
         "private": 1506,
@@ -42912,8 +42912,8 @@
           "file": "web/src/api.ts",
           "functions_and_methods": null,
           "language": "web",
-          "logical_lines": 1044,
-          "physical_lines": 1113
+          "logical_lines": 1045,
+          "physical_lines": 1114
         },
         {
           "file": "quorune/rules/public_zone_move_capability_shapes.py",
@@ -43269,8 +43269,8 @@
           "file": "web/src/RoomView.tsx",
           "functions_and_methods": null,
           "language": "web",
-          "logical_lines": 820,
-          "physical_lines": 851
+          "logical_lines": 822,
+          "physical_lines": 854
         },
         {
           "file": "quorune/destruction.py",
@@ -50840,6 +50840,13 @@
           "physical_lines": 157
         },
         {
+          "file": "web/src/DeckWorkspaceOverview.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 149,
+          "physical_lines": 153
+        },
+        {
           "file": "web/src/artwork-template-management.css",
           "functions_and_methods": null,
           "language": "web",
@@ -51076,13 +51083,6 @@
           "language": "python",
           "logical_lines": 144,
           "physical_lines": 168
-        },
-        {
-          "file": "web/src/DeckWorkspaceOverview.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 144,
-          "physical_lines": 148
         },
         {
           "file": "web/src/tabletop/battlefieldCounters.module.css",
@@ -52814,6 +52814,13 @@
           "physical_lines": 159
         },
         {
+          "file": "server/room_projection.py",
+          "functions_and_methods": 5,
+          "language": "python",
+          "logical_lines": 122,
+          "physical_lines": 164
+        },
+        {
           "file": "quorune/all_player_turn_rule_model.py",
           "functions_and_methods": 13,
           "language": "python",
@@ -52854,13 +52861,6 @@
           "language": "python",
           "logical_lines": 121,
           "physical_lines": 138
-        },
-        {
-          "file": "server/room_projection.py",
-          "functions_and_methods": 5,
-          "language": "python",
-          "logical_lines": 121,
-          "physical_lines": 162
         },
         {
           "file": "web/src/TurnStatus.tsx",
@@ -55145,6 +55145,13 @@
           "physical_lines": 114
         },
         {
+          "file": "web/src/DeckReadiness.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 101,
+          "physical_lines": 105
+        },
+        {
           "file": "web/src/DeckWorkspaceShare.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -55220,13 +55227,6 @@
           "language": "python",
           "logical_lines": 100,
           "physical_lines": 106
-        },
-        {
-          "file": "web/src/DeckReadiness.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 100,
-          "physical_lines": 104
         },
         {
           "file": "web/src/deck-primer.css",
@@ -64581,6 +64581,13 @@
           "physical_lines": 62
         },
         {
+          "file": "server/site_controls.py",
+          "functions_and_methods": 7,
+          "language": "python",
+          "logical_lines": 51,
+          "physical_lines": 72
+        },
+        {
           "file": "web/src/ArtworkHover.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -65573,13 +65580,6 @@
           "language": "python",
           "logical_lines": 47,
           "physical_lines": 59
-        },
-        {
-          "file": "server/site_controls.py",
-          "functions_and_methods": 7,
-          "language": "python",
-          "logical_lines": 47,
-          "physical_lines": 68
         },
         {
           "file": "web/src/tabletop/motion/planTapMotion.ts",
@@ -74227,6 +74227,13 @@
           "physical_lines": 14
         },
         {
+          "file": "web/src/deckFeedback.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 8,
+          "physical_lines": 11
+        },
+        {
           "file": "web/src/tabletop/scene/atlas/gutter.ts",
           "functions_and_methods": null,
           "language": "web",
@@ -74875,7 +74882,7 @@
           "physical_lines": 1879
         }
       ],
-      "physical_lines": 832360,
+      "physical_lines": 832387,
       "python_file_count": 4011,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -74894,7 +74901,7 @@
         ]
       },
       "top_level_functions": 22622,
-      "web_file_count": 598
+      "web_file_count": 599
     },
     "runtime_oracle_text_access": {
       "accesses": [
@@ -132608,7 +132615,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "82af54d1a2a86a3089662eb6063eef1711463f1688e83312ded3ebef0624c4cf",
+      "fingerprint": "d615b09e4d36a2d22eb474c7fdec7dae6e7704c8601baa0f2b799770e388a1df",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -133435,7 +133442,7 @@
   },
   "tests": {
     "browser": {
-      "node_unit_cases": 263,
+      "node_unit_cases": 264,
       "playwright_e2e_journeys": 474
     },
     "mutation_testing": {
@@ -133467,15 +133474,15 @@
       "named_deterministic_fuzz_cases": 1
     },
     "python": {
-      "conventional_ast_cases": 25565,
-      "discovered_total": 28874,
+      "conventional_ast_cases": 25566,
+      "discovered_total": 28875,
       "generated_rule_conformance_cases": 3309,
       "named_cross_cutting_counts": {
         "compiler_named": 532,
         "fuzz_named": 1,
         "privacy_or_projection_named": 262,
         "replay_named": 1599,
-        "server_named": 191
+        "server_named": 192
       },
       "reconciles": true,
       "test_files": 2485

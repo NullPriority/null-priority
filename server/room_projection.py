@@ -35,7 +35,8 @@ def room_deck_editor_source(
 def room_projection_row(connection: sqlite3.Connection, room_id: str) -> sqlite3.Row | None:
     return connection.execute(
         """
-        SELECT room.*, owner.revoked_at IS NOT NULL AND owner.is_system_account = 0 AS owner_deleted,
+        SELECT room.*, EXISTS(SELECT 1 FROM release_handoff WHERE expires_at > unixepoch()) AS restarting,
+               owner.revoked_at IS NOT NULL AND owner.is_system_account = 0 AS owner_deleted,
                lease.expires_at AS lobby_expires, checklist.room_id AS rule_zero_room_id,
                checklist.bracket, checklist.proxy_policy, checklist.house_rules, checklist.expected_minutes,
                delay.delay_seconds AS spectator_delay_seconds
@@ -149,6 +150,7 @@ def project_room(
         "room_id": room_id,
         "owner_guest_id": "" if redact_spectator or room["owner_deleted"] else str(room["owner_guest_id"]),
         "visibility": str(room["visibility"]),
+        **({"restarting": True} if room["restarting"] and room["status"] == "open" else {}),
         "status": "closed" if expired else str(room["status"]),
         "format_profile": str(room["format_profile"]),
         "seat_count": int(room["seat_count"]),

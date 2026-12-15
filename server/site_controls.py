@@ -19,6 +19,8 @@ def initialize(db: sqlite3.Connection) -> None:
         singleton INTEGER PRIMARY KEY CHECK(singleton=1),
         closed INTEGER NOT NULL DEFAULT 0, frozen INTEGER NOT NULL DEFAULT 0)""")
     db.execute("INSERT OR IGNORE INTO site_controls(singleton) VALUES(1)")
+    db.execute("""CREATE TABLE IF NOT EXISTS release_handoff (
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1), expires_at INTEGER NOT NULL)""")
     db.execute("CREATE TABLE IF NOT EXISTS creation_events (kind TEXT, owner TEXT, at REAL)")
 
 
@@ -28,6 +30,8 @@ def controls(db: sqlite3.Connection) -> dict[str, bool]:
 
 
 def require_open(db: sqlite3.Connection) -> None:
+    if db.execute("SELECT 1 FROM release_handoff WHERE expires_at > unixepoch()").fetchone():
+        raise StoreConflict("Server update in progress. Your lobby is saved. Start will return automatically.")
     state = controls(db)
     if state["closed"] or state["frozen"]:
         raise StoreConflict("New matches are temporarily disabled by the administrator.")
