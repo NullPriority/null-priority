@@ -3092,12 +3092,12 @@
           "classification": "rules_value",
           "file": "quorune/characteristic_evaluation.py",
           "flow_id": "card-identity-flow:f48fb2eeb46123c8ff70",
-          "line": 189,
+          "line": 196,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "printed_name",
           "source_kind": "attribute",
-          "source_line": 189,
+          "source_line": 196,
           "symbol": "_base_characteristic_state"
         },
         {
@@ -3164,12 +3164,12 @@
           "classification": "rules_value",
           "file": "quorune/characteristic_read_frames.py",
           "flow_id": "card-identity-flow:a3bc6dc90382352747ba",
-          "line": 165,
+          "line": 173,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 165,
+          "source_line": 173,
           "symbol": "_prepare_oracle_candidate_miss"
         },
         {
@@ -3572,24 +3572,24 @@
           "classification": "compiler_binding",
           "file": "quorune/compiled_ability_fragments.py",
           "flow_id": "card-identity-flow:5fba6cf053bbdda9a9b2",
-          "line": 68,
+          "line": 72,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "active_face",
           "source_kind": "getattr",
-          "source_line": 68,
+          "source_line": 72,
           "symbol": "_face_id"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/compiled_ability_fragments.py",
           "flow_id": "card-identity-flow:d14297944e77fd7910a7",
-          "line": 69,
+          "line": 73,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "active_face",
           "source_kind": "attribute",
-          "source_line": 69,
+          "source_line": 73,
           "symbol": "_face_id"
         },
         {
@@ -5763,6 +5763,18 @@
           "source_kind": "attribute",
           "source_line": 40,
           "symbol": "CompositionObjectSnapshot.__post_init__"
+        },
+        {
+          "classification": "rules_value",
+          "file": "quorune/continuous_conditions.py",
+          "flow_id": "card-identity-flow:27c3eed4e288c3bde2c4",
+          "line": 34,
+          "selector": null,
+          "sink_kind": "identity_as_data",
+          "source_field": "oracle_id",
+          "source_kind": "attribute",
+          "source_line": 34,
+          "symbol": "OwnerRelativeConditionSource.oracle_id"
         },
         {
           "classification": "rules_value",
@@ -19092,9 +19104,9 @@
           "generated_provenance": 15,
           "reviewed_historical_compatibility": 1,
           "reviewed_override": 7,
-          "rules_value": 1012
+          "rules_value": 1013
         },
-        "classified_flow_count": 1582,
+        "classified_flow_count": 1583,
         "prohibited_identity_dispatch_count": 0
       },
       "external_dependencies": {
@@ -42161,12 +42173,12 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 730609,
+      "logical_lines": 730670,
       "methods": {
         "dunder": 1597,
         "private": 1506,
-        "public": 6511,
-        "total": 9614
+        "public": 6517,
+        "total": 9620
       },
       "modules": [
         {
@@ -42247,6 +42259,13 @@
           "physical_lines": 1593
         },
         {
+          "file": "quorune/trigger_discovery.py",
+          "functions_and_methods": 46,
+          "language": "python",
+          "logical_lines": 1498,
+          "physical_lines": 1649
+        },
+        {
           "file": "quorune/semantic_choices/intent_replacement.py",
           "functions_and_methods": 24,
           "language": "python",
@@ -42259,13 +42278,6 @@
           "language": "python",
           "logical_lines": 1496,
           "physical_lines": 1558
-        },
-        {
-          "file": "quorune/trigger_discovery.py",
-          "functions_and_methods": 45,
-          "language": "python",
-          "logical_lines": 1495,
-          "physical_lines": 1645
         },
         {
           "file": "quorune/rules/casting/commit.py",
@@ -42964,8 +42976,8 @@
           "file": "quorune/characteristic_evaluation.py",
           "functions_and_methods": 30,
           "language": "python",
-          "logical_lines": 947,
-          "physical_lines": 1042
+          "logical_lines": 948,
+          "physical_lines": 1043
         },
         {
           "file": "quorune/targets.py",
@@ -43052,6 +43064,13 @@
           "physical_lines": 988
         },
         {
+          "file": "quorune/continuous_conditions.py",
+          "functions_and_methods": 20,
+          "language": "python",
+          "logical_lines": 900,
+          "physical_lines": 953
+        },
+        {
           "file": "quorune/replacement_decisions.py",
           "functions_and_methods": 24,
           "language": "python",
@@ -43064,13 +43083,6 @@
           "language": "python",
           "logical_lines": 895,
           "physical_lines": 941
-        },
-        {
-          "file": "quorune/continuous_conditions.py",
-          "functions_and_methods": 16,
-          "language": "python",
-          "logical_lines": 888,
-          "physical_lines": 936
         },
         {
           "file": "quorune/mana.py",
@@ -43430,18 +43442,18 @@
           "physical_lines": 786
         },
         {
+          "file": "quorune/continuous_effects.py",
+          "functions_and_methods": 18,
+          "language": "python",
+          "logical_lines": 721,
+          "physical_lines": 791
+        },
+        {
           "file": "quorune/semantic_runtime/draw_replacements.py",
           "functions_and_methods": 24,
           "language": "python",
           "logical_lines": 721,
           "physical_lines": 793
-        },
-        {
-          "file": "quorune/continuous_effects.py",
-          "functions_and_methods": 18,
-          "language": "python",
-          "logical_lines": 720,
-          "physical_lines": 789
         },
         {
           "file": "server/data.py",
@@ -44564,6 +44576,13 @@
           "physical_lines": 497
         },
         {
+          "file": "quorune/characteristic_read_frames.py",
+          "functions_and_methods": 35,
+          "language": "python",
+          "logical_lines": 458,
+          "physical_lines": 576
+        },
+        {
           "file": "quorune/compiler/public_state_fact_queries.py",
           "functions_and_methods": 12,
           "language": "python",
@@ -44625,13 +44644,6 @@
           "language": "python",
           "logical_lines": 451,
           "physical_lines": 513
-        },
-        {
-          "file": "quorune/characteristic_read_frames.py",
-          "functions_and_methods": 32,
-          "language": "python",
-          "logical_lines": 450,
-          "physical_lines": 565
         },
         {
           "file": "quorune/semantic_runtime/stack_instruction_preparation.py",
@@ -44872,13 +44884,6 @@
           "physical_lines": 511
         },
         {
-          "file": "quorune/player_result_events.py",
-          "functions_and_methods": 21,
-          "language": "python",
-          "logical_lines": 412,
-          "physical_lines": 480
-        },
-        {
           "file": "quorune/rules/targeted_library_exile.py",
           "functions_and_methods": 35,
           "language": "python",
@@ -44905,6 +44910,13 @@
           "language": "python",
           "logical_lines": 406,
           "physical_lines": 442
+        },
+        {
+          "file": "quorune/player_result_events.py",
+          "functions_and_methods": 21,
+          "language": "python",
+          "logical_lines": 405,
+          "physical_lines": 475
         },
         {
           "file": "quorune/semantic_choices/amass.py",
@@ -45229,6 +45241,13 @@
           "physical_lines": 386
         },
         {
+          "file": "quorune/continuous_native.py",
+          "functions_and_methods": 10,
+          "language": "python",
+          "logical_lines": 358,
+          "physical_lines": 392
+        },
+        {
           "file": "quorune/combat_constraints.py",
           "functions_and_methods": 16,
           "language": "python",
@@ -45261,13 +45280,6 @@
           "functions_and_methods": 14,
           "language": "python",
           "logical_lines": 354,
-          "physical_lines": 387
-        },
-        {
-          "file": "quorune/continuous_native.py",
-          "functions_and_methods": 10,
-          "language": "python",
-          "logical_lines": 353,
           "physical_lines": 387
         },
         {
@@ -45859,6 +45871,13 @@
           "physical_lines": 330
         },
         {
+          "file": "web/src/GamePerformance.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 308,
+          "physical_lines": 325
+        },
+        {
           "file": "quorune/bounded_hand_cast_model.py",
           "functions_and_methods": 29,
           "language": "python",
@@ -46041,11 +46060,11 @@
           "physical_lines": 374
         },
         {
-          "file": "web/src/GamePerformance.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 294,
-          "physical_lines": 311
+          "file": "quorune/native_observer_interest.py",
+          "functions_and_methods": 19,
+          "language": "python",
+          "logical_lines": 293,
+          "physical_lines": 349
         },
         {
           "file": "quorune/rules/experience_results.py",
@@ -46214,13 +46233,6 @@
           "language": "web",
           "logical_lines": 284,
           "physical_lines": 296
-        },
-        {
-          "file": "quorune/native_observer_interest.py",
-          "functions_and_methods": 18,
-          "language": "python",
-          "logical_lines": 283,
-          "physical_lines": 334
         },
         {
           "file": "quorune/rules/gift_graveyard_spells.py",
@@ -49212,6 +49224,13 @@
           "physical_lines": 194
         },
         {
+          "file": "quorune/game_performance.py",
+          "functions_and_methods": 15,
+          "language": "python",
+          "logical_lines": 176,
+          "physical_lines": 210
+        },
+        {
           "file": "quorune/rules/captured_counter_keyword_grant.py",
           "functions_and_methods": 9,
           "language": "python",
@@ -49798,13 +49817,6 @@
           "language": "python",
           "logical_lines": 164,
           "physical_lines": 200
-        },
-        {
-          "file": "quorune/game_performance.py",
-          "functions_and_methods": 15,
-          "language": "python",
-          "logical_lines": 164,
-          "physical_lines": 196
         },
         {
           "file": "quorune/permanent_exile.py",
@@ -62932,6 +62944,13 @@
           "physical_lines": 63
         },
         {
+          "file": "quorune/creature_subtypes.py",
+          "functions_and_methods": 3,
+          "language": "python",
+          "logical_lines": 57,
+          "physical_lines": 110
+        },
+        {
           "file": "quorune/declare_attack_cast_model.py",
           "functions_and_methods": 8,
           "language": "python",
@@ -63322,13 +63341,6 @@
           "language": "python",
           "logical_lines": 55,
           "physical_lines": 65
-        },
-        {
-          "file": "quorune/creature_subtypes.py",
-          "functions_and_methods": 2,
-          "language": "python",
-          "logical_lines": 55,
-          "physical_lines": 105
         },
         {
           "file": "quorune/cumulative_counter_upkeep.py",
@@ -74696,7 +74708,7 @@
           "physical_lines": 1886
         }
       ],
-      "physical_lines": 830508,
+      "physical_lines": 830591,
       "python_file_count": 4009,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -74714,7 +74726,7 @@
           "web/src"
         ]
       },
-      "top_level_functions": 22606,
+      "top_level_functions": 22610,
       "web_file_count": 581
     },
     "runtime_oracle_text_access": {
@@ -75293,11 +75305,11 @@
           "access_kind": "mapping_get",
           "classification": "generated_provenance",
           "expressions": [
-            "result.get('executable_oracle_text', result.get('oracle_text') or '')"
+            "result.get('executable_oracle_text', text)"
           ],
           "file": "quorune/characteristic_evaluation.py",
           "lines": [
-            195
+            201
           ],
           "member": "executable_oracle_text",
           "rationale": "Carries derived text for identity or display provenance.",
@@ -75311,8 +75323,7 @@
           ],
           "file": "quorune/characteristic_evaluation.py",
           "lines": [
-            193,
-            197
+            194
           ],
           "member": "oracle_text",
           "rationale": "Carries derived text for identity or display provenance.",
@@ -75326,7 +75337,7 @@
           ],
           "file": "quorune/characteristic_evaluation.py",
           "lines": [
-            756
+            757
           ],
           "member": "executable_oracle_text",
           "rationale": "Carries derived text for identity or display provenance.",
@@ -75340,7 +75351,7 @@
           ],
           "file": "quorune/characteristic_evaluation.py",
           "lines": [
-            756
+            757
           ],
           "member": "oracle_text",
           "rationale": "Carries derived text for identity or display provenance.",
@@ -75354,7 +75365,7 @@
           ],
           "file": "quorune/characteristic_evaluation.py",
           "lines": [
-            755
+            756
           ],
           "member": "executable_oracle_text",
           "rationale": "Carries derived text for identity or display provenance.",
@@ -75368,7 +75379,7 @@
           ],
           "file": "quorune/characteristic_evaluation.py",
           "lines": [
-            747
+            748
           ],
           "member": "oracle_text",
           "rationale": "Carries derived text for identity or display provenance.",
@@ -90855,7 +90866,7 @@
         {
           "condition": "operation.op == \"add_ability_fragment\"",
           "file": "quorune/characteristic_evaluation.py",
-          "line": 548,
+          "line": 549,
           "string_literals": [
             "add_ability_fragment"
           ],
@@ -90864,7 +90875,7 @@
         {
           "condition": "operation.op in {\"copy_values\", \"face_down\"}",
           "file": "quorune/characteristic_evaluation.py",
-          "line": 550,
+          "line": 551,
           "string_literals": [
             "copy_values",
             "face_down"
@@ -90874,7 +90885,7 @@
         {
           "condition": "\"saga\" in values[\"subtypes\"] and any( effect.effect_id in applied and any(operation.op in {\"set_basic_land_types\", \"remove_all_abilities\"} for operation in effect.operations) for effect in effects )",
           "file": "quorune/characteristic_evaluation.py",
-          "line": 879,
+          "line": 880,
           "string_literals": [
             "remove_all_abilities",
             "saga",
@@ -94737,7 +94748,7 @@
         {
           "condition": "expiring and ( effect.layer is not Layer.ABILITY or any(operation.op != \"add_ability\" for operation in effect.operations) )",
           "file": "quorune/continuous_effects.py",
-          "line": 753,
+          "line": 755,
           "string_literals": [
             "add_ability"
           ],
@@ -94746,7 +94757,7 @@
         {
           "condition": "operation.op == 'add_ability' and ( str(context.get('object_id') or ''), str(context.get('logical_object_id') or ''), str(operation.value).casefold(), ) in effect.denied_keyword_grants",
           "file": "quorune/continuous_effects.py",
-          "line": 761,
+          "line": 763,
           "string_literals": [
             "",
             "add_ability",
@@ -132430,7 +132441,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "737cd431c19eac838d46b2c5d02ae0b421f54082bdfa4dea6bb64fbe217a4e60",
+      "fingerprint": "0635421672c212bffbb963b4acd76d04f52828e6eb36f271cb4cbe73b6507708",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -133289,15 +133300,15 @@
       "named_deterministic_fuzz_cases": 1
     },
     "python": {
-      "conventional_ast_cases": 25558,
-      "discovered_total": 28867,
+      "conventional_ast_cases": 25561,
+      "discovered_total": 28870,
       "generated_rule_conformance_cases": 3309,
       "named_cross_cutting_counts": {
         "compiler_named": 532,
         "fuzz_named": 1,
         "privacy_or_projection_named": 262,
         "replay_named": 1599,
-        "server_named": 190
+        "server_named": 191
       },
       "reconciles": true,
       "test_files": 2485
