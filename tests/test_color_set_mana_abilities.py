@@ -816,10 +816,10 @@ class ColorSetManaRuntimeTests(unittest.TestCase):
         )
         original = engine._effective_card_data
 
-        def public_only(card):
+        def public_only(card, **options):
             if getattr(card, "object_id", card) == hidden.object_id:
                 raise AssertionError("Color-set query inspected an opposing hand")
-            return original(card)
+            return original(card, **options)
 
         with mock.patch.object(
             engine, "_activated_abilities", return_value=(ability,)
