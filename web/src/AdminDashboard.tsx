@@ -143,6 +143,7 @@ function TokenUsage({data}: {data: Dashboard}) {
     <p>Dates use {date.resolvedOptions().timeZone}. Each chart uses its own scale. Totals exclude unknown usage.
       Unmatched threads have no confirmed game link and only count in thread charts.</p>
     {(!kind || kind === "game") && <>
+      <TurnTrend games={data.usage.filter(game => Date.parse(game.ended_at) >= cutoff)}/>
       <ActivitySection kind="game" rows={activities.filter(row => row.kind === "game")}/>
       <TokenHistory data={{...data,usage:data.usage.filter(game => Date.parse(game.ended_at) >= cutoff)}}/>
     </>}
@@ -160,6 +161,48 @@ function breakdown(row: Omit<Usage, "tokens_per_turn">) {
 
 function perTurn(row: Usage) {
   return row.measured_tokens == null && !row.estimated_tokens ? "Unknown" : reported(row.tokens_per_turn);
+}
+
+function TurnTrend({ games }: {games: Dashboard["usage"]}) {
+  const [metric, select] = useState("raw");
+  const [pilotCount, filter] = useState("");
+  const rows = games.filter(g => !pilotCount || g.seats.length === Number(pilotCount))
+    .sort((a,b) => Date.parse(a.ended_at)-Date.parse(b.ended_at)).map(g => {
+      const calls = g.measured_calls;
+      const quantity = metric === "fresh" ? g.uncached_tokens : metric === "calls" ? calls || null : g.measured_tokens;
+      const divisor = metric === "size" ? calls : metric === "pilot" ? g.turns * g.seats.length : g.turns;
+      return {g, value: quantity == null || !divisor ? null : quantity/divisor};
+    });
+  const peak = rows.reduce((v, r) => Math.max(v, r.value ?? 0), 1);
+  const latest = rows.at(-1)?.value, previous = rows.at(-2)?.value;
+  const delta = previous && latest != null ? (latest / previous - 1) * 100 : null;
+  return <section className="admin-panel">
+    <div className="monitor-heading"><h3>Turn trends</h3>
+      <select aria-label="Turn metric" value={metric} onChange={e=>select(e.target.value)}>
+        <option value="raw">Total tokens / turn</option><option value="fresh">Uncached tokens / turn</option>
+        <option value="calls">Reports / turn</option><option value="size">Tokens / report</option>
+        <option value="pilot">Tokens / pilot / turn</option>
+      </select>
+      <select aria-label="Pilot count" value={pilotCount} onChange={e=>filter(e.target.value)}>
+        <option value="">All pilot counts</option>
+        {Array.from(new Set(games.map(g=>g.seats.length))).sort().map(n=>
+          <option key={n} value={n}>{n} AI {n===1?"seat":"seats"}</option>)}
+      </select>
+    </div>
+    <p>One bar per completed game, oldest first. A turn is one player’s turn. Missing measurements are marked —.</p>
+    {latest != null && <strong>Latest {number(latest)}{delta != null &&
+      " · " + number(Math.abs(delta)) + "% " + (delta < 0 ? "lower" : delta > 0 ? "higher" : "change") + " vs previous game"}</strong>}
+    <figure className="usage-chart" aria-label="Measured turn trends">
+      <div className="usage-days" tabIndex={0}>
+        {rows.map(({g,value})=><div key={g.game_id} className="usage-item" title={g.game_id}>
+          <span>{new Date(g.ended_at).toLocaleDateString(undefined,{month:"short",day:"numeric"})}</span>
+          <div className="usage-track" aria-hidden="true"><i style={{flexBasis:((value ?? 0)/peak*100)+"%"}}/></div>
+          <strong>{value==null?"—":number(value)}</strong>
+          <span>{g.turns} turns · {g.seats.length} AI</span>
+        </div>)}
+      </div>
+    </figure>
+  </section>;
 }
 
 function TokenHistory({ data }: { data: Dashboard }) {

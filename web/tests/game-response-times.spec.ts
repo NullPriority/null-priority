@@ -196,6 +196,11 @@ test("@browser-lifecycle dashboard restricts access and compares measured and es
   await expect(monitor.getByText("Estimated 700",{exact:false})).toHaveCount(0);
   await page.getByRole("link",{name:"Token usage",exact:true}).click();
   const usage = page.getByRole("region",{name:"Token usage",exact:true});
+  const trend = usage.getByRole("figure",{name:"Measured turn trends"});
+  await expect(trend).toContainText("60");
+  await usage.getByLabel("Pilot count").selectOption("1");
+  await usage.getByLabel("Turn metric").selectOption("fresh");
+  await expect(trend).toContainText("20");
   await expect(usage.getByRole("region",{name:"Player presence"})).toHaveCount(0);
   for (const category of ["Game pilots","Primers","Deck reviews"]) {
     await expect(usage.getByRole("figure",{name:category+" by active day"})).toBeVisible();
