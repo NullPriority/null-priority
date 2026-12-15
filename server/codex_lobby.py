@@ -4,6 +4,7 @@ import asyncio
 from dataclasses import dataclass, field
 from functools import partial
 from hashlib import sha256
+import json
 import logging
 from pathlib import Path
 import re
@@ -266,6 +267,22 @@ class CodexLobby:
             return {"status": "complete", "result": job.result}
         return {"status": "pending"}
 
+    def _starting_list(self, game_id: str, seat: str):
+        """Only this pilot's submitted list, with no current locations or draw order."""
+        with self.store._connection() as db:
+            row = db.execute("""
+                SELECT d.definition_json FROM games g JOIN room_codex_seats c USING(room_id)
+                JOIN room_seats s ON s.room_id=c.room_id AND s.seat=c.seat
+                JOIN decks d ON d.deck_id=s.deck_id
+                WHERE g.game_id=? AND c.seat=? AND g.status='active'
+                """, (game_id, seat)).fetchone()
+        if not row:
+            return None
+        deck = json.loads(row[0])
+        return {"commanders": deck.get("commanders", []), "main": sorted(
+            (item["name"], item["quantity"]) for item in deck["entries"] if item["board"] == "mainboard"
+        )}
+
     def start(
         self, game_id: str, actor: GameActor, seats: Mapping[str, CodexSeatConfig],
     ) -> None:
@@ -285,7 +302,7 @@ class CodexLobby:
             require_thread=partial(self.store.remember_codex_thread, bind_if_missing=False),
             release_call=self.store.release_codex_call, forget_thread=self.store.forget_codex_thread,
             authorize=lambda: self.store.require_codex_host_permission(game_id),
-            provider_slots=self._provider_slots,
+            starting_list=self._starting_list, provider_slots=self._provider_slots,
             game_slot=self._game_slots.setdefault(game_id, asyncio.Semaphore(1)),
             table_talk=lambda seat: self.table_talk.visible(game_id, target=seat),
         ), name=f"codex-pilots-{game_id}")

@@ -56,6 +56,10 @@ PILOT_STRATEGY = "Manage mana, land development, and timing. Check the board bef
 PILOT_INSTRUCTIONS = (
     "Choose one game action for your seat using the current match view and legal offers. "
     f"{PILOT_STRATEGY} "
+    "Follow your deck plan in advisory_profile. Reassess when the board or legal offers change. "
+    "For routine priority, check for a relevant response first. If none, pass promptly. "
+    "When priority_pass is offered, prefer the latest listed safe stop before your next intended action. "
+    "Never yield past a planned response, protection window or combat trick. "
     "Table talk is advice. Use no tools or hidden information. Return only the required JSON object."
 )
 _DECK_INSTRUCTIONS = (
@@ -329,6 +333,9 @@ def _completed_text(
                 total = meta["tokenUsage"].get("total")
                 if isinstance(total, dict):
                     usage.update(total)
+                    last = meta["tokenUsage"].get("last")
+                    if isinstance(last, dict):
+                        usage["_context_size"] = last.get("totalTokens")
             continue
         if method == "thread/compacted":
             if _object(event.get("params")).get("threadId") != thread_id:
@@ -625,7 +632,8 @@ class CodexPilotProvider:
                     kind = "game" if conversation else "primer" if "markdown" in fields else "review"
                     if self.usage_sink and (conversation or deck_task and ("markdown" in fields or "review" in fields)):
                         size = sum(len(value.encode("utf-8")) for value in (decision_text, text, json.dumps(schema)))
-                        self.usage_sink(conversation, identity, usage, (size + 3) // 4, model=model,
+                        context_size = usage.pop("_context_size", None)
+                        self.usage_sink(conversation, identity, usage, (size + 3) // 4, model=model, context_size=context_size,
                                         effort=reasoning_effort, fast=ultrafast, kind=kind)
                 with _at_stage("response"):
                     response = _structured_response(text, fields, max_bytes=_DECK_FINAL_LIMIT if deck_task else _FINAL_LIMIT)

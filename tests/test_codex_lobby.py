@@ -513,9 +513,30 @@ class CodexLobbyTests(TestCase):
         self.assertEqual(("gpt-6.2-sol", "high", True, None),
                          (request["model"], request["reasoning_effort"], request["ultrafast"], request["thread_id"]))
         self.assertEqual(("B", _PROFILE), (prompt["seat"], prompt["advisory_profile"]))
+        self.assertEqual({"commanders": ["Yargle and Multani"], "main": [["Swamp", 99]]}, prompt["starting_deck"])
         self.assertNotIn("capability", prompt)
         with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual((1, self.provider.id), db.execute("SELECT calls_used, thread_id FROM room_codex_seats").fetchone())
+
+    def test_pilot_context_rotates_by_last_request_and_preserves_accounting(self):
+        from server.admin_dashboard import record_usage
+        game_url = self.start_bot_game()
+        game = self.wait_for_game(game_url, lambda game: game["commands"] == 1)
+        gid = game["game_id"]
+        store = self.app.state.runtime.store
+        def report(total, last):
+            record_usage(store, (gid, "B", 0), self.provider.id, {"totalTokens": total}, 100,
+                         model="fixture", effort="low", fast=False, kind="game", context_size=last)
+
+        report(500000, 63999)
+        old, used, _, generation = store.reserve_codex_call(gid, "B")
+        self.assertEqual(self.provider.id, old)
+        report(564000, 64000)
+        fresh, calls, _, next_generation = store.reserve_codex_call(gid, "B")
+        self.assertIsNone(fresh)
+        self.assertEqual((used + 1, generation + 1), (calls, next_generation))
+        with store._connection() as db:
+            self.assertEqual(564000, db.execute("SELECT SUM(measured) FROM pilot_usage WHERE game_id=?", (gid,)).fetchone()[0])
 
     def test_a_failed_resume_only_retires_its_own_current_thread_reservation(self):
         from server.store import StoreConflict

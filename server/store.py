@@ -1544,16 +1544,8 @@ class ServerStore(DeckLibraryStore):
                 """, (game_id,)).fetchone()
                 if owner is None or "match.codex" not in effective_permissions(connection, self, owner[0]):
                     return None
-            row = connection.execute(
-                """
-                UPDATE room_codex_seats SET calls_used = calls_used + 1
-                WHERE room_id = (SELECT room_id FROM games WHERE game_id = ? AND status = 'active')
-                  AND seat = ?
-                RETURNING thread_id, calls_used, ultrafast, thread_generation
-                """,
-                (game_id, seat),
-            ).fetchone()
-            return (row["thread_id"], row["calls_used"], bool(row["ultrafast"]), row["thread_generation"]) if row else None
+            from .admin_dashboard import reserve_pilot_turn
+            return reserve_pilot_turn(connection, game_id, seat)
 
     def rotate_paused_codex_threads(self, game_id: str) -> None:
         with self._connection(write=True) as connection:

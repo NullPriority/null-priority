@@ -11,6 +11,7 @@ from pathlib import Path
 import sqlite3
 
 ONLINE_SECONDS = 90
+PILOT_CONTEXT_LIMIT = 64_000
 BENCHMARK = (
     "Provider totals include cached input. Uncached = total minus cached input, including output. "
     "Per turn divides by all turns at the table, including opponents’ turns. Calls include reservations "
@@ -24,6 +25,8 @@ def initialize_dashboard(db):
     db.execute("""CREATE TABLE IF NOT EXISTS dashboard_activity (
         guest_id TEXT PRIMARY KEY REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
         last_login TEXT, last_seen TEXT NOT NULL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS pilot_context (
+        thread_key TEXT PRIMARY KEY, context_tokens INTEGER NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS pilot_usage (
         game_id TEXT REFERENCES games(game_id) ON DELETE CASCADE,
         seat TEXT, kind TEXT NOT NULL, label TEXT NOT NULL, at TEXT NOT NULL,
@@ -56,7 +59,28 @@ def note_presence(store, guest_id):
             (now.isoformat(), guest_id))
 
 
-def record_usage(store, conversation, thread_id, total, estimate, *, model, effort, fast, kind,
+def reserve_pilot_turn(db, game_id, seat):
+    """Rotate only at a reservation boundary, after checking host access under the same write lock."""
+    row = db.execute("""
+        UPDATE room_codex_seats SET calls_used = calls_used + 1
+        WHERE room_id = (SELECT room_id FROM games WHERE game_id = ? AND status = 'active')
+          AND seat = ?
+        RETURNING thread_id, calls_used, ultrafast, thread_generation, room_id
+        """, (game_id, seat)).fetchone()
+    if row is None:
+        return None
+    thread, used, fast, generation, room = tuple(row)
+    if thread:
+        key = sha256(thread.encode()).hexdigest()
+        load = db.execute("SELECT context_tokens FROM pilot_context WHERE thread_key=?", (key,)).fetchone()
+        if load and load[0] >= PILOT_CONTEXT_LIMIT:
+            db.execute("""UPDATE room_codex_seats SET thread_id=NULL, thread_generation=thread_generation+1
+                          WHERE room_id=? AND seat=?""", (room, seat))
+            return None, used, bool(fast), generation + 1
+    return thread, used, bool(fast), generation
+
+
+def record_usage(store, conversation, thread_id, total, estimate, *, model, effort, fast, kind, context_size=None,
                  at=None, reports=1, historical=False, label=None):
     """Accumulate only increments of each thread total, including resumes and speed changes."""
     game, seat, _ = conversation or (None, None, None)
@@ -68,6 +92,15 @@ def record_usage(store, conversation, thread_id, total, estimate, *, model, effo
         measured, cached, output = 0, None, None
     now = at or datetime.now(timezone.utc).isoformat()
     with store._connection(write=True) as db:
+        # Provider totals sum every request, including cached context. Only the
+        # last request tells us how large the next conversation would be.
+        if game and not historical:
+            if type(context_size) is int and 0 < context_size < 10**9:
+                db.execute("INSERT OR REPLACE INTO pilot_context VALUES (?,?)", (key, context_size))
+            else:
+                db.execute("""INSERT INTO pilot_context VALUES (?,?)
+                    ON CONFLICT(thread_key) DO UPDATE SET context_tokens=context_tokens+excluded.context_tokens""",
+                    (key, estimate))
         previous = db.execute("""SELECT SUM(measured),SUM(cached),SUM(output),COUNT(*)
             FROM pilot_usage WHERE thread_key=?""", (key,)).fetchone()
         if historical and previous[3]:

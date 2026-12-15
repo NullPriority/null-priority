@@ -57,7 +57,9 @@ a string containing one compact JSON object. Use {{}} when there are no fields.
 Use choice/form metadata for exact field names, option values and card references.
 For modal targets submit modes and targets grouped by target-group ID. For lists,
 use the offered references, not the display objects. Include required choices.
-Pass once with {{}} unless priority_pass offers a stop. Prefer paying when
+On a fresh thread use the current snapshot, plan and public activity. starting_deck is an unordered original list, not current zones.
+Plan the next few plays together, but submit only the current legal action.
+Pass with {{}} if no stop is offered or you need to reassess the next window. Prefer paying when
 committing a spell or ability. Float mana only for a concrete play in the current
 step or phase, such as saving it from a source that is about to leave.
 If retry is present, use its feedback to correct the answer for these offers.
@@ -288,7 +290,7 @@ def _full_decision_frame(
         if wire_bytes > _PREFERRED_PROMPT_WIRE_BYTES:
             continue
         # Never evict visible history or definitions to fit an optional shortcut.
-        if priority_pass and history is events and activity is public_activity and defs is available_definitions:
+        if priority_pass:
             extended = {**payload, "priority_pass": priority_pass}
             enriched = _PROMPT + json.dumps(extended, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
             if len(json.dumps(enriched).encode("utf-8")) <= _PREFERRED_PROMPT_WIRE_BYTES:
@@ -533,9 +535,9 @@ class _PassOption:
             "action_index": self.pass_index,
             "stops": self.stops,
             "instruction": (
-                'If declining all these activations this opponent turn, prefer {"pass_until":"end_step"} '
-                'in choices_json or choose an earlier listed stop. Holds, stack, board or offer changes '
-                'interrupt. Use {} to pass once if unsure.'
+                'If waiting this opponent turn, use {"pass_until":"end_step"} in choices_json or an earlier '
+                'listed stop before your planned play. Holds, stack, board and offer changes interrupt. '
+                'Use {} for one pass if unsure.'
             ),
         }
 
@@ -575,9 +577,12 @@ def _pass_option(
                 pass_index = index
             elif name == "concede" and offer["id"] == "concede":
                 continue
-            elif (name == "activate" and offer["kind"] == "activate" and offer["seat"] == seat
-                  and offer.get("mana_ability", False) is False and offer["from"] == "battlefield"
-                  and offer["source"] in sources and offer["ability"] and offer["expiry_revision"] == window.revision):
+            elif (name in {"activate", "cast"} and offer["kind"] == name and offer["seat"] == seat
+                  and offer["expiry_revision"] == window.revision
+                  and ((name == "activate" and offer["from"] == "battlefield"
+                        and offer["source"] in sources and offer["ability"])
+                       or (name == "cast" and offer["from"] == "hand"
+                           and any(card["id"] == offer["card"] for card in state["players"][seat]["hand"])))):
                 count += 1
             else:
                 return None
@@ -620,6 +625,19 @@ def _automatic_choice(
     decision: _Decision, packet: Mapping[str, Any], seat: str, window: PilotPriorityWindow | None,
     previous: _PilotPass | None, option: _PassOption | None, frame: _PilotFrame | None,
 ) -> tuple[str | None, _PilotPass | None]:
+    # A reserved main phase or stack window may still have no playable
+    # response. Never treat mana, a special action or a choice as a forced pass.
+    if (window is not None and decision.kind == "priority" and window.seat == seat
+            and window.revision == decision.revision and packet.get("principal") == "pilot:" + seat
+            and not packet["state"].get("assist_cast") and not decision.context.get("counterable_spells")
+            and not decision.context.get("counterable_abilities")):
+        actions = [a for a in decision.actions if a["action"] != "concede"]
+        if len(actions) == 1 and actions[0]["action"] == actions[0]["id"] == "pass":
+            expected = build_action_form(actions[0], decision_kind="priority", context=decision.context)
+            if actions[0].get("form") == expected and not any(
+                row.get("required") for row in (expected or {}).get("fields", ())
+            ):
+                return "pass", None
     if previous is not None:
         if option is not None and previous.covers(option, frame):
             return "pass", _PilotPass(option, previous.stop, previous.thread, previous.used, previous.generation)
@@ -1019,6 +1037,17 @@ async def _open_proven_loop(
         )
 
 
+def _choose_pilot_action(provider, authorize, starting_list, **inputs):
+    if authorize is not None:
+        authorize()
+    if starting_list and inputs["thread_id"] is None:
+        deck = starting_list(*inputs["conversation"][:2])
+        if deck:
+            intro, body = inputs["prompt"].rsplit("\n", 1)
+            inputs["prompt"] = intro + "\n" + json.dumps(
+                {**json.loads(body), "starting_deck": deck}, ensure_ascii=False, separators=(",", ":"))
+    return provider.choose(**inputs)
+
 async def run_codex_seats(
     *,
     game_id: str,
@@ -1035,6 +1064,7 @@ async def run_codex_seats(
     game_slot: asyncio.Semaphore | None = None,
     authorize: Callable[[], None] | None = None,
     table_talk: Callable[[str], Sequence[Mapping[str, str]]] | None = None,
+    starting_list: Callable[[str, str], dict | None] | None = None,
 ) -> None:
     """Run the server-owned task for a game until it finishes or needs a person."""
     if actor.game_id != game_id or any(
@@ -1054,11 +1084,7 @@ async def run_codex_seats(
     watch_ready = asyncio.Event()
     admission = {"admit": authorize} if authorize is not None else {}
 
-    def choose(**inputs):
-        if authorize is not None:
-            authorize()
-        return provider.choose(**inputs)
-
+    choose = partial(_choose_pilot_action, provider, authorize, starting_list)
     watch = asyncio.create_task(_watch_public_activity(actor, hub, public_activity, watch_ready))
     try:
         await watch_ready.wait()

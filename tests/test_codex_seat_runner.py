@@ -271,7 +271,8 @@ class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
         ]
         actor = SimpleNamespace(
             _worker=asyncio.current_task(), _pilot_priority_window=lambda seat: now,
-            service=SimpleNamespace(session=SimpleNamespace(state=SimpleNamespace(events=events))),
+            service=SimpleNamespace(session=SimpleNamespace(state=SimpleNamespace(
+                events=events, stack=[], config=SimpleNamespace(manual_active_main_phase=False)))),
         )
         self.assertTrue(GameActor.pilot_pass_is_current(actor, now, prior))
         self.assertFalse(GameActor.pilot_pass_is_current(actor, now, replace(prior, policy_epoch=object())))
@@ -327,6 +328,25 @@ class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
         decision = _read_decision(packet, "A")
         first = _pass_option(window, packet, decision, {}, ())
         self.assertIsNotNone(first)
+        from server.codex_seat_runner import _automatic_choice
+
+        # Mana abilities and instants require an affirmative decision first.
+        richer = deepcopy(packet)
+        richer["state"]["players"]["A"]["hand"] = [{"id": "h"}]
+        richer["decision"]["legal_actions"].extend([
+            {**activation, "id": "mana", "mana_ability": True},
+            {"id": "cast:h", "kind": "cast", "action": "cast", "seat": "A", "expiry_revision": 10,
+             "from": "hand", "card": "h"},
+        ])
+        choices = _read_decision(richer, "A")
+        extended = _pass_option(window, richer, choices, {}, ())
+        self.assertIsNotNone(extended)
+        self.assertEqual((None, None), _automatic_choice(choices, richer, "A", window, None, extended, None))
+        quiet = deepcopy(packet)
+        quiet["decision"]["legal_actions"] = [single]
+        only = _read_decision(quiet, "A")
+        self.assertEqual(("pass", None), _automatic_choice(only, quiet, "A", window, None, None, None))
+        self.assertEqual((None, None), _automatic_choice(only, quiet, "A", None, None, None, None))
         grant = _PilotPass(first, "end_step", "thread", 1, 2)
         frame = _PilotFrame("thread", 2, 10, {})
         self.assertEqual(("pass", {}), _validate_response(_answer(0), decision, stops=first.stops))

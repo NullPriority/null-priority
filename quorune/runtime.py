@@ -401,8 +401,8 @@ class GameActor:
         holds = self.priority_window_holds.get(seat)
         proposal = self._loop_shortcut.proposal
         if (self._game_status() != "active" or decision is None or decision.kind != "priority"
-                or state.priority_player != seat or seat not in decision.actors or state.stack
-                or not state.config.auto_pass_empty_priority or manual_main_priority(state, seat)
+                or state.priority_player != seat or seat not in decision.actors
+                or not state.config.auto_pass_empty_priority
                 or any(current_turn_controller(state, player) is not None for player in state.players)
                 or proposal is not None and proposal.stage != "finished"
                 or holds is not None and (holds.matches(state, seat) or holds.resume_turn_after is not None)):
@@ -417,6 +417,8 @@ class GameActor:
             return False
         if previous == window:
             return True
+        if self.service.session.state.stack or manual_main_priority(self.service.session.state, window.seat):
+            return False
         # A fresh empty stack and identical offers cannot rule out intervening activity.
         # Consult journal codes privately. Only a bounded run of quiet passes can continue.
         if not (previous.revision < window.revision and 0 < window.events - previous.events <= 128):

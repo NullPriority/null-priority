@@ -101,9 +101,11 @@ class CodexPilotProviderTests(unittest.TestCase):
     def test_usage_sink_receives_only_matched_turn_totals_and_settings(self):
         sink = self.provider.usage_sink = Mock()
         self.use(extra_event={"method": "thread/tokenUsage/updated", "params": {
-            "threadId": _THREAD, "turnId": _TURN, "tokenUsage": {"total": {"totalTokens": 71}}}})
+            "threadId": _THREAD, "turnId": _TURN, "tokenUsage": {
+                "total": {"totalTokens": 71}, "last": {"totalTokens": 44}}}})
         self.choose(conversation=("game", "B", 0))
         self.assertEqual({"totalTokens": 71}, sink.call_args.args[2])
+        self.assertEqual(44, sink.call_args.kwargs["context_size"])
         self.assertEqual("high", sink.call_args.kwargs["effort"])
         self.assertEqual("game", sink.call_args.kwargs["kind"])
 
