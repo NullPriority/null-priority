@@ -42161,7 +42161,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 730567,
+      "logical_lines": 730609,
       "methods": {
         "dunder": 1597,
         "private": 1506,
@@ -46139,6 +46139,13 @@
           "physical_lines": 335
         },
         {
+          "file": "web/src/AdminDashboard.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 289,
+          "physical_lines": 307
+        },
+        {
           "file": "web/src/tabletop/abilitySummary.css",
           "functions_and_methods": null,
           "language": "web",
@@ -46970,13 +46977,6 @@
           "language": "python",
           "logical_lines": 247,
           "physical_lines": 291
-        },
-        {
-          "file": "web/src/AdminDashboard.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 247,
-          "physical_lines": 264
         },
         {
           "file": "web/src/tutorials/gameplay/LessonSpotlight.tsx",
@@ -74696,7 +74696,7 @@
           "physical_lines": 1886
         }
       ],
-      "physical_lines": 830465,
+      "physical_lines": 830508,
       "python_file_count": 4009,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -132430,7 +132430,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "891bef8a56d099182553ff1fff99319779dd0f03f2291aa77bf08085dbded031",
+      "fingerprint": "203b68ed9b4e938d7a8e0352f5c58462b5f4bbfbc3bf2162240e9b249807eea7",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
