@@ -36,7 +36,7 @@
     "ordinary printed Exhaust now uses one typed per-ability, per-object once-only activation owner shared by advertised actions and accepted commands; control changes and phasing preserve the consumed use, while a zone change creates a new object and resets it. One closed source-threaded fixed counter-then-until-end-of-turn characteristic sequence is shared by activated and triggered contexts, preserves printed order, suspends for replacement choices, revalidates source identity, and commits atomically. Effects that grant another Exhaust use, copied, granted, removed, or face-down Exhaust abilities, reverse-order or broader source sequences, usage-limited mana auto-payment, and independently unsupported costs or results remain explicit blockers, so aggregate Exhaust is not trusted"
   ],
   "generated": {
-    "evaluated_input_fingerprint": "7034fdedad9671046a97bbde85c81d26ba25a3b217f8ade749aa8a1de26a2d2e",
+    "evaluated_input_fingerprint": "03a34403e4235e987c5f5ba084981b668c22d350df98cfdc0f3d81cc51a9c82e",
     "generator": "scripts/update_platform_status.py",
     "input_fingerprint_algorithm": "platform-readiness-derived-inputs-sha256-v1",
     "source": "platform/readiness-source.json",
@@ -753,8 +753,8 @@
     "primary_test_modules": 2485,
     "primary_test_shards": 13,
     "schema_files": 18,
-    "server_files": 112,
-    "web_files": 1371
+    "server_files": 113,
+    "web_files": 1373
   },
   "validation": {
     "card_program_census": {

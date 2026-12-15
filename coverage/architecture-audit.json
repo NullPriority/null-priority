@@ -21716,7 +21716,7 @@
           "module": "quorune.compiler.activated_mana_nodes"
         }
       ],
-      "internal_edges": 32385,
+      "internal_edges": 32389,
       "modules": [
         {
           "fan_in": 19,
@@ -41229,6 +41229,11 @@
           "module": "server.account_routes"
         },
         {
+          "fan_in": 4,
+          "fan_out": 0,
+          "module": "server.admin_dashboard"
+        },
+        {
           "fan_in": 1,
           "fan_out": 3,
           "module": "server.ai_match_history"
@@ -41295,7 +41300,7 @@
         },
         {
           "fan_in": 1,
-          "fan_out": 13,
+          "fan_out": 14,
           "module": "server.codex_lobby"
         },
         {
@@ -41570,7 +41575,7 @@
         },
         {
           "fan_in": 9,
-          "fan_out": 1,
+          "fan_out": 2,
           "module": "server.permissions"
         },
         {
@@ -41665,7 +41670,7 @@
         },
         {
           "fan_in": 2,
-          "fan_out": 4,
+          "fan_out": 5,
           "module": "server.room_presence"
         },
         {
@@ -41750,7 +41755,7 @@
         },
         {
           "fan_in": 1,
-          "fan_out": 4,
+          "fan_out": 5,
           "module": "server.user_admin"
         },
         {
@@ -41823,7 +41828,7 @@
       ]
     },
     "production": {
-      "file_count": 4587,
+      "file_count": 4590,
       "largest_functions_and_methods": [
         {
           "end_line": 1900,
@@ -42057,13 +42062,13 @@
           "visibility": "public"
         },
         {
-          "end_line": 353,
+          "end_line": 368,
           "file": "server/user_admin.py",
           "kind": "function",
-          "line": 135,
-          "logical_lines": 184,
+          "line": 165,
+          "logical_lines": 173,
           "name": "register_user_admin_routes",
-          "physical_lines": 219,
+          "physical_lines": 204,
           "symbol": "register_user_admin_routes",
           "visibility": "public"
         },
@@ -42156,7 +42161,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 729975,
+      "logical_lines": 730502,
       "methods": {
         "dunder": 1597,
         "private": 1505,
@@ -43705,18 +43710,18 @@
           "physical_lines": 728
         },
         {
+          "file": "web/src/UserAdministration.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 614,
+          "physical_lines": 652
+        },
+        {
           "file": "web/src/MatchArtwork.tsx",
           "functions_and_methods": null,
           "language": "web",
           "logical_lines": 611,
           "physical_lines": 697
-        },
-        {
-          "file": "web/src/UserAdministration.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 610,
-          "physical_lines": 648
         },
         {
           "file": "quorune/effect_runtime/state_and_permissions.py",
@@ -43852,6 +43857,13 @@
           "physical_lines": 624
         },
         {
+          "file": "server/codex_pilot_provider.py",
+          "functions_and_methods": 27,
+          "language": "python",
+          "logical_lines": 583,
+          "physical_lines": 640
+        },
+        {
           "file": "quorune/compiler/class_context_nodes.py",
           "functions_and_methods": 16,
           "language": "python",
@@ -43913,13 +43925,6 @@
           "language": "python",
           "logical_lines": 564,
           "physical_lines": 640
-        },
-        {
-          "file": "server/codex_pilot_provider.py",
-          "functions_and_methods": 27,
-          "language": "python",
-          "logical_lines": 564,
-          "physical_lines": 621
         },
         {
           "file": "web/src/tabletop/audio/scoreBook.ts",
@@ -44202,6 +44207,13 @@
           "physical_lines": 566
         },
         {
+          "file": "server/room_presence.py",
+          "functions_and_methods": 44,
+          "language": "python",
+          "logical_lines": 505,
+          "physical_lines": 756
+        },
+        {
           "file": "quorune/attack_transition_engine_adapter.py",
           "functions_and_methods": 15,
           "language": "python",
@@ -44244,13 +44256,6 @@
           "physical_lines": 618
         },
         {
-          "file": "server/room_presence.py",
-          "functions_and_methods": 44,
-          "language": "python",
-          "logical_lines": 503,
-          "physical_lines": 754
-        },
-        {
           "file": "quorune/compiler/bound_effect_programs.py",
           "functions_and_methods": 20,
           "language": "python",
@@ -44270,6 +44275,13 @@
           "language": "python",
           "logical_lines": 502,
           "physical_lines": 786
+        },
+        {
+          "file": "server/codex_lobby.py",
+          "functions_and_methods": 35,
+          "language": "python",
+          "logical_lines": 501,
+          "physical_lines": 566
         },
         {
           "file": "quorune/granted_activation_model.py",
@@ -44298,13 +44310,6 @@
           "language": "python",
           "logical_lines": 500,
           "physical_lines": 560
-        },
-        {
-          "file": "server/codex_lobby.py",
-          "functions_and_methods": 35,
-          "language": "python",
-          "logical_lines": 498,
-          "physical_lines": 563
         },
         {
           "file": "quorune/compiler/resolution_condition_templates.py",
@@ -46288,6 +46293,13 @@
           "physical_lines": 294
         },
         {
+          "file": "server/user_admin.py",
+          "functions_and_methods": 16,
+          "language": "python",
+          "logical_lines": 279,
+          "physical_lines": 368
+        },
+        {
           "file": "quorune/kicker.py",
           "functions_and_methods": 17,
           "language": "python",
@@ -46496,13 +46508,6 @@
           "language": "python",
           "logical_lines": 269,
           "physical_lines": 308
-        },
-        {
-          "file": "server/user_admin.py",
-          "functions_and_methods": 15,
-          "language": "python",
-          "logical_lines": 269,
-          "physical_lines": 353
         },
         {
           "file": "web/src/tabletop/meridianRail.module.css",
@@ -46965,6 +46970,13 @@
           "language": "python",
           "logical_lines": 247,
           "physical_lines": 291
+        },
+        {
+          "file": "web/src/AdminDashboard.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 247,
+          "physical_lines": 264
         },
         {
           "file": "web/src/tutorials/gameplay/LessonSpotlight.tsx",
@@ -50675,6 +50687,13 @@
           "language": "python",
           "logical_lines": 151,
           "physical_lines": 159
+        },
+        {
+          "file": "server/admin_dashboard.py",
+          "functions_and_methods": 9,
+          "language": "python",
+          "logical_lines": 151,
+          "physical_lines": 219
         },
         {
           "file": "web/src/tutorials/board/BoardGuide.tsx",
@@ -56739,6 +56758,13 @@
           "physical_lines": 98
         },
         {
+          "file": "web/src/adminDashboard.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 89,
+          "physical_lines": 89
+        },
+        {
           "file": "web/src/table-emotes.css",
           "functions_and_methods": null,
           "language": "web",
@@ -60099,6 +60125,13 @@
           "physical_lines": 84
         },
         {
+          "file": "server/permissions.py",
+          "functions_and_methods": 7,
+          "language": "python",
+          "logical_lines": 70,
+          "physical_lines": 106
+        },
+        {
           "file": "server/room_codex_backfill.py",
           "functions_and_methods": 8,
           "language": "python",
@@ -60615,13 +60648,6 @@
           "language": "python",
           "logical_lines": 68,
           "physical_lines": 81
-        },
-        {
-          "file": "server/permissions.py",
-          "functions_and_methods": 7,
-          "language": "python",
-          "logical_lines": 68,
-          "physical_lines": 104
         },
         {
           "file": "web/src/priority-action-menu.css",
@@ -74508,13 +74534,13 @@
           "visibility": "public"
         },
         {
-          "end_line": 353,
+          "end_line": 368,
           "file": "server/user_admin.py",
           "kind": "function",
-          "line": 135,
-          "logical_lines": 184,
+          "line": 165,
+          "logical_lines": 173,
           "name": "register_user_admin_routes",
-          "physical_lines": 219,
+          "physical_lines": 204,
           "symbol": "register_user_admin_routes",
           "visibility": "public"
         },
@@ -74670,8 +74696,8 @@
           "physical_lines": 1894
         }
       ],
-      "physical_lines": 829770,
-      "python_file_count": 4008,
+      "physical_lines": 830387,
+      "python_file_count": 4009,
       "review_thresholds": {
         "function_logical_lines_review": 150,
         "module_logical_lines_review": 1500
@@ -74688,8 +74714,8 @@
           "web/src"
         ]
       },
-      "top_level_functions": 22595,
-      "web_file_count": 579
+      "top_level_functions": 22605,
+      "web_file_count": 581
     },
     "runtime_oracle_text_access": {
       "accesses": [
@@ -132404,7 +132430,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "c6c497c48094bff88bd30d23b030bb59c06e8091531c9e8ea6812d2bbdf57d3c",
+      "fingerprint": "ee7b5808833211f7a052f6c118ef7e44ba661b532d024cfe1d8b74a2a903d1ba",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -133232,7 +133258,7 @@
   "tests": {
     "browser": {
       "node_unit_cases": 256,
-      "playwright_e2e_journeys": 468
+      "playwright_e2e_journeys": 469
     },
     "mutation_testing": {
       "capability_mutation_declarations": 4056,
@@ -133263,8 +133289,8 @@
       "named_deterministic_fuzz_cases": 1
     },
     "python": {
-      "conventional_ast_cases": 25554,
-      "discovered_total": 28863,
+      "conventional_ast_cases": 25557,
+      "discovered_total": 28866,
       "generated_rule_conformance_cases": 3309,
       "named_cross_cutting_counts": {
         "compiler_named": 532,

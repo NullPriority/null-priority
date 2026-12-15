@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "f89effafbb44314026ffb25c6aaf03f87b6e5878a6ba91f832b0e3c3137de814"
+verified: "fe80fb8e914b11881fc031b82a5f32c9faa666b1b5c47c7b57627ba5382f2870"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `6bedc603b14126ab93b07fe8c4b9f008b4384ce15095402ec0b15e183c87fd2e`
+Source fingerprint: `374168b02c481cfbd1dadab07761889000ee6784ab46fa0d649f8c4c6bf75a63`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `245`
+- HTTP operations: `246`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -45,6 +45,7 @@ Source fingerprint: `6bedc603b14126ab93b07fe8c4b9f008b4384ce15095402ec0b15e183c8
 | `PUT` | `/api/v1/admin/artwork/templates/{template}/draft/recipe` | `stage_draft_recipe_api_v1_admin_artwork_templates__template__draft_recipe_put` |
 | `GET` | `/api/v1/admin/artwork/templates/{template}/draft/{digest}` | `draft_preview_api_v1_admin_artwork_templates__template__draft__digest__get` |
 | `GET` | `/api/v1/admin/artwork/templates/{template}/draft/{digest}/thumbnail` | `draft_thumbnail_api_v1_admin_artwork_templates__template__draft__digest__thumbnail_get` |
+| `GET` | `/api/v1/admin/dashboard` | `admin_dashboard_api_v1_admin_dashboard_get` |
 | `GET` | `/api/v1/admin/game-performance` | `games_api_v1_admin_game_performance_get` |
 | `GET` | `/api/v1/admin/game-performance/{game_id}` | `breakdown_api_v1_admin_game_performance__game_id__get` |
 | `PUT` | `/api/v1/admin/grants` | `edit_grant_api_v1_admin_grants_put` |

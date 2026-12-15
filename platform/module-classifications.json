@@ -55763,6 +55763,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/admin_dashboard.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/ai_match_history.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -57565,5 +57582,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "9af16613c9c95c62f91d907814e419ab15624314e0d796cc246f0983fb39166f"
+  "fingerprint": "9f29428ae07aae2cb5bce081d53bf39104bc2baebd541d873e589ddff9d17adc"
 }

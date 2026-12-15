@@ -178,6 +178,16 @@
     },
     {
       "method": "GET",
+      "operation_id": "admin_dashboard_api_v1_admin_dashboard_get",
+      "path": "/api/v1/admin/dashboard",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Admin Dashboard"
+    },
+    {
+      "method": "GET",
       "operation_id": "games_api_v1_admin_game_performance_get",
       "path": "/api/v1/admin/game-performance",
       "request_schema": null,
@@ -3312,7 +3322,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "6bedc603b14126ab93b07fe8c4b9f008b4384ce15095402ec0b15e183c87fd2e",
+  "source_fingerprint": "374168b02c481cfbd1dadab07761889000ee6784ab46fa0d649f8c4c6bf75a63",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"
