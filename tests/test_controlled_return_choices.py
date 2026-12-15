@@ -121,6 +121,76 @@ class ControlledReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(result.ok, result.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
+    def test_self_entry_copy_keeps_prototype_values_and_does_not_retrigger_on_the_tokens(self):
+        for prototype in (False, True):
+            with self.subTest(prototype=prototype):
+                game = self.session(608217181+prototype)
+                source = self.add(game.engine, "Skitterbeam Battalion", zone="hand")
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 3, "R": 2} if prototype else {"C": 9})
+                self.checkpoint(game)
+                action = ("cast-prototype:" if prototype else "cast:") + source.ref
+                paid = game.act("pilot:A", {"action_id": action, "pay": "auto"})
+                self.assertTrue(paid.ok, paid.summary)
+                self.resolve_top(game)
+                self.assertEqual(1, self.trigger_count(game, source))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                self.assertEqual(2, len(tokens))
+                for token in tokens:
+                    data = game.engine._effective_card_data(token)
+                    self.assertEqual(2 if prototype else 4, game.engine._numeric_stat(token.object_id, "power"))
+                    self.assertEqual(5 if prototype else 9, data["mana_value"])
+                    self.assertEqual(["R"] if prototype else [], data["colors"])
+                    self.assertTrue({"haste", "trample"} <= game.engine._combat_keywords(token))
+                self.replay(game, load=True)
+
+    def test_upkeep_and_entry_land_return_prices_use_only_the_eligible_controlled_lands(self):
+        for index, (name, land_name, count) in enumerate((
+            ("Living Tsunami", "Forest", 1), ("Waterspout Djinn", "Island", 1), ("Bull Elephant", "Forest", 2),
+        )):
+            for enough in (True, False):
+                with self.subTest(name=name, enough=enough):
+                    game = self.session(608217190+index*2+enough)
+                    enters = name == "Bull Elephant"
+                    source = self.add(game.engine, name, zone="hand" if enters else "battlefield")
+                    self.assert_closed(game, source)
+                    lands = [self.add(game.engine, land_name, ref="payment-" + str(n))
+                             for n in range(count - int(not enough))]
+                    foreign = self.add(game.engine, land_name, seat="B", ref="foreign-land")
+                    if index:
+                        self.add(game.engine, "Forest" if index == 1 else "Island", ref="wrong-land")
+                    if enters:
+                        for land in lands:
+                            land.tapped = True
+                    self.prepare(game, mana={"G": 1, "C": 3} if enters else {})
+                    if enters:
+                        self.checkpoint(game)
+                        self.cast(game, "A", source)
+                    else:
+                        self.upkeep(game, "A")
+                    decision = self.resolve(game)
+                    if enough:
+                        self.assertEqual("semantic.choice", decision.kind)
+                        result = game.act("pilot:A", {"action_id": "choose", "choice": "return"})
+                        self.assertTrue(result.ok, result.summary)
+                        pending = self.resolve(game)
+                        self.assertEqual("choice.apnap", pending.kind)
+                        game = self.replay(game, load=True)
+                        refs = [land.ref for land in lands]
+                        rejected = game.act("pilot:A", {"action_id": "choose", "cards": [foreign.ref, *refs[1:]]})
+                        self.assertFalse(rejected.ok)
+                        chosen = game.act("pilot:A", {"action_id": "choose", "cards": refs})
+                        self.assertTrue(chosen.ok, chosen.summary)
+                        self.assertIsNone(self.resolve(game))
+                    else:
+                        self.assertIsNone(decision)
+                    self.assertEqual("battlefield" if enough else "graveyard", game.state.cards[source.object_id].zone)
+                    for land in lands:
+                        self.assertEqual("hand" if enough else "battlefield", game.state.cards[land.object_id].zone)
+                    self.replay(game, load=True)
+
     def test_actual_wildebeests_requires_its_controllers_upkeep_and_can_return_itself(self):
         session = self.session(608217101)
         source = self.add(session.engine, "Stampeding Wildebeests")

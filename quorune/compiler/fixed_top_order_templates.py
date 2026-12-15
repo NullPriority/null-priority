@@ -28,11 +28,13 @@ _GRAVEYARD_ORDER = re.compile(
 
 
 def _graveyard_library_order_template(text: str):
-    if re.fullmatch(
-        r"Shuffle any number of target cards from your graveyard into your library\.?",
+    shuffle = re.fullmatch(
+        r"Shuffle any number of target (?P<quality>creature )?cards from your graveyard into your library\.?",
         " ".join(text.split()), re.IGNORECASE,
-    ):
-        schema = PublicGraveyardCardTargetSpec(PublicGraveyardCardTargetKind.CARD, "you").to_target_schema()
+    )
+    if shuffle:
+        kind = PublicGraveyardCardTargetKind((shuffle["quality"] or "").casefold() + "card")
+        schema = PublicGraveyardCardTargetSpec(kind, "you").to_target_schema()
         schema.pop("count")
         schema["count_parameter"] = AnnouncedTargetCardinality(
             selection="up_to", parameter="any_number", schema_version=2,

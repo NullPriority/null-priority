@@ -40,11 +40,13 @@ def _trigger_attachment_payload(program: SemanticProgram):
 
     from ..attachment_references import AttachmentReferenceKind, AttachmentReferenceSpec
     from ..bounded_hand_cast_model import is_equipped_damage_hand_cast_effect
+    from ..extra_combat_model import EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_CAPABILITY
 
     condition = attached_greatest_power_event_condition(program.event_condition)
     if condition is not None:
         return (*program.effects, condition.to_dict())
-    if any(is_equipped_damage_hand_cast_effect(effect) for effect in program.effects):
+    if (EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_CAPABILITY in program.capability_dependencies
+            or any(is_equipped_damage_hand_cast_effect(effect) for effect in program.effects)):
         attachment = AttachmentReferenceSpec(AttachmentReferenceKind.EQUIPPED, "creature")
         return (*program.effects, attachment.to_dict())
     return program.effects
@@ -127,12 +129,21 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
 
     from .entrant_power_branch import original_entry_counter_source_power
 
+    from .source_equipment_quantity import source_equipment_trigger_context
+
     result = entry_x_graveyard_trigger_context(program, source, stack_context)
+    result.update(source_equipment_trigger_context(program, source, event))
     result.update(original_entry_counter_source_power(program, source))
     result.update(linked_graveyard_mana_source_context(source, program, event))
     result.update(committed_mill_target_context(program, event, occurrence_context))
     result.update(capture_cast_name_graveyard_return(host, program, event, stack_context))
     result.update(kicked_artifact_entry_trigger_context(program, source, stack_context))
+    from .manifest_shapes import death_manifest_context
+
+    from .linked_play_damage import source_context as linked_play_source_context
+
+    result.update(linked_play_source_context(program, source))
+    result.update(death_manifest_context(source, program, event, occurrence_context))
     result.update(death_counter_shuffle_context(source, program, event, occurrence_context))
     result.update(end_step_source_owner_shuffle_context(source, program))
     result.update(entry_x_support_trigger_context(program, source, stack_context))
@@ -224,6 +235,8 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     # A dealt occurrence's source is the dealer. Stack source identity names the observing permanent.
     dealer_context = occurrence_context if event == "damage.dealt" else {**stack_context, **result}
     result.update(event_damage_source_context(host, program, event, dealer_context))
+    from .combat_recipient_goad import capture_equipment_combat_recipient
+    result.update(capture_equipment_combat_recipient(host, source, program, event, occurrence_context))
     from .sorcerer_class_cast_damage import capture as capture_cast_damage_source
     result.update(capture_cast_damage_source(host,program,event,occurrence_context))
     from ..token_copy_references import copy_source_context
@@ -397,6 +410,10 @@ def tapped_draw_damage_runtime_dependencies(program):
 
 
 def original_source_tap_expectation(state, program) -> bool | None:
+    from .second_main_tapped_hand_entry import CAPABILITY
+
+    if CAPABILITY in program.capability_dependencies:
+        return True
     if uses_untapped_damage_source(program):
         return False
     if _tapped_draw_damage_shape(program):
@@ -457,11 +474,11 @@ def pin_untapped_damage_source_departures(host, cards, *, error_type):
         raise error_type(str(exc)) from exc
 
 
-def recheck_original_source_tap(host, context, *, event, controller, source_object_id, expected_tapped):
+def recheck_original_source_tap(host, context, *, event, controller, source_object_id, expected_tapped, step="draw"):
     value, identity = _read_source_status(context, _source_status_field(host.state))
     if (identity.object_id != source_object_id or context.get("event") != event
             or context.get("intervening_condition_controller") != controller
-            or event == "step.begin" and context.get("step") != "draw"
+            or event == "step.begin" and context.get("step") != step
             or expected_tapped and context.get("player") != controller):
         raise ValueError("A source tap condition changed its original occurrence or controller")
     source = host.state.cards.get(identity.object_id)

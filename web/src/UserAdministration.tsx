@@ -15,6 +15,7 @@ type Notice = { kind: "success" | "error"; text: string };
 type AccountAction = "revoke-sessions" | "delete";
 
 const ArtworkTemplateManagement = lazy(() => import("./ArtworkTemplateManagement"));
+const AdminDashboard = lazy(() => import("./AdminDashboard"));
 const GamePerformancePanel = lazy(() => import("./GamePerformance"));
 const artworkControl = "artwork.manage_templates";
 const admin = "/api/v1/admin";
@@ -24,7 +25,7 @@ const matchControls = ["match.pause", "match.resume", "match.abandon"];
 const accountControls = ["account.read", "account.credentials", "account.delete", "admin.manage_roles"];
 const sectionLabels: Record<AdministrationSection, string> = {
   accounts: "Accounts", roles: "Roles", permissions: "Permissions", matches: "Matches", artwork: "Artwork templates",
-  performance: "Game performance",
+  performance: "Game performance", dashboard: "Dashboard", tokens: "Token usage",
 };
 
 function send<T>(path: string, method: string, body?: unknown) {
@@ -73,6 +74,7 @@ export function AdministrationPage({ guest, access, section, refreshAccess }: {
   const sections: AdministrationSection[] = [];
   if (hasAdministrationAccess(access)) {
     const can = (key: string) => access.permissions.includes(key);
+    if (can("admin.manage_roles") && can("account.read")) sections.push("dashboard", "tokens");
     if (accountControls.some(can)) sections.push("accounts");
     if (can("admin.manage_roles")) sections.push("roles", "permissions");
     if (access.has_match_roles || matchControls.some(can)) sections.push("matches");
@@ -118,7 +120,9 @@ export function AdministrationPage({ guest, access, section, refreshAccess }: {
           </div>}
         {selected && !sections.includes(selected) ? <p className="admin-page-state" role="status">
           You don’t have access to {sectionLabels[selected].toLowerCase()}.
-        </p> : selected === "roles" ? <RolesPanel access={access} refreshAccess={refreshAccess}
+        </p> : selected === "dashboard" || selected === "tokens" ? <Suspense fallback={<p role="status">Loading dashboard…</p>}>
+          <AdminDashboard key={guest.guest_id} tokens={selected === "tokens"} />
+        </Suspense> : selected === "roles" ? <RolesPanel access={access} refreshAccess={refreshAccess}
           onRoleChange={() => setRoleRevision(revision => revision + 1)} />
           : selected === "permissions" ? <PermissionsPanel />
           : selected === "matches" ? <MatchesPanel />

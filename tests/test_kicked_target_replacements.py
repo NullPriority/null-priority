@@ -183,6 +183,80 @@ class KickedTargetReplacementTests(unittest.TestCase):
             self.assertEqual((7,11) if kicked else (5,9),self.stats(s,first))
             self.assertEqual((7,11) if kicked else (2,6),self.stats(s,second));self.private_replay(s,private)
 
+    def test_divine_resilience_switches_only_cardinality_and_resolves_through_replay(self):
+        # CR 702.33 and 601.2 require selecting Kicker before choosing the
+        # target count. The paid grant can select zero or any number of
+        # distinct creatures controlled by the caster.
+        for kicked, count in ((False, 1), (True, 0), (True, 9)):
+            with self.subTest(kicked=kicked, count=count):
+                s = self.start(793100 + int(kicked) + count)
+                spell = self.add(s.engine, "Divine Resilience", zone="hand")
+                creatures = [
+                    self.add(s.engine, "Generic Bound Body", ref=f"divine-friendly-{index}")
+                    for index in range(10)
+                ]
+                opponent = self.add(s.engine, "Generic Bound Body", seat="B")
+                private = self.private(s)
+                self.ready(s)
+                binding = self.binding(s, spell)
+                self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+                command = {"action_id": "cast:" + spell.ref, "pay": "auto"}
+                if kicked:
+                    command["cost_option"] = "kicked"
+                self.reject(s, {**command, "targets": [opponent.ref]}, "A")
+                invalid = [creatures[0].ref] * 2 if kicked else []
+                self.reject(s, {**command, "targets": invalid}, "A")
+                self.cast(s, spell, [card.ref for card in creatures[:count]], kicked=kicked)
+                s = self.replay(s, load=True)
+                self.assertIsNone(self.resolve(s))
+                for index, creature in enumerate(creatures):
+                    live = s.state.cards[creature.object_id]
+                    self.assertEqual(index < count, "indestructible" in s.engine._combat_keywords(live))
+                self.assertNotIn("indestructible", s.engine._combat_keywords(s.state.cards[opponent.object_id]))
+                self.private_replay(s, private)
+
+    def test_unrestricted_kicker_keyword_grant_rejects_changed_result_or_recipient(self):
+        from types import SimpleNamespace
+
+        from quorune.rules.capabilities import capability_dependencies_for_node
+        from quorune.rules.fixed_homogeneous_target_set_capability_shapes import (
+            announced_target_runtime_dependencies,
+        )
+
+        text = ("Target creature you control gains indestructible until end of turn. "
+                "If this spell was kicked, instead any number of target creatures you control "
+                "gain indestructible until end of turn.")
+        compile_component = lambda body: _reviewed_effect_template(body, card_name="Witness")
+        result = kicked_target_replacement_template(text, compile_component=compile_component)
+        self.assertIsNotNone(result)
+        wrapper, = result[1]
+        self.assertEqual(2, wrapper["target_binding"]["schema_version"])
+        self.assertTrue({CAP, "target.cardinality.any_number",
+                         "continuous.resolution.fixed_target_characteristic_set",
+                         "resolution.effect.fixed_cast_fact"}.issubset(capability_dependencies_for_node(
+            effects=(wrapper,), target_schema=result[2], mechanic_ids=result[3],
+        )))
+        program = SimpleNamespace(
+            effects=(wrapper,), target_schema=result[2], coverage=result[3],
+            handlers=(), capability_dependencies=(),
+        )
+        self.assertTrue({CAP, "target.cardinality.any_number",
+                         "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                         "continuous.resolution.fixed_target_characteristic_set"}.issubset(
+            announced_target_runtime_dependencies(program),
+        ))
+        malformed = deepcopy(wrapper)
+        malformed["effects"][0]["announced_target_count"] = False
+        self.assertEqual((), capability_dependencies_for_node(
+            effects=(malformed,), target_schema=result[2], mechanic_ids=result[3],
+        ))
+        program.effects = (malformed,)
+        with self.assertRaisesRegex(ValueError, "complete normal and paid target branches"):
+            announced_target_runtime_dependencies(program)
+        for change in (text.replace("gain indestructible", "gain flying"),
+                       text.replace("creatures you control", "creatures an opponent controls")):
+            self.assertIsNone(kicked_target_replacement_template(change, compile_component=compile_component))
+
     def test_verified_withdrawal_and_fresh_source_or_forced_unpaid_schema_omissions_reject(self):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index

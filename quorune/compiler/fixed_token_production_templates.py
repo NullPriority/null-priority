@@ -17,6 +17,7 @@ from ..fixed_token_production import (
     fixed_token_player_target_schema,
     FixedTokenProductionError,
     INVESTIGATE_MECHANIC_ID,
+    TYPED_TOKEN_ABILITY_MECHANIC_ID,
     TOKEN_LITERAL_NAME_VERSION_FIELD,
     fixed_ordinary_token_name,
     mana_life_token_name,
@@ -249,6 +250,34 @@ def _fixed_declaration_token_template(
     )
 
 
+def _fixed_color_protection_token_template(
+    normalized: str,
+    *,
+    compile_inner: Callable[[str], FixedTokenCreationTemplate | None],
+) -> FixedTokenCreationTemplate | None:
+    from ..native_rules import native
+
+    if " with protection from " not in normalized.casefold():
+        return None
+    parsed = native.ProtectionFragments.parse_fixed_token_color_protection(normalized)
+    if parsed is None:
+        return None
+    creation, protection = parsed
+    inner = compile_inner(creation + ".")
+    if inner is None or inner.target_schema is not None or inner.effect.get("op") != "create_token":
+        return None
+    characteristics = dict(inner.effect["characteristics"])
+    characteristics["ability_fragments"] = [
+        *characteristics.get("ability_fragments", ()), ability_fragment_to_dict(protection),
+    ]
+    return _copy_template(
+        inner,
+        template_id="create-fixed-color-protected-creature-token-v1",
+        effect={**inner.effect, "characteristics": characteristics},
+        mechanics=("protection", TYPED_TOKEN_ABILITY_MECHANIC_ID),
+    )
+
+
 def _fixed_distributed_creator_template(
     normalized: str,
     *,
@@ -447,6 +476,7 @@ def extended_fixed_token_creation_effect_template(
             return compiled
     for compiler in (
         _fixed_delayed_token_template,
+        _fixed_color_protection_token_template,
         _fixed_declaration_token_template,
         _fixed_named_token_template,
         _fixed_distributed_creator_template,

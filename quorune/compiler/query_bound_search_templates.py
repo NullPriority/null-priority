@@ -10,6 +10,12 @@ from ..library_search_model import QueryBoundLibrarySearchSpec
 
 def query_bound_library_search_template(text):
     normalized=' '.join(text.strip().split())
+    from _quorune_rules_native import native_controlled_land_mana_value_search
+
+    if native_controlled_land_mana_value_search(normalized):
+        from ..rules.controlled_land_mana_value_search import ControlledLandManaValueSearch
+
+        return ControlledLandManaValueSearch()
     match=re.fullmatch(r'Search your library for up to X basic land cards, where X is '
         r'(?P<quantity>.+?)(?:,|\.) (?P<placement>.+)',normalized,re.I)
     if match is None:return None

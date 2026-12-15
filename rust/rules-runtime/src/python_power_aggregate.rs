@@ -40,18 +40,22 @@ pub fn greatest_power_positions(
 }
 
 #[pyfunction]
-#[pyo3(signature = (rows, row_type, controller, predicate))]
+#[pyo3(signature = (rows, row_type, controller, predicate, zone="battlefield"))]
 pub fn numeric_creature_positions<'py>(
     rows: &Bound<'py, PyTuple>,
     row_type: &Bound<'py, PyType>,
     controller: Option<&str>,
     predicate: (u8, bool, i64),
+    zone: &str,
 ) -> Option<Vec<usize>> {
+    if !matches!(zone, "battlefield" | "library") {
+        return None;
+    }
     let py = rows.py();
     let power = intern!(py, "effective_power");
     let toughness = intern!(py, "effective_toughness");
     let mut positions = Vec::new();
-    visit_creatures(rows, row_type, controller, |index, row| {
+    visit_creatures(rows, row_type, controller, zone, |index, row| {
         if matches_numeric(
             read_stat(row, power)?,
             read_stat(row, toughness)?,
@@ -81,7 +85,7 @@ fn visit_creature_powers<'py>(
     mut visit: impl FnMut(usize, i64) -> Option<()>,
 ) -> Option<()> {
     let power = intern!(rows.py(), "effective_power");
-    visit_creatures(rows, row_type, None, |index, row| {
+    visit_creatures(rows, row_type, None, "battlefield", |index, row| {
         visit(index, read_stat(row, power)??)
     })
 }
@@ -90,6 +94,7 @@ fn visit_creatures<'py>(
     rows: &Bound<'py, PyTuple>,
     row_type: &Bound<'py, PyType>,
     selected_controller: Option<&str>,
+    selected_zone: &str,
     mut visit: impl FnMut(usize, &Bound<'py, PyAny>) -> Option<()>,
 ) -> Option<()> {
     let py = rows.py();
@@ -128,7 +133,7 @@ fn visit_creatures<'py>(
         let observed_zone = row.getattr(zone).ok()?;
         let phased_out = row.getattr(phased).ok()?;
         if selected_controller.is_some_and(|selected| selected != controller)
-            || observed_zone.cast_exact::<PyString>().ok()?.to_str().ok()? != "battlefield"
+            || observed_zone.cast_exact::<PyString>().ok()?.to_str().ok()? != selected_zone
             || phased_out.cast_exact::<PyBool>().ok()?.is_true()
             || !creature
         {

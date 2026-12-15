@@ -1035,12 +1035,39 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
             shown = packet["state"]["players"]["A"]["known_top"]
             self.assertEqual(1, len(shown))
             self.assertEqual(public_top.ref, shown[0]["id"])
+            self.assertIs(packet["state"]["players"]["A"]["public_top"], True)
             self.assertEqual(public_top.printed_name, shown[0]["n"])
             self.assertEqual(public_top.oracle_id[:8], shown[0]["cid"])
         public_session.engine.move_card(public_source.object_id, "graveyard", log=False)
         for principal in principals:
             packet = public_session.packet(principal, full=True)
             self.assertNotIn("known_top", packet["state"]["players"]["A"])
+
+        # A previously visible card is known to seated players after a
+        # normal draw. A private look does not reveal a second draw.
+        observed = self.session(116_313_007)
+        revealing = self.add_card(observed, seat="C", name="Generic Library Reveal Permission",
+                                  ref="C-revealing", zone="battlefield")
+        upper = self.add_card(observed, seat="A", name="Generic Library-Top Creature",
+                              ref="A-observed", zone="library")
+        observed.engine._begin_draw_sequence("A", 1, reason="public draw", private=True)
+        observed.engine.move_card(revealing.object_id, "graveyard", log=False)
+        self.add_card(observed, seat="A", name="Generic Library Look Permission",
+                      ref="A-looking", zone="battlefield")
+        lower = self.add_card(observed, seat="A", name="Generic Library-Top Creature",
+                              ref="A-private", zone="library")
+        for principal in principals:
+            player = observed.packet(principal, full=True)["state"]["players"]["A"]
+            self.assertNotIn("public_top", player)
+            if principal == "pilot:A":
+                self.assertEqual(player["known_top"][0]["id"], lower.ref)
+            else:
+                self.assertNotIn("known_top", player)
+        observed.engine._begin_draw_sequence("A", 1, reason="private draw", private=True)
+        for seat in "BCD":
+            rows = observed.packet("pilot:" + seat, full=True)["state"]["players"]["A"].get("known_hand", [])
+            self.assertEqual([upper.ref], [row["id"] for row in rows])
+        self.assertNotIn("known_hand", observed.packet("spectator", full=True)["state"]["players"]["A"])
 
         land_session = self.session(116_313_006)
         self.add_card(

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from enum import Enum
 
+from .native_rules import native
 from .replacement.immutable import thaw_value
 
 
@@ -17,16 +18,22 @@ class StackSpellTargetPredicate(str, Enum):
     CONTROLLER_OR_CONTROLLED_PERMANENT = "spell_targets_controller_or_controlled_permanent_v1"
     CONTROLLED_CREATURE = "spell_targets_controlled_creature_v1"
     STACK_CONTROLLER_OR_CONTROLLED_CREATURE = "stack_targets_controller_or_controlled_creature_v1"
+    STACK_CONTROLLED_PERMANENT = "stack_targets_controlled_permanent_v1"
+    STACK_CONTROLLED_POWER_SEVEN = "stack_targets_controlled_power_seven_creature_v1"
     CONTROLLED_ARTIFACT_OR_CREATURE = "spell_targets_controlled_artifact_or_creature_v1"
     SOURCE = "spell_targets_current_ability_source_v1"
     INSTANT_OR_AURA_CONTROLLED_PERMANENT = "instant_or_aura_targets_controlled_permanent_v1"
+
+    @property
+    def includes_abilities(self) -> bool:
+        return native.native_stack_subject_includes_abilities(self.value)
 
     def target_schema(self) -> dict:
         return {
             "zones": ["stack"],
             "categories": (
                 ["spell", "ability"]
-                if self is self.STACK_CONTROLLER_OR_CONTROLLED_CREATURE else ["spell"]
+                if self.includes_abilities else ["spell"]
             ),
             "source_exclusion": True,
             "count": 1,

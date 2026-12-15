@@ -188,6 +188,11 @@ class MassDestructionCompilerTests(unittest.TestCase):
             "Destroy all red creatures.": {"colors_any": ["R"]},
             "Destroy all creatures with flying.": {"keywords_all": ["flying"]},
             "Destroy all other creatures.": {"exclude_source": True},
+            "Destroy all other permanents except for lands and tokens.": {
+                "exclude_source": True,
+                "excluded_types": ["land"],
+                "token": False,
+            },
             "Destroy all artifacts your opponents control.": {
                 "controller_relation": "opponents"
             },
@@ -259,6 +264,8 @@ class MassDestructionCompilerTests(unittest.TestCase):
             "Destroy all nonwhite creatures that attacked this turn.",
             "Destroy all non-Human creatures with stun counters on them.",
             "Destroy all creatures that attacked this turn.",
+            "Destroy all other permanents except for lands or tokens.",
+            "Destroy all other permanents except for lands and tapped tokens.",
             "Destroy all creatures with counters on them.",
             "Destroy all creatures. Draw a card for each tapped creature destroyed this way.",
             "Choose a creature type. Destroy all creatures that aren't of that type.",

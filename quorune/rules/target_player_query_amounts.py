@@ -6,10 +6,13 @@ from ..target_player_query_amount_model import (
 )
 from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY
 from ..characteristic_fragments import characteristic_quantity_capabilities
-from ..replacement.immutable import thaw_value
+from ..replacement.immutable import FrozenMap, thaw_value
 
 
 TARGET_PLAYER_CREATURE_TOKENS_CAPABILITY = "token.creation.target_player_creature_count"
+TARGET_CREATURE_LOSS_WIPE_CAPABILITY = "resolution.effect.target_creature_count_loss_then_destroy"
+TARGET_CREATURE_LOSS_WIPE_MECHANIC = "target-creature-count-loss-then-destroy"
+TARGET_CREATURE_LOSS_WIPE_TEMPLATE = TARGET_CREATURE_LOSS_WIPE_MECHANIC + "-v1"
 MAIN_PHASE_OPPONENT_MANA_CAPABILITY = "mana.production.once_per_turn_targeted_main_phase"
 MAIN_PHASE_OPPONENT_MANA_LIMIT_VERSION = 5
 MAIN_PHASE_OPPONENT_MANA_TEMPLATE = "optional-main-phase-opponent-basic-type-mana-v1"
@@ -121,7 +124,55 @@ def _target_player_creature_token_capabilities(effect, schema):
     return (*target_player_query_value_dependencies(amount), "target.revalidate_resolution", *base)
 
 
+def creature_loss_wipe_target_schema():
+    return {"zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1}
+
+
+def creature_loss_wipe_effects():
+    from ..affected_permanents import AffectedPermanentSetSpec
+    from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+    from ..object_predicate import ObjectQuerySpec
+    from ..query_effect_amount_model import PublicQueryAmountSpec
+
+    query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+    quantity = CharacteristicQuantitySpec(scope=CharacteristicQuantityScope.CONTROLLER_ZONE, query=query)
+    amount = TargetPlayerQueryAmountSpec(PublicQueryAmountSpec(quantity)).to_dict()
+    return (
+        {"op": "lose_life", "player": "$target.0", "amount": amount},
+        {"op": "destroy_all", "source": "$source", "set": AffectedPermanentSetSpec(query=query).to_dict()},
+    )
+
+
+def _creature_loss_wipe_dependencies(effects, target_schema):
+    if (len(effects) != 2 or not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
+            or FrozenMap(target_schema) != FrozenMap(creature_loss_wipe_target_schema())
+            or thaw_value(effects) != list(creature_loss_wipe_effects())):
+        return ()
+    return (TARGET_CREATURE_LOSS_WIPE_CAPABILITY, "permanent.destroy.fixed_set", "life.change.effect",
+            "target.revalidate_resolution", *target_player_query_value_dependencies(effects[0]["amount"]))
+
+
+def tapped_permanent_loss(kind):
+    """Bind the counted battlefield and the loss recipient to the same seat."""
+    from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+    from ..object_predicate import ObjectQuerySpec
+    from ..query_effect_amount_model import PublicQueryAmountSpec
+    from ..target_player_query_amount_model import TARGET_PLAYER_QUERY_AMOUNT_MECHANIC
+
+    if kind not in ("artifact", "creature", "land"):
+        raise ValueError("Unsupported tapped permanent type")
+    query = ObjectQuerySpec(zones=("battlefield",), types_all=(kind,), tapped=True)
+    quantity = CharacteristicQuantitySpec(scope=CharacteristicQuantityScope.CONTROLLER_ZONE, query=query)
+    amount = TargetPlayerQueryAmountSpec(PublicQueryAmountSpec(quantity)).to_dict()
+    effect = {"op": "lose_life", "player": "$target.0", "amount": amount}
+    schema = {"zones": ["player"], "categories": ["player"], "player_relation": "any", "count": 1}
+    mechanics = (TARGET_PLAYER_QUERY_AMOUNT_MECHANIC, "cr-115-targets", "cr-119-life")
+    return "target-player-public-query-result-v1", (effect,), schema, mechanics
+
+
 def target_player_query_node_capabilities(*,effects,target_schema,mechanic_ids=(),**kwargs):
+    if len(effects) == 2:
+        return _creature_loss_wipe_dependencies(effects, target_schema)
     if len(effects)!=1 or not _player_schema_is_closed(target_schema):return ()
     from ..variable_resolution_mana_model import is_optional_target_mana_choice
     effect=effects[0]
@@ -133,13 +184,20 @@ def target_player_query_node_capabilities(*,effects,target_schema,mechanic_ids=(
             return _target_player_creature_token_capabilities(effect, target_schema)
         except (TypeError, ValueError, KeyError):
             return ()
-    slot={'draw':'count','life':'delta'}.get(op)
+    slot={'draw':'count','life':'delta','lose_life':'amount'}.get(op)
     value=effect.get(slot) if slot else None
     if not isinstance(value,Mapping) or value.get('kind')!=KIND:return ()
     try:
         spec=TargetPlayerQueryAmountSpec.from_dict(value)
         if spec.schema_version != 1:
             return ()
+        if op == "lose_life":
+            from _quorune_rules_native import native_turn_result_fields
+
+            kind, = spec.amount.quantity.query.types_all
+            _, expected, schema, _ = tapped_permanent_loss(kind)
+            if not native_turn_result_fields(effects, target_schema, expected, schema):
+                return ()
         projected={**effect,slot:2*spec.amount.coefficient}
         recipient=effect.get('player')
         if recipient not in ('$controller','$target.0'):return ()

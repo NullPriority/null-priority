@@ -18,11 +18,12 @@ def resolving_persistent_copy_item(host, effect, *, actor, kinds):
     return item
 
 
-def resolving_persistent_copy_source(host, effect, *, actor, kind):
+def resolving_persistent_copy_source(host, effect, *, actor, kind, allow_copy=False):
     """Keep an ability on a departed source from changing its new incarnation."""
     if effect["source"] is None:
         return None
-    item = resolving_persistent_copy_item(host, effect, actor=actor, kinds=(kind,))
+    kinds = (kind, f"{kind}_copy") if allow_copy else (kind,)
+    item = resolving_persistent_copy_item(host, effect, actor=actor, kinds=kinds)
     context = effect["_runtime_source"]
     source = host.state.cards.get(item.source_object_id)
     if (source is None or source.zone != "battlefield" or source.phased_out

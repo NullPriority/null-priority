@@ -19,17 +19,38 @@ def read_interval_ballot(payload):
 
 def execute_loop_consent(owner, session, proposal, saved_holds, *, prepared=None, compact_prepared=None):
     """Apply only the complete repeats unanimously approved before the first stop."""
-    if not proposal.interval_requested or proposal.interval_voters != set(proposal.opponents):
-        execute_loop_prefix(owner, session, proposal, saved_holds, prepared=prepared)
+    if (not proposal.responses or type(proposal.repeat_count) is not int or proposal.repeat_count < 1
+            or any(type(n) is not int or not 0 <= n <= proposal.repeat_count for n in proposal.responses.values())):
+        raise ValueError("The loop has no valid approved prefix.")
+    count = min(proposal.responses.values())
+    opponents = set(proposal.opponents)
+    interval = proposal.interval_requested and proposal.interval_voters == opponents
+    # Refusal before the first action can close an incomplete ballot. A named
+    # window after zero repeats still needs every vote to start that action.
+    refused = any(n == 0 and seat not in proposal.hold_steps for seat, n in proposal.responses.items())
+    current = session.state.pending_decision
+    boundary = session.state.event_sequence, current.decision_id if current else None
+    expected = {proposal.pattern.proposer, *proposal.opponents}
+    # The ordinary library owner can re-enter here after retaining a draw or
+    # mill and checking a deferred intervention on that same private session.
+    resuming = False
+    if proposal.completed_repeats and not interval:
+        from .loop_shortcut import _DrawCycle, _KnownTopTurnCycle, _MillCycle
+
+        resuming = isinstance(proposal.pattern, (_DrawCycle, _KnownTopTurnCycle, _MillCycle))
+    if (proposal.stage != "executing" or session.record_status not in {"created", "in_progress"}
+            or expected != set(session.state.active_seats())
+            or not proposal.responses.keys() <= opponents
+            or (not refused and set(proposal.responses) != opponents)
+            or (not resuming and (proposal.completed_repeats or proposal.revision != session.state.revision
+                                  or proposal.boundary != boundary))):
+        proposal.reason = "The table changed before the approved loop could begin."
+        proposal.wants_hold.clear()
+        owner._finish(session, proposal, count)
         return
 
-    count = min(proposal.responses.values(), default=0)
-    expected = {proposal.pattern.proposer, *proposal.opponents}
-    if (proposal.stage != "executing" or proposal.revision != session.state.revision
-            or expected != set(session.state.active_seats())
-            or set(proposal.responses) != set(proposal.opponents)):
-        proposal.reason = "The table changed before the approved loop could begin."
-        owner._finish(session, proposal, count)
+    if not interval:
+        execute_loop_prefix(owner, session, proposal, saved_holds, prepared=prepared)
         return
 
     if proposal.library_interventions:

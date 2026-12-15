@@ -567,16 +567,9 @@ def _initial_options(
     from .gift_card_costs import expand_gift_card_costs
 
     expanded = expand_gift_card_costs(host, seat, program, expanded, suppress_source_costs=suppress_source_costs)
-    from .aftermath import with_aftermath_stack_context
-    from .assist_costs import ASSIST_OPTION_FIELD
-    if schema.get("compiled_assist") is True:
-        expanded = [{**option, ASSIST_OPTION_FIELD: 1} for option in expanded]
-    from ..loyalty_graveyard_cast import mark_loyalty_graveyard_cast_options
-
-    expanded = mark_loyalty_graveyard_cast_options(
-        with_aftermath_stack_context(host,card,expanded), temporary_permission,
-        excluded=force_without_mana_cost or alternative_base is not None,
-    )
+    from .option_expansion import attach_cast_context
+    expanded = attach_cast_context(host, card, expanded, schema, temporary_permission,
+                                   exclude_loyalty=force_without_mana_cost or alternative_base is not None)
     return expanded, mandatory, mechanics, has_x
 
 

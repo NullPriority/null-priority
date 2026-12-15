@@ -16,9 +16,31 @@
   color: var(--muted);
 }
 
+.card-inspector-condition-summary [data-condition="summoning-sickness"] {
+  display: inline-flex;
+  align-items: center;
+  gap: .24em;
+  color: #d8d7ff;
+  font-weight: 650;
+}
+/* Let the actual state share the first line with a small creature's stats. */
+@container (max-width: 290px) {
+  [data-meridian-viewer] .card-inspector-condition-summary { column-gap: .45em; }
+  [data-meridian-viewer] .condition-prefix {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
 .card-inspector-condition-summary strong { color: var(--ink); }
 .card-inspector-condition-summary .card-inspector-marked-damage { color: #ffd39e; }
 .card-inspector-temporary-stats { color: var(--muted); }
+.card-inspector-stat-details, .stat-deltas { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2em .7em; }
+.stat-deltas [data-stat-change] { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 650; }
+.stat-deltas small { font-size: .85em; }
 .card-inspector-counter-heading { color: var(--muted); font-size: .68rem; }
 
 .card-inspector-counters {
@@ -52,7 +74,7 @@
 .card-inspector-counter-name { display: flex; align-items: baseline; gap: .3rem; }
 .card-inspector-counter-name > strong { min-width: 0; }
 .card-inspector-counter-name > i { flex: 0 0 auto; color: var(--accent); }
-.card-inspector-counter-detail { color: var(--muted); }
+.card-inspector-counter-detail { color: var(--muted); font-size: .9em; line-height: 1.3; }
 
 .card-inspector-conditions[data-compact] .card-inspector-counters {
   display: flex;
@@ -90,4 +112,220 @@
   color: #f1fff5;
   box-shadow: 0 1px 3px #000b;
   font: 700 .72rem/1 var(--mono);
+}
+
+.inspector-art:has(.inspector-card-badges) { position: relative; }
+.inspector-card-badges {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  max-inline-size: var(--inspector-badge-print-width, 100%);
+  margin-inline: auto;
+  pointer-events: none;
+}
+.inspector-keywords-left, .inspector-keywords-right {
+  position: absolute;
+  --print: min(100cqw, 71.59cqh);
+  inset-block-start: calc(50% - var(--print) * .537);
+  display: grid;
+  gap: calc(var(--print) * .014);
+}
+.inspector-keywords-left { inset-inline-start: calc(50% - var(--print) * .493); }
+.inspector-keywords-right { inset-inline-end: calc(50% - var(--print) * .493); }
+.inspector-card-badges :is(span, b, strong) {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 1.4rem;
+  min-block-size: 1.25rem;
+  padding: 0 .22rem;
+  border: 1px solid #839da4;
+  border-radius: .25rem;
+  background: #10232fee;
+  color: #f3ead5;
+  font: 700 .73rem/1.25 system-ui, sans-serif;
+}
+.inspector-card-badges [data-ability], .inspector-card-badges .inspector-keywords-left > span,
+.inspector-card-badges .inspector-keywords-right > span {
+  --side: calc(var(--print) * .177);
+  box-sizing: border-box;
+  width: var(--side);
+  height: var(--side);
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 0;
+  border: max(1px, calc(var(--side) * .045)) solid #edc783;
+  border-radius: calc(var(--side) * .16);
+  background: linear-gradient(145deg, #243746, #06131f);
+  box-shadow: 0 1px 3px #000c, inset 0 0 0 1px #fff2;
+  font-size: calc(var(--side) * .42);
+  overflow: hidden;
+}
+.inspector-card-badges [data-ability] .ms { font-size: calc(var(--side) * .74); color: inherit; }
+.stat-accessible { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.stat-base { font-weight: 600; color: #d5e1e4; }
+.card-inspector-condition-summary:has(.stat-base) { gap: .1em .42em; font-variant-numeric: tabular-nums; }
+.inspector-print-counters, .inspector-print-stats { position: absolute; inset-block-end: .35rem; }
+.inspector-print-counters { inset-inline: .35rem 2.7rem; display: flex; flex-wrap: wrap; gap: .2rem; }
+.inspector-card-badges .inspector-print-stats {
+  --print: min(100cqw, 71.59cqh);
+  /* Anchor to the contained print, not the surrounding letterbox. */
+  inset-inline-end: max(0px, calc(50% - min(50cqw, 35.795cqh)));
+  inset-block-end: max(0px, calc(50% - min(50cqh, 69.84cqw)));
+  min-inline-size: calc(var(--print) * .28);
+  min-block-size: calc(var(--print) * .15);
+  padding: 0 .21em;
+  font: 800 calc(var(--print) * .101)/1.15 system-ui, sans-serif;
+  border-radius: .2em;
+  border: max(1px, .04em) solid #9eb9c4;
+  background: linear-gradient(#203a47, #081823);
+  color: #fff9ed;
+  box-shadow: 0 2px 4px #000b;
+}
+.inspector-card-badges .inspector-print-counters {
+  inset-inline-start: calc(50% - min(100cqw, 71.59cqh) * .47);
+  inset-inline-end: 38%;
+}
+.inspector-card-badges .inspector-print-damage {
+  background: #431f1b;
+  color: #ffe4cb;
+  border-color: #f0a087;
+  white-space: nowrap;
+}
+
+@container (max-width: 128px) {
+  .inspector-print-counters:has(.inspector-print-damage) {
+    inset-inline-end: .35rem;
+    inset-block-end: 1.85rem;
+  }
+}
+
+
+/* Match the contained print, including letterboxing in card-only mode. */
+.inspector-card-badges:has(.inspector-print-loyalty) { container-type: size; }
+.inspector-print-loyalty {
+  --print-width: min(100cqw, 71.59cqh);
+  position: absolute;
+  right: calc(50% - var(--print-width) * .47);
+  bottom: calc(50% - var(--print-width) * .662);
+  width: calc(var(--print-width) * .18);
+  height: calc(var(--print-width) * .18);
+  display: grid;
+  place-items: center;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.inspector-card-badges .inspector-print-loyalty .loyalty-icon {
+  padding: 0;
+  min-inline-size: 0;
+  min-block-size: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: none;
+  line-height: 1;
+  font-size: calc(var(--print-width) * .074);
+}
+.inspector-card-badges .inspector-print-loyalty .ms { font-size: 1.9em; }
+.inspector-print-loyalty .loyalty-icon > .ms::before,
+.card-inspector-counter .loyalty-icon > .ms::before {
+  color: #142633;
+  text-shadow: 1px 0 #decfa8, -1px 0 #decfa8, 0 1px #decfa8, 0 -1px #decfa8;
+}
+.inspector-card-badges .inspector-print-stats[data-beside-loyalty] { inset-block-end: 20%; }
+.card-inspector-counter .loyalty-icon { font-size: 1rem; }
+
+/* A printed Battle face is stored in portrait coordinates with its title at left. */
+.card-inspector-panel .inspector-art[data-landscape] {
+  container-type: size;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 88 / 63;
+  min-height: 0;
+  max-height: min(var(--floating-print-height, 70dvh), var(--meridian-print-height, 70dvh));
+}
+.card-inspector-panel .inspector-art[data-landscape] > :is(img, .artwork-card-face[data-kind="full_card"]) {
+  position: absolute !important;
+  inset: 50% auto auto 50% !important;
+  width: 100cqh !important;
+  height: 100cqw !important;
+  max-width: none !important;
+  max-height: none !important;
+  object-fit: contain;
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+.inspector-art[data-landscape] > .inspector-card-badges {
+  max-inline-size: 100%;
+  container-type: size;
+}
+.inspector-text .inspector-battle-seats {
+  flex-wrap: wrap;
+  font-size: .78rem;
+  color: #bed2db;
+}
+.inspector-text .inspector-battle-seats > span { font: 600 .74rem/1.4 system-ui, sans-serif; color: #b6dfef; }
+.inspector-text .inspector-battle-seats > span:last-child { color: #f5d39e; }
+
+.defense-icon, .inspector-card-badges .defense-icon,
+.inspector-card-badges .defense-icon > span {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 1.6em;
+  height: 1.6em;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  line-height: 1;
+  vertical-align: middle;
+}
+.defense-icon > .ms, .inspector-card-badges .defense-icon > .ms {
+  grid-area: 1 / 1;
+  font-size: 1.58em;
+  color: #112331;
+}
+.defense-icon > .ms-defense-border, .inspector-card-badges .defense-icon > .ms-defense-border {
+  color: #ffdfae;
+}
+.defense-icon > span, .inspector-card-badges .defense-icon > span {
+  position: relative;
+  grid-area: 1 / 1;
+  font: 800 .88em/1 system-ui, sans-serif;
+}
+.card-inspector-counter .defense-icon { font-size: 1.1rem; }
+.inspector-print-defense {
+  position: absolute;
+  right: 3%;
+  bottom: 3%;
+}
+.inspector-art[data-landscape] .inspector-print-defense {
+  --landscape-width: min(100cqw, 139.68cqh);
+  right: calc(50% - var(--landscape-width) * .44);
+  bottom: calc(50% - var(--landscape-width) * .303);
+  transform: translate(50%, 50%);
+  font-size: calc(var(--landscape-width) * .058);
+}
+
+.live-shield:is(.loyalty-icon,.defense-icon) { display:inline-grid; width:1.7em; height:1.7em; place-items:center; vertical-align:middle; }
+.live-shield svg { display:block; width:100%; height:100%; overflow:visible; filter:drop-shadow(0 1px 1px #000a) }
+.inspector-card-badges .live-shield svg { max-width:none; max-height:none; }
+.card-inspector-counter .live-shield { font-size:1.28rem; }
+
+[data-counter-seal]::before {
+  content: attr(data-counter-seal);
+  display: inline-block;
+  vertical-align: .12em;
+  min-width: 1.6em;
+  line-height: 1.6;
+  text-align: center;
+  font-size: .68em;
+  font-weight: 800;
+  border-radius: .35em;
+  background: #ffe3ab;
+  color: #10202a;
+  margin-inline-end: .22em;
 }

@@ -10,7 +10,7 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
-from quorune.compiler import trigger_result_templates
+from quorune.compiler import source_combat_trigger_results
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.extra_combat_model import (
     EXTRA_COMBAT_CAPABILITY, EXTRA_COMBAT_FOLLOWUP_FIELD, EXTRA_COMBAT_PHASES_FIELD,
@@ -272,7 +272,7 @@ class DamageTriggeredExtraCombatTests(InheritedNativeFixture, unittest.TestCase)
         self.replay(game, load=True)
 
     def test_omitting_the_exact_combat_result_restores_both_original_residuals(self):
-        with patch.object(trigger_result_templates, "_extra_combat_after_source_damage_result", return_value=None):
+        with patch.object(source_combat_trigger_results, "_extra_combat_after_source_damage_result", return_value=None):
             for name in ORIGINALS:
                 card = self.db.lookup(name, fuzzy=False)
                 ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)

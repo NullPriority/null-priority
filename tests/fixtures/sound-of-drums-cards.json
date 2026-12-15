@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "source": "Pinned The Sound of Drums Oracle",
+  "cards": [
+    {
+      "oracle_id": "0afcc646-cb34-4c0e-b3f5-4115ad4faa8e",
+      "name": "The Sound of Drums",
+      "mana_cost": "{2}{R}",
+      "cmc": 3.0,
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature is goaded.\nIf enchanted creature would deal combat damage to a permanent or player, it deals double that damage instead.\n{2}{R}: Return this card from your graveyard to your hand.",
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [
+        "Goad",
+        "Enchant",
+        "Double"
+      ],
+      "layout": "normal",
+      "released_at": "2023-10-13",
+      "legalities": {
+        "commander": "legal"
+      }
+    },
+    {
+      "fixture_card": "Goblin Piker"
+    },
+    {
+      "fixture_card": "Wall of Omens"
+    },
+    {
+      "fixture_card": "Prey Upon"
+    },
+    {
+      "fixture_card": "Torbran, Thane of Red Fell"
+    }
+  ]
+}

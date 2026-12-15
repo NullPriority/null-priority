@@ -127,7 +127,7 @@ class HighRiskInteractionAssuranceTests(unittest.TestCase):
                     witnesses.append(card.name)
             with self.subTest(pair=pair):
                 self.assertTrue(
-                    witnesses, 'No normally rejected original preserves both material pieces',
+                    witnesses, f'No normally rejected original preserves both material pieces {pair}',
                 )
 
     @classmethod
@@ -1087,13 +1087,22 @@ class HighRiskPromotionSentinelTests(unittest.TestCase):
     def setUpClass(cls):
         import tempfile
         from pathlib import Path
-        from scripts.build_test_database import build_fixture_database
+        from scripts.build_test_database import build_fixture_database, compact_ci_fixture_paths
+        from scripts.compact_ci_dependencies import index_fixture_ownership, read_card_fixture
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'interaction-promotions.sqlite3'
         fixtures = Path(__file__).resolve().parents[1] / 'tests/fixtures'
+        # Some admission candidates and controls are owned by other fixture sets.
+        # Reuse their canonical records instead of copying printed cards here.
+        root = fixtures.parents[1]
+        cohort = read_card_fixture(fixtures / 'material-sibling-admission-cards.json')
+        ids = set(cohort['admission_candidate_ids']) | set(cohort['accepted_control_ids'].values())
+        owners = index_fixture_ownership(compact_ci_fixture_paths(), root=root)['owners_by_oracle']
+        cohort_paths = sorted({root / owners[oid][0] for oid in ids})
         build_fixture_database(
             [
                 fixtures / 'interaction-promotion-sentinel-cards.json',
+                *cohort_paths,
                 fixtures / 'untargeted-untap-cards.json',
                 fixtures / 'combat-prevention-source-scopes-cards.json',
                 fixtures / 'draw-step-exempt-multiplier-cards.json',
@@ -1114,6 +1123,7 @@ class HighRiskPromotionSentinelTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def test_current_residual_boundaries_and_promoted_original_admission(self):
+        HighRiskInteractionAssuranceTests.test_current_original_material_siblings_fail_closed_at_normal_admission(self)
         HighRiskInteractionAssuranceTests.test_all_declared_residual_pairs_fail_closed_at_runtime_boundary(self)
         HighRiskInteractionAssuranceTests.test_original_transform_carriers_retain_control_and_quantity_replacement_boundaries(self)
         HighRiskInteractionAssuranceTests.test_original_regeneration_and_source_move_residual_siblings_reject_whole_runtime_admission(self)

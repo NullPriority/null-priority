@@ -37,6 +37,7 @@ class GiftPromiseCounterTests(InheritedNativeFixture, unittest.TestCase):
             "bound-effect-program-cards.json", "gift-promise-counter-cards.json",
             "all-player-turn-rule-cards.json", "state-qualified-zone-cards.json",
             "attacking-card-entry-cards.json", "draw-rules-cards.json", "ability-source-counter-cards.json",
+            "peerless-recycling-cards.json",
         )], database)
         cls.db = CardDatabase(database)
         cls.registry = load_default_capability_registry()
@@ -194,3 +195,176 @@ class GiftPromiseCounterTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before + 1, self.draws(game, "D"))
         self.assertEqual("battlefield", game.state.cards[body.object_id].zone)
         self.replay(game, load=True)
+
+    def test_wear_down_locks_target_count_and_gives_the_gift_only_if_it_resolves(self):
+        for case in ("ordinary", "promised", "partial", "all_illegal"):
+            with self.subTest(case=case):
+                game = self.session(702174940 + len(case))
+                spell = self.add(game.engine, "Wear Down", zone="hand")
+                artifact = self.add(game.engine, "Mind Stone", seat="B")
+                enchantment = self.add(game.engine, "Propaganda", seat="C")
+                creature = self.add(game.engine, "Grizzly Bears", seat="B")
+                protect_artifact = self.add(game.engine, "Naturalize", seat="B", zone="hand", ref="wear-down-artifact-naturalize")
+                protect_enchantment = self.add(game.engine, "Naturalize", seat="C", zone="hand", ref="wear-down-enchantment-naturalize")
+                for card in (spell, artifact, enchantment, protect_artifact, protect_enchantment):
+                    self.assert_closed(game, card)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"C": 1, "G": 1})
+                for seat in "BC":
+                    game.state.players[seat].mana_pool.update({"C": 1, "G": 1})
+                self.checkpoint(game)
+                offer = self.action(game, "A", spell)
+                both = [artifact.ref, enchantment.ref]
+                invalid = (("normal", both), ("normal+gift:D", [artifact.ref]),
+                           ("normal+gift:D", [artifact.ref, artifact.ref]),
+                           ("normal+gift:D", [creature.ref, enchantment.ref]), ("normal+gift:A", both))
+                before = authoritative_state_hash(game.state)
+                for option, targets in invalid:
+                    result = game.act("pilot:A", {"action_id": offer["id"], "cost_option": option,
+                                                 "targets": targets, "pay": "auto"})
+                    self.assertFalse(result.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                promised = case != "ordinary"
+                targets = both if promised else [artifact.ref]
+                option = "normal+gift:D" if promised else "normal"
+                draws = self.draws(game, "D")
+                result = game.act("pilot:A", {"action_id": offer["id"], "cost_option": option,
+                                             "targets": targets, "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual(draws, self.draws(game, "D"))
+                if case in {"partial", "all_illegal"}:
+                    self.cast_for(game, "B", protect_artifact, [artifact.ref])
+                    self.resolve_top(game)
+                if case == "all_illegal":
+                    self.cast_for(game, "C", protect_enchantment, [enchantment.ref])
+                    self.resolve_top(game)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertTrue(self.gone(game, spell))
+                self.assertTrue(self.gone(game, artifact))
+                self.assertEqual(promised, self.gone(game, enchantment))
+                self.assertEqual("battlefield", game.state.cards[creature.object_id].zone)
+                self.assertEqual(draws + int(case in {"promised", "partial"}), self.draws(game, "D"))
+                self.replay(game, load=True)
+
+    def test_peerless_recycling_draws_only_for_a_resolving_promised_owned_permanent_return(self):
+        for index, case in enumerate(("ordinary", "promised", "partial", "all_illegal")):
+            with self.subTest(case=case):
+                game = self.session(70217610 + index)
+                spell = self.add(game.engine, "Peerless Recycling", zone="hand", ref="peerless-original")
+                first = self.add(game.engine, "Forest", zone="graveyard", ref="peerless-first")
+                second = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="peerless-second")
+                foreign = self.add(game.engine, "Mind Stone", zone="graveyard", seat="B", ref="peerless-foreign")
+                nonpermanent = self.add(game.engine, "Murder", zone="graveyard", ref="peerless-nonpermanent")
+                invalidated = {"partial": (first,), "all_illegal": (first, second)}.get(case, ())
+                responses = [self.add(game.engine, "Peerless Recycling", zone="hand", ref=f"peerless-response-{slot}")
+                             for slot in range(len(invalidated))]
+                self.assert_closed(game, spell)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"C": 3, "G": 3})
+                self.checkpoint(game)
+
+                action_id = self.action(game, "A", spell)["id"]
+                before = authoritative_state_hash(game.state)
+                for option, refs in (("normal", (first.ref, second.ref)), ("normal+gift:D", (first.ref,)),
+                                     ("normal+gift:D", (first.ref, first.ref)),
+                                     ("normal+gift:D", (first.ref, foreign.ref)),
+                                     ("normal+gift:D", (first.ref, nonpermanent.ref))):
+                    rejected = game.act("pilot:A", {"action_id": action_id, "cost_option": option,
+                                                    "targets": list(refs), "pay": "auto"})
+                    self.assertFalse(rejected.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+
+                promised = case != "ordinary"
+                draws = self.draws(game, "D")
+                gift_hand = set(game.state.players["D"].zones["hand"])
+                accepted = game.act("pilot:A", {"action_id": action_id,
+                    "cost_option": "normal+gift:D" if promised else "normal",
+                    "targets": [first.ref, second.ref] if promised else [first.ref], "pay": "auto"})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertEqual(draws, self.draws(game, "D"))
+                for response, target in zip(responses, invalidated, strict=True):
+                    self.priority(game, "A")
+                    offer = self.action(game, "A", response)
+                    answer = game.act("pilot:A", {"action_id": offer["id"], "cost_option": "normal",
+                                                  "targets": [target.ref], "pay": "auto"})
+                    self.assertTrue(answer.ok, answer.summary)
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[target.object_id].zone)
+
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("hand", game.state.cards[first.object_id].zone)
+                self.assertEqual("hand" if promised else "graveyard", game.state.cards[second.object_id].zone)
+                self.assertEqual(draws + int(case in {"promised", "partial"}), self.draws(game, "D"))
+                received = set(game.state.players["D"].zones["hand"]) - gift_hand
+                self.assertEqual(int(case in {"promised", "partial"}), len(received))
+                for object_id in received:
+                    ref = game.state.cards[object_id].ref
+                    self.assertIn(ref, str(game.packet("pilot:D", full=True)))
+                    for seat in "ABC":
+                        self.assertNotIn(ref, str(game.packet("pilot:" + seat, full=True)))
+                self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[nonpermanent.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_peerless_recycling_binds_both_gift_target_counts_and_requires_its_native_clause(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from quorune.compiler import gift_card_spells
+        from quorune.rules import gift_graveyard_spells as graveyard
+        from quorune.replacement.immutable import thaw_value
+
+        record = self.db.lookup("Peerless Recycling", fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(record, **profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(graveyard.permanent_hand_return_targets(False), node.target_schema)
+        self.assertEqual(graveyard.permanent_hand_return_cost(), node.cost)
+        self.assertEqual(graveyard.permanent_hand_return_effects(), tuple(node.effects))
+        admitted, semantics = register_card(self.db, self.registry, record.name)
+        self.assertTrue(admitted["strict_capability_ready"], admitted["blockers"])
+        program, = semantics.programs_for_oracle(record.oracle_id)
+        changed_cost = thaw_value(program.cost_schema)
+        changed_cost[graveyard.PERMANENT_HAND_RETURN_FIELD]["promised"]["count"] = 1
+        malformed = replace(program, cost_schema=changed_cost)
+        self.assertFalse(bind_semantic_program_runtime(malformed, capability_registry=self.registry, profile=PROFILE)["strict"])
+
+        native = SimpleNamespace(
+            DestructionShapes=gift_card_spells.native.DestructionShapes,
+            GraveyardReturnChoiceCompiler=SimpleNamespace(gift_owned_permanent_hand_return_text=lambda _: False),
+        )
+        with patch.object(gift_card_spells, "native", native):
+            self.assertNotEqual("exact", compile_oracle_card(record, **profile).status)
+
+    def test_wear_down_compiles_two_closed_gift_target_branches_and_no_other_domains(self):
+        from unittest.mock import patch
+        from quorune.rules.gift_card_spells import (
+            GIFT_DESTRUCTION_CAPABILITY, gift_destruction_cost_schema,
+            gift_destruction_effect, gift_destruction_target_schema,
+        )
+
+        record = self.db.lookup("Wear Down", fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(record, **profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(gift_destruction_cost_schema(), node.cost)
+        self.assertEqual(gift_destruction_target_schema(False), node.target_schema)
+        self.assertEqual((gift_destruction_effect(False),), tuple(node.effects))
+        self.assertIn(GIFT_DESTRUCTION_CAPABILITY, node.capability_dependencies)
+        admitted, semantics = register_card(self.db, self.registry, record.name)
+        self.assertTrue(admitted["strict_capability_ready"], admitted["blockers"])
+        program, = semantics.programs_for_oracle(record.oracle_id)
+        deps = tuple(capability for capability in program.capability_dependencies if capability != GIFT_DESTRUCTION_CAPABILITY)
+        unsupported = replace(program, capability_dependencies=deps,
+                              capability_closure=self.registry.closure(deps, profile=PROFILE).to_dict())
+        self.assertFalse(bind_semantic_program_runtime(unsupported, capability_registry=self.registry,
+                                                       profile=PROFILE)["strict"])
+        for old, nearby in (("two target", "up to two target"), ("artifact or enchantment", "artifact or creature")):
+            altered = replace(record, oracle_text=record.oracle_text.replace(old, nearby))
+            self.assertNotEqual("exact", compile_oracle_card(altered, **profile).status)
+        with patch("quorune.compiler.gift_card_spells.native") as grammar:
+            grammar.DestructionShapes.gift_card_destruction_text.return_value = False
+            self.assertNotEqual("exact", compile_oracle_card(record, **profile).status)

@@ -4,12 +4,18 @@ from __future__ import annotations
 
 from ..carddb_characteristics import library_card_rules_names
 from ..errors import GameRuleError
-from ..library_search_model import DIFFERENT_NAME_SEARCH_FIELD
+from ..library_search_model import DIFFERENT_NAME_SEARCH_FIELD, DISTINCT_DRAGON_EXCLUDED_NAME_FIELD
 
 
 def validate_search_different_names(host, effect, cards):
     if effect.get(DIFFERENT_NAME_SEARCH_FIELD) is True:
-        require_distinct_search_card_names(host, cards, description="creature cards")
+        if effect.get("destination") == "battlefield":
+            description = "basic land or Town cards"
+        elif DISTINCT_DRAGON_EXCLUDED_NAME_FIELD in effect.get("selector", {}):
+            description = "Dragon cards"
+        else:
+            description = "creature cards"
+        require_distinct_search_card_names(host, cards, description=description)
 
 
 def require_distinct_search_card_names(host, cards, *, description="cards"):

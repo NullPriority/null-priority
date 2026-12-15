@@ -4,7 +4,11 @@ from copy import deepcopy
 from functools import lru_cache
 from math import isfinite
 
-from .continuous_effect_model import ContinuousEffect, ContinuousEffectRelation, Layer
+from .continuous_effect_model import (
+    CONTINUOUS_DEPENDENCY_ORDER_FIELD, CONTINUOUS_DEPENDENCY_ORDER_VERSION,
+    ContinuousEffect, ContinuousEffectRelation, Layer,
+)
+from . import continuous_effects as _layers
 from .continuous_stat_operations import is_expiring_resolution
 from .continuous_type_dependencies import (
     TypeEffectOrder, bind_type_applicability_dependencies, effects_with_live_type_recipient_scopes,
@@ -62,7 +66,7 @@ def _fragment_key(fragment):
 def _lower(effects, presorted=False):
     from .ability_fragments import StaticComponentSpec, ability_fragment_from_dict
     from .basic_land_types import BASIC_LAND_MANA
-    from .continuous_effects import _SUBLAYER_ORDER, _as_words
+    _SUBLAYER_ORDER, _as_words = _layers._SUBLAYER_ORDER, _layers._as_words
 
     encoded, fragments, removals, targets = [], [], [], []
     sorts_fragments = False
@@ -245,10 +249,12 @@ def _evaluate_prepared(
     _retain_activated_models=False,
 ):
     """Return a complete detached evaluation or let the Python owner continue."""
-    from .continuous_effect_model import CONTINUOUS_DEPENDENCY_ORDER_FIELD, CONTINUOUS_DEPENDENCY_ORDER_VERSION
-    from .continuous_effects import CharacteristicState, ContinuousEvaluation, intrinsic_land_mana_abilities
+    if not present:
+        return None
+    CharacteristicState = _layers.CharacteristicState
+    ContinuousEvaluation = _layers.ContinuousEvaluation
 
-    if (not _CODES or type(base) is not CharacteristicState or not present
+    if (not _CODES or type(base) is not CharacteristicState
             or type(base.mana_value) not in (int, float)
             or (type(base.mana_value) is float and not isfinite(base.mana_value))):
         return None
@@ -282,7 +288,7 @@ def _evaluate_prepared(
         existing = []
     elif removed_keys:
         existing = [ability for ability in existing if ability.builtin_semantic_key not in removed_keys]
-    intrinsic = intrinsic_land_mana_abilities(types, subtypes, existing_abilities=existing) if is_land else ()
+    intrinsic = _layers.intrinsic_land_mana_abilities(types, subtypes, existing_abilities=existing) if is_land else ()
     base.card_types, base.subtypes, base.supertypes, base.colors = types, subtypes, supertypes, colors
     base.power, base.toughness = pt
     base.ability_fragments = [available[index] for index in indices]
@@ -309,8 +315,6 @@ def _evaluate_prepared(
 def evaluate_static_layers(
     base, present, context, inapplicable, *, track_temporary_pt, type_order=None, _retain_activated_models=False,
 ):
-    from .continuous_effects import CharacteristicState, ContinuousEvaluation, evaluate_continuous_effects
-
     if type_order is not None:
         if type(type_order) is not TypeEffectOrder or any(effect.layer is Layer.COPY for effect in present):
             return None
@@ -322,6 +326,8 @@ def evaluate_static_layers(
             base, present, context, inapplicable, track_temporary_pt=track_temporary_pt,
             _retain_activated_models=_retain_activated_models,
         )
+    from .continuous_effects import CharacteristicState, ContinuousEvaluation, evaluate_continuous_effects
+
     if type(base) is not CharacteristicState or not _CODES:
         return None
     prefix = tuple(effect for effect in present if effect.layer is Layer.COPY)
@@ -371,7 +377,6 @@ def evaluate_static_layers(
 def _evaluate_fixed_type_order(
     base, present, context, inapplicable, track_temporary_pt, type_order, _retain_activated_models,
 ):
-    from .continuous_effect_model import CONTINUOUS_DEPENDENCY_ORDER_FIELD, CONTINUOUS_DEPENDENCY_ORDER_VERSION
     from .continuous_effects import _validate_recipient_scope_plan, order_continuous_effects
 
     present = retain_active_type_recipient_scopes(present, type_order)

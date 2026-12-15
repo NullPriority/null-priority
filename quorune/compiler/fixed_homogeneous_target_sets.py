@@ -235,6 +235,12 @@ def fixed_homogeneous_target_set_effect_template(
     """Lower one bounded set of interchangeable public targets."""
 
     normalized = " ".join(text.strip().split())
+    if " and up to one other target " in normalized.casefold():
+        from ..native_rules import native
+
+        # One verb moves the distinct subjects simultaneously, even if the
+        # player omits the second one or either becomes illegal on resolution.
+        normalized = native.DestructionCompiler.optional_second_same_domain(normalized) or normalized
     match = _MULTI_TARGET.fullmatch(normalized)
     if match is None:
         return None

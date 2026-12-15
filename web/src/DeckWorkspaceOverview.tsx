@@ -27,13 +27,10 @@ function ManaHistogram({ label, rows, unit }: {
   </ul>;
 }
 
-export function DeckWorkspaceOverview({ entries, details, check, checking = false, checkProblem, onReviewRow }: {
+export function DeckWorkspaceOverview({ entries, details, onSample }: {
   entries: EditableDeckEntry[];
   details: Record<string, DeckCardSummary>;
-  check?: WorkspaceDeckCheck | null;
-  checking?: boolean;
-  checkProblem?: string;
-  onReviewRow?: (index: number) => void;
+  onSample?: (hand: EditableDeckEntry[]) => void;
 }) {
   const starting = entries.filter(({ board }) => board === "commander" || board === "mainboard");
   const count = starting.reduce((total, entry) => total + entry.quantity, 0);
@@ -72,9 +69,6 @@ export function DeckWorkspaceOverview({ entries, details, check, checking = fals
   const pipRows = pipSymbols.map((symbol) => [symbol, coloredPips.get(symbol)!] as const);
   const sourceRows = outputColors.filter((symbol) => manaSources.has(symbol))
     .map((symbol) => [symbol, manaSources.get(symbol)!] as const);
-  const preflight = check?.preflight;
-  const affected = preflight?.affected_rows ?? [];
-  const behaviorReady = preflight?.card_behavior_ready ?? preflight?.card_rules_ready;
   return <aside className="deck-workspace-overview" aria-labelledby="deck-workspace-overview-title">
     <h3 id="deck-workspace-overview-title">Deck overview</h3>
     <dl className="deck-workspace-metrics">
@@ -103,9 +97,21 @@ export function DeckWorkspaceOverview({ entries, details, check, checking = fals
     </> : <p>No mana sources listed in known card details.</p>}
     {missingSources > 0 && <small>{missingSources} {missingSources === 1 ? "copy needs" : "copies need"} mana source details.</small>}
     {unclassified > 0 && <small>{unclassified} {unclassified === 1 ? "card needs" : "cards need"} catalog details.</small>}
-    <DeckOpeningHand entries={entries} details={details} />
-    {onReviewRow && <>
-    <h4>Current checks</h4>
+    <DeckOpeningHand entries={entries} details={details} onSample={onSample} />
+  </aside>;
+}
+
+export function DeckCheckResults({ entries, check, checking, checkProblem, onReviewRow }: {
+  entries: EditableDeckEntry[];
+  check?: WorkspaceDeckCheck | null;
+  checking?: boolean;
+  checkProblem?: string;
+  onReviewRow: (index: number) => void;
+}) {
+  const preflight = check?.preflight;
+  const affected = preflight?.affected_rows ?? [];
+  const behaviorReady = preflight?.card_behavior_ready ?? preflight?.card_rules_ready;
+  return <section className="deck-check-results" aria-label="Current checks" aria-live="polite">
     {check ? <>
       {check.issues.length === 0 && check.legality_issues.length === 0 && <p>Commander legality passed.</p>}
       {check.issues.length > 0 && <ul>{check.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
@@ -117,8 +123,9 @@ export function DeckWorkspaceOverview({ entries, details, check, checking = fals
           : <strong className="deck-rules-status">{preflight.data_integrity_issue ? "Card data review needed"
             : affected.length > 0 || !behaviorReady ? "Rules review needed" : "Card behavior checks passed."}</strong>
       )}
-      {preflight?.data_integrity_issue && <p>Review the card data in the table’s deck checks.</p>}
-      {affected.length > 0 && <details>
+      {preflight?.data_integrity_issue && <ul>{preflight.data_integrity_blockers?.map((issue, index) =>
+        <li key={index}>{issue.card} · Card data needs verification</li>)}</ul>}
+      {affected.length > 0 && <details open>
         <summary>{affected.length} {affected.length === 1 ? "entry needs" : "entries need"} rules review</summary>
         <ul className="deck-rules-review-list" aria-label="Deck entries needing rules review">
           {affected.map(({ index, reasons }) => {
@@ -137,6 +144,5 @@ export function DeckWorkspaceOverview({ entries, details, check, checking = fals
     </> : checking ? <p role="status">Checking Commander legality and rules coverage…</p>
       : checkProblem ? <p role="alert">{checkProblem} Run the deck checks again to retry.</p>
       : <p>Check legality and card coverage to see whether this deck is ready to play.</p>}
-    </>}
-  </aside>;
+  </section>;
 }

@@ -1,0 +1,421 @@
+{
+  "cards": [
+    {
+      "cmc": 4.0,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": "3",
+      "mana_cost": "{3}{R}",
+      "name": "Chandra, the Firebrand",
+      "oracle_id": "536c1112-694f-42f8-a7b1-604389e54a95",
+      "oracle_text": "+1: Chandra deals 1 damage to any target.\n−2: When you next cast an instant or sorcery spell this turn, copy that spell. You may choose new targets for the copy.\n−6: Chandra deals 6 damage to each of up to six targets.",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2012-07-13",
+      "toughness": null,
+      "type_line": "Legendary Planeswalker — Chandra"
+    },
+    {
+      "cmc": 1.0,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{R}",
+      "name": "Dual Shot",
+      "oracle_id": "e56056dc-637e-4229-ae2c-dfd06d24086b",
+      "oracle_text": "Dual Shot deals 1 damage to each of up to two target creatures.",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2017-09-29",
+      "toughness": null,
+      "type_line": "Instant"
+    },
+    {
+      "cmc": 1.0,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [
+        "Menace"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{R}",
+      "name": "Fire Shrine Keeper",
+      "oracle_id": "14537df5-e2c8-4906-99ac-742fb628fe08",
+      "oracle_text": "Menace\n{7}{R}, {T}, Sacrifice this creature: It deals 3 damage to each of up to two target creatures.",
+      "power": "1",
+      "produced_mana": [],
+      "released_at": "2017-09-29",
+      "toughness": "1",
+      "type_line": "Creature — Elemental"
+    },
+    {
+      "cmc": 8.0,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{5}{R}{R}{R}",
+      "name": "Myojin of Roaring Blades",
+      "oracle_id": "20d20254-0f77-429a-a74e-0aec08d18f2d",
+      "oracle_text": "Myojin of Roaring Blades enters with an indestructible counter on it if you cast it from your hand.\nRemove an indestructible counter from Myojin of Roaring Blades: It deals 7 damage to each of up to three targets.",
+      "power": "7",
+      "produced_mana": [],
+      "released_at": "2022-02-18",
+      "toughness": "4",
+      "type_line": "Legendary Creature — Spirit"
+    },
+    {
+      "card_faces": [
+        {
+          "colors": [
+            "R"
+          ],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "{2}{R}{R}",
+          "name": "Smoldering Werewolf",
+          "oracle_text": "When this creature enters, it deals 1 damage to each of up to two target creatures.\n{4}{R}{R}: Transform this creature.",
+          "power": "3",
+          "toughness": "2",
+          "type_line": "Creature — Werewolf Horror"
+        },
+        {
+          "colors": [],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "",
+          "name": "Erupting Dreadwolf",
+          "oracle_text": "Whenever this creature attacks, it deals 2 damage to any target.",
+          "power": "6",
+          "toughness": "4",
+          "type_line": "Creature — Eldrazi Werewolf"
+        }
+      ],
+      "cmc": 4.0,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [],
+      "defense": null,
+      "keywords": [
+        "Transform"
+      ],
+      "layout": "transform",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{2}{R}{R} // ",
+      "name": "Smoldering Werewolf // Erupting Dreadwolf",
+      "oracle_id": "372a01f7-6e58-4424-9405-0ee4acbb9346",
+      "oracle_text": "Smoldering Werewolf: When this creature enters, it deals 1 damage to each of up to two target creatures.\n{4}{R}{R}: Transform this creature.\n//\nErupting Dreadwolf: Whenever this creature attacks, it deals 2 damage to any target.",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2025-01-24",
+      "toughness": null,
+      "type_line": "Creature — Werewolf Horror // Creature — Eldrazi Werewolf"
+    },
+    {
+      "cmc": 12.0,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{10}{R}{R}",
+      "name": "Volcanic Salvo",
+      "oracle_id": "9c2fd3a3-96f2-4e84-85a9-77698c2f83aa",
+      "oracle_text": "This spell costs {X} less to cast, where X is the total power of creatures you control.\nVolcanic Salvo deals 6 damage to each of up to two target creatures and/or planeswalkers.",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2026-04-24",
+      "toughness": null,
+      "type_line": "Sorcery"
+    }
+  ],
+  "fixture_kind": "public_exact-list_card_data",
+  "rulings": [
+    {
+      "comment": "You can’t target the same creature twice to have Fire Shrine Keeper deal 6 damage to it.",
+      "oracle_id": "14537df5-e2c8-4906-99ac-742fb628fe08",
+      "published_at": "2017-09-29",
+      "source": "wotc"
+    },
+    {
+      "comment": "Erupting Dreadwolf's triggered ability resolves before blockers are chosen. A creature dealt lethal damage this way won't be around to block.",
+      "oracle_id": "372a01f7-6e58-4424-9405-0ee4acbb9346",
+      "published_at": "2016-07-13",
+      "source": "wotc"
+    },
+    {
+      "comment": "If you transform Smoldering Werewolf into Erupting Dreadwolf after it has attacked, Erupting Dreadwolf's triggered ability won't trigger that combat.",
+      "oracle_id": "372a01f7-6e58-4424-9405-0ee4acbb9346",
+      "published_at": "2016-07-13",
+      "source": "wotc"
+    },
+    {
+      "comment": "Chandra's second ability creates a delayed triggered ability that will copy the next instant or sorcery spell you cast that turn, regardless of whether that spell has targets.",
+      "oracle_id": "536c1112-694f-42f8-a7b1-604389e54a95",
+      "published_at": "2011-09-22",
+      "source": "wotc"
+    },
+    {
+      "comment": "If the spell Chandra copies has an X whose value was determined as it was cast (like Consume Spirit does), the copy has the same value of X.",
+      "oracle_id": "536c1112-694f-42f8-a7b1-604389e54a95",
+      "published_at": "2011-09-22",
+      "source": "wotc"
+    },
+    {
+      "comment": "If the spell Chandra copies is modal (that is, it says \"Choose one —\" or the like), the copy will have the same mode. You can't choose a different one.",
+      "oracle_id": "536c1112-694f-42f8-a7b1-604389e54a95",
+      "published_at": "2011-09-22",
+      "source": "wotc"
+    },
+    {
+      "comment": "The copy will have the same targets as the spell it's copying unless you choose new ones. You may change any number of the targets, including all of them or none of them. If, for one of the targets, you can't choose a new legal target, then it remains unchanged (even if the current target is illegal).",
+      "oracle_id": "536c1112-694f-42f8-a7b1-604389e54a95",
+      "published_at": "2011-09-22",
+      "source": "wotc"
+    },
+    {
+      "comment": "When the delayed trigger resolves, it creates a copy of a spell. You control the copy. That copy is created on the stack, so it's not \"cast.\" Abilities that trigger when a player casts a spell won't trigger. The copy will then resolve like a normal spell, after players get a chance to cast spells and activate abilities.",
+      "oracle_id": "536c1112-694f-42f8-a7b1-604389e54a95",
+      "published_at": "2011-09-22",
+      "source": "wotc"
+    },
+    {
+      "comment": "When you activate Chandra's last ability, you choose up to six target creatures and/or players. No damage is divided, and Chandra can't deal more than 6 damage to any one target. Chandra deals 6 damage to each target that is still legal when the ability resolves.",
+      "oracle_id": "536c1112-694f-42f8-a7b1-604389e54a95",
+      "published_at": "2011-09-22",
+      "source": "wotc"
+    },
+    {
+      "comment": "You can't choose to pay any additional costs for the copy. However, effects based on any additional costs that were paid for the original spell are copied as though those same costs were paid for the copy too. For example, if you sacrifice a 3/3 creature to cast Fling after activating Chandra's second ability, the copy of Fling will also deal 3 damage.",
+      "oracle_id": "536c1112-694f-42f8-a7b1-604389e54a95",
+      "published_at": "2011-09-22",
+      "source": "wotc"
+    },
+    {
+      "comment": "If a creature's power is somehow less than 0, it subtracts from the total power of your other creatures. If the total power of your creatures is 0 or less, the cost remains {10}{R}{R}.",
+      "oracle_id": "9c2fd3a3-96f2-4e84-85a9-77698c2f83aa",
+      "published_at": "2020-06-23",
+      "source": "wotc"
+    },
+    {
+      "comment": "Once you begin to cast Volcanic Salvo, players can't take other actions until you've finished casting it. Notably, they can't try to change the total power of your creatures.",
+      "oracle_id": "9c2fd3a3-96f2-4e84-85a9-77698c2f83aa",
+      "published_at": "2020-06-23",
+      "source": "wotc"
+    },
+    {
+      "comment": "The cost reduction applies only to generic mana in the cost of Volcanic Salvo. It can't reduce the {R}{R} requirement.",
+      "oracle_id": "9c2fd3a3-96f2-4e84-85a9-77698c2f83aa",
+      "published_at": "2020-06-23",
+      "source": "wotc"
+    },
+    {
+      "comment": "The total cost to cast Volcanic Salvo is locked in before you pay that cost. For example, if you control three 2/2 creatures, including one you can sacrifice to add {C}, the total cost is {4}{R}{R}. Then you can sacrifice the creature when you activate mana abilities just before paying the cost.",
+      "oracle_id": "9c2fd3a3-96f2-4e84-85a9-77698c2f83aa",
+      "published_at": "2020-06-23",
+      "source": "wotc"
+    },
+    {
+      "comment": "To determine the total cost of a spell, start with the mana cost or alternative cost you're paying, add any cost increases, then apply any cost reductions (such as that of Volcanic Salvo). The mana value of the spell remains unchanged, no matter what the total cost to cast it was.",
+      "oracle_id": "9c2fd3a3-96f2-4e84-85a9-77698c2f83aa",
+      "published_at": "2020-06-23",
+      "source": "wotc"
+    },
+    {
+      "comment": "You can't target the same creature or planeswalker twice with Volcanic Salvo to deal 12 damage to it.",
+      "oracle_id": "9c2fd3a3-96f2-4e84-85a9-77698c2f83aa",
+      "published_at": "2020-06-23",
+      "source": "wotc"
+    },
+    {
+      "comment": "You can’t target the same creature twice to have Dual Shot deal 2 damage to it.",
+      "oracle_id": "e56056dc-637e-4229-ae2c-dfd06d24086b",
+      "published_at": "2017-09-29",
+      "source": "wotc"
+    }
+  ],
+  "schema_version": 1,
+  "source": "Scryfall Oracle/rulings subset for offline tests"
+}

@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { api, type PublicGameEvent } from "./api";
 
@@ -15,6 +15,7 @@ type HistoryBuffer = {
   ready: boolean;
   pending: boolean;
   refreshQueued: boolean;
+  olderProblem: string;
 };
 
 type HistoryView = {
@@ -68,29 +69,32 @@ export function usePublicEventHistory(gameId: string, open: boolean, timeline?: 
   const [view, setView] = useState<HistoryView>(empty);
   const current = useRef<HistoryBuffer | null>(null);
 
-  const load = useCallback(function start(mode: Load) {
+  const load = useCallback(function start(mode: Load, retryOlder = false) {
     const buffer = current.current;
     if (!buffer) return;
     if (buffer.pending) {
       if (mode === "newer") buffer.refreshQueued = true;
       return;
     }
-    if (mode === "older" && !buffer.hasOlder) return;
+    if (mode === "older" && (!buffer.hasOlder || (buffer.olderProblem && !retryOlder))) return;
     const requested = buffer.ready ? mode : "latest";
     buffer.pending = true;
-    setView((previous) => ({ ...previous, loading: requested, problem: "" }));
+    if (requested === "older") buffer.olderProblem = "";
+    setView((previous) => ({ ...previous, loading: requested, problem: buffer.olderProblem }));
     void loadHistory(buffer, requested).then(() => {
       if (current.current !== buffer) return;
       setView({
         gameId: buffer.gameId, timeline: buffer.timeline, events: buffer.events, ready: buffer.ready, hasOlder: buffer.hasOlder,
-        loading: null, problem: "",
+        loading: null, problem: buffer.olderProblem,
       });
     }).catch((error: unknown) => {
       if (current.current === buffer && !buffer.abort.signal.aborted) {
         buffer.refreshQueued = false;
+        const problem = error instanceof Error ? error.message : "Couldn’t load the game log.";
+        if (requested === "older") buffer.olderProblem = problem;
         setView((previous) => ({
           ...previous, loading: null,
-          problem: error instanceof Error ? error.message : "Couldn’t load the game log.",
+          problem: buffer.olderProblem || problem,
         }));
       }
     }).finally(() => {
@@ -106,7 +110,7 @@ export function usePublicEventHistory(gameId: string, open: boolean, timeline?: 
     if (!open) return;
     const buffer: HistoryBuffer = {
       gameId, timeline, abort: new AbortController(), events: [], before: null, after: 0,
-      hasOlder: false, ready: false, pending: false, refreshQueued: false,
+      hasOlder: false, ready: false, pending: false, refreshQueued: false, olderProblem: "",
     };
     current.current = buffer;
     setView({ ...empty, gameId, timeline });
@@ -119,7 +123,8 @@ export function usePublicEventHistory(gameId: string, open: boolean, timeline?: 
 
   const refresh = useCallback(() => load("newer"), [load]);
   const loadOlder = useCallback(() => load("older"), [load]);
-  return { ...(view.gameId === gameId && view.timeline === timeline && open ? view : empty), refresh, loadOlder };
+  const retryOlder = useCallback(() => load("older", true), [load]);
+  return { ...(view.gameId === gameId && view.timeline === timeline && open ? view : empty), refresh, loadOlder, retryOlder };
 }
 
 export function nearOlderLogEntries(scroller: HTMLElement) {
@@ -133,12 +138,41 @@ export function useOlderLogFooter(
   useEffect(() => {
     const scroller = list.current;
     const end = footer.current;
-    if (!enabled || !loadOlder || !scroller || !end || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver((entries) => {
+    const Observer = scroller?.ownerDocument.defaultView?.IntersectionObserver;
+    if (!enabled || !loadOlder || !scroller || !end || !Observer) return;
+    const observer = new Observer((entries) => {
       if (entries.some((entry) => entry.isIntersecting) && scroller.scrollTop > 0) loadOlder();
     }, { root: scroller, rootMargin: "0px 0px 160px" });
     observer.observe(end);
     return () => observer.disconnect();
   }, [list, enabled, loadOlder]);
   return footer;
+}
+
+export function useLogScrollAnchor(list: RefObject<HTMLOListElement | null>, events: readonly PublicGameEvent[]) {
+  const saved = useRef<{ row: HTMLElement; offset: number } | undefined>(undefined);
+  useLayoutEffect(() => {
+    const scroller = list.current;
+    const anchor = saved.current;
+    if (!scroller || !anchor || !scroller.contains(anchor.row)) return;
+    const offset = anchor.row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    scroller.scrollTop += offset - anchor.offset;
+  }, [events, list]);
+
+  return {
+    remember(scroller: HTMLOListElement) {
+      saved.current = undefined;
+      if (scroller.scrollTop <= 0) return;
+      const top = scroller.getBoundingClientRect().top;
+      for (const row of scroller.querySelectorAll<HTMLElement>("[data-event-id]")) {
+        const position = row.getBoundingClientRect();
+        if (position.bottom <= top) continue;
+        saved.current = { row, offset: position.top - top };
+        break;
+      }
+    },
+    reset() {
+      saved.current = undefined;
+    },
+  };
 }

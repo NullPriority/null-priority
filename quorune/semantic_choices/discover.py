@@ -127,7 +127,13 @@ class DiscoverScanHandler:
                 progress = ExileCastProgress(effect['amount'], (), None, recorded_card=recorded)
             elif self.operation == NONLAND_SCAN_OPERATION:
                 validate_nonland_scan_effect(effect, resolved=True)
-                progress = ExileCastProgress(None, (), None)
+                from ..discover_model import SHUFFLED_NONLAND_REVEAL_VERSION
+
+                if effect["schema_version"] == SHUFFLED_NONLAND_REVEAL_VERSION:
+                    from .shuffled_nonland_reveal import prepare_shuffle
+
+                    return prepare_shuffle(effect, context)
+                progress = ExileCastProgress(None, (), None, nonland_cast_limit=effect.get("nonland_cast_limit"))
             elif self.operation == QUALIFIED_SCAN_OPERATION:
                 validate_qualified_scan_effect(effect, resolved=True)
                 if effect['supplier'] not in context.query.active_seats:

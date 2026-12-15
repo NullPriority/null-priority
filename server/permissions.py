@@ -32,6 +32,8 @@ PERMISSIONS = {
 
 
 def initialize_permissions(connection: sqlite3.Connection) -> None:
+    from .admin_dashboard import initialize_dashboard
+    initialize_dashboard(connection)
     connection.execute("""
         CREATE TABLE IF NOT EXISTS access_roles (
             role_id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE,

@@ -9,7 +9,7 @@ import hashlib
 from . import regex_working_set as re
 from typing import Any, Mapping
 
-from ..object_predicate import ObjectQuerySpec
+from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..apnap_object_payment import (
     ORDER_GRAVEYARD_ARRIVALS, OTHER_PLAYER_SACRIFICE_SCOPE, OTHER_PLAYER_SACRIFICE_TYPES,
 )
@@ -82,6 +82,11 @@ class AffectedPlayerSacrificeSubject(str, Enum):
         }
 
 
+_FOOD_TOKEN_PREDICATE = ObjectQuerySpec(
+    zones=("battlefield",), types_all=("artifact",), subtypes_all=("food",), token=True,
+)
+
+
 _SUBJECTS = {
     "you": AffectedPlayerSacrificeSubject.CONTROLLER,
     "target player": AffectedPlayerSacrificeSubject.TARGET_PLAYER,
@@ -90,6 +95,11 @@ _SUBJECTS = {
     "each opponent": AffectedPlayerSacrificeSubject.EACH_OPPONENT,
     "each other player": AffectedPlayerSacrificeSubject.EACH_OTHER_PLAYER,
 }
+
+
+_ATTACKING_CREATURE = ObjectQuerySpec(
+    zones=("battlefield",), types_all=("creature",), state_predicate=PermanentStatePredicateSpec(attacking=True),
+)
 
 
 def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
@@ -155,7 +165,16 @@ def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
             zones=("battlefield",),
             types_any=tuple(normalized.split(" or ")),
         )
-    if normalized == "creature, artifact, or land":
+    from _quorune_rules_native import EventPlayerChoiceCompiler
+
+    if (count == 1 and normalized == "attacking creature"
+            and EventPlayerChoiceCompiler.attacking_sacrifice_qualifier(" ".join(phrase.casefold().split()))):
+        return _ATTACKING_CREATURE
+    if count == 1 and "mana value" in normalized:
+        limit = EventPlayerChoiceCompiler.fixed_creature_sacrifice_limit(normalized)
+        if limit is not None:
+            return ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), permanent_mana_value_max=limit)
+    if EventPlayerChoiceCompiler.fixed_artifact_creature_land_sacrifice_qualifier(normalized):
         return ObjectQuerySpec(zones=("battlefield",), types_any=("artifact", "creature", "land"))
     if normalized == "creature token":
         return ObjectQuerySpec(
@@ -163,6 +182,11 @@ def _predicate(phrase: str, *, count: int) -> ObjectQuerySpec | None:
             types_all=("creature",),
             token=True,
         )
+    if normalized.endswith(" token"):
+        from _quorune_rules_native import AffectedSacrificeAlternative
+
+        if AffectedSacrificeAlternative.fixed_food_token_qualifier(normalized):
+            return _FOOD_TOKEN_PREDICATE
     if normalized in {"nontoken artifact", "nontoken creature"}:
         return ObjectQuerySpec(
             zones=("battlefield",),
@@ -226,8 +250,17 @@ def fixed_affected_player_sacrifice_predicate_is_closed(
         predicate = ObjectQuerySpec.from_dict(value)
     except (TypeError, ValueError):
         return False
-    if stable_json(predicate.to_dict()) in _CLOSED_PREDICATES:
+    if predicate == _FOOD_TOKEN_PREDICATE or stable_json(predicate.to_dict()) in _CLOSED_PREDICATES:
         return True
+    if predicate == _ATTACKING_CREATURE:
+        return True
+    if predicate.permanent_mana_value_max is not None:
+        from _quorune_rules_native import EventPlayerChoiceCompiler
+
+        limit = predicate.permanent_mana_value_max
+        return EventPlayerChoiceCompiler.valid_sacrifice_limit(limit) and predicate == ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",), permanent_mana_value_max=limit,
+        )
     if len(predicate.excluded_subtypes) == 1:
         subtype = canonical_creature_subtype_surface(predicate.excluded_subtypes[0])
         return subtype is not None and predicate == ObjectQuerySpec(
@@ -688,6 +721,10 @@ def fixed_affected_player_sacrifice_effect_template(
         phrase = other['objects']
     predicate = _predicate(phrase, count=count)
     if predicate is None:
+        return None
+    if (predicate.permanent_mana_value_max is not None or predicate == _ATTACKING_CREATURE) and (
+        subject != "target player" or exclude_source
+    ):
         return None
     try:
         return FixedAffectedPlayerSacrificeTemplate(

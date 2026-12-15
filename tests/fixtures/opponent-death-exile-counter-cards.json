@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle and rulings for Patron of the Vein",
+  "cards": [
+    {
+      "oracle_id": "8dbc8fdb-36ce-4f30-b679-9c2029fcd9c6",
+      "name": "Patron of the Vein",
+      "mana_cost": "{4}{B}{B}",
+      "cmc": 6.0,
+      "type_line": "Creature — Vampire Shaman",
+      "oracle_text": "Flying\nWhen this creature enters, destroy target creature an opponent controls.\nWhenever a creature an opponent controls dies, exile it and put a +1/+1 counter on each Vampire you control.",
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [
+        "Flying"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2023-11-17",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "fixture_card": "Vampire Nighthawk"
+    },
+    {
+      "fixture_card": "Raise the Alarm"
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "8dbc8fdb-36ce-4f30-b679-9c2029fcd9c6",
+      "published_at": "2017-08-25",
+      "source": "wotc",
+      "comment": "If Patron of the Vein and a creature an opponent controls die simultaneously (perhaps because they fought or were in combat together), Patron of the Vein's last ability triggers, but Patron of the Vein won't be on the battlefield as that ability resolves. It can't be saved by the +1/+1 counter that would have been put on it. The same is true of any other Vampires you control that die at the same time. Your remaining Vampires will each get a +1/+1 counter."
+    },
+    {
+      "oracle_id": "8dbc8fdb-36ce-4f30-b679-9c2029fcd9c6",
+      "published_at": "2017-08-25",
+      "source": "wotc",
+      "comment": "Destroying a creature with Patron of the Vein's first ability causes its last ability to trigger if Patron of the Vein is still on the battlefield."
+    },
+    {
+      "oracle_id": "8dbc8fdb-36ce-4f30-b679-9c2029fcd9c6",
+      "published_at": "2017-08-25",
+      "source": "wotc",
+      "comment": "Patron of the Vein's last ability puts a +1/+1 counter on each Vampire you control, including itself, even if the creature that died can't be exiled (most likely because it was a token)."
+    }
+  ]
+}

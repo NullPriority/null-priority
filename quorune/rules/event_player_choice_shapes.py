@@ -220,7 +220,10 @@ def spell_caster_land_return_runtime_dependencies(program):
 def event_bound_public_choice_recipient_has_left(host, raw_effect, effect):
     from .opponent_damage_source_sacrifice import counted_damage_source_sacrifice_node_capabilities
 
-    if not (counted_damage_source_sacrifice_node_capabilities(effects=(raw_effect,), target_schema=None)
+    from .opponent_library_search import is_searcher_creature_sacrifice
+
+    if not (is_searcher_creature_sacrifice(raw_effect)
+            or counted_damage_source_sacrifice_node_capabilities(effects=(raw_effect,), target_schema=None)
             or attacked_defender_exile_effect_is_closed(raw_effect)
             or spell_caster_land_return_effect_is_closed(raw_effect)
             or upkeep_creature_return_effect_is_closed(raw_effect)):

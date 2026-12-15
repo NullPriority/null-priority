@@ -80,6 +80,35 @@ class JillShivaSagaTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(self.current(game, source).logical_object_id, item.context["source_logical_object_id"])
         return item
 
+    def test_summon_shiva_final_chapter_counts_only_tapped_opposing_creatures(self):
+        game = self.session(516010905)
+        source = self.add(game.engine, "Summon: Shiva")
+        source.counters["lore"] = 2
+        plan = self.add(game.engine, "Generic Reflexive Lore", zone="hand")
+        for seat in "ABD":
+            self.add(game.engine, "Grizzly Bears", seat=seat, ref=f"shiva-tapped-{seat}").tapped = True
+        self.add(game.engine, "Grizzly Bears", seat="C", ref="shiva-untapped")
+        self.add(game.engine, "Island", seat="C", ref="shiva-tapped-noncreature").tapped = True
+        self.assert_closed(game, source)
+
+        record = self.db.by_oracle_id(source.oracle_id)
+        invalid = replace(record, oracle_text=record.oracle_text.replace(
+            "tapped creature your opponents control", "tapped creature your teammates control",
+        ))
+        self.assertNotEqual("exact", compile_oracle_card(invalid, capability_registry=self.registry).status)
+
+        self.ready(game)
+        self.add_lore(game, plan, source)
+        third = self.assert_chapter(game, source, 3)
+        self.assertEqual("A", third.controller)
+        before = {seat: len(player.zones["hand"]) for seat, player in game.state.players.items()}
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({**before, "A": before["A"] + 2}, {
+            seat: len(player.zones["hand"]) for seat, player in game.state.players.items()
+        })
+        self.assertEqual("graveyard", self.current(game, source).zone)
+        self.replay(game, load=True)
+
     def test_actual_jill_cast_transforms_enters_with_lore_and_resolves_all_three_chapters(self):
         game = self.session(516010901)
         source = self.add(game.engine, CARD, zone="hand")

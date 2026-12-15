@@ -35,6 +35,18 @@ def card_has_current_exile_link(card, *, source_incarnation: str | None, ability
     )
 
 
+def public_linked_exile_refs(source, cards, is_public):
+    """Expose public links only while both zone objects still match."""
+    for card in cards.values():
+        if (card.zone != "exile" or card.face_down or card.is_token or card.is_spell_copy
+                or LINKED_ABILITY_EXILE_ANNOTATION not in card.annotations or not is_public(card)):
+            continue
+        if any(link.source.object_id == source.object_id
+               and link.source.logical_object_id == source.logical_object_id
+               and link.exiled.matches_exiled_card(card) for link in _stored_links(card)):
+            yield card.ref
+
+
 def _require_linked_pair(source, ability_pair):
     if (not isinstance(source, ContinuousObjectIdentity) or type(ability_pair) is not str
             or not ability_pair.strip() or ability_pair != ability_pair.strip()):

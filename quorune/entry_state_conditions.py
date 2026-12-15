@@ -30,9 +30,11 @@ class FixedEntryMetric(StrEnum):
     OPPONENT_LANDS = "opponent_lands"
     MINIMUM_PLAYER_LIFE = "minimum_player_life"
     CONTROLLER_ACTIVE_TURN_NUMBER = "controller_active_turn_number"
+    CONTROLLER_IS_ACTIVE = "controller_is_active"
 
 
 OPTIONAL_CONTROLLER_ENTRY_METRICS = frozenset((
+    FixedEntryMetric.CONTROLLER_IS_ACTIVE,
     FixedEntryMetric.CONTROLLER_PLANESWALKERS,
     FixedEntryMetric.CONTROLLER_EQUIPMENT,
 ))
@@ -104,12 +106,16 @@ class FixedEntryCondition:
             self.minimum, self.maximum, self.tapped_when_met
         ) != (1, None, False):
             raise FixedEntryConditionError(
-                "The controller-type entry condition requires at least one matching permanent to enter untapped"
+                "The optional entry metric requires a positive count to enter untapped"
             )
         if type(self.tapped_when_met) is not bool:
             raise FixedEntryConditionError(
                 "Fixed entry tap polarity must be boolean"
             )
+
+    @property
+    def subject_type(self) -> str:
+        return "creature" if self.metric is FixedEntryMetric.CONTROLLER_IS_ACTIVE else "land"
 
     def to_dict(self) -> dict[str, Any]:
         return {

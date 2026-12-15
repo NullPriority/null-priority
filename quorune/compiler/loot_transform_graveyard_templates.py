@@ -9,11 +9,15 @@ from ..rules.artifact_graveyard_cast_activation import (
     ARTIFACT_GRAVEYARD_CAST_CAPABILITY, ARTIFACT_GRAVEYARD_CAST_MECHANIC,
     artifact_graveyard_cast_dependencies, artifact_graveyard_cast_effect, artifact_graveyard_cast_target,
     first_paid_graveyard_source_ability_is_closed,
+    zombie_graveyard_cast_effect, zombie_graveyard_cast_target,
 )
 from ..rules.source_references import SourceReferenceSpec
 from . import regex_working_set as re
 from .activated_costs import activated_ability_cost
 from .dependency_gate import DependencyGate, explicit_capabilities_gate
+
+
+ZOMBIE_CAST_TEXT = "you may cast target zombie creature card from your graveyard this turn."
 
 
 def _has_opponent_graveyard_activation_gate(ability):
@@ -73,13 +77,18 @@ def loot_transform_or_graveyard_cast(ability, *, text, source_name, public_timin
                     targeted_graveyard_cast_instruction_schema("you", first_paid=True),
                     (GRAVEYARD_CAST_MECHANIC, "cr-115-targets"))
         return None
-    if surface.casefold() == "choose target artifact card in your graveyard. you may cast that card this turn.":
-        effect, target = artifact_graveyard_cast_effect(), artifact_graveyard_cast_target()
+    if surface.casefold() in (ZOMBIE_CAST_TEXT, "choose target artifact card in your graveyard. you may cast that card this turn."):
+        if surface.casefold() == ZOMBIE_CAST_TEXT:
+            effect, target = zombie_graveyard_cast_effect(), zombie_graveyard_cast_target()
+            template = "owned-zombie-creature-graveyard-cast-v1"
+        else:
+            effect, target = artifact_graveyard_cast_effect(), artifact_graveyard_cast_target()
+            template = "owned-artifact-graveyard-cast-v1"
         cost = activated_ability_cost(ability, public_timing=public_timing)
         if (ability.zones == ("battlefield",) and not ability.mana_ability and not ability.sorcery_speed
                 and not ability.activation_conditions
                 and artifact_graveyard_cast_dependencies((effect,), target, "battlefield", cost)):
-            return ("owned-artifact-graveyard-cast-v1", (effect,), target,
+            return (template, (effect,), target,
                     (ARTIFACT_GRAVEYARD_CAST_MECHANIC, "cr-115-targets"))
         return None
     if surface.casefold() == (

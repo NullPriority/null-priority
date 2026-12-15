@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from .object_predicate import ObjectQuerySpec, object_query_capabilities
 from .target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
@@ -25,6 +26,11 @@ ARTIFACT_MANA_OR_BASIC_LAND_QUALIFICATION_VERSION = 4
 ARTIFACT_MANA_OR_BASIC_LAND_SEARCH_CAPABILITY = "library.search.artifact_mana_ability_or_basic_land"
 _LIBRARY_CREATURE_QUERY = ObjectQuerySpec(zones=("library",), types_all=("creature",))
 _TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "land", "planeswalker"})
+_CREATURE_STAT_BOUNDS = frozenset({
+    TargetNumericCharacteristicSpec(TargetNumericCharacteristic.POWER, TargetNumericComparison.AT_MOST, 2),
+    TargetNumericCharacteristicSpec(TargetNumericCharacteristic.TOUGHNESS, TargetNumericComparison.AT_MOST, 2),
+    TargetNumericCharacteristicSpec(TargetNumericCharacteristic.POWER_OR_TOUGHNESS, TargetNumericComparison.AT_LEAST, 6),
+})
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,11 +62,7 @@ class QualifiedLibrarySearchSpec:
         if self.stat_bound is not None:
             if (
                 not isinstance(self.stat_bound, TargetNumericCharacteristicSpec)
-                or self.stat_bound.characteristic not in (
-                    TargetNumericCharacteristic.POWER, TargetNumericCharacteristic.TOUGHNESS,
-                )
-                or self.stat_bound.comparison is not TargetNumericComparison.AT_MOST
-                or self.stat_bound.value != 2
+                or self.stat_bound not in _CREATURE_STAT_BOUNDS
                 or q != _LIBRARY_CREATURE_QUERY
                 or self.destination != "hand"
                 or self.reveal is not True
@@ -219,3 +221,10 @@ class QualifiedLibrarySearchSpec:
             template = "qualified-library-card-search-v1"
         return template, (self.effect(),), None, (
             FIXED_COUNTED_LIBRARY_SEARCH_MECHANIC_ID, QUALIFIED_LIBRARY_SEARCH_MECHANIC)
+
+
+def announces_revealed_top_search(effect: Mapping[str, Any]) -> bool:
+    from .library_search_model import RECRUITING_LIBRARY_SEARCH_VERSION
+
+    return (effect.get("schema_version") in {RECRUITING_LIBRARY_SEARCH_VERSION, QUALIFIED_LIBRARY_SEARCH_VERSION}
+            and effect.get("shuffle_before_placement") is True)

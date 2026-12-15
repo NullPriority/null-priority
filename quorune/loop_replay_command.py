@@ -431,10 +431,12 @@ def _apply_compiled_prefix(
             if completed == count:
                 break
             proposal.pattern = pattern = first_pattern if index == 0 else replace(original, target=part.target)
-            if historical_witness is not None and index:
-                from .loop_prior_witness import current_witness_facts_match
+            if index:
+                from .loop_prior_witness import actions_after_departure_match, current_witness_facts_match
 
-                if not current_witness_facts_match(session, pattern, historical_witness):
+                if not actions_after_departure_match(session, pattern):
+                    return False
+                if historical_witness is not None and not current_witness_facts_match(session, pattern, historical_witness):
                     return False
             amount = min(part.repeats - (index == 0 and historical_witness is None), count - completed)
             life = session.state.players[pattern.target].life

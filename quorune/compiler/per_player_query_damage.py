@@ -22,3 +22,36 @@ def per_player_query_damage_template(text,*,source_name,compile_fixed):
     if effect.get('op')!='damage_fixed_set' or effect.get('amount')!=1 or fixed[2] is not None:return None
     effect.update(amount=spec.to_dict(),groups=[{'kind':'players','relation':relation.value}])
     return 'per-player-public-query-damage-v1',(effect,),None,tuple(dict.fromkeys((PER_PLAYER_QUERY_DAMAGE_MECHANIC,*fixed[3])))
+
+
+def entry_nonbasic_damage_node(*, node_id, line, material_line, span, capability_registry,
+                                capability_profile, residuals):
+    from ..native_rules import native
+
+    if not native.matches_source_entry_nonbasic_land_damage(" ".join(material_line.split())):
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.per_player_query_damage import (
+        ENTRY_NONBASIC_DAMAGE_DEPENDENCIES, entry_nonbasic_damage_effect, per_player_query_damage_node_capabilities,
+    )
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    effects = (entry_nonbasic_damage_effect(),)
+    mechanics = (PER_PLAYER_QUERY_DAMAGE_MECHANIC, "fixed-simultaneous-damage", "cr-120-damage",
+                 "trigger-event-normalized-zone-change", "cr-603-handling-triggered-abilities")
+    required = per_player_query_damage_node_capabilities(effects=effects, target_schema=None, mechanic_ids=mechanics)
+    if not required:
+        return None
+    gate = explicit_capabilities_gate((*required, *ENTRY_NONBASIC_DAMAGE_DEPENDENCIES),
+        capability_registry=capability_registry, capability_profile=capability_profile)
+    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
+        reason="Source entry damage requires the committed entry and per-player nonbasic land damage batch",
+        blockers=gate.blockers),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="permanent.enter.self", effects=effects, lowerable=True, exact=not blocked,
+        template_id="source-entry-per-player-nonbasic-land-damage-v1", residual_ids=blocked, mechanics=mechanics,
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None)

@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Pinned Commander catalog, Stolen by the Fae",
+  "cards": [
+    {
+      "oracle_id": "5bafd0e0-8bf8-4e06-a54a-81cc6cc4bdb7",
+      "name": "Stolen by the Fae",
+      "mana_cost": "{X}{U}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Return target creature with mana value X to its owner's hand. You create X 1/1 blue Faerie creature tokens with flying.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2024-11-15",
+      "cmc": 2,
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "5bafd0e0-8bf8-4e06-a54a-81cc6cc4bdb7",
+      "published_at": "2019-10-04",
+      "source": "wotc",
+      "comment": "If the target creature is an illegal target by the time Stolen by the Fae tries to resolve, the spell won't resolve. You won't create any Faerie tokens."
+    },
+    {
+      "oracle_id": "5bafd0e0-8bf8-4e06-a54a-81cc6cc4bdb7",
+      "published_at": "2019-10-04",
+      "source": "wotc",
+      "comment": "If a creature on the battlefield has {X} in its mana cost, X is considered to be 0."
+    }
+  ]
+}

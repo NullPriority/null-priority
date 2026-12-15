@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { request } from "./api";
+import { QuantityField } from "./QuantityField";
 
 export type TurnClockSnapshot = {
   turn_sequence: number;
@@ -41,8 +42,8 @@ export function TurnClockReadout({ clock }: { clock: TurnClockSnapshot }) {
   </span>;
 }
 
-export function TurnClockControls({ gameId, turnSequence, clock }: {
-  gameId: string; turnSequence: number; clock?: TurnClockSnapshot;
+export function TurnClockControls({ gameId, turnSequence, clock, meridian }: {
+  gameId: string; turnSequence: number; clock?: TurnClockSnapshot; meridian?: boolean;
 }) {
   const [duration, setDuration] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -69,10 +70,9 @@ export function TurnClockControls({ gameId, turnSequence, clock }: {
   return <details>
     <summary>Turn clock</summary>
     <form onSubmit={(event) => { event.preventDefault(); void change("configure", Number(seconds)); }}>
-      <label>Turn length (seconds)
-        <input type="number" min={1} max={3600} step={1} required value={seconds} disabled={busy}
-          onChange={(event) => setDuration(event.target.value)} />
-      </label>
+      <QuantityField label="Turn length (seconds)" accessibleName="Turn length (seconds)" meridian={meridian}
+        min={1} max={3600} value={seconds} inputProps={{ required: true, disabled: busy }}
+        onValue={setDuration} />
       <button type="submit" className="secondary-button" disabled={busy}>
         {clock ? "Set turn length" : "Enable turn clock"}
       </button>

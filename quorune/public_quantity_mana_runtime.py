@@ -13,7 +13,7 @@ from .public_quantity_mana_model import (
     CHOSEN_DEVOTION_MANA_VERSION, CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION, CONTROLLED_CREATURE_POWER_MANA_VERSION,
     ControlledCreatureThresholdManaAmount, ControlledLandSubtypePairManaAmount,
     PAID_ACTIVATION_MANA_VALUE_CONTEXT, PAID_SACRIFICE_QUANTITY_MANA_VERSION,
-    PUBLIC_QUANTITY_MANA_KIND, TAP_DEVOTION_MANA_VERSION, PublicQuantityManaOutput,
+    PUBLIC_QUANTITY_MANA_KIND, TAP_DEVOTION_MANA_VERSION, PublicQuantityManaOutput, PublicBoardManaAmount,
 )
 from .rules.chosen_type_events import chosen_type_event_value
 from .scalar_effect_amounts import resolve_scalar_effect_amount, scalar_source_context
@@ -83,6 +83,25 @@ def public_quantity_mana_amount(host, seat, source, output, *, source_informatio
                 return 0
             query = replace(output.amount.query, subtypes_all=(chosen,))
             amount = query_characteristic_count(host, locked, replace(output.amount, query=query))
+        elif isinstance(output.amount, PublicBoardManaAmount):
+            from .native_rules import native
+            from .shared_creature_type_model import canonical_creature_types
+
+            fact = output.amount.fact
+            rows = []
+            if fact in {"shared_creature_maximum", "named_creatures"}:
+                for card in host.state.cards.values():
+                    if card.zone != "battlefield" or card.controller != seat or card.phased_out:
+                        continue
+                    row = host._public_object_query_result(card, _maximum_layer=None)
+                    if "creature" in row.types:
+                        rows.append(row.public_rules_names if fact == "named_creatures"
+                                    else canonical_creature_types(row.subtypes))
+            journey = host.state.players[seat].dungeon_journey
+            amount = native.native_board_mana_amount(
+                fact, output.amount.names, host.state.initiative == seat,
+                journey is not None and journey.completed > 0, rows,
+            )
         elif isinstance(output.amount, ControlledLandSubtypePairManaAmount):
             amount = output.amount.enhanced_amount if all(
                 query_characteristic_count(host, locked, query) for query in output.amount.queries

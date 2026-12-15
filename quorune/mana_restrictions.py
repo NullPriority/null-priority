@@ -212,7 +212,9 @@ def legacy_mana_spend_restriction_for_tail(
         " ".join(marker.casefold().split()),
         " ".join(tail.casefold().split()).rstrip("."),
     )
-    return _LEGACY_RESTRICTION_TAILS.get(normalized)
+    from .native_rules import native
+
+    return _LEGACY_RESTRICTION_TAILS.get(normalized) or native.native_special_mana_restriction(*normalized)
 
 
 _FIELD = ";spell-colors="
@@ -234,14 +236,23 @@ def split_spell_colors(context):
     return rest, tuple(colors)
 
 
-def with_spell_spend_colors(spend_context, colors):
+def with_spell_spend_colors(spend_context, colors, *, face_down=False, cast_flags="", nonhand=False, spell_cost=""):
     """Attach canonical color facts without changing other spending authorities."""
+    if cast_flags not in ("", "K", "D", "F", "KD", "KF", "DF", "KDF"):
+        raise ValueError("Unsupported spell payment flags")
+    suffix = (";cast-flags=" + cast_flags if cast_flags else "") + (";face-down=1" if face_down else "")
+    if nonhand:
+        suffix = ";nonhand=1" + suffix
+    if spell_cost:
+        if spell_cost not in {"4", "5+", "X"}:
+            raise ValueError("Unknown spell cost category")
+        suffix = ";spell-cost=" + spell_cost + suffix
     exiled = _read_exiled_spell_spending(spend_context)
     if exiled:
         payer, original = exiled
-        return bind_exiled_spell_mana_spending(add_spell_colors(original, colors), payer=payer)
+        return bind_exiled_spell_mana_spending(add_spell_colors(original + suffix, colors), payer=payer)
     original, caster, mode = _split_exile_play_caster(spend_context)
-    enriched = add_spell_colors(original, colors)
+    enriched = add_spell_colors(original + suffix, colors)
     return exile_play_mana_spend_context(enriched, caster, color_only=mode is ManaSpendingMode.ANY_COLOR) if caster else enriched
 
 
@@ -292,10 +303,27 @@ def _context_facts(
         return None, frozenset(), frozenset(), frozenset(), False, False
     spend_context, _caster, _mode = _split_exile_play_caster(spend_context)
     spend_context, _colors = split_spell_colors(spend_context)
+    if spend_context.startswith(_SPELL_CONTEXT) and not _colors:
+        spend_context = spend_context.removesuffix(";face-down=1")
+    if spend_context.startswith(_SPELL_CONTEXT) and ";cast-flags=" in spend_context:
+        base, _, flags = spend_context.rpartition(";cast-flags=")
+        if flags in ("K", "D", "F", "KD", "KF", "DF", "KDF"):
+            spend_context = base
+    if spend_context.startswith(_SPELL_CONTEXT):
+        spend_context = spend_context.removesuffix(";nonhand=1")
+        base, separator, value = spend_context.rpartition(";spell-cost=")
+        if separator and value in {"4", "5+", "X"}:
+            spend_context = base
     spend_context, _actual = _split_actual_ability_color(spend_context)
     from .rules.class_level_restricted_mana import CONTEXT as CLASS_LEVEL_SPEND_CONTEXT
     if spend_context == CLASS_LEVEL_SPEND_CONTEXT:
         return 'class_level', frozenset(), frozenset(), frozenset(), False, False
+    if spend_context.startswith((_CONTEXT_PREFIX + ";kind=ability;",
+                                 _BATTLEFIELD_CREATURE_ABILITY_CONTEXT_PREFIX + ";kind=ability;")):
+        if spend_context.endswith(";power-up=1"):
+            spend_context = spend_context.removesuffix(";power-up=1")
+        else:
+            spend_context = spend_context.removesuffix(";equip=1")
     if spend_context == ROOM_UNLOCK_MANA_SPEND_CONTEXT:
         return ROOM_UNLOCK_SPEND_KIND, frozenset(), frozenset(), frozenset(), False, False
     if spend_context.startswith((_CONTEXT_PREFIX + ";", _BATTLEFIELD_CREATURE_ABILITY_CONTEXT_PREFIX + ";")):
@@ -360,12 +388,29 @@ def mana_restriction_allows(
 
     kind, types, subtypes, supertypes, battlefield_creature_ability, spell_from_exile = _context_facts(spend_context)
     from .rules.class_level_restricted_mana import RESTRICTION as CLASS_LEVEL_RESTRICTION,native_sorcerer_mana_allowed
+    if restriction in {"turn_face_up_only", "equipment_spell_or_equip", "power_up_only",
+                       "colorless_spell_or_ability", "face_down_or_turn_creature_up",
+                       "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked",
+                       "instant_sorcery_or_disturb", "prohibit_spell_from_hand", "nonhand_spell_only",
+                       "spell_five_or_x", "creature_four_or_x"}:
+        from .native_rules import native
+
+        _, original = _read_acquired_ability_any_color(spend_context)
+        if kind == "spell":
+            exiled = _read_exiled_spell_spending(original)
+            original, _, _ = _split_exile_play_caster(exiled[1] if exiled else original)
+            if not original.startswith(_SPELL_CONTEXT):
+                return False
+        original, _ = _split_actual_ability_color(original or "")
+        return native.native_special_mana_allowed(restriction, original, kind or "", sorted(subtypes), sorted(types))
     if restriction==CLASS_LEVEL_RESTRICTION:return native_sorcerer_mana_allowed(kind or '',sorted(types))
     rule = decode_mana_spend_rule(restriction)
     if rule is not None:
         from .mana_spend_rules import ManaSpendRuleKind
 
-        colors = _spell_context_colors(spend_context) if rule.kind is ManaSpendRuleKind.CHOSEN_MONOCOLORED_SPELL else ()
+        colors = _spell_context_colors(spend_context) if rule.kind in {
+            ManaSpendRuleKind.CHOSEN_MONOCOLORED_SPELL, ManaSpendRuleKind.MULTICOLORED_SPELL,
+        } else ()
         return rule.allows(kind, types, subtypes, supertypes,
                            battlefield_creature_ability=battlefield_creature_ability, colors=colors,
                            spell_from_exile=spell_from_exile)
@@ -394,6 +439,10 @@ def mana_restriction_allows(
             continue
         if axis == "any":
             return True
+        if axis in {"creature_subtypes_any", "planeswalker_subtypes_any"}:
+            if axis.removesuffix("_subtypes_any") in types and subtypes.intersection(values):
+                return True
+            continue
         observed = {
             "types_any": types,
             "types_none": types,

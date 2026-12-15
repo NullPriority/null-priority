@@ -18,7 +18,7 @@ FIXED_OPTIONAL_EFFECT_MECHANIC = "fixed-optional-effect-choice"
 FIXED_OPTIONAL_EFFECT_CAPABILITY = "effect.choice.optional_fixed"
 OPTIONAL_EFFECT_OPERATION = "offer_optional_effect"
 
-EffectCompiler = Callable[[str], CompiledEffectTemplate]
+EffectCompiler = Callable[[str], CompiledEffectTemplate | None]
 
 _OPTIONAL_EFFECT = re.compile(r"you may (?P<body>.+)", re.IGNORECASE)
 _OPTIONAL_HAVE_RESULT = re.compile(
@@ -286,7 +286,10 @@ def fixed_optional_effect_template(
         body = f"{have_result['subject']} {verb} {have_result['result']}"
     if body.casefold().startswith("you may "):
         return None
-    template_id, effects, target_schema, mechanics = compile_effect(body)
+    compiled = compile_effect(body)
+    if compiled is None:
+        return None
+    template_id, effects, target_schema, mechanics = compiled
     if (
         template_id is None
         or (len(effects) != 1 and not _optional_source_departure_pair_is_closed(effects, target_schema, mechanics))

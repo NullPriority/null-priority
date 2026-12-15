@@ -442,6 +442,12 @@ class MutateCastNativeTests(InheritedNativeFixture,unittest.TestCase):
             'Both inherited Heron occurrences trigger after the second legitimate mutation')
         self.assertEqual(initial_life,s.state.players['D'].life)
         self.assertEqual(3,len(retained.permanent_composition.parts))
+        row = next(row for row in s.packet('spectator', full=True)['state']['players']['C']['bf']
+                   if row['id'] == retained.ref)
+        parts = row['display_v1']['components']
+        self.assertEqual(['Dreamtail Heron', 'Grizzly Bears', 'Dreamtail Heron'], [part['n'] for part in parts])
+        self.assertTrue(all(set(part) == {'n', 'o', 'k', 't', 'm'} for part in parts))
+        self.assertIn('Flying', parts[-1]['k'])
         self.replay(s,load=True)
 
     def test_actual_blink_invalidates_incarnation_and_mutating_spell_enters_under_spell_control(self):

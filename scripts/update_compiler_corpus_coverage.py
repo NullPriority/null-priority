@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 import sys
 from typing import Any, Mapping
@@ -40,6 +41,91 @@ class CompilerCorpusCoverageError(ValueError):
     """The tracked compiler corpus census is malformed or stale."""
 
 
+_CONTROLLER_DAMAGE = re.compile(r"(?:when|whenever) you(?:'re| are) dealt (combat )?damage,")
+_DEALER_DAMAGE = re.compile(
+    r"whenever a source (?:an opponent controls |you control )?deals (?:noncombat |combat )?damage to you,"
+)
+_PLAYER_COMBAT = re.compile(r"(?:when|whenever) ([^,]+) deals combat damage to (a player|an opponent),")
+_OPTIONAL_COUNTERS = re.compile(
+    r"whenever you(?:'re| are) dealt damage, you may put that many "
+    r"(\+1/\+1 counters on this creature|charge counters on this artifact)\."
+)
+
+
+def _requires(condition, field, value, op="eq"):
+    """A condition on just one branch of a disjunction is insufficient."""
+    if not isinstance(condition, Mapping):
+        return False
+    if "all" in condition:
+        return any(_requires(child, field, value, op) for child in condition["all"])
+    if "any" in condition:
+        return bool(condition["any"]) and all(_requires(child, field, value, op) for child in condition["any"])
+    if condition.get("field") != field:
+        return False
+    if value is True and op == "eq":
+        return condition.get("op") in {"truthy", "eq"} and condition.get("value") is True
+    return condition.get("op") == op and condition.get("value") == value
+
+
+def _trigger_contract_error(node, text):
+    condition = node.event_condition
+    if "this ability triggers only once each turn." in text:
+        if (node.trigger_limit or {}).get("kind") != "once_per_turn":
+            return "lost its once-per-turn limit"
+    if re.search(r"(?:^|[—|] )whenever you attack,", text):
+        if (node.event != "creature.attacks" or "one_or_more_event_batch" not in node.runtime_coverage
+                or not _requires(condition, "controller", "$source.controller")):
+            return "must trigger once for the controller's attack declaration"
+    received = _CONTROLLER_DAMAGE.match(text)
+    if received or _DEALER_DAMAGE.match(text):
+        event = "damage.dealt"
+        if received:
+            event = "combat.damage.received" if received[1] else "damage.received"
+        if (node.event != event or not _requires(condition, "target_kind", "player")
+                or not _requires(condition, "target", "$source.controller")):
+            return f"must observe {event} on the controller"
+    combat = _PLAYER_COMBAT.match(text)
+    if combat and " or " not in combat[1]:
+        # Entry-or-damage abilities can list the entry subscription first.
+        subscriptions = (condition or {}).get("event_subscriptions", ({"event": node.event, "condition": condition},))
+        damage = [s.get("condition") for s in subscriptions if s["event"] in {"damage.dealt", "damage.dealt.self"}]
+        if not damage or not all(_requires(c, "combat", True) and _requires(c, "target_kind", "player") for c in damage):
+            return "must require combat damage to a player"
+        if combat[2] == "an opponent" and not all(_requires(c, "target", "$source.controller", "ne") for c in damage):
+            return "must exclude damage to the controller"
+    return None
+
+
+def validate_trigger_contracts(ir):
+    """Check printed trigger scopes once per card, before splitting census views."""
+    for face in ir.faces:
+        triggers = {}
+        for node in face.nodes:
+            if node.kind != "triggered_ability" or not node.exact:
+                continue
+            text = " ".join(node.text.casefold().replace("’", "'").split())
+            error = _trigger_contract_error(node, text)
+            if error:
+                raise CompilerCorpusCoverageError(f"{ir.oracle_id} {face.face_id} {node.node_id} {error}")
+            triggers[text] = node
+        # A missing or newly residual ability cannot pass just by leaving the exact set.
+        for line in face.oracle_text.splitlines():
+            text = " ".join(line.casefold().replace("’", "'").split())
+            match = _OPTIONAL_COUNTERS.fullmatch(text)
+            if not match:
+                continue
+            node = triggers.get(text)
+            wrapper = node.effects[0] if node and len(node.effects) == 1 else {}
+            child = wrapper.get("effect", {})
+            amount = child.get("amount", {})
+            if (wrapper.get("op") != "offer_optional_counter_placement" or wrapper.get("player") != "$controller"
+                    or child.get("op") != "place_counters" or child.get("card") != "$source.zone_object"
+                    or child.get("counter") != match[1].split()[0] or not isinstance(amount, Mapping)
+                    or amount.get("origin") != "committed_event_amount"
+                    or type(amount.get("coefficient")) is not int or amount["coefficient"] != 1):
+                raise CompilerCorpusCoverageError(f"{ir.oracle_id} {face.face_id} lost optional damage counters")
+
+
 def _generate(database: Path) -> dict[str, dict[str, Any]]:
     capabilities = load_default_capability_registry()
     semantics = SemanticRegistry()
@@ -58,6 +144,7 @@ def _generate(database: Path) -> dict[str, dict[str, Any]]:
             except Exception as error:
                 error.add_note(f"Compiler corpus Oracle ID: {record.oracle_id}")
                 raise
+            validate_trigger_contracts(ir)
             for scope in scopes:
                 oracle[scope].observe(record, ir)
             try:

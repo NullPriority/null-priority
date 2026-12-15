@@ -107,6 +107,124 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act(f"pilot:{seat}", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
+    def test_filtered_mill_keeps_the_source_receipt_and_printed_choice_limits(self):
+        cases = (
+            ("Midnight Tilling", None, ["Forest", "Grizzly Bears", "Sol Ring", "Unsummon"], (0, 1, 2), 1, 0),
+            ("Dredger's Insight", None, ["Sol Ring", "Grizzly Bears", "Forest", "Pacifism"], (0, 1, 2), 1, 1),
+            ("Thranduil, Sindarin Liege", "Silvan Rally", ["Forest", "Grizzly Bears", "Forest", "Sol Ring"], (0, 2), 2, 0),
+            ("Picklock Prankster", "Free the Fae", ["Unsummon", "Forest", "Act of Treason", "Sol Ring"], (0, 2), 1, 0),
+            ("Most Decrepit Old Bird", "Speak Secrets", ["Act of Treason", "Forest", "Sol Ring", "Unsummon"], (0, 3), 1, 0),
+            ("Eerie Gravestone", "activate", ["Grizzly Bears", "Forest", "Unsummon", "Sol Ring"], (0,), 1, 0),
+            ("Leyline Dowser", "activate", ["Unsummon"], (0,), 1, 0),
+            ("Rick Jones, Destined Sidekick", "activate", ["Pacifism", "Forest", "Sol Ring", "Unsummon"], (0,), 1, 0),
+            ("Transwarp Hub", None, ["Sol Ring", "Forest", "Grizzly Bears", "Sol Ring", "Forest"], (0, 3), 2, 0),
+            ("Something Worth Saving", None, ["Forest", "Sol Ring", "Counterspell", "Unsummon"], (0, 1), 1, 1),
+            ("Seed of Hope", None, ["Grizzly Bears", "Unsummon"], (0,), 1, 2),
+            ("Greenhouse", "Rickety Gazebo", ["Forest", "Sol Ring", "Counterspell", "Unsummon"], (0, 1), 2, 0),
+            ("T'Chaka, Venerable King", None, ["Forest", "Sol Ring", "Grizzly Bears"], (0, 1), 1, 0),
+        )
+        for index, (name, mode, cards, indices, maximum, life) in enumerate(cases):
+            with self.subTest(card=name):
+                game = self.session(7011860 + index)
+                active = mode == "activate"
+                source = self.add(game.engine, name, zone="battlefield" if active else "hand", ref="MILL")
+                source.acquired_control_turn_count = -1
+                prior = self.add(game.engine, cards[0], ref="PREVIOUS", zone="graveyard")
+                milled = self.arrange_mill(game, cards)
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 3, "G": 2, "U": 2, "B": 1, "W": 1})
+                self.checkpoint(game)
+                self.priority(game, "A")
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                key = "activate:MILL:" if active else "cast:MILL" + (":face:" + mode if mode else "")
+                offer = next(row for row in actions if row["id"].startswith(key))
+                command = {"action_id": offer["id"], "pay": "auto"}
+                if mode and not active:
+                    command["face"] = mode
+                if offer.get("cost_options"):
+                    command["cost_option"] = offer["cost_options"][0]["id"]
+                accepted = game.act("pilot:A", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertEqual(["A"], self.resolve(game).actors)
+                rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["objects"]
+                allowed = [milled[i].ref for i in indices]
+                self.assertEqual(set(allowed), {row["id"] for row in rows})
+                for viewer in "BCD":
+                    self.assertIsNone(game.packet("pilot:" + viewer, full=True)["decision"])
+                invalid = [("pilot:B", allowed[:1]), ("pilot:A", [prior.ref]), ("pilot:A", allowed[:1] * 2)]
+                mandatory = mode in ("Free the Fae", "Speak Secrets")
+                if mandatory:
+                    invalid.append(("pilot:A", []))
+                if len(allowed) > maximum:
+                    invalid.append(("pilot:A", allowed))
+                for who, selected in invalid:
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act(who, {"action_id": "choose", "cards": selected}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                if not mandatory:
+                    branch = self.replay(game, load=True)
+                    self.assertTrue(branch.act("pilot:A", {"action_id": "choose", "cards": []}).ok)
+                    self.assertIsNone(self.resolve(branch))
+                    self.assertTrue(all(branch.state.cards[c.object_id].zone == "graveyard" for c in milled))
+                    self.assertEqual(40 if name == "Dredger's Insight" else 40 + life, branch.state.players["A"].life)
+                game = self.replay(game, load=True)
+                result = game.act("pilot:A", {"action_id": "choose", "cards": allowed[:maximum]})
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                for card in milled:
+                    self.assertEqual("hand" if card.ref in allowed[:maximum] else "graveyard", game.state.cards[card.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[prior.object_id].zone)
+                self.assertEqual(40 + life, game.state.players["A"].life)
+                self.replay(game, load=True)
+
+    def test_filtered_mill_rejects_changed_schema_amount_selector_and_unknown_linkage(self):
+        from quorune.rules.milled_creature_land_to_hand import FilteredMillHandChoice, mill_hand_node_capabilities
+        from quorune.compiler.mill_templates import committed_mill_card_template
+
+        spell = self.db.lookup("Picklock Prankster")
+        text = spell.faces[1]["oracle_text"]
+        _, (effect,), _, _ = committed_mill_card_template(text)
+        spec = FilteredMillHandChoice.from_dict(effect["followup"])
+        self.assertTrue(spec.eligible(["creature"], ["faerie"]))
+        self.assertTrue(spec.eligible(["creature"], [], ["Changeling"]))
+        self.assertFalse(spec.eligible(["creature"], ["elf"]))
+        self.assertTrue(mill_hand_node_capabilities((effect,), None))
+        for delta in ({"minimum": False}, {"maximum": 2}, {"selector": "instant"}, {"count": 3},
+                      {"schema_version": 1}, {"extra": 1}):
+            with self.subTest(delta=delta):
+                changed = {**effect, "followup": {**effect["followup"], **delta}}
+                self.assertFalse(mill_hand_node_capabilities((changed,), None))
+        for wrong in (text.replace("four", "three"), text.replace("among the milled cards", "your graveyard"),
+                      text.replace("Faerie", "Elf"), text + " Repeat this process."):
+            self.assertNotEqual(wrong, text)
+            self.assertIsNone(committed_mill_card_template(wrong))
+
+    def test_graveyard_monarch_cost_requires_control_of_own_commander(self):
+        for seat in "AB":
+            with self.subTest(commander_owner=seat):
+                game = self.session(7011900 + int(seat == "B"))
+                source = self.add(game.engine, "T'Chaka, Venerable King", ref="KING", zone="graveyard")
+                commander = game.state.players[seat].zones["command"][0]
+                game.engine.move_card(commander, "battlefield", controller="A", log=False)
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 3})
+                self.checkpoint(game)
+                self.priority(game, "A")
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                offers = [r for r in actions if r["id"].startswith("activate:KING:")]
+                if seat == "B":
+                    self.assertFalse(offers)
+                    self.assertIsNone(game.state.monarch)
+                    continue
+                offer, = offers
+                answer = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
+                self.assertTrue(answer.ok, answer.summary)
+                self.assertEqual("exile", game.state.cards[source.object_id].zone)
+                self.assertIsNone(game.state.monarch)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("A", game.state.monarch)
+                self.replay(game, load=True)
+
     def test_six_retrace_uses_creature_and_land_milled_by_its_attack(self):
         game = self.session(7028100)
         source = self.add(game.engine, "Six")

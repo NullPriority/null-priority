@@ -43,6 +43,20 @@ class TargetSetResultSequenceCompilerTests(unittest.TestCase):
                 self.assertIn('resolution.target_set.ordered_results',node.capability_dependencies)
                 for effect in node.effects[:2]:self.assertEqual('$targets',effect['cards'])
 
+    def test_singular_counter_reference_requires_a_maximum_of_one(self):
+        registry = load_default_capability_registry()
+        text = "Tap up to one target creature and put a stun counter on it."
+        ir = compile_oracle_card(record(text, "Instant"), capability_registry=registry)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(("tap_targets", "place_counters_on_targets"), tuple(effect["op"] for effect in node.effects))
+        self.assertEqual((1, 1), tuple(effect["maximum_targets"] for effect in node.effects))
+        invalid = compile_oracle_card(
+            record(text.replace("up to one target creature", "up to two target creatures"), "Instant"),
+            capability_registry=registry,
+        )
+        self.assertNotEqual("exact", invalid.status)
+
     def test_new_choices_variable_sets_and_unknown_followups_remain_residual(self):
         registry=load_default_capability_registry()
         for text in ('Tap up to two target creatures. Put a stun counter on either of them.',
@@ -120,6 +134,32 @@ class TargetSetResultSequenceNativeTests(InheritedNativeFixture,unittest.TestCas
     def reject(self,s,seat,command):
         before=authoritative_state_hash(s.state);result=s.act('pilot:'+seat,command)
         self.assertFalse(result.ok,result.summary);self.assertEqual(before,authoritative_state_hash(s.state))
+
+    def test_actual_single_tap_and_stun_entry_uses_one_original_target(self):
+        cases = (("Splash Lasher", True), ("Utrom Scientists", True), ("Splash Lasher", False))
+        for index, (name, choose_target) in enumerate(cases):
+            with self.subTest(card=name, choose_target=choose_target):
+                game = self.session(608601370 + index)
+                source = self.add(game.engine, name, zone="hand")
+                creature = self.add(game.engine, "Phyrexian Walker", seat="B", ref="tap-and-stun-creature")
+                land = self.add(game.engine, "Plains", seat="B", ref="tap-and-stun-land")
+                creature.tapped = name == "Utrom Scientists"
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"U": 1, "C": 3})
+                self.checkpoint(game)
+
+                self.cast(game, "A", source)
+                self.resolve_top(game)
+                self.until(game, lambda match: match.state.pending_decision.kind == "semantic.target")
+                self.reject(game, "A", {"action_id": "choose", "targets": [land.ref]})
+                self.target(game, "A", [creature.ref] if choose_target else [])
+                self.assertIsNone(self.resolve(game))
+
+                resolved = game.state.cards[creature.object_id]
+                self.assertEqual(choose_target, resolved.tapped)
+                self.assertEqual(int(choose_target), resolved.counters.get("stun", 0))
+                self.assertFalse(game.state.cards[land.object_id].tapped)
+                self.replay(game, load=True)
 
     def test_actual_cooldown_keeps_both_results_on_surviving_original_targets_after_blink_and_pending_load(self):
         s=self.session(608601271);spell=self.add(s.engine,'Involuntary Cooldown',zone='hand')

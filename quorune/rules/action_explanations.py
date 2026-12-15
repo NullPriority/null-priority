@@ -114,4 +114,123 @@ def projected_action_explanations(
     return result
 
 
-__all__ = ["projected_action_explanations"]
+# Never publish proposal diagnostics, candidate references, or private payment data.
+_ACTIVATION_MESSAGES = {
+    "loyalty_already_activated": "Loyalty ability already used this turn",
+    "already_activated_this_turn": "Activation limit reached this turn",
+    "ability_already_activated_for_object": "Already used on this permanent",
+    "exhaust_ability_already_activated": "Exhaust already used on this permanent",
+    "insufficient_loyalty": "Not enough loyalty counters",
+    "insufficient_source_counters": "Not enough counters to remove",
+    "counter_placement_prohibited": "Loyalty counters cannot be added",
+    "source_counter_placement_prohibited": "Counters cannot be added",
+    "insufficient_life": "Not enough life to pay",
+    "insufficient_energy": "Not enough energy to pay",
+    "insufficient_mana": "Not enough available mana",
+    "complex_mana_cost_unpayable": "No payable mana option",
+    "source_tapped": "Already tapped",
+    "summoning_sickness": "Summoning sickness",
+    "untap_cost_unavailable": "Cannot pay the untap cost",
+    "untap_cost_prohibited": "This permanent cannot untap",
+    "mandatory_target_unavailable": "No legal target selection",
+    "mandatory_cost_object_unavailable": "No eligible payment for this cost",
+    "mandatory_untap_objects_unavailable": "Not enough eligible permanents to untap",
+    "insufficient_random_discard_cards": "Not enough cards to discard",
+    "insufficient_library_cards_for_mill": "Not enough cards to mill",
+    "insufficient_library_cards_for_exile": "Not enough cards to exile",
+    "sacrifice_source_prohibited": "This permanent cannot be sacrificed",
+    "granting_equipment_payment_unpayable": "Cannot pay the Equipment cost",
+    "station_cost_object_unavailable": "No eligible creature to station",
+    "insufficient_crew_power": "Not enough power to crew",
+    "insufficient_saddle_power": "Not enough power to saddle",
+    "waterbend_unpayable": "Cannot pay the waterbend cost",
+    "matching_discard_target_unavailable": "No legal combination of discard and target",
+    "split_second": "Split second prevents activation",
+    "fixed_public_activation_prohibition": "An effect prevents activation",
+    "current_ability_fragment_prohibition": "An effect prevents activation",
+    "loyalty_timing": "Requires your main phase and an empty stack",
+    "sorcery_timing": "Requires your main phase and an empty stack",
+    "only_during_upkeep": "Only during an upkeep step",
+    "only_during_your_upkeep": "Only during your upkeep",
+    "tap_cost_unpayable": "Cannot pay the tap cost",
+    "untap_cost_unpayable": "Cannot pay the untap cost",
+    "only_during_your_turn": "Only during your turn",
+    "only_during_another_players_turn": "Only during another player's turn",
+    "only_during_end_of_combat": "Only during the end of combat step",
+    "only_before_attackers_are_declared": "Only before attackers are declared",
+    "public_activation_step_window": "Cannot activate during this step",
+    "requires_attached_to_creature": "Must be attached to a creature",
+    "requires_delirium": "Requires delirium",
+    "requires_citys_blessing": "Requires the city's blessing",
+    "requires_no_charge_counters": "Requires no charge counters",
+    "requires_three_lands_with_same_name": "Requires three lands with the same name",
+    "requires_token_created_this_turn": "Create a token this turn first",
+    "requires_opponent_lost_life_this_turn": "An opponent must have lost life this turn",
+    "requires_own_instant_or_sorcery_cast_this_turn": "Cast an instant or sorcery this turn first",
+    "uncompiled_cost": "This activation cost is unsupported",
+    "wrong_controller": "You cannot activate this ability",
+}
+
+
+def _blocked_activation_message(host, seat, card, ability, result):
+    from .activation.availability import loyalty_usage_block
+    from ..activation_usage import ActivationLimit
+
+    reason = result.reason
+    # This lock is shared by every loyalty line. It remains the most useful
+    # explanation even while a previously activated ability is on the stack.
+    if ability.loyalty_delta is not None or ability.loyalty_x:
+        usage = loyalty_usage_block(host, seat, card)
+        if usage is not None:
+            reason = usage[1]
+    if ability.activation_limit is not None:
+        from .activation.conditions import activation_condition_status
+
+        _, condition = activation_condition_status(host, seat, ability, card)
+        if condition in {"exhaust_ability_already_activated", "ability_already_activated_for_object",
+                         "already_activated_this_turn"}:
+            reason = condition
+    if reason == "exhaust_ability_already_activated" and ability.activation_limit is ActivationLimit.POWER_UP_ONCE:
+        return "Power up already used on this permanent"
+    if reason == "mandatory_cost_object_unavailable" and len(ability.choices) == 1:
+        choice = ability.choices[0]
+        if choice.kind == "sacrifice_one":
+            return "No eligible permanent to sacrifice"
+    if reason in _ACTIVATION_MESSAGES:
+        return _ACTIVATION_MESSAGES[reason]
+    if result.status == "unresolved":
+        return "This ability cannot be evaluated"
+    if result.status == "unpayable" and reason == "unpayable":
+        return "Cannot pay the activation cost"
+    return "Activation requirements not met"
+
+
+def projected_activation_rows(host, card):
+    """Controller-only inspection. Ask the same offer builder, without issuing a capability."""
+    from ..turn_priority_owner import inspection_telemetry_scope
+
+    with inspection_telemetry_scope(host.state):
+        return _activation_rows(host, card)
+
+
+def _activation_rows(host, card):
+    from .activation.proposal import build_activation_offer
+    from .activation.query import activation_actor_allowed
+
+    seat = card.controller
+    catalog = host._activated_abilities(card)
+    rows = []
+    for ability in catalog:
+        if not activation_actor_allowed(host, seat, card, ability):
+            continue
+        result = build_activation_offer(host, seat, card, ability, _catalog=catalog)
+        allowed = result.status == "payable" and result.offer is not None
+        row = {"ref": ability.ability_id, "line": ability.line_index, "text": ability.oracle_line,
+               "cost": ability.cost_text, "effect": ability.effect_text, "queueable": allowed}
+        if not allowed:
+            row["reason"] = _blocked_activation_message(host, seat, card, ability, result)
+        rows.append(row)
+    return rows
+
+
+__all__ = ["projected_action_explanations", "projected_activation_rows"]

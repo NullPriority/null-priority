@@ -15,6 +15,16 @@ from .death_battlefield_return import DEATH_BATTLEFIELD_ARRIVALS, decode_death_b
 
 
 OPPOSING_DEATH_DELAYED_RETURN_VERSION = 21
+EQUIPPED_DEATH_DELAYED_RETURN_VERSION = 37
+EQUIPPED_DEATH_DELAYED_RETURN_CAPABILITY = "zone.return.equipped_death_owner_next_end_step"
+EQUIPPED_DEATH_DELAYED_RETURN_TEMPLATE = "equipped-death-delayed-owner-return-v37"
+EQUIPPED_DEATH_DELAYED_RETURN_DEPENDENCIES = (
+    EQUIPPED_DEATH_DELAYED_RETURN_CAPABILITY, "attachment.reference.current_or_lki",
+    "attachment.aura.typed_restriction", "trigger.delayed.fixed_object_action",
+    "trigger.effect.fixed_event", "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+    "zone.change.destination_replacement", "zone.composition.destination_result",
+)
+EQUIPPED_DEATH_SOURCE_REF = "equipped_death_source_ref"
 OPPOSING_DEATH_DELAYED_RETURN_CAPABILITY = "zone.return.opposing_death_delayed_counter_characteristics"
 OPPOSING_DEATH_DELAYED_RETURN_MECHANIC = "opposing-death-delayed-counter-characteristic-return"
 OPPOSING_DEATH_OBSERVER_CONTROLLER = "opposing_death_observer_controller"
@@ -38,10 +48,14 @@ def opposing_creature_death_condition():
     return {"field": "controller", "op": "ne", "value": "$source.controller"}
 
 
-def opposing_death_delayed_return_effect():
+def equipped_death_delayed_return_condition():
+    return {"field": "attachments", "op": "contains_any", "value": ["$source.ref"]}
+
+
+def opposing_death_delayed_return_effect(*, version=OPPOSING_DEATH_DELAYED_RETURN_VERSION):
     return {
         "op": REANIMATE_OPERATION,
-        "schema_version": OPPOSING_DEATH_DELAYED_RETURN_VERSION,
+        "schema_version": version,
         "phase": "schedule",
         DEATH_BATTLEFIELD_ARRIVALS: "$context." + DEATH_BATTLEFIELD_ARRIVALS,
         "controller": "$controller",
@@ -50,7 +64,7 @@ def opposing_death_delayed_return_effect():
 
 def is_opposing_death_delayed_return(effect):
     return effect.get("op") == REANIMATE_OPERATION and (
-        effect.get("schema_version") == OPPOSING_DEATH_DELAYED_RETURN_VERSION
+        effect.get("schema_version") in (OPPOSING_DEATH_DELAYED_RETURN_VERSION, EQUIPPED_DEATH_DELAYED_RETURN_VERSION)
         or DEATH_BATTLEFIELD_ARRIVALS in effect and "phase" in effect
     )
 
@@ -62,7 +76,23 @@ def opposing_death_delayed_return_node_capabilities(effects, target_schema):
     return ()
 
 
+def equipped_death_delayed_return_node_capabilities(effects, target_schema):
+    expected = opposing_death_delayed_return_effect(version=EQUIPPED_DEATH_DELAYED_RETURN_VERSION)
+    if (target_schema is None and tuple(map(FrozenMap, effects)) == (FrozenMap(expected),)
+            and type(effects[0].get("schema_version")) is int):
+        return EQUIPPED_DEATH_DELAYED_RETURN_DEPENDENCIES
+    return ()
+
+
 def opposing_death_delayed_return_runtime_dependencies(program):
+    if any(effect.get("schema_version") == EQUIPPED_DEATH_DELAYED_RETURN_VERSION for effect in program.effects):
+        required = equipped_death_delayed_return_node_capabilities(program.effects, program.target_schema)
+        if (not required or (program.event, program.active_zone) != ("creature.dies", "battlefield")
+                or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+                or FrozenMap(program.event_condition or {}) != FrozenMap(equipped_death_delayed_return_condition())
+                or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+            raise ValueError("Equipped death return requires the original Equipment's exact attachment trigger")
+        return required
     required = opposing_death_delayed_return_node_capabilities(program.effects, program.target_schema)
     if (
         not required or program.event != "creature.dies" or program.active_zone != "battlefield"
@@ -86,7 +116,7 @@ def validate_opposing_death_delayed_return(effect, *, required_phase=None):
         not fields <= effect.keys() <= fields | extras or phase not in ("schedule", "return")
         or required_phase is not None and phase != required_phase
         or effect["op"] != REANIMATE_OPERATION or type(effect["schema_version"]) is not int
-        or effect["schema_version"] != OPPOSING_DEATH_DELAYED_RETURN_VERSION
+        or effect["schema_version"] not in (OPPOSING_DEATH_DELAYED_RETURN_VERSION, EQUIPPED_DEATH_DELAYED_RETURN_VERSION)
         or type(controller) is not str or not controller or controller.startswith("$")
         or not isinstance(effect.get("_replacement_selections", ()), (list, tuple))
     ):
@@ -101,15 +131,17 @@ def validate_opposing_death_delayed_return(effect, *, required_phase=None):
     return arrivals
 
 
-def _delayed_return_effect(arrivals):
+def _delayed_return_effect(arrivals, *, version):
     return {
-        **opposing_death_delayed_return_effect(),
+        **opposing_death_delayed_return_effect(version=version),
         "phase": "return",
         DEATH_BATTLEFIELD_ARRIVALS: [row.to_dict() for row in arrivals],
     }
 
 
 def opposing_death_observer_context(source, program):
+    if EQUIPPED_DEATH_DELAYED_RETURN_CAPABILITY in program.capability_dependencies:
+        return {EQUIPPED_DEATH_SOURCE_REF: source.ref}
     if OPPOSING_DEATH_DELAYED_RETURN_CAPABILITY not in program.capability_dependencies:
         return {}
     return {OPPOSING_DEATH_OBSERVER_CONTROLLER: source.controller}
@@ -132,6 +164,26 @@ def _sealed_death_source(host, item, arrivals):
     ):
         raise ValueError("Delayed creature return lost the original death occurrence")
     opposing_death_delayed_return_runtime_dependencies(program)
+    _validate_original_arrival(facts, arrivals)
+
+
+def _sealed_equipped_death_source(host, item, arrivals):
+    facts = item.context
+    equipment_ref = facts.get(EQUIPPED_DEATH_SOURCE_REF)
+    program = host.semantics.get(item.semantic_key)
+    if (
+        (facts.get("event"), facts.get("from"), facts.get("to")) != ("creature.dies", "battlefield", "graveyard")
+        or "creature" not in facts.get("types", ())
+        or type(equipment_ref) is not str or not equipment_ref or equipment_ref not in facts.get("attachments", ())
+        or program is None or EQUIPPED_DEATH_DELAYED_RETURN_CAPABILITY not in program.capability_dependencies
+        or decode_death_battlefield_arrivals(facts.get(DEATH_BATTLEFIELD_ARRIVALS)) != arrivals
+    ):
+        raise ValueError("Equipped death return lost its original attachment and graveyard occurrence")
+    opposing_death_delayed_return_runtime_dependencies(program)
+    _validate_original_arrival(facts, arrivals)
+
+
+def _validate_original_arrival(facts, arrivals):
     if facts.get("composition") is None and arrivals:
         arrival, = arrivals
         if (
@@ -142,24 +194,25 @@ def _sealed_death_source(host, item, arrivals):
             raise ValueError("Delayed creature return has a different physical graveyard arrival")
 
 
-def _schedule_opposing_return(host, item, actor, arrivals):
+def _schedule_opposing_return(host, item, actor, arrivals, *, version):
     from ..trigger_processing import schedule_delayed_trigger
 
     label = "Return the card from the original death"
     return schedule_delayed_trigger(
         host, controller=actor, label=label, event_kind="step.begin", condition=_END_STEP,
-        stack_template={"context": {"dynamic_effects": [_delayed_return_effect(arrivals)]}},
+        stack_template={"context": {"dynamic_effects": [_delayed_return_effect(arrivals, version=version)]}},
         source_object_id=item.source_object_id, source_logical_object_id=item.context["source_logical_object_id"],
         referred_object_ids=[row.object_id for row in arrivals], once=True,
     ).ref
 
 
-def _require_delayed_return_instruction(item, arrivals):
+def _require_delayed_return_instruction(item, arrivals, *, version):
     original = item.context.get("dynamic_effects", ())
     if (
         item.context.get("event") != "step.begin" or not item.context.get("delayed_trigger_ref")
         or not isinstance(original, (list, tuple)) or len(original) != 1
-        or not isinstance(original[0], Mapping) or FrozenMap(original[0]) != FrozenMap(_delayed_return_effect(arrivals))
+        or not isinstance(original[0], Mapping)
+        or FrozenMap(original[0]) != FrozenMap(_delayed_return_effect(arrivals, version=version))
     ):
         raise ValueError("Opposing death return lost its sealed end-step instruction")
 
@@ -174,6 +227,17 @@ def _return_eligible_arrivals(host, effect, source, actor, reason, arrivals):
     )
     if not cards:
         return ()
+    if effect["schema_version"] == EQUIPPED_DEATH_DELAYED_RETURN_VERSION:
+        from ..zone_transitions import ZoneTransitionOwner
+
+        returned = ZoneTransitionOwner(host).move_cards_simultaneously(
+            tuple((card.object_id, "battlefield") for card in cards), reason=reason,
+            destination_controllers={card.object_id: card.owner for card in cards},
+            putting_players={card.object_id: actor for card in cards},
+            replacement_selections=tuple(effect.get("_replacement_selections", ())),
+            aura_target_refs=effect.get("_aura_target_refs"),
+        )
+        return tuple(card.ref for card in returned if card.zone == "battlefield")
     return commit_opposing_death_return(
         host, cards, actor=actor, runtime_source=source, reason=reason,
         replacement_selections=tuple(effect.get("_replacement_selections", ())),
@@ -184,10 +248,13 @@ def _return_eligible_arrivals(host, effect, source, actor, reason, arrivals):
 def apply_opposing_death_delayed_return(host, effect, *, actor, reason):
     try:
         arrivals = validate_opposing_death_delayed_return(effect)
+        version = effect["schema_version"]
+        equipped = version == EQUIPPED_DEATH_DELAYED_RETURN_VERSION
+        kinds = {"triggered_ability", "triggered_ability_copy"} if equipped else {"triggered_ability"}
         source = ResolutionEffectSource.from_effect(effect)
         item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
         if (
-            item is None or item.kind != "triggered_ability" or actor not in host.active_seats
+            item is None or item.kind not in kinds or actor not in host.active_seats
             or item.controller != actor or effect["controller"] != actor
             or item.context.get("currently_resolving") is not True
             or not item.source_object_id or not item.context.get("source_logical_object_id")
@@ -197,13 +264,13 @@ def apply_opposing_death_delayed_return(host, effect, *, actor, reason):
             raise ValueError("Opposing death return requires its resolving trigger and controller")
         scheduling = effect["phase"] == "schedule"
         if scheduling:
-            _sealed_death_source(host, item, arrivals)
+            (_sealed_equipped_death_source if equipped else _sealed_death_source)(host, item, arrivals)
         else:
-            _require_delayed_return_instruction(item, arrivals)
+            _require_delayed_return_instruction(item, arrivals, version=version)
     except (KeyError, TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc
     if scheduling:
-        return _schedule_opposing_return(host, item, actor, arrivals)
+        return _schedule_opposing_return(host, item, actor, arrivals, version=version)
     return _return_eligible_arrivals(host, effect, source, actor, reason, arrivals)
 
 

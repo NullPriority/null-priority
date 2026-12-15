@@ -117,15 +117,22 @@ def experience_cast_trigger_node(*, node_id, line, material_line, span,
 
 def experience_attack_node(*, node_id, line, material_line, span, source_name,
                            capability_registry, capability_profile, residuals):
+    from ..rules.experience_results import experience_attack_loot_dependencies, experience_attack_loot_effects
+
     names = SourceReferenceSpec(source_name).regex_pattern
-    if not re.fullmatch(
+    loot = re.fullmatch(
+        rf"Whenever (?:{names}|this creature) attacks, you may draw a card for each experience counter "
+        r"you have\. If you do, discard a card\.", " ".join(material_line.split()), re.I,
+    )
+    if not loot and not re.fullmatch(
         rf"Whenever (?:{names}|this creature) attacks, you may discard a card\. Then you get "
         r"an experience counter for each player who discarded a card this turn\.",
         " ".join(material_line.split()), re.I,
     ):
         return None
     gate = explicit_capabilities_gate(
-        experience_attack_dependencies(), capability_registry=capability_registry, capability_profile=capability_profile,
+        experience_attack_loot_dependencies() if loot else experience_attack_dependencies(),
+        capability_registry=capability_registry, capability_profile=capability_profile,
     )
     blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
                                reason="Attack experience requires its completed discard choice and current history authority",
@@ -133,8 +140,10 @@ def experience_attack_node(*, node_id, line, material_line, span, source_name,
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, event="creature.attacks",
-        active_zone="battlefield", event_condition=experience_attack_condition(), effects=experience_attack_effects(),
-        lowerable=True, exact=not blocked, template_id=EXPERIENCE_ATTACK_TEMPLATE, residual_ids=blocked,
+        active_zone="battlefield", event_condition=experience_attack_condition(),
+        effects=experience_attack_loot_effects() if loot else experience_attack_effects(),
+        lowerable=True, exact=not blocked,
+        template_id="self-attack-optional-experience-loot-v1" if loot else EXPERIENCE_ATTACK_TEMPLATE, residual_ids=blocked,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), mechanics=(EXPERIENCE_MECHANIC, "cr-122-counters"),
         capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
         capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None,
@@ -222,6 +231,15 @@ def experience_scheduled_trigger_template(binding, body):
         token = fixed_token_creation_effect_template(f"Create {match['token']}.") if match else None
         if token is not None and token.target_schema is None and token.effect.get("quantity") == 1:
             return (TOKEN_TEMPLATE, (experience_token_effect(token.effect),), None, (*token.mechanics, TOKEN_MECHANIC))
+    if (binding.variant == "combat on your turn"
+            and FrozenMap(binding.event_condition or {}) == FrozenMap(experience_step_condition("beginning_combat"))
+            and normalized.casefold() == ("put x +1/+1 counters on another target creature you control, "
+                                          "where x is the number of experience counters you have.")):
+        from ..rules.experience_scheduled_results import combat_experience_target_schema
+
+        return ("controller-combat-experience-target-counters-v1", (experience_target_counter_effect(),),
+                combat_experience_target_schema(), ("cr-122-counters", "cr-115-targets",
+                                                     "controller-combat-experience-target-counters"))
     if (binding.variant == "your end step"
             and FrozenMap(binding.event_condition or {}) == FrozenMap(experience_step_condition("end_step"))
             and normalized.casefold() == ("put a number of +1/+1 counters on target creature equal to the number "

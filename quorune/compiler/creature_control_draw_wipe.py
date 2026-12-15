@@ -14,7 +14,18 @@ _DRAW_WIPE = re.compile(
 
 
 def creature_control_draw_wipe_template(text):
-    match = _DRAW_WIPE.fullmatch(" ".join(text.split()))
+    from ..native_rules import native
+
+    material = " ".join(text.split())
+    if native.DestructionCompiler.is_target_creature_count_loss_then_wipe(material):
+        from ..rules.target_player_query_amounts import (
+            TARGET_CREATURE_LOSS_WIPE_MECHANIC, TARGET_CREATURE_LOSS_WIPE_TEMPLATE,
+            creature_loss_wipe_effects, creature_loss_wipe_target_schema,
+        )
+
+        return (TARGET_CREATURE_LOSS_WIPE_TEMPLATE, creature_loss_wipe_effects(),
+                creature_loss_wipe_target_schema(), (TARGET_CREATURE_LOSS_WIPE_MECHANIC, "cr-115-targets"))
+    match = _DRAW_WIPE.fullmatch(material)
     if match is None:
         return None
     power = int(match["power"]) if match["power"] is not None else None

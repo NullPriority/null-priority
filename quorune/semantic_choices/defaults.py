@@ -33,7 +33,7 @@ from .discover import DiscoverScanHandler, QUALIFIED_SCAN_HANDLERS
 from .stack_counter_name_scan import STACK_COUNTER_NAME_SCAN_HANDLERS
 from .discover_cast import DiscoverCastChoiceHandler
 from .fixed_top_exile import FIXED_TOP_EXILE_HANDLERS
-from .opponent_total_free_cast import OpponentTotalFreeCastHandler
+from .opponent_total_free_cast import OpponentTotalExileOnlyHandler, OpponentTotalFreeCastHandler
 from .hideaway_play import HideawayPlayChoiceHandler
 from .exile_until_same_name import REPEATED_LIBRARY_EXILE_HANDLERS
 from .variable_library_selection import VariableLibrarySelectionHandler
@@ -90,7 +90,8 @@ from .token_attack_play import TokenAttackExileHandler
 from .ultimatum_search import UltimatumSearchChoice
 from .florian_top_selection import FlorianTopSelectionHandler
 from .graveyard_copy_cast import GRAVEYARD_COPY_HANDLERS
-from .untargeted_untap import FixedLandUntapChoiceHandler
+from .paid_upkeep_untap import PaidUntapHandler
+from .untargeted_untap import FixedLandUntapChoiceHandler, MandatoryControlledCreatureUntapHandler
 from .tap_attack_result import TapAttackResultChoiceHandler
 from .scry import SCRY_CHOICE_HANDLERS
 from .surveil import SURVEIL_CHOICE_HANDLERS
@@ -164,7 +165,10 @@ from .keep_permanents_by_type import KeepPermanentsByTypeHandler
 
 
 def _nonland_exile_handlers():
+    from .shuffled_nonland_reveal import shuffled_nonland_handlers
+
     return (
+        *shuffled_nonland_handlers(),
         DiscoverScanHandler(
             NONLAND_SCAN_OPERATION, 'choice.library.exile-until-nonland.v1',
             rule_references=('400.7j', '608.2c', '701.13a'),
@@ -283,6 +287,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             *STACK_COUNTER_NAME_SCAN_HANDLERS,
             *FIXED_TOP_EXILE_HANDLERS,
             OpponentTotalFreeCastHandler(),
+            OpponentTotalExileOnlyHandler(),
             HideawayPlayChoiceHandler(),
             *REPEATED_LIBRARY_EXILE_HANDLERS,
             VariableLibrarySelectionHandler(),
@@ -311,6 +316,8 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             *GRAVEYARD_COPY_HANDLERS,
             *LINKED_COPY_HANDLERS,
             FixedLandUntapChoiceHandler(),
+            PaidUntapHandler(),
+            MandatoryControlledCreatureUntapHandler(),
             TapAttackResultChoiceHandler(),
             ControlRecipientChoiceHandler(),
             TargetLandTypeChoiceHandler(),
@@ -356,22 +363,28 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             DepartureCounterTransferHandler(),
             ControlledArrivalProliferateHandler(),
             SourceCounterDistributionHandler(),
-            PlayerCounterAllocationHandler(),
-            VoyageExileChoiceHandler(),
-            *AMASS_CHOICE_HANDLERS,
-            KeepPermanentsByTypeHandler(),
-            *APNAP_COMMIT_CHOICE_HANDLERS,
-            ChosenAttackTurnHandler(),
-            *MADNESS_CHOICE_HANDLERS,
-            MiracleCastChoiceHandler(),
-            *ATTACKING_TOKEN_CHOICE_HANDLERS,
-            *HAND_INSPECTION_CHOICE_HANDLERS,
-            FixedConniveChoiceHandler(), ConvokedConniveChoiceHandler(), FixedRecruitChoiceHandler(),
-            ExploitChoiceHandler(),
-            SoulbondPairChoiceHandler(),
-            RingTemptationChoiceHandler(),
-            ChampionExileChoiceHandler(),
-            CipherEncodingChoiceHandler(),
-            ChampionReturnChoiceHandler(),
+            *_selection_and_replacement_handlers(),
         )
     ).freeze()
+
+
+def _selection_and_replacement_handlers():
+    return (
+        PlayerCounterAllocationHandler(),
+        VoyageExileChoiceHandler(),
+        *AMASS_CHOICE_HANDLERS,
+        KeepPermanentsByTypeHandler(),
+        *APNAP_COMMIT_CHOICE_HANDLERS,
+        ChosenAttackTurnHandler(),
+        *MADNESS_CHOICE_HANDLERS,
+        MiracleCastChoiceHandler(),
+        *ATTACKING_TOKEN_CHOICE_HANDLERS,
+        *HAND_INSPECTION_CHOICE_HANDLERS,
+        FixedConniveChoiceHandler(), ConvokedConniveChoiceHandler(), FixedRecruitChoiceHandler(),
+        ExploitChoiceHandler(),
+        SoulbondPairChoiceHandler(),
+        RingTemptationChoiceHandler(),
+        ChampionExileChoiceHandler(),
+        CipherEncodingChoiceHandler(),
+        ChampionReturnChoiceHandler(),
+    )

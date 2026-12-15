@@ -25,7 +25,7 @@ from .modal_selection import (
     OPTIONAL_COMBAT_TRIGGER_MODAL_CAPABILITY,
     distinct_turn_trigger_context_matches,
     has_distinct_turn_trigger_modes,
-    uses_distinct_turn_graveyard_modes, valid_distinct_turn_trigger_modes,
+    uses_distinct_turn_graveyard_modes, uses_distinct_turn_pirate_attack_modes, valid_distinct_turn_trigger_modes,
     conditional_cast_mode_capability,
     optional_trigger_mode_capability,
     optional_trigger_mode_context_dependencies,
@@ -50,6 +50,21 @@ def modal_schema_runtime_dependencies(schema, *, allow_pawprint_draw=False):
         allow_pawprint_draw=allow_pawprint_draw,
     )
     if not required:raise ValueError('Current modal schema has an unowned branch or malformed cardinality')
+    return required
+
+
+def entry_mode_result_dependencies(program, capability):
+    """Resolve a branch's authority from its local targets inside a mandatory entry choice."""
+    schema = program.target_schema
+    if (program.effects or not isinstance(schema, Mapping)
+            or set(schema) != {"mode_count", "min_modes", "max_modes", "modes"}
+            or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+            or program.handlers or program.cost_schema is not None or program.event_condition is not None
+            or program.trigger_limit is not None or not program.ability_id.startswith("trigger:")):
+        return ()
+    required = modal_schema_runtime_dependencies(schema)
+    if FIXED_NONREPEATING_MODAL_CAPABILITY not in required or capability not in required:
+        return ()
     return required
 
 
@@ -121,6 +136,9 @@ def modal_event_runtime_dependencies(program):
     from ..spree_model import tiered_runtime_dependencies
 
     required = set(resolution_target_color_program_dependencies(program))
+    from .entry_permanent_results import tapped_land_entry_modal_runtime_dependencies
+
+    required.update(tapped_land_entry_modal_runtime_dependencies(program))
     from .captured_counter_keyword_grant import captured_counter_keyword_modal_dependencies
     required.update(captured_counter_keyword_modal_dependencies(program))
     required.update(tiered_runtime_dependencies(program))
@@ -152,8 +170,18 @@ def modal_event_runtime_dependencies(program):
 
             if not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch"} <= set(program.coverage):
                 raise ValueError("Graveyard departure modes require a current source and one committed batch")
+        occurrence = "trigger.event.normalized_zone_change"
+        if uses_distinct_turn_pirate_attack_modes(schema):
+            from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+            from ..qualified_attack_model import QUALIFIED_ATTACK_CAPABILITY
+
+            if (CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+                    or "one_or_more_event_batch" in program.coverage or program.trigger_limit is not None):
+                raise ValueError("Pirate attack modes require one original attack and its current source")
+            required.add(QUALIFIED_ATTACK_CAPABILITY)
+            occurrence = "trigger.event.normalized_public_action"
         required.update((DISTINCT_TURN_TRIGGER_MODES_CAPABILITY, "trigger.effect.fixed_event",
-                         "trigger.event.normalized_zone_change", "trigger.placement.apnap"))
+                         occurrence, "trigger.placement.apnap"))
     elif DISTINCT_TURN_TRIGGER_MODES_CAPABILITY in program.capability_dependencies:
         raise ValueError("Distinct turn mode authority requires the versioned mode schema")
     conditional = isinstance(schema, Mapping) and COMMANDER_CAST_MODE_LIMIT_FIELD in schema

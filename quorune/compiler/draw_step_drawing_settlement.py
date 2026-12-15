@@ -22,8 +22,15 @@ def draw_step_settlement_trigger_result(binding, body):
         != ("step.begin", "battlefield", "your draw step")
         or binding.event_condition != controller_draw_step_condition()
         or body != binding.body
-        or " ".join(body.casefold().split()) != _BODY
     ):
+        return None
+    from ..native_rules import native
+    from ..rules.opponent_hand_threshold_draw import TEMPLATE, count_draw_effect
+
+    normalized = " ".join(body.split())
+    if native.OutcomeTemplates.opponent_hand_threshold_draw_text(normalized):
+        return TEMPLATE, (count_draw_effect(),), None, ("cr-121-drawing-a-card",)
+    if normalized.casefold() != _BODY:
         return None
     return (
         DRAW_STEP_SETTLEMENT_TEMPLATE, (draw_step_settlement_effect(),), None,

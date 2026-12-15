@@ -56,6 +56,36 @@ class QualifiedSpellOrdinalCompilerTests(unittest.TestCase):
         self.assertEqual(0,qualified_spell_cast_number(state,spec.to_condition(),{**context,'logical_object_id':'creature@1','types':['creature']}))
         self.assertEqual(before,state.turn_history.to_dict())
 
+    def test_multicolored_ordinal_uses_the_committed_color_prefix_for_each_caster(self):
+        spec = QualifiedSpellOrdinalSpec(PublicHistoryQuerySpec('spell_cast'), 1, schema_version=2, minimum_colors=2)
+        condition = spec.to_condition()
+        self.assertEqual(spec, QualifiedSpellOrdinalSpec.from_condition(condition))
+        for malformed in ({**condition, 'schema_version': 1}, {**condition, 'minimum_colors': 1},
+                          {key: val for key, val in condition.items() if key != 'minimum_colors'}):
+            with self.assertRaises(ValueError):
+                QualifiedSpellOrdinalSpec.from_condition(malformed)
+        casts = [
+            TurnHistoryEvent('spell_cast', actor='A', object_incarnation='mono@1', types=('instant',), spell_colors=('B',)),
+            TurnHistoryEvent('spell_cast', actor='B', object_incarnation='foreign@1', types=('instant',), spell_colors=('B', 'R')),
+            TurnHistoryEvent('spell_cast', actor='A', object_incarnation='first@1', types=('instant',), spell_colors=('B', 'R')),
+            TurnHistoryEvent('spell_cast', actor='A', object_incarnation='second@1', types=('instant',), spell_colors=('U', 'R')),
+        ]
+        history = TurnHistory(turn_sequence=3, spell_color_history_version=1, events=casts)
+        state = SimpleNamespace(turn_history=history, turn_sequence=3, players={s: object() for s in 'ABCD'})
+        def ordinal(caster, reference, colors):
+            return qualified_spell_cast_number(state, condition, {
+                'controller': caster, 'logical_object_id': reference, 'colors': colors,
+            })
+        self.assertEqual(0, ordinal('A', 'mono@1', ('B',)))
+        self.assertEqual(1, ordinal('A', 'first@1', ('B', 'R')))
+        self.assertEqual(2, ordinal('A', 'second@1', ('U', 'R')))
+        self.assertEqual(1, ordinal('B', 'foreign@1', ('B', 'R')))
+        with self.assertRaises(ValueError):
+            ordinal('A', 'first@1', ('U', 'R'))
+        state.turn_history.events[0] = replace(casts[0], spell_colors=None)
+        with self.assertRaises(ValueError):
+            ordinal('A', 'first@1', ('B', 'R'))
+
     def test_missing_stale_ambiguous_and_unsealed_history_is_unavailable(self):
         state,context,spec=self.scene()
         for history in (None,TurnHistory(turn_sequence=2)):
@@ -126,6 +156,35 @@ class QualifiedSpellOrdinalNativeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+
+    def test_zenith_chronicler_draws_for_each_noncasting_player_on_each_casters_first_multicolor_cast(self):
+        session = self.session(603634020)
+        chronicle = self.add(session.engine, 'Zenith Chronicler')
+        victims = [self.add(session.engine, 'Grizzly Bears', ref=f'zenith-victim-{index}') for index in range(4)]
+        first = self.add(session.engine, 'Murder', seat='B', zone='hand')
+        responses = [self.add(session.engine, 'Terminate', seat=seat, zone='hand', ref=f'zenith-color-cast-{index}')
+                     for index, seat in enumerate('BBC')]
+        self.assert_closed(session, chronicle)
+        self.prepare(session)
+        session.state.players['B'].mana_pool.update({'C': 1, 'B': 4, 'R': 2})
+        session.state.players['C'].mana_pool.update({'B': 1, 'R': 1})
+        self.checkpoint(session)
+
+        for index, (spell, seat) in enumerate(zip((first, *responses), 'BBBC', strict=True)):
+            reserve = {"B": 2, "R": 2} if index == 0 else None
+            self.cast_for(session, seat, spell, [victims[index].ref], reserve=reserve)
+            triggers = [item for item in session.state.stack if item.source_object_id == chronicle.object_id]
+            self.assertEqual(int(index in (1, 3)), len(triggers))
+            if triggers:
+                self.assertEqual((seat, ['B', 'R']), (triggers[0].context['controller'], triggers[0].context['colors']))
+                session = self.replay(session, load=True)
+            boundary = session.state.event_sequence
+            self.assertIsNone(self.resolve(session))
+            drawn = [event.actor for event in session.state.events
+                     if event.event_id > boundary and event.code == 'card.draw']
+            expected = {1: ['A', 'C', 'D'], 3: ['A', 'B', 'D']}.get(index, [])
+            self.assertEqual(expected, drawn)
+        self.replay(session, load=True)
 
     def test_runtime_qualified_ordinal_dependency_is_inferred_without_declaration(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime

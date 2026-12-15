@@ -1,21 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useImperativeHandle, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import "./tabletop/figure-studio.css";
+const FigureStudio = lazy(() => import("./tabletop/scene/FigureStudio"));
 import { ApiError, request } from "./api";
 import { useVisibleRoomPoll } from "./RoomSocial";
 import { SeatLabel, tableSeat } from "./SeatLabel";
 import "./table-emotes.css";
+import { MeridianChat } from "./tabletop/MeridianChat";
+import type { SeatEmote, Figure } from "./tabletop/motion/seatAvatarMotion";
 
-const presets = {
-  hello: "Hello",
-  nice_play: "Nice play",
-  thanks: "Thanks",
-  good_game: "Good game",
-} as const;
+import { defaultFigure, figures, gestures as presets, isFigure, roster } from "./tabletop/motion/figureCatalog";
 const pollInterval = 2_000;
 const defaultCooldown = 3_000;
 
 type Preset = keyof typeof presets;
 type Emote = { id: string; seat: string; preset: Preset; expires_in_ms: number };
-type EmoteFeed = { available: boolean; can_send: boolean; emotes: Emote[] };
+type EmoteFeed = { available: boolean; can_send: boolean; emotes: Emote[]; figures?: Record<string, Figure> };
 type LiveFeed = Omit<EmoteFeed, "emotes"> & {
   emotes: Array<Emote & { expiresAt: number }>;
 };
@@ -25,6 +25,13 @@ type TableEmoteProps = {
   active: boolean;
   seat?: string;
   seats: readonly string[];
+  meridian?: boolean;
+  onSeatEmotes?: (cues: readonly SeatEmote[]) => void;
+  onFigures?: (figures: Record<string, Figure>) => void;
+  deckFigure?: Figure;
+  compact?: boolean;
+  avatarMenu?: RefObject<((anchor: HTMLElement) => void) | null>;
+  onPreviewLayout?: (compact: boolean | null) => void;
 };
 
 function storedMutes(key: string): Set<string> {
@@ -45,9 +52,12 @@ function retryAfter(error: ApiError): number {
 
 export function TableEmotes(props: TableEmoteProps) {
   if (!props.active || !props.gameId || !props.viewerId) return null;
+  const key = props.gameId + ":" + props.viewerId;
+  const emotes = <ActiveTableEmotes key={key + ":emotes"} {...props} />;
+  if (props.meridian) return <MeridianChat key={key} gameId={props.gameId} canChat={Boolean(props.seat)} emotes={emotes} />;
   return <>
-    <ActiveTableEmotes key={props.gameId + ":" + props.viewerId + ":emotes"} {...props} />
-    {props.seat && <TableTalk key={props.gameId + ":" + props.viewerId + ":talk"} gameId={props.gameId} />}
+    {emotes}
+    {props.seat && <TableTalk key={key + ":talk"} gameId={props.gameId} />}
   </>;
 }
 
@@ -120,7 +130,8 @@ function TableTalk({ gameId }: { gameId: string }) {
   </div>;
 }
 
-function ActiveTableEmotes({ gameId, viewerId, seat, seats }: TableEmoteProps) {
+function ActiveTableEmotes({ gameId, viewerId, seat, seats, meridian, onSeatEmotes, onFigures, deckFigure,
+  compact, onPreviewLayout, avatarMenu }: TableEmoteProps) {
   const url = "/api/v1/games/" + gameId + "/emotes";
   const muteKey = "quorune:muted-table-emotes:" + viewerId + ":" + gameId;
   const [muted, setMuted] = useState(() => storedMutes(muteKey));
@@ -128,7 +139,35 @@ function ActiveTableEmotes({ gameId, viewerId, seat, seats }: TableEmoteProps) {
   const [sending, setSending] = useState(false);
   const [cooldownEnds, setCooldownEnds] = useState(0);
   const [problem, setProblem] = useState(false);
+  const [studio, setStudio] = useState(false);
   const pendingSend = useRef<AbortController | null>(null);
+  const seenEmotes = useRef(new Set<string>());
+  const observedEmotes = useRef(false);
+  useEffect(() => {
+    if (!onSeatEmotes) return;
+    const clearBaseline = () => {
+      observedEmotes.current = false;
+      if(document.hidden) onSeatEmotes([]);
+    };
+    document.addEventListener("visibilitychange", clearBaseline);
+    return () => document.removeEventListener("visibilitychange", clearBaseline);
+  }, [onSeatEmotes]);
+
+  useEffect(() => {
+    if (!onSeatEmotes || !feed?.available || document.visibilityState === "hidden") return;
+    const known = seenEmotes.current;
+    const latest = new Map<string, SeatEmote>();
+    for (const emote of feed.emotes) {
+      const player = tableSeat(emote.seat);
+      if (observedEmotes.current && player && !known.has(emote.id) && !muted.has(player) && emote.expiresAt > performance.now()) {
+        latest.set(player, { id: emote.id, seat: player, preset: emote.preset, captionUntil: performance.now() + 1800 });
+      }
+      known.add(emote.id);
+    }
+    seenEmotes.current = new Set([...known].slice(-64));
+    observedEmotes.current = true;
+    if (latest.size) onSeatEmotes([...latest.values()]);
+  }, [feed, muted, onSeatEmotes]);
   const refresh = useVisibleRoomPoll(true, pollInterval, async (signal) => {
     try {
       const result = await request<EmoteFeed>(url, { cache: "no-store", signal });
@@ -170,8 +209,50 @@ function ActiveTableEmotes({ gameId, viewerId, seat, seats }: TableEmoteProps) {
     return () => window.removeEventListener("storage", update);
   }, [muteKey]);
 
+  const figureKey = feed?.available ? JSON.stringify(feed.figures ?? {}) : undefined;
+  useEffect(() => { if (figureKey) onFigures?.(JSON.parse(figureKey)); }, [figureKey, onFigures]);
+  const previewOpen = Boolean(studio && seat && feed?.available && feed.can_send);
+  useLayoutEffect(() => {
+    if (!previewOpen || !onPreviewLayout) return;
+    onPreviewLayout(Boolean(compact));
+    return () => onPreviewLayout(null);
+  }, [previewOpen, compact, onPreviewLayout]);
+  const quick = useRef<HTMLDivElement>(null);
+  useImperativeHandle(avatarMenu, () => (anchor: HTMLElement) => {
+    const panel = quick.current;
+    if (!panel) return;
+    const box = anchor.getBoundingClientRect();
+    panel.showPopover();
+    const left = Math.min(box.right + 10, window.innerWidth - panel.offsetWidth - 8);
+    const top = Math.min(box.top, window.innerHeight - panel.offsetHeight - 8);
+    panel.style.left = Math.max(8, left) + "px";
+    panel.style.top = Math.max(8, top) + "px";
+    panel.querySelector("button")?.focus({ preventScroll: true });
+  }, []);
   if (!feed?.available) return null;
   const canSend = Boolean(seat && feed.can_send);
+  const choice=seat ? feed.figures?.[seat] : undefined;
+  const figure=seat ? isFigure(choice) ? choice : deckFigure ?? defaultFigure(seat) : undefined;
+  async function selectFigure(value: string) {
+    if (sending || pendingSend.current || !canSend || !seat || !isFigure(value)) return false;
+    const controller = new AbortController();
+    pendingSend.current = controller;
+    setSending(true);
+    setProblem(false);
+    try {
+      const result = await request<{figure:Figure}>(url, {method:"POST", body:JSON.stringify({figure:value}),signal:controller.signal});
+      if (controller.signal.aborted || result.figure!==value) return false;
+      setFeed(previous => previous && ({...previous,figures:{...previous.figures,[seat]:result.figure}}));
+      refresh();
+      return true;
+    } catch {
+      if(!controller.signal.aborted)setProblem(true);
+      return false;
+    } finally {
+      pendingSend.current=null;
+      if(!controller.signal.aborted)setSending(false);
+    }
+  }
   const otherSeats = [...new Set(seats)].filter((playerSeat) => playerSeat !== seat && tableSeat(playerSeat));
   const newest = feed.emotes.filter((emote) => !muted.has(emote.seat)).at(-1);
 
@@ -213,14 +294,33 @@ function ActiveTableEmotes({ gameId, viewerId, seat, seats }: TableEmoteProps) {
     }
   }
 
-  return <div className="table-emotes">
+  const choices = (Object.entries(presets) as [Preset, string][]).slice(0, meridian ? undefined : 4);
+  return <div className={meridian ? "table-emotes table-emotes-inline" : "table-emotes"}>
+    {meridian && canSend && avatarMenu && createPortal(
+      <div ref={quick} className="avatar-emotes" popover="auto" role="dialog" aria-label="Table emotes">
+        <strong>Table emotes</strong>
+        <div className="table-emote-presets">
+          {choices.map(([preset, label]) => <button key={preset} type="button" className="quiet-button"
+            disabled={sending || Boolean(cooldownEnds)}
+            onClick={() => { quick.current?.hidePopover(); void send(preset); }}>{label}</button>)}
+        </div>
+        {Boolean(cooldownEnds) && <small role="status">Emotes cooling down</small>}
+        {problem && <small role="status">Emote unavailable.</small>}
+      </div>, document.body)}
+    {meridian && canSend && <label className="meridian-choose-figure">Your figure
+      <select aria-label="Your figure" value={figure} disabled={sending} onChange={event=>void selectFigure(event.target.value)}>
+        {figures.map(id=><option value={id} key={id}>{roster[id].name}</option>)}
+      </select><button type="button" className="link-button" onClick={()=>setStudio(true)}>Preview</button></label>}
+    {previewOpen && figure && createPortal(<Suspense fallback={null}><FigureStudio current={figure}
+      choose={selectFigure} close={()=>setStudio(false)}/></Suspense>,
+      document.querySelector(".game-shell") ?? document.body)}
     <details className="table-emote-menu">
       <summary className="link-button">Table emotes</summary>
       <div className="table-emote-popover">
         {canSend ? <fieldset disabled={sending || Boolean(cooldownEnds)}>
           <legend>Send an emote</legend>
           <div className="table-emote-presets">
-            {(Object.entries(presets) as [Preset, string][]).map(([preset, label]) =>
+            {choices.map(([preset, label]) =>
               <button key={preset} type="button" className="quiet-button" onClick={() => void send(preset)}>{label}</button>)}
           </div>
         </fieldset> : <p className="table-emote-readonly">Watching only</p>}

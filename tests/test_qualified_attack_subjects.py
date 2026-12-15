@@ -198,6 +198,44 @@ class QualifiedAttackNativeTests(unittest.TestCase):
     def trigger_count(self,session,source):
         return sum(item.kind=='triggered_ability' and item.source_object_id==source.object_id for item in session.state.stack)
 
+    def test_siege_gang_lieutenant_hastes_its_two_goblins_only_when_it_has_its_commander(self):
+        from quorune.haste import has_effective_haste
+
+        # 603.4 checks Lieutenant at the beginning of combat. 608.2c and
+        # 702.10 grant haste to the two committed tokens after creation.
+        for controls_commander in (False, True):
+            with self.subTest(controls_commander=controls_commander):
+                game = self.session(508629020 + controls_commander)
+                source = self.add(game.engine, "Siege-Gang Lieutenant")
+                unrelated = self.add(game.engine, "Generic Bound Body")
+                commander, = (card for card in game.state.cards.values() if card.owner == "A" and card.is_commander)
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"W": 1})
+                self.checkpoint(game)
+                if controls_commander:
+                    self.cast(game, "A", commander)
+                    self.assertIsNone(self.resolve(game))
+                self.until(game, lambda session: session.state.step == "beginning_combat")
+                self.assertEqual(int(controls_commander), self.trigger_count(game, source))
+                game = self.replay(game, load=True)
+                if controls_commander:
+                    self.assertIsNone(self.resolve(game))
+                tokens = tuple(card for card in game.state.cards.values()
+                               if card.zone == "battlefield" and card.is_token)
+                self.assertEqual(2 if controls_commander else 0, len(tokens))
+                self.assertTrue(all(card.printed_name == "Goblin Token" for card in tokens))
+                self.assertTrue(all(has_effective_haste(game.engine, card) for card in tokens))
+                self.assertFalse(has_effective_haste(game.engine, game.state.cards[unrelated.object_id]))
+                self.replay(game, load=True)
+
+    def test_plural_haste_reference_preserves_the_printed_token_number_boundary(self):
+        record = self.db.lookup("Siege-Gang Lieutenant", fuzzy=False)
+        opts = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **opts)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        singular = replace(record, oracle_text=record.oracle_text.replace("Those tokens gain", "That token gains"))
+        self.assertNotEqual("exact", compile_oracle_card(singular, **opts).status)
+
     def test_actual_utvara_counts_each_controlled_dragon_and_queued_tokens_survive_source_bounce(self):
         session=self.session(508629001);source=self.add(session.engine,'Utvara Hellkite',zone='hand')
         dragon=self.add(session.engine,'Shivan Dragon');bear=self.add(session.engine,'Grizzly Bears')

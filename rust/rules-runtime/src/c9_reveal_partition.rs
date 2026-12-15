@@ -122,9 +122,27 @@ fn native_contract_attacks_opponent(controller: &str, target: &str, active: Vec<
 }
 
 #[pyfunction]
-fn native_player_graveyard_shuffle_text(text: &str) -> bool {
-    text.to_lowercase()
-        == "target player shuffles up to three target cards from their graveyard into their library."
+fn native_player_graveyard_shuffle_text(text: &str) -> Option<usize> {
+    match text
+        .to_ascii_lowercase()
+        .strip_prefix("target player shuffles up to ")?
+        .strip_suffix(" target cards from their graveyard into their library.")?
+    {
+        "two" => Some(2),
+        "three" => Some(3),
+        "four" => Some(4),
+        _ => None,
+    }
+}
+
+#[pyfunction]
+fn native_owner_library_graveyard_shuffle_text(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case(
+            "When this card is put into your graveyard from your library, shuffle your graveyard into your library.",
+        )
 }
 
 #[pyfunction]
@@ -236,11 +254,35 @@ fn native_red_green_mana_token_creation(text: &str) -> bool {
 }
 
 #[pyfunction]
+fn native_source_combat_threshold_loot(text: &str) -> bool {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").eq_ignore_ascii_case(
+        "Draw a card. Then discard a card unless there are seven or more cards in your graveyard.",
+    )
+}
+
+#[pyfunction]
+fn native_controller_scry_or_surveil_draw(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case("Whenever you scry or surveil, draw a card.")
+}
+
+#[pyfunction]
 fn native_red_green_mana_token_outputs() -> Vec<(String, u8)> {
     vec![("R".into(), 1), ("G".into(), 1)]
 }
 
+#[pyfunction]
+fn native_rolled_combat_counter_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "roll a d20. when you do, put x +1/+1 counters on each of up to two target creatures, ",
+        "where x is the result."
+    ))
+}
+
 pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_rolled_combat_counter_text, module)?)?;
     module.add_function(wrap_pyfunction!(native_fixed_activation_profile, module)?)?;
     module.add_function(wrap_pyfunction!(native_nonzero_mana_profile, module)?)?;
     module.add_function(wrap_pyfunction!(
@@ -251,6 +293,10 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_contract_attacks_opponent, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_player_graveyard_shuffle_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_owner_library_graveyard_shuffle_text,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(native_mixed_target_pizza_result, module)?)?;
@@ -284,6 +330,14 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(
         native_red_green_mana_token_creation,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_source_combat_threshold_loot,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_controller_scry_or_surveil_draw,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(

@@ -44,7 +44,7 @@ def registered_component_capabilities(descriptor,registered):
         spec = FixedManaKickerHandler().validate(descriptor)
         return (POSITIVE_GENERIC_KICKER_CAPABILITY,) if spec.has_positive_generic_x else dependencies
 
-    if descriptor.get("handler_id") == "rule.cast.prohibition.fixed-public.v1":
+    if descriptor.get("handler_id") in {"rule.cast.prohibition.fixed-public.v1", "rule.cast.timing.fixed-query.v1"}:
         from ..semantic_runtime.static_cast_rules import static_cast_descriptor_variant_dependencies
 
         if timing := static_cast_descriptor_variant_dependencies(descriptor):
@@ -189,6 +189,9 @@ def _granted_evolve_dependencies(program):
 def keyword_runtime_dependencies(program):
     from ..cipher_model import CIPHER_CAPABILITY
     required = set(attached_keyword_runtime_dependencies(program))
+    from .graveyard_mobilize import program_dependencies as graveyard_mobilize_dependencies
+
+    required.update(graveyard_mobilize_dependencies(program))
     from .commander_companion_roles import companion_role_runtime_dependencies
 
     required.update(companion_role_runtime_dependencies(program))

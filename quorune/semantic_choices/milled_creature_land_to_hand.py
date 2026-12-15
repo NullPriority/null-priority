@@ -21,7 +21,8 @@ def _eligible(effect, *, actor, query):
         row = query.object(candidate.ref, zones=(candidate.zone,))
         if (row is None or row.object_id != candidate.object_id or row.owner != actor
                 or row.logical_object_id != candidate.logical_object_id or not row.known_to_actor
-                or not row.physical_card or row.token or row.face_down or not spec.eligible(row.types)):
+                or not row.physical_card or row.token or row.face_down
+                or not spec.eligible(row.types, row.subtypes, row.keywords)):
             raise SemanticChoiceError("Committed Mill hand choice lost a public eligible incarnation")
         rows.append((candidate, row))
     return spec, tuple(rows)
@@ -58,6 +59,8 @@ def complete_milled_hand_choice(continuation, response, query):
     if (not isinstance(selected, (tuple, list)) or not spec.minimum <= len(selected) <= spec.maximum
             or any(type(ref) is not str or ref not in candidate_by_ref or ref not in offered for ref in selected)
             or len(set(selected)) != len(selected)):
+        if spec.schema_version == 4:
+            raise SemanticChoiceError(spec.prompt)
         if spec.minimum:
             raise SemanticChoiceError("Choose exactly one creature from the committed Mill")
         if spec.schema_version == 1:

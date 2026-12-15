@@ -31,6 +31,19 @@ def _mana_spend_restriction(effect_text: str) -> str | None:
     legacy = legacy_mana_spend_restriction_for_tail(marker, body)
     if legacy is not None:
         return legacy
+    # Alternatives can repeat the word "spell". Preserve the type qualifier
+    # inside one predicate when a subtype alone is insufficient.
+    if body == "cast dwarf, equipment, and saga spells":
+        return canonical_mana_spend_restriction((("spell", "subtypes_any", ("dwarf", "equipment", "saga")),))
+    if body == "cast a dragon spell or an omen spell":
+        return canonical_mana_spend_restriction((("spell", "subtypes_any", ("dragon", "omen")),))
+    if body == "cast an elemental spell or a chandra planeswalker spell":
+        return canonical_mana_spend_restriction((
+            ("spell", "subtypes_any", ("elemental",)), ("spell", "planeswalker_subtypes_any", ("chandra",)),
+        ))
+    creature = re.fullmatch(r"cast an? ([a-z]+) creature spell", body)
+    if creature and (subtype := canonical_creature_subtype(creature[1])):
+        return canonical_mana_spend_restriction((("spell", "creature_subtypes_any", (subtype,)),))
     if any(
         unsupported in body
         for unsupported in (
@@ -51,6 +64,17 @@ def _mana_spend_restriction(effect_text: str) -> str | None:
         )
     ):
         return None
+    from _quorune_rules_native import native_instant_sorcery_subtype_spend_terms
+
+    mixed = native_instant_sorcery_subtype_spend_terms(body)
+    if mixed is not None:
+        first, second = map(canonical_creature_subtype, mixed)
+        if first is None or second is None or first == second:
+            return None
+        return canonical_mana_spend_restriction((
+            ("spell", "types_any", ("instant", "sorcery")),
+            ("spell", "subtypes_any", (first, second)),
+        ))
     clauses: list[tuple[str, str, tuple[str, ...]]] = []
     paired = re.fullmatch(
         r"cast (?P<spell>.+?) spells? or (?:to )?activate (?P<ability>.+)",

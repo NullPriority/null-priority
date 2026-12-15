@@ -29,8 +29,8 @@ def resolving_exile_library_refs(host, *, actor, effect):
     from .rules.elected_nonland_exile import NONLAND_BATCH_SCOPES, SCAN_FIELD
     from .rules import opponent_nonland_permission as targeted_nonland
 
-    from .rules.opponent_total_free_cast import SCOPE as OPPONENT_TOTAL_SCOPE, scan_library_refs
-    if effect.get('scope') == OPPONENT_TOTAL_SCOPE:
+    from .rules.opponent_total_free_cast import SCAN_SCOPES as OPPONENT_TOTAL_SCOPES, scan_library_refs
+    if effect.get('scope') in OPPONENT_TOTAL_SCOPES:
         return scan_library_refs(host,actor=actor,value=effect)
     operation = effect.get('op')
     if operation == FIXED_TOP_EXILE_OPERATION:
@@ -103,6 +103,7 @@ def require_discover_resolution(host, *, actor, stack_ref, progress=None):
             raise GameRuleError('The current Discover resolution changed')
         if progress is not None:
             _require_discover_treasure_source(host, item, progress)
+            _require_capped_nonland_source(host, item, progress)
         if progress is not None and progress.exclusive_mana_value is not None:
             from .rules.next_cast_library_access import require_next_cast_library_resolution
 
@@ -138,6 +139,24 @@ def _require_discover_treasure_source(host, item, progress):
             raise ValueError('The recorded Discover result changed its printed threshold')
     except ValueError as exc:
         raise GameRuleError(str(exc)) from exc
+
+
+def _require_capped_nonland_source(host, item, progress):
+    from .discover_model import uses_capped_nonland_scan
+    from .rules.discover_capability_shapes import validate_capped_nonland_entry_program
+
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    capped = program is not None and any(uses_capped_nonland_scan(effect) for effect in program.effects)
+    if capped != (progress.nonland_cast_limit is not None):
+        raise GameRuleError("The first-nonland continuation changed its printed cast limit")
+    if capped:
+        if item.kind not in {"triggered_ability", "triggered_ability_copy"} or not host.semantic_program_is_current_trusted(program):
+            raise GameRuleError("The capped first-nonland scan lost its trusted original entry trigger")
+        try:
+            if progress.nonland_cast_limit != validate_capped_nonland_entry_program(program):
+                raise ValueError("The first-nonland continuation changed its printed cast limit")
+        except (ValueError, TypeError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
 
 
 def require_discover_exile(host,progress,*,actor,include_candidate=True):
@@ -197,8 +216,9 @@ def _discover_cast_option_pairs(host,*,item,actor,effect):
         prefix = 'exile-until-instant-or-sorcery:'
     else:
         prefix = 'exile-until-nonland:' if progress.amount is None else 'discover:'
+    limit = progress.amount if progress.nonland_cast_limit is None else progress.nonland_cast_limit
     for option in options:
-        if progress.amount is not None and not discover_spell_qualifies(progress.amount, mana_value=option['mana_value']):
+        if limit is not None and not discover_spell_qualifies(limit, mana_value=option['mana_value']):
             continue
         face_name=option.get('face')
         face=next((face for face in host._cast_faces(record,required_face=face_name)

@@ -1,0 +1,19 @@
+.stage{position:relative;isolation:isolate;flex:1;min-height:0;overflow:hidden;background:#07161f;pointer-events:none}
+.stage canvas{display:block}
+:global(.game-shell[data-tabletop]:has([data-meridian-final]) .game-over-banner){
+ position:absolute;top:51%;left:50%;transform:translate(-50%,-50%);z-index:6;
+ display:grid;justify-items:center;text-align:center;row-gap:clamp(6px,1.2vh,24px);
+ max-width:min(94vw,70rem);width:max-content;
+ background:linear-gradient(110deg,#07131df2,#0d2529eb,#06121bef);border:1px solid #dbbd798c;border-radius:.65rem;
+ box-shadow:0 18px 75px #02060980,inset 0 0 35px #91fcf307;
+ color:#ffe8ad;padding:clamp(14px,2.3vh,50px) clamp(16px,2.5vw,90px)
+}
+:global(.game-shell[data-tabletop]:has([data-meridian-final]) .game-over-banner>strong){
+ font:650 clamp(11px,1.28vh,28px)/1.4 system-ui,sans-serif;letter-spacing:.23em;text-transform:uppercase;color:#97cfcc
+}
+:global(.game-shell[data-tabletop]:has([data-meridian-final]) .game-over-banner>span){
+ font:600 clamp(34px,min(4.2vw,6vh),132px)/1.02 Georgia,serif;letter-spacing:-.04em
+}
+:global(.game-shell[data-tabletop]:has([data-meridian-final]) .game-over-actions){display:flex;gap:.6em;flex-wrap:wrap;justify-content:center}
+:global(.game-shell[data-tabletop]:has([data-meridian-final]) .game-over-actions button){min-height:44px;font-size:clamp(12px,1.55vh,34px)}
+@media(prefers-reduced-motion:reduce){.stage>canvas{transition:none}}

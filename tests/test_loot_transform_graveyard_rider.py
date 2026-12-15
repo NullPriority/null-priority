@@ -204,6 +204,44 @@ class EmryArtifactGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         return source
 
+    def test_tap_grants_only_the_selected_owned_zombie_a_paid_cast_this_turn(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        for i, (name, cost) in enumerate((("Walking Corpse", {"B": 1, "C": 1}), ("Changeling Outcast", {"B": 1}))):
+            with self.subTest(name=name):
+                game = self.session(73240750+i)
+                source = self.add(game.engine, "Zul Ashur, Lich Lord")
+                source.acquired_control_turn_count = -1
+                self.assert_closed(game, source)
+                chosen = self.add(game.engine, name, zone="graveyard")
+                spare = self.add(game.engine, "Walking Corpse", zone="graveyard", ref="unselected-zombie")
+                foreign = self.add(game.engine, "Walking Corpse", zone="graveyard", seat="B", ref="foreign-zombie")
+                bear = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+                self.prepare(game, mana=cost)
+                self.checkpoint(game)
+                ability, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id) if p.event == "activate")
+                for change in ({"subtypes_any": ["elf"]}, {"owner_relation": "opponent"}, {"types_any": ["artifact"]}):
+                    mutated = replace(ability, target_schema={**ability.target_schema, **change})
+                    bound = bind_semantic_program_runtime(mutated, capability_registry=self.registry, profile=self.profile)
+                    self.assertFalse(bound["strict"])
+                offered = self.offered(game, "activate", source)
+                self.assertEqual({chosen.ref, spare.ref}, set(offered["target_schema"]["legal_refs"]))
+                before = authoritative_state_hash(game.state)
+                for target in (foreign, bear):
+                    denied = game.act("pilot:A", {"action_id": offered["id"], "targets": [target.ref], "pay": "auto"})
+                    self.assertFalse(denied.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                self.activate_card(game, source, chosen)
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                self.priority(game, "A")
+                self.assertIsNone(self.offered(game, "cast", spare))
+                self.cast(game, "A", chosen)
+                self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+                self.resolve_top(game)
+                self.assertEqual("battlefield", game.state.cards[chosen.object_id].zone)
+                self.replay(game, load=True)
+
     def test_emry_strict_admission_reuses_price_target_and_legacy_slot(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.replacement.immutable import thaw_value

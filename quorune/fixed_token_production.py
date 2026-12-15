@@ -245,6 +245,19 @@ def fixed_ordinary_token_name(subtypes: str) -> str:
     return f"{subtypes} Token" if subtypes else "Token"
 
 
+def fixed_creature_token_characteristics(
+    card_types: tuple[str, ...], subtypes: str, colors: list[str], power: str, toughness: str,
+) -> dict[str, Any]:
+    """Serialize the base characteristics of a fixed creature token."""
+    return {
+        "type_line": f"Token {' '.join(card_types)} — {subtypes}",
+        TOKEN_LITERAL_NAME_VERSION_FIELD: 1,
+        "colors": list(colors),
+        "power": power,
+        "toughness": toughness,
+    }
+
+
 def predefined_token_identity(
     subtype: str, characteristics: Mapping[str, Any], *, legacy_name: bool = False,
 ) -> tuple[str, dict[str, Any]]:
@@ -463,11 +476,14 @@ def sequential_investigate_count(
 
 
 def _known_investigate_amount(count: Mapping[str, Any]) -> bool:
+    from .query_effect_amount_model import CAST_X_AMOUNT_KIND, CastXAmountSpec
     from .characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
     from .query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND, PublicQueryAmountSpec
     from .scalar_effect_amount_model import SCALAR_AMOUNT_KIND, ScalarAmountOrigin, ScalarEffectAmountSpec
 
     try:
+        if count.get("kind") == CAST_X_AMOUNT_KIND:
+            return CastXAmountSpec.from_dict(count) == CastXAmountSpec()
         if count.get("kind") == SCALAR_AMOUNT_KIND:
             return ScalarEffectAmountSpec.from_dict(count) == ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT)
         if count.get("kind") == PUBLIC_QUERY_AMOUNT_KIND:

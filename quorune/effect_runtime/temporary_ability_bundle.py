@@ -108,6 +108,9 @@ def apply_temporary_ability_bundle(host,effect,*,actor,reason):
         if fragments and fragments[0]["kind"] == "granted_triggered":
             stack_item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
             activation = host.semantics.get(stack_item.semantic_key) if stack_item is not None else None
+            from ..rules.temporary_ability_grant import validate_indestructible_damage_counter_child
+
+            validate_indestructible_damage_counter_child(activation, host.semantics.get)
             validate_temporary_combat_draw_unblockable_child(activation, host.semantics.get)
             validate_power_bounded_combat_draw_child(activation, host.semantics.get)
             from ..rules.crew_capability_shapes import validate_first_crew_draw_child

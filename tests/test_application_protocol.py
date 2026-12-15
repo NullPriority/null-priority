@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import copy
+from collections import Counter
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -262,6 +263,98 @@ class ApplicationProtocolTests(unittest.TestCase):
             replay = replay_record(directory, session.card_db, verify=True)
         self.assertTrue(replay["ok"], replay)
         self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+
+    def test_fast_empty_priority_removes_only_empty_commands_from_matched_turns(self):
+        deck = parse_deck_text("Commander:\n1 Yargle and Multani\nMainboard:\n99 Swamp\n")
+        holds = {"B": PriorityWindowHolds((), False, seat_steps=(("A", ("upkeep",)),))}
+
+        def window(row):
+            return tuple(row[key] for key in ("turn_sequence", "phase", "step", "seat"))
+
+        def play(fast):
+            session = CommanderSession.create(
+                self.db, {"A": deck, "B": deck}, first_player="A",
+                config=GameConfig(
+                    seed=31021, profile="commander_duel", auto_pass_empty_priority=fast, manual_active_main_phase=True,
+                ),
+            )
+            service = GameService(session)
+            submitted_passes = Counter()
+            reserved = Counter()
+            for index in range(120):
+                state = session.state
+                if (state.turn_sequence == 3 and state.phase == "precombat_main" and state.step == "main"
+                        and state.priority_player == "A" and not state.stack):
+                    break
+                principal = session.pending_principals()[0]
+                seat = principal.removeprefix("pilot:")
+                decision = service.observe(principal, full=True)["decision"]
+                kind = decision["kind"]
+                actions = decision["legal_actions"]
+                choices = {}
+                if kind in {"mulligan", "mulligan.declare"}:
+                    action_id = "keep"
+                elif kind == "combat.attackers":
+                    action_id, choices = "attack", {"attackers": {}}
+                else:
+                    self.assertEqual("priority", kind, decision)
+                    land = next((offer for offer in actions if offer["action"] == "play_land"), None)
+                    action_id = land["id"] if land is not None else "pass"
+                    if action_id == "pass":
+                        boundary = (state.turn_sequence, state.phase, state.step, seat)
+                        submitted_passes[boundary] += 1
+                        if decision["ctx"].get("manual_main_priority"):
+                            reserved[boundary] += 1
+                receipt = service.command(
+                    self.envelope(session, principal=principal, command_id=f"priority-comparison-{index}",
+                                  action_id=action_id, choices=choices),
+                    principal=principal, priority_window_holds=holds,
+                )
+                self.assertTrue(receipt.ok, receipt.summary)
+            else:
+                self.fail("The priority comparison did not reach turn 3.")
+
+            rows = session.state.action_opportunities
+            skipped = Counter(window(row) for row in rows if row["pass_only_auto_pass"])
+            meaningful = [(window(row), row["meaningful_action_ids"]) for row in rows if row["meaningful_actions_exist"]]
+            gameplay = [
+                (event.code, event.actor, event.turn_sequence)
+                for event in session.state.events
+                if event.code != "priority.pass"
+                and not (event.code == "decision.response" and event.details["action"] == "pass")
+            ]
+            position = {
+                seat: (player.life, {zone: len(cards) for zone, cards in player.zones.items()})
+                for seat, player in session.state.players.items()
+            }
+            with tempfile.TemporaryDirectory() as record_dir:
+                session.save(record_dir)
+                replay = replay_record(record_dir, session.card_db, verify=True)
+            self.assertTrue(replay["ok"], replay)
+            self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+            self.assertEqual(len(rows), sum(
+                player.stats.get("decision_optimization", {}).get("priority_windows_considered", 0)
+                for player in session.state.players.values()
+            ))
+            self.assertEqual(sum(skipped.values()), sum(
+                player.stats.get("decision_optimization", {}).get("pass_only_windows_skipped", 0)
+                for player in session.state.players.values()
+            ))
+            return submitted_passes, skipped, reserved, meaningful, gameplay, position
+
+        legacy = play(False)
+        fast = play(True)
+        self.assertEqual({}, legacy[1])
+        self.assertGreater(sum(fast[1].values()), 0)
+        self.assertEqual(legacy[0], fast[0] + fast[1])
+        self.assertTrue(fast[2])
+        self.assertEqual(legacy[2:], fast[2:])
+        self.assertEqual(1, fast[0][(1, "beginning", "upkeep", "B")])
+        print("Matched priority runs:", {
+            "legacy_pass_commands": sum(legacy[0].values()), "fast_pass_commands": sum(fast[0].values()),
+            "engine_empty_skips": sum(fast[1].values()), "manual_main_passes": sum(fast[2].values()),
+            "meaningful_windows": len(fast[3]),
+        })
 
     def test_scheduled_concession_waits_for_the_personal_turn_and_replays(self):
         deck = parse_deck_text("Commander:\n1 Yargle and Multani\nMainboard:\n99 Swamp\n")

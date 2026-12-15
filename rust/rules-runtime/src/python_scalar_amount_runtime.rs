@@ -1074,7 +1074,7 @@ fn public_aggregate<'py>(
 ) -> PyResult<Value<'py>> {
     let py = item.py();
     let aggregate = spec.getattr("aggregate")?;
-    let excluded = if aggregate.getattr("schema_version")?.eq(3)? {
+    let excluded = if aggregate.getattr("excludes_source")?.is_truthy()? {
         call(
             py,
             "quorune.continuous_effect_model",
@@ -1396,6 +1396,11 @@ pub(crate) struct ScalarAmountRuntime;
 
 #[pymethods]
 impl ScalarAmountRuntime {
+    #[staticmethod]
+    fn other_creature_toughness_maximum_text(text: &str) -> bool {
+        text.eq_ignore_ascii_case("the greatest toughness among other creatures you control")
+    }
+
     #[staticmethod]
     fn snapshot<'py>(
         host: &Value<'py>,

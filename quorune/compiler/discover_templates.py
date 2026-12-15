@@ -181,6 +181,25 @@ def discover_effect_template(text,*,source_name='',cast_x_available=False,forbid
         return fixed_top
     if _TARGETED_QUALIFIED_SCAN.fullmatch(text.strip()):
         return _qualified_exile_cast('$target.0', thaw_value(QUALIFIED_SCAN_TARGET))
+    capped = re.fullmatch(
+        r"Exile cards from the top of your library until you exile a nonland card\. "
+        r"You may cast it without paying its mana cost if that spell['’]s mana value is (?P<limit>[1-9][0-9]*) or less\. "
+        r"If you don['’]t, put that card into your hand\.", " ".join(text.split()), re.I,
+    )
+    if capped is not None and context.get("source_is_permanent") is True:
+        from ..discover_model import capped_nonland_scan_effect
+
+        return ("capped-first-nonland-free-cast-or-hand-v2",
+                (capped_nonland_scan_effect(int(capped["limit"])),), None, (NONLAND_SCAN_MECHANIC,))
+    from ..native_rules import native
+
+    if native.is_shuffled_nonland_reveal_cast_text(" ".join(text.split())):
+        from ..discover_model import SHUFFLED_NONLAND_REVEAL_VERSION
+
+        return ("shuffle-reveal-first-nonland-free-cast-v3", ({
+            "op": NONLAND_SCAN_OPERATION, "schema_version": SHUFFLED_NONLAND_REVEAL_VERSION,
+            "player": "$controller",
+        },), None, (NONLAND_SCAN_MECHANIC,))
     if _FIRST_NONLAND_CAST.fullmatch(text.strip()):
         return ('exile-until-nonland-cast-v1', ({'op': NONLAND_SCAN_OPERATION, 'schema_version': 1,
                 'player': '$controller'},), None, (NONLAND_SCAN_MECHANIC,))

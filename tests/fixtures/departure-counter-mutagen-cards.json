@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "source": "Pinned The Ooze Oracle and canonical witness rows",
+  "cards": [
+    {
+      "oracle_id": "82a6fa6f-13c2-4ea3-bec2-c51b56b2783b",
+      "name": "The Ooze",
+      "mana_cost": "{2}",
+      "cmc": 2.0,
+      "type_line": "Legendary Artifact",
+      "oracle_text": "Whenever a creature you control with a +1/+1 counter on it leaves the battlefield, create a Mutagen token for each +1/+1 counter on it. (A Mutagen token is an artifact with \"{1}, {T}, Sacrifice this token: Put a +1/+1 counter on target creature. Activate only as a sorcery.\")\n{T}: Exile target card from a graveyard. Create a Mutagen token.",
+      "colors": [],
+      "color_identity": [],
+      "keywords": [],
+      "layout": "normal",
+      "released_at": "2026-03-06",
+      "legalities": {
+        "commander": "legal"
+      }
+    },
+    {
+      "fixture_card": "Black Sun's Zenith"
+    },
+    {
+      "fixture_card": "Island"
+    }
+  ]
+}

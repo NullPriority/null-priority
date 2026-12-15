@@ -5,11 +5,30 @@ from .object_predicate import ObjectQuerySpec
 
 SACRIFICE_UNION_CAPABILITY = 'casting.additional_cost.permanent_union'
 COLORED_OR_ARTIFACT_CREATURE_UNION_VERSION = 2
+ANOTHER_CREATURE_ALTERNATIVE_VERSION = 3
 _TYPES = {'artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'}
 
 
 def controlled_permanent_predicate(**fields):
     return ObjectQuerySpec(zones=('battlefield',), controller='$actor', known_to_actor=True, **fields)
+
+
+def _another_creature_pair(alternative):
+    if alternative in ("enchantment", "artifact"):
+        second = controlled_permanent_predicate(types_all=(alternative,))
+    elif alternative == "treasure":
+        second = controlled_permanent_predicate(subtypes_all=("treasure",))
+    elif alternative == "vehicle":
+        second = controlled_permanent_predicate(subtypes_all=("vehicle",), exclude_ref="$source")
+    elif alternative == "token":
+        second = controlled_permanent_predicate(token=True, exclude_ref="$source")
+    else:
+        raise ValueError("Unsupported second sacrifice subject")
+    return controlled_permanent_predicate(types_all=("creature",), exclude_ref="$source"), second
+
+
+def another_creature_or(quality):
+    return SacrificePredicateUnion(_another_creature_pair(quality), ANOTHER_CREATURE_ALTERNATIVE_VERSION)
 
 
 def _colored_or_artifact_creature_predicates(color: str) -> tuple[ObjectQuerySpec, ...]:
@@ -34,12 +53,17 @@ class SacrificePredicateUnion:
 
     def __post_init__(self):
         if (type(self.schema_version) is not int
-                or self.schema_version not in {1, COLORED_OR_ARTIFACT_CREATURE_UNION_VERSION}
+                or self.schema_version not in {1, COLORED_OR_ARTIFACT_CREATURE_UNION_VERSION, ANOTHER_CREATURE_ALTERNATIVE_VERSION}
                 or not isinstance(self.predicates, (tuple, list))):
             raise ValueError('Sacrifice predicate union requires its versioned collection')
         predicates = tuple(self.predicates)
         if not 2 <= len(predicates) <= 4 or any(not isinstance(p, ObjectQuerySpec) for p in predicates) or len(set(predicates)) != len(predicates):
             raise ValueError('Sacrifice union requires two through four distinct clauses')
+        if self.schema_version == ANOTHER_CREATURE_ALTERNATIVE_VERSION:
+            if predicates not in tuple(_another_creature_pair(k) for k in ("artifact", "enchantment", "treasure", "vehicle", "token")):
+                raise ValueError("Sacrifice requires one of the closed source-relative predicate pairs")
+            object.__setattr__(self, "predicates", predicates)
+            return
         if self.schema_version == COLORED_OR_ARTIFACT_CREATURE_UNION_VERSION:
             colors = predicates[0].colors_all
             if len(colors) != 1 or predicates != _colored_or_artifact_creature_predicates(colors[0]):
@@ -66,7 +90,12 @@ class SacrificePredicateUnion:
             raise ValueError('Sacrifice union has a closed schema')
         return cls(tuple(ObjectQuerySpec.from_dict(p) for p in value['predicates']), value['schema_version'])
 
-    def bound_predicates(self, actor):
+    def bound_predicates(self, actor, *, activation_source_ref=None):
+        if self.schema_version == ANOTHER_CREATURE_ALTERNATIVE_VERSION:
+            if not isinstance(activation_source_ref, str) or not activation_source_ref:
+                raise ValueError("The creature exclusion requires a live activation source")
+            return tuple(replace(q, controller=actor, exclude_ref=activation_source_ref if q.exclude_ref else None)
+                         for q in self.predicates)
         return tuple(replace(query, controller=actor) for query in self.predicates)
 
 

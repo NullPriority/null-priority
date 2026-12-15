@@ -1,0 +1,86 @@
+{
+  "cards": [
+    {
+      "oracle_id": "47258c3e-b4a7-466d-9464-3924f75d9293",
+      "name": "Bad Deal",
+      "mana_cost": "{4}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "You draw two cards and each opponent discards two cards. Each player loses 2 life.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2020-07-03",
+      "cmc": 6.0,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "47258c3e-b4a7-466d-9464-3924f75d9293",
+      "published_at": "2020-06-23",
+      "source": "wotc",
+      "comment": "In a Two-Headed Giant game, Bad Deal causes each team to lose 4 life. Your teammate doesn't draw or discard any cards."
+    },
+    {
+      "oracle_id": "47258c3e-b4a7-466d-9464-3924f75d9293",
+      "published_at": "2020-06-23",
+      "source": "wotc",
+      "comment": "As Bad Deal resolves, first you draw two cards. Then the next opponent in turn order (or, if it's an opponent's turn, the opponent whose turn it is) chooses two cards in hand without revealing them, then each other opponent in turn order does the same. All the chosen cards are discarded at the same time. Then each player loses 2 life."
+    },
+    {
+      "oracle_id": "47258c3e-b4a7-466d-9464-3924f75d9293",
+      "published_at": "2020-06-23",
+      "source": "wotc",
+      "comment": "Each player loses 2 life, including you, regardless of how many cards they draw or discard."
+    },
+    {
+      "oracle_id": "47258c3e-b4a7-466d-9464-3924f75d9293",
+      "published_at": "2020-06-23",
+      "source": "wotc",
+      "comment": "If an opponent has just one card in hand, that player discards just one card. Other opponents still discard two if able."
+    },
+    {
+      "oracle_id": "47258c3e-b4a7-466d-9464-3924f75d9293",
+      "published_at": "2020-06-23",
+      "source": "wotc",
+      "comment": "You draw just two cards no matter how many opponents you have."
+    }
+  ],
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Scryfall Oracle/rulings subset for offline tests"
+}

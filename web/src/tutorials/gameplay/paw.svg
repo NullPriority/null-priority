@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 170">
+  <defs>
+    <linearGradient id="foil" x1="0" y1="0" x2="0.3" y2="1">
+      <stop stop-color="#fff4be"/>
+      <stop offset="1" stop-color="#bd8140"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#deb566" fill="none">
+    <path d="M75 7 141 46V124L75 163 9 124V46Z" opacity=".4"/>
+    <path d="M75 13 136 49V121L75 157 14 121V49Z" opacity=".9"/>
+    <circle cx="75" cy="85" r="52" opacity=".55"/>
+    <path d="m75 7 5 9-5 8-5-8Zm0 156 5-9-5-8-5 8Z" fill="#ffe2a2"/>
+  </g>
+  <g fill="url(#foil)">
+    <path d="M75 81C57 81 33 108 43 117C51 125 66 115 75 115S99 125 107 117C117 108 93 81 75 81Z"/>
+    <ellipse cx="75" cy="61" rx="8" ry="13"/>
+    <ellipse cx="54" cy="67" rx="8" ry="12" transform="rotate(-18 54 67)"/>
+    <ellipse cx="96" cy="67" rx="8" ry="12" transform="rotate(18 96 67)"/>
+    <ellipse cx="38" cy="84" rx="7" ry="10" transform="rotate(-30 38 84)"/>
+    <ellipse cx="112" cy="84" rx="7" ry="10" transform="rotate(30 112 84)"/>
+  </g>
+</svg>

@@ -87,6 +87,21 @@ class FixedEffectClauseSequenceCompilerTests(unittest.TestCase):
             capability_profile="commander_review",
         )
 
+    def test_joined_sacrifice_and_optional_graveyard_return_match_the_owned_ordered_sequence(self):
+        text = ("At the beginning of your end step, if you gained life this turn, each opponent sacrifices a creature "
+                "of their choice and you return up to one target creature card from your graveyard to your hand.")
+        card = sequence_record(text, type_line="Creature — Human Warlock")
+        exact = self.compile(card)
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        node, = exact.faces[0].nodes
+        comparison = self.compile(replace(card, oracle_text=text.replace(" and you return", ". Return")))
+        other, = comparison.faces[0].nodes
+        self.assertEqual((other.event_condition, other.effects, other.target_schema),
+                         (node.event_condition, node.effects, node.target_schema))
+        self.assertEqual((text, 0, len(text)), (node.text, node.span.start, node.span.end))
+        for changed in (text.replace("each opponent", "each player"), text.replace("up to one", "up to two")):
+            self.assertTrue(self.compile(replace(card, oracle_text=changed)).material_residuals)
+
     def test_two_closed_sentences_compile_across_spell_trigger_and_activation(
         self,
     ):
@@ -722,6 +737,72 @@ class FixedEffectClauseSequenceRuntimeTests(unittest.TestCase):
             "effect.life",
             [event.code for event in engine.state.events[event_start:]],
         )
+
+
+class WitchOfTheMoorsOrderedChoiceTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "witch-end-step-sequence.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json",
+                                fixtures / "fixed-effect-clause-sequence-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("End-step sequence", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_witch_life_gain_gates_apnap_sacrifices_before_the_announced_return(self):
+        for gained_life in (False, True):
+            with self.subTest(gained_life=gained_life):
+                game = self.session(60877710 + gained_life)
+                witch = self.add(game.engine, "Witch of the Moors")
+                returned = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="witch-return-card")
+                own_victim = self.add(game.engine, "Grizzly Bears", ref="witch-caress-victim")
+                opponent_choices = {
+                    seat: tuple(self.add(game.engine, "Grizzly Bears", seat=seat, ref=f"witch-choice-{seat}-{index}")
+                                for index in range(2)) for seat in "BC"
+                }
+                caress = self.add(game.engine, "Lich's Caress", zone="hand")
+                self.assert_closed(game, witch)
+                self.prepare(game, mana={"C": 3, "B": 2})
+                self.checkpoint(game)
+                if gained_life:
+                    self.cast_for(game, "A", caress, [own_victim.ref])
+                    self.resolve_top(game)
+
+                self.until(game, lambda current: current.state.active_player == "A" and current.state.step == "end_step")
+                if not gained_life:
+                    self.assertFalse(game.state.stack)
+                    self.assertEqual("graveyard", game.state.cards[returned.object_id].zone)
+                    self.replay(game, load=True)
+                    continue
+                self.target(game, "A", [returned.ref])
+                before = self.resolve(game)
+                self.assertEqual(("choice.apnap", ["B"]), (before.kind, before.actors))
+                picked = {}
+                for seat in "BC":
+                    self.assertEqual(("choice.apnap", [seat]), (game.state.pending_decision.kind, game.state.pending_decision.actors))
+                    picked[seat] = opponent_choices[seat][0]
+                    command = {"action_id": "choose", "cards": [picked[seat].ref]}
+                    state_hash = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:A", command).ok)
+                    self.assertEqual(state_hash, authoritative_state_hash(game.state))
+                    accepted = game.act("pilot:" + seat, command)
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    if seat == "B":
+                        self.assertEqual("graveyard", game.state.cards[returned.object_id].zone)
+                        self.assertEqual("battlefield", game.state.cards[picked[seat].object_id].zone)
+                        game = self.replay(game, load=True)
+
+                self.assertIsNone(self.resolve(game))
+                for choice in picked.values():
+                    self.assertEqual("graveyard", game.state.cards[choice.object_id].zone)
+                for choices in opponent_choices.values():
+                    self.assertEqual("battlefield", game.state.cards[choices[1].object_id].zone)
+                self.assertEqual("hand", game.state.cards[returned.object_id].zone)
+                self.replay(game, load=True)
 
 
 class OrderedTokenAbilityNativeTests(InheritedNativeFixture, unittest.TestCase):

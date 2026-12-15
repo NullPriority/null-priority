@@ -11,7 +11,7 @@ from .fixed_effect_clause_shapes import (
 )
 from ..fractional_quantity_model import HALF_QUANTITY_KIND
 from .public_quantity_mana_shapes import fixed_then_named_graveyard_mana_capabilities
-from ..linked_exile_return_model import LINKED_EXILE_RETURN_OPERATION, LinkedExileReturnSpec
+from ..linked_exile_return_model import LINKED_EXILE_RETURN_OPERATION
 from ..replacement.immutable import thaw_value
 from .bound_effect_program_shapes import (
     bound_effect_program_node_capabilities, has_target_controller_recipient, has_target_controller_search_role,
@@ -68,37 +68,30 @@ def grouped_destroy_draw_turn_dependencies(effects, target_schema):
 
 
 def _linked_exile_then_life_dependencies(effects, target_schema, mechanics):
-    if (len(effects) != 3 or not isinstance(effects[0], Mapping)
-            or effects[0].get("op") != LINKED_EXILE_RETURN_OPERATION
-            or effects[2] != {"op": "life", "player": "$controller", "delta": 2}
-            or target_schema is None or not has_one_closed_target_slot(target_schema)):
-        return ()
-    battlefield = {
-        "zones": ["battlefield"], "categories": ["permanent"], "controller_relation": "opponent",
-    }
-    schema = thaw_value(target_schema)
-    if schema not in (
-        {**battlefield, "up_to": 1, "types_none": ["land"]},
-        {**battlefield, "count": 1, "types_any": ["creature"]},
-    ):
-        return ()
-    expected = LinkedExileReturnSpec(timing="source_departure", schema_version=2)
-    if thaw_value(effects[0].get("spec")) != expected.to_dict():
-        return ()
+    return _linked_exile_suffix_dependencies(effects, target_schema, mechanics, suffix_operation="life")
 
+
+def _linked_exile_suffix_dependencies(effects, target_schema, mechanics, *, suffix_operation="create_token"):
+    if (len(effects) != 3 or not isinstance(effects[0], Mapping) or not isinstance(effects[2], Mapping)
+            or effects[0].get("op") != LINKED_EXILE_RETURN_OPERATION or effects[2].get("op") != suffix_operation):
+        return ()
+    from _quorune_rules_native import ZoneTransitionModel
+
+    if not ZoneTransitionModel.linked_return_suffix(effects, target_schema):
+        return ()
     from .linked_exile_return_shapes import linked_exile_return_node_capabilities
     from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
 
     linked = linked_exile_return_node_capabilities(
         effects=effects[:2], target_schema=target_schema, mechanic_ids=mechanics,
     )
-    life = closed_effect_component_capabilities(effects[2:], target_schema=None, mechanics=mechanics)
-    if not linked or not life:
+    suffix = closed_effect_component_capabilities(effects[2:], target_schema=None, mechanics=mechanics)
+    if not linked or not suffix:
         return ()
     # The linked owner checks cardinality. The predicate owner reads the one-target domain.
-    predicate_schema = {**schema, "count": 1}
+    predicate_schema = {**thaw_value(target_schema), "count": 1}
     predicate_schema.pop("up_to", None)
-    return (*linked, *life, "target.revalidate_resolution", *direct_target_predicate_capabilities(predicate_schema))
+    return (*linked, *suffix, "target.revalidate_resolution", *direct_target_predicate_capabilities(predicate_schema))
 
 
 def closed_effect_program_node_capabilities(
@@ -143,9 +136,10 @@ def closed_effect_program_node_capabilities(
 
     component_mechanics = mechanics - {CLOSED_EFFECT_PROGRAM_MECHANIC}
     dependencies = {CLOSED_EFFECT_PROGRAM_CAPABILITY}
-    linked_then_life = _linked_exile_then_life_dependencies(effects, target_schema, component_mechanics)
-    if linked_then_life:
-        return tuple(sorted(dependencies.union(linked_then_life)))
+    linked_suffix = (_linked_exile_then_life_dependencies(effects, target_schema, component_mechanics)
+                     or _linked_exile_suffix_dependencies(effects, target_schema, component_mechanics))
+    if linked_suffix:
+        return tuple(sorted(dependencies.union(linked_suffix)))
     if target_effects:
         for target_effect in target_effects:
             target_dependencies = closed_effect_component_capabilities((target_effect,),target_schema=target_schema,mechanics=component_mechanics)
@@ -243,6 +237,7 @@ def closed_effect_program_runtime_dependencies(program):
     """Keep the persisted ordered-program kind bound to its mutation owner."""
     from .graveyard_exchange_model import graveyard_exchange_program_dependencies
     from .death_counter_shuffle import death_counter_shuffle_dependencies
+    from .equipped_death_counters import equipped_death_counter_program_dependencies
     from .bound_effect_program_shapes import source_target_counter_batch_program_dependencies
     from .qualified_token_creators import qualified_token_creator_program_dependencies
     from .permanent_resolution_choices import token_then_vigilance_runtime_dependencies
@@ -256,6 +251,8 @@ def closed_effect_program_runtime_dependencies(program):
         return exchange
     if departure := death_counter_shuffle_dependencies(program):
         return departure
+    if equipped := equipped_death_counter_program_dependencies(program):
+        return equipped
     if linked_activation := linked_exile_activation_runtime_dependencies(program):
         return linked_activation
     if proliferate := fixed_proliferate_sequence_runtime_dependencies(program):
@@ -320,8 +317,11 @@ def closed_effect_program_runtime_dependencies(program):
 
     if any(effect.get("op") != OWNER_LIBRARY_POSITION_OPERATION and LAND_PAYMENT_FIELD not in effect
            and has_target_controller_recipient(effect) for effect in program.effects):
+        from .cast_spell_suspend import SELF_SUSPEND_MECHANIC, cast_spell_suspend_runtime_dependencies
         from .optional_source_damage import OPTIONAL_SOURCE_DAMAGE_FIELD, optional_source_damage_runtime_dependencies
 
+        if SELF_SUSPEND_MECHANIC in program.coverage:
+            return cast_spell_suspend_runtime_dependencies(program)
         if (
             any(OPTIONAL_SOURCE_DAMAGE_FIELD in effect for effect in program.effects)
             and CLOSED_EFFECT_PROGRAM_MECHANIC not in program.coverage

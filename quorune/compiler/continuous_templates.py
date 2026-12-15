@@ -215,6 +215,18 @@ def fixed_power_toughness_anthem_handler(
     source_name: str = "source",
 ) -> tuple[str, Mapping[str, Any], str | tuple[str, ...]] | None:
     text = _TRAILING_REMINDER.sub("", oracle_line.strip()).strip()
+    from ..native_rules import native
+
+    compound = native.native_anthem_ward_clauses(text)
+    if compound is not None:
+        anthem = fixed_power_toughness_anthem_handler(compound[0], source_name=source_name)
+        ward = fixed_query_keyword_grant_handler(compound[1])
+        if anthem is None or ward is None or anthem[1]["condition"] != ward[1]["condition"]:
+            return None
+        required = tuple(dict.fromkeys((
+            *((anthem[2],) if isinstance(anthem[2], str) else anthem[2]), *ward[2],
+        )))
+        return "continuous-fixed-query-anthem-and-ward-v1", (anthem[1], ward[1]), required
     if "for each" in text.casefold():
         from .source_counter_anthems import source_counter_anthem_handler
         return source_counter_anthem_handler(text, source_name=source_name,
@@ -322,12 +334,16 @@ def fixed_query_keyword_grant_handler(
         granted, ward_capability = ((LEGENDARY_BANDING_KEYWORD,), ()), ()
     else:
         granted, ward_capability = _fixed_query_granted_abilities(abilities_text, relation, predicate, exclude_source)
-    if granted is None or any(
-        ability.startswith("Toxic ")
-        for ability in granted[0]
-    ):
+    if granted is None:
         return None
     abilities, fragments = granted
+    if any(ability.startswith("Toxic ") for ability in abilities):
+        from ..native_rules import native
+
+        if not native.is_other_controlled_rat_toxic_one_text(text):
+            return None
+        predicate = ObjectQuerySpec(zones=("battlefield",), subtypes_all=("rat",))
+        relation, exclude_source = "source_controller", True
     negative=bool(predicate.keywords_none)
     if negative and (len(predicate.keywords_none)!=1 or fragments
             or set(predicate.keywords_none).intersection(a.casefold() for a in abilities)):
@@ -1467,6 +1483,16 @@ def controlled_characteristic_until_end_of_turn_effect(
     )
     if existing is not None:
         return existing
+    from _quorune_rules_native import TemporaryInteractionCompiler
+
+    if TemporaryInteractionCompiler.controlled_treefolk_and_forests_indestructible_text(body):
+        from .fixed_resolution_characteristic_queries import CONTROLLED_TREEFOLK_AND_FORESTS_QUERY
+
+        effect = {"op": "modify_all_matching_permanents_until_end_of_turn",
+                  "predicate": CONTROLLED_TREEFOLK_AND_FORESTS_QUERY.to_dict(),
+                  "power": 0, "toughness": 0, "keywords": ["Indestructible"]}
+        return ("modify-controlled-treefolk-and-forests-indestructible-eot-v1", (effect,),
+                ("cr-611-continuous-effects", "indestructible"))
     protection = re.fullmatch(
         r"creatures you control gain (?P<keywords>.+?),? and protection from each color",
         body,

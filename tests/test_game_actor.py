@@ -111,6 +111,34 @@ class PriorityWindowScheduleTests(unittest.TestCase):
             with self.subTest(scoped=scoped), self.assertRaises(ValueError):
                 PriorityWindowHolds.from_dict({"steps": [], "preserve_empty": False, "seat_steps": scoped})
 
+    def test_each_phase_and_step_stop_selects_the_current_global_or_seat_scope(self):
+        from quorune.turn_priority_model import PRIORITY_STOP_IDS
+
+        boundaries = (
+            ("upkeep", "beginning", "upkeep"), ("draw", "beginning", "draw"),
+            ("precombat_main", "precombat_main", "main"), ("combat", "combat", "beginning_combat"),
+            ("beginning_combat", "combat", "beginning_combat"), ("declare_attackers", "combat", "declare_attackers"),
+            ("declare_blockers", "combat", "declare_blockers"), ("first_strike_damage", "combat", "combat_damage"),
+            ("combat_damage", "combat", "combat_damage"), ("end_combat", "combat", "end_combat"),
+            ("postcombat_main", "postcombat_main", "main"), ("end_step", "ending", "end_step"),
+            ("cleanup", "ending", "cleanup"),
+        )
+        self.assertEqual(set(PRIORITY_STOP_IDS) - {"before_my_turn"}, {stop for stop, _, _ in boundaries})
+        other_window = SimpleNamespace(phase="beginning", step="untap", active_player="A")
+        for stop, phase, step in boundaries:
+            global_hold = PriorityWindowHolds((stop,), False)
+            self.assertFalse(global_hold.matches(other_window, "A"))
+            for active in "ABCD":
+                pending = SimpleNamespace(
+                    phase=phase, step=step, active_player=active,
+                    combat=SimpleNamespace(first_strike_step=stop == "first_strike_damage", damage_step_index=0),
+                )
+                self.assertTrue(global_hold.matches(pending, "A"))
+                for configured in "ABCD":
+                    with self.subTest(stop=stop, active=active, configured=configured):
+                        scoped = PriorityWindowHolds((), False, seat_steps=((configured, (stop,)),))
+                        self.assertEqual(active == configured, scoped.matches(pending, "A"))
+
     def test_pass_turn_retains_first_priority_on_the_next_personal_turn(self):
         state = SimpleNamespace(phase="beginning", step="upkeep", turn_sequence=21, active_player="B")
         settings = PriorityWindowHolds((), False, resume_turn_after=21)
@@ -182,6 +210,26 @@ class GamePerformanceSamplerTests(unittest.TestCase):
         self.assertEqual(f"quorune.fixture:call_{_MAX_DEPTH * 2 - 1}:1", frames[-1])
         self.assertIn("[intermediate frames omitted]", frames)
 
+    def test_sampler_keeps_late_hot_paths_and_counts_missing_frames_separately(self):
+        from random import Random
+        from quorune.game_performance import GameWorkPhase, _RESERVOIR_SIZE
+
+        phase = GameWorkPhase("Rules")
+        for n in range(_RESERVOIR_SIZE):
+            phase.capture((str(n),))
+        self.assertEqual(_RESERVOIR_SIZE, len(phase.payload()["stacks"]))
+        with patch("quorune.game_performance._sample_index", Random(582).randrange):
+            for n in range(_RESERVOIR_SIZE, 5000):
+                phase.capture((str(n),))
+            for _ in range(5000):
+                phase.capture(("late",))
+        phase.capture(())
+        data = phase.payload()
+        self.assertEqual((10000, 1), (data["mapped_samples"], data["unmapped_samples"]))
+        counts = {row["frames"]: row["samples"] for row in data["stacks"]}
+        self.assertEqual(_RESERVOIR_SIZE, sum(counts.values()))
+        self.assertAlmostEqual(0.5, counts[("late",)] / _RESERVOIR_SIZE, delta=0.1)
+
     def test_profiles_exact_nested_wait_and_samples_only_code_labels(self):
         from time import perf_counter
 
@@ -201,12 +249,22 @@ class GamePerformanceSamplerTests(unittest.TestCase):
         sampler = GameStackSampler()
         self.addCleanup(sampler.close)
         trace = GameWorkTrace(sampler, "command", perf_counter())
-        with patch("quorune.game_performance._label", side_effect=label):
+        # Keep the real sampler handshake. Windows can charge a whole CPU tick
+        # to a wait shorter than that tick, so exercise the two clocks independently.
+        with (
+            patch("quorune.game_performance._label", side_effect=label),
+            patch("quorune.game_performance.perf_counter_ns",
+                  side_effect=lambda: 17_250_000 if observed.is_set() else 12_000_000),
+            patch("quorune.game_performance.thread_time_ns",
+                  side_effect=lambda: 3_125_000 if observed.is_set() else 3_000_000),
+        ):
             self.assertTrue(trace.run("Rules execution", measure_game_work, "Fetch rule data", wait_for_work))
         phase = trace.payload()["phases"][0]
         self.assertEqual("Rules execution", phase["name"])
         self.assertEqual("Fetch rule data", phase["spans"][0]["name"])
-        self.assertGreater(phase["spans"][0]["wall_ms"], phase["spans"][0]["cpu_ms"])
+        span = phase["spans"][0]
+        self.assertEqual((5.25, 0.125), (span["wall_ms"], span["cpu_ms"]))
+        self.assertGreater(span["wall_ms"], span["cpu_ms"])
         self.assertIn("quorune.fixture:wait_for_work:1", phase["stacks"][0]["frames"])
 
 

@@ -1410,8 +1410,9 @@ test("@browser-rules @combat a duel declares an attacker in the browser and appl
     await openGameMenu(host);
     await host.getByTestId("open-recent-activity").click();
     const log = host.getByTestId("public-game-log");
-    await expect(log).toContainText("Attacked Seat B with 1 creature.");
+    await expect(log).toContainText("Zimone and Dina attacked Seat B.");
     await expect(log).toContainText("Seat B took 3 combat damage.");
+    await expect(log).toContainText("Zimone and Dina dealt 3 to Seat B.");
   } finally {
     await annotateJourneyMetrics([host, opponent], 2, testInfo);
     await Promise.all([hostContext.close(), opponentContext.close()]);
@@ -1737,34 +1738,21 @@ test("@browser-lifecycle generic private choice form executes a penalized multip
     const pages = started.pages;
     metricsPages = pages;
 
-    const mulliganTrigger = pages[0].getByTestId("action-mulligan");
-    await mulliganTrigger.click();
-    const draft = pages[0].getByTestId("choice-dialog");
-    await expect(draft).toBeVisible();
-    const dock = pages[0].getByTestId("adaptive-decision");
-    const expanded = await dock.getAttribute("data-decision-presentation") === "fullscreen";
-    await pages[0].keyboard.press("Escape");
-    if (expanded) {
-      await expect(dock).toHaveAttribute("data-decision-presentation", "inline");
-      await expect(draft).toBeVisible();
-      await pages[0].keyboard.press("Escape");
-    }
-    await expect(draft).toHaveCount(0);
-    await expect(mulliganTrigger).toBeFocused();
-    await mulliganTrigger.click();
-    await expect(pages[0].getByTestId("choice-dialog")).toBeVisible();
-    await pages[0].getByTestId("choice-override_reason").fill("Browser choice-form coverage");
-    await submitOpenChoice(pages[0]);
+    await expect(pages[0].getByTestId("action-mulligan")).toHaveText("Free mulligan");
+    await submitImmediateAction(pages[0], "mulligan");
+    await expect(pages[0].getByTestId("choice-dialog")).toHaveCount(0);
 
     for (let index = 1; index < 4; index += 1) {
       await expect(pages[index].getByTestId("action-keep")).toBeVisible();
       await submitImmediateAction(pages[index], "keep");
     }
 
-    await expect(pages[0].getByTestId("action-mulligan")).toBeVisible();
-    await pages[0].getByTestId("action-mulligan").click();
-    await pages[0].getByTestId("choice-override_reason").fill("Deterministic browser regression coverage");
-    await submitOpenChoice(pages[0]);
+    await expect(pages[0].getByTestId("action-mulligan")).toHaveText("Mulligan to 6");
+    await submitImmediateAction(pages[0], "mulligan");
+    await expect(pages[0].getByTestId("action-mulligan")).toHaveText("Mulligan to 5");
+    await expect(pages[0].getByTestId("action-keep")).toHaveText("Keep 6");
+    await expect(pages[0].getByTestId("own-hand").locator(".hand-card")).toHaveCount(7);
+    await submitImmediateAction(pages[0], "keep");
 
     const bottom = pages[0].getByTestId("contextual-decision");
     await expect(bottom).toBeVisible();
@@ -1785,12 +1773,7 @@ test("@browser-lifecycle generic private choice form executes a penalized multip
     }
     await clickMove(pages[0], bottom.getByTestId("submit-choice"));
 
-    await expect(pages[0].getByTestId("action-keep")).toBeVisible();
-    await expect(pages[0].getByTestId("own-hand").locator(".hand-card")).toHaveCount(6);
-    await submitImmediateAction(pages[0], "keep");
-    // The engine may stop at a meaningful upkeep window or advance through
-    // the opening draw, depending on the random hand. Either way, the bottom
-    // operation above was observed authoritatively at six cards.
+    // The first draw can already have occurred by the time the bottom command returns.
     expect([6, 7]).toContain(
       await pages[0].getByTestId("own-hand").locator(".hand-card").count(),
     );

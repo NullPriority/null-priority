@@ -240,6 +240,64 @@ pub struct SourceQualifiedDamageDouble;
 #[pymethods]
 impl SourceQualifiedDamageDouble {
     #[staticmethod]
+    fn attached_combat_match(material: &str) -> bool {
+        material
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .eq_ignore_ascii_case(concat!(
+                "if enchanted creature would deal combat damage to a permanent or player, ",
+                "it deals double that damage instead."
+            ))
+    }
+
+    #[staticmethod]
+    fn attached_combat_predicate<'py>(py: Python<'py>, logical_id: &str) -> PyResult<Value<'py>> {
+        if logical_id.is_empty() {
+            return Err(PyValueError::new_err(
+                "An enchanted combat source requires its incarnation",
+            ));
+        }
+        let condition = fields!(py, "eq" => logical_id);
+        Ok(fields!(py, "source_logical_object_id" => condition).into_any())
+    }
+
+    #[staticmethod]
+    fn equipped_combat_match(material: &str) -> Option<&'static str> {
+        let text = material
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_ascii_lowercase();
+        match text.as_str() {
+            "if equipped creature would deal combat damage, it deals double that damage instead." => {
+                Some("dealt")
+            }
+            concat!(
+                "if another creature would deal combat damage to equipped creature, ",
+                "it deals double that damage to equipped creature instead."
+            ) => Some("received"),
+            _ => None,
+        }
+    }
+
+    #[staticmethod]
+    fn equipped_combat_received_predicate<'py>(
+        py: Python<'py>,
+        logical_id: &str,
+    ) -> PyResult<Value<'py>> {
+        if logical_id.is_empty() {
+            return Err(PyValueError::new_err(
+                "Equipped combat damage requires its exact recipient incarnation",
+            ));
+        }
+        let other = PyList::new(py, [logical_id])?;
+        let source = fields!(py, "not_in" => other);
+        let recipient = fields!(py, "eq" => logical_id);
+        Ok(fields!(py, "source_logical_object_id" => source, "target_logical_object_id" => recipient).into_any())
+    }
+
+    #[staticmethod]
     fn compile<'py>(material: &Value<'py>) -> PyResult<Value<'py>> {
         compiler(material)
     }

@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle for Ogre Battledriver",
+  "cards": [
+    {
+      "oracle_id": "c834c4b5-c122-4c63-81c7-884ca4c0dc3b",
+      "name": "Ogre Battledriver",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Creature — Ogre Warrior",
+      "oracle_text": "Whenever another creature you control enters, that creature gets +2/+0 and gains haste until end of turn. (It can attack and {T} this turn.)",
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2025-04-11",
+      "cmc": 4.0
+    }
+  ]
+}

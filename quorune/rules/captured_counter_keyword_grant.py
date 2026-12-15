@@ -26,6 +26,14 @@ CAPTURED_COUNTER_FLYING_DEPENDENCIES = (
     "combat.block.flying",
 )
 CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION = 3
+CAPTURED_COUNTER_UNTAP_VERSION = 4
+CAPTURED_COUNTER_UNTAP_CAPABILITY = "resolution.effect_program.captured_counter_untap"
+CAPTURED_COUNTER_UNTAP_MECHANICS = ("cr-122-counters", "tap-and-untap")
+CAPTURED_COUNTER_UNTAP_DEPENDENCIES = (
+    CAPTURED_COUNTER_UNTAP_CAPABILITY, CAPTURED_COUNTER_KEYWORD_CAPABILITY,
+    "counter.producer.fixed_permanent_set_effect", "permanent.tap_state.fixed_set", "permanent.untap.effect",
+    "trigger.placement.apnap",
+)
 CAPTURED_LEGENDARY_COUNTER_KEYWORD_CAPABILITY = "resolution.effect_program.captured_legendary_counter_keyword_grant"
 CAPTURED_LEGENDARY_CAST_KEYWORDS = {"W": "Vigilance", "B": "Menace"}
 _LEGENDARY_KEYWORD_CAPABILITIES = {"Vigilance": "combat.attack.vigilance", "Menace": "combat.block.menace"}
@@ -78,7 +86,7 @@ def decode_captured_counter_keyword_instruction(effect, *, player="$controller")
     version = effect["schema_version"]
     if version == CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION:
         expected = captured_legendary_counter_keyword_instruction(effect.get("cast_color"), player=player)
-    elif version in (1, CAPTURED_COUNTER_FLYING_VERSION):
+    elif version in (1, CAPTURED_COUNTER_FLYING_VERSION, CAPTURED_COUNTER_UNTAP_VERSION):
         expected = captured_counter_keyword_instruction(player, version=version)
     else:
         raise ValueError("Captured counter placement requires its exact controlled creature set")
@@ -95,6 +103,8 @@ def captured_counter_keyword_node_capabilities(*, effects, target_schema, mechan
         decode_captured_counter_keyword_instruction(effect)
     except (TypeError, ValueError):
         return ()
+    if effect["schema_version"] == CAPTURED_COUNTER_UNTAP_VERSION:
+        return CAPTURED_COUNTER_UNTAP_DEPENDENCIES if set(CAPTURED_COUNTER_UNTAP_MECHANICS).issubset(mechanic_ids) else ()
     if effect["schema_version"] == CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION:
         keyword = effect["keyword"]
         if not set(captured_legendary_counter_keyword_mechanics(keyword)).issubset(mechanic_ids):
@@ -145,6 +155,21 @@ def captured_counter_keyword_modal_dependencies(program):
     if any(CAPTURED_COUNTER_KEYWORD_GRANT_FIELD in node for node in nodes):
         raise ValueError("The captured keyword grant can only be emitted during resolution")
     marked = tuple(node for node in nodes if node.get("op") == CAPTURED_COUNTER_KEYWORD_OPERATION)
+    if CAPTURED_COUNTER_UNTAP_CAPABILITY in program.capability_dependencies or any(
+            node.get("schema_version") == CAPTURED_COUNTER_UNTAP_VERSION for node in marked):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from ..controller_creature_keyword_absence import is_controller_end_step_schedule
+
+        required = captured_counter_keyword_node_capabilities(
+            effects=program.effects, target_schema=program.target_schema,
+            mechanic_ids=program.coverage, cost_schema=program.cost_schema,
+        )
+        if (CAPTURED_COUNTER_UNTAP_CAPABILITY not in required or marked != tuple(program.effects)
+                or (program.event, program.active_zone) != ("step.begin", "battlefield")
+                or not is_controller_end_step_schedule(program.event_condition) or program.handlers
+                or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+            raise ValueError("Captured counter and untap require one current controller-end-step trigger")
+        return required
     if any(node.get("schema_version") == CAPTURED_COUNTER_FLYING_VERSION for node in marked):
         from .loyalty_spell_results import loyalty_spell_result_runtime_dependencies
 

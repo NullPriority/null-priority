@@ -6,7 +6,10 @@ from collections.abc import Mapping
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..fixed_top_exile import CHOSEN_IMPULSE_CAPABILITY
-from ..discard_effect_origin import DISCARD_BATCH_CAPABILITY, DISCARD_BATCH_COUNTER_AMOUNT, DISCARD_BATCH_EVENT
+from ..discard_effect_origin import (
+    DISCARD_BATCH_CAPABILITY, DISCARD_BATCH_COUNTER_AMOUNT, DISCARD_BATCH_DAMAGE_AMOUNT, DISCARD_BATCH_EVENT,
+    DISCARD_BATCH_TOKEN_QUANTITY,
+)
 from ..impulse_access_model import ImpulseAccessDuration
 from ..replacement.immutable import thaw_value
 
@@ -18,6 +21,10 @@ DISCARD_EXILE_VERSION = "discarded_card_exile_version"
 DISCARD_PLAY_VERSION = "discarded_card_play_version"
 DISCARD_PLAY_CAPABILITY = "zone.impulse_access.own_discard_occurrence"
 DISCARD_BATCH_COUNTER_CAPABILITY = "counter.producer.controller_discard_batch"
+DISCARD_BATCH_TOKEN_CAPABILITY = "token.creation.controller_discard_batch"
+DISCARD_BATCH_DAMAGE_DEPENDENCIES = (
+    DISCARD_BATCH_CAPABILITY, "damage.source.stack_current_or_lki", "damage.amount.positive", "damage.result.player_life",
+)
 MADNESS_ARRIVAL = "discarded_card_madness_arrival"
 DISCARD_EXILE_DEPENDENCIES = (
     DISCARD_EXILE_CAPABILITY,
@@ -48,6 +55,55 @@ def discard_batch_counter_capabilities(effects, target_schema, mechanics):
     if (target_schema is None and "cr-122-counters" in mechanics
             and tuple(map(thaw_value, effects)) == (discard_batch_counter_effect(),)):
         return (DISCARD_BATCH_CAPABILITY, "counter.producer.fixed_effect", DISCARD_BATCH_COUNTER_CAPABILITY)
+    return ()
+
+
+def discard_batch_damage_effect():
+    return {"op": "damage_each_opponent", "source": "$source", "amount": DISCARD_BATCH_DAMAGE_AMOUNT}
+
+
+def discard_batch_damage_capabilities(effects, target_schema, mechanics):
+    if (target_schema is None and "cr-120-damage" in mechanics
+            and tuple(map(thaw_value, effects)) == (discard_batch_damage_effect(),)):
+        return DISCARD_BATCH_DAMAGE_DEPENDENCIES
+    return ()
+
+
+def read_controller_discard_damage_count(item):
+    return read_controller_discard_count_or_copy(item)
+
+
+def read_controller_discard_count_or_copy(item):
+    if item.kind != "triggered_ability_copy":
+        return read_controller_discard_count(item)
+    count = item.context.get("discard_count")
+    if item.context.get("event") != DISCARD_BATCH_EVENT or type(count) is not int or count < 1:
+        raise ValueError("Discard-group result requires the original committed count")
+    return count
+
+
+def discard_batch_token_effect():
+    from ..compiler.token_templates import fixed_token_creation_effect_template
+
+    token = fixed_token_creation_effect_template("Create a tapped 2/2 black Zombie creature token.")
+    return {**token.effect, "quantity": DISCARD_BATCH_TOKEN_QUANTITY}
+
+
+def discard_batch_tapped_zombies_result(binding, body):
+    from ..native_rules import native
+
+    if (binding.event.value != DISCARD_BATCH_EVENT or body != binding.body
+            or binding.event_condition != controller_discard_condition()
+            or not native.native_controller_discard_tapped_zombies_body(body)):
+        return None
+    return ("controller-discard-batch-tapped-zombies-v1", (discard_batch_token_effect(),),
+            None, ("cr-111-tokens",))
+
+
+def discard_batch_token_capabilities(effects, target_schema, mechanics):
+    if (target_schema is None and "cr-111-tokens" in mechanics
+            and tuple(map(thaw_value, effects)) == (discard_batch_token_effect(),)):
+        return (DISCARD_BATCH_CAPABILITY, "token.creation.fixed_definition", DISCARD_BATCH_TOKEN_CAPABILITY)
     return ()
 
 
@@ -118,7 +174,9 @@ def discarded_card_exile_runtime_dependencies(program):
                 or program.target_schema is not None or thaw_value(program.event_condition) != controller_discard_condition()
                 or len(program.effects) != 1):
             raise ValueError("Grouped discards require one untargeted result bound to the controller")
-        caps = discard_batch_counter_capabilities(program.effects, program.target_schema, program.coverage)
+        caps = (discard_batch_counter_capabilities(program.effects, program.target_schema, program.coverage)
+                or discard_batch_damage_capabilities(program.effects, program.target_schema, program.coverage)
+                or discard_batch_token_capabilities(program.effects, program.target_schema, program.coverage))
         if caps:
             return caps
         expected = {'op': 'fixed_impulse_access', 'player': '$controller', 'count': 1,
@@ -127,8 +185,10 @@ def discarded_card_exile_runtime_dependencies(program):
         if thaw_value(effect) != expected or type(effect['count']) is not int:
             raise ValueError("The grouped discard requires a closed result")
         return (DISCARD_BATCH_CAPABILITY,)
-    if any(effect.get("amount") == DISCARD_BATCH_COUNTER_AMOUNT for effect in program.effects):
-        raise ValueError("Discard-group counters require the original discard event")
+    if any(effect.get("amount") in (DISCARD_BATCH_COUNTER_AMOUNT, DISCARD_BATCH_DAMAGE_AMOUNT) for effect in program.effects):
+        raise ValueError("Discard-group results require the original discard event")
+    if any(effect.get("quantity") == DISCARD_BATCH_TOKEN_QUANTITY for effect in program.effects):
+        raise ValueError("Discard-group tokens require the original discard event")
     if not any(uses_discarded_card_exile(effect) for effect in program.effects):
         return ()
     if (

@@ -96,14 +96,64 @@ def _bounded_public_target_set_schema(schema: Mapping[str, Any]) -> bool:
     return True
 
 
+def _independent_public_pair(schemas: Sequence[Mapping[str, Any]]) -> bool:
+    from ..rules.damage_capability_shapes import _FIXED_DAMAGE_TARGET_SCHEMAS
+    from ..rules.graveyard_card_targets import GraveyardCardTargetKind, OwnGraveyardCardTargetSpec
+
+    if len(schemas) != 2:
+        return False
+    first, second = schemas
+    if not _fixed_public_single_target_schema(first):
+        return False
+    if _player_and_optional_bounce(first, second):
+        return True
+    if first.get("types_any") == ["land"] and first.get("zones") == ["battlefield"] and "up_to" in second:
+        return type(second.get("count")) is int and type(second["up_to"]) is int and second == {
+            "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
+            "count": 2, "up_to": 2,
+        }
+    if first.get("types_any") == ["creature"] and first.get("zones") == ["battlefield"] and "up_to" in second:
+        graveyard = {"zones": ["graveyard"], "categories": ["card"], "up_to": 1}
+        return type(second["up_to"]) is int and second in (
+            {**graveyard, "owner_relation": "you", "types_any": ["creature"]},
+            {**graveyard, "owner_relation": "any", "types_any": ["instant", "sorcery"]},
+        )
+    if type(second.get("count")) is not int:
+        return False
+    if first.get("zones") == ["player"]:
+        return second == _FIXED_DAMAGE_TARGET_SCHEMAS["any_target"]
+    if first.get("zones") != ["battlefield"]:
+        return False
+    if second == _FIXED_DAMAGE_TARGET_SCHEMAS["opponent_or_planeswalker"]:
+        return first.get("types_any") == ["land"]
+    return second == OwnGraveyardCardTargetSpec(GraveyardCardTargetKind.PERMANENT_CARD).to_target_schema()
+
+
+def _player_and_optional_bounce(first, second):
+    return (
+        first.get("zones") == ["player"] and first.get("player_relation") == "any"
+        and type(second.get("up_to")) is int and second == {
+            "zones": ["battlefield"], "categories": ["permanent"], "types_none": ["land"], "up_to": 1,
+        }
+    )
+
+
 def _composed_target_schema(schemas: Sequence[Mapping[str, Any]], *, distinct: bool=False) -> dict[str, Any] | None:
-    if distinct and (len(schemas)!=2 or any(not _fixed_public_single_target_schema(schema) for schema in schemas)):
-        return None
+    if distinct:
+        if len(schemas) != 2 or not _fixed_public_single_target_schema(schemas[0]):
+            return None
+        if not _fixed_public_single_target_schema(schemas[1]) and not (
+            schemas[0].get("types_any") == ["creature"] and schemas[0].get("zones") == ["battlefield"]
+            and _bounded_public_target_set_schema(schemas[1]) and schemas[1].get("up_to") == 1
+        ):
+            return None
     if not schemas:
         return None
     if len(schemas) == 1:
         return dict(schemas[0])
-    if len(schemas) > 4 or any(not (_fixed_public_single_target_schema(schema) or _bounded_public_target_set_schema(schema)) for schema in schemas):
+    if not _independent_public_pair(schemas) and (len(schemas) > 4 or any(not (
+        _fixed_public_single_target_schema(schema) or _bounded_public_target_set_schema(schema)
+    ) for schema in schemas)):
         return None
     from ..targets import target_plan
     bounds=[target_plan(schema).groups[0] for schema in schemas]
@@ -457,6 +507,16 @@ def _node_group_provenance(
         if composed_spell
         else nodes[0].template_id
     )
+    if (composed_spell and len(nodes) == 2
+            and _player_and_optional_bounce(nodes[0].target_schema or {}, nodes[1].target_schema or {})):
+        from ..rules.spell_self_exile import SELF_EXILE
+
+        # The terminal move belongs to the complete spell even when only
+        # the final source span contains the printed self-exile instruction.
+        if (terminal_spell_move(nodes[0].mechanics) is None
+                and terminal_spell_move(nodes[1].mechanics) is SELF_EXILE
+                and nodes[1].template_id.startswith(SELF_EXILE.template + "+")):
+            template_id = SELF_EXILE.template + "+" + template_id
     components = [
         {
             "capability_dependencies": sorted(

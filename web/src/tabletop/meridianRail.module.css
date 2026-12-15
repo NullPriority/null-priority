@@ -1,0 +1,324 @@
+.split {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.split:has(.viewer > :global(.table-card-viewer)) {
+  grid-template-rows: var(--meridian-live-viewer-height, var(--meridian-viewer-height)) 8px minmax(0, 1fr);
+}
+
+.split:not(:has(.viewer > :global(.table-card-viewer))) > :is(.viewer, :global(.table-resize-y)) {
+  display: none;
+}
+
+/* Leave a steady reading area while the action dock opens. The rule list
+   scrolls independently of the illustration and title. */
+:global([data-meridian-frame]:not([data-compact-table])) .split[data-default-split]:has(.viewer :global(.inline-activation)) {
+  grid-template-rows: var(--meridian-live-viewer-height, min(55dvh, 100% - 9rem)) 8px minmax(0, 1fr);
+}
+:global(.game-shell[data-tabletop]) :global([data-meridian-frame]:not([data-compact-table])) .split .viewer > :global(.table-card-viewer) > :global(.card-inspector-panel:not([data-viewer-contents]):has(.inline-activation)) {
+  --meridian-print-height: calc(clamp(60px, min(23dvh, 42cqh), 26rem) * var(--meridian-portrait-scale, 1));
+}
+:global([data-meridian-frame]:not([data-compact-table])) .viewer > :global(.table-card-viewer) > :global(.card-inspector-panel:has(.inline-activation)) > :global(.inspector-text) {
+  flex: 1 1 auto;
+  min-height: 5.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* An inspected spell needs room for its costs, the stack rows and the
+   controls beneath them. Respect manual resizing and the phone sheet. */
+:global([data-meridian-frame]:not([data-compact-table])) .split[data-short-stack]:has(:global(.stack-trace)) {
+  --trace-fit: max(30%, 100% - max(15rem, 226 * var(--meridian-unit, 1px)) - var(--meridian-dock-height, 0px));
+  grid-template-rows: var(--meridian-live-viewer-height, min(var(--meridian-viewer-height), var(--trace-fit))) 8px minmax(0, 1fr);
+}
+
+/* Reserve the actual menu height. Extra padding at the end of a list
+   doesn't stop its first few rows from landing underneath the buttons. */
+:global(.game-shell[data-tabletop]:has(.table-bottom-dock [data-ability]))
+  :global([data-meridian-frame]:not([data-compact-table])) .split {
+  margin-block-end: var(--meridian-dock-height, 0px);
+  --meridian-rail-clearance: 0px;
+}
+:global(.game-shell[data-tabletop]:has(.table-bottom-dock [data-ability]))
+  :global([data-meridian-frame]:not([data-compact-table])) .split:has(.viewer > :global(.table-card-viewer)):has(:global(.stack-panel)) {
+  grid-template-rows: min(var(--meridian-live-viewer-height, var(--meridian-viewer-height)), 46%) 8px minmax(0, 1fr);
+}
+
+:global(.game-shell[data-tabletop] .meridian-volley-banner) {
+  position: absolute;
+  z-index: 9;
+  inset: auto 0 0 auto;
+  width: var(--meridian-rail);
+  box-sizing: border-box;
+  padding: .76em;
+  background: linear-gradient(155deg,#22313a,#0c1c25);
+  color: #ece7d7;
+  border-block-start: 1px solid #e8c389;
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr auto;
+  gap: .5em;
+  font-size: calc(14 * var(--meridian-unit,1px));
+}
+:global(.meridian-volley-banner) strong { font: bold 1.1em Georgia,serif; color:#f8dba7; }
+:global(.meridian-volley-banner) progress { width:100%; grid-column: span 2; height:.5em; accent-color:#ffc576; }
+:global(.meridian-volley-banner) button { font-size:.8em; padding:.45em; letter-spacing:0; }
+:global([data-volley-target]) strong { box-shadow: 0 0 .7em #ff9a418c, inset 0 0 .34em #ff914367; color: #ffe5b3; }
+
+.volley {
+  display: flex;
+  flex-direction: column;
+  gap: .62em;
+  padding: .85em;
+  overflow: auto;
+  margin-bottom: calc(136 * var(--meridian-unit, 1px));
+  font-size: calc(14 * var(--meridian-unit, 1px));
+  font-variant-numeric: tabular-nums;
+}
+.volley > img {
+  object-fit: contain;
+  max-height: 31dvh;
+  min-height: 0;
+  margin-inline: auto;
+  max-width: 100%;
+  border-radius: 6px;
+}
+.volley h2 { margin: 0; color: #edcb93; font: bold 1.21em Georgia,serif; }
+.volley p { margin: 0 0 .5em; line-height: 1.43; color: #d5e1e4; }
+.volley > div { display: grid; grid-template-columns: 1fr auto; gap: .36em; color:#adc2cd; }
+.volley > div[aria-current] { color: #ffdb94; }
+.volley progress { width:100%; height:.45em; grid-column: span 2; accent-color:#78c9bb; }
+.volley [aria-current] progress { accent-color:#ffc76b; }
+
+.viewer, .lower {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.viewer {
+  display: flex;
+  flex-direction: column;
+  container-type: size;
+}
+
+.viewer > :global(.table-card-viewer) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  flex: 1 1 0;
+  overscroll-behavior: contain;
+}
+
+.viewer :global(.table-viewer-tools) {
+  align-items: center;
+  padding-inline: 9px;
+}
+
+.viewer :global(.table-viewer-tools) > :global(.table-viewer-contents) {
+  flex: 1 1 6rem;
+  width: auto;
+}
+
+.viewer > :global(.table-card-viewer) > :global(.table-viewer-tools) {
+  flex: none;
+}
+
+.viewer > :global(.table-card-viewer[data-meridian-viewer]) > :global(.table-viewer-tools) {
+  flex-wrap: nowrap;
+  gap: .15rem .25rem;
+  padding-inline: 7px;
+}
+
+.viewer > :global(.table-card-viewer) > :global(.card-inspector-panel) {
+  --meridian-print-height: calc(clamp(68px, calc(100cqh - 134px), 430px) * var(--meridian-portrait-scale, 1));
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+/* Keep room for the cost, type line and a short effect beneath a full print.
+   Compact sheets, manually sized viewers and card-only mode keep their fit. */
+:global(.game-shell[data-tabletop]) :global([data-meridian-frame]:not([data-compact-table])) .split[data-short-stack] .viewer > :global(.table-card-viewer) > :global(.card-inspector-panel:not([data-viewer-contents])) {
+  --meridian-print-height: calc(clamp(68px, 100cqh - 13.5rem, 130cqw) * var(--meridian-portrait-scale, 1));
+}
+
+.viewer > :global(.table-card-viewer) > :global(.card-inspector-panel:not([data-viewer-contents])) :global(.inspector-art) {
+  --inspector-badge-print-width: calc(var(--meridian-print-height) * 63 / 88);
+}
+
+.viewer > :global(.table-card-viewer) > :global(.card-inspector-panel:not([data-viewer-contents])) > :global(.inspector-text) {
+  padding: .25rem .45rem;
+}
+
+.viewer > :global(.table-card-viewer) > :global(.card-inspector-panel:focus-visible) {
+  outline: 2px solid #edc88b;
+  outline-offset: -2px;
+}
+
+.viewer > :global(.table-card-viewer) > :global(.card-inspector-panel[tabindex]) > :global(.inspector-art) {
+  flex: none;
+  min-height: 0;
+}
+
+.viewer > :global(.table-card-viewer) > :global(.card-inspector-panel) :global(.inspector-art) > img {
+  position: static;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: var(--meridian-print-height);
+}
+
+.viewer :global(.inspector-art) > :global(.artwork-card-face) {
+  max-inline-size: min(100%, calc(var(--meridian-print-height) * 63 / 88));
+}
+
+.viewer > :global(.table-card-viewer) > :global(.card-inspector-panel[data-viewer-contents="card"]) > :global(.inspector-art:has(> img)) {
+  flex: 1 0 80px;
+}
+
+.viewer > :global(.table-card-viewer) > :global(.card-inspector-panel[data-viewer-contents="card"]) :global(.inspector-art) > img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+}
+
+.viewer > :global(.table-card-viewer[data-portrait-scaled]) > :global(.card-inspector-panel:not([data-viewer-contents="card"])) > :global(.inspector-art:has(> img, > .artwork-card-face)) {
+  inline-size: calc(100% * var(--meridian-portrait-scale));
+  align-self: center;
+}
+
+.viewer > :global(.table-card-viewer[data-portrait-scaled]) > :global(.card-inspector-panel[data-viewer-contents="card"]) :global(.inspector-art) > img {
+  inset: calc((1 - var(--meridian-portrait-scale)) * 50%);
+  width: calc(100% * var(--meridian-portrait-scale));
+  height: calc(100% * var(--meridian-portrait-scale));
+}
+
+.viewer > :global(.table-card-viewer[data-portrait-scaled]) > :global(.card-inspector-panel[data-viewer-contents="card"]) :global(.inspector-card-badges) {
+  max-inline-size: calc(100% * var(--meridian-portrait-scale));
+}
+
+.viewer :global(.card-inspector-panel),
+.lower > div > :is(:global(.stack-panel), :global(.activity-panel)) {
+  margin-inline: 0;
+  border-inline: 0;
+  border-radius: 0;
+}
+
+.lower, .lower > div:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+
+.lower > div { flex: 1 1 0; min-height: 0; }
+.lower > div[hidden] { display: none; }
+
+.lower > div > :is(:global(.stack-panel), :global(.activity-panel)) {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.lower > div > :global(.activity-panel) > :global(.activity-event-list),
+.lower > div > :global(.stack-panel) > :global(.stack-items) {
+  flex: 1 1 0;
+  align-content: start;
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-block-end: var(--meridian-rail-clearance, 0px);
+  scroll-padding-block-end: var(--meridian-rail-clearance, 0px);
+}
+
+.split > :global(.table-resize-y) {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  height: 8px;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.split > :global(.table-resize-y)::before { width: 42px; height: 2px; }
+.lower :global(.table-resize-y) { display: none; }
+
+:global([data-meridian-sheet]) > .split:has(.viewer) {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+:global([data-meridian-sheet="viewer"]) .lower,
+:global([data-meridian-sheet="activity"]) .viewer,
+:global([data-meridian-sheet]) > .split > :global(.table-resize-y) {
+  display: none;
+}
+
+:global([data-meridian-sheet="viewer"]) > .split > .viewer {
+  display: flex;
+}
+
+:global([data-meridian-sheet="zones"]) > .split { display: none; }
+
+/* A phone's activity sheet has room for the top print and the stack
+   together. Respect a detached inspector and retain room for long stacks. */
+:global([data-meridian-sheet="activity"]) > .split:has(.viewer > :global(.table-card-viewer)):has(:global(.stack-items > .stack-row)) {
+  grid-template-rows:minmax(0,56%) minmax(0,1fr);
+}
+:global([data-meridian-sheet="activity"]) > .split:has(:global(.stack-items > .stack-row)) > .viewer:has(> :global(.table-card-viewer)) {
+  display:flex;
+  border-block-end:1px solid #536b71;
+}
+:global([data-meridian-sheet="activity"]) > .split:has(.viewer > :global(.table-card-viewer)):has(:global(.stack-items > .stack-row:nth-child(4))) {
+  grid-template-rows:minmax(0,38%) minmax(0,1fr);
+}
+:global([data-meridian-sheet="activity"]) > .split:has(.viewer > :global(.table-card-viewer)):has(:global(.stack-items > .stack-row:only-child)) {
+  grid-template-rows:minmax(0,1fr) minmax(min(184px,43%),auto);
+}
+
+/* The action and toolbar share a short sheet with the reader. Use its
+   actual height so the print and short rules can be read together. */
+@media (max-height: 520px) and (min-width: 540px) {
+  :global([data-meridian-sheet="viewer"]) .viewer > :global(.table-card-viewer)
+    > :global(.card-inspector-panel:not([data-viewer-contents]):has(> .inspector-art)) {
+    --meridian-print-height: calc(clamp(64px, 100cqh - 58px, 52cqw) * var(--meridian-portrait-scale, 1));
+    display: grid;
+    grid-template-columns: minmax(0, min(42%, calc(var(--meridian-print-height) * 63 / 88))) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    padding: 5px;
+    gap: 4px 8px;
+    align-items: start;
+    overflow: auto;
+  }
+  :global([data-meridian-sheet="viewer"]) .viewer :global(.card-inspector-panel:not([data-viewer-contents])) > :global(.inspector-art) {
+    grid-area: 1 / 1 / 4 / 2;
+    width: 100%;
+    min-height: 0;
+    max-height: var(--meridian-print-height);
+    aspect-ratio: 63 / 88;
+  }
+  :global([data-meridian-sheet="viewer"]) .viewer :global(.card-inspector-panel:not([data-viewer-contents])) > :global(:is(header,.face-switcher,.inspector-text)) {
+    grid-column: 2;
+    min-width: 0;
+  }
+  :global([data-meridian-sheet="viewer"]) .viewer :global(.inspector-text) {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+}
+
+/* At phone landscape heights the stack needs the whole sheet. The
+   adjacent View button still offers the full-size print and rules. */
+@media (max-height: 520px) {
+  :global([data-meridian-frame] [data-meridian-sheet="activity"]) > .split:has(.viewer > :global(.table-card-viewer)):has(:global(.stack-items > .stack-row)) {
+    grid-template-rows: minmax(0,1fr);
+  }
+  :global([data-meridian-frame] [data-meridian-sheet="activity"]) > .split:has(:global(.stack-items > .stack-row)) > .viewer:has(> :global(.table-card-viewer)) {
+    display: none;
+  }
+}

@@ -211,3 +211,16 @@
 
 .deck-token-details, .deck-token-details > div { display: grid; gap: .25rem; }
 .deck-token-details > div { font-size: .86rem; white-space: pre-line; }
+
+.deck-check-results, .room-coverage {
+  display: grid;
+  gap: .45rem;
+  padding: .85rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  background: var(--surface-raised);
+  overflow-wrap: anywhere;
+}
+.deck-check-results p, .deck-check-results ul { margin: 0; }
+.deck-check-results summary { cursor: pointer; font-weight: 650; }
+.room-coverage span, .deck-check-results .deck-rules-status:not(.success-banner) { color: var(--gold); }

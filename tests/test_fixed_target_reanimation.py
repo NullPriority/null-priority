@@ -94,6 +94,20 @@ class FixedTargetReanimationCompilerTests(unittest.TestCase):
             if FIXED_TARGET_REANIMATION_MECHANIC in node.mechanics
         ]
 
+    def test_two_creature_subtypes_keep_one_typed_graveyard_target(self):
+        text = "When you cast this spell, you may return target Angel or Human creature card from your graveyard to the battlefield."
+        ir = self.compile(text, type_line="Creature — Angel")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        trigger, = ir.faces[0].nodes
+        self.assertEqual("spell.cast", trigger.event)
+        self.assertEqual({"zones": ["graveyard"], "categories": ["card"], "owner_relation": "you",
+                          "types_any": ["creature"], "subtypes_any": ["angel", "human"], "count": 1},
+                         trigger.target_schema)
+        for unowned in ("Angel and Human", "Angel or Angel", "Angel or NonexistentSubtype"):
+            with self.subTest(unowned=unowned):
+                ir = self.compile(text.replace("Angel or Human", unowned), type_line="Creature — Angel")
+                self.assertTrue(ir.material_residuals)
+
     def test_fixed_target_reanimation_compiles_across_spell_trigger_activation_and_modal_contexts(self):
         cases = (
             (
@@ -1131,6 +1145,37 @@ class SourcePowerReanimationNativeTests(InheritedNativeFixture, unittest.TestCas
             DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
+    def test_original_bruna_selects_angel_or_human_on_cast_and_offers_may_choice_on_resolution(self):
+        for adopt in (False, True):
+            with self.subTest(adopt=adopt):
+                session = self.session(60708401 + adopt)
+                engine = session.engine
+                bruna = self.add(engine, "Bruna, the Fading Light", zone="hand")
+                angel = self.add(engine, "Serra Angel", zone="graveyard")
+                human = self.add(engine, "Narset, Enlightened Exile", zone="graveyard")
+                bear = self.add(engine, "Grizzly Bears", zone="graveyard")
+                foreign = self.add(engine, "Serra Angel", seat="B", zone="graveyard", ref="bruna-foreign-angel")
+                self.assert_closed(session, bruna)
+                self.prepare(session, mana={"C": 5, "W": 2})
+                self.checkpoint(session)
+
+                self.cast(session, "A", bruna)
+                decision = session.packet("pilot:A", full=True)["decision"]
+                self.assertEqual("semantic.target", decision["kind"])
+                self.assertEqual({angel.ref, human.ref}, set(decision["ctx"]["target_schema"]["legal_refs"]))
+                for illegal in ([], [bear.ref], [foreign.ref], [angel.ref, human.ref]):
+                    self.reject_smile_choice(session, illegal)
+                self.target(session, "A", [human.ref if adopt else angel.ref])
+                self.assertEqual("semantic.choice", self.resolve(session).kind)
+                session = self.replay(session, load=True)
+                applied = session.act("pilot:A", {"action_id": "choose", "choice": "apply" if adopt else "decline"})
+                self.assertTrue(applied.ok, applied.summary)
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual("battlefield", session.state.cards[bruna.object_id].zone)
+                self.assertEqual("battlefield" if adopt else "graveyard", session.state.cards[human.object_id].zone)
+                self.assertEqual("graveyard", session.state.cards[angel.object_id].zone)
+                self.replay(session, load=True)
+
     def start_smile_at_death(self, seed, *, respond=False, scales=False):
         from test_qualified_public_history import QualifiedPublicHistoryNativeTests
 
@@ -1410,7 +1455,7 @@ class OwnEndStepLifeGainManaTargetTests(InheritedNativeFixture, unittest.TestCas
         fixture = folder / "original-end-step-life-gain-target.json"
         fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
         path = folder / "original-end-step-life-gain-target.sqlite3"
-        build_fixture_database([fixture], path)
+        build_fixture_database([fixture, ROOT / "tests/fixtures/celestine-life-gained-cards.json"], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Independent life-bounded mana targets", [
@@ -1470,3 +1515,63 @@ class OwnEndStepLifeGainManaTargetTests(InheritedNativeFixture, unittest.TestCas
                 self.assertEqual("battlefield" if take_high else "graveyard", game.state.cards[high.object_id].zone)
                 self.assertEqual("graveyard", game.state.cards[small.object_id].zone)
                 self.replay(game, load=True)
+
+    def test_celestine_requires_one_legal_target_even_with_zero_life_gained(self):
+        for index, mode in enumerate(("no_target", "zero", "positive")):
+            with self.subTest(mode=mode):
+                game = self.session(922620 + index)
+                source = self.add(game.engine, "Celestine, the Living Saint")
+                small = self.add(game.engine, self.SMALL, zone="graveyard", ref="celestine-low-one")
+                high = self.add(game.engine, self.HIGH, zone="graveyard", ref="celestine-high-three")
+                foreign = self.add(game.engine, "Ornithopter", seat="B", zone="graveyard", ref="celestine-foreign-zero")
+                free = [] if mode == "no_target" else [
+                    self.add(game.engine, "Ornithopter", zone="graveyard", ref=f"celestine-owned-zero-{slot}")
+                    for slot in range(2)
+                ]
+                gain = self.add(game.engine, self.GAIN, zone="hand", ref="celestine-real-lifegain") if mode == "positive" else None
+                self.assert_closed(game, source)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"W": 1})
+                self.checkpoint(game)
+                if gain is not None:
+                    self.assert_closed(game, gain)
+                    self.cast(game, "A", gain)
+                    self.assertIsNone(self.resolve(game))
+                self.until(game, lambda current: current.state.step == "end_step" and current.state.pending_decision is not None)
+                if mode == "no_target":
+                    self.assertEqual("priority", game.state.pending_decision.kind)
+                    self.assertEqual(0, self.trigger_count(game, source))
+                else:
+                    schema = game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]
+                    group, = schema["groups"]
+                    self.assertEqual((1, 1), (group["min"], group["max"]))
+                    self.assertEqual({card.ref for card in free} | ({small.ref} if gain else set()), set(group["legal_refs"]))
+                    before = authoritative_state_hash(game.state)
+                    for targets in ([], [foreign.ref], [high.ref]):
+                        rejected = game.act("pilot:A", {"action_id": "choose", "targets": targets})
+                        self.assertFalse(rejected.ok)
+                        self.assertEqual(before, authoritative_state_hash(game.state))
+                    game = self.replay(game, load=True)
+                    selected = small if gain is not None else free[0]
+                    self.target(game, "A", [selected.ref])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("battlefield", game.state.cards[selected.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[high.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_celestine_life_targets_have_no_positive_intervening_gate(self):
+        from unittest.mock import patch
+        from quorune.controller_creature_keyword_absence import is_controller_end_step_schedule
+        from quorune.rules.life_gained_target_reanimation import CAPABILITY, life_gained_reanimation_schema
+
+        record = self.db.lookup("Celestine, the Living Saint", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        result = compile_oracle_card(record, **options)
+        self.assertEqual("exact", result.status, result.material_residuals)
+        node, = (node for node in result.faces[0].nodes if node.event == "step.begin")
+        self.assertTrue(is_controller_end_step_schedule(node.event_condition))
+        self.assertEqual(life_gained_reanimation_schema(mandatory=True), node.target_schema)
+        self.assertIn(CAPABILITY, node.capability_dependencies)
+        with patch("quorune.compiler.life_gained_target_reanimation.native_mandatory_life_gained_reanimation_body", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(record, **options).status)

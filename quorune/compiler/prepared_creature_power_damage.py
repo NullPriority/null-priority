@@ -41,6 +41,12 @@ def _untapped_controller_damage_template(text):
 def prepared_creature_power_damage_template(
     text: str, *, source_name: str, compile_atomic: Callable[[str], Compiled],
 ) -> Compiled | None:
+    if " ".join(text.casefold().split()) == (
+        "tap target creature that player controls. that creature deals damage equal to its power to the player. "
+        "prevent all combat damage that would be dealt to and dealt by the creature this turn."
+    ):
+        from ..rules.prepared_creature_power_damage_shapes import active_damage_sequence
+        return active_damage_sequence()
     if controller_damage := _untapped_controller_damage_template(text):
         return controller_damage
     from .conditional_target_preparation import conditional_prepared_power_template

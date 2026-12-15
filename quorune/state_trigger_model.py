@@ -16,10 +16,18 @@ STATE_TRIGGER_FIELD='fixed_public_state_trigger'
 STATE_TRIGGER_IDENTITY='state_trigger_source_identity'
 SOURCE_COUNTER_EXILE_VERSION = 3
 SOURCE_COUNTER_EXILE_CAPABILITY = "trigger.state.source_incarnation_counter_exile"
+SOURCE_CHARGE_WIN_VERSION = 5
+SOURCE_CHARGE_WIN_CAPABILITY = "trigger.state.source_charge_counter_win"
 
 
 def source_incarnation_threshold():
     return FixedPublicStateConditionSpec(K.SOURCE_COUNTER_AT_LEAST, amount=9, counter_name="incarnation")
+
+
+def source_charge_win_threshold():
+    return FixedPublicStateConditionSpec(K.SOURCE_COUNTER_AT_LEAST, amount=20, counter_name="charge")
+
+
 SOURCE_POWER_SACRIFICE_VERSION = 4
 SOURCE_POWER_SACRIFICE_CAPABILITY = "trigger.state.source_power_sacrifice"
 
@@ -75,7 +83,9 @@ class PublicStateTriggerSpec:
     schema_version: int=1
 
     def __post_init__(self):
-        if type(self.schema_version) is not int or self.schema_version not in (1, 2, SOURCE_COUNTER_EXILE_VERSION, SOURCE_POWER_SACRIFICE_VERSION):
+        if type(self.schema_version) is not int or self.schema_version not in (
+            1, 2, SOURCE_COUNTER_EXILE_VERSION, SOURCE_POWER_SACRIFICE_VERSION, SOURCE_CHARGE_WIN_VERSION,
+        ):
             raise ValueError('State trigger requires a represented condition version')
         if self.schema_version == 1:
             _validate_condition(self.condition)
@@ -83,6 +93,9 @@ class PublicStateTriggerSpec:
             _validate_global_empty_condition(self.condition)
         elif self.schema_version == SOURCE_POWER_SACRIFICE_VERSION:
             _validate_source_power_condition(self.condition)
+        elif self.schema_version == SOURCE_CHARGE_WIN_VERSION:
+            if self.condition != source_charge_win_threshold():
+                raise ValueError("Source counter win requires twenty or more current charge counters")
         elif self.condition != source_incarnation_threshold():
             raise ValueError("Source counter exile requires the live nine-incarnation threshold")
 

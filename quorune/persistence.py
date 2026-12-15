@@ -12,6 +12,7 @@ from shutil import copyfile
 import sqlite3
 from tempfile import TemporaryDirectory
 from threading import Lock
+from time import sleep
 from typing import Any, BinaryIO
 
 from .record import _atomic_json, authoritative_state_hash, utc_now, write_record_privacy_audit
@@ -56,6 +57,18 @@ def _retain_replaced_file(source: Path, destination: Path) -> None:
         copyfile(source, destination)
 
 
+def _rename_record_directory(source: Path, destination: Path) -> None:
+    # Windows may briefly deny a directory rename while a scanner holds a handle.
+    for delay in (0.01, 0.03, 0.07, 0.15, None):
+        try:
+            source.rename(destination)
+            return
+        except PermissionError as exc:
+            if delay is None or getattr(exc, "winerror", None) not in {5, 32, 33}:
+                raise
+            sleep(delay)
+
+
 def _restore_interrupted_record(directory: Path) -> None:
     pending = directory / _SAVE_RECOVERY_DIRECTORY
     if not pending.is_dir():
@@ -94,7 +107,7 @@ def _restore_interrupted_record(directory: Path) -> None:
                 restored.replace(current)
             else:
                 current.unlink(missing_ok=True)
-        pending.rename(staging / "restored")
+        _rename_record_directory(pending, staging / "restored")
 
 
 @contextmanager
@@ -121,7 +134,7 @@ def _record_save_transaction(directory: Path):
             json.dump(journal_sizes, journal_prefixes)
             journal_prefixes.flush()
             os.fsync(journal_prefixes.fileno())
-        before.rename(pending)
+        _rename_record_directory(before, pending)
         try:
             with recoverable_journal_appends(directory):
                 yield
@@ -133,7 +146,7 @@ def _record_save_transaction(directory: Path):
             raise
         # Keep the journal recoverable until all record writes have finished.
         # Removing its published name is the save's final commit point.
-        pending.rename(before)
+        _rename_record_directory(pending, before)
 
 
 SQLITE_SCHEMA = """

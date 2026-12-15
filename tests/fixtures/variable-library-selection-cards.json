@@ -520,6 +520,55 @@
       "released_at": "2025-12-05",
       "toughness": null,
       "type_line": "Instant"
+    },
+    {
+      "cmc": 2.0,
+      "color_identity": [
+        "U"
+      ],
+      "colors": [
+        "U"
+      ],
+      "defense": null,
+      "keywords": [
+        "Equip"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{1}{U}",
+      "name": "The Key to the Vault",
+      "oracle_id": "7a75d565-b0a7-46bf-94a0-c9255c8abd6d",
+      "oracle_text": "Whenever equipped creature deals combat damage to a player, look at that many cards from the top of your library. You may exile a nonland card from among them. Put the rest on the bottom of your library in a random order. You may cast the exiled card without paying its mana cost.\nEquip {2}{U}",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2024-04-19",
+      "toughness": null,
+      "type_line": "Legendary Artifact — Equipment"
     }
   ],
   "fixture_kind": "variable_library_selection_originals",
@@ -624,6 +673,24 @@
       "comment": "The value of X is calculated as the ability resolves.",
       "oracle_id": "b03397e5-56af-47c0-ab9a-746a0c99c568",
       "published_at": "2014-04-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "If you cast a spell “without paying its mana cost,” you can’t choose to cast it for any alternative costs. You can, however, pay additional costs, such as kicker costs. If the spell has any mandatory additional costs, those must be paid to cast the spell.",
+      "oracle_id": "7a75d565-b0a7-46bf-94a0-c9255c8abd6d",
+      "published_at": "2024-04-12",
+      "source": "wotc"
+    },
+    {
+      "comment": "You choose whether to cast the exiled card as The Key to the Vault’s triggered ability resolves. If you do, you do so as part of the resolution of that ability. You can’t wait to cast it later in the turn. Timing restrictions based on the card’s types are ignored.",
+      "oracle_id": "7a75d565-b0a7-46bf-94a0-c9255c8abd6d",
+      "published_at": "2024-04-12",
+      "source": "wotc"
+    },
+    {
+      "comment": "If the spell you cast has {X} in its mana cost, you must choose 0 as the value of X when casting it without paying its mana cost.",
+      "oracle_id": "7a75d565-b0a7-46bf-94a0-c9255c8abd6d",
+      "published_at": "2024-04-12",
       "source": "wotc"
     }
   ],

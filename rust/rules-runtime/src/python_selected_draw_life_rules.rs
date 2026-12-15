@@ -623,7 +623,19 @@ fn optional_draw_program_scope(
         && program.getattr("effects")?.len()? == count)
 }
 
+#[pyfunction]
+fn native_optional_life_gain_counter_set_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "Whenever you gain life, you may put that many +1/+1 counters on each creature you control. ",
+        "Do this only once each turn."
+    ))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_optional_life_gain_counter_set_text,
+        module
+    )?)?;
     module.add("SELECTED_DRAW_LIFE_OFFER_VERSION", rules::OFFER_VERSION)?;
     module.add_function(wrap_pyfunction!(parse_selected_draw_life_amount, module)?)?;
     module.add_function(wrap_pyfunction!(make_selected_draw_life_offer, module)?)?;

@@ -147,6 +147,10 @@ def build_public_stack_traces(
 
 
 _PRIORITY_COUNTER_OPERATIONS = {"counter_stack", "counter_stack_target", "counter_unless_pay", "resolve_stack_counter_followup"}
+_COUNTERABLE_STACK_KINDS = {
+    "spell": "counterable_spells", "spell_copy": "counterable_spells",
+    "activated_ability": "counterable_abilities", "triggered_ability": "counterable_abilities",
+}
 
 
 def _offered_counter_refs(action: Mapping) -> set[str]:
@@ -161,7 +165,7 @@ def _offered_counter_refs(action: Mapping) -> set[str]:
         if groups is not None and len(groups) != 1:
             continue
         group = groups[0] if groups else schema
-        if "spell" in group.get("categories", schema.get("categories", ())):
+        if {"spell", "ability"}.intersection(group.get("categories", schema.get("categories", ()))):
             refs.update(ref for ref in group.get("legal_refs", ()) if isinstance(ref, str))
     return refs
 
@@ -185,23 +189,24 @@ def _offered_counter_source(host, action: Mapping, source):
     return None, None
 
 
-def offered_counterable_spells(host, actions: Sequence[Mapping]) -> list[str]:
-    """List stack spells with a payable, typed counter offer in this pilot's priority window."""
+def offered_counterable_stack(host, actions: Sequence[Mapping]) -> dict[str, list[str]]:
+    """Project stack references with a payable, typed counter offer for this pilot."""
     from .stack_counter import stack_item_can_be_countered
     from .target_source import current_turn_spell_source_protection_colors, spell_source_is_prohibited_by_color
 
     candidates = [(action, refs) for action in actions if (refs := _offered_counter_refs(action))]
     if not candidates:
-        return []
-    spells = {item.ref: item for item in host.state.stack
-              if item.kind in {"spell", "spell_copy"} and any(item.ref in refs for _, refs in candidates)
-              and stack_item_can_be_countered(host, item)}
-    if not spells:
-        return []
+        return {}
+    offered_refs = set().union(*(refs for _, refs in candidates))
+    eligible = {item.ref: item for item in host.state.stack
+                if item.ref in offered_refs and item.kind in _COUNTERABLE_STACK_KINDS
+                and stack_item_can_be_countered(host, item)}
+    if not eligible:
+        return {}
     cards = {card.ref: card for card in host.state.cards.values()}
     result: set[str] = set()
     for action, refs in candidates:
-        payable_refs = refs.intersection(spells).difference(result)
+        payable_refs = refs.intersection(eligible).difference(result)
         source = cards.get(action.get("card") or action.get("source"))
         if not payable_refs or source is None:
             continue
@@ -212,8 +217,14 @@ def offered_counterable_spells(host, actions: Sequence[Mapping]) -> list[str]:
                 or not host.semantic_program_is_current_trusted(program)):
             continue
         for ref in payable_refs:
-            stats = host.state.players[spells[ref].controller].stats
-            protected = current_turn_spell_source_protection_colors(stats, host.state.turn_sequence)
+            item = eligible[ref]
+            protected = current_turn_spell_source_protection_colors(
+                host.state.players[item.controller].stats, host.state.turn_sequence,
+            ) if _COUNTERABLE_STACK_KINDS[item.kind] == "counterable_spells" else ()
             if prospective is None or not protected or not spell_source_is_prohibited_by_color(prospective, protected):
                 result.add(ref)
-    return [item.ref for item in reversed(host.state.stack) if item.ref in result]
+    by_kind: dict[str, list[str]] = {}
+    for item in reversed(host.state.stack):
+        if item.ref in result:
+            by_kind.setdefault(_COUNTERABLE_STACK_KINDS[item.kind], []).append(item.ref)
+    return by_kind

@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Hexplate Wallbreaker Oracle",
+  "cards": [
+    {
+      "oracle_id": "f7f78825-10d6-441a-ae26-51b77cc271cd",
+      "name": "Hexplate Wallbreaker",
+      "mana_cost": "{3}{R}{R}",
+      "cmc": 5.0,
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "For Mirrodin! (When this Equipment enters, create a 2/2 red Rebel creature token, then attach this to it.)\nEquipped creature gets +2/+2.\nWhenever equipped creature attacks, if it's the first combat phase of the turn, untap each attacking creature. After this phase, there is an additional combat phase.\nEquip {3}{R}",
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [
+        "For Mirrodin!",
+        "Equip"
+      ],
+      "layout": "normal",
+      "released_at": "2023-02-10",
+      "legalities": {
+        "commander": "legal",
+        "duel": "legal",
+        "legacy": "legal",
+        "oathbreaker": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "fixture_card": "Island"
+    }
+  ]
+}

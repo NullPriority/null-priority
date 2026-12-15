@@ -1,0 +1,134 @@
+.herald {
+  z-index: 6;
+  position:absolute;
+  color:#ffe7ae;
+  padding:.18em .48em .25em;
+  font:600 clamp(13px,1cqw,30px)/1.15 Georgia,serif;
+  white-space:nowrap;
+  border:1px solid #e2ab55;
+  background:linear-gradient(115deg,#35201a,#091a17);
+  box-shadow:0 0 .8em #f7a52866;
+  pointer-events:none;
+}
+.layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  /* Keep only moving cards above the lane labels. Ground decals belong below them. */
+  z-index: auto;
+}
+.card {
+  z-index: 4;
+  position: absolute;
+  inset: 0 auto auto 0;
+  border-radius: 5px;
+  object-fit: fill;
+  box-shadow: 0 4px 12px #000a;
+}
+.dealt {
+  display: grid;
+  align-content: center;
+  background: #172932;
+  color: #f5dda8;
+  font: bold 13px/1.14 Georgia, serif;
+  overflow: hidden;
+  text-align: center;
+  backface-visibility: hidden;
+  box-shadow: 0 4px 14px #0009, 0 0 0 1px #dbb975;
+}
+.dealt img, .dealt::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.dealt::after {
+  content: "";
+  background: linear-gradient(115deg, transparent 35%, #fff2c464 48%, transparent 58%) 130% 0 / 300% 100%;
+  animation: catch-light 156ms 160ms ease-out both;
+}
+.layer button.held, .layer button.held:hover, .layer button.held:focus {
+  display: block;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  text-transform: none;
+  letter-spacing: 0;
+  transform: none;
+  overflow: visible;
+  transition: none;
+}
+.layer[data-inspect-spells] button.held:not([data-flight-ref]) { pointer-events:auto; cursor:zoom-in; }
+.held {
+  z-index: 5;
+  position: absolute;
+  border-radius: 5%;
+  background: #112129;
+  box-shadow: 0 2.1cqh 3.5cqh #000b, 0 0 1.1cqh #ffc56161;
+  outline: 1px solid #ffda97ce;
+  container-type: inline-size;
+}
+.held img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.held[data-tableau-depth="0"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(115deg, transparent 35%, #fff1c733 47%, #fff9db52 50%, transparent 60%) 150% 0 / 310% 100%;
+  animation: catch-light 520ms 330ms ease-out both;
+}
+@keyframes catch-light {
+  0% { opacity: 0; background-position: 110% 0; }
+  35% { opacity: .82; }
+  100% { opacity: 0; background-position: -10% 0; }
+}
+.held[data-tableau-depth="0"]::after {
+  content: attr(data-tableau-caption);
+  position: absolute;
+  inset: 100% auto auto 50%;
+  transform: translate(-50%, 3px);
+  color: #ffe1ad;
+  background: #121921f2;
+  border: 1px solid #ebb96f99;
+  padding: .18em .66em;
+  border-radius: 1em;
+  font: 700 clamp(9px, 8cqw, 22px)/1.2 system-ui, sans-serif;
+  white-space: nowrap;
+}
+:global([data-compact-table]) .held[data-tableau-depth="0"]::after { display: none; }
+.held[data-flight-ref]::after, .held[data-from-fan]::before { visibility: hidden; }
+.held[data-from-fan] {
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+}
+.held[data-from-fan] > img, .held [data-fan-sleeve] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background-size: 100% 100%;
+  border-radius: inherit;
+  backface-visibility: hidden;
+  box-shadow: 0 .8cqh 1.3cqh #000a, 0 0 2px 1px #e3bc7880;
+}
+.held:not([data-tableau-depth="0"]) { filter: brightness(.77); }
+.screenReader {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+:global([data-fan-face][data-dealing]) { opacity: 0; }
+:global([data-print-in-flight]:not(:focus-visible):not(:hover)),
+:global([data-print-in-flight]:not(:focus-visible) > span) { opacity: 0; }

@@ -281,13 +281,20 @@ class FixedManaMorphModelTests(unittest.TestCase):
             ref='HYBRID', printed_name='Generic hybrid diagnostic',
             zone='battlefield', face_down=True, annotations={},
         )
-        with mock.patch('quorune.rules.morph_actions._eligible_spec',return_value=spec),mock.patch('quorune.manifest.is_manifested',return_value=False):
-            offers=build_turn_face_up_offers(host,'A',card)
-        self.assertEqual(3,len(offers))
-        self.assertEqual(3,len({offer.action_id for offer in offers}))
-        self.assertEqual({(0,2),(1,1),(2,0)},
-            {(offer.to_dict()['requirements']['W'],offer.to_dict()['requirements']['U']) for offer in offers})
-        self.assertTrue(all(row=={'spend_context':None} for row in reads))
+        for types, context in (({"creature"}, "mana-turn-creature-face-up-v1"),
+                               ({"artifact"}, "mana-turn-face-up-v1")):
+            with self.subTest(types=types):
+                reads.clear()
+                host._effective_type_parts = lambda current: (types, set())
+                with mock.patch('quorune.rules.morph_actions._eligible_spec', return_value=spec), \
+                        mock.patch('quorune.manifest.is_manifested', return_value=False):
+                    offers = build_turn_face_up_offers(host, 'A', card)
+                self.assertEqual(3, len(offers))
+                self.assertEqual(3, len({offer.action_id for offer in offers}))
+                self.assertEqual({(0, 2), (1, 1), (2, 0)},
+                                 {(offer.to_dict()['requirements']['W'], offer.to_dict()['requirements']['U'])
+                                  for offer in offers})
+                self.assertEqual([{"spend_context": context}] * 3, reads)
 
 
 class FixedManaMorphCompilerTests(unittest.TestCase):
@@ -509,9 +516,11 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
         cls.temporary.cleanup()
 
@@ -523,6 +532,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
         session.engine.permissions.invalidate_current()

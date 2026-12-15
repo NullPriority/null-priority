@@ -269,6 +269,33 @@ class ActivatingAbilityRuleTests(unittest.TestCase):
             replay = replay_record(record_dir, self.db, verify=True)
         self.assertTrue(replay["ok"], replay)
 
+    def test_inspection_prioritizes_usage_limits_over_tapped_and_mana_costs(self):
+        from dataclasses import replace
+        from quorune.activation_usage import commit_activation_usage
+        from quorune.rules.action_explanations import projected_activation_rows
+
+        engine = self.make_engine(60214)
+        source = self.card(engine, "B", "Elves of Deep Shadow")
+        engine.move_card(source.object_id, "battlefield", controller="B", tapped=False, log=False)
+        ability, = engine._activated_abilities(source)
+        initial, = projected_activation_rows(engine, source)
+        self.assertEqual("Summoning sickness", initial["reason"])
+        source.temporary_keywords.append("haste")
+        payable, = projected_activation_rows(engine, source)
+        self.assertTrue(payable["queueable"])
+        source.tapped = True
+        for limit, message in (
+            (ActivationLimit.ONCE_PER_TURN, "Activation limit reached this turn"),
+            (ActivationLimit.ONCE_PER_OBJECT, "Already used on this permanent"),
+        ):
+            constrained = replace(ability, activation_limit=limit)
+            commit_activation_usage(source, ability_id=ability.ability_id, limit=limit,
+                                    turn_sequence=engine.state.turn_sequence)
+            with patch.object(engine, "_activated_abilities", return_value=(constrained,)):
+                row, = projected_activation_rows(engine, source)
+            self.assertEqual(message, row["reason"])
+            self.assertFalse(row["queueable"])
+
     def test_once_per_turn_restriction_survives_control_change(self):
         engine = self.make_engine(60202)
         source = self.card(engine, "A", "Sensei's Divining Top")

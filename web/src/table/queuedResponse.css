@@ -1,0 +1,22 @@
+.queued-response {
+  position: absolute;
+  z-index: 44;
+  right: .75rem;
+  bottom: max(8.5rem, 19dvh);
+  display: grid;
+  width: min(19rem, calc(100% - 1.5rem));
+  max-height: 48dvh;
+  overflow: auto;
+  background: #0c201ff7;
+  color: #f7f3e5;
+  gap: .45rem;
+  padding: .85rem;
+  border-radius: .65rem;
+  border: 1px solid #63897f;
+  box-shadow: 0 6px 24px #0008;
+  font-size: .88rem;
+}
+.queued-response[data-ready] { border-color: #eac382; }
+.queued-response small { color: #95dfcb; font-weight: 700; }
+.queued-response div { display: flex; gap: .4rem; flex-wrap: wrap; }
+.queued-response button { flex: 1 1 auto; padding: .45rem; font-size: .8rem; }

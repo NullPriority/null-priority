@@ -87,6 +87,10 @@ def artifact_count_win_condition(amount: int) -> FixedPublicStateConditionSpec:
     return _victory.count_win_condition("battlefield", "artifact", amount)
 
 
+def distinct_demon_upkeep_win_condition(text: str) -> FixedPublicStateConditionSpec | None:
+    return _victory.distinct_demon_upkeep_win_condition(text)
+
+
 def treasure_count_win_condition() -> FixedPublicStateConditionSpec:
     return _victory.treasure_count_win_condition()
 

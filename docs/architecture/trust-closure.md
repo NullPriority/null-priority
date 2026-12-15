@@ -44,6 +44,12 @@ reviewed static coverage only for trusted, source-hash-matched programs.
 Provisional or source-drifted handlers cannot close a static remainder.
 Compatibility classification retains its separate intrinsic and format-layer
 blockers; a generated handler label alone does not establish strict readiness.
+Preflight carries each material trigger residual into the assessed CardProgram
+with its face and source span. A bound ability on a different clause or a
+reviewed compatibility program for another trigger cannot clear that residual.
+The assessment governs deck readiness. Prepared room startup keeps the same
+registered descriptors as a fresh compile so cache reuse preserves game-record
+fingerprints and each registered ability keeps its individual binding result.
 Evoke preflight masks reminder text at its original offsets and requires
 strict runtime coverage for every material occurrence.
 

@@ -479,8 +479,22 @@ def resolve_linked_exile_return(
         raise GameRuleError("Linked exile/return instruction is malformed")
     if type(binding_id) is not str or not binding_id.startswith("blink:"):
         raise GameRuleError("Linked exile/return binding is malformed")
+    return _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_entry, phase, reason, spec, subtype_counter)
+
+
+def _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_entry, phase, reason, spec, subtype_counter):
     item = _source_item(host, effect)
     library_top = spec.schema_version == CONTROLLER_LIBRARY_TOP_HAND_VERSION
+    from .rules.linked_return_subtype_draw import (
+        record_linked_subtype_draw_arrivals, require_linked_subtype_draw_source, uses_linked_subtype_draw,
+    )
+
+    subtype_draw = uses_linked_subtype_draw(effect)
+    if subtype_draw:
+        require_linked_subtype_draw_source(host, item, actor=actor)
+        if phase == "exile" and (item.context.get("targets_revalidated") is not True
+                                 or tuple(effect["cards"] or ()) != tuple(item.targets)):
+            raise GameRuleError("The subtype return changed its original revalidated creature target")
     if subtype_counter:
         from .rules.linked_return_subtype_counter import require_linked_subtype_counter_source
 
@@ -588,6 +602,8 @@ def resolve_linked_exile_return(
                 referred_object_ids=tuple(identity["object_id"] for identity in objects),
                 once=True,
             )
+    if subtype_draw:
+        record_linked_subtype_draw_arrivals(host, binding, result)
     if subtype_counter:
         from .rules.linked_return_subtype_counter import record_linked_subtype_counter_arrival
 

@@ -51,6 +51,10 @@ def _controlled_spell_counter_node(match, *, node_id, line, span, trusted_mechan
 
 
 def fixed_typed_or_controlled_spell_counter_trigger_node(*, material_line, binding, **kwargs):
+    from .source_self_effect_templates import named_creature_trigger_material
+
+    if binding is None and kwargs.get("card_name"):
+        material_line = named_creature_trigger_material(material_line, kwargs["card_name"])
     from .increment_nodes import paid_cast_power_counter_node
     from .source_counter_cast_binding import source_threshold_cast_counter_node
 

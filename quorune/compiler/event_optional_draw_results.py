@@ -51,13 +51,13 @@ def _optional_draw_and_proliferate(binding):
 
 def _damage_dealer_draw(binding, *, life):
     from ..rules.event_optional_draw_shapes import (
-        DAMAGE_DEALER_DRAW_VERSION, DAMAGE_DEALER_LIFE_DRAW_VERSION, damage_dealer_draw_condition,
+        DAMAGE_DEALER_DRAW_VERSION, DAMAGE_DEALER_LIFE_DRAW_VERSION, damage_dealer_draw_condition_matches,
     )
     from ..target_controller_information import damage_dealer_controller_reference
     from .draw_templates import fixed_draw_effect_template
     from .event_player_results import EVENT_PLAYER_RESULT_MECHANIC
 
-    if binding.event_condition != damage_dealer_draw_condition():
+    if not damage_dealer_draw_condition_matches(binding.event_condition, life=life):
         return None
     version, template = (
         (DAMAGE_DEALER_LIFE_DRAW_VERSION, "damage-dealer-controller-life-paid-draw-v1")

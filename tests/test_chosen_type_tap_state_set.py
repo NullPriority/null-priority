@@ -17,7 +17,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.public_zone_move_capability_shapes import chosen_type_tap_state_effect
-from quorune import public_tap_state_sets
+from quorune import tap_state
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
@@ -97,7 +97,7 @@ class ChosenTypeTapStateTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.state.cards[citadel.object_id].tapped)
         game = self.replay(game, load=True)
         seen = []
-        dispatch = public_tap_state_sets.dispatch_tap_state_occurrence
+        dispatch = tap_state.dispatch_tap_state_occurrence
 
         def observe(host, card, **parameters):
             if card.object_id in {island.object_id, citadel.object_id}:
@@ -106,7 +106,7 @@ class ChosenTypeTapStateTests(InheritedNativeFixture, unittest.TestCase):
             return dispatch(host, card, **parameters)
 
         self.choose(game, "decline", {"tap", "untap"}, accepted=False)
-        with patch.object(public_tap_state_sets, "dispatch_tap_state_occurrence", side_effect=observe):
+        with patch.object(tap_state, "dispatch_tap_state_occurrence", side_effect=observe):
             self.choose(game, "tap", {"tap", "untap"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual({(island.object_id, True, True), (citadel.object_id, True, True)}, set(seen))

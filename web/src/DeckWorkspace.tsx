@@ -8,7 +8,9 @@ import { deckEditorText, DeckEditor } from "./DeckEditor";
 import { readDeckArtworkRows, selectDeckArtworkFace, type DeckArtworkRow, type DeckArtworkRows } from "./deckArtworkWorkspace";
 import { blankDeckImport, DeckWorkspaceImport, workspaceDeckOrigin, type DeckImportInput } from "./DeckWorkspaceImport";
 import { DeckExport } from "./DeckExport";
-import { DeckWorkspaceOverview } from "./DeckWorkspaceOverview";
+import { DeckAppearance } from "./tabletop/DeckStyleStudio";
+import { readLook, saveLook } from "./tabletop/deckAppearance";
+import { DeckWorkspaceOverview, DeckCheckResults } from "./DeckWorkspaceOverview";
 import { DeckRevisionSummary } from "./DeckWorkspaceComparison";
 import { DeckWorkspaceShare } from "./DeckWorkspaceShare";
 import { DeckPerformancePanel } from "./DeckPerformance";
@@ -280,6 +282,10 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
     const message = artwork_carry ? savedMessage + " · " + carryResult(artwork_carry) : savedMessage;
     onSaved({ summary: deck, deck: definition, card_details: details, primer: committedPrimer }, revision, message);
     writeLocalDraft(localKey);
+    if (revision && revision.id !== deck.id && !Object.values(readLook(guestId, deck.id)).some(Boolean)) {
+      const previous = readLook(guestId, revision.id);
+      if (Object.values(previous).some(Boolean)) saveLook(guestId, deck.id, previous);
+    }
     setRevision(deck);
     setName(definition.name);
     setEntries(definition.entries);
@@ -307,7 +313,7 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
       if (action === "check") {
         setImportCheck(undefined);
         setImportCheckError(undefined);
-        const result = await api.checkWorkspaceDeck(draft);
+        const result = await api.checkWorkspaceDeck(draft, undefined, true);
         setOpenedCheck({ snapshot, result });
         setStatus("Deck checks updated.");
       } else {
@@ -451,6 +457,7 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
           </span>}
         </div>
         <div className="deck-workspace-heading-actions">
+          {artworkDeckId && <DeckAppearance key={artworkDeckId} deck={artworkDeckId} name={name} guest={guestId} />}
           {artworkDeckId && <a className="deck-workspace-artwork-link" href={artworkPath(artworkDeckId)}>Alternate artwork</a>}
           {revision && !focused && <a className="deck-workspace-library-link" href="#/decks/owned">Back to Your decks</a>}
         </div>
@@ -512,6 +519,11 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
           onClick={() => void perform("submit")}>{busy === "submit" ? "Opening lobby…" : "Check and start a lobby"}</button>
       </div>}
     </header>
+    {commanderFormat && Boolean(check || checkingImport || importCheckError?.snapshot === snapshot) && <DeckCheckResults entries={entries} check={check} checking={checkingImport}
+          checkProblem={importCheckError?.snapshot === snapshot ? importCheckError.message : undefined} onReviewRow={(index) => {
+          setRulesFocus({ index, snapshot });
+          setView("visual");
+        }} />}
     <dialog ref={removalDialog} className="deck-removal-dialog" aria-labelledby={removalTitle}
       aria-describedby={removalDescription} onClose={() => removalTrigger.current?.focus()}
       onCancel={(event) => { if (running.current) event.preventDefault(); }}>
@@ -567,7 +579,7 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
       </div>}
       {view === "visual" && transferDirty && <p className="deck-workspace-status">Review your pending import in Text and import before saving.</p>}
       <div className="deck-workspace-content" data-overview={Boolean(revision || entries.length)}>
-        {view === "visual" ? <DeckEditor entries={entries} cardRefs={{}} cardDetails={details} onChange={setEntries} browseControls
+        {view === "visual" ? <DeckEditor entries={entries} cardRefs={{}} cardDetails={details} onChange={setEntries} browseControls deckFormat={format}
           selectionStorageKey={initial && !archived ? "quorune:deck-selection:v1:" + guestId + ":" + initial.summary.id : undefined}
           rulesReviewRows={rulesReviewRows} rulesFocus={rulesFocus?.snapshot === snapshot ? rulesFocus : undefined}
           onRulesFocused={() => setRulesFocus(undefined)}
@@ -604,11 +616,7 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
                 ? replace ? "Draft contents replaced." : "Imported entries added."
                 : "Deck imported.");
             }} />}
-        {Boolean(revision || entries.length) && <DeckWorkspaceOverview entries={entries} details={details} check={check} checking={checkingImport}
-          checkProblem={importCheckError?.snapshot === snapshot ? importCheckError.message : undefined} onReviewRow={(index) => {
-          setRulesFocus({ index, snapshot });
-          setView("visual");
-        }} />}
+        {Boolean(revision || entries.length) && <DeckWorkspaceOverview entries={entries} details={details} />}
       </div>
     </fieldset>
     {view === "visual" && revision && !archived && !contentDirty &&

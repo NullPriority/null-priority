@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,8 +10,10 @@ from unittest.mock import patch
 from common import ROOT, keep_all, load_assets, register_current_fixture_programs
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune import CommanderSession, GameConfig, oracle_ir as oracle_ir_owner, preflight as preflight_owner
+from quorune.card_programs import CardProgram
+from quorune.card_programs.adapters import with_checked_source_residuals
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
 from quorune.engine import GameRuleError
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import register_generated_programs
@@ -24,7 +27,9 @@ from quorune.report import derive_review
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import _VALIDATION_REGISTRY
 from quorune.semantics import SemanticProgram, SemanticRegistry
+from quorune.triggered_mana_model import FIXED_TRIGGERED_MANA_EVENT
 from scripts.build_test_database import build_fixture_database
+from server.deck_readiness import assess_deck, compact_deck_preflight
 
 
 class SemanticPreflightV2Tests(unittest.TestCase):
@@ -35,6 +40,125 @@ class SemanticPreflightV2Tests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.db.close()
+
+    def test_deck_admission_requires_each_printed_trigger(self):
+        caged_sun_id = "09b895ff-e729-48d1-bfc1-ea5fd7adda6a"
+        caged_sun = {
+            "oracle_id": caged_sun_id,
+            "name": "Caged Sun",
+            "type_line": "Artifact",
+            "mana_cost": "{6}",
+            "cmc": 6,
+            "oracle_text": (
+                "As this artifact enters, choose a color.\n"
+                "Creatures you control of the chosen color get +1/+1.\n"
+                "Whenever a land's ability causes you to add one or more mana of the chosen "
+                "color, add an additional one mana of that color."
+            ),
+            "produced_mana": ["W", "U", "B", "R", "G"],
+            "layout": "normal",
+            "legalities": {"commander": "legal"},
+        }
+        mixed = {
+            **caged_sun,
+            "oracle_id": "656e785a-e094-4860-89ad-62e668423f46",
+            "name": "Mixed Event Test Artifact",
+            "oracle_text": (
+                "When this artifact enters, draw a card.\n"
+                "When this artifact enters, a player secretly chooses a new starting player."
+            ),
+            "produced_mana": [],
+        }
+        with TemporaryDirectory() as tmp:
+            fixture = Path(tmp, "trigger-gaps.json")
+            fixture.write_text(
+                json.dumps({
+                    "schema_version": 1,
+                    "cards": [caged_sun, mixed],
+                    "rulings": [{
+                        "oracle_id": caged_sun_id,
+                        "published_at": "2022-06-10",
+                        "source": "wotc",
+                        "comment": (
+                            "An ability that triggers from the resolution of an activated mana "
+                            "ability is also a mana ability. This means that if the land's ability "
+                            "that caused you to add mana was an activated mana ability, Caged Sun's "
+                            "triggered ability won't use the stack and can't be responded to."
+                        ),
+                    }],
+                }),
+                encoding="utf-8",
+            )
+            database = Path(tmp, "trigger-gaps.sqlite3")
+            build_fixture_database(
+                [ROOT / "tests/fixtures/source-chosen-tap-mana-cards.json", fixture], database,
+            )
+            db = CardDatabase(database)
+            with db:
+                commander = "Isamaru, Hound of Konda"
+                for name, residual_line, supported_event in (
+                    ("Gauntlet of Power", None, FIXED_TRIGGERED_MANA_EVENT),
+                    (caged_sun["name"], 3, "characteristics.evaluate"),
+                    (mixed["name"], 2, "permanent.enter.self"),
+                ):
+                    with self.subTest(card=name):
+                        deck = DeckDefinition("Trigger coverage", [
+                            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 98),
+                            DeckEntry(name),
+                        ], [commander])
+                        self.assertEqual([], DeckLoader(db).validate_commander_deck(deck))
+                        checked = {}
+                        registry = SemanticRegistry()
+                        report = assess_deck(db, deck, registry=registry, checked_card_programs=checked)
+                        row = next(row for row in report["cards"] if row["name"] == name)
+                        binding = row["card_program_runtime_binding"]
+                        card_program = checked[row["oracle_id"]]
+                        self.assertEqual(registry.card_program_for_oracle(row["oracle_id"]), card_program)
+                        self.assertIn(supported_event, [ability.event for ability in card_program.abilities])
+                        self.assertEqual((), card_program.residuals)
+                        ready = residual_line is None
+                        self.assertEqual(ready, row["oracle_ir"]["covered_by_existing_trusted_runtime"])
+                        self.assertEqual(ready, row["card_program_strict_capability_ready"])
+                        self.assertEqual(ready, report["oracle_residual_gate_pass"])
+                        self.assertEqual(ready, report["card_rules_ready"])
+                        self.assertEqual(ready, report["compatibility_ready"])
+                        self.assertFalse(report["trusted_only_ready"])
+                        present = compact_deck_preflight(report)
+                        self.assertEqual(ready, present["card_behavior_ready"])
+                        if ready:
+                            self.assertEqual("fully_playable", row["status"])
+                            self.assertEqual(card_program.fingerprint, row["card_program_fingerprint"])
+                        else:
+                            self.assertEqual("partial", row["status"])
+                            self.assertEqual(["triggered_ability"], row["unresolved"])
+                            self.assertEqual([name], report["oracle_ir_uncovered_residual_cards"])
+                            residual, = row["oracle_ir"]["material_residuals"]
+                            self.assertEqual(residual_line, residual["source_line"])
+                            self.assertIn("trust_basis:unresolved", binding["blockers"])
+                            self.assertIn(
+                                f"program:{row['oracle_id']}:trust_basis:unresolved",
+                                report["match_trust_closure"]["compatibility_blockers"],
+                            )
+                            self.assertEqual([{
+                                "name": name,
+                                "reasons": ["Triggered ability needs additional rules support"],
+                            }], present["affected_cards"])
+                            ir = oracle_ir_owner.compile_oracle_card(
+                                db.lookup(name),
+                                capability_registry=load_default_capability_registry(),
+                                capability_profile="commander_review",
+                            )
+                            source_residual, = ir.material_residuals
+                            assessed = with_checked_source_residuals(card_program, [("front", source_residual)])
+                            self.assertEqual(assessed.fingerprint, row["card_program_fingerprint"])
+                            self.assertEqual(assessed, CardProgram.from_dict(assessed.to_dict()))
+                            stale = with_checked_source_residuals(assessed, [
+                                ("front", replace(source_residual, reason="Earlier diagnostic")),
+                            ])
+                            self.assertEqual("Earlier diagnostic", stale.residuals[0]["reason"])
+                            self.assertEqual(assessed, with_checked_source_residuals(
+                                stale, [("front", source_residual)],
+                            ))
 
     def test_generated_static_coverage_requires_trusted_matching_source(self):
         from dataclasses import replace

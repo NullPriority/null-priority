@@ -178,7 +178,27 @@ impl SagaLoreReward {
     }
 }
 
+#[pyfunction]
+fn native_saga_budgeted_graveyard_return_source(body: &str) -> Option<String> {
+    const PREFIX: &str = concat!(
+        "return any number of target creature cards with total mana value 6 or less ",
+        "from your graveyard to the battlefield. exile "
+    );
+    const SUFFIX: &str = ", then return it to the battlefield (front face up).";
+    let material = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    let lowered = material.to_ascii_lowercase();
+    let source = lowered.strip_prefix(PREFIX)?.strip_suffix(SUFFIX)?;
+    if source.trim() != source || source.is_empty() {
+        return None;
+    }
+    Some(material[PREFIX.len()..PREFIX.len() + source.len()].to_owned())
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_saga_budgeted_graveyard_return_source,
+        module
+    )?)?;
     module.add_class::<SagaLoreReward>()?;
     module.add_function(wrap_pyfunction!(native_saga_lore_reward_text, module)?)?;
     module.add_function(wrap_pyfunction!(native_can_harvest_saga_lore, module)?)?;

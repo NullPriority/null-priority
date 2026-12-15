@@ -1113,7 +1113,14 @@ def active_fixed_spell_cost_reductions(
                     )
                 reductions.append(spec)
     from ..rules.eminence_subtype_costs import active_reductions as active_eminence_reductions
-    return tuple(reductions) + active_eminence_reductions(host,seat,card,row,face_down_method=face_down_method) + active_next_spell_cost_reductions(host,seat,card,cast_type_line,face_down_method)
+    from .static_cast_rules import active_first_creature_cost_reductions
+
+    return (
+        tuple(reductions)
+        + active_eminence_reductions(host, seat, card, row, face_down_method=face_down_method)
+        + active_next_spell_cost_reductions(host, seat, card, cast_type_line, face_down_method)
+        + active_first_creature_cost_reductions(host, seat, row)
+    )
 
 
 __all__ = [

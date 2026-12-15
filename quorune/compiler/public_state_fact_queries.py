@@ -380,6 +380,13 @@ def fixed_public_fact_condition(
     normalized = " ".join(text.strip().rstrip(".").split())
     if normalized.casefold() in {"you've committed a crime this turn",'you have committed a crime this turn'}:
         return _condition(FixedPublicStateFact.CONTROLLER_COMMITTED_CRIME_THIS_TURN)
+    shared = re.fullmatch(
+        r"you control (?P<n>two|three|four|five|[1-9][0-9]*) or more creatures that share a creature type",
+        normalized, re.IGNORECASE,
+    )
+    if shared:
+        return _condition(FixedPublicStateFact.CONTROLLER_LARGEST_CREATURE_TYPE_GROUP,
+                          amount=_amount(shared["n"]))
     common = re.fullmatch(r'(?P<color>white|blue|black|red|green) is the most common color among all permanents or is tied for most common', normalized, re.I)
     if common is not None:
         return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,

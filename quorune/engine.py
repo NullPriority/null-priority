@@ -1609,6 +1609,7 @@ class CommanderEngine(
         }
 
     def _mulligan_hand_payload(self, seat: str) -> dict[str, Any]:
+        from .rules.mulligan_redraw import mulligan_policy
         player = self.state.players[seat]
         free = self.state.config.effective_free_mulligans(len(self.seats))
         next_mulligans = player.mulligans_taken + 1
@@ -1619,6 +1620,9 @@ class CommanderEngine(
                 {"id": self.state.cards[oid].ref, "name": self.state.cards[oid].printed_name}
                 for oid in player.zones["hand"]
             ],
+            **({"bottom_on_keep": player.mulligan_penalty,
+                "mulligan_reason_required": self.state.config.realistic_mulligan_guard}
+               if self.state.config.mulligan_bottom_on_keep_version else {}),
             "hand_size": len(player.zones["hand"]),
             "mulligans_taken": player.mulligans_taken,
             "free_mulligans": free,
@@ -1628,13 +1632,7 @@ class CommanderEngine(
                 "bottom": next_penalty,
                 "resulting_hand_size": self.state.config.opening_hand_size - next_penalty,
             },
-            "decision_policy": (
-                "KEEP any functional hand after the free redraw. Do not chase an ideal seven: "
-                "rejecting this hand means selecting the next opener from seven and immediately "
-                f"bottoming {next_penalty}, for a {self.state.config.opening_hand_size - next_penalty}-card keep."
-                if after_free
-                else "This is the multiplayer free-mulligan decision. Mulligan only for a materially better chance at a functional opener, not a perfect one."
-            ),
+            "decision_policy": mulligan_policy(self.state.config, after_free, next_penalty),
         }
 
     def _issue_mulligan_declaration(
@@ -1677,6 +1675,9 @@ class CommanderEngine(
 
         seat = actor_list[index]
         actions = ["keep", "mulligan"]
+        if (self.state.config.mulligan_bottom_on_keep_version
+                and self.state.players[seat].mulligan_penalty >= self.state.config.opening_hand_size):
+            actions = ["keep"]
         continuation = {
             "round": round_no,
             "actors": actor_list,
@@ -1715,7 +1716,12 @@ class CommanderEngine(
             )
             return
 
-        if action == "keep":
+        if action == "keep" and self.state.config.mulligan_bottom_on_keep_version and player.mulligan_penalty:
+            from .rules.mulligan_redraw import issue_bottom_choices
+            issue_bottom_choices(self, [seat], after_keep=decision.continuation)
+            return
+
+        if action in ("keep", "bottom"):
             player.kept_hand = True
             player.mulligan_status = "kept"
             self._log(
@@ -1768,7 +1774,7 @@ class CommanderEngine(
         )
 
     def _perform_mulligan_redraws(self, mulliganers: list[str]) -> None:
-        """Apply every declared mulligan before asking for private bottom choices."""
+        """Redraw together. Older records bottom immediately after each paid redraw."""
 
         free = self.state.config.effective_free_mulligans(len(self.seats))
         bottomers: list[str] = []
@@ -1780,7 +1786,8 @@ class CommanderEngine(
             player.mulligans_taken += 1
             player.mulligan_penalty = max(0, player.mulligans_taken - free)
             self.draw(seat, self.state.config.opening_hand_size, reason="mulligan", private=True)
-            player.mulligan_status = "bottoming" if player.mulligan_penalty else "pending"
+            bottom_now = player.mulligan_penalty and not self.state.config.mulligan_bottom_on_keep_version
+            player.mulligan_status = "bottoming" if bottom_now else "pending"
             self._log(
                 seat,
                 "mulligan.redraw",
@@ -1789,27 +1796,12 @@ class CommanderEngine(
                 importance=2,
                 changed_players=[seat],
             )
-            if player.mulligan_penalty:
+            if bottom_now:
                 bottomers.append(seat)
 
         if bottomers:
-            self.permissions.issue(
-                kind="mulligan.bottom",
-                role="pilot",
-                actors=bottomers,
-                allowed_actions=["bottom"],
-                payload_by_actor={
-                    seat: {
-                        "count": self.state.players[seat].mulligan_penalty,
-                        "hand": [
-                            {"id": self.state.cards[oid].ref, "name": self.state.cards[oid].printed_name}
-                            for oid in self.state.players[seat].zones["hand"]
-                        ],
-                    }
-                    for seat in bottomers
-                },
-                simultaneous=True,
-            )
+            from .rules.mulligan_redraw import issue_bottom_choices
+            issue_bottom_choices(self, bottomers)
             return
         if all(player.kept_hand for player in self.state.players.values()):
             self._start_game()
@@ -1847,6 +1839,9 @@ class CommanderEngine(
                 changed_objects=resolved,
                 changed_players=[seat],
             )
+        if self.state.config.mulligan_bottom_on_keep_version:
+            self._complete_mulligan_declaration(decision)
+            return
         self._issue_mulligan_declaration()
 
     # ------------------------------------------------------------------
@@ -1907,11 +1902,11 @@ class CommanderEngine(
     def _clear_mana(self, *, reason: str) -> None:
         from .rules.step_mana_retention import current_mana_retention
 
-        retention = current_mana_retention(self)
+        retention, converting = current_mana_retention(self)
         for seat, player in self.state.players.items():
             clear_mana_undo_stack(player.stats)
             lost = clear_step_mana(
-                player, phase=self.state.phase, step=self.state.step,
+                player, phase=self.state.phase, step=self.state.step, convert_loss=seat in converting,
                 preserve_colors=retention.get(seat, ()), turn_sequence=self.state.turn_sequence,
             )
             if lost:
@@ -2298,7 +2293,7 @@ class CommanderEngine(
     def _pass_priority(self, seat: str, *, automatic: bool = False) -> None:
         self.turn_priority.pass_priority(seat, automatic=automatic)
 
-    def pump(self, *, max_transitions: int = 1000) -> None:
+    def pump(self, *, max_transitions: int | None = None) -> None:
         """Run deterministic system transitions until an external decision is needed."""
         self.turn_priority.pump(max_transitions=max_transitions)
 
@@ -2496,8 +2491,10 @@ class CommanderEngine(
         self,
         seat: str,
         card: CardInstance,
+        *,
+        land_face: Mapping[str, Any] | None = None,
     ) -> bool:
-        return compiled_land_play_permission(self, seat, card)
+        return compiled_land_play_permission(self, seat, card, land_face=land_face)
 
     @staticmethod
     def _land_play_faces(record: CardRecord) -> list[dict[str, Any] | None]:
@@ -2576,7 +2573,7 @@ class CommanderEngine(
             raise GameRuleError(f"{card.printed_name} is not a land")
         if resolving is None and not land_play_timing_matches(timing, card, record, face):
             self._sorcery_timing(seat)
-        if resolving is None and not self._compiled_land_play_permission(seat, card):
+        if resolving is None and not self._compiled_land_play_permission(seat, card, land_face=face):
             raise GameRuleError(
                 f"Playing {card.printed_name} from {card.zone} is not "
                 "authorized by a compiled zone permission."
@@ -4574,24 +4571,7 @@ class CommanderEngine(
             *((predicate.stat,) if predicate.stat is not None else ()),
             *predicate.additional_stats,
         ):
-            left = self._numeric_stat(
-                card.object_id, comparison_rule.stat
-            )
-            right = (
-                int(comparison_rule.value or 0)
-                if comparison_rule.operand == "fixed"
-                else self._numeric_stat(
-                    source.object_id, comparison_rule.stat
-                )
-            )
-            comparison = {
-                "eq": left == right,
-                "lt": left < right,
-                "le": left <= right,
-                "gt": left > right,
-                "ge": left >= right,
-            }[comparison_rule.operator]
-            if not comparison:
+            if not comparison_rule.matches(self, card, source):
                 return False
         return True
 

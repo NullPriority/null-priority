@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..rules.graveyard_card_targets import GraveyardReturnScope, PUBLIC_GRAVEYARD_RETURN_VERSION
+from ..rules.return_controlled_draw import FIELD as CONTROLLED_RETURN_DRAW_FIELD
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .direct_target_fields import validate_direct_target_effect
 from .intents import (
@@ -37,6 +38,10 @@ class ReturnPermanentToOwnerHandHandler:
         effect: Mapping[str, Any],
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
+        if CONTROLLED_RETURN_DRAW_FIELD in effect and (
+            type(effect[CONTROLLED_RETURN_DRAW_FIELD]) is not int or effect[CONTROLLED_RETURN_DRAW_FIELD] != 1
+        ):
+            raise SemanticNodeError("The original controlled-return draw version is unsupported")
         fields = validate_direct_target_effect(
             effect,
             context,
@@ -44,6 +49,7 @@ class ReturnPermanentToOwnerHandHandler:
             reference_field="card",
             family_label="Return-to-hand",
             allow_replacement_selections=True,
+            additional_allowed_fields=(CONTROLLED_RETURN_DRAW_FIELD,),
         )
         return IntentPlan(
             operation=self.operation,
@@ -54,6 +60,7 @@ class ReturnPermanentToOwnerHandHandler:
                     object_ref=fields.object_ref,
                     reason=fields.reason,
                     replacement_selections=fields.replacement_selections,
+                    draw_if_previously_controlled=CONTROLLED_RETURN_DRAW_FIELD in effect,
                 ),
             ),
         )

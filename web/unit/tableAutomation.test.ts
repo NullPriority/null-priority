@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { activationStopSignature, findSafeAutoPass, observePriorityStop, ownSpellResponseHold, priorityActivityHold, priorityHoldForScope,
+import { activationStopSignature, findSafeAutoPass, observePriorityStop, ownSpellResponseHold, immediateCastPass, priorityActivityHold, priorityHoldForScope,
   priorityResponseSignatures, readSourcePriorityYieldOffer, remainsOfCapturedStack, selectedPriorityStop,
-  sourcePriorityYieldStatus, stackItemSignature, turnYieldProgress } from "../src/tableAutomation.ts";
+  sourcePriorityYieldStatus, stackItemSignature, turnYieldProgress, PRIORITY_STOPS, type PriorityStop } from "../src/tableAutomation.ts";
 import { loopFrame, opponentResponded, repeatableOffer } from "../src/loopShortcuts.ts";
 import type { ProjectedView } from "../src/protocol.ts";
+import { DEFAULT_TABLE_PREFERENCES, priorityStopsForTurn } from "../src/tablePreferences.ts";
 
 test("a public trace does not change the captured stack's priority signature", () => {
   const item = { id: "S3", kind: "activated_ability", ctl: "A", targets: ["B2"] };
@@ -129,6 +130,54 @@ test("priority stops hold only the selected timing window, including the distinc
   assert.equal(selectedPriorityStop("ending", "cleanup", false, 0, ["before_my_turn"], true), undefined);
 });
 
+test("global and active-seat priority stop scopes cover the supported Magic windows", () => {
+  const windows: Record<PriorityStop, readonly [phase: string, step: string, firstStrike?: boolean, damageStep?: number]> = {
+    upkeep: ["beginning", "upkeep"],
+    draw: ["beginning", "draw"],
+    precombat_main: ["precombat_main", "main"],
+    combat: ["combat", "beginning_combat"],
+    beginning_combat: ["combat", "beginning_combat"],
+    declare_attackers: ["combat", "declare_attackers"],
+    declare_blockers: ["combat", "declare_blockers"],
+    first_strike_damage: ["combat", "combat_damage", true, 1],
+    combat_damage: ["combat", "combat_damage", true, 2],
+    end_combat: ["combat", "end_combat"],
+    postcombat_main: ["postcombat_main", "main"],
+    end_step: ["ending", "end_step"],
+    before_my_turn: ["ending", "end_step"],
+    cleanup: ["ending", "cleanup"],
+  };
+  for (const { id } of PRIORITY_STOPS) {
+    const [phase, step, firstStrike = false, damageStep = 0] = windows[id];
+    const global = { ...DEFAULT_TABLE_PREFERENCES, priorityStops: [id], seatPriorityStops: {} };
+    const evaluate = (stops: readonly PriorityStop[], nextIsMine = false) => selectedPriorityStop(
+      phase, step, firstStrike, damageStep, stops, nextIsMine,
+    );
+    if (id === "before_my_turn") {
+      assert.equal(evaluate(priorityStopsForTurn(global, "B")), undefined);
+      assert.equal(evaluate(priorityStopsForTurn(global, "B"), true), "End step before your turn");
+    } else {
+      const globalHold = evaluate(priorityStopsForTurn(global, "C"));
+      const scoped = { ...global, priorityStops: [], seatPriorityStops: { B: [id] } };
+      assert.ok(globalHold, id);
+      assert.equal(evaluate(priorityStopsForTurn(scoped, "B")), globalHold, id);
+      assert.equal(evaluate(priorityStopsForTurn(scoped, "C")), undefined, id);
+    }
+  }
+  assert.equal(selectedPriorityStop("combat", "declare_attackers", false, 0, ["declare_attackers"], false, false), undefined);
+  assert.equal(selectedPriorityStop("combat", "declare_attackers", false, 0, ["combat"], false, false), "After attackers are declared");
+});
+
+test("auto-mana ignores only tap-only mana colour choices", () => {
+  const pass = { action: "pass" };
+  const mana = { action: "activate", mana_ability: true, cost_summary: { tap: true },
+    form: { v: 1, fields: [{ name: "mana_output" }] } };
+  assert.equal(findSafeAutoPass([pass, mana], { autoMana: true }), pass);
+  assert.equal(findSafeAutoPass([pass, mana], { autoMana: false }), null);
+  assert.equal(findSafeAutoPass([pass, { ...mana, cost_summary: { life: 1 } }], { autoMana: true }), null);
+  assert.equal(findSafeAutoPass([pass, { ...mana, form: { v: 1, fields: [{ name: "target" }] } }], { autoMana: true }), null);
+});
+
 test("optional-activation auto-pass leaves spell, land, and manual mana responses available", () => {
   const pass = { action: "pass" };
   const activation = { action: "activate", id: "activate:lantern", cost_summary: { sacrifice: true } };
@@ -163,6 +212,17 @@ test("routine mana can pass the active main without passing a strategic mana cho
   assert.equal(findSafeAutoPass([pass, mana, { action: "play_land" }]), null);
   assert.equal(findSafeAutoPass([pass, { ...mana, form: { fields: [] } }]), null);
   assert.equal(findSafeAutoPass([pass, { ...mana, cost_summary: { sac_self: 1 } }]), null);
+});
+
+test("immediate passes require auto-pass and an exact own cast receipt", () => {
+  const move = {action:"cast", receipt:"accepted", revision:12};
+  const spell = {kind:"spell", ctl:"A"};
+  assert.equal(immediateCastPass(true,"A",spell,12,move),true);
+  assert.equal(immediateCastPass(false,"A",spell,12,move),false);
+  assert.equal(immediateCastPass(true,"B",spell,12,move),false);
+  assert.equal(immediateCastPass(true,"A",spell,13,move),false);
+  assert.equal(immediateCastPass(true,"A",spell,12,{...move,receipt:"rejected"}),false);
+  assert.equal(immediateCastPass(true,"A",{...spell,kind:"triggered_ability"},12,move),false);
 });
 
 test("a represented response to your own spell stays available", () => {
@@ -235,4 +295,47 @@ test("source yield requires the same opaque owner scope and passive exact top wi
   assert.equal(sourcePriorityYieldStatus(id, { id, targeted: true }, "priority", [pass]), "targeted");
   assert.equal(sourcePriorityYieldStatus(id, offer, "semantic.target", []), "choice");
   assert.equal(sourcePriorityYieldStatus(id, offer, "priority", [pass, { action: "activate" }]), "response");
+});
+
+
+import {responseIntent, responseWindow} from "../src/table/responseIntent.ts";
+
+test("queued removal only consumes the owner's fresh priority offer and expires at turn end", () => {
+  const spell={id:"A1",incarnation:5,cid:"bolt",t:"Instant",n:"Lightning Bolt"};
+  const state={turn:{seq:5},players:{A:{hand:[spell]}},stack:[]};
+  const v={state,definitions:{},principal:"pilot:A",decision:null} as unknown as import("../src/protocol.ts").ProjectedView;
+  const q=responseIntent(v,"game1",spell)!;
+  assert.ok(q);
+  assert.equal(responseIntent(v,"game1",{...spell,t:"Sorcery"}),undefined);
+  assert.ok(responseIntent(v,"game1",{...spell,t:"Creature",k:["Flash"]}));
+  assert.equal(responseIntent({...v,principal:"spectator"},"game1",spell),undefined);
+  const cast={id:"cast:A1",card:"A1",action:"cast"};
+  const decision={kind:"priority",id:"decision",cap:"fresh",legal_actions:[cast],actor:"B",allow:["pass","cast"],ctx:{},sim:0};
+  const offered={...v,decision};
+  assert.deepEqual(responseWindow(offered,"game1",q)?.offers,[]);
+  assert.equal(responseWindow(offered,"game2",q),undefined);
+  decision.actor="A";
+  assert.deepEqual(responseWindow(offered,"game1",q)?.offers,[cast]);
+  assert.equal(responseWindow({...offered,state:{...state,stack:[{id:"S1"}]}},"game1",q)?.changed,true);
+  assert.equal(responseWindow({...offered,state:{...state,turn:{seq:6}}},"game1",q),undefined);
+  spell.incarnation++;
+  assert.equal(responseWindow(offered,"game1",q),undefined);
+});
+
+test("queued activation rejects another ability, revoked text, lost control and a hidden source", () => {
+  const card={id:"A2",n:"Archivist",incarnation:2,t:"Creature",fd:0,activation_rows:[{ref:"draw",text:"Draw a card."}]};
+  const state={turn:{seq:3},players:{A:{bf:[card]}},stack:[]};
+  const action={id:"activate:A2:draw",source:"A2",ability:"draw",action:"activate"};
+  const v={state,definitions:{},principal:"pilot:A",decision:{kind:"priority",actor:"A",cap:"current",legal_actions:[
+    {...action,ability:"scry"},action]}} as unknown as import("../src/protocol.ts").ProjectedView;
+  const q=responseIntent(v,"room",card,"draw")!;
+  assert.deepEqual(responseWindow(v,"room",q)?.offers,[action]);
+  assert.equal(responseWindow({...v,principal:"pilot:B"},"room",q),undefined);
+  card.fd=1;
+  assert.equal(responseWindow(v,"room",q),undefined);
+  card.fd=0;
+  card.activation_rows[0].text="Discard a card.";
+  assert.equal(responseWindow(v,"room",q),undefined);
+  card.activation_rows=[];
+  assert.equal(responseWindow(v,"room",q),undefined);
 });

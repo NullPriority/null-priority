@@ -1,6 +1,7 @@
 """Exact public activation occurrence and optional paid copy result."""
 
 from . import regex_working_set as re
+from ..native_rules import native
 from .fixed_public_event_trigger_bindings import _spec
 from ..rules.nonmana_activation_copy_model import ABILITY_ACTIVATION_COPY_CAPABILITY, ABILITY_ACTIVATION_COPY_EVENT
 from ..fixed_effect_payment import FIXED_EFFECT_PAYMENT_MECHANIC
@@ -10,6 +11,10 @@ from ..rules.nonmana_activation_copy import (
     nonmana_activation_condition, nonmana_activation_copy_payment,
     QUALIFIED_NONMANA_ACTIVATION_CAPABILITY, QUALIFIED_NONMANA_TEMPLATE,
     qualified_nonmana_activation_condition, qualified_nonmana_activation_pump,
+    OPPOSING_NONMANA_DRAW_CAPABILITY, OPPOSING_NONMANA_DRAW_TEMPLATE, OPPOSING_NONMANA_DRAW_VARIANT,
+    opposing_nonmana_draw_condition, opposing_nonmana_draw_effect,
+    OPPOSING_NONMANA_DAMAGE_CAPABILITY, OPPOSING_NONMANA_DAMAGE_TEMPLATE, OPPOSING_NONMANA_DAMAGE_VARIANT,
+    OPPOSING_NONMANA_DAMAGE_DEPENDENCIES, opposing_nonmana_damage_condition, opposing_nonmana_damage_effect,
 )
 
 VARIANT = "controller_pays_to_copy_nonmana_activation"
@@ -20,6 +25,8 @@ ATTACHED_BODY = "copy that ability. You may choose new targets for the copy."
 ATTACHED_TEMPLATE = "fixed-equipped-creature-nonmana-activation-copy-v1"
 QUALIFIED_VARIANT = "controller_activates_artifact_or_creature_nonmana_ability"
 QUALIFIED_BODY = "this creature gets +1/+1 until end of turn."
+OPPOSING_DRAW_BODY = "you may draw a card."
+OPPOSING_DAMAGE_BODY = "this creature deals 2 damage to that player."
 QUALIFIED_TRIGGER = re.compile(
     r"Whenever you activate an ability of an artifact or creature that isn't a mana ability, " + re.escape(QUALIFIED_BODY),
     re.IGNORECASE,
@@ -27,6 +34,15 @@ QUALIFIED_TRIGGER = re.compile(
 
 
 def nonmana_activation_copy_binding(text):
+    if native.native_opponent_battlefield_nonmana_activation_damage(text):
+        return _spec(ABILITY_ACTIVATION_COPY_EVENT, OPPOSING_NONMANA_DAMAGE_VARIANT, OPPOSING_DAMAGE_BODY,
+                     OPPOSING_NONMANA_DAMAGE_TEMPLATE, "trigger-event-normalized-public-action",
+                     condition=opposing_nonmana_damage_condition(),
+                     capabilities=(OPPOSING_NONMANA_DAMAGE_CAPABILITY, *OPPOSING_NONMANA_DAMAGE_DEPENDENCIES))
+    if native.native_opponent_creature_or_land_nonmana_draw(text):
+        return _spec(ABILITY_ACTIVATION_COPY_EVENT, OPPOSING_NONMANA_DRAW_VARIANT, OPPOSING_DRAW_BODY,
+                     OPPOSING_NONMANA_DRAW_TEMPLATE, "trigger-event-normalized-public-action",
+                     condition=opposing_nonmana_draw_condition(), capabilities=(OPPOSING_NONMANA_DRAW_CAPABILITY,))
     attached_prefix = "Whenever an ability of equipped creature is activated, if it isn't a mana ability, "
     if re.fullmatch(re.escape(attached_prefix + ATTACHED_BODY), text.replace("’", "'"), re.IGNORECASE):
         return _spec(ABILITY_ACTIVATION_COPY_EVENT, ATTACHED_VARIANT, ATTACHED_BODY, ATTACHED_TEMPLATE,
@@ -45,6 +61,11 @@ def nonmana_activation_copy_binding(text):
 
 
 def nonmana_activation_copy_result(binding, body):
+    if binding.variant == OPPOSING_NONMANA_DAMAGE_VARIANT and body == OPPOSING_DAMAGE_BODY:
+        return OPPOSING_NONMANA_DAMAGE_TEMPLATE, (opposing_nonmana_damage_effect(),), None, ("cr-120-damage",)
+    if binding.variant == OPPOSING_NONMANA_DRAW_VARIANT and body == OPPOSING_DRAW_BODY:
+        return (OPPOSING_NONMANA_DRAW_TEMPLATE, (opposing_nonmana_draw_effect(),), None,
+                ("fixed-optional-effect-choice", "cr-121-drawing-a-card"))
     if binding.variant == ATTACHED_VARIANT and body == ATTACHED_BODY:
         return ATTACHED_TEMPLATE, (attached_activation_copy_effect(),), None, (ATTACHED_ACTIVATION_COPY_MECHANIC,)
     if binding.variant == QUALIFIED_VARIANT and body == QUALIFIED_BODY:

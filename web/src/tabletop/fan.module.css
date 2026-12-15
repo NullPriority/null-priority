@@ -1,0 +1,366 @@
+.fan, .slots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.fan {
+  z-index: 4;
+}
+
+.slot {
+  position: absolute;
+  display: block;
+  appearance: none;
+  pointer-events: auto;
+  touch-action: none;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  transform: none;
+  transition: none;
+  cursor: pointer;
+  overflow: visible;
+}
+
+.slot:hover:not(:disabled), .slot:focus, .slot:active:not(:disabled) {
+  border: 0;
+  background: transparent;
+  transform: none;
+}
+
+.reflow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.face {
+  position: absolute;
+  left: var(--face-x);
+  top: var(--face-y);
+  display: block;
+  width: var(--face-width);
+  height: var(--face-height);
+  transform-origin: top center;
+  transform: translate(-50%, 0) translate(var(--shift-x), var(--shift-y)) rotate(var(--angle)) scale(var(--scale));
+  border-radius: 7px;
+  box-shadow: 0 3px 6px #02060bcc;
+  transition: transform 165ms cubic-bezier(.2,.82,.3,1), box-shadow 165ms ease;
+}
+
+.fan[data-live-hand]:not([data-sweeping]) .slot:not([data-raised]) {
+  pointer-events: none;
+}
+.fan[data-live-hand]:not([data-sweeping]) .slot:not([data-dragging]) .face {
+  pointer-events: auto;
+}
+.fan[data-live-hand] .face {
+  border: 1px solid #bf9e6a;
+  box-shadow: 0 0 4px #edc88b55, 0 3px 6px #02060bcc;
+}
+
+.slot[data-raised] .face {
+  outline: 2px solid #edc88b;
+  box-shadow: 0 0 11px #edc88b88, 0 10px 24px #02060be0;
+  pointer-events: auto;
+}
+
+.fan[data-live-hand] .face {
+  transition:transform 250ms cubic-bezier(.26,.46,.31,1),box-shadow 185ms ease;
+  backface-visibility:hidden;
+}
+.fan[data-live-hand] .slot[data-raised] .face{
+  transition:transform 290ms cubic-bezier(.25,.37,.26,1),box-shadow 220ms ease;
+  box-shadow:0 16px 35px #010810b5,0 0 12px #edc88b8c;
+}
+.fan[data-live-hand] .slot[data-shoulder] .face{
+  transition:transform 255ms cubic-bezier(.21,.49,.23,1),box-shadow 165ms ease;
+}
+.fan[data-live-hand] .slot[data-dragging] .face,
+.slot[data-dragging] .face {
+  transition: none;
+  pointer-events: none;
+}
+
+.slot[data-drop-ready] .face {
+  outline: 2px solid #8ceafe;
+  box-shadow: 0 0 14px #48bdffa6, 0 9px 20px #031b27bd;
+}
+
+.release {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  translate: -50% 0;
+  border: 1px solid #8ceafe;
+  border-radius: 12px;
+  padding: 3px 7px;
+  color: #e7faff;
+  background: #08202df5;
+  font: 650 11px/1.15 system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.slot[data-reordering] .release {
+  background: #12272b;
+  border-color: #ecc888;
+  color: #ffedc9;
+}
+.pickNumber {
+  position: absolute;
+  z-index: 4;
+  inset: 4px auto auto 4px;
+  display: grid;
+  place-items: center;
+  min-width: 1.5em;
+  height: 1.5em;
+  border-radius: 50%;
+  background: #9af6da;
+  color: #112c30;
+  box-shadow: 0 1px 4px #041015;
+  font: bold 14px system-ui, sans-serif;
+}
+.fan[data-live-hand] .slot:is([data-latched], [data-hand-choice]) .face {
+  outline: 3px solid #9af6da;
+  outline-offset: 3px;
+}
+.release[data-above] {
+  top: auto;
+  bottom: calc(100% + 26px);
+}
+
+.slot[data-playable] .face {
+  outline: 2px solid #92dfff;
+  box-shadow: 0 0 10px 2px #159de9cf, 0 -3px 24px 3px #007cff8a, 0 4px 8px #02060bd9;
+}
+
+/* Use the same cast cue at rest and lifted. Keep the bright part at the
+   exposed top and left edges so adjacent cards don't borrow the halo. */
+.fan[data-live-hand] .slot[data-castable] .face,
+.slot[data-castable] .face {
+  --aura: var(--meridian-unit, 1px);
+  border-color: #4dbdff;
+  outline: max(2px, calc(2 * var(--aura))) solid #8deaff;
+  box-shadow: 0 0 calc(10 * var(--aura)) calc(2 * var(--aura)) #16afffe0,
+    0 calc(-3 * var(--aura)) calc(24 * var(--aura)) calc(3 * var(--aura)) #007cffaf,
+    0 7px 14px #030b15d6;
+}
+.fan[data-live-hand] .slot[data-castable][data-raised] .face {
+  box-shadow: 0 0 calc(10 * var(--aura)) calc(2 * var(--aura)) #29bcff,
+    0 0 calc(26 * var(--aura)) calc(4 * var(--aura)) #0089ffb0, 0 16px 35px #010810b5;
+}
+.fan[data-live-hand] .slot[data-castable] .manaCost {
+  filter: drop-shadow(0 0 max(2px, calc(3 * var(--aura))) #28b6ff);
+}
+.fan[data-live-hand] .slot[data-castable]:focus-visible .face {
+  outline-offset: 3px;
+  border-color: white;
+}
+
+.slot[aria-pressed="true"] .face {
+  outline: 2px solid #82e5d0;
+  outline-offset: 2px;
+}
+
+.slot:focus-visible .face {
+  outline: 3px solid #f3f1e7;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px #08141e, 0 10px 24px #02060be0;
+}
+
+.slot[data-castable]:focus-visible .face {
+  outline-color: #79d7fc;
+  box-shadow: 0 0 0 5px #f3f1e77a, 0 0 16px #4aabeccc, 0 10px 24px #02060be0;
+}
+
+.faceTags {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% + 3px);
+  left: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  max-width: calc(100% - 8px);
+}
+
+.manaCost {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+  color: #f3f1e7;
+  text-shadow: 0 1px 2px #08141e;
+}
+
+.origin {
+  max-width: calc(100% - 8px);
+  padding: 1px 6px;
+  border: 1px solid #648c8c;
+  border-radius: 3px;
+  background: #08141e;
+  color: #b3f1e4;
+  font: 650 12px/16px system-ui, sans-serif;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.navigation {
+  position: absolute;
+  inset-inline-start: 12px;
+  z-index: 32;
+  color: #b3f1e4;
+  font: 500 12px/16px system-ui, sans-serif;
+}
+
+.navigation[data-fan-compact] { pointer-events: none; }
+.navigation[data-fan-compact] .sectors { flex-wrap: nowrap; }
+.navigation[data-fan-compact] button {
+  min-width: 32px;
+  min-height: 32px;
+  pointer-events: auto;
+}
+.screenReaderOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.sectors {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 225px;
+  margin-top: 4px;
+}
+
+.sectors button {
+  pointer-events: auto;
+  appearance: none;
+  min-height: 36px;
+  min-width: 36px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  border: 1px solid #648c8c;
+  background: #08141e;
+  color: #f3f1e7;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Keep the range above the arrows inside the same two touch targets. */
+:global([data-compact-table]) .navigation[data-fan-navigation="pages"] .sectors {
+  position: relative;
+  width: var(--fan-page-width);
+  gap: 2px;
+  margin: 0;
+}
+:global([data-compact-table]) .navigation[data-fan-navigation="pages"] .sectors button {
+  flex: 1;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 15px 0 0;
+  font-size: 16px;
+}
+:global([data-compact-table]) .navigation[data-fan-navigation="pages"] .sectors > span {
+  position: absolute;
+  inset: 3px 0 auto;
+  color: #e7ebee;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  white-space: nowrap;
+  text-align: center;
+  pointer-events: none;
+  text-shadow: 0 1px 2px #000;
+}
+
+.sectors button:hover:not(:disabled) {
+  background: #1c3940;
+  transform: none;
+}
+
+.sectors button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sectors button:focus-visible {
+  outline: 3px solid #f3f1e7;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .face {
+    transition: none !important;
+  }
+}
+
+.fan[data-reduced-motion] .face {
+  transition: none !important;
+}
+
+@media (forced-colors: active) {
+  .slot:focus-visible .face {
+    outline-color: Highlight;
+  }
+
+  .slot[aria-pressed="true"] .face {
+    border: 2px solid Highlight;
+  }
+}
+
+.sweepTrack {
+  position:absolute;
+  pointer-events:auto;
+  touch-action:none;
+  cursor:ew-resize;
+}
+.fan[data-sweeping] .slots:not(:has([data-dragging])) {clip-path:inset(0);}
+.fan[data-sweeping] .slot:not([data-raised]) .face {
+  transition:transform 165ms cubic-bezier(.22,.56,.25,1),box-shadow 150ms ease;
+}
+.fan[data-sweeping] .slot[data-raised]:not([data-dragging]) .face {
+  transition:transform 215ms cubic-bezier(.21,.49,.29,1);
+}
+/* A long scrub can first mount the selected card above the table. Start
+   newly mounted faces at the strip directly below their true lift point. */
+@starting-style {
+  .fan[data-sweeping] .slot[data-raised]:not([data-dragging]) .face {
+    transform:translate(-50%, 0) translate(var(--shift-x), 0) rotate(0deg) scale(1);
+  }
+}
+.tally {
+  color:#ffebc4;
+  background:#0b1923ef;
+  border:1px solid #857354;
+  border-radius:5px;
+  padding:1px 7px;
+  font:650 11px/15px system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;
+  pointer-events:none;
+  transform:translateX(-50%);
+  position:absolute;
+  z-index:100;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fan[data-sweeping] .slot .face {transition:none !important}
+}

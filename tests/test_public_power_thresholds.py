@@ -88,6 +88,21 @@ class PublicPowerThresholdCompilerTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 witness()
 
+    def test_controlled_attacker_fight_preserves_asymmetric_target_roles(self):
+        from quorune.compiler.creature_power_damage_templates import fixed_creature_power_damage_effect_template
+
+        text = "Target attacking creature you control fights up to one target creature you don't control."
+        result = fixed_creature_power_damage_effect_template(text, card_name="Fixture")
+        self.assertIsNotNone(result)
+        first, second = result.target_schema["groups"]
+        self.assertEqual(("attacking", "you", 1),
+                         (first["combat_state"], first["controller_relation"], first["count"]))
+        self.assertEqual(("opponent", 0, 1), (second["controller_relation"], second["min"], second["max"]))
+        self.assertNotIn("combat_state", second)
+        self.assertIsNone(fixed_creature_power_damage_effect_template(
+            text.replace("attacking", "attacked"), card_name="Fixture",
+        ))
+
 
 class PublicPowerThresholdNativeTests(InheritedNativeFixture, unittest.TestCase):
     end_step = history_controls.PublicHistoryQueryNativeTests.end_step
@@ -139,6 +154,52 @@ class PublicPowerThresholdNativeTests(InheritedNativeFixture, unittest.TestCase)
                     session = self.replay(session, load=True)
                 self.assertIsNone(self.resolve(session))
                 self.assertEqual(4 if mode == "signed" else 3, session.engine._numeric_stat(wardens.object_id, "power"))
+                self.replay(session)
+
+    def test_formidable_fight_uses_declared_attacker_optional_enemy_and_live_threshold(self):
+        # CR 603.4 tests the power sum on both sides of the priority window.
+        # CR 701.14 requires two creatures to fight even when only the first
+        # target was mandatory to announce.
+        for offset, mode in enumerate(("below", "empty", "fight", "response")):
+            with self.subTest(mode=mode):
+                session = self.session(603_697_151 + offset)
+                engine = session.engine
+                source = self.add(engine, "Gimli's Reckless Might")
+                attacker = self.add(engine, "Hill Giant", ref="formidable-attacker")
+                other = self.add(engine, "Hill Giant", ref="formidable-nonattacker")
+                if mode != "below":
+                    self.add(engine, "Grizzly Bears", ref="formidable-threshold")
+                enemy = self.add(engine, "Grizzly Bears", seat="B", ref="formidable-enemy")
+                self.add(engine, "Island", seat="B")
+                response = self.add(engine, "Unsummon", seat="B", zone="hand")
+                self.assert_closed(session, source)
+                self.prepare(session)
+                self.checkpoint(session)
+                self.attack(session, [(attacker, "C")])
+                if mode == "below":
+                    self.assertEqual(0, self.trigger_count(session, source))
+                    self.replay(session)
+                    continue
+                self.until(session, lambda game: game.state.pending_decision.kind == "semantic.target")
+                before = authoritative_state_hash(session.state)
+                opponent = {"group": "opponent", "ref": enemy.ref}
+                rejected = session.act("pilot:A", {"action_id": "choose", "targets": [
+                    {"group": "fighter", "ref": other.ref}, opponent,
+                ]})
+                self.assertFalse(rejected.ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                targets = [{"group": "fighter", "ref": attacker.ref}]
+                if mode != "empty":
+                    targets.append(opponent)
+                self.target(session, "A", targets)
+                if mode == "response":
+                    self.cast_for(session, "B", response, [other.ref])
+                    self.resolve_top(session)
+                    self.assertEqual("hand", session.state.cards[other.object_id].zone)
+                session = self.replay(session, load=True)
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual("graveyard" if mode == "fight" else "battlefield",
+                                 session.state.cards[enemy.object_id].zone)
                 self.replay(session)
 
     def test_actual_total_power_uses_signed_values_for_activation_and_end_step(self):

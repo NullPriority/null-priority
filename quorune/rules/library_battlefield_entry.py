@@ -9,9 +9,14 @@ from ..continuous_effect_state import ResolutionEffectSource, create_resolution_
 from ..entry_counter_model import EffectEntryCounter
 from ..library_battlefield_model import (
     LAND_COUNT_CREATURE_ENTRY_CAPABILITY, LAND_COUNT_CREATURE_ENTRY_VERSION, LIBRARY_SHUFFLE_REMAINDER,
+    PRIVATE_CREATURE_ENTRY_COUNTER_VERSION, RevealedCreatureEntryFollowup,
     PUBLIC_REVEALED_LAND_GRAVEYARD_CAPABILITY, PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION,
     validate_land_count_creature_entry, validate_public_revealed_land_graveyard, validate_random_revealed_creature_entry,
+    validate_private_creature_entry_counter_effect,
 )
+from ..native_rules import native
+from ..public_quantity_reductions import public_mana_value
+from .effect_shape_walkers import nested_effects
 from .library_partition import commit_ordered_library_partition
 from .random_selection import sample_identity_rows
 
@@ -155,6 +160,49 @@ def _validate_public_land_remainder(host, *, actor, player, arrangement, cards, 
             raise LibrarySelectionError("The selected revealed card is not a current land")
 
 
+def _counter_entry_amount(host, *, actor, player, arrangement, cards, stack_ref, looked_are_public, selected_are_public):
+    from .library_selection import LibrarySelectionError
+
+    followup = arrangement.entry_followup
+    if followup is None:
+        return None
+    if actor != player or selected_are_public:
+        raise LibrarySelectionError("Creature entry requires the resolving controller and original visibility")
+    if followup.mana_value_max is None:
+        if not looked_are_public:
+            raise LibrarySelectionError("The revealed entry followup requires its controller's public inspection")
+        return followup.counters
+
+    item = next((value for value in host.state.stack if value.ref == stack_ref), None)
+    program = host.semantics.get(item.semantic_key) if item is not None else None
+    if (item is None or item.controller != actor or item.context.get("currently_resolving") is not True
+            or program is None or not host.semantic_program_is_current_trusted(program)
+            or "counter.producer.effect_entry" not in program.capability_dependencies or looked_are_public):
+        raise LibrarySelectionError("Conditional creature entry requires the original private resolving selection")
+    effects = tuple(effect for effect in nested_effects(program.effects)
+                    if effect.get("op") == "fixed_library_selection"
+                    and effect.get("schema_version") == PRIVATE_CREATURE_ENTRY_COUNTER_VERSION)
+    if len(effects) != 1 or len(arrangement.looked) > effects[0]["look_count"]:
+        raise LibrarySelectionError("The conditional entry lost its original library window")
+    effect, = effects
+    try:
+        validate_private_creature_entry_counter_effect(effect)
+        if RevealedCreatureEntryFollowup.from_dict(effect["entry_followup"]) != followup:
+            raise ValueError("Conditional creature entry changed its original mana value and counter amount")
+        if not arrangement.selected_refs:
+            return None
+        selected, = arrangement.selected_refs
+        creature = cards[selected]
+        data = host._effective_card_data(creature)
+        if not creature.is_card_object or "creature" not in host._type_parts(data.get("type_line") or "")[0]:
+            raise ValueError("Conditional creature entry requires a creature card in the original library window")
+        return native.native_qualified_library_entry_counter_count(
+            public_mana_value(data), followup.mana_value_max, followup.counters,
+        )
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise LibrarySelectionError(str(exc)) from exc
+
+
 def commit_library_battlefield_selection(host,*,actor,player,arrangement,cards,reason,
         source_stack_ref,looked_are_public,selected_are_public,replacement_selections,entry_aura_target_ref=None):
     from ..zone_transitions import ZoneTransitionOwner
@@ -166,17 +214,18 @@ def commit_library_battlefield_selection(host,*,actor,player,arrangement,cards,r
         )
     elif arrangement.remainder_destination not in ("library_bottom", LIBRARY_SHUFFLE_REMAINDER):
         raise LibrarySelectionError("Battlefield selection requires an owned remainder instruction")
-    followup = arrangement.entry_followup
-    if followup is not None and (actor != player or not looked_are_public or selected_are_public):
-        raise LibrarySelectionError("The revealed entry followup requires its controller's public inspection")
+    counters = _counter_entry_amount(
+        host, actor=actor, player=player, arrangement=arrangement, cards=cards, stack_ref=source_stack_ref,
+        looked_are_public=looked_are_public, selected_are_public=selected_are_public,
+    )
     bounded_entry = _publish_bounded_entry_reveal(
         host, actor=actor, player=player, arrangement=arrangement, cards=cards, stack_ref=source_stack_ref,
         selected_are_public=selected_are_public, looked_are_public=looked_are_public,
     )
     changes=tuple((cards[ref].object_id,'battlefield') for ref in arrangement.selected_refs)
     owner = ZoneTransitionOwner(host)
-    entry_counters = ({object_id: (EffectEntryCounter("+1/+1", followup.counters, player, source_stack_ref, "122.6a"),)
-                       for object_id, _ in changes} if followup is not None and followup.counters is not None else None)
+    entry_counters = ({object_id: (EffectEntryCounter("+1/+1", counters, player, source_stack_ref, "122.6a"),)
+                       for object_id, _ in changes} if counters else None)
     moved=owner.move_cards_simultaneously(changes,reason=reason,log=False,
         tapped=arrangement.entry_tapped,
         destination_controllers={object_id:player for object_id,_ in changes},

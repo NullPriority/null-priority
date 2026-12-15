@@ -13,7 +13,7 @@ from ..util import stable_json
 
 
 SPELL_CAST_KEYWORD_CAPABILITY = "trigger.event.spell_cast_keyword"
-CAST_SPELL_KEYWORDS = frozenset({"flying"})
+CAST_SPELL_KEYWORDS = frozenset({"flying", "cascade"})
 SOURCE_KICKED_CAST_CAPABILITY = "trigger.condition.source_spell_kicked"
 SOURCE_KICKED_CAST_CAPABILITIES = (
     SOURCE_KICKED_CAST_CAPABILITY, "trigger.event.normalized_spell_cast", "casting.kicker.fixed_mana",
@@ -622,26 +622,53 @@ def spell_cast_keyword_condition_dependencies(value: Any) -> tuple[str, ...]:
                          for cap in spell_cast_keyword_condition_dependencies(value.get(key))}))
 
 
-def _uses_spell_cast_mana_value_limit(condition):
+def _uses_spell_cast_mana_value_predicate(condition, operator):
     if isinstance(condition, (tuple, list)):
-        return any(_uses_spell_cast_mana_value_limit(child) for child in condition)
+        return any(_uses_spell_cast_mana_value_predicate(child, operator) for child in condition)
     if not isinstance(condition, Mapping):
         return False
     return (
-        condition.get("field") == "mana_value" and condition.get("op") == "lte"
-        or any(_uses_spell_cast_mana_value_limit(condition.get(key)) for key in ("all", "any", "not"))
+        condition.get("field") == "mana_value" and condition.get("op") == operator
+        or any(_uses_spell_cast_mana_value_predicate(condition.get(key), operator) for key in ("all", "any", "not"))
     )
+
+
+def fixed_creature_cast_mana_value_condition(values):
+    if (not isinstance(values, (tuple, list)) or len(values) != 3
+            or any(type(value) is not int or value < 0 for value in values)
+            or tuple(sorted(set(values))) != tuple(values)):
+        raise SpellCastEventError("Fixed mana-value choices require three distinct ordered nonnegative integers")
+    return {"field": "mana_value", "op": "in", "value": list(values)}
+
+
+def _validate_fixed_creature_cast_mana_values(condition):
+    from ..replacement.immutable import thaw_value
+
+    raw = thaw_value(condition)
+    if (not isinstance(raw, dict) or set(raw) != {"all"}
+            or not isinstance(raw["all"], list) or len(raw["all"]) != 3):
+        raise SpellCastEventError("Fixed mana-value choices require the original controlled creature cast")
+    controller, creature, choices = raw["all"]
+    if (controller != {"field": "controller", "op": "eq", "value": "$source.controller"}
+            or creature != {"field": "types", "op": "contains_any", "value": ["creature"]}
+            or not isinstance(choices, dict)
+            or choices != fixed_creature_cast_mana_value_condition(choices.get("value"))):
+        raise SpellCastEventError("Fixed mana-value choices require the original controlled creature cast")
 
 
 def _validate_spell_cast_mana_value_limit(condition):
     if isinstance(condition, Mapping) and set(condition) == {"all"}:
-        clauses = condition["all"]
-        if (
-            not isinstance(clauses, (tuple, list)) or len(clauses) != 2
-            or clauses[0] != {"field": "controller", "op": "ne", "value": "$source.controller"}
-        ):
-            raise SpellCastEventError("Mana-value limit requires one ordinary opponent relation")
-        condition = clauses[1]
+        from ..replacement.immutable import thaw_value
+
+        clauses = thaw_value(condition["all"])
+        opponent = [{"field": "controller", "op": "ne", "value": "$source.controller"}]
+        own_creature = [
+            {"field": "controller", "op": "eq", "value": "$source.controller"},
+            {"field": "types", "op": "contains_any", "value": ["creature"]},
+        ]
+        if not isinstance(clauses, list) or clauses[:-1] not in (opponent, own_creature):
+            raise SpellCastEventError("Mana-value limit requires an opponent spell or a controlled creature spell")
+        condition = clauses[-1]
     if (
         not isinstance(condition, Mapping) or set(condition) != {"field", "op", "value"}
         or (condition["field"], condition["op"]) != ("mana_value", "lte")
@@ -805,7 +832,113 @@ def recheck_source_kicked_cast(context, source_object_id) -> bool:
     return context.get("kicked") is True
 
 
+OFF_TURN_CAST_DAMAGE_CAPABILITY = "trigger.spell_cast.off_turn_caster_damage"
+OFF_TURN_CAST_DAMAGE_TEMPLATE = "off-turn-cast-source-damage-v1"
+OFF_TURN_CAST_DAMAGE_FIELD = "damage_off_turn_cast_controller"
+OFF_TURN_CAST_DAMAGE_DEPENDENCIES = (
+    OFF_TURN_CAST_DAMAGE_CAPABILITY, "trigger.event.normalized_spell_cast", "trigger.effect.fixed_event",
+    "trigger.placement.apnap", "damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki",
+)
+
+
+def off_turn_cast_condition():
+    return {"field": "controller", "op": "ne", "value": "$active_player"}
+
+
+def off_turn_cast_damage_effect():
+    return {"op": "damage", "source": "$source", "target": "$context.controller", "amount": 4,
+            OFF_TURN_CAST_DAMAGE_FIELD: 1}
+
+
+def off_turn_cast_damage_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import FrozenMap
+
+    if (OFF_TURN_CAST_DAMAGE_CAPABILITY not in program.capability_dependencies
+            and not any(OFF_TURN_CAST_DAMAGE_FIELD in effect for effect in program.effects)):
+        return ()
+    if ((program.event, program.active_zone) != ("spell.cast", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(off_turn_cast_condition())
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or len(program.effects) != 1
+            or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"} <= set(program.coverage)
+            or type(program.effects[0].get(OFF_TURN_CAST_DAMAGE_FIELD)) is not int
+            or type(program.effects[0].get("amount")) is not int
+            or FrozenMap(program.effects[0]) != FrozenMap(off_turn_cast_damage_effect())):
+        raise SpellCastEventError("Off-turn caster damage requires the original intervening condition and four damage to the committed caster")
+    return OFF_TURN_CAST_DAMAGE_DEPENDENCIES
+
+
+def is_closed_off_turn_cast_damage_program(program):
+    try:
+        required = off_turn_cast_damage_program_dependencies(program)
+    except (TypeError, ValueError, KeyError):
+        return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)
+
+
+def recheck_off_turn_cast_damage(state, context):
+    caster = context.get("controller")
+    if (context.get("event") != "spell.cast" or type(caster) is not str or caster not in state.players
+            or type(context.get("stack")) is not str or not context["stack"]):
+        raise SpellCastEventError("Off-turn damage lost its original committed cast controller")
+    return caster != state.active_player and state.active_player in state.players
+
+
+OFF_TURN_OPPONENT_TOKEN_CAPABILITY = "trigger.spell_cast.off_turn_opponent_fixed_token"
+OFF_TURN_OPPONENT_TOKEN_TEMPLATE = "off-turn-opponent-cast-elephant-v1"
+OFF_TURN_OPPONENT_TOKEN_DEPENDENCIES = (
+    OFF_TURN_OPPONENT_TOKEN_CAPABILITY, "trigger.event.normalized_spell_cast", "trigger.effect.fixed_event",
+    "trigger.placement.apnap", "token.creation.fixed_definition",
+)
+
+
+def off_turn_opponent_token_condition():
+    return {"all": [
+        {"field": "controller", "op": "ne", "value": "$source.controller"},
+        off_turn_cast_condition(),
+    ]}
+
+
+def off_turn_opponent_token_effect():
+    from ..compiler.token_templates import fixed_token_creation_effect_template
+
+    return dict(fixed_token_creation_effect_template("Create a 3/3 green Elephant creature token.").effect)
+
+
+def _off_turn_opponent_token_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import FrozenMap
+
+    if (OFF_TURN_OPPONENT_TOKEN_CAPABILITY not in program.capability_dependencies
+            and program.provenance.get("template_id") != OFF_TURN_OPPONENT_TOKEN_TEMPLATE):
+        return ()
+    if ((program.event, program.active_zone) != ("spell.cast", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(off_turn_opponent_token_condition())
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or len(program.effects) != 1
+            or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"} <= set(program.coverage)
+            or type(program.effects[0].get("quantity")) is not int
+            or FrozenMap(program.effects[0]) != FrozenMap(off_turn_opponent_token_effect())):
+        raise SpellCastEventError("Off-turn opponent tokens need the exact original opposing cast and fixed result")
+    return OFF_TURN_OPPONENT_TOKEN_DEPENDENCIES
+
+
 def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, ...]:
+    if off_turn_token := _off_turn_opponent_token_program_dependencies(program):
+        if subscriptions is not None:
+            raise SpellCastEventError("Off-turn opponent tokens need exactly one original cast subscription")
+        return off_turn_token
+    if off_turn := off_turn_cast_damage_program_dependencies(program):
+        if subscriptions is not None:
+            raise SpellCastEventError("Off-turn caster damage needs one original cast subscription")
+        return off_turn
+    from .affected_player_discard_capability_shapes import casting_player_discard_program_dependencies
+
+    if casting_player_discard := casting_player_discard_program_dependencies(program):
+        if subscriptions is not None:
+            raise SpellCastEventError("Casting-player discard needs its one ordinary cast subscription")
+        return casting_player_discard
     from .amass_capability_shapes import cast_amass_runtime_dependencies
     from .treasure_paid_cast import treasure_cast_dependencies
     from .paired_kicker_triggers import paired_kicker_trigger_program_dependencies
@@ -885,13 +1018,18 @@ def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, 
     if not cast_conditions:
         return ()
     keywords = spell_cast_keyword_condition_dependencies(cast_conditions)
-    limits = tuple(condition for condition in cast_conditions if _uses_spell_cast_mana_value_limit(condition))
+    choices = tuple(condition for condition in cast_conditions if _uses_spell_cast_mana_value_predicate(condition, "in"))
+    if choices:
+        if subscriptions is not None or program.active_zone != "battlefield":
+            raise SpellCastEventError("Fixed mana-value choices require one original battlefield spell cast")
+        _validate_fixed_creature_cast_mana_values(choices[0])
+    limits = tuple(condition for condition in cast_conditions if _uses_spell_cast_mana_value_predicate(condition, "lte"))
     if limits:
         if program.active_zone != "battlefield":
             raise SpellCastEventError("Mana-value limits require a battlefield source")
         for condition in limits:
             _validate_spell_cast_mana_value_limit(condition)
-    if subscriptions is not None or keywords or limits:
+    if subscriptions is not None or keywords or limits or choices:
         return ("trigger.event.normalized_spell_cast", *keywords)
     return ()
 

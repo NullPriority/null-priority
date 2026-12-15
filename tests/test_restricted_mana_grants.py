@@ -259,6 +259,7 @@ class ExactManaPoolPaymentNativeTests(unittest.TestCase):
         build_fixture_database([fixtures / name for name in (
             "bound-effect-program-cards.json", "restricted-mana-grant-cards.json", "scryfall-exact-lists.json",
             "ability-source-counter-cards.json", "defender-declaration-numeric-cards.json",
+            "scoped-spell-mana-cards.json",
         )], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -270,6 +271,57 @@ class ExactManaPoolPaymentNativeTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.db.close()
         cls.temporary.cleanup()
+
+    def test_subtype_lists_and_type_qualified_mana_keep_the_exact_disjunction(self):
+        from quorune.mana_restrictions import mana_restriction_allows, spell_mana_spend_context
+
+        cases = (
+            ("Fíli and Kíli, Joyous", "Bonesplitter", "R", 2,
+             ("Creature — Dwarf", "Artifact — Equipment", "Enchantment — Saga"), "Creature — Elf"),
+            ("Maelstrom of the Spirit Dragon", "Dragon Hatchling", "R", 1,
+             ("Creature — Dragon", "Instant — Omen"), "Creature — Lizard"),
+            ("Gnarlroot Trapper", "Llanowar Elves", "G", 1,
+             ("Creature — Elf",), "Kindred Instant — Elf"),
+            ("Chandra's Embercat", "Spark Elemental", "R", 1,
+             ("Legendary Planeswalker — Chandra", "Kindred Instant — Elemental"), "Planeswalker — Jace"),
+        )
+        for index, (name, spell, color, total, yes, no) in enumerate(cases):
+            with self.subTest(source=name):
+                game = self.session(4205210+index)
+                source = self.add(game.engine, name)
+                source.acquired_control_turn_count = -1
+                self.assert_closed(game, source)
+                legal = self.add(game.engine, spell, zone="hand")
+                illegal = self.add(game.engine, "Sol Ring", zone="hand")
+                if index == 1:
+                    self.add(game.engine, "Generic Bound Plains", zone="hand")
+                self.prepare(game)
+                self.checkpoint(game)
+                ability, = (a for a in game.engine._activated_abilities(source)
+                            if a.mana_ability and a.mana_spend_restriction)
+                for line in yes:
+                    self.assertTrue(mana_restriction_allows(ability.mana_spend_restriction, spell_mana_spend_context(line)))
+                self.assertFalse(mana_restriction_allows(ability.mana_spend_restriction, spell_mana_spend_context(no)))
+                result = game.act("pilot:A", {"action_id": f"activate:{source.ref}:{ability.ability_id}",
+                                              "mana_output": {color: total}})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual(total, game.state.players["A"].mana_pool[color])
+                self.assertEqual(39 if index == 2 else 40, game.state.players["A"].life)
+                game = self.replay(game, load=True)
+                self.priority(game, "A")
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", {"action_id": f"cast:{illegal.ref}", "pay": "auto"}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                if index == 1:
+                    land = next(c for c in game.state.cards.values() if c.printed_name == "Generic Bound Plains"
+                                and c.zone == "hand" and c.owner == "A")
+                    played = game.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
+                    self.assertTrue(played.ok, played.summary)
+                self.cast(game, "A", legal)
+                self.resolve_top(game)
+                self.assertEqual("battlefield", game.state.cards[legal.object_id].zone)
+                self.assertEqual(total-1, game.state.players["A"].mana_pool[color])
+                self.replay(game, load=True)
 
     def activate_mana(self, session, source, color, *, restriction=None):
         self.priority(session, "A")

@@ -98,7 +98,7 @@ pub(crate) fn stat_untap(normalized: &str) -> Option<StatUntap<'_>> {
     let (subject, amount) = rest.split_once(" get ")?;
     let deltas = deltas(amount)?;
     let (scope, matching) = match (scope, subject) {
-        (Scope::ControllerCreatures, "creatures you control") => (scope, "creatures"),
+        (_, "creatures you control") => (Scope::ControllerCreatures, "creatures"),
         (Scope::ControllerCreatures, _) => return None,
         (_, "creatures target player controls") => (Scope::TargetPlayer, "creatures"),
         (_, value) => (
@@ -224,6 +224,29 @@ pub(crate) fn printed_combined_stats(text: &str) -> Option<String> {
     let (stats, keywords) = (&text[..index], &text[index + marker.len()..]);
     (deltas(stats).is_some() && !keywords.is_empty())
         .then(|| format!("{stats} and gain {keywords}"))
+}
+
+pub(crate) fn excluded_creature_subtypes(normalized: &str) -> Option<Vec<&str>> {
+    if let Some(subtype) = normalized
+        .strip_prefix("each non-")
+        .and_then(|body| body.strip_suffix(" creature"))
+    {
+        return Some(vec![subtype]);
+    }
+    let list = normalized
+        .strip_prefix("each creature that isn't ")
+        .or_else(|| normalized.strip_prefix("each creature that isn’t "))
+        .or_else(|| normalized.strip_prefix("each creature that is not "))?;
+    let list = list
+        .strip_prefix("an ")
+        .or_else(|| list.strip_prefix("a "))?;
+    let (initial, final_subtype) = list.rsplit_once(" or ")?;
+    let subtypes: Vec<_> = initial
+        .trim_end_matches(',')
+        .split(", ")
+        .chain(std::iter::once(final_subtype))
+        .collect();
+    (2..=4).contains(&subtypes.len()).then_some(subtypes)
 }
 
 pub(crate) fn unowned_creature_subject(normalized: &str) -> Option<String> {

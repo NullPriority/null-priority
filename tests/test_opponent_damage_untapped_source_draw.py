@@ -49,8 +49,19 @@ class OpponentDamageUntappedSourceDrawTests(InheritedNativeFixture, unittest.Tes
         self.assertEqual(("offer_optional_effect", "$controller"), (wrapper["op"], wrapper["player"]))
         draw, = wrapper["effects"]
         self.assertEqual({"op": "draw", "player": "$controller", "count": 1, "private": True}, draw)
+        own_source = replace(card, oracle_text=card.oracle_text.replace("an opponent controls", "you control"))
+        own_ir = compile_oracle_card(own_source, capability_registry=self.registry)
+        self.assertEqual("exact", own_ir.status, own_ir.material_residuals)
+        own, = own_ir.faces[0].nodes
+        self.assertEqual("damage.dealt", own.event)
+        self.assertIn("intervening_condition", own.runtime_coverage)
+        source_scope, untapped = own.event_condition["all"]
+        self.assertIn({"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                      source_scope["all"])
+        self.assertEqual(program.event_condition["all"][1], untapped)
+        self.assertEqual((wrapper,), own.effects)
         for changed in (
-            card.oracle_text.replace("an opponent controls", "you control"),
+            card.oracle_text.replace("an opponent controls", "a teammate controls"),
             card.oracle_text.replace("damage to you", "damage to an opponent"),
             card.oracle_text.replace("this artifact is untapped", "this artifact is tapped"),
             card.oracle_text.replace("draw a card", "draw that many cards"),

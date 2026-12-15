@@ -1,0 +1,12 @@
+.discover:not(:focus-visible) {
+  width: 1px; height: 1px; clip-path: inset(50%); position: absolute;
+  border: 0; padding: 0; pointer-events: none; overflow: hidden;
+}
+.discover:focus-visible {
+  position: absolute; left: 50%; top: 6%; transform: translateX(-50%);
+  border-radius: 6px; z-index: 6; font-weight: 650;
+  background: #112530; color: #ffe3af; border: 1px solid #cc9957;
+}
+@media (prefers-reduced-motion: reduce) {
+  .discover, :global(.environment-hint) { display: none; }
+}

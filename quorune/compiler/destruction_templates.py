@@ -86,7 +86,10 @@ class RelativePowerDestructionEffectTemplate:
         return _compiler.folded_template(self, "relative")
 
 
+@dataclass(frozen=True, slots=True)
 class SameNameAnchoredDestructionEffectTemplate:
+    permanent_type: str | None = None
+
     def compiled(self):
         return _compiler.folded_template(self, "same_name")
 
@@ -112,6 +115,9 @@ def targeted_destruction_effect_template(text: str) -> TargetedDestructionEffect
 
 
 def destruction_effect_template(text: str):
+    if " ".join(text.casefold().split()) == "choose a creature at random, then destroy the rest.":
+        from ..rules.random_survivor import random_set
+        return MassDestructionEffectTemplate(random_set())
     return _compiler.template(text)
 
 

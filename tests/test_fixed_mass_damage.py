@@ -395,7 +395,7 @@ class FixedMassDamageCompilerTests(unittest.TestCase):
         )
         variants = (
             "each creature equal to the number of Mountains you control",
-            "each of up to two target creatures",
+            "each of up to two target creatures chosen at random",
             "each creature dealt damage this turn",
         )
         for recipient in variants:
@@ -404,6 +404,16 @@ class FixedMassDamageCompilerTests(unittest.TestCase):
                 ir = self.compile(text)
                 self.assertNotEqual("exact", ir.status)
                 self.assertTrue(ir.material_residuals)
+
+    def test_up_to_two_creatures_keep_separate_targets_and_their_per_creature_damage(self):
+        ir = self.compile("Fixture deals 2 damage to each of up to two target creatures.")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        group, = node.target_schema["groups"]
+        self.assertEqual((0, 2, ["creature"]), (group["min"], group["max"], group["types_any"]))
+        self.assertIn("damage.batch.fixed_target_roles", node.capability_dependencies)
+        self.assertEqual({"schema_version": 2, "amounts": [2], "minimums": [0], "maximums": [2]},
+                         node.effects[0]["fixed_target_role_damage"])
 
     def test_mass_damage_capability_shape_fails_closed(self):
         template = fixed_damage_effect_template(

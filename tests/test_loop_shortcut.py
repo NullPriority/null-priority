@@ -71,7 +71,8 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
             "opponent-life-gain-to-loss-cards.json", "ability-source-counter-cards.json",
             "soulbond-cards.json", "untargeted-untap-cards.json", "attacking-token-result-cards.json",
             "mixed-counter-recipient-replacement-cards.json", "announced-populate-cards.json",
-            "event-player-optional-entry-loss-cards.json",
+            "event-player-optional-entry-loss-cards.json", "urza-saga-pinned-cards.json",
+            "temporary-keyword-removal-cards.json", "typed-trigger-participation-cards.json",
         )], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -601,6 +602,7 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
                 lifecycle = await actor.inspect()
                 self.assertEqual(["C"], lifecycle["loop_holds"])
                 self.assertEqual({"id": candidate["id"], "selected": 3, "completed": 1, "reason": None,
+                                  "damage_motion": {"source": ballista.ref, "feeder": feeder.ref},
                                   "playback": [{"seat": "B", "starting_life": 38, "repeats": 1}]},
                                  lifecycle["loop_result"])
                 self.assertTrue(actor.priority_window_holds["C"].preserve_empty)
@@ -1436,6 +1438,230 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("loop_shortcut", game.commands[start]["action"])
         self.assertEqual(4, game.commands[start]["payload"]["version"])
         self.replay(game, load=True)
+
+    def test_compiled_damage_ignores_inactive_modifiers_and_unselected_mana_grant(self):
+        from quorune.replacement.immutable import thaw_value
+        from quorune.turn_priority_model import PriorityWindowHolds
+
+        game = self.session(1832918)
+        self.add(game.engine, "Mikaeus, the Unhallowed")
+        feeder = self.add(game.engine, "Carrion Feeder")
+        ballista = self.add(game.engine, "Walking Ballista")
+        ballista.counters["+1/+1"] = 1
+        self.add(game.engine, "Shadowspear", seat="C")
+        self.add(game.engine, "Veyran, Voice of Duality", zone="command", seat="D")
+        self.add(game.engine, "Teysa Karlov", zone="command", seat="B")
+        self.add(game.engine, "Isshin, Two Heavens as One", seat="B")
+        saga = self.add(game.engine, "Urza's Saga", seat="C")
+        chapter, = game.engine.semantics.programs_for_oracle(saga.oracle_id, event="saga.chapter.1")
+        saga.counters["lore"] = 1
+        saga.annotations["granted_ability_fragments"] = [thaw_value(chapter.effects[0]["fragment"])]
+        self.prepare(game)
+        self.checkpoint(game)
+        for _ in range(2):
+            self.play_resolved_damage_repeat(game, feeder, ballista)
+        owner = LoopShortcut()
+        key = {"id": owner.view(game, "pilot:A")["id"], "approve_interval": True}
+        holds = {seat: PriorityWindowHolds((), True) for seat in "ABCD"}
+        proposal = owner.respond(game, "pilot:A", {**key, "targets": list("BCD")}, holds=holds)
+        self.assertEqual(118, proposal.repeat_count)
+        for seat in "BCD":
+            owner.respond(game, f"pilot:{seat}", {**key, "pass_repeats": 118}, holds=holds)
+        start = len(game.commands)
+        with patch.object(owner, "execute", side_effect=AssertionError("Fell back to individual activations")):
+            owner.execute_approved(game, proposal, holds)
+        command, = game.commands[start:]
+        self.assertEqual(("loop_shortcut", 7), (command["action"], command["payload"]["version"]))
+        self.assertNotIn("priority_window_holds", command)
+        self.assertEqual({seat: PriorityWindowHolds((), True) for seat in "ABCD"}, holds)
+        self.assertEqual((118, None), (proposal.completed_repeats, proposal.reason))
+        self.assertEqual((list("BCD"), "A"), (game.state.eliminated_players, game.state.winner))
+        self.assertEqual({"+1/+1": 120}, game.state.cards[feeder.object_id].counters)
+        self.assertEqual({"+1/+1": 1}, game.state.cards[ballista.object_id].counters)
+        self.replay(game, load=True)
+
+    def test_damage_proof_rejects_changed_grants_attached_keywords_and_active_multipliers(self):
+        from quorune.attachments import attach_objects
+        from quorune.loop_grant_closure import certify_loop_undying_grant
+        from quorune.loop_observer_closure import _would_observe
+        from quorune.loop_rule_closure import LoopOccurrenceDomain
+        from quorune.replacement.immutable import thaw_value
+
+        game = self.session(1832919)
+        engine = game.engine
+        self.add(engine, "Mikaeus, the Unhallowed")
+        moving = self.add(engine, "Walking Ballista")
+        moving.counters["+1/+1"] = 1
+        saga = self.add(engine, "Urza's Saga", seat="C")
+        first, = engine.semantics.programs_for_oracle(saga.oracle_id, event="saga.chapter.1")
+        second, = engine.semantics.programs_for_oracle(saga.oracle_id, event="saga.chapter.2")
+        mana = thaw_value(first.effects[0]["fragment"])
+        token = thaw_value(second.effects[0]["fragment"])
+        changed = {**mana, "value": {**mana["value"], "fixed_mana_outputs": [{"C": 2}]}}
+        missing = {**mana, "value": {**mana["value"], "semantic_key": "missing"}}
+        for grants in ([changed], [missing], [token], [mana, token], [{"kind": "unknown"}]):
+            saga.annotations["granted_ability_fragments"] = grants
+            with self.subTest(grants=grants), self.assertRaises(ValueError):
+                certify_loop_undying_grant(engine, moving)
+        saga.annotations["granted_ability_fragments"] = [mana]
+        equipment = self.add(engine, "Shadowspear", seat="C")
+        creature = self.add(engine, "Veyran, Voice of Duality", seat="C")
+        certify_loop_undying_grant(engine, moving)
+        death = LoopOccurrenceDomain("permanent.graveyard", {}, {})
+        _would_observe(engine, (death,))
+        with self.assertRaisesRegex(ValueError, "trigger multiplier"):
+            _would_observe(engine, (LoopOccurrenceDomain("spell.cast", {}, {}),))
+        attach_objects(game.state.cards, equipment, creature, source_timestamp=engine._next_zone_timestamp())
+        with self.assertRaisesRegex(ValueError, "potential characteristic program"):
+            certify_loop_undying_grant(engine, moving)
+        self.add(engine, "Teysa Karlov", seat="A")
+        with self.assertRaisesRegex(ValueError, "trigger multiplier"):
+            _would_observe(engine, (death,))
+
+    def test_elimination_reopens_newly_payable_spell_at_the_named_native_window(self):
+        from quorune.turn_priority_model import PriorityWindowHolds
+
+        game = self.session(1832920)
+        self.add(game.engine, "Mikaeus, the Unhallowed")
+        feeder = self.add(game.engine, "Carrion Feeder")
+        moving = self.add(game.engine, "Walking Ballista")
+        moving.counters["+1/+1"] = 1
+        island = self.add(game.engine, "Island", seat="C")
+        game.engine.change_control(island.object_id, "B", reason="Borrow an opponent's mana source")
+        answer = self.add(game.engine, "Stifle", zone="hand", seat="C", ref="private-answer")
+        game.state.players["B"].life = 3
+        self.prepare(game)
+        self.checkpoint(game)
+        for _ in range(2):
+            self.play_resolved_damage_repeat(game, feeder, moving)
+        owner = LoopShortcut()
+        key = {"id": owner.view(game, "pilot:A")["id"], "approve_interval": True}
+        proposal = owner.respond(game, "pilot:A", {**key, "targets": ["B", "D"]})
+        holds = {seat: PriorityWindowHolds((), True) for seat in "ABCD"}
+        interruption = LoopIntervention(answer.ref, f"cast:{answer.ref}", next_repeat=True)
+        before = authoritative_state_hash(game.state)
+        self.assertIsNone(owner._verify_intervention(game, proposal, "C", 0, interruption, {}, window="undying"))
+        owner.respond(game, "pilot:C", {**key, "pass_repeats": 1, "hold_step": "undying"},
+                      intervention=interruption, holds=holds)
+        self.assertEqual(1, proposal.responses["C"])
+        for seat in "BD":
+            owner.respond(game, f"pilot:{seat}", {**key, "pass_repeats": proposal.repeat_count}, holds=holds)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertNotIn(answer.ref, json.dumps(proposal.public()))
+        owner.execute_approved(game, proposal, holds)
+        self.assertEqual((1, "undying", ("C",)), (proposal.completed_repeats, proposal.reached_step, proposal.held))
+        self.assertEqual(["B"], game.state.eliminated_players)
+        self.assertEqual("C", game.state.cards[island.object_id].controller)
+        self.assertEqual(["pilot:C"], game.pending_principals())
+        self.assertEqual("triggered_ability", game.state.stack[-1].kind)
+        self.assertIn(interruption.action_id, {row["id"] for row in _actions(game, "C")})
+        self.assertNotIn(answer.ref, json.dumps(game.packet("spectator", full=True)))
+        result = game.act("pilot:C", {"action_id": interruption.action_id,
+                                      "targets": [game.state.stack[-1].ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[moving.object_id].zone)
+        self.assertEqual(39, game.state.players["D"].life)
+        self.assertIsNone(owner.view(game, "pilot:A"))
+        self.replay(game, load=True)
+
+    def test_mixed_ballot_rejects_stale_or_missing_consent_and_retains_saved_stops(self):
+        from dataclasses import replace
+        from quorune.turn_priority_model import PriorityWindowHolds
+
+        game, owner, _, _ = self.demonstrated_loop()
+        key = {"id": owner.view(game, "pilot:A")["id"], "approve_interval": True}
+        proposal = owner.respond(game, "pilot:A", {**key, "repeat_count": 8})
+        for seat in "BC":
+            owner.respond(game, f"pilot:{seat}", {**key, "pass_repeats": 8})
+        # D accepts the repeats without overriding the table's saved stops.
+        owner.respond(game, "pilot:D", {"id": key["id"], "pass_repeats": 8})
+        holds = {"C": PriorityWindowHolds((), True)}
+        start = len(game.commands)
+        before = authoritative_state_hash(game.state), start, len(game.decisions)
+        for altered in (
+            {"revision": proposal.revision - 1},
+            {"boundary": (proposal.boundary[0], "different-decision")},
+            {"boundary": (proposal.boundary[0] - 1, proposal.boundary[1])},
+            {"responses": {"B": 8, "C": 8}},
+            {"responses": {"B": 0, "C": 8}, "hold_steps": {"B": "damage"}, "wants_hold": {"B"}},
+            {"responses": {**proposal.responses, "E": 8}},
+        ):
+            with self.subTest(altered=altered):
+                candidate = replace(proposal, **altered)
+                LoopShortcut().execute_approved(game, candidate, holds)
+                self.assertEqual(("finished", 0), (candidate.stage, candidate.completed_repeats))
+                self.assertIn("changed", candidate.reason)
+                self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands), len(game.decisions)))
+        for count in (False, -1, 9):
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                invalid = replace(proposal, responses={**proposal.responses, "D": count})
+                LoopShortcut().execute_approved(game, invalid, holds)
+        owner.execute_approved(game, proposal, holds)
+        command, = game.commands[start:]
+        self.assertEqual(8, proposal.completed_repeats)
+        self.assertEqual({"C": holds["C"].to_dict()}, command["priority_window_holds"])
+        self.replay(game, load=True)
+
+    def test_compiled_departure_rechecks_target_and_price_before_any_commit(self):
+        from dataclasses import replace
+        from quorune.loop_prior_witness import actions_after_departure_match
+        from quorune.loop_replay_command import execute_with_compiled_loop_record
+        from quorune.rules.action_proposals import thaw_json
+        from quorune.rules.activation.proposal import build_activation_offer
+
+        game, owner, feeder, moving = self.demonstrated_loop(life={"B": 6, "C": 5})
+        key = {"id": owner.view(game, "pilot:A")["id"]}
+        proposal = owner.respond(game, "pilot:A", {**key, "targets": ["B", "C"]})
+        for seat in "BCD":
+            owner.respond(game, f"pilot:{seat}", {**key, "pass_repeats": proposal.repeat_count})
+        before = authoritative_state_hash(game.state), len(game.commands), len(game.decisions)
+        self.assertTrue(actions_after_departure_match(game, proposal.pattern))
+        self.assertEqual(before[0], authoritative_state_hash(game.state))
+
+        for change in ("price", "target", "sacrifice"):
+            checked = []
+
+            def altered(host, seat, source, ability, **kwargs):
+                result = build_activation_offer(host, seat, source, ability, **kwargs)
+                affected = feeder if change == "sacrifice" else moving
+                if "B" in host.active_seats or source.object_id != affected.object_id or result.offer is None:
+                    return result
+                checked.append(tuple(host.active_seats))
+                payload = thaw_json(result.offer.payload)
+                if change == "price":
+                    payload["cost_summary"]["life"] = 1
+                elif change == "target":
+                    payload["target_schema"]["groups"][0]["legal_refs"].remove("C")
+                else:
+                    payload["cost_summary"]["choose_cost"][0]["legal_refs"].remove(moving.ref)
+                return replace(result, offer=replace(result.offer, payload=payload))
+
+            with self.subTest(change=change), patch("quorune.rules.activation.proposal.build_activation_offer", altered):
+                self.assertFalse(execute_with_compiled_loop_record(owner, game, proposal, {}))
+                self.assertTrue(checked)
+                self.assertEqual(0, proposal.completed_repeats)
+                self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands), len(game.decisions)))
+
+    def test_optional_opposing_entry_trigger_prevents_compaction_without_consuming_priority(self):
+        from quorune.loop_observer_closure import certify_loop_observers
+        from quorune.loop_replay_command import execute_with_compiled_loop_record
+        from quorune.loop_resource_plan import prepare_nonlethal_resources
+
+        game, owner, feeder, moving = self.demonstrated_loop()
+        self.add(game.engine, "Blood Seeker", seat="C")
+        key = {"id": owner.view(game, "pilot:A")["id"]}
+        proposal = owner.respond(game, "pilot:A", {**key, "targets": ["B"]})
+        for seat in "BCD":
+            owner.respond(game, f"pilot:{seat}", {**key, "pass_repeats": proposal.repeat_count})
+        before = authoritative_state_hash(game.state), len(game.commands), len(game.decisions)
+        plan = prepare_nonlethal_resources(game.engine, seat="A", target="B", ballista_object=moving.object_id,
+                                           feeder_object=feeder.object_id, repetitions=proposal.repeat_count - 1)
+        with self.assertRaisesRegex(ValueError, "represented source"):
+            certify_loop_observers(game.engine, plan, moving, feeder)
+        self.assertFalse(execute_with_compiled_loop_record(owner, game, proposal, {}))
+        self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands), len(game.decisions)))
+        self.assertEqual(["pilot:A"], game.pending_principals())
 
     def test_compiled_prefix_then_named_priority_window_replays(self):
         game, shortcut, _, ballista = self.demonstrated_loop()

@@ -17,11 +17,12 @@ const combatRailSteps = [
   { id: "end_combat", label: "End combat" },
 ] as const;
 
-export function PriorityStopOptions({ selected, onToggle, phase, seatScoped }: {
+export function PriorityStopOptions({ selected, onToggle, phase, seatScoped, disabled }: {
   selected: readonly PriorityStop[];
   onToggle: (stop: PriorityStop) => void;
   phase?: MacroPhase;
   seatScoped?: boolean;
+  disabled?: boolean;
 }) {
   const options = PRIORITY_STOPS.filter((stop) => (!phase || stop.phase === phase) && (!seatScoped || stop.id !== "before_my_turn"));
   const sorted = phase ? options : [
@@ -32,7 +33,7 @@ export function PriorityStopOptions({ selected, onToggle, phase, seatScoped }: {
     <div className="combat-stop-options" role="group" aria-label="Priority steps">
       {sorted.map(({ id, label }) => (
         <button key={id} type="button" className={!phase && id === "before_my_turn" ? "common-priority-stop" : undefined}
-          aria-pressed={selected.includes(id)} onClick={() => onToggle(id)}>{label}</button>
+          aria-pressed={selected.includes(id)} disabled={disabled} onClick={() => onToggle(id)}>{label}</button>
       ))}
     </div>
   );

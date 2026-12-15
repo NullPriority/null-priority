@@ -52,8 +52,52 @@ class InheritedNativeFixture:
     @classmethod
     def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
 
+    def assert_requires_capability(self, oracle_id, capability):
+        """Check exact compilation, then remove just the named capability and recompile."""
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        record = self.db.by_oracle_id(oracle_id)
+        exact = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        self.assertIn(capability, {key for face in exact.faces for node in face.nodes
+                                   for key in node.capability_closure})
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != capability]
+        withheld = CapabilityRegistry(raw)
+        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
+        denied = compile_oracle_card(record, capability_registry=withheld, capability_profile="commander_review")
+        self.assertNotEqual("exact", denied.status, (record.name, capability))
+        return exact
+
+    def assert_mutation_detected(self, case, *, failures=1):
+        """A mutated rule must fail the expected assertions without raising harness errors."""
+        result = case.run()
+        self.assertFalse(result.errors, result.errors)
+        self.assertEqual(failures, len(result.failures), result.failures)
+
     def settle(self,session):
         self.until(session,lambda s:not s.state.stack and s.state.pending_decision is not None and s.state.pending_decision.kind=='priority')
+
+    def enter_owner_upkeep(self, session):
+        """Checkpoint a four-seat game before the transition from D's end step to A's upkeep."""
+        from dataclasses import replace
+        from quorune.turn_step_owner import TURN_STEPS
+
+        self.prepare(session, mana={})
+        session.engine.permissions.invalidate_current()
+        state = session.state
+        state.pending_decision = None
+        state.active_player = state.last_normal_turn_player = 'D'
+        if state.current_turn is not None:
+            state.current_turn = replace(state.current_turn, player='D')
+        state.phase_index = TURN_STEPS.index(('ending', 'end_step'))
+        state.phase, state.step = 'ending', 'end_step'
+        state.priority_passes = []
+        session.engine._grant_priority('D')
+        session.engine.pump()
+        self.checkpoint(session)
+        self.until(session, lambda game: game.state.active_player == 'A' and game.state.step == 'upkeep')
 
     def target(self,session,seat,refs):
         self.until(session,lambda s:s.state.pending_decision is not None and s.state.pending_decision.kind=='semantic.target')

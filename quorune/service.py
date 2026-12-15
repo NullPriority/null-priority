@@ -351,6 +351,11 @@ class GameService:
             decision_kind=decision_kind,
             context=context,
         )
+        if decision_kind == "priority" and "mana_group_refs" in choices:
+            from .rules.activation.mana_group import GROUP_REFS, is_plain_tap_offer
+
+            if is_plain_tap_offer(action) and set(choices) == {GROUP_REFS}:
+                allowed.add(GROUP_REFS)
         unknown = sorted(str(key) for key in set(choices) - allowed)
         if unknown:
             return "Choices contain field(s) not delegated by this action: " + ", ".join(unknown)

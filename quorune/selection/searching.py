@@ -4,6 +4,7 @@ import copy
 from dataclasses import replace
 from typing import Any, Mapping, Protocol, Sequence
 
+from ..qualified_library_search_model import announces_revealed_top_search
 from ..characteristic_read_frames import characteristic_read_method
 from ..errors import GameRuleError
 from ..public_library_piles_model import is_public_search_split
@@ -28,7 +29,6 @@ from ..library_search_model import (
     CAST_X_ZONE_SEARCH_VERSION, COMMITTED_ATTACKING_EXILE_SEARCH_VERSION, COMMITTED_LAND_SEARCH_VERSION,
     LINKED_ARTIFACT_SEARCH_VERSION,
     CREATURE_SUBSET_MANA_VALUE_FIELD, CREATURE_SUBSET_MANA_VALUE_SEARCH_VERSION,
-    RECRUITING_LIBRARY_SEARCH_VERSION,
     SEARCHED_LAND_UNTAP_VERSION,
     SIMULTANEOUS_CREATURE_SEARCH_VERSIONS,
     is_up_to_two_forest_search,
@@ -36,7 +36,7 @@ from ..library_search_model import (
     TARGET_OPPONENT_EXILE_LIFE_SEARCH_VERSION,
     semantic_search_maximum as _semantic_search_maximum,
     TARGET_PLAYER_BASIC_LAND_SEARCH_VERSION,
-    decode_fixed_tapped_battlefield_search,
+    counted_search_colorless_qualifier, decode_fixed_tapped_battlefield_search,
     SEARCH_ALTERNATIVES, SEARCH_SUBTYPES, EMPTY_SHARED_COLOR_SEARCH_FIELD, EMPTY_SOURCE_POWER_SEARCH_FIELD, is_counted_library_search, is_subtype_graveyard_search,
     is_ordered_creature_graveyard_search,
 )
@@ -60,6 +60,7 @@ from ..rules.targeted_library_exile import (
     prepare_target_name_multizone_exile, target_name_multizone_search_view, targeted_library_departed,
     targeted_library_exile_life_followups, targeted_library_owner, targeted_library_search_options,
 )
+from ..rules import search_source_counter
 from ..rules.dragon_graveyard_search_copy import (
     bind_dragon_graveyard_copy_search, copy_public_dragon_search_result, is_dragon_graveyard_copy_search,
     move_dragon_graveyard_copy_search_card,
@@ -81,6 +82,7 @@ from .mana_value_search import (
 from ..library_search_model import COLORLESS_NONLAND_EXILE_SEARCH_VERSION, is_colorless_nonland_exile_search
 from ..rules.linked_library_imprint import require_linked_artifact_library_search
 from .search_descriptor_validation import (
+    single_library_battlefield_entry,
     semantic_search_choice_schema,
     materialize_semantic_search_bound,
     semantic_search_actor,
@@ -128,21 +130,6 @@ def _battlefield_search_can_resume(effect):
             or is_up_to_two_forest_search(effect) or is_artifact_or_dragon_battlefield_search(effect))
 
 
-def _single_library_battlefield_entry(
-    effect: Mapping[str, Any],
-    values: Sequence[str],
-    destination: str,
-) -> bool:
-    return (
-        destination == "battlefield"
-        and len(values) == 1
-        and effect.get("zone", "library") == "library"
-        and effect.get("schema_version") is None
-        and (effect.get("count") or {}).get("maximum", 1) == 1
-        and effect.get("enters_tapped_override") is None
-    )
-
-
 class HiddenSearchHost(Protocol):
     """Narrow callbacks required to issue and commit one hidden-zone search."""
 
@@ -157,13 +144,6 @@ class HiddenSearchHost(Protocol):
     ) -> tuple[set[str], set[str], set[str]]: ...
     def move_card(self, object_id: str, destination: str, **kwargs: Any) -> Any: ...
     def shuffle_library(self, seat: str, *, reason: str) -> None: ...
-
-
-def _announces_revealed_top_search(effect: Mapping[str, Any]) -> bool:
-    from ..qualified_library_search_model import QUALIFIED_LIBRARY_SEARCH_VERSION
-
-    return (effect.get("schema_version") in {RECRUITING_LIBRARY_SEARCH_VERSION, QUALIFIED_LIBRARY_SEARCH_VERSION}
-            and effect.get("shuffle_before_placement") is True)
 
 
 class HiddenSearchOwnerMixin:
@@ -527,12 +507,15 @@ class HiddenSearchOwnerMixin:
                 supertypes_all=tuple(selector.get("supertypes") or ()),
                 colors_all=tuple(selector.get("colors") or ()),
                 colors_any=tuple(selector.get("colors_any") or ()),
+                colorless=counted_search_colorless_qualifier(selector),
             )
-        except (ObjectQueryError, TypeError) as exc:
+        except (ObjectQueryError, TypeError, ValueError) as exc:
             raise GameRuleError("Malformed semantic search selector") from exc
 
     @staticmethod
     def _search_leaf_matches(row, record, query: ObjectQuerySpec, selector: Mapping[str, Any]) -> bool:
+        if selector.get("share_paid_creature_type") is True and not selector.get("subtypes_any"):
+            return False
         if EMPTY_SHARED_COLOR_SEARCH_FIELD in selector or EMPTY_SOURCE_POWER_SEARCH_FIELD in selector:
             return False
         return search_leaf_matches(row, record, query, selector)
@@ -774,7 +757,7 @@ class HiddenSearchOwnerMixin:
                             effect.get("shuffle_after", True)
                         ),
                         "rules_may_fail_to_find": rules_may_fail,
-                        **({"shuffle_before_placement": True} if _announces_revealed_top_search(effect) else {}),
+                        **({"shuffle_before_placement": True} if announces_revealed_top_search(effect) else {}),
                     },
                     "legal_actions": [
                         {
@@ -1046,7 +1029,7 @@ class HiddenSearchOwnerMixin:
         if effect.get('schema_version') == 5:
             from ..search_allocation import move_allocated_search_results
             return move_allocated_search_results(self, context, selected_cards, replacement_selections)
-        announces_top = _announces_revealed_top_search(effect)
+        announces_top = announces_revealed_top_search(effect)
         if announces_top or is_counted_library_search(effect):
             self._validate_counted_search_effect(effect)
             if announces_top:
@@ -1058,7 +1041,11 @@ class HiddenSearchOwnerMixin:
                 )
                 return selected_cards
             if effect.get("shuffle_before_placement") is True:
-                if destination != "library" or position != "top" or len(selected_cards) > 1:
+                from ..native_rules import native
+
+                depth = native.native_counted_search_library_depth(effect["destination"])
+                expected_position = "top" if depth is None else depth
+                if destination != "library" or position != expected_position or len(selected_cards) > 1:
                     raise GameRuleError("Counted search shuffle/placement changed")
                 object_ids = tuple(card.object_id for card in selected_cards)
                 owner.reveal_library_search_results(seat, object_ids, public=reveal)
@@ -1203,6 +1190,8 @@ class HiddenSearchOwnerMixin:
             defer_repeat_plains_search_shuffle(context, remaining)
         if exile_life:
             remaining = targeted_library_exile_life_followups(self, context, moved) + remaining
+        if search_source_counter.matches(effect):
+            remaining = search_source_counter.followup(self, context, moved) + remaining
         if is_bargain_search_effect(effect):
             from .bargain_search import bargain_search_followup
 
@@ -1292,7 +1281,7 @@ class HiddenSearchOwnerMixin:
             response[FOREST_ENTRY_PAID_REFS] = forest_entry_payment_refs(raw_completion[FOREST_ENTRY_PAID_REFS], selected)
         elif _ENTRY_LIFE_CHOICE in raw_completion:
             pay_entry_life = raw_completion[_ENTRY_LIFE_CHOICE]
-            if type(pay_entry_life) is not bool or not _single_library_battlefield_entry(
+            if type(pay_entry_life) is not bool or not single_library_battlefield_entry(
                 base_effect, selected, resolved_destination
             ):
                 raise GameRuleError("Malformed semantic search entry life choice")
@@ -1300,7 +1289,7 @@ class HiddenSearchOwnerMixin:
         elif (resolved_destination != "hand"
                 and not (_battlefield_search_can_resume(base_effect)
                          and resolved_destination == "battlefield")
-                and not (is_dragon_graveyard_copy_search(base_effect) and resolved_destination == "graveyard")
+                and not ((is_dragon_graveyard_copy_search(base_effect) or search_source_counter.matches(base_effect)) and resolved_destination == "graveyard")
                 and not ((is_targeted_library_exile_search(base_effect) or base_effect.get("schema_version") in _REPLACEMENT_EXILE_SEARCH_VERSIONS) and resolved_destination == "exile")):
             raise GameRuleError(
                 "Replacement-resumed semantic search changed its supported destination"
@@ -1407,7 +1396,7 @@ class HiddenSearchOwnerMixin:
                 )
         except ReplacementChoiceRequired as required:
             if (
-                (_ENTRY_LIFE_CHOICE in context.response or is_dragon_graveyard_copy_search(context.effect))
+                (_ENTRY_LIFE_CHOICE in context.response or (is_dragon_graveyard_copy_search(context.effect) or search_source_counter.matches(context.effect)))
                 and required.pending.choice.chooser != context.seat
             ) or ((is_up_to_two_forest_search(context.effect) or tapped_land_batch)
                   and not forest_entry_replacement_is_private(required, seat=context.seat, selected_refs=values)):
@@ -1517,10 +1506,10 @@ class HiddenSearchOwnerMixin:
                     position=position,
                 )
         except ReplacementChoiceRequired as required:
-            dragon_search = is_dragon_graveyard_copy_search(context.effect)
+            dragon_search = (is_dragon_graveyard_copy_search(context.effect) or search_source_counter.matches(context.effect))
             if dragon_search and required.pending.choice.chooser != context.seat:
                 raise
-            library_entry = _single_library_battlefield_entry(
+            library_entry = single_library_battlefield_entry(
                 context.effect, values, destination
             )
             if library_entry:

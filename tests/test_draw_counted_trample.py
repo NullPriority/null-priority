@@ -23,7 +23,9 @@ SOURCE = "Fists of Flame"
 SUPPORT = {
     "next-personal-turn-protection-cards.json": {"Isamaru, Hound of Konda", "Plains", "Grizzly Bears", "Revitalize"},
     "library-search-rules-cards.json": {"Demonic Tutor"},
-    "discard-result-negative-offset-cards.json": {"Dakmor Salvage", "Narset, Parter of Veils"},
+    "discard-result-negative-offset-cards.json": {"Dakmor Salvage", "Divination", "Narset, Parter of Veils"},
+    "draw-discard-replacement-cards.json": {"Inspiration"},
+    "attacking-player-quantity-cards.json": {"Wind Drake"},
     "activated-self-transform-cards.json": {"Ephemerate"},
 }
 
@@ -79,6 +81,62 @@ class DrawCountedTrampleTests(InheritedNativeFixture, unittest.TestCase):
         ))
         keywords = {keyword.casefold() for keyword in game.engine._effective_card_data(card).get("keywords", ())}
         self.assertEqual(trample, "trample" in keywords)
+
+    def test_alandra_fifth_draw_uses_one_hand_amount_and_separates_source_from_the_subtype_set(self):
+        record = self.db.lookup("Alandra, Sky Dreamer", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        second, fifth = ir.faces[0].nodes
+        self.assertEqual(("card.second_draw", "card.drawn"), (second.event, fifth.event))
+        self.assertIn({"field": "draw_ordinal", "op": "eq", "value": 5}, fifth.event_condition["all"])
+        source, group = fifth.effects
+        self.assertEqual(("$source.zone_object", "$source.zone_object"),
+                         (source["card"], group["predicate"]["exclude_ref"]))
+        self.assertEqual(([], ["drake"], "$controller"),
+                         (group["predicate"]["types_all"], group["predicate"]["subtypes_all"], group["predicate"]["controller"]))
+        self.assertEqual(source["power"], source["toughness"])
+        self.assertEqual(source["power"], group["power"])
+        self.assertEqual(source["power"], group["toughness"])
+        for old, new in (("fifth card each turn", "fifth card each game"), ("Alandra and Drakes", "another Human and Drakes"),
+                         ("your hand", "your opponents’ hands")):
+            self.assertTrue(compile_oracle_card(replace(record, oracle_text=record.oracle_text.replace(old, new)),
+                                               **options).material_residuals)
+
+    def test_alandra_waits_for_the_fifth_committed_draw_and_recomputes_hand_size_at_resolution(self):
+        game = self.session(12193217)
+        alandra = self.add(game.engine, "Alandra, Sky Dreamer")
+        opponent = self.add(game.engine, "Wind Drake", seat="B")
+        divinations = [self.add(game.engine, "Divination", zone="hand", ref=f"alandra-divination-{index}")
+                      for index in range(2)]
+        fifth_draw = self.add(game.engine, "Revitalize", zone="hand")
+        response = self.add(game.engine, "Inspiration", zone="hand")
+        self.start(game, {"C": 8, "U": 3, "W": 1}, alandra, opponent, *divinations, fifth_draw, response)
+        original_power = game.engine._numeric_stat(alandra.object_id, "power")
+        opponent_power = game.engine._numeric_stat(opponent.object_id, "power")
+
+        for spell in divinations:
+            self.cast_for(game, "A", spell)
+            self.assertIsNone(self.resolve(game))
+        drake, = (permanent for permanent in game.state.cards.values() if permanent.is_token and permanent.zone == "battlefield")
+        self.assertEqual(2, game.engine._numeric_stat(drake.object_id, "power"))
+        self.assertEqual(original_power, game.engine._numeric_stat(alandra.object_id, "power"))
+        self.cast_for(game, "A", fifth_draw)
+        self.resolve_top(game)
+        trigger, = game.state.stack
+        self.assertEqual((alandra.object_id, "card.drawn", 5),
+                         (trigger.source_object_id, trigger.context["event"], trigger.context["draw_ordinal"]))
+        before = len(game.state.players["A"].zones["hand"])
+        self.cast_for(game, "A", response, ["A"])
+        self.resolve_top(game)
+        hand = len(game.state.players["A"].zones["hand"])
+        self.assertEqual(before + 1, hand)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(original_power + hand, game.engine._numeric_stat(alandra.object_id, "power"))
+        self.assertEqual(2 + hand, game.engine._numeric_stat(drake.object_id, "power"))
+        self.assertEqual(opponent_power, game.engine._numeric_stat(opponent.object_id, "power"))
+        self.replay(game, load=True)
 
     def test_exact_printed_source_preserves_draw_then_scalar_and_keyword_owners(self):
         card = self.db.lookup(SOURCE, fuzzy=False)

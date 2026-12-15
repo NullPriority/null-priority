@@ -263,8 +263,9 @@ def _validate_mana_payment_frame(
 
 
 def _quantity_followup_plan(plan: IntentPlan) -> bool:
-    from .excess_damage import EXCESS_TRAMPLE_FIELD
+    from .excess_damage import BITE_EXCESS_ELF_FIELD, EXCESS_TRAMPLE_FIELD, PERMANENT_EXCESS_TREASURE_FIELD
     from .rules.fight_excess_mana import FIGHT_EXCESS_MANA_FIELD
+    from .rules.referenced_damage_shapes import ENTRY_DINOSAUR_DAMAGE_FIELD
     from .fixed_damage_set_model import DEALT_LIFE_GAIN_FIELD, TARGETED_DEALT_LIFE_GAIN_VERSION
     from .semantic_runtime.domain_intent import DomainEffectIntent
     from .semantic_runtime.earthbend_intents import EarthbendIntent
@@ -278,10 +279,12 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
     from .semantic_runtime.targeted_graveyard_outcome_intent import TargetedGraveyardExileOutcomeIntent
     from .semantic_runtime.targeted_exile_token_intent import CommittedTargetExileIntent
     from .rules.exile_distributed_copy import ExileDistributedCopyIntent
+    from .semantic_runtime.token_creation_intent import DistributedTokenCreationIntent
     from .semantic_runtime.zone_move_intent import ReturnedCreatureCounterIntent
     from .semantic_runtime.intents import (
         DealFixedDamageSetIntent, DestroyPermanentIntent, DestroyPermanentSetIntent, DestroyPermanentTargetsIntent,
         ImpulseAccessIntent, MillCardsIntent, MovePublicZoneSetIntent, RemoveCountersIntent, RevealEachLibraryTopIntent,
+        ReturnPermanentToOwnerHandIntent,
     )
     from .impulse_access_model import REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS
 
@@ -296,12 +299,15 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
     from .rules.random_graveyard_returns import RandomGraveyardReturnIntent
     from .semantic_runtime.graveyard_recycling import GraveyardRecyclingIntent
     from .rules.hand_entry_followup import uses_committed_hand_entry_draw_repeat
+    from .rules.optional_death_exile_return import FIELD as OPTIONAL_DEATH_EXILE_FIELD
 
     return any(
         isinstance(intent, DomainEffectIntent) and intent.operation == RESOLVE_OBJECT_ACTION
         and is_source_bound_creature_return(intent.effect) and intent.effect.get("action") == SOURCE_BOUND_RETURN_OFFER
         or isinstance(intent, DomainEffectIntent) and is_granted_death_role_return(intent.effect)
         or isinstance(intent, DomainEffectIntent) and uses_town_mill_hand_move(intent.effect)
+        or (isinstance(intent, DomainEffectIntent) and intent.operation == "move_if_in_zone"
+            and OPTIONAL_DEATH_EXILE_FIELD in intent.effect)
         or isinstance(intent, DomainEffectIntent) and uses_committed_hand_entry_life(intent.effect)
         or isinstance(intent, DomainEffectIntent) and uses_returned_toughness_life(intent.effect)
         or isinstance(intent, DomainEffectIntent) and uses_counted_creature_phase_hold(intent.effect)
@@ -310,23 +316,26 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
             CommittedTargetExileIntent, ExileDistributedCopyIntent, ReturnedCreatureCounterIntent))
         or isinstance(intent, RandomGraveyardReturnIntent) and intent.selection.exile_for_cast
         or isinstance(intent, GraveyardRecyclingIntent) and intent.recycling.gain_life_for_nonlands
+        or isinstance(intent, DistributedTokenCreationIntent) and intent.reward_treasure_creators
         or isinstance(intent, FixedSourceSacrificeIntent) and intent.cast_participant is not None
         or isinstance(intent, ImpulseAccessIntent) and intent.schema_version in REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS
         or isinstance(intent, DealFixedDamageSetIntent) and intent.gain_life_from_dealt
-        or isinstance(intent, RemoveCountersIntent) and intent.gain_life_from_removed
+        or isinstance(intent, RemoveCountersIntent) and (intent.gain_life_from_removed or intent.mana_from_removed_charge)
+        or isinstance(intent, ReturnPermanentToOwnerHandIntent) and intent.draw_if_previously_controlled
         or (isinstance(intent, MovePublicZoneSetIntent) and isinstance(intent.spec, FixedMixedZoneExileSpec)
             and intent.spec.scope is MixedZoneExileScope.CONTROLLER_HAND_DRAW_AND_PLAY)
         or (
             isinstance(intent, DomainEffectIntent)
             and intent.operation == "damage"
             and (intent.effect.get(DEALT_LIFE_GAIN_FIELD) == TARGETED_DEALT_LIFE_GAIN_VERSION
-                 or EXCESS_TREASURE_FIELD in intent.effect
-                 or intent.effect.get(EXCESS_TRAMPLE_FIELD) == 1)
+                 or EXCESS_TREASURE_FIELD in intent.effect or PERMANENT_EXCESS_TREASURE_FIELD in intent.effect
+                 or intent.effect.get(EXCESS_TRAMPLE_FIELD) == 1
+                 or intent.effect.get(ENTRY_DINOSAUR_DAMAGE_FIELD) == 1)
         )
         or (
             isinstance(intent, DomainEffectIntent)
             and intent.operation == "creature_power_damage"
-            and intent.effect.get(FIGHT_EXCESS_MANA_FIELD) == 1
+            and (intent.effect.get(FIGHT_EXCESS_MANA_FIELD) == 1 or intent.effect.get(BITE_EXCESS_ELF_FIELD) == 1)
         )
         or isinstance(intent, DomainEffectIntent) and uses_committed_hand_entry_draw_repeat(intent.effect)
         or (

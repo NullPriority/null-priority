@@ -1097,6 +1097,18 @@ def _fixed_public_query_count_condition(
         from ..rules.distinct_land_entry import controlled_distinct_lands_at_least
 
         return controlled_distinct_lands_at_least(amount)
+    from ..native_rules import native
+
+    if native.native_controls_attacking_modified_creature(normalized):
+        return _query_count_condition(
+            kind=FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST,
+            amount=1,
+            scope=CharacteristicQuantityScope.CONTROLLER_ZONE,
+            query=ObjectQuerySpec(
+                zones=("battlefield",), types_all=("creature",),
+                state_predicate=PermanentStatePredicateSpec(attacking=True, modified=True),
+            ),
+        )
     extension = (
         fixed_graveyard_condition_query(normalized)
         or fixed_public_condition_query_extension(normalized)

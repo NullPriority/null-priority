@@ -272,7 +272,7 @@ def _multiplayer_fixed_draw_template(text: str) -> DrawEffectTemplate | None:
             ("cr-121-drawing-a-card",),
         )
     opponents = re.fullmatch(
-        rf"each opponent draws (?P<count>{FIXED_COUNT_PATTERN}|twenty) cards?\.?",
+        rf"each (?:opponent|other player) draws (?P<count>{FIXED_COUNT_PATTERN}|twenty) cards?\.?",
         text,
         re.IGNORECASE,
     )

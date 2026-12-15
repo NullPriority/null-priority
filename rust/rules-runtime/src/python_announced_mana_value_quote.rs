@@ -97,14 +97,26 @@ fn quoted_x<'py>(option: &Value<'py>) -> PyResult<Value<'py>> {
     get(&x, "maximum")
 }
 fn required_x<'py>(host: &Value<'py>, reference: &Value<'py>) -> PyResult<Value<'py>> {
-    let row = host.call_method1("_target_snapshot", (reference,))?;
     call(
         host.py(),
         "math",
         "ceil",
-        (row.get_item("mana_value")?,),
+        (target_value(host, reference)?,),
         None,
     )
+}
+fn target_value<'py>(host: &Value<'py>, reference: &Value<'py>) -> PyResult<Value<'py>> {
+    let row = host.call_method1("_target_snapshot", (reference,))?;
+    if get(&row, "category")?.eq("spell")? {
+        return call(
+            host.py(),
+            "quorune.rules.stack_counter_followup",
+            "captured_stack_target_mana_value",
+            (host, reference),
+            None,
+        );
+    }
+    row.get_item("mana_value")
 }
 fn quote<'py>(
     host: &Value<'py>,
@@ -219,8 +231,7 @@ fn quote<'py>(
                 return Ok(none(py));
             }
             if equality {
-                let snap = host.call_method1("_target_snapshot", (&reference,))?;
-                if !snap.get_item("mana_value")?.eq(&required)? || exact && !required.eq(&max)? {
+                if !target_value(host, &reference)?.eq(&required)? || exact && !required.eq(&max)? {
                     return Ok(none(py));
                 }
                 target_max.set_item(reference, required)?;
@@ -276,12 +287,7 @@ fn public_bounds<'py>(
     for reference in legal.try_iter()? {
         let reference = reference?;
         let required = required_x(host, &reference)?;
-        if equal
-            && !host
-                .call_method1("_target_snapshot", (&reference,))?
-                .get_item("mana_value")?
-                .eq(&required)?
-        {
+        if equal && !target_value(host, &reference)?.eq(&required)? {
             continue;
         }
         allowed.set_item(

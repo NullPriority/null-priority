@@ -295,12 +295,13 @@ class TurnStepOwner:
         details = {"source": source, "active_player": self.state.active_player, "main_phase": phase, "count": phases.count("combat")}
         if adds_main:
             details["main_phase_count"] = 1
-        self._host._log(
-            actor, "combat.extra.after_main.scheduled",
-            ("An additional combat and main phase will follow this main phase." if adds_main
-             else "Two additional combat phases will follow this main phase."),
-            details, importance=2,
-        )
+        if adds_main:
+            message = "An additional combat and main phase will follow this main phase."
+        elif details["count"] == 1:
+            message = "An additional combat phase will follow this main phase."
+        else:
+            message = "Two additional combat phases will follow this main phase."
+        self._host._log(actor, "combat.extra.after_main.scheduled", message, details, importance=2)
         return True
 
     def schedule_additional_beginning(self, player: str, *, source: str) -> None:

@@ -43,11 +43,17 @@
       "produced_mana": [],
       "released_at": "2026-03-06",
       "toughness": "0",
-      "type_line": "Artifact Creature \u2014 Robot"
+      "type_line": "Artifact Creature — Robot"
     },
-    {"fixture_card": "Counterspell"},
-    {"fixture_card": "Forest"},
-    {"fixture_card": "Giant Growth"},
+    {
+      "fixture_card": "Counterspell"
+    },
+    {
+      "fixture_card": "Forest"
+    },
+    {
+      "fixture_card": "Giant Growth"
+    },
     {
       "cmc": 1.0,
       "color_identity": [
@@ -98,9 +104,11 @@
       "produced_mana": [],
       "released_at": "2026-04-24",
       "toughness": "0",
-      "type_line": "Creature \u2014 Hydra"
+      "type_line": "Creature — Hydra"
     },
-    {"fixture_card": "Isamaru, Hound of Konda"},
+    {
+      "fixture_card": "Isamaru, Hound of Konda"
+    },
     {
       "cmc": 2.0,
       "color_identity": [
@@ -148,9 +156,11 @@
       "produced_mana": [],
       "released_at": "2024-08-02",
       "toughness": "2",
-      "type_line": "Creature \u2014 Rabbit Warrior"
+      "type_line": "Creature — Rabbit Warrior"
     },
-    {"fixture_card": "Murder"},
+    {
+      "fixture_card": "Murder"
+    },
     {
       "cmc": 6.0,
       "color_identity": [
@@ -198,14 +208,26 @@
       "produced_mana": [],
       "released_at": "2020-11-20",
       "toughness": "3",
-      "type_line": "Legendary Creature \u2014 Elf Warrior"
+      "type_line": "Legendary Creature — Elf Warrior"
     },
-    {"fixture_card": "Parallel Lives"},
-    {"fixture_card": "Swamp"},
-    {"fixture_card": "Termagant Swarm"},
-    {"fixture_card": "Disfigure"},
-    {"fixture_card": "Hardened Scales"},
-    {"fixture_card": "Island"},
+    {
+      "fixture_card": "Parallel Lives"
+    },
+    {
+      "fixture_card": "Swamp"
+    },
+    {
+      "fixture_card": "Termagant Swarm"
+    },
+    {
+      "fixture_card": "Disfigure"
+    },
+    {
+      "fixture_card": "Hardened Scales"
+    },
+    {
+      "fixture_card": "Island"
+    },
     {
       "cmc": 4.0,
       "color_identity": [
@@ -251,9 +273,79 @@
       "produced_mana": [],
       "released_at": "2025-08-01",
       "toughness": "3",
-      "type_line": "Creature \u2014 Plant Wurm"
+      "type_line": "Creature — Plant Wurm"
     },
-    {"fixture_card": "Reality Ripple"}
+    {
+      "fixture_card": "Reality Ripple"
+    },
+    {
+      "cmc": 5.0,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{3}{R}{R}",
+      "name": "Rionya, Fire Dancer",
+      "oracle_id": "be4f47e9-1bd2-4aa9-bc85-3f203ad21639",
+      "oracle_text": "At the beginning of combat on your turn, create X tokens that are copies of another target creature you control, where X is one plus the number of instant and sorcery spells you've cast this turn. They gain haste. Exile them at the beginning of the next end step.",
+      "power": "3",
+      "produced_mana": [],
+      "released_at": "2026-04-24",
+      "toughness": "4",
+      "type_line": "Legendary Creature — Human Wizard"
+    },
+    {
+      "oracle_id": "273b339c-964b-4a18-8eb5-ceb8abcdfd9e",
+      "name": "Divination",
+      "mana_cost": "{2}{U}",
+      "cmc": 3.0,
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards.",
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2018-07-13",
+      "legalities": {
+        "commander": "legal"
+      }
+    }
   ],
   "fixture_kind": "public_exact-list_card_data",
   "rulings": [
@@ -408,7 +500,7 @@
       "source": "wotc"
     },
     {
-      "comment": "The value of X is calculated only once, as Ouroboroid\u2019s ability resolves.",
+      "comment": "The value of X is calculated only once, as Ouroboroid’s ability resolves.",
       "oracle_id": "50d6fd91-23d3-4d32-804f-6233e4386904",
       "published_at": "2025-07-25",
       "source": "wotc"
@@ -430,6 +522,42 @@
       "oracle_id": "a1f3da21-af6d-450e-bf0b-985d158418e6",
       "published_at": "2023-09-01",
       "source": "wotc"
+    },
+    {
+      "oracle_id": "be4f47e9-1bd2-4aa9-bc85-3f203ad21639",
+      "published_at": "2021-04-16",
+      "source": "wotc",
+      "comment": "If the copied creature is copying something else, the tokens enter the battlefield as whatever that creature is copying."
+    },
+    {
+      "oracle_id": "be4f47e9-1bd2-4aa9-bc85-3f203ad21639",
+      "published_at": "2021-04-16",
+      "source": "wotc",
+      "comment": "The triggered ability counts all instants and sorceries that were cast before it resolves. If you cast instant spells in response to the ability, those spells will count."
+    },
+    {
+      "oracle_id": "be4f47e9-1bd2-4aa9-bc85-3f203ad21639",
+      "published_at": "2021-04-16",
+      "source": "wotc",
+      "comment": "Any enters-the-battlefield abilities of the copied creature will trigger when the tokens enter the battlefield. Any \"As [this creature] enters the battlefield\" or \"[This creature] enters the battlefield with\" abilities of the copied creature will also work."
+    },
+    {
+      "oracle_id": "be4f47e9-1bd2-4aa9-bc85-3f203ad21639",
+      "published_at": "2021-04-16",
+      "source": "wotc",
+      "comment": "If the copied creature is itself a token, the tokens created by Rionya copy the original characteristics of that token as stated by the effect that created it."
+    },
+    {
+      "oracle_id": "be4f47e9-1bd2-4aa9-bc85-3f203ad21639",
+      "published_at": "2021-04-16",
+      "source": "wotc",
+      "comment": "If the copied creature has {X} in its mana cost, X is 0."
+    },
+    {
+      "oracle_id": "be4f47e9-1bd2-4aa9-bc85-3f203ad21639",
+      "published_at": "2021-04-16",
+      "source": "wotc",
+      "comment": "The tokens copy exactly what is printed on the creature and nothing else (unless that creature is a token or is copying something else; see below). They don't copy whether that creature is tapped or untapped, whether it has any counters on it or Auras and/or Equipment attached to it, or any non-copy effects that changed its power, toughness, types, color, and so on."
     }
   ],
   "schema_version": 1,

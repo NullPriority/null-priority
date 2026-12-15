@@ -16,9 +16,14 @@ EXTERNAL_NONTOKEN_ENTRY_COUNTER_CAPABILITY = "counter.producer.external_nontoken
 EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_HANDLER = "replacement.zone.external-nontoken-death-count-entry-counter.v4"
 EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_CAPABILITY = "counter.producer.external_nontoken_controller_death_entry"
 EXTERNAL_DEATH_COUNT_AMOUNT = "controller_creature_deaths_this_turn"
+EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_HANDLER = "replacement.zone.external-subtype-count-entry-counter.v5"
+EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_CAPABILITY = "counter.producer.external_controlled_subtype_count_entry"
+EXTERNAL_SUBTYPE_COUNT_AMOUNT = "controlled_subtype_already_present"
+EXTERNAL_SUBTYPE_ONLY_ENTRY_COUNTER_VERSION = 2
 EXTERNAL_ENTRY_COUNTER_HANDLER_IDS = frozenset({
     EXTERNAL_ENTRY_COUNTER_HANDLER, EXTERNAL_CHOSEN_SUBTYPE_ENTRY_COUNTER_HANDLER,
     EXTERNAL_NONTOKEN_ENTRY_COUNTER_HANDLER, EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_HANDLER,
+    EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_HANDLER,
 })
 
 

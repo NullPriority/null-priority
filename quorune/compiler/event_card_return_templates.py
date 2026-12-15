@@ -8,7 +8,8 @@ from ..event_card_return import (EVENT_CARD_RETURN_MECHANIC, event_card_return_e
     EVENT_BATTLEFIELD_RETURN_MECHANIC, event_battlefield_return_effect,
     EVENT_LIBRARY_MOVE_CAPABILITY, GRAVEYARD_SOURCE_ARRIVAL_CAPABILITY, GRAVEYARD_SOURCE_ARRIVAL_EVENT,
     GRAVEYARD_SOURCE_SHUFFLE_TEMPLATE, GRAVEYARD_SOURCE_OWNER_SHUFFLE_TEMPLATE,
-    GRAVEYARD_SOURCE_OWNER_SHUFFLE_VARIANT, graveyard_source_arrival_condition,
+    GRAVEYARD_SOURCE_OWNER_SHUFFLE_VARIANT, GRAVEYARD_SOURCE_LIBRARY_OWNER_SHUFFLE_TEMPLATE,
+    graveyard_source_arrival_condition,
     CONTROLLED_CREATURE_DEATH_LIBRARY_TEMPLATE, CONTROLLED_CREATURE_DEATH_LIBRARY_VARIANT,
     controlled_creature_death_library_condition,
     event_library_departure_condition, event_library_move_effect,
@@ -108,6 +109,18 @@ def source_departure_library_binding(material_line: str, *, card_name: str | Non
             CONTROLLED_CREATURE_DEATH_LIBRARY_TEMPLATE, "trigger-event-normalized-zone-change",
             condition=controlled_creature_death_library_condition(),
             capabilities=(EVENT_LIBRARY_MOVE_CAPABILITY,),
+        )
+    from ..native_rules import native
+
+    if native.native_owner_library_graveyard_shuffle_text(material_line):
+        from ..graveyard_recycling_model import ARRIVAL_OWNER_GRAVEYARD_RECYCLING_CAPABILITY
+
+        return _spec(
+            GRAVEYARD_SOURCE_ARRIVAL_EVENT, GRAVEYARD_SOURCE_OWNER_SHUFFLE_VARIANT,
+            "shuffle your graveyard into your library.",
+            GRAVEYARD_SOURCE_LIBRARY_OWNER_SHUFFLE_TEMPLATE, "trigger-event-normalized-zone-change",
+            condition=graveyard_source_arrival_condition(from_library=True), active_zone="graveyard",
+            capabilities=(GRAVEYARD_SOURCE_ARRIVAL_CAPABILITY, ARRIVAL_OWNER_GRAVEYARD_RECYCLING_CAPABILITY),
         )
     arrival = _ARRIVAL_LIBRARY_TRIGGER.fullmatch(material_line)
     if arrival is not None and card_name and _source_subject(arrival["source"], card_name=card_name):
@@ -223,6 +236,11 @@ def source_death_land_exile_binding(material_line, *, card_name=None):
     match = re.fullmatch(r"(?:When|Whenever) (?P<source>.+?) dies, (?P<body>.+)", material_line, re.I)
     if match is None or not _source_subject(match["source"], card_name=card_name):
         return None
+    from ..native_rules import native
+    if native.GraveyardReturnChoiceCompiler.is_optional_death_exile_owned_return_text(" ".join(match["body"].split())):
+        return _spec("creature.dies", "source_death_optional_exile_owned_return", match["body"],
+                     "fixed-counter-source-death-optional-exile-owned-return-v1",
+                     "trigger-event-normalized-zone-change", condition=death_land_exile_condition())
     if _source_death_exile_then_owned_return(match["body"]) is not None:
         return _spec("creature.dies", "source_death_exile_then_owned_return", match["body"],
                      "fixed-counter-source-death-exile-then-owned-return-v1", "trigger-event-normalized-zone-change",
@@ -300,12 +318,18 @@ def entry_creature_pump_binding(material_line, *, card_name=None):
 
     from ..rules.entrant_power_branch import (
         ENTRANT_COMPARE_SOURCE_COUNTER_TEMPLATE, ENTRANT_COMPARE_SOURCE_COUNTER_VARIANT,
+        ENTRANT_CURRENT_POWER_COUNTERS_TEMPLATE, ENTRANT_CURRENT_POWER_COUNTERS_VARIANT,
         entrant_source_power_counter_condition,
     )
 
     entry = re.fullmatch(r"Whenever another creature you control enters, (?P<body>.+)", material_line, re.I)
     if entry is not None and card_name:
-        from _quorune_rules_native import native_entrant_power_counter_text
+        from _quorune_rules_native import native_entrant_current_power_counters_text, native_entrant_power_counter_text
+
+        if native_entrant_current_power_counters_text(entry["body"]):
+            return _spec("creature.enter", ENTRANT_CURRENT_POWER_COUNTERS_VARIANT, entry["body"],
+                         ENTRANT_CURRENT_POWER_COUNTERS_TEMPLATE, "trigger-event-normalized-zone-change",
+                         condition=entrant_source_power_counter_condition())
 
         source_ref = SourceReferenceSpec(card_name)
         names = tuple(name for name in (source_ref.full_name, source_ref.shortened_name) if name)
@@ -314,7 +338,7 @@ def entry_creature_pump_binding(material_line, *, card_name=None):
                          ENTRANT_COMPARE_SOURCE_COUNTER_TEMPLATE, "trigger-event-normalized-zone-change",
                          condition=entrant_source_power_counter_condition())
 
-    pump = re.fullmatch(r"Whenever another creature you control enters, (?P<body>it gets \+[1-9][0-9]*/\+0 "
+    pump = re.fullmatch(r"Whenever another creature you control enters, (?P<body>(?:it|that creature) gets \+[1-9][0-9]*/\+0 "
                         r"and gains haste until end of turn\.)", material_line, re.I)
     if pump is not None:
         return _spec("creature.enter", CREATURE_ENTRY_PUMP_VARIANT, pump["body"],
@@ -378,9 +402,13 @@ def event_card_return_template(binding, body: str, *, card_name: str, effect_tem
     )
 
     from ..rules.entrant_power_branch import (
-        ENTRANT_COMPARE_SOURCE_COUNTER_VARIANT, entrant_source_power_counter_effect,
+        ENTRANT_COMPARE_SOURCE_COUNTER_VARIANT, ENTRANT_CURRENT_POWER_COUNTERS_VARIANT,
+        entrant_current_power_counters_effect, entrant_source_power_counter_effect,
     )
 
+    if binding.variant == ENTRANT_CURRENT_POWER_COUNTERS_VARIANT and body == binding.body:
+        return (binding.template_id, (entrant_current_power_counters_effect(),), None,
+                ("fixed-resolution-public-condition", "cr-122-counters"))
     if binding.variant == ENTRANT_COMPARE_SOURCE_COUNTER_VARIANT and body == binding.body:
         return (binding.template_id, (entrant_source_power_counter_effect(),), None,
                 ("fixed-resolution-public-condition", "cr-122-counters"))
@@ -418,6 +446,11 @@ def event_card_return_template(binding, body: str, *, card_name: str, effect_tem
     if binding.variant == "source_graveyard_arrival_shuffle" and body == binding.body:
         return (binding.template_id, (event_library_move_effect(position="top", shuffle=True, version=1),),
                 None, (FIXED_OWNER_ZONE_MOVE_MECHANIC,))
+    if binding.variant == "source_death_optional_exile_owned_return" and body == binding.body:
+        from ..rules.optional_death_exile_return import TEMPLATE, effect, own_graveyard_target
+
+        return (TEMPLATE, (effect(),), own_graveyard_target(),
+                ("fixed-optional-effect-choice", "return-to-owner-hand", "cr-115-targets"))
     if binding.variant == "source_death_exile_then_owned_return":
         return _source_death_exile_then_owned_return(body) if body == binding.body else None
     if binding.variant == "source_death_land_exile":

@@ -23,8 +23,10 @@ def _cost_metric_runtime_requirements(program):
     )
 
     from ..rules.announced_subtype_sacrifice import announced_subtype_activation_runtime_dependencies
+    from ..rules.graveyard_counter_batch import program_dependencies as graveyard_batch_dependencies
     for resolver, label in (
         (activated_catalog_runtime_dependencies, "runtime_ability_local_mana_reduction"),
+        (graveyard_batch_dependencies, "runtime_graveyard_exile_counter_batch"),
         (announced_subtype_activation_runtime_dependencies, "runtime_announced_subtype_sacrifice"),
         (announced_hand_discard_activation_dependencies, "runtime_announced_hand_discard"),
         (fixed_mana_life_runtime_dependencies, "runtime_fixed_mana_life"),

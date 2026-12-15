@@ -25,8 +25,7 @@ from scripts.build_test_database import build_fixture_database
 import test_attachment_followup_bindings as controls
 
 FIXTURE=ROOT/"tests/fixtures/hand-exile-evoke-cards.json"
-CANDIDATES=("Grief","Fury","Solitude","Endurance")
-EXCLUDED=("Subtlety",)
+CANDIDATES=("Grief","Fury","Solitude","Endurance","Subtlety")
 LEGACY=("Mulldrifter","Shriekmaw")
 
 
@@ -120,7 +119,7 @@ class HandExileEvokeCompilerTests(unittest.TestCase):
 
     def test_complete_originals_close_without_dropping_unsupported_siblings(self):
         semantics=SemanticRegistry()
-        for name in (*CANDIDATES,*EXCLUDED,*LEGACY):
+        for name in (*CANDIDATES,*LEGACY):
             with self.subTest(name=name):
                 card=self.db.lookup(name,fuzzy=False)
                 register_generated_programs(self.db,semantics,(card,),trust_level='provisional',capability_registry=self.registry,

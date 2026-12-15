@@ -22,7 +22,7 @@ from quorune.rules.optional_source_damage import (
     OPTIONAL_LAND_CONTROLLER_DAMAGE_CAPABILITY,
     OPTIONAL_SOURCE_DAMAGE_CAPABILITY,
 )
-from scripts.build_test_database import build_fixture_database
+from scripts.build_test_database import build_fixture_database, read_card_fixture
 from scripts.update_capability_evidence import build_index, discover_tests
 from test_controller_creature_keyword_absence import register_card
 
@@ -413,7 +413,7 @@ class CombustibleGearhulkTests(InheritedNativeFixture, unittest.TestCase):
         }
         paths = [fixtures / "combustible-gearhulk-cards.json"]
         for filename, names in support.items():
-            rows = json.loads((fixtures / filename).read_bytes())
+            rows = read_card_fixture(fixtures / filename)
             rows["cards"] = [row for row in rows["cards"] if row["name"] in names]
             assert {row["name"] for row in rows["cards"]} == names, (filename, names)
             ids = {row["oracle_id"] for row in rows["cards"]}

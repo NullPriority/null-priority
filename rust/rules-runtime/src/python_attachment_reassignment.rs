@@ -812,9 +812,29 @@ pub struct AttachmentReassignment;
 #[pymethods]
 impl AttachmentReassignment {
     #[staticmethod]
+    fn fixed_mixed_mana_life_equip_price(text: &str) -> Option<&'static str> {
+        let text = text.strip_suffix('.').unwrap_or(text);
+        (text.eq_ignore_ascii_case("Equip—{2}, Pay 2 life")
+            || text.eq_ignore_ascii_case("Equip-{2}, Pay 2 life"))
+        .then_some("{2}, Pay 2 life")
+    }
+
+    #[staticmethod]
     fn compile<'py>(body: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
         compiled(body)
     }
+    #[staticmethod]
+    fn attached_face_up_prohibition_text(text: &str) -> bool {
+        let material = text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .replace('’', "'");
+        material.eq_ignore_ascii_case(
+            "As long as enchanted creature is face down, it can't be turned face up.",
+        )
+    }
+
     #[staticmethod]
     fn node<'py>(
         effects: &Bound<'py, PyAny>,

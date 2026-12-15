@@ -186,6 +186,10 @@ def validate_linked_graveyard_mana_exile_commit(host, intent):
 
     parent = next((item for item in host.state.stack if item.ref == intent.parent_stack_ref), None)
     program = host.semantics.get(parent.semantic_key) if parent is not None else None
+    from .linked_play_damage import is_entry, validate_choice_commit
+
+    if program is not None and program.effects and is_entry(program.effects[0]):
+        return validate_choice_commit(host, program, parent, intent)
     if program is not None and any(is_count_producer(effect) for effect in program.effects):
         if (parent.kind not in {"activated_ability", "activated_ability_copy"} or parent.controller != intent.actor
                 or parent.context.get("currently_resolving") is not True

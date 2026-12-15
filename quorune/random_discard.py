@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-from typing import Mapping
 
 from .replacement.immutable import FrozenMap
 from .discard_effect_origin import DiscardEffectOrigin
@@ -26,12 +25,17 @@ class RandomDiscardIntent:
     reason: str
     replacement_selections: tuple[str | FrozenMap, ...] = ()
     effect_origin: DiscardEffectOrigin | None = None
+    announced_x: int | None = None
 
     def __post_init__(self):
         if any(type(value) is not str or not value for value in
                (self.actor, self.randomization_key, self.reason)):
             raise ValueError("Random discard requires actor, instruction identity and reason")
-        if type(self.count) is not int or not 1 <= self.count <= 4:
+        if self.announced_x is not None:
+            if (type(self.announced_x) is not int or type(self.count) is not int
+                    or self.announced_x != self.count or self.count < 1 or len(self.players) != 1):
+                raise ValueError("Announced random discard requires one player and a positive matching X")
+        elif type(self.count) is not int or not 1 <= self.count <= 4:
             raise ValueError("Random discard count must be a fixed integer from one to four")
         if not isinstance(self.players, (list, tuple)) or any(
             type(player) is not str or not player for player in self.players
@@ -105,25 +109,13 @@ def random_discard_node_capabilities(*, effects, target_schema, mechanic_ids, **
 
 
 def damage_player_random_discard_result(binding, body: str):
-    if binding.event.value not in {"damage.dealt", "damage.dealt.self"}:
-        return None
-    def guarantees_player(condition):
-        if not isinstance(condition, Mapping):
-            return False
-        if condition == {"field": "target_kind", "op": "eq", "value": "player"}:
-            return True
-        children = condition.get("all", ())
-        return isinstance(children, (list, tuple)) and any(guarantees_player(child) for child in children)
-    if not guarantees_player(binding.event_condition):
-        return None
-    match = re.fullmatch(r"(?:that player|they) discards? (?P<body>.+)", body, re.I)
-    if match is None:
-        return None
-    compiled = random_discard_effect_template("Discard " + match["body"])
-    if compiled is None:
-        return None
-    effect = {**compiled[1][0], "players": ["$context.target"]}
-    return ("fixed-damage-player-random-discard-v1", (effect,), None, compiled[3]), False
+    """Keep the recorded capability component callable for older trust pins."""
+    from .compiler.affected_player_discard_templates import damage_player_discard_result
+
+    result = damage_player_discard_result(binding, body)
+    if result is not None and result[0][0] == "fixed-damage-player-random-discard-v1":
+        return result
+    return None
 
 
 def blocked_defender_discard_recipient_has_left(host, raw_effect, effect):

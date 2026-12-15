@@ -14,6 +14,8 @@ from ..replacement.immutable import thaw_value
 ENTRY_FLYING_HASTE_VARIANT = "controlled_flying_entry_haste"
 ENTRY_COUNTER_HASTE_VARIANT = "other_controlled_nontoken_entry_counter_haste"
 ENTRY_SUBTYPE_DAMAGE_VARIANT = "controlled_subtype_entry_count_damage"
+ZOMBIE_ENTRY_SHRINK_VARIANT = "source_or_any_zombie_entry_shrink"
+ZOMBIE_ENTRY_SHRINK_TEMPLATE = "source-or-zombie-entry-non-zombie-shrink-v1"
 ENTRY_FLYING_HASTE_CAPABILITY = "trigger.effect.controlled_flying_entry_haste"
 ENTRY_COUNTER_HASTE_CAPABILITY = "trigger.effect.other_controlled_nontoken_entry_counter_haste"
 ENTRY_COUNTER_HASTE_TEMPLATE = "other-controlled-nontoken-entry-counter-and-haste-v1"
@@ -89,6 +91,23 @@ def source_or_controlled_subtype_entry_condition(subtype):
         {"field": "card", "op": "eq", "value": "$source.ref"},
         controlled_subtype_entry_condition(subtype),
     ]}
+
+
+def zombie_entry_shrink_condition():
+    return {"any": [
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        {"field": "subtypes", "op": "contains_any", "value": ["zombie"]},
+    ]}
+
+
+def zombie_entry_shrink_effect():
+    query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), excluded_subtypes=("zombie",))
+    return {"op": "modify_all_matching_permanents_until_end_of_turn", "predicate": query.to_dict(),
+            "power": -1, "toughness": -1}
+
+
+def zombie_entry_shrink_node_dependencies():
+    return (*_ENTRY_CAPABILITIES, "continuous.resolution.fixed_characteristics_until_end_of_turn")
 
 
 def flying_entry_haste_effect():

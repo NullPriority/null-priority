@@ -90,17 +90,27 @@ fn validate_typed_history(
         if !coefficient.eq(1)? || !binding.is_none() {
             return fail(py, "An opponent threshold must be current and unscaled");
         }
-    } else if (!member(
-        &query.getattr("event")?,
-        &["creature_died", "permanent_died"],
-    )? && !query.getattr("schema_version")?.eq(attr(
-        py,
-        HISTORY,
-        "NONTOKEN_CREATURE_ENTRY_QUERY_VERSION",
-    )?)?)
-        || !query.getattr("reduction")?.eq("count")?
-    {
-        return fail(py, message);
+    } else {
+        let version = query.getattr("schema_version")?;
+        let subtype_entry =
+            version.eq(attr(py, HISTORY, "CONTROLLED_SUBTYPE_ENTRY_QUERY_VERSION")?)?;
+        if subtype_entry && (!coefficient.eq(1)? || !binding.is_none()) {
+            return fail(
+                py,
+                "Controlled subtype entry counts must be current and unscaled",
+            );
+        }
+        let entry = subtype_entry
+            || version.eq(attr(py, HISTORY, "NONTOKEN_CREATURE_ENTRY_QUERY_VERSION")?)?;
+        if !(entry
+            || member(
+                &query.getattr("event")?,
+                &["creature_died", "permanent_died"],
+            )?)
+            || !query.getattr("reduction")?.eq("count")?
+        {
+            return fail(py, message);
+        }
     }
     Ok(())
 }

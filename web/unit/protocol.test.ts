@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { applyPatch, canFollowProjection, ingestPacket } from "../src/protocol.ts";
+import { restoreProjectionText } from "../src/table/session/projectionText.ts";
+import type { DecisionPacket } from "../src/generated/protocol";
 
 async function stateHash(state: Record<string, unknown>): Promise<string> {
   const digest = await crypto.subtle.digest(
@@ -13,6 +15,56 @@ async function stateHash(state: Record<string, unknown>): Promise<string> {
     .join("")
     .slice(0, 20);
 }
+
+test("restores frame-local text before full and delta hash checks", async () => {
+  const old = "Flying. ".repeat(100);
+  const latest = "Lifelink. ".repeat(100);
+  const display = (text: unknown) => ({ display_v1: { text, text_mode: "override" } });
+  const makeState = (text: unknown) => ({ players: { A: { bf: [{ ...display(text), id: "T1", o: text }, { ...display(text), id: "T2", o: text }] } } });
+  const expectedFull = makeState(old);
+  const full: DecisionPacket = { v: "3.0", mode: "full", principal: "spectator", decision: null,
+    view: await stateHash(expectedFull), base: null, pkt: 1, view_revision: 1, state: makeState({ text_ref: 0 }) };
+  const baseline = await ingestPacket(null, restoreProjectionText(full, [old]));
+  assert.deepEqual(baseline.state, expectedFull);
+  const expectedDelta = makeState(latest);
+  const delta: DecisionPacket = { ...full, mode: "delta", base: full.view, view: await stateHash(expectedDelta),
+    pkt: 2, view_revision: 2, state: undefined, patch: [
+      { op: "replace", path: "/players/A/bf/0/display_v1/text", value: { text_ref: 0 } },
+      { op: "replace", path: "/players/A/bf/1/display_v1", value: display({ text_ref: 0 }).display_v1 },
+      { op: "replace", path: "/players/A/bf/0/o", value: { text_ref: 0 } },
+      { op: "replace", path: "/players/A/bf/1/o", value: { text_ref: 0 } },
+    ] };
+  const missing = structuredClone(delta);
+  missing.patch![0].value = { text_ref: 1 };
+  assert.throws(() => restoreProjectionText(missing, [latest]), /Invalid projection text reference/);
+  await assert.rejects(() => ingestPacket(baseline, restoreProjectionText(structuredClone(delta), [old])), /hash/i);
+
+  const changed = await ingestPacket(baseline, restoreProjectionText(delta, [latest]));
+  assert.deepEqual(changed.state, expectedDelta);
+  const expiry = { players: { A: { bf: [{ id: "T1" }, { id: "T2" }] } } };
+  const expired: DecisionPacket = { ...delta, base: delta.view, view: await stateHash(expiry), pkt: 3, view_revision: 3, patch: [
+    { op: "remove", path: "/players/A/bf/0/display_v1" },
+    { op: "remove", path: "/players/A/bf/1/display_v1" },
+    { op: "remove", path: "/players/A/bf/0/o" },
+    { op: "remove", path: "/players/A/bf/1/o" },
+  ] };
+  assert.strictEqual(restoreProjectionText(expired, undefined), expired);
+  assert.deepEqual((await ingestPacket(changed, expired)).state, expiry);
+});
+
+test("live event tails replace repeated rows without replaying an extra activity entry", async () => {
+  const state = { rev: 1 };
+  const view = await stateHash(state);
+  const baseline = await ingestPacket(null, {
+    v: "3.0", mode: "full", principal: "pilot:A", base: null, view, state, view_revision: 1, pkt: 1,
+    decision: null, events: [{ id: 10, c: "combat.damage", motion: { v: 1 } }, { id: 11, c: "turn.phase" }],
+  });
+  const delta = await ingestPacket(baseline, {
+    v: "3.0", mode: "delta", principal: "pilot:A", base: view, view, view_revision: 1, pkt: 2,
+    decision: null, events: [{ id: 10, c: "combat.damage" }, { id: 12, c: "turn.step" }],
+  });
+  assert.deepEqual(delta.events, [{ id: 10, c: "combat.damage" }, { id: 11, c: "turn.phase" }, { id: 12, c: "turn.step" }]);
+});
 
 test("a completed rewind restores only the authenticated, previously eliminated seat", () => {
   const watching = { principal: "spectator", state: { players: { A: { in: 0 }, B: { in: 0 } } } };

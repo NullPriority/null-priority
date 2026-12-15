@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle and rulings for the paid land-count library selection",
+  "cards": [
+    {
+      "oracle_id": "e921839f-9d91-41a9-bc89-016af3c757aa",
+      "name": "Consult the Star Charts",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Kicker {1}{U} (You may pay an additional {1}{U} as you cast this spell.)\nLook at the top X cards of your library, where X is the number of lands you control. Put one of those cards into your hand. If this spell was kicked, put two of those cards into your hand instead. Put the rest on the bottom of your library in a random order.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2025-08-01",
+      "cmc": 2.0,
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [
+        "Kicker"
+      ],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "faces": []
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "e921839f-9d91-41a9-bc89-016af3c757aa",
+      "source": "wotc",
+      "published_at": "2025-07-25",
+      "comment": "The kicker ability doesn’t let you pay a kicker cost more than once."
+    },
+    {
+      "oracle_id": "e921839f-9d91-41a9-bc89-016af3c757aa",
+      "source": "wotc",
+      "published_at": "2025-07-25",
+      "comment": "If a spell’s kicker cost was paid, the spell is “kicked.”"
+    },
+    {
+      "oracle_id": "e921839f-9d91-41a9-bc89-016af3c757aa",
+      "source": "wotc",
+      "published_at": "2025-07-25",
+      "comment": "To determine a spell’s total cost, start with the mana cost (or an alternative cost if another card’s effect allows you to pay one instead), add any cost increases (such as kicker), then apply any cost reductions. The spell’s mana value remains unchanged, no matter what the total cost to cast it was."
+    },
+    {
+      "oracle_id": "e921839f-9d91-41a9-bc89-016af3c757aa",
+      "source": "wotc",
+      "published_at": "2025-07-25",
+      "comment": "If you copy a kicked spell on the stack, the copy is also kicked."
+    },
+    {
+      "oracle_id": "e921839f-9d91-41a9-bc89-016af3c757aa",
+      "source": "wotc",
+      "published_at": "2025-07-25",
+      "comment": "The value of X is calculated only once, as Consult the Star Charts resolves."
+    }
+  ]
+}

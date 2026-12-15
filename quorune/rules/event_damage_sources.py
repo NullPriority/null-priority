@@ -16,7 +16,7 @@ from ..event_damage_source_model import (EventDamageSourceReference, EventDamage
     EVENT_DAMAGE_SOURCE_KIND, EVENT_DAMAGE_SOURCE_CONTEXT, EVENT_DAMAGE_SOURCE_CAPABILITY)
 from ..event_counter_reference import event_object_identity
 from ..received_damage_model import RECEIVED_DAMAGE_CAPABILITY, RECEIVED_DAMAGE_EVENT
-from ..replacement.immutable import thaw_value
+from ..replacement.immutable import FrozenMap, thaw_value
 from ..scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY, ScalarAmountOrigin, ScalarEffectAmountSpec
 from ..creature_subtypes import canonical_creature_subtype
 from ..soulbond_model import SOULBOND_CAPABILITY, SOULBOND_PARTNER_LOGICAL_ID
@@ -44,6 +44,11 @@ ATTACHED_COMBAT_DAMAGE_BINDING = "fixed-counter-" + ATTACHED_COMBAT_DAMAGE_RESUL
 _ATTACHED_COMBAT_DAMAGE_TEMPLATE = "fixed-typed-effect-" + ATTACHED_COMBAT_DAMAGE_RESULT
 ATTACHED_COMBAT_DAMAGE_CAPABILITY = "damage.result.enchanted_creature_combat_other_opponents"
 _ATTACHED_COMBAT_DEALER = "enchanted_combat_dealer"
+SELF_COMBAT_DAMAGE_RESULT = "source-combat-damage-other-opponents-v1"
+SELF_COMBAT_DAMAGE_BINDING = "fixed-counter-" + SELF_COMBAT_DAMAGE_RESULT
+_SELF_COMBAT_DAMAGE_TEMPLATE = "fixed-typed-effect-" + SELF_COMBAT_DAMAGE_RESULT
+SELF_COMBAT_DAMAGE_CAPABILITY = "damage.result.source_combat_other_opponents"
+_SELF_COMBAT_DEALER = "original_self_combat_dealer"
 _ATTACHMENT_REFERENCE_CAPABILITY = "attachment.reference.current_or_lki"
 COMMANDER_DAMAGE_EXCLUSION = "exclude_original_damaged_player"
 BOUND_COMMANDER_DAMAGE_EXCLUSION = "_original_damaged_player"
@@ -131,6 +136,80 @@ def _equipped_attack_reference():
     from ..attachment_references import AttachmentReferenceKind, AttachmentReferenceSpec
 
     return AttachmentReferenceSpec(AttachmentReferenceKind.EQUIPPED, "creature").to_dict()
+
+
+LEGENDARY_ATTACK_TOKEN_CAPABILITY = "token.creation.conditional_equipped_legendary_attacking"
+LEGENDARY_ATTACK_TOKEN_FIELD = "equipped_legendary_attack_token_version"
+LEGENDARY_ATTACK_TOKEN_TEMPLATE = "equipped-attack-legendary-spirit-results-v1"
+
+
+def _attack_spirit_definition():
+    from ..compiler.token_templates import fixed_token_creation_effect_template
+
+    return fixed_token_creation_effect_template("Create two tapped 1/1 white Spirit creature tokens with flying.")
+
+
+def legendary_attack_token_effect():
+    from .attacking_token_results import ATTACKING_TOKEN_OPERATION
+
+    ordinary = _attack_spirit_definition().effect
+    return {
+        "op": ATTACKING_TOKEN_OPERATION, "player": "$controller", "quantity": ordinary["quantity"],
+        "name": ordinary["name"], "characteristics": ordinary["characteristics"], "tapped": True,
+        "token_entry_version": 1, LEGENDARY_ATTACK_TOKEN_FIELD: 1,
+        "original_attacker": _equipped_attack_reference(),
+    }
+
+
+def legendary_attack_token_payload_dependencies(effect):
+    from .attacking_token_results import attacking_token_result_closure
+
+    if (FrozenMap(effect) != FrozenMap(legendary_attack_token_effect())
+            or type(effect[LEGENDARY_ATTACK_TOKEN_FIELD]) is not int):
+        raise ValueError("Equipped attack tokens require the original fixed Spirit definition")
+    base = {key: value for key, value in effect.items() if key not in {LEGENDARY_ATTACK_TOKEN_FIELD, "original_attacker"}}
+    required, mechanics = attacking_token_result_closure(base)
+    return ((*required, LEGENDARY_ATTACK_TOKEN_CAPABILITY, EVENT_DAMAGE_SOURCE_CAPABILITY,
+             _ATTACHMENT_REFERENCE_CAPABILITY, "trigger.event.normalized_public_action",
+             "trigger.effect.fixed_event", "trigger.placement.apnap"), mechanics)
+
+
+def legendary_attack_token_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    if ((program.event, program.active_zone) != ("creature.attacks", "battlefield")
+            or thaw_value(program.event_condition) != EQUIPPED_ATTACK_POWER_CONDITION
+            or program.handlers or program.cost_schema is not None or program.target_schema is not None
+            or program.trigger_limit is not None or len(program.effects) != 1
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise ValueError("Legendary Spirit attacks require the original equipped creature occurrence")
+    return legendary_attack_token_payload_dependencies(program.effects[0])[0]
+
+
+def bind_legendary_equipped_attack_tokens(host, item, effect):
+    from .stack_damage_sources import _public_source_snapshot
+
+    context = item.context
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not set(legendary_attack_token_program_dependencies(program)) <= set(program.capability_dependencies)
+            or FrozenMap(effect) != FrozenMap(program.effects[0]) or item.targets
+            or context.get("currently_resolving") is not True
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"}):
+        raise ValueError("Legendary Spirit attacks require their original trusted resolving ability")
+    snapshot = _information(context, EventDamageSourceReference("creature.attacks")).source_snapshot
+    attachment, _, _ = _equipped_attack_facts(context, snapshot)
+    if (attachment.source.object_id != item.source_object_id
+            or attachment.source.logical_object_id != context.get("source_logical_object_id")):
+        raise ValueError("Legendary Spirit attacks lost their original Equipment")
+    card = host.state.cards.get(snapshot.object_id)
+    if (card is not None and card.zone == "battlefield" and not card.phased_out
+            and card.logical_object_id == snapshot.logical_object_id):
+        snapshot = _public_source_snapshot(host, card)
+    if "legendary" not in snapshot.supertypes:
+        return {**_attack_spirit_definition().effect, "controller": item.controller}
+    return {**{key: value for key, value in effect.items()
+               if key not in {LEGENDARY_ATTACK_TOKEN_FIELD, "original_attacker"}}, "player": item.controller}
 
 
 def equipped_attack_power_effect():
@@ -311,6 +390,18 @@ def attached_combat_damage_condition():
     ]}
 
 
+def self_combat_damage_condition():
+    return {"all": [
+        {"field": "source", "op": "eq", "value": "$source.ref"},
+        {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
+        {"field": "source_zone", "op": "eq", "value": "battlefield"},
+        {"field": "source_types", "op": "contains_any", "value": ["creature"]},
+        {"field": "combat", "op": "eq", "value": True},
+        {"field": "target_kind", "op": "eq", "value": "player"},
+        {"field": "target", "op": "ne", "value": "$source.controller"},
+    ]}
+
+
 def commander_combat_damage_effect():
     return {
         "op": "damage_each_opponent",
@@ -322,6 +413,10 @@ def commander_combat_damage_effect():
 
 def attached_combat_damage_effect():
     return {**commander_combat_damage_effect(), _ATTACHED_COMBAT_DEALER: True}
+
+
+def self_combat_damage_effect():
+    return {**commander_combat_damage_effect(), _SELF_COMBAT_DEALER: True}
 
 
 def _dealt_combat_damage_capabilities(target_schema, mechanic_ids):
@@ -353,7 +448,17 @@ def _attached_combat_damage_capabilities(effect, target_schema, mechanic_ids):
     return (*base, _ATTACHMENT_REFERENCE_CAPABILITY, ATTACHED_COMBAT_DAMAGE_CAPABILITY) if base else ()
 
 
-def _other_opponents_combat_damage_effect(enchanted):
+def _self_combat_damage_capabilities(effect, target_schema, mechanic_ids):
+    if (effect.get(_SELF_COMBAT_DEALER) is not True or effect.get(COMMANDER_DAMAGE_EXCLUSION) is not True
+            or thaw_value(effect) != self_combat_damage_effect()):
+        return ()
+    base = _dealt_combat_damage_capabilities(target_schema, mechanic_ids)
+    return (*base, SELF_COMBAT_DAMAGE_CAPABILITY) if base else ()
+
+
+def _other_opponents_combat_damage_effect(enchanted, self_creature):
+    if self_creature:
+        return self_combat_damage_effect()
     return attached_combat_damage_effect() if enchanted else commander_combat_damage_effect()
 
 
@@ -497,6 +602,10 @@ def event_damage_leaves(value):
 
 
 def event_damage_source_node_capabilities(*, effects, target_schema, mechanic_ids):
+    from .declared_attacks_damage import node_capabilities as attack_recipient_damage_capabilities
+
+    if required := attack_recipient_damage_capabilities(effects, target_schema, mechanic_ids):
+        return required
     if any(isinstance(effect, Mapping) and EQUIPPED_ATTACK_POWER_FIELD in effect for effect in effects):
         return _equipped_attack_power_capabilities(effects, target_schema, mechanic_ids)
     if any(isinstance(effect, Mapping) and COMBAT_DEALER_TOUGHNESS_FIELD in effect for effect in effects):
@@ -507,6 +616,8 @@ def event_damage_source_node_capabilities(*, effects, target_schema, mechanic_id
     try:
         reference = EventDamageSourceReference.from_dict(effect['source'])
         if reference.event == "damage.dealt":
+            if _SELF_COMBAT_DEALER in effect:
+                return _self_combat_damage_capabilities(effect, target_schema, mechanic_ids)
             capabilities = (_attached_combat_damage_capabilities if _ATTACHED_COMBAT_DEALER in effect
                             else _commander_combat_damage_capabilities)
             return capabilities(effect, target_schema, mechanic_ids)
@@ -579,9 +690,16 @@ def _controlled_permanent_receiving_damage_dependencies(program):
 
 
 def event_damage_source_runtime_dependencies(program):
+    from .declared_attacks_damage import program_dependencies as attack_recipient_damage_dependencies
+
+    if required := attack_recipient_damage_dependencies(program):
+        return required
     from .effect_shape_walkers import contains_nested_key
     from .qualified_entry_effects import entry_subtype_damage_program_dependencies
 
+    if (LEGENDARY_ATTACK_TOKEN_CAPABILITY in program.capability_dependencies
+            or contains_nested_key((program.effects, program.handlers), LEGENDARY_ATTACK_TOKEN_FIELD)):
+        return legendary_attack_token_program_dependencies(program)
     if (EQUIPPED_ATTACK_POWER_CAPABILITY in program.capability_dependencies
             or contains_nested_key((program.effects, program.handlers), EQUIPPED_ATTACK_POWER_FIELD)):
         return _equipped_attack_power_program_dependencies(program)
@@ -610,14 +728,20 @@ def event_damage_source_runtime_dependencies(program):
     enchanted = (_ATTACHED_COMBAT_DAMAGE_TEMPLATE in templates
                  or contains_nested_key(program.effects, _ATTACHED_COMBAT_DEALER)
                  or ATTACHED_COMBAT_DAMAGE_CAPABILITY in program.capability_dependencies)
-    if (enchanted or _COMMANDER_COMBAT_DAMAGE_TEMPLATE in templates
+    self_creature = (_SELF_COMBAT_DAMAGE_TEMPLATE in templates
+                     or contains_nested_key(program.effects, _SELF_COMBAT_DEALER)
+                     or SELF_COMBAT_DAMAGE_CAPABILITY in program.capability_dependencies)
+    if (enchanted or self_creature or _COMMANDER_COMBAT_DAMAGE_TEMPLATE in templates
             or contains_nested_key(program.effects, COMMANDER_DAMAGE_EXCLUSION)
             or contains_nested_key(program.effects, BOUND_COMMANDER_DAMAGE_EXCLUSION)
             or any(leaf["source"]["event"] == "damage.dealt" for leaf in leaves)):
         from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 
         condition = attached_combat_damage_condition() if enchanted else commander_combat_damage_condition()
-        if (thaw_value(program.effects) != [_other_opponents_combat_damage_effect(enchanted)]
+        if self_creature:
+            condition = self_combat_damage_condition()
+        if ((enchanted and self_creature)
+                or thaw_value(program.effects) != [_other_opponents_combat_damage_effect(enchanted, self_creature)]
                 or (program.event, program.active_zone) != ("damage.dealt", "battlefield")
                 or thaw_value(program.event_condition) != condition
                 or program.target_schema is not None or program.cost_schema is not None
@@ -679,6 +803,7 @@ def is_closed_combat_damage_other_opponents_program(program):
     capability = {
         _COMMANDER_COMBAT_DAMAGE_TEMPLATE: COMMANDER_COMBAT_DAMAGE_CAPABILITY,
         _ATTACHED_COMBAT_DAMAGE_TEMPLATE: ATTACHED_COMBAT_DAMAGE_CAPABILITY,
+        _SELF_COMBAT_DAMAGE_TEMPLATE: SELF_COMBAT_DAMAGE_CAPABILITY,
     }.get(str(program.provenance.get("template_id", "")))
     if capability is None:
         return False
@@ -715,6 +840,11 @@ def _information(context, reference):
 def event_damage_source_context(host, program, event, context):
     leaves = tuple(event_damage_leaves(program.effects))
     if not leaves:
+        if any(LEGENDARY_ATTACK_TOKEN_FIELD in effect for effect in program.effects):
+            legendary_attack_token_program_dependencies(program)
+            info = event_damage_source_information(host, EventDamageSourceReference("creature.attacks"), event, context)
+            _equipped_attack_facts(context, info.source_snapshot)
+            return {EVENT_DAMAGE_SOURCE_CONTEXT: info.to_dict(), LEGENDARY_ATTACK_TOKEN_FIELD: 1}
         if any(EQUIPPED_ATTACK_POWER_FIELD in effect for effect in program.effects):
             return _equipped_attack_power_context(host, program, event, context)
         if any(COMBAT_DEALER_TOUGHNESS_FIELD in effect for effect in program.effects):
@@ -723,7 +853,9 @@ def event_damage_source_context(host, program, event, context):
     event_damage_source_runtime_dependencies(program)
     reference = EventDamageSourceReference.from_dict(leaves[0]['source'])
     info = event_damage_source_information(
-        host, reference, event, context, enchanted=leaves[0].get(_ATTACHED_COMBAT_DEALER) is True,
+        host, reference, event, context,
+        enchanted=leaves[0].get(_ATTACHED_COMBAT_DEALER) is True,
+        self_creature=leaves[0].get(_SELF_COMBAT_DEALER) is True,
     )
     retained = {EVENT_DAMAGE_SOURCE_CONTEXT: info.to_dict()}
     if GOADED_ATTACK_DAMAGE_CAPABILITY in program.capability_dependencies:
@@ -731,7 +863,7 @@ def event_damage_source_context(host, program, event, context):
     return retained
 
 
-def event_damage_source_information(host, reference, event, context, *, enchanted=False):
+def event_damage_source_information(host, reference, event, context, *, enchanted=False, self_creature=False):
     """Seal the already authorized occurrence's exact live battlefield source."""
     if event != reference.event:
         raise ValueError('Event damage source was queued by another event')
@@ -744,7 +876,7 @@ def event_damage_source_information(host, reference, event, context, *, enchante
     from .stack_damage_sources import _public_source_snapshot
     if event == "damage.dealt":
         player = context.get("player")
-        dealer_matches = ("creature" in (context.get("source_types") or ()) if enchanted
+        dealer_matches = ("creature" in (context.get("source_types") or ()) if enchanted or self_creature
                           else context.get("source_is_commander") is True)
         if (context.get("target_kind") != "player" or player not in host.active_seats
                 or context.get("target") != player or context.get("combat") is not True or not dealer_matches):
@@ -774,8 +906,9 @@ def bind_event_damage_source(host, effect, item):
         bound["target"] = snapshot.controller
     if reference.event == "damage.dealt":
         enchanted = effect.get(_ATTACHED_COMBAT_DEALER) is True
+        self_creature = effect.get(_SELF_COMBAT_DEALER) is True
         if (effect.get(COMMANDER_DAMAGE_EXCLUSION) is not True
-                or thaw_value(effect) != _other_opponents_combat_damage_effect(enchanted)):
+                or thaw_value(effect) != _other_opponents_combat_damage_effect(enchanted, self_creature)):
             raise ValueError("Original opponent exclusion requires the exact damage result")
         bound.update(amount=info.dealt_amount, **{BOUND_COMMANDER_DAMAGE_EXCLUSION: info.damaged_player})
     return bound
@@ -791,7 +924,8 @@ def event_damage_departure_updates(host, frames, departing, *, phase_out=False):
         raw = context[EVENT_DAMAGE_SOURCE_CONTEXT]
         if (phase_out and (not isinstance(raw, Mapping)
                 or raw.get("event") != "damage.dealt" and raw.get("schema_version") != 3)
-                and context.get(GOADED_ATTACK_SCOPE) is not True):
+                and context.get(GOADED_ATTACK_SCOPE) is not True
+                and context.get(LEGENDARY_ATTACK_TOKEN_FIELD) != 1):
             continue
         info = EventDamageSourceInformation.from_dict(raw)
         _information(context, EventDamageSourceReference(info.event))

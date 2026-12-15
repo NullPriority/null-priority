@@ -271,6 +271,14 @@ class FixedCounterPlacementBatchHandler:
                 effect = source_target_counter_batch_projection(effect, bound=True)
             except (TypeError, ValueError, KeyError) as exc:
                 raise SemanticNodeError(str(exc)) from exc
+        from ..rules.graveyard_counter_batch import FIELD as GRAVEYARD_COST_BATCH, exact_batch
+
+        graveyard_cost = GRAVEYARD_COST_BATCH in effect
+        if graveyard_cost:
+            body = {key: value for key, value in effect.items() if key not in {"reason", "_replacement_selections"}}
+            if not exact_batch(body, card=effect.get("card"), source=effect.get("source")):
+                raise SemanticNodeError("Malformed fixed graveyard-cost counter placements")
+            effect = {key: value for key, value in effect.items() if key != GRAVEYARD_COST_BATCH}
         departure_fields = {DEATH_COUNTER_SHUFFLE_FIELD, DEATH_COUNTER_PLACEMENT_FIELD}.intersection(effect)
         departure = bool(departure_fields)
         if departure:
@@ -292,7 +300,7 @@ class FixedCounterPlacementBatchHandler:
         )
         raw_placements = effect.get("placements")
         if not isinstance(raw_placements, (list, tuple)) or (
-            not departure and not 2 <= len(raw_placements) <= 3
+            not departure and not graveyard_cost and not 2 <= len(raw_placements) <= 3
         ):
             raise SemanticNodeError(
                 "Counter batch placement requires two or three entries"
@@ -334,6 +342,7 @@ class FixedCounterPlacementBatchHandler:
                 replacement_selections=fields.replacement_selections,
                 paired_source_ref=paired_source,
                 source_departure=departure,
+                graveyard_cost=graveyard_cost,
             )
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc

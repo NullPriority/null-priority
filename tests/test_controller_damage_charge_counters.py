@@ -139,7 +139,7 @@ class ControllerDamageChargeCounterTests(InheritedNativeFixture, unittest.TestCa
         binding = bind_card_program_runtime(program, capability_registry=self.registry, profile=PROFILE)
         self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
         programs = {program.event: program for program in semantics.programs_for_oracle(card.oracle_id)}
-        trigger = programs["damage.dealt"]
+        trigger = programs["damage.received"]
         self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, trigger.coverage)
         self.assertEqual({"all": [
             {"field": "target_kind", "op": "eq", "value": "player"},
@@ -166,6 +166,7 @@ class ControllerDamageChargeCounterTests(InheritedNativeFixture, unittest.TestCa
                 self.assertNotEqual("exact", changed.status)
 
         invalid_programs = (
+            replace(trigger, event="damage.dealt"),
             replace(trigger, event_condition=None),
             replace(trigger, coverage=tuple(tag for tag in trigger.coverage if tag != CURRENT_ABILITY_FRAGMENT_COVERAGE)),
             replace(trigger, provenance={k: v for k, v in trigger.provenance.items() if k != "template_id"}),

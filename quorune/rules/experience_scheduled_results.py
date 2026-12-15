@@ -32,6 +32,10 @@ def experience_target_counter_schema():
     return {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "count": 1}
 
 
+def combat_experience_target_schema():
+    return {**experience_target_counter_schema(), "controller_relation": "you", "source_exclusion": True}
+
+
 def experience_target_counter_effect():
     return {"op": "place_counters", "card": "$target.0", "counter": "+1/+1",
             "amount": 1, "source": "$source", COUNTER_FIELD: 1}
@@ -55,7 +59,9 @@ def _result(effects, target_schema):
             return "upkeep", TOKEN_FIELD, "quantity", (TOKEN_CAPABILITY, *required)
     if COUNTER_FIELD in effect:
         if (not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
-                or FrozenMap(target_schema) != FrozenMap(experience_target_counter_schema())
+                or ("source_exclusion" in target_schema and target_schema["source_exclusion"] is not True)
+                or FrozenMap(target_schema) not in (FrozenMap(experience_target_counter_schema()),
+                                                   FrozenMap(combat_experience_target_schema()))
                 or type(effect.get(COUNTER_FIELD)) is not int or type(effect.get("amount")) is not int
                 or FrozenMap(effect) != FrozenMap(experience_target_counter_effect())):
             return None
@@ -63,6 +69,8 @@ def _result(effects, target_schema):
 
         required = ("counter.producer.fixed_effect", "counter.producer.fixed_event_trigger", "target.revalidate_resolution",
                     *direct_target_predicate_capabilities(target_schema))
+        if target_schema.get("source_exclusion") is True:
+            return "beginning_combat", COUNTER_FIELD, "amount", ("quantity_expression.controller_experience", *required)
         return "end_step", COUNTER_FIELD, "amount", (COUNTER_CAPABILITY, *required)
     return None
 

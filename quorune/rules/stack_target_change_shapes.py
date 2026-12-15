@@ -19,6 +19,7 @@ from ..stack_target_change_model import (
     SingleStackTargetChangeSpec,
     StackSpellControlSpec,
     is_stack_target_change_payment,
+    optional_instant_sorcery_retarget_and_copy,
     stack_target_change_with_mana_value_loss_effects,
     stack_target_spell_mana_value_loss_amount,
     power_adjusted_retarget_roll,
@@ -103,6 +104,16 @@ def single_stack_target_change_capabilities(*, effects, target_schema, mechanic_
         return coin_stack_control_dependencies(effects, target_schema)
     if len(effects) == 2 and STACK_SPELL_CONTROL_FIELD in effects[0]:
         return _stack_spell_control_capabilities(effects, target_schema)
+    if len(effects) == 2 and OPTIONAL_STACK_TARGET_CHANGE_FIELD in effects[0]:
+        expected_effects, expected_schema, copy_mechanics = optional_instant_sorcery_retarget_and_copy()
+        if (type(effects[0][OPTIONAL_STACK_TARGET_CHANGE_FIELD]) is not int
+                or tuple(thaw_value(effects)) != expected_effects or thaw_value(target_schema) != expected_schema
+                or type(target_schema.get("count")) is not int):
+            return ()
+        copy = fixed_stack_spell_copy_node_capabilities(
+            effects=effects[1:], target_schema=target_schema, mechanic_ids=copy_mechanics,
+        )
+        return (*copy, "trigger.event.normalized_target_announcement") if copy else ()
     if len(effects) != 1 or not STACK_TARGET_CHANGE_FIELDS.intersection(effects[0]):
         return ()
     effect = thaw_value(effects[0])

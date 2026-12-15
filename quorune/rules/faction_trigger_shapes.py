@@ -58,6 +58,14 @@ def _mardu_attack_program_dependencies(program):
 
 
 def faction_trigger_runtime_dependencies(program):
+    from .khans_dragons_faction import khans_dragons_runtime_dependencies
+
+    if siege_branch := khans_dragons_runtime_dependencies(program):
+        return siege_branch
+    from .mirran_phyrexian_faction import mirran_phyrexian_runtime_dependencies
+
+    if mirran_phyrexian := mirran_phyrexian_runtime_dependencies(program):
+        return mirran_phyrexian
     from .temur_sultai_faction import runtime_dependencies as temur_sultai_dependencies
     if required := temur_sultai_dependencies(program):return required
     from .jeskai_temur_faction import jeskai_temur_runtime_dependencies
@@ -78,6 +86,8 @@ def _faction_entry_program_dependencies(program):
     scopes = {
         EntryDesignationKind.FACTION.value: ENTRY_FACTION_CAPABILITY,
         EntryDesignationKind.MARDU_JESKAI_FACTION.value: ENTRY_MARDU_JESKAI_CAPABILITY,
+        EntryDesignationKind.KHANS_DRAGONS_FACTION.value: ENTRY_FACTION_CAPABILITY,
+        EntryDesignationKind.MIRRAN_PHYREXIAN_FACTION.value: ENTRY_FACTION_CAPABILITY,
     }
     choices = [handler.get("designation") for handler in program.handlers if isinstance(handler, Mapping)
                and type(handler.get("designation")) is str and handler["designation"] in scopes]

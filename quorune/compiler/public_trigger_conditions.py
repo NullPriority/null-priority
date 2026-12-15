@@ -20,6 +20,9 @@ from ..controller_creature_keyword_absence import (
 from ..creature_subtypes import canonical_creature_subtype
 from ..death_keyword_absence import DeathKeywordAbsence
 from ..object_predicate import ObjectQuerySpec
+from ..rules.named_creature_entry_condition import (
+    NAMED_CREATURE_ENTRY_CAPABILITIES, NAMED_CREATURE_ENTRY_TEMPLATE, NamedCreatureEntryCondition,
+)
 from ..rules.scheduled_player_shapes import SCHEDULED_PLAYER_CAPABILITY, is_upkeep_participant_schedule
 from ..rules.attached_greatest_power_condition import (
     ATTACHED_GREATEST_POWER_CAPABILITIES, AttachedGreatestPowerCondition,
@@ -36,6 +39,7 @@ FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY = 'trigger.condition.fixed_public_stat
 PublicTriggerCondition = (
     FixedPublicStateConditionSpec | UpkeepParticipantHandCondition
     | ControllerCreatureKeywordAbsence | DeathKeywordAbsence | AttachedGreatestPowerCondition
+    | NamedCreatureEntryCondition
 )
 PUBLIC_INTERVENING_IF_TRIGGER = re.compile(
     r'^(?P<prefix>.+?), if (?P<condition>[^,]+), (?P<body>.+)$', re.I,
@@ -50,6 +54,7 @@ _CREATURE_TOKEN_ABSENCE = re.compile(
 _OTHER_CONTROLLED_SUBTYPE_DEATH = re.compile(
     r"Whenever another (?P<subtype>[A-Z][A-Za-z'\-]*) you control dies", re.I,
 )
+_OTHER_NAMED_CREATURE = re.compile(r"you control another creature named (?P<name>[\w’' -]+)", re.I)
 _DECLARED_POWER_PREFIX = re.compile(r"(?:Pack tactics\s+[—-]\s+)?Whenever this creature attacks", re.I)
 _DECLARED_POWER_CONDITION = re.compile(
     r"you attacked with creatures with total power (?P<minimum>[1-9][0-9]{0,2}) or greater this combat",
@@ -143,6 +148,22 @@ def _zero_mana_cast_damage_binding(match, *, card_name, compile_binding):
     return _zero_mana_cast_binding(match, card_name=card_name, compile_binding=compile_binding)
 
 
+def _named_creature_entry_binding(match, *, card_name, compile_source_binding):
+    if match["prefix"].casefold() != "when this creature enters" or match["body"].casefold() != "draw a card.":
+        return None
+    condition = _OTHER_NAMED_CREATURE.fullmatch(match["condition"])
+    if condition is None:
+        return None
+    try:
+        named_creature = NamedCreatureEntryCondition(condition["name"])
+    except ValueError:
+        return None
+    base = compile_source_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+    if base is None or (base.event.value, base.active_zone) != ("permanent.enter.self", "battlefield"):
+        return None
+    return replace(base, public_state_condition=named_creature, public_template_id=NAMED_CREATURE_ENTRY_TEMPLATE)
+
+
 def _attached_greatest_power_trigger_condition(match) -> AttachedGreatestPowerCondition | None:
     if (
         match["prefix"].casefold() == "when this aura enters"
@@ -216,6 +237,31 @@ def _combat_damage_entry_binding(match, *, card_name, compile_binding):
         return None
     required = tuple(dict.fromkeys((*base.public_capabilities, *COMBAT_DAMAGE_ENTRY_CAPABILITIES)))
     return replace(base, public_condition=condition, public_capabilities=required)
+
+
+def _second_main_tapped_hand_entry_binding(match, *, card_name, compile_binding):
+    if match["prefix"].casefold() != "at the beginning of your second main phase":
+        return None
+    from _quorune_rules_native import native_survival_hand_entry_body
+    from ..rules.second_main_tapped_hand_entry import CAPABILITY, TEMPLATE
+    from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
+    from ..rules.trigger_source_information import tapped_draw_source_condition
+
+    condition = match["condition"].strip()
+    if not condition.casefold().endswith(" is tapped") or not native_survival_hand_entry_body(match["body"]):
+        return None
+    subject = condition[:-len(" is tapped")]
+    if source_self_permanent_type(subject) != "creature" and not SourceReferenceSpec(card_name).matches(subject):
+        return None
+    base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+    if base is None or (base.event.value, base.active_zone, base.variant) != ("step.begin", "battlefield", "your second main phase"):
+        return None
+    return replace(
+        base, public_state_condition=tapped_draw_source_condition(),
+        public_mechanic="cr-603-handling-triggered-abilities", public_template_id=TEMPLATE,
+        public_active_zone=base.active_zone, public_condition=base.event_condition,
+        public_capabilities=(*base.public_capabilities, CAPABILITY),
+    )
 
 
 def _tapped_draw_damage_binding(match, *, card_name, compile_binding):
@@ -325,6 +371,49 @@ def _opponent_death_toughness_binding(match, *, card_name, compile_binding):
         condition={"all": [opponent, {"field": "toughness", "op": "lt", "value": 1}]},
     )
     return public_binding_from_spec(spec, binding_type=type(base), event_type=type(base.event))
+
+
+def _departure_fact_binding(match, *, card_name, compile_binding):
+    from _quorune_rules_native import native_departure_predicate
+    from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding, FixedCounterTriggerEvent
+    from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
+    from .qualified_zone_event_bindings import public_binding_from_spec
+
+    fact = native_departure_predicate(match["condition"].casefold())
+    if not fact:
+        return None
+    prefix = match["prefix"].casefold()
+    if prefix == "when this creature dies":
+        event = "creature.dies"
+        subject = {"field": "card", "op": "eq", "value": "$source.ref"}
+        capabilities = ()
+    elif prefix.endswith(("creature you control dies", "creature you control leaves the battlefield")):
+        base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+        if (base is None or base.event.value not in {"creature.dies", "permanent.leave"}
+                or base.active_zone != "battlefield" or not base.event_condition or base.public_state_condition is not None):
+            return None
+        event, subject, capabilities = base.event.value, base.event_condition, base.public_capabilities
+    else:
+        return None
+    # Only facts sealed on this exact pre-move object can satisfy both checks.
+    spec = FixedPublicEventBindingSpec(
+        event=event, variant="filtered_creature_departure", body=match["body"],
+        template_id="fixed-counter-filtered-creature-departure-v1", mechanic="trigger-event-normalized-zone-change",
+        condition={"all": [*subject.get("all", [subject]), fact]}, capabilities=capabilities,
+    )
+    return public_binding_from_spec(spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
+
+
+def _creature_death_negative_counter_binding(match, *, card_name, compile_binding):
+    if (match["prefix"].casefold(), match["condition"].casefold()) != (
+        "whenever a creature dies", "it had a -1/-1 counter on it",
+    ):
+        return None
+    # Both checks of the intervening condition read the same sealed departure fact.
+    return compile_binding(
+        f"Whenever a creature with a -1/-1 counter on it dies, {match['body']}",
+        card_name=card_name,
+    )
 
 
 def _entrant_land_advantage_binding(match, *, card_name, compile_binding):
@@ -453,6 +542,22 @@ def _unpaid_creature_entry_binding(match, *, card_name):
     return public_binding_from_spec(spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
 
 
+def _other_ring_bearer_draw_binding(match, *, card_name, compile_binding):
+    from .public_event_binding_spec import public_event_source_subject
+
+    source = native.other_ring_bearer_draw_source(match.string)
+    if not source or not public_event_source_subject(source, card_name=card_name):
+        return None
+    # The completed choice is immutable. A later bearer change cannot alter this fact.
+    base = compile_binding("Whenever you choose a creature as your Ring-bearer, draw a card.", card_name=card_name)
+    if base is None or base.variant != "public_ring_bearer_choice":
+        return None
+    return replace(base, public_condition={"all": [
+        *base.public_condition["all"],
+        {"field": "chosen_bearer", "op": "ne", "value": "$source.ref"},
+    ]})
+
+
 def _opponent_off_turn_draw_binding(match, *, card_name, compile_binding):
     fields = tuple(match[key].casefold().replace("’", "'") for key in ("prefix", "condition", "body"))
     if fields != ("whenever an opponent draws a card", "it isn't that player's turn", "create a tapped treasure token."):
@@ -469,6 +574,22 @@ def _opponent_off_turn_draw_binding(match, *, card_name, compile_binding):
 
 
 def _defended_attack_draw_binding(match):
+    if native.native_defender_attack_draw(match.string):
+        from ..rules.defended_attack_draw import DECLARATION_DRAW_TEMPLATE
+        from ..rules.attacking_opponent_library_exile import (
+            ATTACKED_PLAYER_OR_WALKER_EVENT, ATTACKED_PLAYER_OR_WALKER_VARIANT, attack_top_exile_condition,
+        )
+        from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding
+        from .fixed_public_event_trigger_bindings import _spec
+        from .qualified_zone_event_bindings import public_binding_from_spec
+
+        # The declaration already groups all attacks on this defender and their planeswalkers.
+        spec = _spec(
+            ATTACKED_PLAYER_OR_WALKER_EVENT, ATTACKED_PLAYER_OR_WALKER_VARIANT, match["body"],
+            DECLARATION_DRAW_TEMPLATE, "trigger-event-normalized-public-action",
+            condition=attack_top_exile_condition(), capabilities=("trigger.event.normalized_public_action",),
+        )
+        return public_binding_from_spec(spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
     fields = tuple(match[key].casefold() for key in ("prefix", "condition", "body"))
     if fields != (
         "whenever an opponent attacks with creatures",
@@ -559,6 +680,24 @@ def _main_phase_landfall_combat_binding(match, *, card_name, compile_binding):
 
 
 def _self_death_return_intervening_binding(match, *, card_name):
+    blocking = native.native_death_blocking_draw(match.string)
+    if blocking is not None:
+        from ..permanent_event_state_model import PERMANENT_EVENT_STATE_PREFIX, STATE_QUALIFIED_ZONE_CAPABILITY
+        from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding
+        from .fixed_public_event_trigger_bindings import _spec
+        from .qualified_zone_event_bindings import public_binding_from_spec
+
+        spec = _spec(
+            "creature.dies.self", "source_death_blocking_draw", match["body"],
+            "source-death-blocking-draw-v1", "trigger-event-normalized-zone-change",
+            condition={"all": [
+                {"field": PERMANENT_EVENT_STATE_PREFIX + "version", "op": "eq", "value": 1},
+                {"field": PERMANENT_EVENT_STATE_PREFIX + "blocking", "op": "eq", "value": blocking},
+            ]},
+            capabilities=(STATE_QUALIFIED_ZONE_CAPABILITY,),
+        )
+        return public_binding_from_spec(spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
+
     from .event_card_return_templates import self_death_return_binding
     from ..rules.death_battlefield_return import COUNTERLESS_DEATH_RETURN_VARIANT
     from ..rules.entry_and_death_characteristics import DEATH_ENCHANTMENT_RETURN_VARIANT
@@ -566,7 +705,7 @@ def _self_death_return_intervening_binding(match, *, card_name):
     if match["condition"].casefold() in {"it was a creature", "it had no counters on it"}:
         death = self_death_return_binding(match.string, card_name=card_name)
         if death is not None and death.variant in {DEATH_ENCHANTMENT_RETURN_VARIANT, COUNTERLESS_DEATH_RETURN_VARIANT}:
-            from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding, FixedCounterTriggerEvent
+            from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding
             from .qualified_zone_event_bindings import public_binding_from_spec
 
             return public_binding_from_spec(death, binding_type=FixedCounterTriggerBinding,
@@ -711,6 +850,8 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         from .fixed_counter_trigger_nodes import _public_trigger_binding
 
         return _public_trigger_binding(match.string, card_name=card_name)
+    if bearer := _other_ring_bearer_draw_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return bearer
     if off_turn := _opponent_off_turn_draw_binding(match, card_name=card_name, compile_binding=compile_binding):
         return off_turn
     if opposing_monarch := _opponent_monarch_upkeep_binding(match, card_name=card_name, compile_binding=compile_binding):
@@ -723,6 +864,10 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return land_combat
     if death := _self_death_return_intervening_binding(match, card_name=card_name):
         return death
+    if death := _creature_death_negative_counter_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return death
+    if departure := _departure_fact_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return departure
     from .opposing_end_step_advantage_templates import opposing_end_step_advantage_binding
     from .upkeep_other_subtype import upkeep_other_subtype_binding
 
@@ -754,6 +899,8 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return counter_draw
     if blink := _counter_end_step_blink_binding(match, card_name=card_name, compile_binding=compile_binding):
         return blink
+    if survival := _second_main_tapped_hand_entry_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return survival
     if tapped_draw := _tapped_draw_damage_binding(match, card_name=card_name, compile_binding=compile_binding):
         return tapped_draw
     if untapped_draw := _opponent_damage_untapped_draw_binding(match):
@@ -774,6 +921,8 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return kicked
     if other_spell := _other_spell_self_cast_binding(match, card_name=card_name, compile_binding=compile_binding):
         return other_spell
+    if named_creature := _named_creature_entry_binding(match, card_name=card_name, compile_source_binding=compile_source_binding):
+        return named_creature
     attached_maximum = _attached_greatest_power_trigger_condition(match)
     if attached_maximum is not None:
         text = f"{match['prefix']}, {match['body']}"
@@ -917,6 +1066,8 @@ def public_trigger_condition_capabilities(condition: PublicTriggerCondition | No
         return (FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY, SCHEDULED_PLAYER_CAPABILITY, UPKEEP_HAND_COUNT_CAPABILITY)
     if isinstance(condition, AttachedGreatestPowerCondition):
         return ATTACHED_GREATEST_POWER_CAPABILITIES
+    if isinstance(condition, NamedCreatureEntryCondition):
+        return NAMED_CREATURE_ENTRY_CAPABILITIES
     if isinstance(condition, (ControllerCreatureKeywordAbsence, DeathKeywordAbsence)):
         return (FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY,)
     if condition.fact is FixedPublicStateFact.CONTROLS_A_GREATEST_MANA_VALUE_ARTIFACT:

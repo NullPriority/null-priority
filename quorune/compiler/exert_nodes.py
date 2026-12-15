@@ -42,7 +42,7 @@ def _exert_result(body, *, source_name, effect_template):
             'damage_kind': 'combat', SOURCE_SUBJECT_VERSION: 2,
         }
         return 'exert-source-combat-prevention-v1', (effect,), None, ('cr-615-prevention-effects',)
-    normalized = normalized_source_result_body(body) or body
+    normalized = normalized_source_result_body(re.sub(r"^(?:he|she) (?=gains |gets )", "it ", body, flags=re.I)) or body
     compiled = effect_template(normalized, card_name=source_name)
     if compiled[0] is not None:
         return compiled
@@ -55,7 +55,7 @@ def exert_attack_nodes(*,record,face_id,node_id,line,material_line,span,source_n
         effect_template,capability_registry,capability_profile,residuals):
     match = re.fullmatch(
         r"(?P<guard>If this creature hasn['’]t been exerted this turn, )?You may exert "
-        r"(?P<source>.+?) as it attacks\. When you do, (?P<body>.+)", material_line, re.I,
+        r"(?P<source>.+?) as (?:it|he|she) attacks\. When you do, (?P<body>.+)", material_line, re.I,
     )
     if match is None or not (
         match["source"].casefold() in {"this creature", "it"} if match["guard"]

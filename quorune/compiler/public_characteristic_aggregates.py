@@ -58,6 +58,15 @@ def public_creature_power_threshold(text: str):
 
 
 def public_characteristic_aggregate(value:str):
+    normalized = " ".join(value.strip().rstrip(".").split())
+    if normalized.casefold().endswith("among other creatures you control"):
+        from _quorune_rules_native import ScalarAmountRuntime
+
+        if ScalarAmountRuntime.other_creature_toughness_maximum_text(normalized):
+            aggregate = PublicCharacteristicAggregateSpec(
+                "toughness", "maximum", "source_controller", CONTROLLED_CREATURES_POWER_QUERY, schema_version=5,
+            )
+            return ScalarEffectAmountSpec(ScalarAmountOrigin.PUBLIC_AGGREGATE, schema_version=3, aggregate=aggregate)
     distinct = re.fullmatch(r'(?:the number of )?different (?P<field>power|mana value) among (?P<objects>.+)',
                             value.strip().rstrip('.'), re.I)
     if distinct is not None:

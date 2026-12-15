@@ -11,10 +11,18 @@ from .attachment_references import (
 def _departure_context(host, context, departing, *, phase_out):
     from .rules.granted_attack_attachment_counters import ATTACK_ATTACHMENT_CONTEXT, attachment_count_departure_context
     from .rules.attachment_controller_information import CONTROLLER_VERSION,attachment_controller_departure_context
+    from .rules.source_equipment_quantity import SOURCE_EQUIPMENT_CONTEXT, source_equipment_departure_context
+
+    if SOURCE_EQUIPMENT_CONTEXT in context:
+        return source_equipment_departure_context(host, context, departing)
     if ATTACK_ATTACHMENT_CONTEXT in context:
         return attachment_count_departure_context(host, context, departing)
     if phase_out:
         return None
+    from .rules.enchanted_player_graveyard_mill import CONTEXT as MILL_ATTACHMENT, enchanted_player_mill_departure_context
+
+    if MILL_ATTACHMENT in context:
+        return enchanted_player_mill_departure_context(host.state, context, departing)
     cards = host.state.cards
     if CONTROLLER_VERSION in context:
         return attachment_controller_departure_context(cards,context,departing)

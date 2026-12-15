@@ -27,7 +27,7 @@
   font-size: .73rem;
 }
 
-.activity-fullscreen[open] {
+.activity-fullscreen[open], .activity-detached {
   position: fixed;
   inset: 0;
   display: flex;
@@ -72,17 +72,30 @@
   list-style: none;
   overflow-y: auto;
   overscroll-behavior: contain;
+  overflow-anchor: none;
 }
 
 .activity-fullscreen .activity-event-list li {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: fit-content(30%) minmax(0, 1fr);
   gap: .2rem .65rem;
   padding: .45rem 0;
   border-bottom: 1px solid var(--line);
   font-size: .85rem;
   overflow-wrap: anywhere;
 }
+
+.activity-attribution {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .15rem .4rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.activity-source { color: var(--text); }
+.activity-description:only-child { grid-column: 1 / -1; }
 
 .activity-log-card-image {
   display: block;

@@ -1,5 +1,60 @@
 {
   "cards": [
+    {"oracle_id": "8331d2ff-3729-4014-8dcb-278644d2632a", "name": "Séance Board", "mana_cost": "{2}", "type_line": "Artifact", "oracle_text": "Morbid — At the beginning of each end step, if a creature died this turn, put a soul counter on this artifact.\n{T}: Add X mana of any one color, where X is the number of soul counters on this artifact. Spend this mana only to cast instant, sorcery, Demon, and Spirit spells.", "power": null, "toughness": null, "loyalty": null, "defense": null, "layout": "normal", "released_at": "2024-09-27", "cmc": 2.0, "colors": [], "color_identity": [], "keywords": ["Morbid"], "produced_mana": ["B", "G", "R", "U", "W"], "legalities": {"alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal", "modern": "not_legal", "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "not_legal", "paupercommander": "not_legal", "penny": "not_legal", "pioneer": "not_legal", "predh": "not_legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "not_legal", "tlr": "legal", "vintage": "legal"}},
+    {"oracle_id": "49984248-4800-4f46-933a-fedd970ae910", "name": "Kami of False Hope", "mana_cost": "{W}", "type_line": "Creature — Spirit", "oracle_text": "Sacrifice this creature: Prevent all combat damage that would be dealt this turn.", "power": "1", "toughness": "1", "loyalty": null, "defense": null, "layout": "normal", "released_at": "2005-02-04", "cmc": 1.0, "colors": ["W"], "color_identity": ["W"], "keywords": [], "produced_mana": [], "legalities": {"alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "legal", "paupercommander": "legal", "penny": "not_legal", "pioneer": "not_legal", "predh": "legal", "premodern": "not_legal", "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "not_legal", "tlr": "legal", "vintage": "legal"}},
+    {
+      "oracle_id": "9640225a-8f31-495f-b9de-53ed348ff24b",
+      "name": "Arbor Adherent",
+      "mana_cost": "{3}{G}",
+      "cmc": 4.0,
+      "type_line": "Creature — Dog Druid",
+      "oracle_text": "{T}: Add one mana of any color.\n{T}: Add X mana of any one color, where X is the greatest toughness among other creatures you control.",
+      "power": "2",
+      "toughness": "4",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [],
+      "produced_mana": [
+        "B",
+        "G",
+        "R",
+        "U",
+        "W"
+      ],
+      "layout": "normal",
+      "released_at": "2025-04-11",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
     {
       "cmc": 0.0,
       "color_identity": [
@@ -1563,6 +1618,8 @@
   ],
   "fixture_kind": "public_exact-list_card_data",
   "rulings": [
+    {"oracle_id": "8331d2ff-3729-4014-8dcb-278644d2632a", "source": "wotc", "published_at": "2024-09-20", "comment": "If a spell has {X} in its mana cost, use the value chosen for X when determining that spell's mana value."},
+    {"oracle_id": "8331d2ff-3729-4014-8dcb-278644d2632a", "source": "wotc", "published_at": "2024-09-20", "comment": "If no creatures have died in a turn by the time that turn's end step begins, Séance Board's first ability won't trigger at all. Causing a creature to die during the end step won't cause the ability to trigger."},
     {
       "comment": "A prototype card is a colorless card in every zone except the stack or the battlefield, as well as while on the stack or the battlefield if not cast as a prototyped spell. Ignore its alternative characteristics in those cases. For example, while it's in your graveyard, Blitz Automaton is a colorless creature card with mana value 7. It can't be the target of Recommission, a spell that targets an artifact or creature card with mana value 3 or less in your graveyard.",
       "oracle_id": "225f53ef-da42-47a0-b773-d2aad3338c72",

@@ -361,6 +361,31 @@ def _recipient_counter_prevention_requests(host, events, effects):
         yield application, instruction, request
 
 
+def commit_prevention_mill(host, events, effects):
+    """CR 615.5, 615.12. Use the amount when prevention applied, even if it failed."""
+    from .milling import MillRequest, mill_cards
+
+    players = {effect.effect_id: op.mill_player for effect in effects for op in effect.operations
+               if isinstance(op, PreventAmount) and op.mill_player is not None}
+    if not players:
+        return
+    totals = {}
+    for event in events:
+        for effect_id in event.applied_effects:
+            if effect_id not in players:
+                continue
+            prevented = event.payload.get("prevention_applied", {}).get(effect_id, 0)
+            attempted = event.payload.get(UNPREVENTABLE_DAMAGE_ATTEMPTS, {}).get(effect_id, 0)
+            if (type(prevented) is not int or prevented < 0 or type(attempted) is not int or attempted < 0
+                    or prevented and attempted):
+                raise PreventionAftermathError("Prevention mill lost the damage amount")
+            totals[effect_id] = totals.get(effect_id, 0) + prevented + attempted
+    for effect_id, amount in totals.items():
+        player = players[effect_id]
+        if amount:
+            mill_cards(host, MillRequest(player, player, 2 * amount, "Damage prevention"))
+
+
 def _static_source_counter_requests(host, events, effects):
     """Use only chosen prevention applications from the original damage source."""
     sources = {

@@ -753,9 +753,18 @@ class FixedPublicZoneMoveCompilerTests(unittest.TestCase):
                     self.assertEqual(value, schema[field])
 
     def test_fixed_owner_zone_move_shapes_and_boundaries(self):
+        from quorune.rules.opponent_spell_or_permanent_return import spell_or_creature_schema
+
+        mixed = "Return target spell or creature to its owner's hand."
+        self.assertIsNone(fixed_owner_zone_move_effect_template(
+            mixed, card_name="Boundary Fixture", source_is_permanent=True, source_attachment_relation=None,
+        ))
+        compiled = self.compile(mixed)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        self.assertEqual(spell_or_creature_schema(), compiled.faces[0].nodes[0].target_schema)
         for text in (
             "Put target creature into its owner's library fifth from the top.",
-            "Return target spell or creature to its owner's hand.",
+            "Return target spell or artifact to its owner's hand.",
             "Put target historic permanent on top of its owner's library.",
             "Return an untapped land you control to its owner's hand.",
             "Each player returns a permanent they control to its owner's hand.",
@@ -3628,6 +3637,82 @@ class EventLibraryDepartureNativeTests(InheritedNativeFixture, unittest.TestCase
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StonespeakerCrystalNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "stonespeaker-crystal.sqlite3"
+        fixtures = ROOT / "tests" / "fixtures"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json",
+                                fixtures / "stonespeaker-crystal-cards.json"], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Selected graveyards", [DeckEntry(commander, 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30)], [commander])
+
+    def test_stonespeaker_pays_once_exiles_legal_selected_graveyards_and_draws_if_resolved(self):
+        for index, scene in enumerate(("zero", "both", "partial", "all_illegal")):
+            with self.subTest(scene=scene):
+                game = self.session(74218630 + index)
+                source = self.add(game.engine, "Stonespeaker Crystal")
+                graveyard = {seat: self.add(game.engine, "Grizzly Bears", zone="graveyard", seat=seat,
+                                            ref=f"stonespeaker-graveyard-{seat}") for seat in "ABCD"}
+                second = self.add(game.engine, "Murder", zone="graveyard", seat="C", ref="stonespeaker-second-C")
+                self.assert_closed(game, source)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"C": 2})
+                self.checkpoint(game)
+                rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                action, = (row for row in rows if row["id"].startswith(f"activate:{source.ref}:")
+                           and row.get("target_schema"))
+                before = authoritative_state_hash(game.state)
+                for bad in (["B", "B"], [graveyard["B"].ref], ["E"]):
+                    result = game.act("pilot:A", {"action_id": action["id"], "targets": bad, "pay": "auto"})
+                    self.assertFalse(result.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                chosen = [] if scene == "zero" else ["B"] if scene == "all_illegal" else ["B", "C"]
+                before_hand = len(game.state.players["A"].zones["hand"])
+                accepted = game.act("pilot:A", {"action_id": action["id"], "targets": chosen, "pay": "auto"})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                self.assertEqual(0, game.state.players["A"].mana_pool["C"])
+                if scene in {"partial", "all_illegal"}:
+                    self.priority(game, "B")
+                    departed = game.act("pilot:B", {"action_id": "concede", "choices": {"confirm_concede": True}})
+                    self.assertTrue(departed.ok, departed.summary)
+                    self.assertFalse(game.state.players["B"].in_game)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(before_hand + int(scene != "all_illegal"), len(game.state.players["A"].zones["hand"]))
+                for seat in "ABCD":
+                    if seat == "B" and scene in {"partial", "all_illegal"}:
+                        continue
+                    expected = "exile" if seat in chosen else "graveyard"
+                    self.assertEqual(expected, game.state.cards[graveyard[seat].object_id].zone)
+                self.assertEqual("exile" if "C" in chosen else "graveyard", game.state.cards[second.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_stonespeaker_keeps_the_printed_sacrifice_and_selected_graveyard_draw_order(self):
+        from quorune.compiler import activation_paid_sacrifice_results
+        from quorune.rules.public_zone_move_capability_shapes import (
+            SELECTED_GRAVEYARDS_DRAW_CAPABILITY, selected_graveyards_draw_effects, selected_graveyards_draw_target_schema,
+        )
+
+        record = self.db.lookup("Stonespeaker Crystal", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        compiled = compile_oracle_card(record, **options)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        node, = (node for node in compiled.faces[0].nodes if node.target_schema)
+        self.assertEqual(selected_graveyards_draw_target_schema(), node.target_schema)
+        self.assertEqual(selected_graveyards_draw_effects(), tuple(node.effects))
+        self.assertIn(SELECTED_GRAVEYARDS_DRAW_CAPABILITY, node.capability_dependencies)
+        changed = replace(record, oracle_text=record.oracle_text.replace("{2}, {T}", "{3}, {T}"))
+        self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
+        with patch.object(activation_paid_sacrifice_results, "_selected_graveyards_draw_activation_result", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
 
 
 class NonhistoricNonlandReturnTests(InheritedNativeFixture, unittest.TestCase):

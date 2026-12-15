@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Scryfall Oracle/rulings subset for offline tests",
+  "cards": [
+    {
+      "cmc": 2.0,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{1}{R}",
+      "name": "Harsh Mentor",
+      "oracle_id": "168336e2-d795-4b75-bf21-ce128b0dd7b0",
+      "oracle_text": "Whenever an opponent activates an ability of an artifact, creature, or land on the battlefield, if it isn't a mana ability, this creature deals 2 damage to that player.",
+      "power": "2",
+      "produced_mana": [],
+      "released_at": "2024-09-27",
+      "toughness": "2",
+      "type_line": "Creature — Human Cleric"
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "168336e2-d795-4b75-bf21-ce128b0dd7b0",
+      "published_at": "2017-04-18",
+      "source": "wotc",
+      "comment": "Harsh Mentor's ability resolves before the ability that caused it to trigger."
+    },
+    {
+      "oracle_id": "168336e2-d795-4b75-bf21-ce128b0dd7b0",
+      "published_at": "2017-04-18",
+      "source": "wotc",
+      "comment": "Harsh Mentor's ability doesn't trigger when an opponent activates an ability of a card in hand (such as cycling) or a card in a graveyard (such as embalm), even if that causes a card to be put onto the battlefield."
+    },
+    {
+      "oracle_id": "168336e2-d795-4b75-bf21-ce128b0dd7b0",
+      "published_at": "2017-04-18",
+      "source": "wotc",
+      "comment": "Activated abilities contain a colon. They're generally written \"[Cost]: [Effect].\" Some keyword abilities (such as equip) are activated abilities and will have colons in their reminder text. An activated mana ability is one that produces mana as it resolves, not one that costs mana to activate. Notably, exerting a creature isn't an activated ability."
+    }
+  ]
+}

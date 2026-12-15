@@ -19,7 +19,10 @@ INITIATIVE_TRIGGER_PLAYER = "initiative_trigger_player"
 DUNGEON_COMPLETED_FACT = "controller_completed_a_dungeon"
 DUNGEON_NOT_COMPLETED_FACT = "controller_has_not_completed_named_dungeon"
 INITIATIVE_HOLDER_FACT = "controller_has_the_initiative"
+ENDURING_STORY_KEY = "enduring_story"
+ENDURING_STORY_FACT = "controller_has_enduring_story"
 DUNGEON_STATUS_FACTS = {
+    ENDURING_STORY_FACT: "player.designation.enduring_story",
     DUNGEON_COMPLETED_FACT: DUNGEON_VENTURE_CAPABILITY,
     DUNGEON_NOT_COMPLETED_FACT: DUNGEON_VENTURE_CAPABILITY,
     INITIATIVE_HOLDER_FACT: TAKE_INITIATIVE_CAPABILITY,
@@ -53,7 +56,13 @@ def dungeon_condition_dependencies(condition) -> tuple[str, ...]:
                          for capability in dungeon_status_dependencies(leaf.to_dict())}))
 
 
+def has_story(player) -> bool:
+    return player.stats.get(ENDURING_STORY_KEY) is True
+
+
 def dungeon_status_value(state, controller: str, fact: str, parameter: str | None) -> int | None:
+    if fact == ENDURING_STORY_FACT:
+        return int(has_story(state.players[controller]))
     if fact == INITIATIVE_HOLDER_FACT:
         return int(getattr(state, "initiative", None) == controller)
     journey = getattr(state.players[controller], "dungeon_journey", None)

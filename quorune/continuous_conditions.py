@@ -28,6 +28,23 @@ class OwnerRelativeConditionSource:
     def controller(self):
         return self.source.owner
 
+    # These fields are queried on every pass over graveyard sources.
+    @property
+    def oracle_id(self):
+        return self.source.oracle_id
+
+    @property
+    def object_id(self):
+        return self.source.object_id
+
+    @property
+    def zone(self):
+        return self.source.zone
+
+    @property
+    def annotations(self):
+        return self.source.annotations
+
     def __getattr__(self, field):
         return getattr(self.source, field)
 
@@ -95,6 +112,7 @@ class FixedPublicStateConditionKind(StrEnum):
 
 
 class FixedPublicStateFact(StrEnum):
+    CONTROLLER_LARGEST_CREATURE_TYPE_GROUP = "controller_largest_creature_type_group"
     CONTROLLER_UNLOCKED_ROOM_DOORS = "controller_unlocked_room_doors"
     OPPONENT_HAS_GREATER_METRIC = 'opponent_has_greater_metric'
     OPPONENT_CREATURE_COUNT_MAXIMUM = "opponent_creature_count_maximum"
@@ -109,6 +127,7 @@ class FixedPublicStateFact(StrEnum):
     CONTROLLER_COMPLETED_A_DUNGEON = "controller_completed_a_dungeon"
     CONTROLLER_HAS_NOT_COMPLETED_NAMED_DUNGEON = "controller_has_not_completed_named_dungeon"
     CONTROLLER_HAS_THE_INITIATIVE = "controller_has_the_initiative"
+    CONTROLLER_HAS_ENDURING_STORY = "controller_has_enduring_story"
     SOURCE_RENOWNED = 'source_renowned'
     SOURCE_JESKAI_TEMUR_TEMUR_CHOSEN = 'source_jeskai_temur_temur_chosen'
     SOURCE_PAID_IMPENDING_WITH_TIME_COUNTER = "source_paid_impending_with_time_counter"

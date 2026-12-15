@@ -16,6 +16,16 @@ CAPABILITY = "casting.permission.opponents_graveyard_exile_pool"
 MECHANIC = "opponents-graveyard-exile-pool-cast"
 TEMPLATE = "opponents-graveyard-exile-pool-cast-v1"
 INSTRUCTION = FrozenMap({"op": EXILE_OPERATION, "schema_version": 1, "player": "$controller"})
+TARGET_TEMPLATE = "entry-target-opponent-graveyard-exile-cast-v2"
+TARGET_INSTRUCTION = FrozenMap({
+    "op": EXILE_OPERATION, "schema_version": 2, "player": "$controller",
+    "card": "$target.0", "exile_on_graveyard": True,
+})
+RIDER = "exiled_spell_graveyard_replacement"
+TARGET_REQUIREMENTS = (
+    CAPABILITY, "zone.change.destination_replacement", "target.revalidate_resolution",
+    "casting.permission.source_graveyard_exile",
+)
 DELAYED_MARKER = "opponents_graveyard_exile_pool_due"
 PERMISSION_FIELD = "opponents_graveyard_exile_cast"
 REQUIREMENTS = (CAPABILITY, "zone.change.destination_replacement", "zone.linked_exile_return.fixed")
@@ -41,6 +51,14 @@ def graveyard_pool_cast_node_capabilities(*, effects, target_schema, mechanics, 
 
 
 def exile_pool_node_capabilities(effects, target_schema, mechanics):
+    from .graveyard_card_targets import targeted_graveyard_cast_schema
+
+    if (len(effects) == 1 and MECHANIC in mechanics and target_schema is not None
+            and FrozenMap(effects[0]) == TARGET_INSTRUCTION
+            and type(effects[0]["schema_version"]) is int and effects[0]["exile_on_graveyard"] is True
+            and FrozenMap(target_schema) == FrozenMap(targeted_graveyard_cast_schema("opponent"))
+            and type(target_schema["count"]) is int):
+        return TARGET_REQUIREMENTS
     if len(effects) != 1 or target_schema is not None or MECHANIC not in mechanics:
         return ()
     try:
@@ -54,6 +72,11 @@ def exile_pool_runtime_dependencies(program):
     if EXILE_OPERATION not in nested_effect_operations(program.effects):
         return ()
     required = exile_pool_node_capabilities(program.effects, program.target_schema, program.coverage)
+    if required == TARGET_REQUIREMENTS:
+        if ((program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+                or program.event_condition is not None or program.cost_schema is not None):
+            raise ValueError("The targeted exile cast grant requires its original entry trigger")
+        return required
     if (not required or (program.event, program.active_zone) != ("resolve", "stack")
             or program.handlers or program.event_condition is not None or program.cost_schema is not None
             or not program.ability_id.startswith("spell:") or program.destination != "exile"):
@@ -83,14 +106,18 @@ def current_graveyard_exile_cast_permission(state, seat, card):
             or not card.is_card_object or card.owner == seat or not isinstance(raw, Mapping)):
         return None
     grant = raw.get(seat)
-    if (not isinstance(grant, Mapping) or set(grant) != {"schema_version", "turn_sequence", "identity"}
-            or type(grant["schema_version"]) is not int or grant["schema_version"] != 1
+    rider = isinstance(grant, Mapping) and grant.get("schema_version") == 2
+    if rider and (type(grant.get(RIDER)) is not str or not grant[RIDER]):
+        return None
+    fields = {"schema_version", "turn_sequence", "identity"} | ({RIDER} if rider else set())
+    if (not isinstance(grant, Mapping) or set(grant) != fields
+            or type(grant["schema_version"]) is not int or grant["schema_version"] not in (1, 2)
             or type(grant["turn_sequence"]) is not int or grant["turn_sequence"] != state.turn_sequence
             or grant["identity"] != card.logical_object_id):
         return None
     return {"player": seat, "zone": "exile", "without_mana_cost": False, "allow_land": False, "allow_spell": True,
             "duration": ImpulseAccessDuration.END_OF_TURN.value, "turn_sequence": grant["turn_sequence"],
-            "allow_any_mana_type": True}
+            "allow_any_mana_type": True, **({RIDER: grant[RIDER]} if rider else {})}
 
 
 def _eligible_originals(state, objects):
@@ -132,6 +159,49 @@ def _originals_in_exile(cards, actor):
     return tuple(card for card in cards if card.zone == "exile" and card.owner != actor and card.is_card_object)
 
 
+def commit_targeted_exile_rider(selected, card, proposal):
+    from .cast_grant_riders import CastGrantRiderBinding
+    from ..zone_object_state import mark_cast_grant_rider
+
+    if RIDER not in selected:
+        return
+    if proposal.origin != "exile" or card.zone != "stack" or card.owner == proposal.seat:
+        raise GameRuleError("The granted spell must come from the opponent's exiled card")
+    mark_cast_grant_rider(card, CastGrantRiderBinding(
+        "graveyard_exile", card.logical_object_id, proposal.seat, selected[RIDER], owner=card.owner,
+    ))
+
+
+def _targeted_exile(host, effect, body, actor, reason):
+    from ..zone_transitions import ZoneTransitionOwner
+
+    source = ResolutionEffectSource.from_effect(effect)
+    item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+    if (item is None or item.kind != "triggered_ability" or item.controller != actor
+            or item.context.get("currently_resolving") is not True or len(item.targets) != 1
+            or type(body["schema_version"]) is not int or body.get("exile_on_graveyard") is not True
+            or body != {**TARGET_INSTRUCTION, "player": actor, "card": item.targets[0]}):
+        raise GameRuleError("Targeted graveyard exile requires its original trigger and target")
+    program = host.semantics.get(item.semantic_key)
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or exile_pool_runtime_dependencies(program) != TARGET_REQUIREMENTS):
+        raise GameRuleError("Targeted graveyard exile requires the trusted entry grant")
+    card = host._resolve_object(actor, body["card"], zones={"graveyard"}, owned_only=False)
+    if card.owner == actor or not card.is_card_object or card.face_down:
+        raise GameRuleError("The player must target a card in an opponent's graveyard")
+    moved = ZoneTransitionOwner(host).move_card(
+        card.object_id, "exile", reason=reason, semantic_events=True,
+        replacement_selections=tuple(effect.get("_replacement_selections") or ()),
+    )
+    if moved.zone != "exile" or moved.face_down:
+        return ()
+    moved.annotations[PERMISSION_FIELD] = {actor: {
+        "schema_version": 2, "turn_sequence": host.state.turn_sequence,
+        "identity": moved.logical_object_id, RIDER: item.ref,
+    }}
+    return (moved.ref,)
+
+
 def apply_exile_pool_cast(host, effect, *, actor, operation, reason):
     from ..trigger_processing import schedule_delayed_trigger
     from ..zone_transitions import ZoneTransitionOwner
@@ -139,6 +209,8 @@ def apply_exile_pool_cast(host, effect, *, actor, operation, reason):
     try:
         body = {key: value for key, value in thaw_value(effect).items()
                 if key not in {"reason", "_runtime_source", "_replacement_selections"}}
+        if body.get("schema_version") == 2:
+            return _targeted_exile(host, effect, body, actor, reason)
         validate_exile_pool_instruction(body, actor=actor)
         source = ResolutionEffectSource.from_effect(effect)
         item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)

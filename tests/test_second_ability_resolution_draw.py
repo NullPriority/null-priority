@@ -33,6 +33,7 @@ ORIGINALS = {HOST: "modify_stats_until_end_of_turn", VOYAGER: "life", TANNUK: "d
 HISTORY = "condition.history.fixed_public_query"
 DRAW = "zone.draw.library_to_hand"
 RESONATOR = "Strionic Resonator"
+SCYTHECAT = "Scythecat Cub"
 ENVOY = "Expedition Envoy"
 HOP = "Hop to It"
 
@@ -51,7 +52,7 @@ class SecondAbilityResolutionDrawTests(InheritedNativeFixture, unittest.TestCase
             "bound-effect-program-cards.json": {"Generic Bound Plains"},
             "fixed-qualified-stack-copy-cards.json": {RESONATOR},
             "library-search-rules-cards.json": {"Evolving Wilds"},
-            "second-ability-resolution-draw-cards.json": set(ORIGINALS) | {ENVOY, HOP},
+            "second-ability-resolution-draw-cards.json": set(ORIGINALS) | {ENVOY, HOP, SCYTHECAT},
             "source-attack-alone-cards.json": {"Isamaru, Hound of Konda"},
         }
         subsets = []
@@ -146,6 +147,69 @@ class SecondAbilityResolutionDrawTests(InheritedNativeFixture, unittest.TestCase
         offered, = [entry for entry in offers if entry["id"].startswith(f"activate:{card.ref}:")]
         result = game.act("pilot:A", {"action_id": offered["id"], "targets": list(targets), "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
+
+    def test_scythecat_copy_shares_the_original_second_resolution_and_the_third_adds_one(self):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(77152270)
+        source = self.add(game.engine, SCYTHECAT)
+        resonator = self.add(game.engine, RESONATOR)
+        recipient = self.add(game.engine, ENVOY)
+        recipient.counters["+1/+1"] = 2
+        first_land = self.add(game.engine, "Forest", zone="hand")
+        wilds = self.add(game.engine, "Evolving Wilds")
+        fetched = self.add(game.engine, "Forest", zone="library", ref="scythecat-third-land")
+        for card in (source, resonator, recipient, wilds):
+            self.assert_closed(game, card)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 2})
+        self.checkpoint(game)
+        played = game.act("pilot:A", {"action_id": "play-land:" + first_land.ref})
+        self.assertTrue(played.ok, played.summary)
+        self.target(game, "A", [recipient.ref])
+        original, = game.state.stack
+        self._activate(game, resonator, [original.ref])
+        choice = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (choice.kind, choice.actors))
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", {"action_id": "choose", "targets": [recipient.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        copied = game.act("pilot:A", {"action_id": "choose", "targets": [recipient.ref]})
+        self.assertTrue(copied.ok, copied.summary)
+        self.assertEqual(2, self.trigger_count(game, source))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual(3, game.state.cards[recipient.object_id].counters["+1/+1"])
+        self.assertEqual(1, len(self._events(game, source)))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(6, game.state.cards[recipient.object_id].counters["+1/+1"])
+        self.assertEqual(2, len(self._events(game, source)))
+        self._activate(game, wilds)
+        self.assertEqual("search.fetch", self.resolve(game).kind)
+        chosen = game.act("pilot:A", {"action_id": "choose", "search_card": fetched.ref})
+        self.assertTrue(chosen.ok, chosen.summary)
+        self.target(game, "A", [recipient.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(7, game.state.cards[recipient.object_id].counters["+1/+1"])
+        self.assertEqual(3, len(self._events(game, source)))
+        self.replay(game, load=True)
+
+    def test_scythecat_locks_both_counter_outcomes_to_one_exact_landfall_target(self):
+        from quorune.ability_resolution_ordinal import second_ability_counter_replacement
+        from quorune.rules.ability_resolution_ordinal_shapes import SECOND_LANDFALL_COUNTER_CAPABILITY
+
+        card = self.db.lookup(SCYTHECAT, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        trigger, = (node for face in ir.faces for node in face.nodes if node.event == "land.enter")
+        self.assertEqual((second_ability_counter_replacement(),), tuple(trigger.effects))
+        self.assertIn(SECOND_LANDFALL_COUNTER_CAPABILITY, trigger.capability_dependencies)
+        for old, nearby in (("second time", "third time"), ("creature you control", "creature an opponent controls")):
+            altered = replace(card, oracle_text=card.oracle_text.replace(old, nearby))
+            self.assertNotEqual("exact", compile_oracle_card(altered, **options).status)
+        with patch("quorune.native_rules.native.native_second_landfall_counter_replacement_text", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
 
     def test_actual_voyager_copy_counts_for_its_original_source_separately_from_a_same_named_source(self):
         game = self.session(77151001)

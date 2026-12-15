@@ -9,7 +9,10 @@ from ..abilities import ActivatedAbility, CostChoice
 from ..creature_subtypes import canonical_creature_subtype
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
-from ..rules.activation_costs import FIXED_TAP_ACTIVATION_COST_KIND
+from ..rules.activation_costs import (
+    COMPOUND_TAP_VERSION, FIXED_TAP_ACTIVATION_COST_KIND,
+    TAP_ARTIFACT_CREATURE, TAP_ARTIFACT_OR_CREATURE, TAP_SNOW_LAND,
+)
 
 
 _FIXED_NUMBERS = {
@@ -30,6 +33,8 @@ _PERMANENT_CARD_TYPES = frozenset(
     {"artifact", "battle", "creature", "enchantment", "land", "planeswalker"}
 )
 _NONCREATURE_SUBTYPE_SURFACES = {
+    "desert": "desert",
+    "deserts": "desert",
     "food": "food",
     "foods": "food",
     "gate": "gate",
@@ -92,7 +97,7 @@ def _canonical_creature_surface(value: str, *, count: int) -> str | None:
 
 
 def fixed_tap_activation_cost_choice(cost_text: str) -> CostChoice | None:
-    """Compile one fixed tap selection over one card type or pinned subtype."""
+    """Compile one fixed tap selection over the entire printed subject."""
 
     match = _FIXED_TAP_COST.fullmatch(" ".join(cost_text.strip(" .").split()))
     if match is None:
@@ -100,6 +105,14 @@ def fixed_tap_activation_cost_choice(cost_text: str) -> CostChoice | None:
     another = match.group("another") is not None or match.group("other") is not None
     count = 1 if match.group("another") is not None else _fixed_count(match.group("count"))
     quality = " ".join(match.group("quality").casefold().split())
+    compound = {
+        (2, "artifacts and/or creatures"): TAP_ARTIFACT_OR_CREATURE,
+        (3, "artifact creatures"): TAP_ARTIFACT_CREATURE,
+        (1, "snow land"): TAP_SNOW_LAND,
+    }.get((count, quality))
+    if compound is not None and not another:
+        return CostChoice(kind=FIXED_TAP_ACTIVATION_COST_KIND, count=count, zone="battlefield",
+                          predicate=FrozenMap(compound.to_dict()), tap_schema_version=COMPOUND_TAP_VERSION)
     fields: dict[str, tuple[str, ...]] = {}
     color = re.fullmatch(r'(?P<first>white|blue|black|red|green)(?: and/or (?P<second>white|blue|black|red|green))? (?P<body>.+)', quality)
     if color is not None:
@@ -124,7 +137,7 @@ def fixed_tap_activation_cost_choice(cost_text: str) -> CostChoice | None:
         if subtype is not None:
             if count == 1 and quality.endswith("s") and quality != "plains":
                 return None
-            if count > 1 and quality in {"food", "gate", "forest", "island", "mountain", "swamp"}:
+            if count > 1 and quality in {"food", "gate", "forest", "island", "mountain", "swamp", "desert"}:
                 return None
         else:
             subtype = _canonical_creature_surface(quality, count=count)
@@ -170,7 +183,9 @@ def fixed_activated_tap_cost(ability: ActivatedAbility) -> ActivatedAbility:
     choice = fixed_tap_activation_cost_choice(ability.uncompiled_costs[0])
     if choice is None:
         return ability
-    if choice.tap_schema_version == 3 and ability.tap_source:
+    if choice.tap_schema_version in (3, COMPOUND_TAP_VERSION) and ability.tap_source:
+        return ability
+    if choice.tap_schema_version == COMPOUND_TAP_VERSION and (ability.forecast or ability.mana_ability):
         return ability
     if ability.tap_source:
         choice = replace(choice,another=True,predicate=FrozenMap({**dict(choice.predicate),'exclude_ref':'$source'}))

@@ -11,6 +11,8 @@ from ..attachment_references import (
     AttachmentReferenceKind,
     AttachmentReferenceSpec,
 )
+from ..native_rules import native
+from ..rules.source_references import SourceReferenceSpec
 from .direct_target import (
     DirectPermanentTargetSpec,
     direct_permanent_target_spec,
@@ -179,20 +181,13 @@ def fixed_regeneration_effect_template(
             ).to_dict(),
         )
 
-    if (
-        source_is_permanent is True
-        and card_name
-        and re.fullmatch(
-            rf"regenerate {re.escape(card_name)}\.",
-            normalized,
-            re.IGNORECASE,
-        )
-        is not None
-    ):
-        return FixedRegenerationEffectTemplate(
-            template_id="regenerate-named-source-v1",
-            _card_reference=SOURCE_ZONE_OBJECT,
-        )
+    if source_is_permanent is True and card_name:
+        subject = native.DestructionCompiler.named_regeneration_subject(normalized)
+        if subject is not None and SourceReferenceSpec(card_name).matches(subject):
+            return FixedRegenerationEffectTemplate(
+                template_id="regenerate-named-source-v1",
+                _card_reference=SOURCE_ZONE_OBJECT,
+            )
     return None
 
 

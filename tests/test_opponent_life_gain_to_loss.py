@@ -40,7 +40,11 @@ class OpponentLifeGainToLossTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
         database = Path(cls.temporary.name) / "opponent-life-gain-to-loss.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/opponent-life-gain-to-loss-cards.json"], database)
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "opponent-life-gain-to-loss-cards.json",
+            fixtures / "sulfuric-vortex-cards.json",
+        ], database)
         cls.db = CardDatabase(database)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Life conversion", [
@@ -174,6 +178,37 @@ class OpponentLifeGainToLossTests(InheritedNativeFixture, unittest.TestCase):
                 applied = game.act("pilot:B", command)
                 self.assertTrue(applied.ok, applied.summary)
                 self.assertEqual([40, 40 - loss, 40, 40], [game.state.players[seat].life for seat in "ABCD"])
+                self.replay(game, load=True)
+
+    def test_sulfuric_vortex_lets_the_affected_player_order_zero_gain_against_conversion(self):
+        for index, (label, life) in enumerate((("gain no life", 40), ("lose that much", 33))):
+            with self.subTest(first=label):
+                game = self.session(119616120 + index)
+                vortex = self.add(game.engine, "Sulfuric Vortex", zone="hand")
+                remedy = self.add(game.engine, "Tainted Remedy")
+                gain = self.add(game.engine, "Heroes' Reunion", zone="hand")
+                observer = self.add(game.engine, "Sanguine Bond", seat="B")
+                for card in (vortex, remedy, gain, observer):
+                    self.assert_closed(game, card)
+                self.prepare(game, mana={"C": 1, "R": 2, "G": 1, "W": 1})
+                self.checkpoint(game)
+                self.cast_for(game, "A", vortex, reserve={"G": 1, "W": 1})
+                self.resolve_top(game)
+                self.cast_for(game, "A", gain, ["B"])
+                pending = self.resolve(game)
+                self.assertEqual(("replacement.order", ["B"]), (pending.kind, pending.actors))
+                options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+                self.assertEqual(2, len(options))
+                choice = next(option for option in options if label in option["label"])
+                command = {"action_id": "choose", "replacement": choice["id"]}
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", command).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                game = self.replay(game, load=True)
+                result = game.act("pilot:B", command)
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual([40, life, 40, 40], [game.state.players[seat].life for seat in "ABCD"])
+                self.assertEqual(0, self.trigger_count(game, observer))
                 self.replay(game, load=True)
 
     def test_actual_humble_ends_the_original_drones_flying_and_gain_conversion(self):

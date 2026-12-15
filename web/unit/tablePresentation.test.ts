@@ -1,12 +1,91 @@
+import { battleSeats, faceKeywords, landscapePrint, paragraphs, publicSource, ruleGroups, ruleLines, sourceHighlight } from "../src/table/inspection/ruleChanges.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { activityAction, activityRowSummary, activityTurns } from "../src/activityPresentation.ts";
 import { deckSubmissionNotice } from "../src/deckSubmissionNotice.ts";
 import type { LegalAction } from "../src/generated/protocol.ts";
+import { activationCosts, activationTargetQuote, activationText } from "../src/tablePresentation.ts";
 
-import { actionTitle, activationCostLabel, battlefieldStackShape, cardActionCost, projectedKeywords, decisionDetail, isMandatorySelection, needsActivationConfirmation, orderedTableSeats, manaCostOptionLabels, presentTurn, publicEventSummary, summarizeTableActivity, visibleActionLabel, visibleObjectLabel } from "../src/tablePresentation.ts";
+import { paymentPrompt, actionTitle, activationCostLabel, battlefieldStackShape, cardActionCost, projectedKeywords, decisionDetail, isMandatorySelection, needsActivationConfirmation, orderedTableSeats, personalTurnNumber, manaCostOptionLabels, presentTurn, publicEventSummary, summarizeTableActivity, visibleActionLabel, visibleObjectLabel } from "../src/tablePresentation.ts";
 
 const pass = { id: "pass", action: "pass", label: "Pass priority" };
+
+test("activation quotes match both target group and mode and only replace the mana component", () => {
+  const offer: LegalAction = {
+    id: "paid", source: "A1", action: "activate", cost_summary: {
+      tap: 1, m: { GENERIC: 1 }, life: 2, choose_cost: [{ z: "battlefield", q: { types_any: ["creature"], exclude_ref: "A1" } }],
+    },
+    form: { v: 1, submit_label: "Activate", fields: [{ name: "cost_cards", label: "Sacrifice", maximum: 1 }] },
+    target_costs: { prices: [
+      { targets: { to: ["A2"], from: ["A3"] }, modes: ["move"], label: "Pay {1}" },
+      { targets: { to: ["A3"], from: ["A2"] }, modes: ["move"], label: "Pay {3}{B}" },
+    ] },
+  };
+  const selected = { from: ["A2"], to: ["A3"] };
+  assert.equal(activationTargetQuote(offer, selected, []), undefined);
+  assert.equal(activationCosts(offer)[0], "Mana varies by target");
+  assert.equal(activationTargetQuote(offer, { from: ["A2"] }, ["move"]), undefined);
+  const quote = activationTargetQuote(offer, selected, ["move"]);
+  assert.equal(quote, "Pay {3}{B}");
+  assert.deepEqual(activationCosts(offer, true, quote), ["{3}{B}", "Tap this card", "Pay 2 life", "Sacrifice another creature"]);
+  const alternatives = { ...offer, target_costs: { prices: [
+    { targets: selected, cost_option: "mana", label: "Pay {4}" },
+    { targets: selected, cost_option: "life", label: "Pay {2}", life_payment: 2 },
+  ] } };
+  assert.equal(activationTargetQuote(alternatives, selected, [], "life"), "Pay {2}, 2 life");
+  assert.equal(activationTargetQuote(alternatives, selected, []), undefined);
+});
+
+test("ability price labels keep grant payments, energy X and off-board card scope", () => {
+  const offer = { id: "power", source: "A1", action: "activate" };
+  const attachment = { ...offer, label: "Source — Draw a card. — Unattach Gear (A2)",
+    cost_summary: { granting_attachment: { kind: "unattach", card: "A2" } } };
+  assert.deepEqual(activationText(attachment, "Source"), { effect: "Draw a card.", attachment: "Unattach Gear" });
+  assert.equal(activationCostLabel(attachment), "Unattach Gear");
+  assert.equal(activationCostLabel({ ...offer, cost_summary: { announced_energy_reanimation: true } }), "Pay X energy");
+  assert.equal(activationCostLabel({ ...offer, cost_summary: { announced_x_symbols: 2, m: { R: 1 } } }), "{X}{X}{R}");
+  const hand = { ...offer, cost_summary: { choose_cost: [{ z: "hand", q: { types_any: ["Creature"] } }] } };
+  assert.deepEqual(paymentPrompt(hand, "Discard", 1), { payment: "Discard a creature card", prompt: "Choose 1 creature card" });
+  const graveyard = { ...offer, cost_summary: { choose_cost: [{ z: "graveyard", n: 2, q: { types_any: ["creature"] } }] } };
+  assert.deepEqual(paymentPrompt(graveyard, "Exile from your graveyard", 2),
+    { payment: "Exile 2 creature cards from your graveyard", prompt: "Choose 2 creature cards" });
+});
+
+test("replacement summaries stay complete when the source and card refs are unavailable", () => {
+  const event = { code: "replacement.apply", summary: "S15 replaced the zone change for A18." };
+  assert.equal(publicEventSummary(event), "A replacement effect changed where the card moved.");
+  assert.equal(publicEventSummary(event, ref => ref === "A18" ? "Walking Ballista" : undefined),
+    "A replacement effect changed where Walking Ballista moved.");
+  const names = new Map([["B3", "Rest in Peace"], ["DT4", "Goblin"], ["A18", "?"]]);
+  const describe = (summary: string) => publicEventSummary({ ...event, summary }, ref => names.get(ref));
+  assert.equal(describe("B3 replaced the zone change for DT4."), "Rest in Peace changed where Goblin moved.");
+  assert.equal(describe("B3 replaced the zone change for A18."), "Rest in Peace changed where the card moved.");
+  assert.equal(describe("replaced the zone change for ."), "A replacement effect changed where the card moved.");
+});
+
+test("ability costs include source counters and payments without duplicating card picks", () => {
+  const offer = { id: "activate", action: "activate" };
+  const sacrifice = { ...offer, cost_summary: { choose_cost: [{ z: "battlefield", t: "Creature", other: 1 }] } };
+  assert.deepEqual(paymentPrompt(sacrifice, "Sacrifice", 1), { payment: "Sacrifice another creature", prompt: "Choose 1 creature" });
+  const filter = { ...offer, cost_summary: { choose_cost: [{ z: "battlefield", q: { types_any: ["creature"], types_all: [] } }] } };
+  assert.deepEqual(paymentPrompt(filter, "Sacrifice", 1), { payment: "Sacrifice a creature", prompt: "Choose 1 creature" });
+  assert.equal(paymentPrompt(offer, "Discard a creature card", 1).prompt, "Choose 1 creature card");
+  assert.equal(activationCostLabel({ ...offer, cost_summary: { loyalty_x: true } }), "−X loyalty");
+  assert.equal(activationCostLabel({ ...offer, cost_summary: {
+    remove_source_counter: { schema_version: 3, counter_name: "charge", amount: 0 },
+  } }), "Remove X charge counters");
+  assert.equal(activationCostLabel({ ...offer, cost_summary: {
+    place_source_counter: { schema_version: 1, counter_name: "-1/-1", recipient_scope: "source" },
+  } }), "Put 1 -1/-1 counter on this card");
+  assert.equal(activationCostLabel({ ...offer, cost_summary: {
+    remove_source_counter: { counter_name: "+1/+1", amount: 1 },
+  } }), "Remove 1 +1/+1 counter");
+  assert.equal(activationCostLabel({ ...offer, cost_summary: { tap: 1, life: 1, sac_self: 1 } }),
+    "Tap this card · Sacrifice this card · Pay 1 life");
+  assert.equal(activationCostLabel({ ...offer, cost_summary: {
+    remove_source_counter: { counter_name: "charge", amount: 2 },
+  } }), "Remove 2 charge counters");
+});
 
 test("verified deck cards get the green success message independently of the format audit", () => {
   const preflight = { trusted_only_ready: false, card_rules_ready: true };
@@ -240,6 +319,14 @@ test("the opening table describes mulligans before there is an active seat", () 
   assert.ok(value.rail.every((phase) => phase.state === "future"));
 });
 
+test("personal turn numbers prefer the active projection and never guess a round", () => {
+  assert.equal(personalTurnNumber(2, 1), 2);
+  assert.equal(personalTurnNumber(undefined, 3), 3);
+  assert.equal(personalTurnNumber(0, 2), 2);
+  assert.equal(personalTurnNumber(null, 0), undefined);
+  assert.equal(personalTurnNumber(-1, 1.5), undefined);
+});
+
 test("recent activity labels each seat's own completed turn starts, including extra turns", () => {
   const events = [
     { id: 5, code: "turn.begin", summary: "Turn 7 began for A." },
@@ -253,6 +340,7 @@ test("recent activity labels each seat's own completed turn starts, including ex
   assert.deepEqual([...turns.starts], [
     [24, { number: 3, extra: false }], [18, { number: 4, extra: true }], [11, { number: 3, extra: false }],
   ]);
+  assert.deepEqual([...turns.labels], [[11, "Turn 3 · C"], [10, "Turn 4 · B (extra)"], [9, "Turn 3 · B"]]);
   assert.equal(turns.byEvent.get(19), 10);
   assert.equal(turns.byEvent.has(6), false);
   assert.equal(activityAction("mana.ability"), "mana");
@@ -262,4 +350,102 @@ test("recent activity labels each seat's own completed turn starts, including ex
   assert.equal(activityRowSummary("Seat B drew 1 card.", "B"), "Drew 1 card.");
   assert.equal(activityRowSummary("B lost 2 life.", "B"), "Lost 2 life.");
   assert.equal(activityRowSummary("A player drew 1 card.", "A"), "A player drew 1 card.");
+});
+
+
+test("inspection keeps the Bear's printed order and renders the one new ability just once", () => {
+  const printed = "This spell can't be countered. / Hexproof, haste";
+  const reason = { operation: "add_ability", value: "Trample", source: "Goreclaw", source_ref: "A9" };
+  const abilities = ["Hexproof", "Haste", "Trample"];
+  const rows = ruleLines({ changes: [reason] }, printed, printed, abilities, ["Hexproof", "Haste"]);
+  assert.deepEqual(rows.map(row => [row.text, row.change]), [
+    ["This spell can't be countered.", undefined], ["Hexproof", undefined], ["haste", undefined], ["Trample", "added"],
+  ]);
+  assert.deepEqual(rows.at(-1)?.reasons, [reason]);
+  assert.equal(ruleGroups(rows)[1].map(row => row.text).join(" · "), "Hexproof · Haste · Trample");
+  const attack = "Whenever Goreclaw attacks, each creature you control with power 4 or greater gets +1/+1 and gains trample until end of turn.";
+  const source = ["Creature spells you cast with power 4 or greater cost {2} less to cast.", attack];
+  assert.equal(sourceHighlight(reason, source), attack);
+  assert.equal(sourceHighlight({ operation: "modify_power_toughness", p: 1, q: 1 }, source), attack);
+  assert.equal(sourceHighlight(reason, [...source, "Target creature gains trample."]), undefined);
+  assert.equal(sourceHighlight(reason, ["Trample", "Whenever another creature gains flying, draw a card."]), undefined);
+});
+
+test("only the public referenced face is eligible for a source preview", () => {
+  const reason = { source: "Grant", source_ref: "A9" };
+  const linked = { n: "Grant", id: "A9", cid: "abc" };
+  const view = { definitions: { abc: { n: "Grant", o: "Equipped creature has first strike. / Equip {2}" } },
+    state: { players: { A: { bf: [linked], hand: [linked] } } } };
+  const source = publicSource(reason, view);
+  const text = paragraphs(String(source?.o));
+  assert.equal(sourceHighlight({ operation: "add_ability", value: "First strike" }, text), text[0]);
+  assert.equal(publicSource({ source: "Grant" }, view), undefined);
+  Object.assign(linked, { fd: 1 });
+  assert.equal(publicSource(reason, view), undefined);
+  view.state.players.A.bf = [];
+  assert.equal(publicSource(reason, view), undefined);
+});
+
+test("a printed keyword and parameter, a gained rule and a removed paragraph each appear once", () => {
+  const before = "Flying, vigilance\nWard {1}\nThis creature can't block.";
+  const after = "Vigilance\nWard {1}\nTrample";
+  const rows = ruleLines({ text_mode: "override", text: after }, after, before,
+    ["Vigilance", "Ward", "Trample"], ["Flying", "Vigilance", "Ward"]);
+  assert.deepEqual(rows.map(row => [row.text.toLowerCase(), row.change]), [
+    ["flying", "removed"], ["vigilance", undefined], ["ward {1}", undefined],
+    ["trample", "added"], ["this creature can't block.", "removed"],
+  ]);
+  const jace = "+2: Each player draws a card.\n−10: Target player mills twenty cards.";
+  assert.equal(ruleLines({}, jace, jace, ["Mill"], ["Mill"]).length, 2);
+});
+
+test("a wipe removes the actual Oracle paragraphs, with later gains preserved", () => {
+  const wipe = { operation: "remove_all_abilities", source: "Aura", source_ref: "B1" };
+  const rows = ruleLines({ text_mode: "override", text: "", changes: [wipe] },
+    "", "Flying\nWhenever this attacks, draw a card.", ["Reach"], ["Flying"]);
+  assert.deepEqual(rows.map(row => row.change), ["removed", "removed", "added"]);
+  assert.deepEqual(rows[1].reasons, [wipe]);
+  assert.equal(sourceHighlight(wipe, ["Enchant creature", "Enchanted creature loses all abilities."]),
+    "Enchanted creature loses all abilities.");
+});
+
+test("mutate projects lower text and keywords once without inferring the top card's identity", () => {
+  const lower = { n: "Heron", o: "Flying\nWhenever this creature mutates, draw a card.", k: ["Flying"] };
+  const rows = ruleLines({ components: [{ n: "Bear", k: [], o: "" }, lower] }, "", "", ["Flying"], []);
+  assert.deepEqual(rows.map(row => row.text), paragraphs(lower.o));
+  assert.equal(rows[0].reasons?.[0].component, lower);
+  assert.equal(rows[1].change, "added");
+  assert.equal(sourceHighlight(rows[1].reasons![0], paragraphs(lower.o)), rows[1].text);
+});
+
+test("only the printed Battle face rotates and visible seats follow public control", () => {
+  const battle = { id: "B3", n: "Invasion", protect: "B" };
+  const front = { t: "Battle — Siege" };
+  const back = { t: "Creature — Elemental" };
+  const view = { definitions: {}, state: { players: { A: { bf: [battle] } } } };
+  const definition = { faces: [{ ...front, o: "As a Siege enters, choose an opponent." }, { ...back, o: "Vigilance, haste" }] };
+  assert.deepEqual(faceKeywords(battle, definition, ["Vigilance", "Haste"]), []);
+  assert.deepEqual(faceKeywords({ ...battle, face: 1 }, definition, ["Vigilance", "Haste"]), ["Vigilance", "Haste"]);
+  assert.equal(landscapePrint({ ...battle, t: "Creature" }, front, front), true);
+  assert.equal(landscapePrint(battle, back, front), false);
+  assert.equal(landscapePrint({ ...battle, fd: 1 }, front, front), false);
+  assert.deepEqual(battleSeats(battle, view), { controller: "A", protector: "B" });
+  assert.deepEqual(battleSeats({ ...battle, ctl: "C" }, view), { controller: "C", protector: "B" });
+  assert.equal(battleSeats({ ...battle, n: "?" }, view), undefined);
+  assert.equal(battleSeats({ ...battle, protect: null }, view), undefined);
+});
+
+test("an intrinsic replacement can highlight Riot without guessing from other haste mentions", () => {
+  const riot = { operation: "add_ability", origin: "replacement", mechanic: "Riot", value: "haste" };
+  const lines = ["Riot (This creature enters with your choice of a +1/+1 counter or haste.)",
+    "Other creatures you control have haste."];
+  assert.equal(sourceHighlight(riot, lines), lines[0]);
+});
+
+test("consecutive keyword attributes keep their costs, qualifications and unique order", () => {
+  const text = "First strike, vigilance\nWard {2}\nHexproof from green\nVigilance";
+  const keywords = ["First strike", "Vigilance", "Ward", "Hexproof"];
+  const groups = ruleGroups(ruleLines({}, text, text, keywords, keywords));
+  assert.equal(groups.length, 1);
+  assert.deepEqual(groups[0].map(row => row.text), ["First strike", "Vigilance", "Ward {2}", "Hexproof from green"]);
 });

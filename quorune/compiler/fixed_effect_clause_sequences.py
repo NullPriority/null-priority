@@ -12,6 +12,7 @@ from .effect_template_result import CompiledEffectTemplate
 FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC = "fixed-effect-clause-sequence"
 FIXED_PROLIFERATE_SEQUENCE_TEMPLATE = "fixed-proliferate-sequence-v1"
 SOURCE_CHARACTERISTIC_TAP_TEMPLATE = 'fixed-source-characteristic-tap-sequence-v1'
+TAP_SOURCE_CHARACTERISTIC_TEMPLATE = 'fixed-tap-source-characteristic-sequence-v1'
 DAMAGE_ATTACK_REQUIREMENT_TEMPLATE = "fixed-source-damage-then-attack-requirement-v1"
 _DAMAGE_ATTACK_REQUIREMENT = re.compile(
     r"(?P<damage>This artifact deals [1-9][0-9]* damage to target creature\.) "
@@ -42,48 +43,45 @@ def _fixed_upkeep_payment_clauses(text, compile_clause):
             ("fixed-own-upkeep-payment-v1", (payment,), None, ("cr-603-handling-triggered-abilities",)))
 
 
-def _period_sentence_clauses(text: str) -> tuple[str, str] | None:
-    """Split exactly two top-level sentences without entering quoted rules."""
+def _source_and_subtype_hand_pump_clauses(text, compile_clause, source_name):
+    normalized = " ".join(text.casefold().split())
+    if not source_name or " you control each get +x/+x " not in normalized:
+        return None
+    from _quorune_rules_native import source_and_controlled_subtype_hand_pump_parts
+    from ..creature_subtypes import canonical_creature_subtype_surface
+    from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 
-    normalized = text.strip()
-    if not normalized.endswith("."):
+    parts = source_and_controlled_subtype_hand_pump_parts(normalized)
+    if parts is None:
         return None
-    clauses: list[str] = []
-    start = 0
-    parenthetical_depth = 0
-    quoted = False
-    for index, character in enumerate(normalized):
-        if character == '"':
-            quoted = not quoted
-            continue
-        if quoted:
-            continue
-        if character == "(":
-            parenthetical_depth += 1
-            continue
-        if character == ")":
-            if parenthetical_depth == 0:
-                return None
-            parenthetical_depth -= 1
-            continue
-        if (
-            character == "."
-            and parenthetical_depth == 0
-            and (
-                index == len(normalized) - 1
-                or normalized[index + 1].isspace()
-            )
-        ):
-            clause = normalized[start : index + 1].strip()
-            if not clause:
-                return None
-            clauses.append(clause)
-            start = index + 1
-    if quoted or parenthetical_depth or normalized[start:].strip():
+    source, group = parts
+    if source_self_permanent_type(source) is None and not SourceReferenceSpec(source_name).matches(source):
         return None
-    if len(clauses) != 2:
+    subtype = canonical_creature_subtype_surface(group)
+    if subtype is None:
         return None
-    return clauses[0], clauses[1]
+    result = "+X/+X until end of turn, where X is the number of cards in your hand."
+    first = compile_clause(f"This creature gets {result}")
+    second = compile_clause(f"Other {group} you control get {result}")
+    if first[0] is None or second[0] is None or len(first[1]) != 1 or len(second[1]) != 1:
+        return None
+    source_effect, = first[1]
+    subtype_effect, = second[1]
+    if (source_effect.get("op") != "apply_source_characteristics_until_end_of_turn"
+            or subtype_effect.get("op") != "modify_all_matching_permanents_until_end_of_turn"):
+        return None
+    amount = subtype_effect["power"]
+    predicate = {**subtype_effect["predicate"], "types_all": [], "exclude_ref": "$source.zone_object"}
+    return (
+        (first[0], ({**source_effect, "power": amount, "toughness": amount},), first[2], first[3]),
+        (second[0], ({**subtype_effect, "predicate": predicate},), second[2], second[3]),
+    )
+
+
+def _period_sentence_clauses(text: str) -> tuple[str, str] | None:
+    from _quorune_rules_native import split_fixed_effect_sentences
+
+    return split_fixed_effect_sentences(text)
 
 
 def _top_level_scope_text(text: str) -> str:
@@ -97,14 +95,29 @@ def _top_level_scope_text(text: str) -> str:
     return ''.join(result)
 
 
-def _two_sentence_clauses(text: str) -> tuple[str, str] | None:
+def _two_sentence_clauses(text: str, *, source_name: str | None = None) -> tuple[str, str] | None:
     """Retain period grammar and close two top-level printed-order clauses."""
+    if text.casefold().startswith("each opponent sacrifices a creature of their choice and "):
+        from _quorune_rules_native import native_joined_sacrifice_return_clauses
+
+        if ordered := native_joined_sacrifice_return_clauses(" ".join(text.split())):
+            return ordered
     existing = _period_sentence_clauses(text)
     if existing is not None:
-        source = re.fullmatch(r'(?P<subject>this [A-Za-z]+) (?:gets|gains) [^.]+\.',existing[0],re.I)
+        if tuple(part.casefold() for part in existing) == (
+            "tap this creature.", "it gains indestructible until end of turn.",
+        ):
+            return existing[0], "This creature gains indestructible until end of turn."
+        source = re.fullmatch(r'(?P<subject>.+?) (?:gets|gains) [^.]+\.', existing[0], re.I)
         action = re.fullmatch(r'(?P<action>Tap|Untap) it\.',existing[1],re.I)
         if source is not None and action is not None:
-            return existing[0],f"{action['action']} {source['subject']}."
+            subject = source["subject"]
+            if re.fullmatch(r"this [A-Za-z]+", subject, re.I):
+                return existing[0], f"{action['action']} {subject}."
+            from ..rules.source_references import SourceReferenceSpec
+
+            if source_name and SourceReferenceSpec(source_name).matches(subject):
+                return existing[0], f"{action['action']} this permanent."
     if 'then' not in text.casefold() or (existing is not None and not re.match(r'Then\b',existing[1],re.I)):
         return existing
     normalized = text.strip()
@@ -177,6 +190,10 @@ class FixedEffectClauseSequenceTemplate:
         if self.shares_damage_target:
             return DAMAGE_ATTACK_REQUIREMENT_TEMPLATE
         first,second = self._effects
+        if (self._target_schema is None and first.get("op") == "tap"
+                and second.get("op") == "apply_source_characteristics_until_end_of_turn"
+                and first.get("card") == second.get("card") == "$source.zone_object"):
+            return TAP_SOURCE_CHARACTERISTIC_TEMPLATE
         if (self._target_schema is None and first.get('op')=='apply_source_characteristics_until_end_of_turn'
                 and first.get('card')=='$source.zone_object' and second.get('card')=='$source.zone_object'
                 and second.get('op') in {'tap','untap'}):
@@ -236,20 +253,31 @@ def fixed_effect_clause_sequence_template(
     text: str,
     *,
     compile_clause: ClauseCompiler,
+    compile_amount_clause: ClauseCompiler | None = None,
+    source_name: str | None = None,
     damage_life: tuple[str, str] | None = None,
 ) -> FixedEffectClauseSequenceTemplate | None:
     """Lower two complete clauses already owned independently, in order."""
 
+    from ..rules.attacker_cadet import matches_cadet_haste_effects
     from .fixed_damage_life_sequences import fixed_damage_life_clauses
 
-    shared = _DAMAGE_ATTACK_REQUIREMENT.fullmatch(" ".join(text.strip().split()))
+    normalized = " ".join(text.strip().split())
+    shared = _DAMAGE_ATTACK_REQUIREMENT.fullmatch(normalized)
+    paired_block = re.fullmatch(
+        r"(Target creature (?:gets \+[1-9]\d*/\+[1-9]\d*|gains deathtouch) until end of turn)"
+        r" and must be blocked this turn if able\.", normalized, re.I,
+    )
     compiled = (_fixed_upkeep_payment_clauses(text, compile_clause)
-                or _optional_controlled_token_copy_clauses(text, compile_clause))
+                or _optional_controlled_token_copy_clauses(text, compile_clause)
+                or _source_and_subtype_hand_pump_clauses(text, compile_amount_clause or compile_clause, source_name))
+    if paired_block:
+        compiled = (compile_clause(paired_block[1] + "."), compile_clause("Target creature must be blocked this turn if able."))
     if damage_life is None:
         damage_life = fixed_damage_life_clauses(text)
     if compiled is None:
         clauses = (shared["damage"], "Target creature attacks this turn if able.") if shared else (
-            damage_life or _two_sentence_clauses(text)
+            damage_life or _two_sentence_clauses(text, source_name=source_name)
         )
         if clauses is None:
             return None
@@ -262,6 +290,15 @@ def fixed_effect_clause_sequence_template(
         for template_id, effects, _target_schema, mechanics in compiled
     ):
         return None
+    # The closed program owns fractional amounts alongside independent draws.
+    # Leave both original sentences for its separate component validation.
+    from ..fractional_quantity_model import HALF_LIFE_MECHANIC
+    if (compiled[0][0] == "draw-controller-v1"
+            and HALF_LIFE_MECHANIC in compiled[1][3]
+            and compiled[1][1][0].get("player") == "$controller"):
+        return None
+    if matches_cadet_haste_effects(tuple(effects[0] for _, effects, _, _ in compiled)):
+        return None
     if (damage_life is not None
             and compiled[0][1][0].get('op') not in {'damage', 'damage_fixed_set', 'damage_each_opponent'}):
         # A conjoined life result inside a payment, optional result or condition
@@ -272,7 +309,7 @@ def fixed_effect_clause_sequence_template(
         for _template_id, _effects, target_schema, _mechanics in compiled
         if target_schema is not None
     )
-    if shared is not None:
+    if shared is not None or paired_block is not None:
         if len(targeted) != 2 or targeted[0] != targeted[1]:
             return None
     elif len(targeted) > 1:

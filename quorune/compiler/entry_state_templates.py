@@ -95,7 +95,7 @@ def _fixed_condition_descriptor(
         "handler_id": FIXED_ENTRY_CONDITION_HANDLER_ID,
         "schema_version": 1,
         "event": "zone.change",
-        "subject": {"types_all": ["land"]},
+        "subject": {"types_all": [condition.subject_type]},
         "condition": condition.to_dict(),
     }
 
@@ -125,6 +125,12 @@ def _fixed_entry_condition(
     *,
     source_name: str,
 ) -> tuple[str, FixedEntryCondition] | None:
+    if text.casefold().replace("’", "'").removesuffix(".") in {
+        "this creature enters tapped unless it's your turn",
+        "this creature enters tapped if it's not your turn",
+    }:
+        return ("zone-entry-state-self-controller-turn-v1",
+                FixedEntryCondition(FixedEntryMetric.CONTROLLER_IS_ACTIVE, 1, None, False))
     if _EARLY_CONTROLLER_TURNS.fullmatch(text) is not None:
         return (
             "zone-entry-state-self-first-three-turns-v1",

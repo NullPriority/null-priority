@@ -147,15 +147,27 @@ def checked_entry_return_runtime_dependencies(program) -> tuple[str, ...]:
 
     if not any(ENTRY_RETURN_PAYMENT_VERSION_FIELD in effect for effect in nested_effects(program.effects)):
         return ()
+    self_entry = (program.event == "permanent.enter"
+                  and program.event_condition == {"field": "card", "op": "eq", "value": "$source.ref"})
+    upkeep = program.event == "step.begin" and program.event_condition == {"all": [
+        {"field": "player", "op": "eq", "value": "$source.controller"},
+        {"field": "step", "op": "eq", "value": "upkeep"},
+    ]}
     if (
         len(program.effects) != 1
         or not checked_entry_return_payment_is_closed(thaw_value(program.effects[0]))
         or program.target_schema is not None
-        or program.event != "permanent.enter"
         or program.active_zone != "battlefield"
-        or program.event_condition != {"field": "card", "op": "eq", "value": "$source.ref"}
+        or not (self_entry or upkeep)
     ):
-        raise ValueError("Checked entry return payment requires its own battlefield entry event")
+        raise ValueError("A checked return payment needs its original entry or controller upkeep")
+    if upkeep:
+        payment, = program.effects[0]["then_by_choice"]["return"]
+        query = payment["predicate"]
+        if (payment["count"] != 1 or query["types_all"] != ["land"] or program.handlers
+                or program.cost_schema is not None or program.trigger_limit is not None
+                or (query["subtypes_all"], query["tapped"]) not in (([], None), (["island"], False))):
+            raise ValueError("The upkeep return must select one controlled land or one untapped Island")
     return (FIXED_ENTRY_RETURN_CAPABILITY,)
 
 

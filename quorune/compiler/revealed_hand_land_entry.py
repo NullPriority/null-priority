@@ -24,6 +24,22 @@ def revealed_hand_entry_activation_gate(**scope):
     )
 
 
+def _hand_manifest_activation_gate(**scope):
+    from ..manifest import MANIFEST_HAND_CAPABILITY
+    from ..rules.manifest_shapes import hand_manifest_activation_capabilities
+
+    if not any(effect.get("op") == "manifest_card" and effect.get("mode") == "hand" for effect in scope["effects"]):
+        return None
+    required = hand_manifest_activation_capabilities(**{
+        key: scope[key] for key in ("effects", "target_schema", "active_zone", "cost_schema")
+    })
+    if not required:
+        return DependencyGate(blockers=(f"capability:{MANIFEST_HAND_CAPABILITY}",))
+    return explicit_capabilities_gate(
+        required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
+    )
+
+
 def activated_result_dependency_gate(**scope):
     from .activation_paid_sacrifice_results import activation_result_dependency_gate
     from .experience_results import experience_draw_damage_activation_gate
@@ -48,4 +64,5 @@ def activated_result_dependency_gate(**scope):
             required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
         )
     return (revealed_hand_entry_activation_gate(**scope) or hand_or_top_reveal_gate(**scope)
+            or _hand_manifest_activation_gate(**scope)
             or experience_draw_damage_activation_gate(**scope) or activation_result_dependency_gate(**scope))

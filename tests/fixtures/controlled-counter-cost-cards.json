@@ -488,6 +488,97 @@
       "released_at": "2008-07-25",
       "toughness": "1",
       "type_line": "Creature — Beast"
+    },
+    {
+      "cmc": 3.0,
+      "color_identity": [],
+      "colors": [],
+      "defense": null,
+      "keywords": [
+        "Vigilance"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{3}",
+      "name": "Iron Spider, Stark Upgrade",
+      "oracle_id": "e123fd7d-ace9-48a4-9510-eedcc837d8e8",
+      "oracle_text": "Vigilance\n{T}: Put a +1/+1 counter on each artifact creature and/or Vehicle you control.\n{2}, Remove two +1/+1 counters from among artifacts you control: Draw a card.",
+      "power": "2",
+      "produced_mana": [],
+      "released_at": "2025-09-26",
+      "toughness": "3",
+      "type_line": "Legendary Artifact Creature — Spider Hero"
+    },
+    {
+      "oracle_id": "49136bdc-bc50-49a2-999a-1ef9c16ea130",
+      "name": "Smuggler's Copter",
+      "mana_cost": "{2}",
+      "cmc": 2.0,
+      "type_line": "Artifact — Vehicle",
+      "oracle_text": "Flying\nWhenever this Vehicle attacks or blocks, you may draw a card. If you do, discard a card.\nCrew 1 (Tap any number of creatures you control with total power 1 or more: This Vehicle becomes an artifact creature until end of turn.)",
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "defense": null,
+      "colors": [],
+      "color_identity": [],
+      "keywords": [
+        "Flying",
+        "Crew"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2022-02-18",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
     }
   ],
   "fixture_kind": "public_exact-list_card_data",
@@ -545,6 +636,78 @@
       "oracle_id": "de6b26e4-8700-490f-9df2-dac430463274",
       "published_at": "2025-07-25",
       "source": "wotc"
+    },
+    {
+      "oracle_id": "49136bdc-bc50-49a2-999a-1ef9c16ea130",
+      "published_at": "2017-09-29",
+      "source": "wotc",
+      "comment": "Any untapped creature you control can be tapped to pay a crew cost, even one that just came under your control."
+    },
+    {
+      "oracle_id": "49136bdc-bc50-49a2-999a-1ef9c16ea130",
+      "published_at": "2017-09-29",
+      "source": "wotc",
+      "comment": "Creatures that crew a Vehicle aren't attached to it or related in any other way. Effects that affect the Vehicle, such as by destroying it or giving it a +1/+1 counter, don't affect the creatures that crewed it."
+    },
+    {
+      "oracle_id": "49136bdc-bc50-49a2-999a-1ef9c16ea130",
+      "published_at": "2017-09-29",
+      "source": "wotc",
+      "comment": "Each Vehicle is printed with a power and toughness, but it's not a creature. If it becomes a creature (most likely through its crew ability), it will have that power and toughness."
+    },
+    {
+      "oracle_id": "49136bdc-bc50-49a2-999a-1ef9c16ea130",
+      "published_at": "2017-09-29",
+      "source": "wotc",
+      "comment": "For a Vehicle to be able to attack, it must be a creature as the declare attackers step begins, so the latest you can activate its crew ability to attack with it is during the beginning of combat step. For a Vehicle to be able to block, it must be a creature as the declare blockers step begins, so the latest you can activate its crew ability to block with it is during the declare attackers step. In either case, players may take actions after the crew ability resolves but before the Vehicle has been declared as an attacking or blocking creature."
+    },
+    {
+      "oracle_id": "49136bdc-bc50-49a2-999a-1ef9c16ea130",
+      "published_at": "2017-09-29",
+      "source": "wotc",
+      "comment": "If a permanent becomes a copy of a Vehicle, the copy won't be a creature, even if the Vehicle it's copying has become an artifact creature."
+    },
+    {
+      "oracle_id": "49136bdc-bc50-49a2-999a-1ef9c16ea130",
+      "published_at": "2017-09-29",
+      "source": "wotc",
+      "comment": "If an effect causes a Vehicle to become an artifact creature with a specified power and toughness, that effect overwrites the Vehicle's printed power and toughness."
+    },
+    {
+      "oracle_id": "49136bdc-bc50-49a2-999a-1ef9c16ea130",
+      "published_at": "2017-09-29",
+      "source": "wotc",
+      "comment": "Once a Vehicle becomes a creature, it behaves exactly like any other artifact creature. It can't attack unless you've controlled it continuously since your turn began, it can block if it's untapped, it can be tapped to pay a Vehicle's crew cost, and so on."
+    },
+    {
+      "oracle_id": "49136bdc-bc50-49a2-999a-1ef9c16ea130",
+      "published_at": "2017-09-29",
+      "source": "wotc",
+      "comment": "Once a player announces that they are activating a crew ability, no player may take other actions until the ability has been paid for. Notably, players can't try to stop the ability by changing a creature's power or by removing or tapping a creature."
+    },
+    {
+      "oracle_id": "49136bdc-bc50-49a2-999a-1ef9c16ea130",
+      "published_at": "2017-09-29",
+      "source": "wotc",
+      "comment": "Vehicle is an artifact type, not a creature type. A Vehicle that's crewed won't normally have any creature type."
+    },
+    {
+      "oracle_id": "49136bdc-bc50-49a2-999a-1ef9c16ea130",
+      "published_at": "2017-09-29",
+      "source": "wotc",
+      "comment": "When a Vehicle becomes a creature, that doesn't count as having a creature enter the battlefield. The permanent was already on the battlefield; it only changed its types. Abilities that trigger whenever a creature enters the battlefield won't trigger."
+    },
+    {
+      "oracle_id": "49136bdc-bc50-49a2-999a-1ef9c16ea130",
+      "published_at": "2017-09-29",
+      "source": "wotc",
+      "comment": "You may activate a crew ability of a Vehicle even if it's already an artifact creature. Doing so has no effect on the Vehicle. It doesn't change its power and toughness."
+    },
+    {
+      "oracle_id": "49136bdc-bc50-49a2-999a-1ef9c16ea130",
+      "published_at": "2017-09-29",
+      "source": "wotc",
+      "comment": "You may tap more creatures than necessary to activate a crew ability."
     }
   ],
   "schema_version": 1,

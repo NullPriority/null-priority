@@ -171,7 +171,9 @@ def _resolve_random_graveyard_bottom(host, player, *, actor, reason, selections,
 
 
 def _require_graveyard_arrival_owner(host, source_context, *, actor, player):
-    from ..event_card_return import GRAVEYARD_SOURCE_ARRIVAL_EVENT, _graveyard_source_shuffle_dependencies
+    from ..event_card_return import (
+        GRAVEYARD_SOURCE_ARRIVAL_EVENT, _graveyard_source_shuffle_dependencies, is_library_graveyard_shuffle,
+    )
 
     item = host.state.stack[-1] if host.state.stack else None
     if (item is None or item.ref != source_context.stack_ref or item.controller != actor
@@ -185,6 +187,7 @@ def _require_graveyard_arrival_owner(host, source_context, *, actor, player):
     facts = item.context
     identity = facts.get("card_object_identity")
     if (facts.get("event") != GRAVEYARD_SOURCE_ARRIVAL_EVENT or facts.get("to") != "graveyard"
+            or is_library_graveyard_shuffle(program) and facts.get("from") != "library"
             or type(identity) is not str or not identity or identity != facts.get("source_logical_object_id")
             or facts.get("owner") != player or player not in host.state.players):
         raise ValueError("The owner's shuffle requires the sealed arriving source and owner")

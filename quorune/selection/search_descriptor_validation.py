@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Mapping, Sequence
 
 from ..errors import GameRuleError
+from ..native_rules import native
 from ..public_library_piles_model import (
     DISTINCT_PUBLIC_SEARCH_SPLIT_VERSION, is_public_search_split, validate_public_search_split,
 )
@@ -25,7 +26,7 @@ from ..library_search_model import (
     TARGET_NAME_LIBRARY_SEARCH_VERSION, TARGET_NAME_MULTIZONE_EXILE_VERSION,
     TARGET_PLAYER_BASIC_LAND_SEARCH_VERSION,
     PRIVATE_SEARCH_RANDOM_DISCARD_VERSION,
-    DRAGON_GRAVEYARD_COPY_SEARCH_VERSION,
+    DRAGON_GRAVEYARD_COPY_SEARCH_VERSION, SEARCH_SOURCE_COUNTER_VERSION,
     SEARCH_ALTERNATIVES, EMPTY_SHARED_COLOR_SEARCH_FIELD, EMPTY_SOURCE_POWER_SEARCH_FIELD,
     is_bargain_search_effect, is_up_to_two_forest_search,
     AnyNumberCreatureSubtypeSearch, AnyNumberTappedLandTypeSearch, ANY_NUMBER_TAPPED_LAND_TYPE_VERSION,
@@ -105,7 +106,7 @@ def validate_semantic_search_response(effect: Mapping[str, Any], response: Mappi
         or not isinstance(response.get("search_cards", ()), (list, tuple))
     ):
         raise GameRuleError("Choose only the offered basic land cards or an empty selection")
-    if effect.get("schema_version") == DRAGON_GRAVEYARD_COPY_SEARCH_VERSION and (
+    if effect.get("schema_version") in (DRAGON_GRAVEYARD_COPY_SEARCH_VERSION, SEARCH_SOURCE_COUNTER_VERSION) and (
         set(response) - {"action", "choice_schema", "search_cards"}
         or ("search_cards" in response and response["search_cards"] is None)
     ):
@@ -145,6 +146,8 @@ def semantic_search_destination(effect: Mapping[str, Any]) -> tuple[str, str, st
         destination, position = "library", "top"
     elif destination_spec in {"library_bottom", "bottom_of_library"}:
         destination, position = "library", "bottom"
+    elif (depth := native.native_counted_search_library_depth(destination_spec)) is not None:
+        destination, position = "library", depth
     if destination not in {"hand", "battlefield", "graveyard", "exile", "library"}:
         raise GameRuleError(f"Unsupported semantic search destination {destination_spec!r}")
     return destination_spec, destination, position
@@ -422,6 +425,15 @@ def validate_semantic_search_descriptor(effect: Mapping[str, Any]) -> None:
         return
     if _validate_linked_and_paid_search(effect):
         return
+    if effect.get("schema_version") == SEARCH_SOURCE_COUNTER_VERSION:
+        from ..rules.search_source_counter import validate
+        try:
+            validate({k: v for k, v in effect.items()
+                      if k not in {_SEARCH_COMPLETION_FIELD, _REPLACEMENT_SELECTIONS_FIELD}},
+                     effect.get("searching_player"))
+        except (ValueError, TypeError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        return
     if effect.get("schema_version") == DRAGON_GRAVEYARD_COPY_SEARCH_VERSION:
         from ..rules.dragon_graveyard_search_copy import validate_dragon_graveyard_copy_search
 
@@ -627,3 +639,18 @@ def semantic_search_choice_schema(
         choice_schema["entry_pay_life"] = "boolean"
         choice_schema["example"]["entry_pay_life"] = False
     return choice_schema
+
+
+def single_library_battlefield_entry(
+    effect: Mapping[str, Any],
+    values: Sequence[str],
+    destination: str,
+) -> bool:
+    return (
+        destination == "battlefield"
+        and len(values) == 1
+        and effect.get("zone", "library") == "library"
+        and effect.get("schema_version") is None
+        and (effect.get("count") or {}).get("maximum", 1) == 1
+        and effect.get("enters_tapped_override") is None
+    )

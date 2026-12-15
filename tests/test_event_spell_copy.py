@@ -726,6 +726,64 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         ), type_line="Artifact")
         self.assertNotEqual("exact", compile_oracle_card(mana, capability_registry=self.registry).status)
 
+    def test_twinferno_resolves_either_the_one_shot_delayed_copy_or_double_strike(self):
+        for copy_mode in (False, True):
+            with self.subTest(copy_mode=copy_mode):
+                game = self.session(603638401 + int(copy_mode))
+                spell = self.add(game.engine, "Twinferno", zone="hand")
+                fighter = self.add(game.engine, "Grizzly Bears", ref="twinferno-own-target")
+                opponent = self.add(game.engine, "Grizzly Bears", seat="B", ref="twinferno-opposing-target")
+                creature_spell = self.add(game.engine, "Grizzly Bears", zone="hand", ref="twinferno-ineligible-spell")
+                bolt = self.add(game.engine, "Lightning Bolt", zone="hand", ref="twinferno-eligible-spell")
+                later = self.add(game.engine, "Lightning Bolt", zone="hand", ref="twinferno-unmodified-spell")
+                self.assert_closed(game, spell)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"C": 3, "G": 2, "R": 4})
+                self.checkpoint(game)
+                action = self.action(game, "A", spell)
+                command = {"action_id": action["id"], "modes": ["mode_1" if copy_mode else "mode_2"], "pay": "auto"}
+                if not copy_mode:
+                    before = authoritative_state_hash(game.state)
+                    forged = game.act("pilot:A", {**command, "targets": [opponent.ref]})
+                    self.assertFalse(forged.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    command["targets"] = [fighter.ref]
+                accepted = game.act("pilot:A", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(int(copy_mode), len(self.next_cast_registrations(game)))
+                self.assertEqual(not copy_mode, "double strike" in game.engine._combat_keywords(game.state.cards[fighter.object_id]))
+                if copy_mode:
+                    self.cast_for(game, "A", creature_spell, reserve={"R": 2})
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(1, len(self.next_cast_registrations(game)))
+                    self.cast_for(game, "A", bolt, ["B"])
+                    self.assertEqual([], self.next_cast_registrations(game))
+                    game = self.replay(game, load=True)
+                    self._storm_copy_target(game, "C")
+                    self.finish(game)
+                    self.assertEqual((37, 37), tuple(game.state.players[seat].life for seat in "BC"))
+                    self.cast_for(game, "A", later, ["C"])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(34, game.state.players["C"].life)
+                self.replay(game, load=True)
+
+    def test_twinferno_binds_only_the_printed_next_cast_inside_its_modal_branch(self):
+        from quorune.event_spell_copy_model import NEXT_CAST_COPY_CAPABILITY, NextCastCopySpec, next_cast_copy_effect
+
+        card = self.db.lookup("Twinferno", fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        spell, = ir.faces[0].nodes
+        self.assertIn(NEXT_CAST_COPY_CAPABILITY, spell.capability_dependencies)
+        modes = spell.target_schema["modes"]
+        self.assertEqual([next_cast_copy_effect(NextCastCopySpec("instant_or_sorcery"))], modes["mode_1"]["effects"])
+        self.assertEqual("Double Strike", modes["mode_2"]["effects"][0]["keyword"])
+        for old, nearby in (("your next", "every"), ("this turn", "next turn"), ("instant or sorcery", "artifact or creature")):
+            changed = replace(card, oracle_text=card.oracle_text.replace(old, nearby, 1))
+            self.assertNotEqual("exact", compile_oracle_card(changed, **profile).status)
+
     def test_dual_strike_copies_only_the_first_eligible_cast_even_after_countering(self):
         session = self.session(603638081)
         strike = self.add(session.engine, "Dual Strike", zone="hand")

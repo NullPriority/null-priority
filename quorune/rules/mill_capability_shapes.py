@@ -98,6 +98,10 @@ def fixed_mill_node_capabilities(
     effect = effects[0]
     if effect.get("op") != "mill":
         return ()
+    from .enchanted_player_graveyard_mill import FIELD, enchantment_end_step_mill_capabilities
+
+    if FIELD in effect:
+        return enchantment_end_step_mill_capabilities(effect, target_schema)
     from .milled_permanent_recovery import milled_permanent_recovery_node_capabilities, uses_milled_permanent_recovery
 
     if uses_milled_permanent_recovery(effect):

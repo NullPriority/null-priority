@@ -227,10 +227,21 @@ class SourceReferenceCompilerTests(unittest.TestCase):
 
     def test_named_self_closure_preserves_unknown_events_names_and_siblings(self):
         registry = load_default_capability_registry()
+        alone = "Whenever Ant-Man attacks alone, draw a card."
+        supported = compile_oracle_card(card_record(name="Ant-Man, Scott Lang", oracle_text=alone),
+                                        capability_registry=registry, capability_profile="commander_review")
+        self.assertEqual("exact", supported.status, supported.material_residuals)
+        attack, = supported.faces[0].nodes
+        self.assertEqual("creature.attacks", attack.event)
+        self.assertEqual({"all": [
+            {"field": "card", "op": "eq", "value": "$source.ref"},
+            {"field": "attacking_alone", "op": "truthy", "value": True},
+        ]}, attack.event_condition)
+        self.assertEqual(alone, attack.text)
         for text in (
             "Whenever Scott Lang attacks, draw a card.",
             "Whenever Ant attacks, draw a card.",
-            "Whenever Ant-Man attacks alone, draw a card.",
+            "Whenever Scott Lang attacks alone, draw a card.",
             "Whenever Ant-Man or a remembered creature attacks, draw a card.",
             "{1}: Ant-Man gets +X/+X until end of turn.",
             "{1}: Ant-Man gains bands with other green creatures until end of turn.",

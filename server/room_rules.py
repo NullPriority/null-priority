@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from copy import deepcopy
 from dataclasses import dataclass
 from hashlib import sha256
@@ -23,11 +23,17 @@ from .store import RoomStartSpec, ServerStore, StoreConflict, StoreForbidden, St
 
 
 BROWSER_REVIEW_PROFILE = "commander_review"
-MAX_PREPARED_DECKS = 16
+# Keep a complete checked roster for up to eight four-seat tables.
+MAX_WARM_ROOMS = 8
+MAX_PREPARED_DECKS = MAX_WARM_ROOMS * 4
+MAX_PARALLEL_REVIEWS = 4
 LOG = logging.getLogger(__name__)
 Roster = tuple[tuple[str, str, str, int], ...]
 SavedRevision = tuple[str, str]
+WarmKey = tuple[str, Roster]
+ReviewResult = tuple[dict[str, Any], PreparedDeckRules | None]
 CatalogFilePin = tuple[int, int, int, int, int]
+ReviewTask = asyncio.Task[tuple[ReviewResult, CatalogFilePin | None]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,15 +65,19 @@ def _catalog_file_pin(card_db: CardDatabase) -> CatalogFilePin | None:
 
 
 class RoomRulesWarmup:
-    """Prepare at most one exact ready room off the HTTP event loop."""
+    """Keep deck reviews and ready-room preparation off the game event loop."""
 
     def __init__(self, store: ServerStore, card_db: CardDatabase) -> None:
         self._store = store
         self._card_db = card_db
         self._active_catalog_pin = _catalog_file_pin(card_db)
         self._cold_seed: tuple[CatalogFilePin, PreparedSessionRules] | None = None
-        self._key: tuple[str, Roster] | None = None
-        self._task: asyncio.Task[PreparedSessionRules | None] | None = None
+        self._warmups: OrderedDict[WarmKey, asyncio.Task[PreparedSessionRules | None]] = OrderedDict()
+        self._recent_starts: deque[WarmKey] = deque(maxlen=MAX_WARM_ROOMS)
+        self._starts = asyncio.Semaphore(2)
+        self._review_slots = asyncio.Semaphore(MAX_PARALLEL_REVIEWS)
+        self._reviews: set[ReviewTask] = set()
+        self._pending: dict[tuple[SavedRevision, str], ReviewTask] = {}
         self._submitted_decks: OrderedDict[str, PreparedDeckRules] = OrderedDict()
         self._checked_revisions: OrderedDict[SavedRevision, _CheckedSavedDeck] = OrderedDict()
         self._checked_lock = Lock()
@@ -76,6 +86,15 @@ class RoomRulesWarmup:
         self, revision: SavedRevision, deck: DeckDefinition, *, retained_snapshots: Callable[[], Iterable[CardDatabase]],
     ) -> dict[str, Any]:
         """Retain a Check only after its caller has matched the owned saved revision."""
+        return self._remember_review(revision, deck, retained_snapshots)[0]
+
+    def review_lesson_deck(
+        self, deck: DeckDefinition, *, retained_snapshots: Callable[[], Iterable[CardDatabase]],
+    ) -> ReviewResult:
+        """Cache only immutable teaching decks, keyed by their entire ordered definition."""
+        return self._remember_review(("built-in-lesson", _deck_review_hash(deck)), deck, retained_snapshots)
+
+    def _remember_review(self, revision, deck, retained_snapshots) -> ReviewResult:
         catalog_pin = _catalog_file_pin(self._card_db)
         report, prepared = self.review_deck(
             deck, retained_snapshots=retained_snapshots, checked_revision=revision,
@@ -89,7 +108,7 @@ class RoomRulesWarmup:
                 self._checked_revisions.move_to_end(revision)
                 if len(self._checked_revisions) > MAX_PREPARED_DECKS:
                     self._checked_revisions.popitem(last=False)
-        return report
+        return report, prepared
 
     def _reuse_checked_revision(
         self, revision: SavedRevision, deck: DeckDefinition,
@@ -99,12 +118,17 @@ class RoomRulesWarmup:
         if (checked is None or checked.deck_hash != _deck_review_hash(deck)
                 or checked.catalog_pin != _catalog_file_pin(self._card_db)):
             return None
-        if not checked.prepared.matches_runtime_inputs(
+        return self._copy_current_review(checked.report, checked.prepared, checked.catalog_pin)
+
+    def _copy_current_review(
+        self, report: dict[str, Any], prepared: PreparedDeckRules, pin: CatalogFilePin,
+    ) -> ReviewResult | None:
+        if not prepared.matches_runtime_inputs(
             self._card_db, database_fingerprint(self._card_db)["metadata_hash"], BROWSER_REVIEW_PROFILE,
             current_runtime_capability_fingerprints(), SemanticRegistry.builtin_pack_fingerprints(),
-        ) or checked.catalog_pin != _catalog_file_pin(self._card_db):
+        ) or pin != _catalog_file_pin(self._card_db):
             return None
-        return deepcopy(checked.report), checked.prepared
+        return deepcopy(report), prepared
 
     @_capability_validation_snapshot()
     def review_deck(
@@ -125,6 +149,50 @@ class RoomRulesWarmup:
             self._card_db, deck, registry, report, checked,
         )
         return report, prepared
+
+    async def review_submission(
+        self, deck: DeckDefinition, *, retained_snapshots: Callable[[], Iterable[CardDatabase]],
+        checked_revision: SavedRevision | None = None,
+    ) -> ReviewResult:
+        """Bound heavy work before taking a worker. Only identical owned revisions may join."""
+        key = (checked_revision, _deck_review_hash(deck)) if checked_revision else None
+        other = self._pending.get(key) if key else None
+        if other is not None:
+            (report, prepared), pin = await asyncio.shield(other)
+            if prepared and prepared.capability_fingerprints[1] is not None and pin is not None:
+                copy = await asyncio.to_thread(self._copy_current_review, report, prepared, pin)
+                if copy is not None:
+                    return copy
+            # A failed pin, data blocker or absent evidence needs a fresh independent check.
+
+        def review() -> tuple[ReviewResult, CatalogFilePin | None]:
+            pin = _catalog_file_pin(self._card_db) if key else None
+            result = self.review_deck(deck, retained_snapshots=retained_snapshots, checked_revision=checked_revision)
+            if pin is None or pin != self._active_catalog_pin or pin != _catalog_file_pin(self._card_db):
+                return result, None
+            return result, pin
+
+        async def run() -> tuple[ReviewResult, CatalogFilePin | None]:
+            async with self._review_slots:
+                return await asyncio.to_thread(review)
+
+        task = asyncio.create_task(run(), name="room-deck-review")
+        self._reviews.add(task)
+        if key:
+            self._pending[key] = task
+
+        def done(job: ReviewTask) -> None:
+            self._reviews.discard(job)
+            if key and self._pending.get(key) is job:
+                del self._pending[key]
+            if not job.cancelled():
+                job.exception()  # Observe a failed review even when its request disconnected.
+
+        task.add_done_callback(done)
+        # Disconnect must not let a replacement into a still-occupied worker slot.
+        (report, prepared), pin = await asyncio.shield(task)
+        # Keep the worker's result private from any one submitting route.
+        return (await asyncio.to_thread(deepcopy, report) if pin is not None else report), prepared
 
     def remember_deck(self, deck_id: str, prepared: PreparedDeckRules | None) -> None:
         if prepared is None:
@@ -153,20 +221,27 @@ class RoomRulesWarmup:
         )
         room_id = room["room_id"]
         key = (room_id, roster)
-        if key == self._key or (self._task is not None and not self._task.done()):
+        if key in self._warmups or key in self._recent_starts:
             return
+        if len(self._warmups) >= MAX_WARM_ROOMS:
+            finished = next((k for k, job in self._warmups.items() if job.done()), None)
+            if finished is None:
+                return
+            del self._warmups[finished]
         self._queue(key, owner=room["owner_guest_id"], submitted=self._checked_roster(roster))
 
     def _queue(
-        self, key: tuple[str, Roster], *, owner: str = "", spec: RoomStartSpec | None = None,
+        self, key: WarmKey, *, owner: str = "", spec: RoomStartSpec | None = None,
         submitted: tuple[PreparedDeckRules, ...] | None,
     ) -> asyncio.Task[PreparedSessionRules | None]:
         room_id, roster = key
-        task = asyncio.create_task(
-            asyncio.to_thread(self._prepare, room_id, owner, roster, spec, submitted),
-            name=f"room-rules-warmup-{room_id}",
-        )
-        self._key, self._task = key, task
+
+        async def prepare() -> PreparedSessionRules | None:
+            async with self._starts:
+                return await asyncio.to_thread(self._prepare, room_id, owner, roster, spec, submitted)
+
+        task = asyncio.create_task(prepare(), name=f"room-rules-warmup-{room_id}")
+        self._warmups[key] = task
         return task
 
     def _reuse_cold_seed(self, decks: Mapping[str, DeckDefinition]) -> PreparedSessionRules | None:
@@ -218,21 +293,20 @@ class RoomRulesWarmup:
 
     async def for_start(self, room_id: str, spec: RoomStartSpec) -> PreparedSessionRules | None:
         key = (room_id, spec.roster)
-        task = self._task
-        if task is None or self._key != key:
+        # A poll can still see an open lobby while the game record is being committed.
+        self._recent_starts.append(key)
+        task = self._warmups.get(key)
+        if task is None:
             submitted = self._checked_roster(spec.roster)
             if submitted is None:
                 if self._cold_seed is None:
                     return None
                 return await asyncio.to_thread(self._reuse_cold_seed, spec.decks)
-            if task is not None and not task.done():
-                return None
             task = self._queue(key, spec=spec, submitted=submitted)
         prepared = await asyncio.shield(task)
-        if self._task is task:
-            self._task = None
+        if self._warmups.get(key) is task:
+            del self._warmups[key]
         return prepared
 
     async def close(self) -> None:
-        if self._task is not None:
-            await self._task
+        await asyncio.gather(*self._warmups.values(), *self._reviews, return_exceptions=True)

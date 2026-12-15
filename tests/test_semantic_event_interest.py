@@ -11,6 +11,35 @@ class SemanticEventInterestTests(unittest.TestCase):
         # The discovery owner pairs each program with an optional attachment payment.
         return SimpleNamespace(event=event, event_condition=condition, trust_level=trust), None
 
+    def test_self_entry_prunes_other_entrants_without_hiding_shared_subscriptions(self):
+        source = SimpleNamespace(annotations={}, ref="A1")
+        own = self.program("permanent.enter.self")
+        event = "permanent.enter"
+        self.assertFalse(_source_may_observe_event(source, event, [own], entrant="A2"))
+        self.assertTrue(_source_may_observe_event(source, event, [own], entrant="A1"))
+        self.assertTrue(_source_may_observe_event(source, event, [own]))
+        self.assertTrue(_source_may_observe_event(source, event, [own, self.program(event)], entrant="A2"))
+        source.annotations["evoked"] = True
+        self.assertTrue(_source_may_observe_event(source, event, [own], entrant="A2"))
+
+    def test_draw_observer_invalidates_shared_reads_before_next_notification(self):
+        from quorune.characteristic_read_frames import characteristic_read_frame, memoized_characteristic_read
+        from quorune.trigger_discovery import _iter_event_observers
+
+        host = SimpleNamespace()
+        source = SimpleNamespace(annotations={})
+        changes = []
+        def read():
+            return memoized_characteristic_read(host, "draw-state", lambda: len(changes))
+        def programs(_):
+            return "battlefield", {}, [self.program("card.drawn")]
+        with characteristic_read_frame(host):
+            self.assertEqual(0, read())
+            for _ in _iter_event_observers(host, [source], "card.drawn", programs):
+                changes.append("trigger")
+                self.assertEqual(1, read())
+            self.assertEqual(1, read())
+
     def test_only_unconditional_unrelated_subscriptions_are_rejected(self):
         source = SimpleNamespace(annotations={})
         self.assertFalse(_source_may_observe_event(source, 'card.drawn', ()))

@@ -22,6 +22,27 @@ def _bind_opponent_draw_result(host, item, raw_effect):
 
 
 def _prepare_source_bound_effect(host, item, raw_effect):
+    from ..rules.event_player_result_shapes import DEATHTOUCH_COMBAT_POISON_FIELD, bind_deathtouch_combat_poison
+
+    if DEATHTOUCH_COMBAT_POISON_FIELD in raw_effect:
+        try:
+            return True, bind_deathtouch_combat_poison(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.optional_death_exile_return import bind as bind_death_exile_return, uses_result as uses_death_exile_return
+
+    if uses_death_exile_return(raw_effect):
+        try:
+            return True, bind_death_exile_return(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.event_damage_sources import LEGENDARY_ATTACK_TOKEN_FIELD, bind_legendary_equipped_attack_tokens
+
+    if LEGENDARY_ATTACK_TOKEN_FIELD in raw_effect:
+        try:
+            return True, bind_legendary_equipped_attack_tokens(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     from ..rules.tyvar_elf_emblem import FIELD as ELF_EMBLEM_FIELD, bind as bind_elf_emblem
 
     if ELF_EMBLEM_FIELD in raw_effect:
@@ -48,6 +69,7 @@ def _prepare_source_bound_effect(host, item, raw_effect):
     )
     from ..rules.mixed_owner_library_choice import OPERATION as MIXED_OWNER_LIBRARY, bind as bind_mixed_owner_library
     from ..rules.postcombat_damage_life_draw import OPERATION as POSTCOMBAT_DAMAGE_LIFE_DRAW, bind as bind_postcombat_damage_life_draw
+    from ..rules import combat_damage_zones, cast_random_damage, paired_damage_loss
     from ..rules.karazikar_attacks import OPERATION as PAIRED_ATTACK_RESULT, bind as bind_paired_attack_result
     from ..rules.contract_aura_token import OPERATION as CONTRACT_ATTACK, bind as bind_contract_attack
     from ..rules.damage_discard_sacrifice import OPERATION as DAMAGE_DISCARD_SACRIFICE, bind as bind_damage_discard_sacrifice
@@ -64,6 +86,9 @@ def _prepare_source_bound_effect(host, item, raw_effect):
         DISCARD_ZOMBIE_COPY: bind_discard_zombie_copy,
         MIXED_OWNER_LIBRARY: bind_mixed_owner_library,
         POSTCOMBAT_DAMAGE_LIFE_DRAW: bind_postcombat_damage_life_draw,
+        paired_damage_loss.OPERATION: paired_damage_loss.bind,
+        combat_damage_zones.OPERATION: combat_damage_zones.bind,
+        cast_random_damage.OPERATION: cast_random_damage.bind,
         PAIRED_ATTACK_RESULT: bind_paired_attack_result,
         CONTRACT_ATTACK: bind_contract_attack,
         DAMAGE_DISCARD_SACRIFICE: bind_damage_discard_sacrifice,
@@ -153,8 +178,11 @@ def _prepare_cast_and_discard_instruction(host, item, raw_effect):
     from ..rules.controller_end_step_hand_refill import FIELD as END_STEP_REFILL, bind_refill as bind_end_step_refill
     from ..cast_event_amounts import CAST_LOCKED_RESULT_FIELD
     from ..rules.casting.spell_context import bind_cast_locked_result
+    from ..rules.snow_mana_search_life import FIELD as SNOW_SEARCH_LIFE, bind as bind_snow_search_life
 
     try:
+        if SNOW_SEARCH_LIFE in raw_effect:
+            return True, bind_snow_search_life(host, item, raw_effect)
         if CAST_LOCKED_RESULT_FIELD in raw_effect:
             return True, bind_cast_locked_result(host, item, raw_effect)
         if CAST_HAND_REFILL in raw_effect:
@@ -217,12 +245,29 @@ def _prepare_rolled_resolution(host, item, raw_effect, instruction_pointer):
                                                        instruction_pointer=instruction_pointer)
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..reflexive_trigger_model import ROLLED_COMBAT_COUNTER_FIELD
+    from ..rules.rolled_combat_counters import CHILD_FIELD as ROLLED_COUNTER_RESULT, bind_counter_die, bind_rolled_counters
+
+    try:
+        if ROLLED_COMBAT_COUNTER_FIELD in raw_effect:
+            return True, bind_counter_die(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        if ROLLED_COUNTER_RESULT in raw_effect:
+            return True, bind_rolled_counters(host, item, raw_effect)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise SemanticNodeError(str(exc)) from exc
     return False, None
 
 
 def _prepare_immediate_source_bound(host, item, raw_effect):
     from ..extra_combat_model import uses_equipped_first_combat
     from ..rules.event_optional_draw_shapes import EVENT_OPTIONAL_DRAW_FIELD, TABLE_DRAW_LIFE_PHASE, TABLE_DRAW_LIFE_VERSION
+    from ..rules.first_multicolored_cast_draw import FIELD as FIRST_MULTICOLORED_DRAW, bind_first_multicolored_draw
+
+    if FIRST_MULTICOLORED_DRAW in raw_effect:
+        try:
+            return True, bind_first_multicolored_draw(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
 
     if raw_effect.get(EVENT_OPTIONAL_DRAW_FIELD) == TABLE_DRAW_LIFE_VERSION or TABLE_DRAW_LIFE_PHASE in raw_effect:
         from ..drawing.transaction import prepare_selected_draw_life_resolution
@@ -238,17 +283,36 @@ def _prepare_immediate_source_bound(host, item, raw_effect):
 
 
 def _prepare_ordered_quantity(host, item, raw_effect, instruction_pointer):
+    from ..rules.first_main_charge_removal_mana import FIELD as CHARGE_MANA, bind_first_main_charge_mana
+    from ..rules.linked_return_subtype_draw import FIELD as SUBTYPE_DRAW, bind_linked_subtype_draw
+    from ..rules.enchanted_player_graveyard_mill import FIELD as AURA_MILL, bind_enchanted_player_graveyard_mill
+    from ..rules.revolt_destruction import FIELD as REVOLT_DESTRUCTION, bind_revolt_mana_value_destruction
     from ..rules.source_power_legendary_search import FIELD as SOURCE_POWER_SEARCH, bind_source_power_legendary_search
     from ..rules.counter_power_tax import FIELD as COUNTER_POWER_TAX, prepared_power_tax_counter_step
     from ..rules.black_devotion_library_search import BOUND_FIELD, bind_black_devotion_search
+    from ..rules.controlled_land_mana_value_search import (
+        FIELD as CONTROLLED_LAND_CAP, bind_controlled_land_mana_value_search,
+    )
 
     try:
+        if CHARGE_MANA in raw_effect:
+            return True, bind_first_main_charge_mana(host, item, raw_effect)
+        if SUBTYPE_DRAW in raw_effect:
+            return True, bind_linked_subtype_draw(host, item, raw_effect)
+        if AURA_MILL in raw_effect:
+            return True, bind_enchanted_player_graveyard_mill(host, item, raw_effect)
+        if REVOLT_DESTRUCTION in raw_effect:
+            return True, bind_revolt_mana_value_destruction(host, item, raw_effect)
         if SOURCE_POWER_SEARCH in raw_effect:
             return True, bind_source_power_legendary_search(host, item, raw_effect, instruction_pointer=instruction_pointer)
         if COUNTER_POWER_TAX in raw_effect:
             return True, prepared_power_tax_counter_step(host, item, raw_effect, instruction_pointer=instruction_pointer)
         if BOUND_FIELD in raw_effect:
             return True, bind_black_devotion_search(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        if CONTROLLED_LAND_CAP in raw_effect:
+            return True, bind_controlled_land_mana_value_search(
+                host, item, raw_effect, instruction_pointer=instruction_pointer,
+            )
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     return False, None
@@ -256,6 +320,13 @@ def _prepare_ordered_quantity(host, item, raw_effect, instruction_pointer):
 
 def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer):
     """Resolve typed source-bound instructions before generic resolution binding."""
+    from ..rules import equipped_death_reveal
+
+    if equipped_death_reveal.uses_instruction(raw_effect):
+        try:
+            return True, equipped_death_reveal.bind(host, item, raw_effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     from ..rules.sacrifice_source_power import FIELD as SACRIFICE_SOURCE_POWER, bind_sacrifice_source_power_counters
 
     if SACRIFICE_SOURCE_POWER in raw_effect:
@@ -263,6 +334,13 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
             return True, bind_sacrifice_source_power_counters(
                 host, item, raw_effect, instruction_pointer=instruction_pointer,
             )
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules import chosen_opponent_hand_surplus
+
+    if chosen_opponent_hand_surplus.uses_instruction(raw_effect):
+        try:
+            return True, chosen_opponent_hand_surplus.bind(host, item, raw_effect)
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc
     immediate = _prepare_immediate_source_bound(host, item, raw_effect)
@@ -331,6 +409,13 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
             return True, bind_collective_resolution_win(host, item, raw_effect)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules.upkeep_dungeon_creature_untap import FIELD as DUNGEON_UNTAP, bind_upkeep_dungeon_untap
+
+    if DUNGEON_UNTAP in raw_effect:
+        try:
+            return True, bind_upkeep_dungeon_untap(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     from ..rules.upkeep_power_counter_balance import bind_upkeep_power_counter_balance, has_upkeep_power_counter_effect
 
     if has_upkeep_power_counter_effect(raw_effect):
@@ -379,6 +464,14 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
             return True, bind_other_attacker_token_result(host, item, raw_effect)
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules.controlled_combat_monarch import CONTROLLED_COMBAT_MONARCH_FIELD, bind_controlled_combat_monarch
+
+    if CONTROLLED_COMBAT_MONARCH_FIELD in raw_effect:
+        try:
+            return True, bind_controlled_combat_monarch(host, item, raw_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+
     from ..rules.controlled_combat_tokens import COMBAT_TOKEN_FIELD, bind_controlled_combat_token
 
     if COMBAT_TOKEN_FIELD in raw_effect:
@@ -396,6 +489,10 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
             return True, prepare_distinct_draw_followup(host, item, raw_effect, instruction_pointer)
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    return _prepare_faction_or_fixed_source_result(host, instruction_pointer, item, raw_effect)
+
+
+def _prepare_faction_or_fixed_source_result(host, instruction_pointer, item, raw_effect):
     from ..rules.faction_trigger_model import FACTION_RESULT_FIELD
 
     if FACTION_RESULT_FIELD in raw_effect:

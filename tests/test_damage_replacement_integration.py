@@ -638,6 +638,18 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
                     for value in candidate.state.events
                     if value.code == "combat.damage"
                 )
+                artifact = next(
+                    row for row in StateProjector(self.db, candidate.state)._events("spectator", assigned_event.event_id)
+                    if row["id"] == damage_event.event_id
+                )
+                motion = artifact["motion"]
+                self.assertEqual(damage_event.details["damage_step"], motion["step"])
+                player_hits = [hit for hit in motion["hits"] if hit["recipient"] == {"kind": "seat", "ref": "B"}]
+                committed_amounts = [row["amount"] for row in damage_event.details["damage_events"]
+                                     if row["target_kind"] == "player" and row["target"] == "B" and row["amount"] > 0]
+                self.assertTrue(player_hits)
+                self.assertEqual(committed_amounts, [hit["amount"] for hit in player_hits])
+                self.assertNotIn("d", artifact)
                 record_dir = Path(temporary) / f"canonical-{index}"
                 candidate.save(record_dir)
                 replay = replay_record(record_dir, self.db, verify=True)

@@ -5,6 +5,46 @@ from quorune.record import authoritative_state_hash
 
 
 class AttachmentDamageResultNativeTests(fixtures.AttachmentDamageFixture, unittest.TestCase):
+    def test_beamtown_beatstick_creates_treasure_for_battle_and_player_but_not_planeswalker(self):
+        from quorune.attachments import attach_objects
+
+        # 120.3a/d/e distinguishes player, planeswalker and battle damage.
+        for index, recipient_kind in enumerate(("player", "battle", "planeswalker")):
+            with self.subTest(recipient=recipient_kind):
+                s = self.session(120659360 + index)
+                equipment = self.add(s.engine, "Beamtown Beatstick")
+                attacker = self.add(s.engine, "Grizzly Bears")
+                attacker.acquired_control_turn_count = -1
+                attach_objects(s.state.cards, equipment, attacker, source_timestamp=equipment.zone_timestamp)
+                self.assert_closed(s, equipment)
+                recipient = "B"
+                if recipient_kind == "battle":
+                    battle = self.add(s.engine, "Invasion of Zendikar // Awakened Skyclave", seat="C")
+                    battle.battle_protector = "B"
+                    battle.counters["defense"] = 5
+                    recipient = battle.ref
+                elif recipient_kind == "planeswalker":
+                    walker = self.add(s.engine, "Jace Beleren", seat="B")
+                    walker.counters["loyalty"] = 5
+                    recipient = walker.ref
+                self.ready(s, {})
+                self.attack_for(s, "A", [(attacker, recipient)])
+                self.until(s, lambda current: self.trigger_count(current, equipment) > 0
+                           or current.state.step == "end_combat")
+                valid = recipient_kind != "planeswalker"
+                self.assertEqual(int(valid), self.trigger_count(s, equipment))
+                s = self.replay(s, load=True)
+                self.settle(s)
+                treasure = tuple(card for card in s.state.cards.values()
+                                 if card.is_token and card.zone == "battlefield" and card.printed_name == "Treasure Token")
+                self.assertEqual(int(valid), len(treasure))
+                self.assertTrue(all(card.controller == "A" for card in treasure))
+                if recipient_kind == "battle":
+                    self.assertEqual(2, s.state.cards[battle.object_id].counters["defense"])
+                elif recipient_kind == "planeswalker":
+                    self.assertEqual(2, s.state.cards[walker.object_id].counters["loyalty"])
+                self.replay(s, load=True)
+
     def test_actual_pollenbright_wings_uses_dealt_damage_for_distinct_saproling_tokens(self):
         s = self.session(120659300)
         aura = self.add(s.engine, 'Pollenbright Wings', zone='hand')

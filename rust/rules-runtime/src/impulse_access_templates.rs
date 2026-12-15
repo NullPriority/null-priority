@@ -5,6 +5,14 @@ pub(crate) const END_OF_TURN: &str = "until_end_of_turn";
 pub(crate) const END_OF_NEXT_TURN: &str = "until_end_of_next_turn";
 pub(crate) const NEXT_END_STEP: &str = "until_next_end_step";
 
+pub(crate) fn opponent_top_three_next_turn(normalized: &str) -> bool {
+    normalized.eq_ignore_ascii_case(concat!(
+        "Target opponent exiles the top three cards of their library. ",
+        "Until the end of your next turn, you may play those cards. ",
+        "If you cast a spell this way, mana of any type can be spent to cast it."
+    ))
+}
+
 const SPAWN: &str = concat!(
     "exile the top three cards of your library. you may play those cards this turn. ",
     "at the beginning of the next end step, if any of those cards remain exiled, put them into your graveyard, ",

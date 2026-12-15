@@ -268,9 +268,11 @@ class ColorSetManaRuntimeTests(unittest.TestCase):
         )
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
         cls.temporary.cleanup()
 
@@ -281,6 +283,7 @@ class ColorSetManaRuntimeTests(unittest.TestCase):
             self.zimone,
             players=players,
             seed=seed,
+            prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
         return session
@@ -813,10 +816,10 @@ class ColorSetManaRuntimeTests(unittest.TestCase):
         )
         original = engine._effective_card_data
 
-        def public_only(card):
+        def public_only(card, **options):
             if getattr(card, "object_id", card) == hidden.object_id:
                 raise AssertionError("Color-set query inspected an opposing hand")
-            return original(card)
+            return original(card, **options)
 
         with mock.patch.object(
             engine, "_activated_abilities", return_value=(ability,)

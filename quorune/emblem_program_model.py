@@ -20,6 +20,44 @@ EMBLEM_LAND_MANA_CAPABILITY = "object.emblem.controlled_land_subtype_mana"
 EMBLEM_LAND_MANA_COVERAGE = "command-emblem-controlled-land-mana"
 DRAW_THEN_EMBLEM_MECHANIC = "fixed-draw-then-command-emblem"
 DRAW_THEN_EMBLEM_CAPABILITY = "activation.loyalty.draw_then_command_emblem"
+OPPONENT_DRAW_LOSS_EMBLEM_CAPABILITY = "object.emblem.opponent_draw_loss"
+OPPONENT_DRAW_LOSS_EMBLEM_FIELD = "opponent_draw_loss_emblem_version"
+OPPONENT_DRAW_LOSS_CHILD_CAPABILITIES = (
+    OPPONENT_DRAW_LOSS_EMBLEM_CAPABILITY, "life.change.effect", "trigger.event.normalized_card_draw",
+    "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+
+
+def opponent_draw_loss_emblem_target_schema():
+    return {"zones": ["player"], "categories": ["player"], "count": 1, "player_relation": "opponent"}
+
+
+def opponent_draw_loss_emblem_child_effect():
+    return {"op": "lose_life", "player": "$controller", "amount": 2}
+
+
+def uses_opponent_draw_loss_emblem(effect):
+    return isinstance(effect, Mapping) and OPPONENT_DRAW_LOSS_EMBLEM_FIELD in effect
+
+
+def opponent_draw_loss_emblem_spec(effect, *, materialized=False):
+    expected = {"op", "controller", "emblem", OPPONENT_DRAW_LOSS_EMBLEM_FIELD}
+    controller = effect.get("controller")
+    if (set(effect) != expected or effect.get("op") != "create_compiled_emblem"
+            or type(effect[OPPONENT_DRAW_LOSS_EMBLEM_FIELD]) is not int
+            or effect[OPPONENT_DRAW_LOSS_EMBLEM_FIELD] != 1
+            or type(controller) is not str or not controller
+            or materialized and controller.startswith("$")
+            or not materialized and controller != "$target.0"):
+        raise ValueError("The draw-loss emblem must belong to its exact targeted opponent")
+    spec = CompiledEmblemSpec.from_dict(effect["emblem"])
+    if len(spec.abilities) != 1:
+        raise ValueError("The draw-loss emblem requires one command trigger")
+    ability = spec.abilities[0]
+    if ((ability.kind, ability.event) != ("triggered", "card.drawn")
+            or set(ability.capabilities) != {EMBLEM_PROGRAM_CAPABILITY, *OPPONENT_DRAW_LOSS_CHILD_CAPABILITIES}):
+        raise ValueError("The draw-loss emblem lost its original committed-draw subscription")
+    return spec
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +140,8 @@ class CompiledEmblemSpec:
 def compiled_emblem_effect_dependencies(effect):
     if not isinstance(effect, Mapping) or effect.get('op') != 'create_compiled_emblem':
         return ()
+    if uses_opponent_draw_loss_emblem(effect):
+        return (*opponent_draw_loss_emblem_spec(effect).capabilities, "target.revalidate_resolution")
     if set(effect) != {'op', 'controller', 'emblem'} or effect['controller'] != '$controller':
         raise ValueError('Compiled emblem creation requires the resolving controller')
     return CompiledEmblemSpec.from_dict(effect['emblem']).capabilities
@@ -202,6 +242,30 @@ def compiled_emblem_runtime_dependencies(program):
             for child in value:
                 visit(child)
     visit(program.effects)
+    if any(uses_opponent_draw_loss_emblem(effect) for effect in program.effects):
+        from .replacement.immutable import FrozenMap
+        from .semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+        cost = (program.cost_schema or {}).get("loyalty_delta")
+        if ((program.event, program.active_zone) != ("activate", "battlefield")
+                or type(cost) is not int or cost != -8 or len(program.effects) != 1 or len(program.handlers) != 1
+                or FrozenMap(program.target_schema or {}) != FrozenMap(opponent_draw_loss_emblem_target_schema())
+                or type(program.target_schema.get("count")) is not int
+                or program.event_condition is not None or program.trigger_limit is not None
+                or opponent_draw_loss_emblem_spec(program.effects[0]).oracle_id != program.oracle_id):
+            raise ValueError("The draw-loss emblem requires its exact targeted loyalty activation")
+        ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+        if ability.mana_ability or ability.builtin_semantic_key != program.key or ability.loyalty_delta != cost:
+            raise ValueError("The targeted emblem changed its original loyalty payment")
+    if OPPONENT_DRAW_LOSS_EMBLEM_CAPABILITY in program.capability_dependencies and program.active_zone == "command":
+        from .replacement.immutable import FrozenMap
+
+        if (program.event != "card.drawn" or program.handlers or program.target_schema is not None
+                or program.event_condition is not None or program.trigger_limit is not None
+                or tuple(map(FrozenMap, program.effects)) != (FrozenMap(opponent_draw_loss_emblem_child_effect()),)
+                or type(program.effects[0]["amount"]) is not int):
+            raise ValueError("The opponent-owned emblem must lose its own life after any actual card draw")
+        required.update(OPPONENT_DRAW_LOSS_CHILD_CAPABILITIES)
     if EMBLEM_THEN_LAND_SEARCH_MECHANIC in program.coverage or EMBLEM_THEN_LAND_SEARCH_CAPABILITY in program.capability_dependencies:
         cost = (program.cost_schema or {}).get("loyalty_delta")
         continuation = compiled_emblem_node_capabilities(
@@ -253,9 +317,18 @@ def compiled_emblem_runtime_dependencies(program):
 def compiled_emblem_node_capabilities(*, effects, target_schema, mechanic_ids):
     from .library_search_model import ANY_NUMBER_TAPPED_LAND_TYPE_VERSION, counted_search_bound_dependencies
 
-    if target_schema is not None or not effects:
+    if not effects:
         return ()
     try:
+        if len(effects) == 1 and uses_opponent_draw_loss_emblem(effects[0]):
+            from .replacement.immutable import FrozenMap
+
+            if (isinstance(target_schema, Mapping) and type(target_schema.get("count")) is int
+                    and FrozenMap(target_schema) == FrozenMap(opponent_draw_loss_emblem_target_schema())):
+                return compiled_emblem_effect_dependencies(effects[0])
+            return ()
+        if target_schema is not None:
+            return ()
         if DRAW_THEN_EMBLEM_MECHANIC in mechanic_ids:
             return _draw_then_emblem_capabilities(effects, target_schema)
         emblem = compiled_emblem_effect_dependencies(effects[0])

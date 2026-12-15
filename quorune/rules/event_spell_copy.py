@@ -186,7 +186,34 @@ def attacking_cast_copy_condition_holds(host, condition, context, source):
             and host.state.combat is not None and source.object_id in host.state.combat.attackers)
 
 
+PERMANENT_SUBTYPE_CAST_COPY_COVERAGE = "faerie_or_wizard_permanent_cast_copy"
+
+
+def permanent_subtype_cast_copy_condition():
+    return {"all": [
+        {"field": "controller", "op": "eq", "value": "$source.controller"},
+        {"field": "types", "op": "contains_any",
+         "value": ["artifact", "battle", "creature", "enchantment", "planeswalker"]},
+        {"field": "subtypes", "op": "contains_any", "value": ["faerie", "wizard"]},
+    ]}
+
+
+def permanent_subtype_cast_copy_dependencies(program):
+    from ..replacement.immutable import FrozenMap
+
+    if ((program.event, program.active_zone) != ("spell.cast", "battlefield")
+            or program.target_schema is not None or program.cost_schema is not None
+            or program.handlers or program.trigger_limit is not None
+            or tuple(map(FrozenMap, program.effects)) != (FrozenMap(event_spell_copy_effect(retain_targets_only=True)),)
+            or FrozenMap(program.event_condition or {}) != FrozenMap(permanent_subtype_cast_copy_condition())):
+        raise ValueError("The permanent subtype copy requires its original controlled cast and retained targets")
+    return (EVENT_SPELL_COPY_CAPABILITY, "trigger.event.normalized_spell_cast",
+            "trigger.effect.fixed_event", "trigger.placement.apnap", "target.revalidate_resolution")
+
+
 def event_spell_copy_runtime_dependencies(program):
+    if PERMANENT_SUBTYPE_CAST_COPY_COVERAGE in program.coverage:
+        return permanent_subtype_cast_copy_dependencies(program)
     condition = program.event_condition
     if (isinstance(condition, Mapping) and condition.get("field") == ATTACK_CAST_COPY_FIELD
             or ATTACK_CAST_COPY_COVERAGE in program.coverage
@@ -217,12 +244,14 @@ def event_spell_copy_runtime_dependencies(program):
     stack_copy = False
     direct_token = False
     artifact_copy = False
+    second_cast_copy = None
     exile_cast_copy = None
     fixed_source_target = False
     creature_set = False
 
     def visit(value):
-        nonlocal stack_copy, direct_token, artifact_copy, exile_cast_copy, fixed_source_target, creature_set
+        nonlocal stack_copy, direct_token, artifact_copy, second_cast_copy, exile_cast_copy
+        nonlocal fixed_source_target, creature_set
         if isinstance(value, Mapping):
             if CAST_CREATURE_SET_COPY_FIELD in value:
                 creature_set = True
@@ -235,10 +264,15 @@ def event_spell_copy_runtime_dependencies(program):
                     return  # Independently checked by the activation observer.
                 if PERMANENT_SPELL_COPY_FIELD in value:
                     spec = PermanentSpellCopySpec.from_dict(value[PERMANENT_SPELL_COPY_FIELD])
-                    if spec.kind not in {"artifact", "exile_cast_grant"} or dict(value) != spec.effects[0]:
+                    if (
+                        spec.kind not in {"artifact", "exile_cast_grant", "second_cast_nonlegendary"}
+                        or dict(value) != spec.effects[0]
+                    ):
                         raise ValueError("A cast-event copy must retain its exact original spell instruction")
                     if spec.kind == "artifact":
                         artifact_copy = True
+                    elif spec.kind == "second_cast_nonlegendary":
+                        second_cast_copy = spec
                     else:
                         exile_cast_copy = spec
                 elif not any(dict(value) == event_spell_copy_effect(retain_targets_only=retain) for retain in (False,True)):
@@ -278,6 +312,14 @@ def event_spell_copy_runtime_dependencies(program):
         from .exile_spell_copy_grant import validate_exile_cast_copy_program
 
         return validate_exile_cast_copy_program(program, exile_cast_copy)
+    if second_cast_copy is not None:
+        from .cast_spell_suspend import second_controller_cast_condition
+
+        if (tuple(program.effects) != second_cast_copy.effects or program.active_zone != "battlefield"
+                or program.target_schema is not None
+                or FrozenMap(program.event_condition or {}) != FrozenMap(second_controller_cast_condition())):
+            raise ValueError("A nonlegendary event spell copy requires the complete controller's second cast")
+        return (EVENT_SPELL_COPY_CAPABILITY, PERMANENT_SPELL_COPY_CAPABILITY)
     if artifact_copy:
         payment = program.effects[0]
         if (len(program.effects) != 1 or payment.get("op") != "offer_optional_effect"

@@ -1,9 +1,12 @@
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, searchForWorkspaceRoot, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const apiPort = Number(process.env.MTG_E2E_SERVER_PORT ?? "8000");
 const webPort = Number(process.env.MTG_E2E_WEB_PORT ?? "5173");
+const designAssets = ["avatars.webp", "null-mark.svg"].map(asset =>
+  fileURLToPath(new URL("../docs/design/tabletop-ui-v2/" + asset, import.meta.url)));
 function sourceBuild(): string {
   try {
     const stamp = process.env.QUORUNE_BUILD_ID
@@ -26,13 +29,31 @@ const manaFontAssets: Plugin = {
   },
 };
 
+// Fiber 9.8 constructs a deprecated Clock before Canvas.onCreated. Replace
+// only that store initializer, in both optimized dev dependencies and builds.
+// Remove this adapter once Fiber itself uses Timer.
+const fiberTimer = {
+  name: "fiber-frame-timer",
+  transform(source: string, id: string) {
+    if (!id.replaceAll("\\", "/").includes("/@react-three/fiber/dist/") ||
+        !source.includes("clock: new THREE.Clock()")) return;
+    const timer = fileURLToPath(new URL("./src/tabletop/scene/fiberTimer.ts", import.meta.url)).replaceAll("\\", "/");
+    return `import { FiberTimer } from ${JSON.stringify(timer)};\n` +
+      source.replace("clock: new THREE.Clock()", "clock: new FiberTimer()");
+  },
+};
+
 export default defineConfig({
-  plugins: [manaFontAssets, react()],
+  plugins: [manaFontAssets, fiberTimer, react()],
+  optimizeDeps: { rolldownOptions: { plugins: [fiberTimer] } },
   define: { __QUORUNE_CLIENT_BUILD__: JSON.stringify(sourceBuild()) },
   server: {
     port: webPort,
     strictPort: true,
     open: false,
+    fs: {
+      allow: [searchForWorkspaceRoot(fileURLToPath(new URL(".", import.meta.url))), ...designAssets],
+    },
     proxy: {
       "/api": {
         target: `http://127.0.0.1:${apiPort}`,

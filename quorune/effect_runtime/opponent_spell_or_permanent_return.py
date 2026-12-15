@@ -12,6 +12,7 @@ from ..rules.opponent_spell_or_permanent_return import (
     SPELL_FIELD,
     mixed_ordinal_effect,
     mixed_ordinal_program_dependencies,
+    modal_spell_or_creature_group,
     opponent_spell_or_permanent_return_runtime_dependencies,
 )
 from ..zone_transition_model import ZoneTransitionKind
@@ -79,9 +80,11 @@ def apply_opponent_spell_or_permanent_return(host, effect, *, actor, reason):
     from_entry = field == ENTRY_FIELD
     from_cast = field == OPPOSING_SPELL_FIELD
     after_copy = field == COPY_RETURN_FIELD
+    creature_or_spell = field == SPELL_FIELD and effect[field] == 2
     fields = {"op", "card", "destination", field}
     if (set(effect) - {"reason", "_runtime_source", "_replacement_selections"} != fields
-            or type(effect[field]) is not int or effect[field] != 1 or effect["destination"] != "hand"):
+            or type(effect[field]) is not int or (effect[field] != 1 and not creature_or_spell)
+            or effect["destination"] != "hand"):
         raise GameRuleError("Opponent spell-or-permanent return has closed move fields")
     try:
         source = ResolutionEffectSource.from_effect(effect)
@@ -95,12 +98,21 @@ def apply_opponent_spell_or_permanent_return(host, effect, *, actor, reason):
             or from_cast and item.context.get("event") != "spell.cast"
             or item.context.get("currently_resolving") is not True
             or item.context.get("targets_revalidated") is not True
-            or type(ref) is not str or ref == source.stack_ref or tuple(item.targets) != (ref,)):
+            or type(ref) is not str or ref == source.stack_ref or ref not in item.targets):
         raise GameRuleError("Opponent spell-or-permanent return lost its revalidated target")
     try:
         program = host.semantics.get(item.semantic_key)
         if program is None or not opponent_spell_or_permanent_return_runtime_dependencies(program):
             raise ValueError("Owner-hand return lost its original program")
+        if creature_or_spell and not program.effects:
+            selection = modal_spell_or_creature_group(program.target_schema)
+            if (selection is None or selection[0] not in item.modes
+                    or item.context.get("target_groups_current", {}).get(selection[1]) != [ref]):
+                raise ValueError("Spell or creature return lost its selected mode target")
+        elif tuple(item.targets) != (ref,):
+            raise ValueError("Owner-hand return requires a single revalidated target")
+        elif field == SPELL_FIELD and (not program.effects or program.effects[0].get(SPELL_FIELD) != effect[field]):
+            raise ValueError("Owner-hand return changed its original target scope")
         if from_cast:
             modes = program.target_schema["modes"]
             if len(item.modes) != 1 or OPPOSING_SPELL_FIELD not in modes[item.modes[0]]["effects"][0]:
@@ -108,6 +120,10 @@ def apply_opponent_spell_or_permanent_return(host, effect, *, actor, reason):
     except (ValueError, TypeError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
     card = _target_card(host, ref, actor, opponent_only=field in {FIELD, OPPOSING_SPELL_FIELD},
-                        spell_only=field in {SPELL_FIELD, OPPOSING_SPELL_FIELD}, stack_only=after_copy)
+                        spell_only=field in {SPELL_FIELD, OPPOSING_SPELL_FIELD} and not creature_or_spell, stack_only=after_copy)
+    if creature_or_spell and card.zone == "battlefield":
+        types, _, _ = host._type_parts(host._effective_card_data(card).get("type_line", ""))
+        if "creature" not in types:
+            raise GameRuleError("The revalidated battlefield target must be a creature")
     return commit_resolved_zone_movement(host, card, effect, destination="hand", reason=reason,
                                         transition_kind=ZoneTransitionKind.ORDINARY)

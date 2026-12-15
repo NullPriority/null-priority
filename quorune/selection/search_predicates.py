@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from ..errors import GameRuleError
-from ..library_search_model import mana_cost_search_predicate_matches
+from ..library_search_model import DISTINCT_DRAGON_EXCLUDED_NAME_FIELD, mana_cost_search_predicate_matches
 from ..object_predicate import ObjectQuerySpec
 from ..object_query import object_matches_query
 
@@ -18,6 +18,13 @@ def search_leaf_matches(row, record, query: ObjectQuerySpec, selector: Mapping[s
     }
     if names and record.name.casefold() not in names:
         return False
+    excluded_name = selector.get(DISTINCT_DRAGON_EXCLUDED_NAME_FIELD)
+    if excluded_name is not None:
+        from ..carddb_characteristics import library_card_rules_names
+
+        rules_names = {name.casefold().replace("’", "'") for name in library_card_rules_names(record)}
+        if excluded_name.casefold().replace("’", "'") in rules_names:
+            return False
     mana_value = selector.get("mana_value")
     if mana_value is not None:
         constraint = (

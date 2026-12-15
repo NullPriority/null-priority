@@ -28,9 +28,14 @@ def source_entry_cast_reader_present(host):
     from .entry_and_death_characteristics import NONHAND_ENTRY_PUMP_CAPABILITY
     from .nonhand_cast_entry_haste import CAPABILITY as ENTRY_HASTE_CAPABILITY
     from .unpaid_creature_entry import graveyard_copy_reader_present
+    from .noncast_entry_illusion_copy import CAPABILITY as NONCAST_COPY_CAPABILITY
+    from ..source_entry_cast_information import PAID_COLOR_SACRIFICE_MECHANIC
 
-    return graveyard_copy_reader_present(host) or any(
-        isinstance(getattr(program,'event_condition',None),Mapping) and program.event_condition.get('field')==SOURCE_ENTRY_CAST_CONDITION
+    noncast_copy = any(NONCAST_COPY_CAPABILITY in program.capability_dependencies
+                       and host.semantic_program_is_current_trusted(program) for program in programs("creature.enter"))
+    return noncast_copy or graveyard_copy_reader_present(host) or any(
+        (isinstance(getattr(program,'event_condition',None),Mapping) and program.event_condition.get('field')==SOURCE_ENTRY_CAST_CONDITION
+         or PAID_COLOR_SACRIFICE_MECHANIC in getattr(program, "coverage", ()))
         and host.semantic_program_is_current_trusted(program)
         for program in programs('permanent.enter.self')
     ) or any(
@@ -62,15 +67,23 @@ def _entry_reads_escape(host, card):
                and host.semantic_program_is_current_trusted(program) for program, _ in programs)
 
 
+def _uses_payment_information(program):
+    from ..source_entry_cast_information import PAID_COLOR_CONDITION_MECHANIC, PAID_COLOR_SACRIFICE_MECHANIC
+
+    return (PAID_WHITE_ENTRY_TARGET_CAPABILITY in program.capability_dependencies
+            or PAID_COLOR_CONDITION_MECHANIC in getattr(program, "coverage", ())
+            or PAID_COLOR_SACRIFICE_MECHANIC in getattr(program, "coverage", ()))
+
+
 def _program_reads_white_entry(host, program):
     return (program.event == "permanent.enter.self" and not program.provenance.get("granted_only")
-            and PAID_WHITE_ENTRY_TARGET_CAPABILITY in program.capability_dependencies
+            and _uses_payment_information(program)
             and host.semantic_program_is_current_trusted(program))
 
 
 def _white_entry_reader_present(host):
     programs = getattr(getattr(host, "semantics", None), "programs_for_event", None)
-    return callable(programs) and any(PAID_WHITE_ENTRY_TARGET_CAPABILITY in program.capability_dependencies
+    return callable(programs) and any(_uses_payment_information(program)
                                       for program in programs("permanent.enter.self"))
 
 
@@ -150,7 +163,7 @@ def information_for_committed_entry(host, card, departure):
     return EntryCastInformation(source, receipt, 2 if payment_reader else 1, payment).to_dict()
 
 
-def source_entry_cast_value(host,context,*,controller,source,origin=None,any_caster=False):
+def source_entry_cast_value(host,context,*,controller,source,origin=None,any_caster=False,spent_color=None):
     info=EntryCastInformation.from_dict(context.get(SOURCE_ENTRY_CAST_INFORMATION_FIELD))
     if controller not in host.state.players or info.cast is not None and (
             info.cast.caster not in host.state.players or info.cast.origin_owner not in host.state.players):
@@ -158,6 +171,8 @@ def source_entry_cast_value(host,context,*,controller,source,origin=None,any_cas
     if any_caster:
         if info.source != source or origin is not None:
             raise ValueError("An any-caster entry requires its exact original cast receipt")
+        if spent_color is not None:
+            return info.was_paid_with(spent_color, source=source)
         return info.cast is not None
     return info.was_cast_by(controller,source=source,origin=origin)
 
@@ -182,11 +197,14 @@ def entry_condition_actual(host, field, condition, *, source, context):
     from ..errors import GameRuleError
     from ..source_entry_cast_information import validate_source_entry_cast_condition
     from .unpaid_creature_entry import CONDITION_FIELD, condition_actual
+    from .noncast_entry_illusion_copy import CONDITION_FIELD as NONCAST_ENTRY_COPY, was_not_cast
 
     from .entry_and_death_characteristics import NONHAND_ENTRY_PUMP_CONDITION
     from .nonhand_cast_entry_haste import CONDITION as ENTRY_HASTE_CONDITION, condition_descriptor, entry_was_not_cast_from_own_hand
 
     try:
+        if field == NONCAST_ENTRY_COPY:
+            return was_not_cast(condition, context)
         if field == ENTRY_HASTE_CONDITION:
             if condition != condition_descriptor() or condition["value"] is not True:
                 raise ValueError("Expected an original entrant's own-hand cast exclusion")
@@ -200,6 +218,7 @@ def entry_condition_actual(host, field, condition, *, source, context):
         validate_source_entry_cast_condition(condition)
         return source_entry_cast_value(host, context, controller=source.controller,
             source=ContinuousObjectIdentity(source.object_id, source.logical_object_id),
+            spent_color=condition.get("spent_color"),
             origin=condition.get('origin'), any_caster=condition.get('caster')=='any')
     except (ValueError, TypeError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc

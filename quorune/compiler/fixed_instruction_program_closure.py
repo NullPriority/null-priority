@@ -24,6 +24,7 @@ from ..rules.created_token_counter_shapes import is_closed_created_token_counter
 from ..rules.token_creation_reflexive import is_closed_empower_jace_program, is_closed_token_creation_reflexive_program
 from ..rules.announced_token_sweep import is_closed_token_sweep_program
 from ..rules.incubate_capability_shapes import is_closed_incubate_program
+from ..rules.ring_capability_shapes import is_closed_graveyard_ring_activation
 from ..rules.discover_capability_shapes import is_closed_discover_program
 from ..rules.milled_creature_tokens import is_closed_milled_creature_token_program
 from ..rules.watched_combat_draw import is_closed_watched_combat_draw_program
@@ -253,6 +254,7 @@ def _is_closed_typed_instruction_family(program):
         is_closed_turn_color_spell_protection_program,
         is_closed_turn_spell_source_color_protection_program,
         is_closed_incubate_program,
+        is_closed_graveyard_ring_activation,
         is_closed_fixed_endure_program,
         is_closed_fixed_blight_program,
         is_closed_discover_program,

@@ -430,6 +430,13 @@ p { line-height: 1.65; }
   visibility: hidden;
 }
 .commander-damage-chip:is(:hover, :focus-visible) .commander-damage-tooltip { visibility: visible; }
+.game-shell .commander-damage-chip .commander-damage-tooltip {
+  inset-block: auto calc(100% + 6px);
+  inset-inline: 0 auto;
+  font-size: clamp(13px, .65rem, 19px);
+  padding: .32em .58em;
+}
+.game-shell .commander-damage-chip:is(:hover,:focus-visible) { z-index: 12; }
 .player-name { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .45rem; }
 .you-chip { padding: .15rem .35rem; border-radius: 99px; color: var(--accent); background: rgb(166 237 114 / 10%); font: 600 .52rem var(--mono); text-transform: uppercase; }
 .life { display: grid; text-align: right; }
@@ -550,7 +557,18 @@ p { line-height: 1.65; }
 .inspector-art img { display: block; width: 100%; max-height: min(56vh, 430px); object-fit: contain; }
 .inspector-art-fallback { min-height: 250px; display: grid; place-content: center; gap: .5rem; padding: 1.2rem; text-align: center; background: radial-gradient(circle at 50% 25%, #263a2c, #0a100c 68%); }
 .inspector-art-fallback span { color: var(--muted); font-size: .7rem; }
-.face-switcher { display: flex; gap: .35rem; overflow-x: auto; }
+.face-switcher { display: flex; flex: none; min-width: 0; gap: .25rem; }
+.card-inspector-panel .face-switcher button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 2em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-transform: none;
+  padding: .35em .45em;
+  line-height: 1.25;
+}
+.permanent-inspection .card-inspector-panel > .face-switcher { grid-column: 1/-1; grid-row: 2; }
 .face-switcher button { flex: 1 0 auto; padding: .4rem .55rem; border-color: #3c5143; color: #b9c6bc; background: #17221b; font-size: .55rem; }
 .face-switcher button.active { border-color: var(--accent); color: #172315; background: var(--accent); }
 .inspector-text { display: grid; gap: .35rem; padding: .65rem; border: 1px solid #29382e; border-radius: 7px; background: #0a100c; }
@@ -609,6 +627,7 @@ p { line-height: 1.65; }
 .mana-help button { flex: 0 0 auto; padding: .4rem .55rem; border-color: #d4ad4f; color: #241b07; background: #edc45e; font-size: .55rem; }
 .manual-cast-draft { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; border: 1px solid var(--line-strong); border-radius: 6px; padding: .35rem .55rem; background: var(--surface); }
 .manual-cast-draft > strong { margin-inline-end: auto; font-size: .78rem; }
+.manual-cast-draft > [role="status"] { flex-basis: 100%; color: var(--muted); }
 .mobile-inspector-trigger { display: none; }
 
 .game-status-line { display: flex; align-items: center; gap: .6rem; }

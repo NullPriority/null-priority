@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..graveyard_exile_token_model import (
-    GRAVEYARD_EXILE_TOKEN_BASE_DEPENDENCIES,
+    GraveyardExileCopyTokenSpec, GRAVEYARD_EXILE_TOKEN_BASE_DEPENDENCIES,
     GRAVEYARD_EXILE_TOKEN_OPERATION,
     graveyard_exile_token_result,
 )
@@ -24,13 +24,21 @@ class GraveyardExileTokenHandler:
     capability_dependencies: tuple[str, ...] = GRAVEYARD_EXILE_TOKEN_BASE_DEPENDENCIES
 
     def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
+        try:
+            result = graveyard_exile_token_result(effect['result'])
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        if (isinstance(result, GraveyardExileCopyTokenSpec) and result.requires_committed_exile
+                and set(effect) <= {"op", "card", "result", "reason"} and effect["op"] == self.operation
+                and "card" in effect and effect["card"] is None):
+            return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=())
         fields = validate_direct_target_effect(effect, context, operation=self.operation, reference_field='card',
             family_label='Graveyard exile token', allow_replacement_selections=True,
             additional_allowed_fields=('result',))
         try:
             intent = GraveyardExileTokenIntent(
                 actor=context.actor, object_ref=fields.object_ref, reason=fields.reason,
-                replacement_selections=fields.replacement_selections, result=graveyard_exile_token_result(effect['result']),
+                replacement_selections=fields.replacement_selections, result=result,
             )
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc

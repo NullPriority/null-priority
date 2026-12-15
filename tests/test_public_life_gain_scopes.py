@@ -82,13 +82,25 @@ class PublicLifeGainCompilerTests(unittest.TestCase):
             path=Path(d)/'life.sqlite3';build_fixture_database([FIXTURE],path)
             with CardDatabase(path) as db:
                 semantics=SemanticRegistry()
-                for name in (*CANDIDATES,'Aria of Flame','Putrid Warrior','Grollub','Fiery Justice','Grove of the Burnwillows'):
+                supported = (*CANDIDATES, "Grollub")
+                for name in (*supported,'Aria of Flame','Putrid Warrior','Fiery Justice','Grove of the Burnwillows'):
                     card=db.lookup(name,fuzzy=False)
                     register_generated_programs(db,semantics,(card,),trust_level='provisional',capability_registry=self.registry,capability_profile='commander_review',promote_exact_runtime_handlers=True,promote_exact_trigger_programs=True,promote_exact_effect_programs=True,promote_exact_capability_declarations=True)
                     program=compile_best_available_card_program(db,card,semantic_registry=semantics,capability_registry=self.registry,capability_profile='commander_review')
                     bound=bind_card_program_runtime(program,capability_registry=self.registry,profile='commander_review')
-                    self.assertEqual(name in CANDIDATES,bool(bound['strict_capability_ready'] and bound['trust_basis']=='capability_closed'),(name,bound['blockers']))
-                    if name in CANDIDATES:self.assertEqual('exact',compile_oracle_card(card,capability_registry=self.registry,capability_profile='commander_review').status)
+                    self.assertEqual(name in supported,bool(bound['strict_capability_ready'] and bound['trust_basis']=='capability_closed'),(name,bound['blockers']))
+                    if name in supported:self.assertEqual('exact',compile_oracle_card(card,capability_registry=self.registry,capability_profile='commander_review').status)
+                    if name == "Grollub":
+                        from dataclasses import replace
+                        from quorune.rules.public_life_gain_scopes import public_life_gain_runtime_dependencies
+
+                        trigger, = [p for p in semantics.programs_for_oracle(card.oracle_id) if p.event == "damage.received"]
+                        effect, = trigger.effects
+                        for changed in (replace(trigger, event_condition=None),
+                                        replace(trigger, effects=[{**effect, "scope": "all_active_players"}]),
+                                        replace(trigger, effects=[{**effect, "delta": {**effect["delta"], "coefficient": 2}}])):
+                            with self.assertRaises(ValueError):
+                                public_life_gain_runtime_dependencies(changed)
 
     def test_terminal_move_requires_the_exact_selected_spell_face(self):
         from quorune.compiler.declared_effect_amounts import declared_spell_effect_compiler

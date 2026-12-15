@@ -74,6 +74,43 @@ class _CooperativeImages:
         return _GENERATED
 
 
+class ArtworkConcurrencyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_codex_admits_500_and_queues_the_next_render(self):
+        from server.codex_artwork_provider import CodexArtworkProvider, CodexArtworkSettings
+
+        binary = Path.cwd() / "codex.exe"
+        for invalid in (0, 501, True):
+            with self.assertRaises(ValueError):
+                CodexArtworkSettings(binary, render_workers=invalid)
+        provider = CodexArtworkProvider(CodexArtworkSettings(binary, render_workers=500))
+        queue = ArtworkRenderQueue(Mock(), workers=provider.settings.render_workers)
+        full, release = asyncio.Event(), asyncio.Event()
+        started = 0
+
+        async def claim(start):
+            return True
+
+        async def render():
+            nonlocal started
+            self.assertTrue(provider.slots.acquire(blocking=False))
+            try:
+                started += 1
+                if started == 500:
+                    full.set()
+                await release.wait()
+            finally:
+                provider.slots.release()
+
+        async with asyncio.TaskGroup() as group:
+            for _ in range(501):
+                group.create_task(queue.admit(render, claim=claim))
+            await asyncio.wait_for(full.wait(), timeout=10)
+            self.assertEqual(started, 500)
+            self.assertFalse(provider.slots.acquire(blocking=False))
+            release.set()
+        self.assertEqual(started, 501)
+
+
 class DeckArtworkCancellationTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))

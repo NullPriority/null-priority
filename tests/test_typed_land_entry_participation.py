@@ -214,9 +214,11 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls) -> None:
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
 
     def session(self, seed: int, *, players: int = 4):
@@ -227,6 +229,7 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine

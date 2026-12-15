@@ -459,10 +459,11 @@ def default_untap_step_component_registry() -> UntapStepComponentRegistry:
     from .conditional_untap import ConditionalUntapStepParticipationHandler
     from .command_step_emblems import CommandEmblemDrawHandler
 
+    from ..rules.untap_type_choices import UntapTypeChoiceHandler
     registry = UntapStepComponentRegistry(
         (StaticUntapStepParticipationHandler(), OptionalSourceUntapStepHandler(),
          ConditionalUntapStepParticipationHandler(),
-         FixedUntapSelectionLimitHandler(), StaticTurnStepSkipHandler(), StaticExtraTurnSkipHandler(),
+         UntapTypeChoiceHandler(), FixedUntapSelectionLimitHandler(), StaticTurnStepSkipHandler(), StaticExtraTurnSkipHandler(),
          PrintedPhasingHandler(), CommandEmblemDrawHandler())
     )
     return registry.freeze_with_capabilities(load_default_capability_registry())

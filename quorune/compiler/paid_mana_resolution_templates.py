@@ -69,7 +69,10 @@ _MANA_NAMES = dict(zip("WUBRG", ("white", "blue", "black", "red", "green"), stri
 
 def independent_paid_mana_results_template(text, *, source_name, compile_component):
     """Compile ordered, untargeted result clauses with independent actual color checks."""
-    statements = text.strip().removesuffix(".").split(". ")
+    material = text.strip().removesuffix(".")
+    if "was spent to cast this spell" not in material.casefold():
+        return None
+    statements = re.split(r"(?<=was spent to cast this spell)(?:\. |,? and )", material, flags=re.I)
     if not 2 <= len(statements) <= len(_MANA_NAMES):
         return None
     matched = tuple(_INDEPENDENT_MANA_RESULT.fullmatch(statement) for statement in statements)
@@ -90,3 +93,12 @@ def independent_paid_mana_results_template(text, *, source_name, compile_compone
         effects.extend(conditional)
         mechanics.extend(owned)
     return "independent-paid-mana-results-v1", tuple(effects), None, tuple(dict.fromkeys(mechanics))
+
+
+def symbol_paid_followup(text, *, source_name, compile_component):
+    """Bind a symbol to one additional result after a mandatory printed sentence."""
+    match = re.fullmatch(r"(.+\.) If \{([WUBRG])\} was spent to cast this spell, (.+\.)", text, re.I)
+    if not match:
+        return None
+    expanded = f"{match[1]} If at least one {_MANA_NAMES[match[2].upper()]} mana was spent to cast this spell, {match[3]}"
+    return paid_mana_resolution_template(expanded, source_name=source_name, compile_component=compile_component)

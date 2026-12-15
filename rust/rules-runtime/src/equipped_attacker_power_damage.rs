@@ -2,7 +2,7 @@
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyInt, PyString, PyTuple};
+use pyo3::types::{PyDict, PyInt, PySet, PyString, PyTuple};
 
 type Object<'py> = Bound<'py, PyAny>;
 const FIELD: &str = "equipped_attack_power_damage";
@@ -31,6 +31,50 @@ fn exact_text(value: &Object<'_>) -> Option<String> {
 
 fn get<'py>(map: &Object<'py>, name: &str) -> PyResult<Object<'py>> {
     map.call_method1("get", (name,))
+}
+
+/// CR 301.5 and 608.2h. Count the original subject's reciprocal Equipment
+/// attachments before it leaves, or read the current set while it remains.
+#[pyfunction]
+fn native_source_equipment_count(host: &Object<'_>, source: &Object<'_>) -> PyResult<usize> {
+    let py = host.py();
+    let cards = host.getattr("state")?.getattr("cards")?;
+    let attached_identity = py
+        .import("quorune.attachments")?
+        .getattr("attached_object_identity")?;
+    let identity_type = py
+        .import("quorune.continuous_effect_model")?
+        .getattr("ContinuousObjectIdentity")?;
+    let identity = identity_type.call1((
+        source.getattr("object_id")?,
+        source.getattr("logical_object_id")?,
+    ))?;
+    let effective_data = host.getattr("_effective_card_data")?;
+    let type_parts = host.getattr("_type_parts")?;
+    let layer = py
+        .import("quorune.continuous_effect_model")?
+        .getattr("Layer")?
+        .getattr("TYPE")?;
+    let options = PyDict::new(py);
+    options.set_item("maximum_layer", layer)?;
+    let matches = PySet::empty(py)?;
+    for object_id in source.getattr("attachments")?.try_iter()? {
+        let object_id = object_id?;
+        let equipment = cards.call_method1("get", (&object_id,))?;
+        if equipment.is_none()
+            || !attached_identity
+                .call1((&cards, &equipment))?
+                .eq(&identity)?
+        {
+            continue;
+        }
+        let facts = effective_data.call((&equipment,), Some(&options))?;
+        let parts = type_parts.call1((facts.get_item("type_line")?,))?;
+        if parts.get_item(0)?.contains("artifact")? && parts.get_item(1)?.contains("equipment")? {
+            matches.add(object_id)?;
+        }
+    }
+    Ok(matches.len())
 }
 
 #[pyfunction]
@@ -213,7 +257,60 @@ fn native_equipped_attack_damage_instruction<'py>(
     Ok(Some(effect))
 }
 
+/// Preserve the distinction between a recipient total and each individual
+/// source dealing damage, even when several sources hit the same player.
+#[pyfunction]
+fn native_controller_received_damage(text: &str) -> Option<(bool, &str)> {
+    let (head, body) = text.split_once(", ")?;
+    if body.is_empty() {
+        return None;
+    }
+    let head = head.replace('’', "'").to_ascii_lowercase();
+    match head.as_str() {
+        "when you're dealt damage" | "whenever you're dealt damage" => Some((false, body)),
+        "when you're dealt combat damage" | "whenever you're dealt combat damage" => {
+            Some((true, body))
+        }
+        _ => None,
+    }
+}
+
+#[pyfunction]
+fn native_equipped_combat_player_or_battle_body(oracle: &str) -> Option<String> {
+    const PREFIX: &str = "whenever equipped creature deals combat damage to a player or battle, ";
+    let normalized = oracle.split_whitespace().collect::<Vec<_>>().join(" ");
+    let prefix = normalized.get(..PREFIX.len())?;
+    let body = normalized.get(PREFIX.len()..)?;
+    (prefix.eq_ignore_ascii_case(PREFIX) && !body.is_empty()).then(|| body.to_owned())
+}
+
+#[pyfunction]
+fn native_equipped_legendary_spirit_results_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "create two tapped 1/1 white Spirit creature tokens with flying. ",
+        "If that creature is legendary, instead create two of those tokens that are tapped and attacking."
+    ))
+}
+
+#[pyfunction]
+fn native_equipped_block_pair_optional_draw_body(oracle: &str) -> Option<&'static str> {
+    const BODY: &str = "you may draw two cards.";
+    let material = oracle.split_whitespace().collect::<Vec<_>>().join(" ");
+    material
+        .eq_ignore_ascii_case(concat!(
+            "Whenever equipped creature becomes blocked by a creature, ",
+            "you may draw two cards."
+        ))
+        .then_some(BODY)
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_source_equipment_count, module)?)?;
+    module.add_function(wrap_pyfunction!(native_controller_received_damage, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_equipped_legendary_spirit_results_text,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         native_equipped_attacker_damage_text,
         module
@@ -229,6 +326,14 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_attack_dealer_v3_fields, module)?)?;
     module.add_function(wrap_pyfunction!(native_validate_attack_dealer_v3, module)?)?;
     module.add_function(wrap_pyfunction!(native_equipped_attack_assignment, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_equipped_combat_player_or_battle_body,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_equipped_block_pair_optional_draw_body,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_live_equipped_attack_scope, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_equipped_attack_damage_instruction,

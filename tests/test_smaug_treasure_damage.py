@@ -49,8 +49,31 @@ class TreasureAttackDamageTests(InheritedNativeFixture, unittest.TestCase):
         for changed in ("Whenever a creature you control attacks", "Whenever another creature attacks"):
             other = replace(card, oracle_text=card.oracle_text.replace("Whenever Smaug attacks", changed))
             self.assertNotEqual("exact", compile_oracle_card(other, **options).status)
-        with patch("_quorune_rules_native.native_attack_treasure_damage_result", return_value=None):
-            self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
+        # The shared controlled-permanent query also recognizes Treasures.
+        # It must preserve the amount, including nontokens, when the special
+        # spelling is unavailable. Both paths require query authority.
+        with patch("_quorune_rules_native.native_attack_treasure_damage_result", return_value=None) as omitted:
+            fallback = compile_oracle_card(card, **options)
+            omitted.assert_called()
+            self.assertEqual("exact", fallback.status, fallback.material_residuals)
+            alternative, = (node for node in fallback.faces[0].nodes if node.event == "creature.attacks")
+            self.assertEqual(trigger.event_condition, alternative.event_condition)
+            self.assertEqual(trigger.target_schema, alternative.target_schema)
+            self.assertEqual(trigger.effects, alternative.effects)
+            import json
+            from quorune.rules.capabilities import CapabilityRegistry
+
+            capability = "quantity_expression.public_query_effect_amount"
+            self.assertIn(capability, trigger.capability_dependencies)
+            self.assertIn(capability, alternative.capability_dependencies)
+            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+            owner = next(row for row in raw["capabilities"] if row["id"] == capability)
+            owner.update(status="blocked", blockers=["Withhold the controlled amount query"])
+            disabled = CapabilityRegistry(raw)
+            disabled.mark_evidence_verified(self.registry.evidence_fingerprint)
+            denied = compile_oracle_card(card, capability_registry=disabled, capability_profile="commander_review")
+            self.assertNotEqual("exact", denied.status)
+            self.assertTrue(denied.material_residuals)
 
     def test_treasures_are_counted_at_resolution_with_ordinary_targeting_and_replay(self):
         for survive in (False, True):

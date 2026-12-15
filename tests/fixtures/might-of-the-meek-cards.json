@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Might of the Meek Oracle and witness rows",
+  "cards": [
+    {
+      "oracle_id": "19b5c94b-b4fa-41a9-b649-51c4e6f03602",
+      "name": "Might of the Meek",
+      "mana_cost": "{R}",
+      "cmc": 1.0,
+      "type_line": "Instant",
+      "oracle_text": "Target creature gains trample until end of turn. It also gets +1/+0 until end of turn if you control a Mouse.\nDraw a card.",
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [],
+      "layout": "normal",
+      "released_at": "2024-08-02",
+      "legalities": {
+        "commander": "legal"
+      }
+    },
+    {
+      "fixture_card": "Universal Automaton"
+    },
+    {
+      "fixture_card": "Island"
+    }
+  ]
+}

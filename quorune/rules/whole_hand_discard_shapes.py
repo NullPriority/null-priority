@@ -24,6 +24,12 @@ def unchosen_hand_discard_node_capabilities(**kwargs):
     """Route whole-hand and random-subset instructions to their separate owners."""
     from ..random_discard import random_discard_node_capabilities
     from .discard_result_shapes import discard_result_node_capabilities
+    from .optional_whole_hand_redraw import (
+        is_table_damage_redraw, is_target_damage_redraw, optional_whole_hand_redraw_node_capabilities,
+    )
+
+    if any(is_target_damage_redraw(effect) or is_table_damage_redraw(effect) for effect in kwargs["effects"]):
+        return optional_whole_hand_redraw_node_capabilities(**kwargs)
     return whole_hand_discard_node_capabilities(**kwargs) or random_discard_node_capabilities(**kwargs) or discard_result_node_capabilities(**kwargs)
 
 
@@ -35,6 +41,8 @@ def whole_hand_discard_node_capabilities(*,effects,target_schema,mechanic_ids,**
     if set(effect)!={'op','actor','players'} or effect['op']!=WHOLE_HAND_DISCARD_OPERATION or effect['actor']!='$controller':
         return ()
     raw=effect['players'];deps={WHOLE_HAND_DISCARD_CAPABILITY}
+    if raw == ["$context.target"] and target_schema is None and "trigger-event-normalized-damage" in mechanic_ids:
+        return (WHOLE_HAND_DISCARD_CAPABILITY, "trigger.event.normalized_damage", "trigger.placement.apnap")
     if raw==['$target.0']:
         if target_schema not in ({'zones':['player'],'categories':['player'],'player_relation':'any','count':1},
             {'zones':['player'],'categories':['player'],'player_relation':'opponent','count':1}):return ()
@@ -47,8 +55,15 @@ def is_closed_whole_hand_discard_program(program):
     from .discard_result_shapes import is_closed_discard_result_program
     from .optional_whole_hand_redraw import (
         CAPABILITY as OPTIONAL_REDRAW_CAPABILITY, MECHANIC as OPTIONAL_WHOLE_HAND_REDRAW,
-        optional_whole_hand_redraw_node_capabilities,
+        optional_whole_hand_redraw_node_capabilities, target_damage_redraw_program_dependencies,
     )
+
+    try:
+        targeted_redraw = target_damage_redraw_program_dependencies(program)
+    except (TypeError, ValueError):
+        return False
+    if targeted_redraw:
+        return set(targeted_redraw) <= set(program.capability_dependencies)
 
     if is_closed_discard_result_program(program):return True
     if OPTIONAL_WHOLE_HAND_REDRAW in program.coverage:

@@ -3,6 +3,55 @@
   "fixture_kind": "public_exact-list_card_data",
   "source": "Pinned Provoke originals and owned combat controls.",
   "cards": [
+    {
+      "oracle_id": "8a280ba8-6b7b-46dd-9c2b-6d0027cfff30",
+      "name": "Fighter Class",
+      "mana_cost": "{R}{W}",
+      "cmc": 2.0,
+      "type_line": "Enchantment \u2014 Class",
+      "oracle_text": "(Gain the next level as a sorcery to add its ability.)\nWhen this Class enters, search your library for an Equipment card, reveal it, put it into your hand, then shuffle.\n{1}{R}{W}: Level 2\nEquip abilities you activate cost {2} less to activate.\n{3}{R}{W}: Level 3\nWhenever a creature you control attacks, up to one target creature blocks it this combat if able.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "R",
+        "W"
+      ],
+      "color_identity": [
+        "R",
+        "W"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "class",
+      "released_at": "2021-07-23",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
     {"fixture_card": "Boomerang"},
     {
       "cmc": 6.0,
@@ -359,6 +408,66 @@
     {"fixture_card": "Wind Drake"}
   ],
   "rulings": [
+    {
+      "oracle_id": "8a280ba8-6b7b-46dd-9c2b-6d0027cfff30",
+      "published_at": "2021-07-23",
+      "source": "wotc",
+      "comment": "Each Class starts with only the first of three class abilities. As the first level ability resolves, the Class becomes level 2 and gains the second class ability. As the second level ability resolves, the Class becomes level 3 and gains the third class ability."
+    },
+    {
+      "oracle_id": "8a280ba8-6b7b-46dd-9c2b-6d0027cfff30",
+      "published_at": "2021-07-23",
+      "source": "wotc",
+      "comment": "Gaining a level is a normal activated ability. It uses the stack and can be responded to."
+    },
+    {
+      "oracle_id": "8a280ba8-6b7b-46dd-9c2b-6d0027cfff30",
+      "published_at": "2021-07-23",
+      "source": "wotc",
+      "comment": "You can multiclass or even control multiple Class enchantments of the same class. Each Class permanent tracks its own level separately."
+    },
+    {
+      "oracle_id": "8a280ba8-6b7b-46dd-9c2b-6d0027cfff30",
+      "published_at": "2021-07-23",
+      "source": "wotc",
+      "comment": "The discount to equip abilities applies only to generic mana requirements. If you control multiple Fighter Classes that are level 2 or higher, equip abilities cost {2} less for each one. This can't make an ability cost less than {0}."
+    },
+    {
+      "oracle_id": "8a280ba8-6b7b-46dd-9c2b-6d0027cfff30",
+      "published_at": "2021-07-23",
+      "source": "wotc",
+      "comment": "You can't activate the first level ability of a Class unless that Class is level 1. Similarly, you can't activate the second level ability of a Class unless that Class is level 2."
+    },
+    {
+      "oracle_id": "8a280ba8-6b7b-46dd-9c2b-6d0027cfff30",
+      "published_at": "2021-07-23",
+      "source": "wotc",
+      "comment": "For the last triggered ability, if the target creature is tapped or is affected by a spell or ability that says it can't block, then it doesn't block. If there's a cost associated with having that creature block, its controller isn't forced to pay that cost, so it doesn't have to block in that case either."
+    },
+    {
+      "oracle_id": "8a280ba8-6b7b-46dd-9c2b-6d0027cfff30",
+      "published_at": "2021-07-23",
+      "source": "wotc",
+      "comment": "Each Class has five abilities. The three in the major sections of its text box are class abilities. Class abilities can be static, activated, or triggered abilities. The other two are level abilities, one activated ability to advance the Class to level 2 and another to advance the Class to level 3."
+    },
+    {
+      "oracle_id": "8a280ba8-6b7b-46dd-9c2b-6d0027cfff30",
+      "published_at": "2021-07-23",
+      "source": "wotc",
+      "comment": "If the last triggered ability triggers more than once in the same combat, a single creature may be required to block more than one creature. As long as it doesn't have an ability that would allow that, its controller choose which attacking creature it blocks."
+    },
+    {
+      "oracle_id": "8a280ba8-6b7b-46dd-9c2b-6d0027cfff30",
+      "published_at": "2021-07-23",
+      "source": "wotc",
+      "comment": "Some Class cards have an effect that increases when more are under your control. For example, if you have multiple Barbarian Class cards, you roll that many additional dice and ignore that many of the lowest rolls."
+    },
+    {
+      "oracle_id": "8a280ba8-6b7b-46dd-9c2b-6d0027cfff30",
+      "published_at": "2021-07-23",
+      "source": "wotc",
+      "comment": "Gaining a level won't remove abilities that a Class had at a previous level."
+    },
     {
       "oracle_id": "6879f5ce-7a1b-4606-bad1-885779b0d456",
       "published_at": "2018-03-16",

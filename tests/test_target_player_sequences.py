@@ -13,6 +13,22 @@ HALF_LIBRARY_DRAW = (
 
 
 class TargetPlayerSequenceCompilerTests(unittest.TestCase):
+    def test_four_card_discard_is_scoped_to_the_shared_player_sequence(self):
+        from quorune.compiler.target_player_sequences import fixed_target_player_sequence_template
+        from quorune.compiler.affected_player_discard_templates import fixed_affected_player_discard_effect_template
+        from quorune.rules.target_player_sequences import target_player_sequence_node_capabilities
+
+        self.assertIsNone(fixed_affected_player_discard_effect_template("Target player discards four cards."))
+        text = "Target player draws two cards, then discards four cards."
+        _, effects, schema, mechanics = fixed_target_player_sequence_template(text)
+        self.assertEqual([2, 4], [effect["count"] for effect in effects])
+        self.assertIn(CAPABILITY, target_player_sequence_node_capabilities(
+            effects=effects, target_schema=schema, mechanic_ids=mechanics))
+        for invalid in ({"count": 5}, {"hidden": False}, {"players": ["$controller"]}):
+            self.assertFalse(target_player_sequence_node_capabilities(
+                effects=(effects[0], {**effects[1], **invalid}), target_schema=schema, mechanic_ids=mechanics))
+        self.assertIsNone(fixed_target_player_sequence_template(text.replace("four", "five")))
+
     def test_nested_player_sequence_rejects_missing_owner_and_bad_sibling_target(self):
         from copy import deepcopy
         from types import SimpleNamespace
@@ -226,6 +242,7 @@ class TargetPlayerSequenceNativeTests(InheritedNativeFixture,unittest.TestCase):
         build_fixture_database([
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/target-player-sequence-cards.json",
+            ROOT / "tests/fixtures/spell-target-four-discard.json",
             ROOT / "tests/fixtures/fractional-player-result-cards.json",
             ROOT / "tests/fixtures/draw-player-source-damage-cards.json",
         ], path)
@@ -283,6 +300,38 @@ class TargetPlayerSequenceNativeTests(InheritedNativeFixture,unittest.TestCase):
             player: (state.players[player].life, tuple(state.players[player].zones["hand"])) for player in "ABCD"
         })
         self.replay(session, load=True)
+
+    def test_actual_target_draws_first_and_can_privately_discard_the_new_cards(self):
+        game = self.session(608200223)
+        spell = self.add(game.engine, "Wistful Thinking", zone="hand")
+        self.assert_closed(game, spell)
+        self.prepare(game, mana={"C": 2, "U": 1})
+        self.checkpoint(game)
+        initial = list(game.state.players["B"].zones["hand"])
+        self.cast(game, "A", spell, ["B"])
+        pending = self.resolve(game)
+        self.assertEqual(("choice.apnap", ["B"]), (pending.kind, pending.actors))
+        self.assertEqual(4, pending.payload_by_actor["B"]["count"])
+        drawn = [oid for oid in game.state.players["B"].zones["hand"] if oid not in initial]
+        self.assertEqual(2, len(drawn))
+        selected = drawn + initial[:2]
+        refs = [game.state.cards[oid].ref for oid in selected]
+        for seat in "ACD":
+            packet = json.dumps(game.packet("pilot:" + seat, full=True))
+            for ref in refs:
+                self.assertNotIn(ref, packet)
+        before = authoritative_state_hash(game.state)
+        for seat, cards in (("A", refs), ("B", refs[:3]), ("B", refs[:3] + refs[:1])):
+            result = game.act("pilot:" + seat, {"action_id": "choose", "cards": cards})
+            self.assertFalse(result.ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        result = game.act("pilot:B", {"action_id": "choose", "cards": refs})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertCountEqual(initial[2:], game.state.players["B"].zones["hand"])
+        self.assertTrue(set(selected) <= set(game.state.players["B"].zones["graveyard"]))
+        self.replay(game, load=True)
 
     def test_actual_discard_continuation_precedes_mill_and_life_and_replays(self):
         s=self.session(608200201);spell=self.add(s.engine,'Mind Drain',zone='hand')

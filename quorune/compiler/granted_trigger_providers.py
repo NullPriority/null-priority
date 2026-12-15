@@ -11,10 +11,15 @@ from ..rules.damage_permanent_recipients import DAMAGED_CREATURE_EXILE_CAPABILIT
 
 
 def quoted_trigger_provider_contract(fragment, node, grant_coverage):
-    if (grant_coverage == "fixed_query_typed_ability_grant"
-            and node.trigger_limit == TriggerLimitSpec().to_dict()
-            and node.event in {"permanent.tap", "permanent.untap"}
-            and is_source_untap_counter_sequence(node.effects, node.target_schema)):
+    from ..rules.well_rested_untap import CAPABILITY as ATTACHED_UNTAP_RESULTS, has_instructions
+
+    provider_query = (grant_coverage == "fixed_query_typed_ability_grant"
+                      and node.event in {"permanent.tap", "permanent.untap"}
+                      and is_source_untap_counter_sequence(node.effects, node.target_schema))
+    provider_attachment = (grant_coverage == "attached_typed_ability_grant" and node.event == "permanent.untap"
+                           and ATTACHED_UNTAP_RESULTS in node.capability_dependencies
+                           and has_instructions(node.effects, node.target_schema))
+    if (provider_query or provider_attachment) and node.trigger_limit == TriggerLimitSpec().to_dict():
         fragment = {**fragment, "value": {**fragment["value"], "schema_version": GRANTED_TRIGGER_PROVIDER_VERSION}}
     coverage = node.runtime_coverage
     provider_bound = (fragment.get("kind") == "granted_triggered"

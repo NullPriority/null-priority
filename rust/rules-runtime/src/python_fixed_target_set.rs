@@ -602,6 +602,14 @@ pub struct FixedTargetSet;
 #[pymethods]
 impl FixedTargetSet {
     #[staticmethod]
+    fn non_salamander_token_exile_text(material: &str) -> bool {
+        material.replace('’', "'").eq_ignore_ascii_case(concat!(
+            "Exile up to one target non-Salamander creature. ",
+            "That creature's controller creates a 4/3 blue Salamander Warrior creature token.",
+        ))
+    }
+
+    #[staticmethod]
     fn fields<'py>(
         effect: &Value<'py>,
         context: &Value<'py>,

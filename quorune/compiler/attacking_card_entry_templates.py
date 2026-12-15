@@ -8,7 +8,7 @@ from dataclasses import replace
 from ..attack_batch_model import QUALIFIED_ATTACK_BATCH_VARIANT
 from ..hand_entry_queries import decode_hand_entry_queries
 from ..rules.attacking_card_entry import (
-    ATTACKING_HAND_ENTRY_VERSION,
+    ATTACKING_HAND_ENTRY_VERSION, ATTACKING_HAND_RETURN_VERSION, DelayedAttackingHandReturn,
     SOURCE_GRAVEYARD_ATTACKING_ENTRY_MECHANIC,
     SOURCE_GRAVEYARD_IDENTITY,
     attacking_entry_choice,
@@ -22,7 +22,14 @@ _ATTACKING = re.compile(r"(?P<move>(?:You may put|Return|Put) .+? the battlefiel
 
 
 def fixed_attacking_card_entry_template(text):
-    match = _ATTACKING.fullmatch(text.strip())
+    material = text.strip()
+    hand_return_prefix = None
+    folded = material.casefold()
+    if "tapped and attacking." in folded and folded.endswith("at the beginning of the next end step."):
+        from _quorune_rules_native import native_attacking_hand_return_prefix
+
+        hand_return_prefix = native_attacking_hand_return_prefix(" ".join(material.split()))
+    match = _ATTACKING.fullmatch(hand_return_prefix or material)
     if match is None:
         return None
     tapped_text = match["move"] + " tapped."
@@ -33,8 +40,14 @@ def fixed_attacking_card_entry_template(text):
         if not all("creature" in query.types_all for query in queries):
             return None
         effect = {**effect, "schema_version": ATTACKING_HAND_ENTRY_VERSION, "attacking_entry": True}
-        return (hand.template_id.removesuffix("-v1") + "-attacking-v3", (effect,), None, hand.mechanics)
+        template = hand.template_id.removesuffix("-v1") + "-attacking-v3"
+        if hand_return_prefix is not None:
+            effect.update(schema_version=ATTACKING_HAND_RETURN_VERSION, followup=DelayedAttackingHandReturn().to_dict())
+            template = hand.template_id.removesuffix("-v1") + "-attacking-delayed-return-v6"
+        return template, (effect,), None, hand.mechanics
 
+    if hand_return_prefix is not None:
+        return None
     reanimation = fixed_target_reanimation_effect_template(tapped_text)
     if reanimation is None or reanimation.owner_controls:
         return None

@@ -5,6 +5,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.retained_die_roll import (
     REPLACEMENT_CAPABILITY, REPLACEMENT_EVENT, RETAINED_EVENT, TRIGGER_CAPABILITY,
     TRIGGER_TEMPLATE, replacement_descriptor, source_counter_condition, source_counter_effect,
+    CLASS_DICE_TARGET_MECHANICS, CLASS_DICE_TARGET_TEMPLATE, class_dice_target_dependencies, class_dice_target_result,
 )
 from ..rules.source_references import SourceReferenceSpec
 from .dependency_gate import explicit_capabilities_gate
@@ -28,11 +29,23 @@ def retained_dice_counter_node(*, node_id, line, material_line, span, card_name,
                               capability_registry, capability_profile, residuals):
     source = re.fullmatch(r"Whenever you roll one or more dice, put a \+1/\+1 counter on (.+?)\.",
                           material_line, re.IGNORECASE)
-    if source is None or not (SourceReferenceSpec(card_name).matches(source[1])
-                              or source[1].casefold() == "this creature"):
-        return None
+    if source is not None and (SourceReferenceSpec(card_name).matches(source[1])
+                               or source[1].casefold() == "this creature"):
+        template = TRIGGER_TEMPLATE
+        target_schema, effects = None, (source_counter_effect(),)
+        mechanics = ("cr-603-handling-triggered-abilities",)
+        required = (TRIGGER_CAPABILITY, "counter.producer.fixed_effect", "trigger.placement.apnap")
+    else:
+        from ..native_rules import native
+
+        if not native.native_class_dice_target_menace_text(material_line):
+            return None
+        template = CLASS_DICE_TARGET_TEMPLATE
+        target_schema, effects = class_dice_target_result()
+        mechanics = ("cr-603-handling-triggered-abilities", *CLASS_DICE_TARGET_MECHANICS)
+        required = class_dice_target_dependencies()
     gate = explicit_capabilities_gate(
-        (TRIGGER_CAPABILITY, "counter.producer.fixed_effect", "trigger.placement.apnap"),
+        required,
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
     residual_ids = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
@@ -41,10 +54,10 @@ def retained_dice_counter_node(*, node_id, line, material_line, span, card_name,
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
-        event=RETAINED_EVENT, event_condition=source_counter_condition(), effects=(source_counter_effect(),),
-        lowerable=True, exact=not residual_ids, template_id=TRIGGER_TEMPLATE,
+        event=RETAINED_EVENT, event_condition=source_counter_condition(), effects=effects,
+        target_schema=target_schema, lowerable=True, exact=not residual_ids, template_id=template,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=residual_ids,
-        mechanics=("cr-603-handling-triggered-abilities",),
+        mechanics=mechanics,
         capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
         capability_profile=closure.profile if closure else None,
         capability_fingerprint=closure.fingerprint if closure else None,

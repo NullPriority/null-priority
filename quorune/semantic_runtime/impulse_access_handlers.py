@@ -10,7 +10,7 @@ from ..combat_damage_library_exile import (
 from ..compiler.impulse_access_templates import IMPULSE_ACCESS_CAPABILITY_ID
 from ..defending_player_library_exile import DEFENDING_PLAYER_EXILE_VERSION, validate_defending_player_exile
 from ..impulse_access_model import (
-    IMPULSE_ACCESS_DECLARED_COUNT_VERSION, SHUFFLED_TOP_FREE_PLAY_VERSION, ImpulseAccessDuration,
+    IMPULSE_ACCESS_DECLARED_COUNT_VERSION, SHUFFLED_TOP_FREE_PLAY_VERSION, SHUFFLED_TOP_FREE_SPELL_VERSION, ImpulseAccessDuration,
     TOP_FREE_INSTANT_SORCERY_VERSION, impulse_access_count_is_legal,
     SPAWN_SETTLEMENT_IMPULSE_VERSION, validate_spawn_settlement_impulse, POWER_COUNTED_IMPULSE_VERSION,
     validate_shuffled_top_free_play, validate_top_free_instant_sorcery,
@@ -19,7 +19,7 @@ from ..impulse_access_model import (
 )
 from ..opponent_library_top_model import (
     OPPONENT_HALF_TOP_EXILE_VERSION, OPPONENT_TOP_EXILE_VERSION, OpponentLibraryTopSpec,
-    validate_opponent_half_top_exile,
+    OPPONENT_NEXT_TURN_TOP_EXILE_VERSION, validate_opponent_half_top_exile, validate_opponent_next_turn_top_exile,
 )
 from ..land_entry_library_exile_model import LAND_ENTRY_TOP_EXILE_VERSION, validate_land_entry_top_exile
 from .context import ReadOnlyHandlerContext, SemanticNodeError
@@ -65,10 +65,13 @@ class FixedImpulseAccessHandler:
                 "Fixed impulse-access operation is unsupported"
             )
         count = effect.get("count")
-        if version in {SHUFFLED_TOP_FREE_PLAY_VERSION, TOP_FREE_INSTANT_SORCERY_VERSION,
+        if version in {SHUFFLED_TOP_FREE_PLAY_VERSION, SHUFFLED_TOP_FREE_SPELL_VERSION, TOP_FREE_INSTANT_SORCERY_VERSION,
                        SPAWN_SETTLEMENT_IMPULSE_VERSION, UPKEEP_EXILE_TYPE_TOKENS_VERSION, LOYALTY_REMOVAL_IMPULSE_VERSION}:
             validate = {TOP_FREE_INSTANT_SORCERY_VERSION: validate_top_free_instant_sorcery,
                         SHUFFLED_TOP_FREE_PLAY_VERSION: validate_shuffled_top_free_play,
+                        SHUFFLED_TOP_FREE_SPELL_VERSION: lambda effect, *, actor: validate_shuffled_top_free_play(
+                            effect, actor=actor, spell=True,
+                        ),
                         SPAWN_SETTLEMENT_IMPULSE_VERSION: validate_spawn_settlement_impulse,
                         UPKEEP_EXILE_TYPE_TOKENS_VERSION: validate_upkeep_exile_type_tokens,
                         LOYALTY_REMOVAL_IMPULSE_VERSION: validate_loyalty_removal_impulse}[version]
@@ -131,6 +134,15 @@ class FixedImpulseAccessHandler:
             except (TypeError, ValueError, KeyError) as exc:
                 raise SemanticNodeError(str(exc)) from exc
             duration = ImpulseAccessDuration.END_OF_TURN if spec.allows_play else None
+        elif version == OPPONENT_NEXT_TURN_TOP_EXILE_VERSION:
+            try:
+                validate_opponent_next_turn_top_exile(
+                    {key: value for key, value in effect.items() if key not in {"reason", "_replacement_selections"}},
+                    actor=context.actor,
+                )
+            except (TypeError, ValueError, KeyError) as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            duration = ImpulseAccessDuration.END_OF_NEXT_TURN
         else:
             if (not impulse_access_count_is_legal(count, version)
                     or ("schema_version" in effect and (version != IMPULSE_ACCESS_DECLARED_COUNT_VERSION

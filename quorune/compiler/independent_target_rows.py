@@ -49,6 +49,7 @@ def prepare_target_clause_context(material_rows,*,spell,oracle_id,face_id,oracle
 
 
 def grouped_terminal_spell_rows(rows, *, source_name, oracle_text):
+    from .airbend_templates import airbend_nonland_draw_template
     from .counter_templates import is_intrinsically_uncounterable_spell
     from .multisentence_effect_components import grouped_destroy_draw_turn_clauses
     from .spell_self_exile import terminal_self_exile_body
@@ -56,10 +57,10 @@ def grouped_terminal_spell_rows(rows, *, source_name, oracle_text):
     if len(rows) not in (2, 3) or len(rows) == 3 and not is_intrinsically_uncounterable_spell(rows[0][1]):
         return rows
     (_, body, first), (_, terminal, last) = rows[-2:]
-    if grouped_destroy_draw_turn_clauses(body) is None:
-        return rows
     material = f"{body} {terminal}"
-    if terminal_self_exile_body(material, source_name=source_name) is None:
+    airbend_draw = len(rows) == 2 and airbend_nonland_draw_template(material) is not None
+    if not airbend_draw and (grouped_destroy_draw_turn_clauses(body) is None
+                             or terminal_self_exile_body(material, source_name=source_name) is None):
         return rows
     span = SourceSpan(first.start, last.end, first.line)
     original = oracle_text[span.start:span.end]
@@ -165,6 +166,24 @@ def independent_target_source_rows(rows, *, source_name, compile_effect):
     expanded = []
     distinct_spans = set()
     for line, material, span in rows:
+        if source_name and line.startswith((
+            "Target player gains ", "Target player draws ", "Return target ", "Destroy target ",
+            "Exile target ", "Target creature gets ", "Target player takes ",
+        )) and len(_TARGET_WORD.findall(line)) >= 2:
+            from .target_player_sequences import fixed_target_player_sequence_template
+
+            partition = fixed_target_player_sequence_template(line, partition_source=source_name)
+            if partition:
+                spans, other = partition
+                for index, (start, end) in enumerate(spans):
+                    child = SourceSpan(span.start + start, span.start + end, span.line)
+                    raw = line[start:end]
+                    if index == 1 and other is not None:
+                        distinct_spans.add((child.start, child.end))
+                        expanded.append((raw, other, child))
+                    else:
+                        expanded.append((raw, raw, child))
+                continue
         if pair := _optional_tap_pair_partition(line, span):
             parts, marked = pair
             expanded.extend(parts)

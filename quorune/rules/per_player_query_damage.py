@@ -1,13 +1,31 @@
 """Independent quantity, recipient and simultaneous-damage shape authority."""
 from collections.abc import Mapping
-from ..characteristic_fragments import characteristic_quantity_capabilities
-from ..fixed_damage_set_model import FixedDamageSetSpec,PlayerDamageGroup
+from ..characteristic_fragments import (
+    CharacteristicQuantityScope, CharacteristicQuantitySpec, characteristic_quantity_capabilities,
+)
+from ..fixed_damage_set_model import FixedDamageSetSpec, PlayerDamageGroup, PlayerDamageRelation
+from ..object_predicate import ObjectQuerySpec
 from ..per_player_query_damage_model import (
     PerPlayerQueryDamageSpec,BoundPerPlayerQueryDamage,
     PER_PLAYER_QUERY_DAMAGE_KIND as KIND,BOUND_PER_PLAYER_QUERY_DAMAGE_KIND as BOUND_KIND,
     PER_PLAYER_QUERY_DAMAGE_CAPABILITY as CAP,
 )
-from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY
+from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY, PublicQueryAmountSpec
+from ..replacement.immutable import FrozenMap
+
+
+ENTRY_NONBASIC_DAMAGE_DEPENDENCIES = (
+    "trigger.effect.fixed_event", "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+)
+
+
+def entry_nonbasic_damage_effect():
+    query = ObjectQuerySpec(zones=("battlefield",), types_all=("land",), excluded_supertypes=("basic",),
+                            _serialization_version=9)
+    quantity = CharacteristicQuantitySpec(scope=CharacteristicQuantityScope.CONTROLLER_ZONE, query=query)
+    amount = PerPlayerQueryDamageSpec(PublicQueryAmountSpec(quantity), PlayerDamageRelation.ALL)
+    return {"op": "damage_fixed_set", "source": "$source", "amount": amount.to_dict(),
+            "groups": [{"kind": "players", "relation": "all"}]}
 
 
 def per_player_query_damage_value_dependencies(value):
@@ -47,13 +65,18 @@ def per_player_query_damage_program_dependencies(program):
     found=[e for e in program.effects if isinstance(e,Mapping) and isinstance(e.get('amount'),Mapping)
         and e['amount'].get('kind') in {KIND,BOUND_KIND}]
     if not found:return ()
-    if (program.event!='resolve' or program.active_zone!='stack'
-            or not str(program.ability_id).startswith('spell:')):
-        raise ValueError('Per-player query damage requires its represented ordinary spell frame')
+    entry = (program.event, program.active_zone) == ("permanent.enter.self", "battlefield")
+    if entry:
+        if (len(found) != 1 or FrozenMap(found[0]) != FrozenMap(entry_nonbasic_damage_effect())
+                or program.event_condition is not None or program.handlers or program.trigger_limit is not None):
+            raise ValueError("Entry damage requires its original unrestricted self-entry and nonbasic land count")
+    elif ((program.event, program.active_zone) != ("resolve", "stack")
+            or not str(program.ability_id).startswith("spell:")):
+        raise ValueError("Per-player query damage requires its original spell or source-entry frame")
     required=per_player_query_damage_node_capabilities(effects=program.effects,
         target_schema=program.target_schema,mechanic_ids=program.coverage,cost_schema=getattr(program,'cost_schema',None))
     if not required:raise ValueError('Per-player query damage requires its complete independent quantity and player batch')
-    return required
+    return (*required, *ENTRY_NONBASIC_DAMAGE_DEPENDENCIES) if entry else required
 
 
 def is_closed_per_player_query_damage_program(program):

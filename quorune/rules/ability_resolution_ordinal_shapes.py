@@ -6,6 +6,7 @@ from ..ability_resolution_ordinal import (
     FIRST_ARTIFACT_ENTRY_COUNTER_CAPABILITY, SECOND_LAND_ENTRY_REVEAL_CAPABILITY,
     is_first_ability_counter, is_second_ability_draw, is_second_ability_reveal,
     is_second_ability_scry_replacement, is_third_ability_result, ordinal_controller_creatures,
+    is_second_ability_counter_replacement, validate_second_ability_counter_replacement,
     validate_first_ability_counter, validate_second_ability_draw, validate_second_ability_reveal,
     validate_second_ability_scry_replacement, validate_third_ability_result,
 )
@@ -22,6 +23,47 @@ _CREATURE_TARGET = {
     "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
     "types_any": ["creature"], "controller_relation": "you",
 }
+SECOND_LANDFALL_COUNTER_CAPABILITY = "resolution.effect.second_landfall_counter_replacement"
+SECOND_LANDFALL_COUNTER_TEMPLATE = "second-landfall-counter-replacement-v1"
+
+
+def second_landfall_counter_target_schema():
+    return {**_CREATURE_TARGET, "types_any": ["creature"]}
+
+
+def second_landfall_counter_node_capabilities(*, effects, target_schema, mechanic_ids):
+    if (len(effects) != 1 or not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
+            or FrozenMap(target_schema) != FrozenMap(second_landfall_counter_target_schema())):
+        return ()
+    effect, = effects
+    try:
+        validate_second_ability_counter_replacement(effect)
+    except (TypeError, ValueError):
+        return ()
+    if not {"fixed-resolution-public-condition", *effect["mechanic_ids"], *effect["otherwise_mechanic_ids"]} <= set(mechanic_ids):
+        return ()
+    return (SECOND_LANDFALL_COUNTER_CAPABILITY, *sorted(_ORDINAL_CAPABILITIES),
+            "counter.producer.named_doubling", "counter.producer.fixed_effect", "counter.producer.fixed_event_trigger",
+            "target.revalidate_resolution", "trigger.effect.fixed_event")
+
+
+def second_landfall_counter_runtime_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .effect_shape_walkers import nested_effects
+
+    if not any(is_second_ability_counter_replacement(effect) for effect in nested_effects(program.effects)):
+        return ()
+    if ((program.event, program.active_zone) != ("land.enter", "battlefield")
+            or FrozenMap(program.event_condition or {}) != CONTROLLED_LAND_ENTRY
+            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+            or not program.ability_id.startswith("trigger:") or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise ValueError("The second landfall counter replacement requires its exact current controlled land entry trigger")
+    required = second_landfall_counter_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if not required:
+        raise ValueError("The second landfall counter replacement requires both exact placement branches")
+    return (*required, "trigger.event.normalized_zone_change", "trigger.placement.apnap")
 
 
 def _prefix_event(effects, target_schema):

@@ -1,0 +1,429 @@
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useThree } from "@react-three/fiber";
+import { Vector3 } from "three";
+import { attackerBreak, blockerBreak, clashGeometry, publicClashes, type Clash } from "./combatClash";
+import { combatContactEnabled } from "../renderingOptions";
+import { list, record } from "../../choices";
+import { visibleCardImageUrl } from "../../CardSurface";
+import type { BoardMotion } from "./planCues";
+import { consecutiveMotion, recentPublicEvents } from "./planCues";
+import { departureSet } from "./publicDepartures";
+import {
+  resolutionPlan,
+  faceIn,
+  type Sequence,
+  type Destination,
+  type PublicCard,
+  type Target,
+} from "./resolutionPlan";
+import { type Loadout, styleFor, themes, pacing, waveDistance, waveReach } from "./effectLibrary";
+import { leavingRect } from "./tableau";
+import { useSpellPrograms } from "../scene/useSpellPrograms";
+import { avatarFaceSocket } from "../scene/SeatAvatar";
+import {
+  pitch,
+  perspectiveDistance,
+  rectCenter,
+  placementFace,
+  screenToWorld,
+  unprojectPoint,
+  sceneArtworkKey,
+  type BoardLayout,
+  type Size,
+  type CardPlacement,
+} from "../scene/boardLayout";
+
+type Slot = { x: number; y: number; width?: number };
+type Prints=ReadonlyMap<string,import("../../MatchArtwork").BoardPrint>;
+type State = { matches?:Prints; motion: BoardMotion; layout: BoardLayout; size: Size; slots: Map<string, Slot> };
+type Picture = {
+  image: CardPlacement;
+  to?: Destination;
+  end: Vector3;
+  name: string;
+  cid?: unknown;
+  face: number;
+  width: number;
+};
+type Mark = Target & {
+  position: Vector3;
+  width: number;
+  depth: number;
+  tapped?: boolean;
+  picture?: Picture;
+  delay: number;
+};
+export type Act = {
+  plan: Sequence;
+  clash?: Clash;
+  impact: number;
+  wave: boolean;
+  duration: number;
+  deadline: number;
+  finish: () => void;
+  palette: (typeof themes)[keyof typeof themes];
+  hero?: Picture;
+  source: Vector3;
+  sourceWidth?: number;
+  focus: Vector3;
+  scale: number;
+  marks: Mark[];
+  scope: string;
+  size: Size;
+  nonce: number;
+};
+
+// Spend the face budget on actual physical slots. A stack, attachment or
+// another page must not crowd out an on-screen departure from another seat.
+function scenePlan(old: State, motion: BoardMotion, next: BoardLayout) {
+  const visible = new Set<string>();
+  // Treat a whole physical stack as one face only if a single receipt
+  // puts every member in the same public pile. A partial stack stays put.
+  const groups = old.layout.cards.filter(row => row.stack && row.stack.length > 1 &&
+    row.card && !row.card.faceDown && !row.zone && !row.relation);
+  if (groups.length) for (const event of recentPublicEvents(old.motion, motion)) {
+    if (!event.departure_cues) continue;
+    const moved = new Map(departureSet(event,motion.view.state.players).map(item=>[item.ref,item.seat]));
+    for (const row of groups) {
+      const seat = moved.get(row.card!.id);
+      if (seat && row.stack!.every(member=>!member.faceDown && moved.get(member.id) === seat)) visible.add(row.card!.id);
+    }
+  }
+  for (const layout of [old.layout, next]) {
+    for (const row of layout.cards) {
+      if (!row.zone && !row.relation && row.card && !row.card.faceDown && (row.stack?.length ?? 0) <= 1) {
+        visible.add(row.card.id);
+      }
+    }
+  }
+  return resolutionPlan(old.motion, motion, visible);
+}
+
+function sameModel(image: Picture, board: BoardMotion) {
+  if(!image.to) return list(board.view.state.stack).map(record).some(row=>
+    (row.kind==="spell"||row.kind==="spell_copy")&&!row.fd&&!row.phased_out&&row.n===image.name&&
+      row.cid===image.cid&&Number(row.face??0)===image.face);
+  const current = faceIn(board.view, image.to);
+  return current && current.n === image.name && current.cid === image.cid && Number(current.face ?? 0) === image.face;
+}
+function authorised(a: Act, board: BoardMotion, layout: BoardLayout, size: Size) {
+  if (
+    a.scope !== board.scope ||
+    size.width !== a.size.width ||
+    size.height !== a.size.height ||
+    (a.hero && !sameModel(a.hero, board))
+  )
+    return false;
+  return a.marks.every((m) =>
+    m.picture
+      ? sameModel(m.picture, board)
+      : m.kind === "seat"
+        ? layout.seats.some((x) => x.seat.id === m.seat) || Boolean((m.amount || m.loss) && record(record(board.view.state.players)[m.seat]).in===0)
+        : m.effect === "destroy" || layout.cards.some((x) => !x.zone && !x.card?.faceDown && x.card?.id === m.ref),
+  );
+}
+const none: Act[] = [];
+export function useResolution(motion: BoardMotion | undefined, layout: BoardLayout, size: Size, setting: Loadout, readyForLighting=true, matches?:Prints, contacts=true) {
+  const gl = useThree((state) => state.gl),
+    camera = useThree((state) => state.camera),
+    invalidate = useThree((state) => state.invalidate);
+  const canvas = gl.domElement,
+    owner = canvas.ownerDocument.defaultView!;
+  const media = useMemo(() => owner.matchMedia("(prefers-reduced-motion: reduce)"), [owner]);
+  const previous = useRef<State | undefined>(undefined);
+  const [acts, set] = useState<Act[]>(none);
+  useLayoutEffect(() => {
+    const stop = () => {
+      previous.current = undefined;
+      set(none);
+      invalidate();
+    };
+    const cancel = () => {
+      set(none);
+      invalidate();
+    };
+    const field = canvas.closest('[data-testid="meridian-field"]');
+    media.addEventListener("change", stop);
+    owner.document.addEventListener("visibilitychange", stop);
+    owner.addEventListener("resize", stop);
+    field?.addEventListener("pointerdown", cancel, true);
+    field?.addEventListener("keydown", cancel, true);
+    return () => {
+      media.removeEventListener("change", stop);
+      owner.document.removeEventListener("visibilitychange", stop);
+      owner.removeEventListener("resize", stop);
+      field?.removeEventListener("pointerdown", cancel, true);
+      field?.removeEventListener("keydown", cancel, true);
+    };
+  }, [canvas, media, owner, invalidate]);
+  useLayoutEffect(() => {
+    const old = previous.current,
+      now = owner.performance.now();
+    if (!motion || owner.document.hidden || media.matches) {
+      previous.current = undefined;
+      set(none);
+      return;
+    }
+    if (old?.motion.view === motion.view && old.layout === layout && old.matches===matches) return;
+    const slots = new Map<string, Slot>(),
+      bounds = canvas.getBoundingClientRect();
+    const root = canvas.closest("[data-meridian-frame]");
+    const stack = root?.querySelector("[data-meridian-activity-slot] .stack-items");
+    const clip = stack?.getBoundingClientRect();
+    if (stack && clip)
+      for (const node of stack.querySelectorAll<HTMLElement>("[data-stack-ref]:not([aria-hidden=true])")) {
+        const r = (node.querySelector("[data-stack-spell-anchor]") ?? node).getBoundingClientRect();
+        if (r.bottom < clip.top || r.top > clip.bottom) continue;
+        if (r.width && r.height)
+          slots.set(node.dataset.stackRef!, {
+            x: Math.min(size.width * 0.994, r.left - bounds.left),
+            y: Math.max(size.height * 0.125, Math.min(size.height * 0.87, r.y - bounds.top + r.height * 0.5)),
+          });
+      }
+    // Take the settled (untransformed) tableau footprint, including when
+    // the response window closes before the lift has finished.
+    for (const node of root?.querySelectorAll<HTMLElement>("[data-tableau-ref]") ?? []) {
+      if (node.offsetWidth && node.offsetHeight) slots.set(node.dataset.tableauRef!, {
+        x: node.offsetLeft + node.offsetWidth / 2,
+        y: node.offsetTop + node.offsetHeight / 2,
+        width: node.offsetWidth,
+      });
+    }
+    previous.current = { motion, layout, size, slots, matches };
+    if (old?.motion.view === motion.view) return;
+    if (
+      !old ||
+      !consecutiveMotion(old.motion, motion) ||
+      (motion.view.receivedAt != null && now - motion.view.receivedAt > 400) ||
+      size.width !== old.size.width ||
+      size.height !== old.size.height
+    ) {
+      set(none);
+      return;
+    }
+    const choices = scenePlan(old, motion, layout);
+    if (!choices.length) return;
+    const place = (x: number, y: number, h: number) =>
+      new Vector3(
+        ...screenToWorld(camera.type === "PerspectiveCamera" ? unprojectPoint({ x, y }, size, h) : { x, y }, size, h),
+      );
+    const scale = Math.min(size.height * 0.21, size.width * 0.147);
+    const rowAt = (ref: string, world: BoardLayout, includeSlot = false) =>
+      world.cards.find(
+        (row) =>
+          !row.zone &&
+          !row.relation &&
+          !row.card?.faceDown &&
+          (includeSlot || !row.stack || row.stack.length <= 1) &&
+          row.card?.id === ref,
+      );
+    function picture(card: PublicCard | undefined, to: Destination | undefined, priorRef?:string): Picture | undefined {
+      if (!card || !to || !motion) return;
+      const destination = layout.cards.find((row) => row.seat === to.seat && row.zone === to.zone);
+      if (!destination) return;
+      const previousPrint=priorRef?old?.matches?.get(priorRef):undefined;
+      const destinationPrint = matches?.get(to.ref);
+      const custom = destinationPrint ?? previousPrint;
+      if (custom?.pending) return;
+      const print = custom?.src ?? visibleCardImageUrl(card, "png", motion.view, 976);
+      const image = {
+        ...destination,
+        card: {
+          id: to.ref,
+          art: print,
+          artKey: custom ? "approved:"+custom.asset : undefined,
+          fallbackArt: custom ? undefined : visibleCardImageUrl(card, "normal", motion.view),
+          name: String(card.n),
+          tapped: false,
+        },
+      };
+      return {
+        image,
+        to,
+        name: String(card.n),
+        cid: card.cid,
+        face: Number(card.face ?? 0),
+        end: new Vector3(...screenToWorld(rectCenter(destination), size, 7)),
+        width: destination.width,
+      };
+    }
+    const pairs = contacts && combatContactEnabled ? publicClashes(old.motion, motion) : [];
+    const batch: Act[] = [];
+    for (const plan of choices) {
+      let hero = picture(plan.source, plan.to, plan.sourceRef);
+      const field=canvas.closest<HTMLElement>("#meridian-battlefield");
+      const rect=field && leavingRect(field,motion,plan.sourceRef);
+      const slot=rect?.width ? {x:rect.left-bounds.left+rect.width/2,y:rect.top-bounds.top+rect.height/2,width:rect.width} :
+        old.slots.get(plan.sourceRef);
+      const near = layout.seats.find((s) => s.seat.id === plan.seat)?.local;
+      const source = place(slot?.x ?? size.width * 0.965, slot?.y ?? size.height * 0.44, slot?.width ? scale * .6 : 10);
+      const sourceWidth = slot?.width && slot.width * (camera.type === "PerspectiveCamera"
+        ? 1 - (source.y * Math.cos(pitch) + source.z * Math.sin(pitch)) / perspectiveDistance(size.height) : 1);
+      const marks: Mark[] = [];
+      const wide = plan.family === "sweep" || plan.family === "banish" || plan.family === "blast";
+      const focus = place(
+        size.width * (plan.family === "counter" && plan.targets.length ? 0.666 : slot?.width && slot.x>size.width*.59 ? 0.47 : 0.535),
+        size.height * (wide ? 0.49 : near ? 0.55 : 0.44),
+        scale * 0.68,
+      );
+      if(plan.copy&&plan.source){
+        const row=layout.cards.find(c=>c.seat===plan.seat&&c.zone==="gy");
+        const copyPrint = old.matches?.get(plan.sourceRef);
+        const print = copyPrint?.pending ? undefined : copyPrint?.src ?? visibleCardImageUrl(plan.source,"png",motion.view,976);
+        if(row&&print){
+          const name=String(plan.source.n);
+          hero={image:{...row,card:{id:plan.sourceRef,name,art:print,tapped:false}},end:focus,
+            width:scale*.22,name,cid:plan.source.cid,face:Number(plan.source.face??0)};
+        }
+      }
+      if (plan.source && !hero) continue;
+      const pair = !hero && !wide && pairs.find(p => plan.targets.some(t =>
+        t.effect === "destroy" && (t.ref === p.attacker || t.ref === p.blocker)));
+      const clash = pair ? clashGeometry(pair, old.layout, size) : undefined;
+      const opponents = plan.family === "pulse" || plan.family === "drain";
+      const controller = layout.seats.find(s => s.seat.id === plan.seat);
+      if (opponents && controller) focus.set(...avatarFaceSocket(controller, size));
+      const impact = plan.family === "pulse" || plan.family === "drain" ? pacing[plan.family] :
+        clash ? (plan.targets.some(t => t.ref === clash.blocker && t.to) ? blockerBreak : attackerBreak) : wide ? (hero ? pacing.sweepStart : 82) : hero ? pacing.impact : 142;
+      for (const target of plan.targets) {
+        const seat = layout.seats.find((s) => s.seat.id === target.seat && !s.seat.retiring) ??
+          ((target.amount || target.loss) && target.kind==="seat" ? old.layout.seats.find(s=>s.seat.id===target.seat) : undefined);
+        if (!seat) continue;
+        const priorRow = rowAt(target.ref, old.layout, !!target.to);
+        const liveRow = rowAt(target.ref, layout);
+        const row = target.to ? priorRow : (liveRow ?? priorRow);
+        const dest = picture(target.card, target.to,target.ref);
+        const position =
+          target.kind === "seat"
+            ? new Vector3(...avatarFaceSocket(seat, size))
+            : target.kind === "stack"
+              ? place(size.width * 0.405, size.height * 0.455, scale * 0.56)
+              : row
+                ? new Vector3(...screenToWorld(rectCenter(row), size, placementFace(row)))
+                : undefined;
+        if (!position || (target.card && !dest)) continue;
+        const tapped = Boolean(row?.card?.tapped);
+        const width =
+          target.kind === "stack" ? scale * 0.94 : row ? (tapped ? row.height : row.width) : seat.avatar.width;
+        const radius = waveDistance(plan.family, position.x - focus.x, position.z - focus.z);
+        const reach = waveReach(size);
+        const delay = opponents ? 0 : clash ? (target.ref === clash.attacker ? attackerBreak - impact : 0) : wide
+          ? Math.round(Math.min(1, radius / reach) * pacing.propagation)
+          : marks.length * pacing.spacing;
+        marks.push({
+          ...target,
+          position,
+          width,
+          tapped,
+          depth: row ? (tapped ? row.width : row.height) / Math.cos(pitch) : width * 1.4,
+          picture: dest,
+          delay,
+        });
+      }
+      if (!hero && !marks.length) continue;
+      batch.push({
+        plan,
+        clash,
+        impact,
+        wave: wide,
+        scope: motion.scope,
+        size,
+        hero,
+        marks,
+        source,
+        sourceWidth,
+        scale,
+        focus,
+        nonce: motion.view.viewRevision,
+        palette: themes[styleFor(plan.family, setting)],
+        duration: Math.max(hero ? pacing.settled : 0, impact + 733 + Math.max(0, ...marks.map((m) => m.delay))),
+        deadline: now + 6500,
+        finish: () => set((playing) => playing.filter((a) => a.plan !== plan)),
+      });
+    }
+    set((current) => {
+      const used = new Set(batch.flatMap((b) => b.marks.map((m) => m.ref)));
+      const keep = current.filter(
+        (row) =>
+          row.deadline > now && authorised(row, motion, layout, size) && !row.marks.some((m) => used.has(m.ref)),
+      );
+      if (!batch.length && keep.length === current.length) return current;
+      return [...batch, ...keep].slice(0, 3);
+    });
+  }, [motion, layout, size, canvas, camera, owner, media, setting, matches, contacts]);
+  useLayoutEffect(() => {
+    if (!acts.length) return;
+    // Cleanup still runs after a lost rendering surface or a suspended tab.
+    const timer = owner.setTimeout(
+      () => set((c) => c.filter((item) => item.deadline > owner.performance.now())),
+      Math.max(0, Math.min(...acts.map((a) => a.deadline)) - owner.performance.now()) + 1,
+    );
+    invalidate();
+    return () => owner.clearTimeout(timer);
+  }, [acts, invalidate, owner]);
+  const valid =
+    motion && !media.matches && !owner.document.hidden
+      ? acts.filter((a) => authorised(a, motion, layout, size))
+      : none;
+  const additional = valid.flatMap((a) =>
+    [a.hero, ...a.marks.map((m) => m.picture)].flatMap((p) => (p?.image ? [p.image] : [])),
+  );
+  const keys = new Set(layout.cards.map((c) => sceneArtworkKey(c.card)));
+  // Retain a loaded print across the commit that removed it. Only a
+  // still-visible, matching destination can borrow the old texture.
+  const old = previous.current;
+  // Warm just the top two public spell faces while there is still a real
+  // response window. Never request images of hidden or face-down objects.
+  let visibleSpell = false;
+  if (motion && !media.matches && !owner.document.hidden) {
+    for (const entry of list(motion.view.state.stack).slice(0, 2)) {
+      const card = record(entry);
+      if (
+        (card.kind !== "spell" && card.kind !== "spell_copy") ||
+        typeof card.n !== "string" ||
+        card.n === "?" ||
+        card.fd ||
+        typeof card.id !== "string"
+      )
+        continue;
+      visibleSpell = true;
+      const anchor = layout.cards.find((row) => row.seat === card.ctl && row.zone === "gy");
+      const custom=matches?.get(card.id);
+      if (custom?.pending) continue;
+      const art = custom?.src??visibleCardImageUrl(card, "png", motion.view, 976);
+      if (anchor && art)
+        additional.push({
+          ...anchor,
+          card: { id: card.id, name: card.n, art, artKey: custom ? "approved:"+custom.asset : undefined, fallbackArt: custom ? undefined : visibleCardImageUrl(card, "normal", motion.view) },
+        });
+    }
+  }
+  if (
+    old &&
+    motion &&
+    old.motion.view !== motion.view &&
+    !media.matches &&
+    !owner.document.hidden &&
+    consecutiveMotion(old.motion, motion)
+  ) {
+    for (const plan of scenePlan(old, motion, layout)) {
+      for (const mark of plan.targets) {
+        if (!mark.to || !mark.card) continue;
+        const slot = old.layout.cards.find(
+          (c) => !c.zone && c.card?.id === mark.ref && !c.card.faceDown && !c.card.artKey,
+        );
+        if (slot) additional.push(slot);
+      }
+    }
+  }
+  useSpellPrograms(visibleSpell && readyForLighting, Boolean(motion && readyForLighting));
+  const extras = additional
+    .filter((c) => {
+      const key = sceneArtworkKey(c.card);
+      if (!key || keys.has(key)) return false;
+      keys.add(key);
+      return true;
+    })
+    .slice(0, pacing.maxFaces + 2);
+  return { acts: valid, extras };
+}

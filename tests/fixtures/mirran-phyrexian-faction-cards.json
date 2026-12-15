@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Scryfall Oracle and rulings subset for offline tests",
+  "cards": [
+    {
+      "cmc": 3.0,
+      "color_identity": [
+        "U"
+      ],
+      "colors": [
+        "U"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{2}{U}",
+      "name": "Mirrodin Besieged",
+      "oracle_id": "674e2683-31c0-4fee-95fb-98b1201e41e7",
+      "oracle_text": "As this enchantment enters, choose Mirran or Phyrexian.\n• Mirran — Whenever you cast an artifact spell, create a 1/1 colorless Myr artifact creature token.\n• Phyrexian — At the beginning of your end step, draw a card, then discard a card. Then if there are fifteen or more artifact cards in your graveyard, target opponent loses the game.",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2019-06-14",
+      "toughness": null,
+      "type_line": "Enchantment"
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "674e2683-31c0-4fee-95fb-98b1201e41e7",
+      "published_at": "2019-06-14",
+      "source": "wotc",
+      "comment": "In a Two-Headed Giant game, if one player on a team loses the game, that team loses the game."
+    },
+    {
+      "oracle_id": "674e2683-31c0-4fee-95fb-98b1201e41e7",
+      "published_at": "2019-06-14",
+      "source": "wotc",
+      "comment": "If you support the Phyrexians, you must choose a target opponent as your end step begins. Whether that player loses the game is determined only as the ability resolves. This means that the card you discard may be the fifteenth artifact card that causes the target player to lose the game, but it also means that if there is no legal target opponent, you won’t draw or discard."
+    },
+    {
+      "oracle_id": "674e2683-31c0-4fee-95fb-98b1201e41e7",
+      "published_at": "2019-06-14",
+      "source": "wotc",
+      "comment": "If you support the Mirrans, Mirrodin Besieged’s ability resolves before the spell that caused it to trigger. It resolves even if that spell is countered."
+    },
+    {
+      "oracle_id": "674e2683-31c0-4fee-95fb-98b1201e41e7",
+      "published_at": "2019-06-14",
+      "source": "wotc",
+      "comment": "If you somehow control Mirrodin Besieged and no choice was made for it, it has neither of the two triggered abilities."
+    }
+  ]
+}

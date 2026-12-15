@@ -71,6 +71,39 @@ class OpponentSpellOrPermanentReturnTests(InheritedNativeFixture, unittest.TestC
         proof = bind_semantic_program_runtime(bad, capability_registry=self.registry, profile=PROFILE)
         self.assertIn("capability:undeclared_runtime_dependency:" + CAPABILITY, proof["blockers"])
 
+    def test_modal_spell_or_creature_return_and_damage_keep_their_own_targets(self):
+        for index, subject in enumerate(("spell", "creature", "same", "damage")):
+            with self.subTest(returning=subject):
+                game = self.session(11224100 + index)
+                card = self.add(game.engine, "Brutal Expulsion", zone="hand")
+                first = self.add(game.engine, "Grizzly Bears", seat="B", ref="FIRST")
+                last = self.add(game.engine, "Grizzly Bears", seat="C", ref="LAST")
+                source = self.add(game.engine, "Volcanic Fallout", seat="B", zone="hand")
+                self.assert_closed(game, card)
+                self.prepare(game, mana={"C": 2, "U": 1, "R": 1})
+                game.state.players["B"].mana_pool.update({"C": 1, "R": 2})
+                self.checkpoint(game)
+                if subject == "spell":
+                    self.cast(game, "B", source)
+                self.priority(game, "A")
+                action = self.action(game, "A", card)
+                command = {"action_id": action["id"], "pay": "auto", "modes": ["mode_2"],
+                           "targets": {"mode_2_target_1": [last.ref]}}
+                if subject != "damage":
+                    selected = {"creature": first.ref, "same": last.ref}.get(subject)
+                    if subject == "spell":
+                        selected = self.stack_item(game, source).ref
+                    command["modes"].insert(0, "mode_1")
+                    command["targets"]["mode_1_target_1"] = [selected]
+                self.accepted(game, "A", command)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                self.assertEqual("hand" if subject == "creature" else "battlefield",
+                                 game.state.cards[first.object_id].zone)
+                self.assertEqual("hand" if subject == "same" else "exile", game.state.cards[last.object_id].zone)
+                self.replay(game, load=True)
+
     def test_actual_sink_returns_uncounterable_spell_and_spell_copy_with_exact_replay(self):
         for copy in (False, True):
             with self.subTest(copy=copy):

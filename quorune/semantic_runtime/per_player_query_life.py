@@ -1,8 +1,10 @@
 """Read all public quantities before a canonical life batch can prepare changes."""
 from ..life_state import LifeChange
+from ..live_battlefield_quantities import current_live_battlefield_count
 from ..per_player_query_life_model import (
     PerPlayerQueryLifeLossSpec,BoundPerPlayerLifeLoss,PlayerLifeLossRelation,
     BOUND_PER_PLAYER_QUERY_LIFE_KIND,PoisonCounterThresholdLifeLoss,TurnLifeLossHistory,
+    OPPONENT_DIRECT_ATTACKER_COUNT_VERSION,
 )
 from ..rules.turn_life_loss_recovery import current_turn_life_loss_by_player
 from .context import ReadOnlyRulesQuery
@@ -26,6 +28,8 @@ def resolve_per_player_query_life(host,value,item):
             quantity = history_amounts[player]
         elif isinstance(spec.amount, PoisonCounterThresholdLifeLoss):
             quantity = host.state.players[player].poison
+        elif spec.schema_version == OPPONENT_DIRECT_ATTACKER_COUNT_VERSION:
+            quantity = current_live_battlefield_count(host, player, spec.amount)
         else:
             quantity = resolve_public_query_amount(host, spec.amount.to_dict(), item, query_player=player)
         loss = spec.life_loss_for_quantity(quantity)

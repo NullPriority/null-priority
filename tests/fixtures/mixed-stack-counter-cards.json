@@ -3,6 +3,8 @@
   "fixture_kind": "public_exact-list_card_data",
   "source": "Pinned mixed-domain counter originals and normally admitted native spell, activated, triggered, replicate, additional-cost and hybrid-payment controls.",
   "cards": [
+    {"cmc":7.0,"color_identity":["U"],"colors":["U"],"defense":null,"keywords":["Ward","Channel"],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"not_legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"legal","paupercommander":"legal","penny":"not_legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"legal","tlr":"not_legal","vintage":"legal"},"loyalty":null,"mana_cost":"{5}{U}{U}","name":"Mirrorshell Crab","oracle_id":"cd727e02-5064-4b89-9398-e3cc4463ba56","oracle_text":"Ward {3} (Whenever this creature becomes the target of a spell or ability an opponent controls, counter it unless that player pays {3}.)\nChannel — {2}{U}, Discard this card: Counter target spell or ability unless its controller pays {3}.","power":"5","produced_mana":[],"released_at":"2022-02-18","toughness":"7","type_line":"Artifact Creature — Crab"},
+    {"cmc":2.0,"color_identity":["U"],"colors":["U"],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"not_legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"legal","paupercommander":"legal","penny":"legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{1}{U}","name":"Revolutionary Rebuff","oracle_id":"879c8663-5058-4998-9a59-f2e9ea8914dc","oracle_text":"Counter target nonartifact spell unless its controller pays {2}.","power":null,"produced_mana":[],"released_at":"2016-09-30","toughness":null,"type_line":"Instant"},
     {
       "oracle_id": "16c39265-72d9-4c86-a961-8dd38ff9adcd",
       "name": "Consign to Memory",
@@ -1209,6 +1211,9 @@
     }
   ],
   "rulings": [
+    {"comment":"Discarding the card is part of the cost to activate a channel ability.","oracle_id":"cd727e02-5064-4b89-9398-e3cc4463ba56","published_at":"2022-02-18","source":"wotc"},
+    {"comment":"If a channel ability requires a target, you may not activate it without a target just to discard the card.","oracle_id":"cd727e02-5064-4b89-9398-e3cc4463ba56","published_at":"2022-02-18","source":"wotc"},
+    {"comment":"If a player casts a spell that targets multiple permanents their opponent controls with ward, each of those ward abilities will trigger. If that player doesn't pay for all of them, the spell will be countered.","oracle_id":"cd727e02-5064-4b89-9398-e3cc4463ba56","published_at":"2022-02-18","source":"wotc"},
     {
       "oracle_id": "16c39265-72d9-4c86-a961-8dd38ff9adcd",
       "published_at": "2024-06-07",

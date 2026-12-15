@@ -1,0 +1,364 @@
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-block-end: 1px solid #3f5866;
+  background: #112631;
+}
+
+.seats, .panels {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
+.seats { flex: 1 1 auto; }
+.seats > :is(button, .out) { flex: 1 1 0; }
+.panels { justify-content: flex-end; }
+
+.controls button, .out {
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 1px solid #63818c;
+  border-radius: 5px;
+  background: #162e39;
+  color: #ebf1f1;
+  font: 650 12px/1.2 system-ui, sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.controls button:hover:not(:disabled), .controls button:active:not(:disabled) {
+  transform: none;
+  background: #234452;
+  color: #f7fffc;
+}
+.controls button[aria-pressed="true"] { background: #1c3741; color: #ffedcf; }
+.controls button[aria-pressed="true"], .controls button[aria-expanded="true"] {
+  border-color: #edc88b;
+  box-shadow: inset 0 -2px #edc88b;
+}
+
+.controls button:focus-visible { outline: 2px solid #ffdb99; outline-offset: 2px; }
+
+.seats button[data-eligible-seat] { position: relative; }
+.seats button[data-eligible-seat]::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+  background: #69e1fb;
+  outline: 1px solid #081c26;
+}
+.seats button[data-eligible-seat="payment"]::after { background: #ffda77; }
+.seats button[data-eligible-seat="attacker"]::after { background: #ffb675; }
+.seats button:is([data-eligible-seat="blocker"],[data-eligible-seat="defender"])::after { background: #83ecd1; }
+@media (forced-colors: active) {
+  .seats button[data-eligible-seat]::after { outline: 2px solid Highlight; }
+}
+.seats button, .out {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 600px) {
+  .seats, .panels { flex-basis: 100%; }
+  .panels > button { flex: 1 1 0; }
+}
+
+.glyph { display: none; }
+
+/* 44px per control. Spectators have three tools and no hand. */
+@media (min-width: 308px) and (max-width: 600px) {
+  .controls { flex-wrap: nowrap; gap: 0; padding: 2px 0; }
+  .seats, .panels { flex: 1 1 auto; gap: 0; }
+  .controls :is(button, .out) { min-width: 44px; padding: 0; border-color: transparent; }
+  .seats button, .out { display: grid; justify-items: center; align-content: center; gap: 0; }
+  .seats strong { color: #a2bbcc; font-size: 10px; }
+  .seats button span { font-size: 15px; }
+  .seats button[aria-pressed="true"] strong { color: #ffd28f; }
+  .panels { flex: none; }
+  .panels button { width: clamp(44px, 11.8vw, 63px); }
+  .panelName { display: none; }
+  .glyph { display: grid; justify-items: center; gap: 2px; font-size: 10px; }
+  .glyph svg { color: #b3d8dd; }
+}
+
+@media (min-width: 308px) and (max-width: 351px) {
+  .controls:has(.panels > :nth-child(4)) :is(.seats,.panels) button,
+  .controls:has(.panels > :nth-child(4)) .out {
+    min-width: 0;
+    width: 12.5vw;
+  }
+}
+
+:global([data-player-pair]) .controls {
+  gap: 4px;
+  flex-wrap: nowrap;
+  padding: 1px 3px;
+}
+:global([data-player-pair]) .controls .seats,
+:global([data-player-pair]) .controls .panels {
+  flex: none;
+  gap: 1px;
+}
+:global([data-player-pair]) .controls :is(.panels,.seats) > :is(button,.out) {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-width: 44px;
+  width: clamp(44px, 7vw, 72px);
+  min-height: 44px;
+  gap: 1px;
+  padding: 0;
+  border: 0;
+}
+:global([data-player-pair]) .controls .seats strong { color: #b2cde0; font-size: 11px; }
+:global([data-player-pair]) .controls .seats button span { font-size: 15px; }
+:global([data-player-pair]) .controls .panelName { display:none; }
+:global([data-player-pair]) .controls .glyph { display:grid; justify-items:center; gap:2px; font-size:10px; }
+:global([data-player-pair]) .controls [data-compact-stack] {
+  position: relative;
+  inset: auto;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+  flex: 1 1 0;
+}
+:global([data-player-pair]) .controls [data-compact-stack] button {
+  padding-inline: 4px;
+  border: 0;
+  gap: 3px;
+  font-size: 12px;
+}
+@media (max-width: 680px) {
+  :global([data-player-pair]) .controls [data-compact-stack] button { font-size: 11px; }
+  :global([data-player-pair]) .controls [data-compact-stack] button svg { display: none; }
+}
+
+@media (forced-colors: active) {
+  .controls { background: Canvas; border-color: CanvasText; }
+  .controls button { border-color: ButtonText; background: ButtonFace; color: ButtonText; }
+  .controls button[aria-pressed="true"], .controls button[aria-expanded="true"] {
+    color: HighlightText;
+    background: Highlight;
+    border-color: Highlight;
+    box-shadow: none;
+  }
+  .controls button:focus-visible { outline-color: Highlight; }
+  .out { color: GrayText; background: Canvas; border-color: GrayText; }
+}
+
+.zones {
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+  color: #eff5f5;
+}
+
+.zones > section + section { margin-top: 12px; }
+.zones h2 { margin: 0 0 6px; font-size: 14px; }
+.zones > section > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.zones button { min-width: 0; min-height: 44px; text-align: start; }
+
+@media (forced-colors: active) {
+  .zones { color: CanvasText; }
+  .zones button { border-color: ButtonText; background: ButtonFace; color: ButtonText; }
+}
+
+:global(.game-shell[data-tabletop]:has([data-decision-presentation="wide-dock"] > .adaptive-decision-surface[open])) .panels {
+  display: none;
+}
+
+@media (min-width:352px) and (max-width:650px) {
+  .controls { background:#0c1c25; padding:0; flex-wrap:nowrap; gap:0; }
+  .controls :is(button, .out) { min-height:44px; border:0; border-radius:0; background:transparent; }
+  .controls button[aria-pressed="true"], .controls button[aria-expanded="true"] {
+    box-shadow:none; border:0; background:#182f3a;
+  }
+  .seats button > strong { font-size:11px; line-height:14px; }
+  .seats button[aria-pressed="true"] > strong { color:#edc88b; }
+  .seats button > span { color:#f1eee6; line-height:18px; font-size:16px; }
+  .seats button[aria-pressed="true"] { box-shadow:inset 0 -2px #d5ae69; }
+  .panels { border-inline-start:1px solid #354750; }
+  .glyph { color:#bed0d6; gap:1px; }
+  .glyph svg { width:17px; height:17px; }
+  .controls button:focus-visible { outline-offset:-3px; }
+}
+
+/* Landscape moves the board tools into the seat row. */
+:global([data-player-pair]) .controls [data-player-tools] {
+  position: static;
+  flex: 1;
+  max-width: none;
+  justify-content: center;
+  gap: 2px;
+  flex-wrap: nowrap;
+}
+:global([data-player-pair]) .controls [data-compact-stack] + [data-player-tools] { flex: none; }
+:global([data-player-pair]) .controls [data-compact-stack] + [data-player-tools] :global(.meridian-board-controls) [data-board-tool="stack"] {
+  display: none;
+}
+:global([data-player-pair]) .controls [data-player-tools] :global(.meridian-board-controls) {
+  flex-wrap: nowrap;
+  gap: 3px;
+}
+:global([data-player-pair]) .controls [data-player-tools] :global(.meridian-board-controls) button[data-board-tool] {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  color: var(--accent);
+}
+:global([data-player-pair]) .controls [data-player-tools] [data-board-tool] > span { display:none; }
+:global([data-player-pair]) .controls [data-player-tools] [data-board-tool] > svg { display:block; }
+
+/* The action dock is a sibling of the compact play area. */
+:global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair] [data-meridian-rail][data-meridian-sheet])
+  > :global(.table-bottom-dock):has([data-meridian-action-cluster]) {
+  visibility: hidden;
+  pointer-events: none;
+}
+/* The hand remains available by explicit focus during a field-only
+   ability. Clipping its wrapper also removes its invisible pointer area. */
+:global([data-tucked-hand]:not([data-peek]) [data-testid="tabletop-hand"]) {
+  clip-path: inset(50%);
+}
+/* An ability uses the opposite edge of the table. Never take its height
+   out of the projected board while the player is choosing a payment. */
+:global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair]) > :global(.table-bottom-dock:not(.spectator)):has(:global(.decision-dock[data-decision-presentation="inline"] [data-ability])) {
+  position: absolute;
+  inset: auto 4px max(4px, env(safe-area-inset-bottom)) auto;
+  width: min(39vw, 328px);
+  min-height: 0;
+  max-height: calc(100dvh - 104px);
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  --meridian-actions: calc(100dvh - 104px);
+}
+/* During a field choice the hand is idle. Reserve its strip for the
+   instructions and confirmation so both boards remain reachable. */
+:global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair]) > :global(.table-bottom-dock:not(.spectator)):has(:global(.decision-dock[data-decision-presentation="inline"] form[data-ability]:not(.x-target-draft))):not(:has(:global(.contextual-fields), :global(.adaptive-choice-body:not(:empty)))) {
+  width: min(calc(100% - 8px), 722px);
+  height: 88px;
+  --meridian-actions: 88px;
+  overflow: hidden;
+}
+:global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair]) :global(.decision-dock[data-decision-presentation="inline"] form[data-ability]:not(.x-target-draft):not(:has(.contextual-fields, .adaptive-choice-body:not(:empty)))) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(142px, 28%);
+  align-items: stretch;
+  min-height: 0;
+  max-height: 88px;
+  gap: 2px;
+}
+:global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair]) :global(.decision-dock form[data-ability]:not(.x-target-draft):not(:has(.contextual-fields, .adaptive-choice-body:not(:empty))) > :is(footer,.choice-submit-row)) {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 3px;
+  padding: 3px;
+}
+:global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair]) :global(.decision-dock form[data-ability] :is(.public-draft-fields,.ability-overview)) {
+  margin: 0;
+  padding: 4px 8px;
+  overflow: auto;
+}
+:global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair]) :global(.decision-dock form[data-ability] .ability-summary) {
+  font-size: 13px;
+  line-height: 1.2;
+  gap: 2px;
+}
+:global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair]) :global(.decision-dock form[data-ability] .ability-costs) {
+  border: none;
+  padding-block-start: 0;
+}
+:global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair]) :global(.decision-dock form[data-ability] .ability-selection) {
+  font-size: 12px;
+  margin: 1px 0 0;
+}
+:global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair]) :global(.decision-dock form[data-ability] .ability-description) {
+  gap: 2px;
+}
+/* In portrait the confirmation occupies the full width of the existing
+   controls so a long name doesn't lift it over the selected creature. */
+:global(.game-shell[data-tabletop]):has([data-compact-table]:not([data-player-pair])) :global(.ability-review[open]) {
+  inset: auto 4px max(4px, env(safe-area-inset-bottom)) auto;
+  width: min(calc(100% - 8px), 440px);
+  border-radius: 8px;
+  padding: .52em .66em;
+}
+:global(.game-shell[data-tabletop]):has([data-tucked-hand]) :global(.ability-review[open]) {
+  font-size: 13px;
+}
+:global(.game-shell[data-tabletop]):has([data-tucked-hand]) :global(.ability-review-actions) {
+  margin-top: .42em;
+}
+/* A short landscape confirmation shares the field prompt's strip.
+   Keep the source, selected objects and actions visible together. */
+:global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair]) :global(.ability-review[open]) {
+  inset: auto 4px 4px auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(104px, 21%);
+  grid-template-rows: repeat(2, minmax(0, auto));
+  align-items: center;
+  column-gap: 10px;
+  width: min(calc(100% - 8px), 722px);
+  max-height: calc(100dvh - 100px);
+  padding: 5px 7px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+:global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair]) :global(.ability-review[open] .ability-summary) {
+  grid-area: 1 / 1 / 3 / 2;
+  font-size: 12px;
+  gap: 2px;
+}
+:global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair]) :global(.ability-review[open] .ability-receipt) {
+  grid-column: 2;
+  align-self: center;
+  padding: 2px 0 2px 7px;
+  border-inline-start: 1px solid #536b71;
+}
+:global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair]) :global(.ability-review[open] .ability-review-actions) {
+  grid-area: 1 / 3 / 3 / 4;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  margin: 0;
+}
+:global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair]) :global(.ability-review[open] .ability-review-actions button) {
+  min-height: 38px;
+}
+:global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair]) > :global(.table-bottom-dock):has(:global(.decision-dock[data-decision-presentation="wide-dock"])) {
+  position: absolute;
+  inset: auto 0 0;
+  min-height: 0;
+}
+:global(.game-shell[data-tabletop]):has([data-meridian-frame][data-player-pair]) {
+  --paired-actions: clamp(182px, 26vw, 246px);
+}
+/* Size the paired controls, but let the waiting-seat rule clip its
+   inactive dialog so it can't extend the document below the table. */
+:global(.game-shell[data-tabletop]):has([data-player-pair]) > :global(.table-bottom-dock:not(.spectator)):has([data-meridian-block-controls]):not(:has([role="alert"])),
+:global(.game-shell[data-tabletop]):has([data-player-pair]) > :global(.table-bottom-dock:not(.spectator)):has([data-meridian-action-cluster]):not(:has([data-testid="meridian-waiting-action"])) {
+  position: absolute;
+  inset: auto 4px max(4px, env(safe-area-inset-bottom)) auto;
+  width: calc(var(--paired-actions) - 8px);
+  padding: 0;
+  border: 0;
+  min-height: 0;
+  overflow: visible;
+}

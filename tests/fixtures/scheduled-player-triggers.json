@@ -1,5 +1,6 @@
 {
   "cards": [
+    {"oracle_id": "d85aa59b-c6aa-4b2f-885c-59d6e5e6e8b9", "name": "Braids, Cabal Minion", "mana_cost": "{2}{B}{B}", "type_line": "Legendary Creature — Human Minion", "oracle_text": "At the beginning of each player's upkeep, that player sacrifices an artifact, creature, or land of their choice.", "power": "2", "toughness": "2", "loyalty": null, "defense": null, "layout": "normal", "released_at": "2021-06-18", "cmc": 4.0, "colors": ["B"], "color_identity": ["B"], "keywords": [], "produced_mana": [], "legalities": {"alchemy": "not_legal", "brawl": "not_legal", "commander": "legal", "competitivebrawl": "not_legal", "duel": "legal", "future": "not_legal", "gladiator": "not_legal", "historic": "not_legal", "legacy": "legal", "modern": "legal", "oathbreaker": "legal", "oldschool": "not_legal", "pauper": "not_legal", "paupercommander": "not_legal", "penny": "legal", "pioneer": "not_legal", "predh": "legal", "premodern": "legal", "standard": "not_legal", "standardbrawl": "not_legal", "timeless": "not_legal", "tlr": "not_legal", "vintage": "legal"}},
     {
       "cmc": 3.0,
       "color_identity": [
@@ -285,6 +286,7 @@
   ],
   "fixture_kind": "public_exact-list_card_data",
   "rulings": [
+    {"oracle_id": "d85aa59b-c6aa-4b2f-885c-59d6e5e6e8b9", "source": "wotc", "published_at": "2016-06-08", "comment": "At the beginning of your upkeep, triggered abilities you control will resolve after triggered abilities your opponents control. If an opponent controls Braids and you control a triggered ability that puts a permanent onto the battlefield, you won't be able to sacrifice that permanent to satisfy Braids's ability."},
     {
       "comment": "The loss of life from targeting this card does not work until after this card enters, so you can counter it without losing life.",
       "oracle_id": "b9e61e68-9dc8-4295-95dc-dd66a0907c8c",

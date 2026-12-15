@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from itertools import combinations_with_replacement, product
 import re
 
+from .native_rules import native
+from .replacement.immutable import thaw_value
 from .target_controller_reference import (
     TARGET_CONTROLLER_INFORMATION_KIND, controller_reference_index, target_controller_reference,
 )
@@ -74,11 +76,15 @@ class FixedRepeatableModeChoices:
     schema_version: int = 1
 
     def __post_init__(self):
-        if (type(self.schema_version) is not int or self.schema_version != 1
+        modes_by_version = {
+            1: ("mode_1", "mode_2", "mode_3"),
+            2: ("mode_1", "mode_2", "mode_3", "mode_4"),
+        }
+        if (type(self.schema_version) is not int or self.schema_version not in modes_by_version
                 or type(self.count) is not int or self.count != 3
                 or not isinstance(self.mode_ids, (list, tuple))
-                or tuple(self.mode_ids) != ("mode_1", "mode_2", "mode_3")):
-            raise ValueError("The exact repeatable choice requires three selections from three printed modes")
+                or tuple(self.mode_ids) != modes_by_version[self.schema_version]):
+            raise ValueError("The exact repeatable choice requires three selections from its versioned printed modes")
         object.__setattr__(self, "mode_ids", tuple(self.mode_ids))
 
     def to_dict(self):
@@ -91,7 +97,7 @@ class FixedRepeatableModeChoices:
         return cls(value["mode_ids"], value["count"], value["schema_version"])
 
     def validate_schema(self, schema):
-        _validate_repeatable_mode_schema(schema, self.mode_ids)
+        _validate_repeatable_mode_schema(schema, self.mode_ids, allow_immediate_blink=True)
 
     def available_choices(self):
         return tuple(combinations_with_replacement(self.mode_ids, self.count))
@@ -134,23 +140,27 @@ def _selected_mode_schema(schema, instances, *, marker):
         definition = deepcopy(dict(schema["modes"][mode]))
         if definition["groups"] and alias != mode:
             definition["groups"][0]["id"] = f"{alias}_target_1"
+        if alias != mode and marker == REPEATABLE_MODE_SELECTION_FIELD and _has_persistent_binding(definition["effects"]):
+            exile, returning = definition["effects"]
+            binding = native.native_repeatable_blink_binding(alias, exile["binding_id"])
+            definition["effects"] = [{**exile, "binding_id": binding}, {**returning, "binding_id": binding}]
         modes[alias] = definition
     count = len(instances)
     return {"mode_count": count, "min_modes": count, "max_modes": count, "modes": modes, marker: True}
 
 
-def _validate_repeatable_mode_schema(schema, mode_ids):
+def _validate_repeatable_mode_schema(schema, mode_ids, *, allow_immediate_blink=False):
     if (not isinstance(schema, Mapping) or set(schema) != {"mode_count", "min_modes", "max_modes", "modes"}
             or any(type(schema[key]) is not int for key in ("mode_count", "min_modes", "max_modes"))
-            or (schema["mode_count"], schema["min_modes"], schema["max_modes"]) != (1, 1, 3)
+            or (schema["mode_count"], schema["min_modes"], schema["max_modes"]) != (1, 1, len(mode_ids))
             or not isinstance(schema["modes"], Mapping) or tuple(schema["modes"]) != mode_ids):
-        raise ValueError("Repeatable mode selection requires its complete three-mode definition")
+        raise ValueError("Repeatable mode selection requires its complete versioned modal definition")
 
-    _validate_mode_branches(schema)
+    _validate_mode_branches(schema, allow_immediate_blink=allow_immediate_blink)
 
 
 
-def _validate_mode_branches(schema):
+def _validate_mode_branches(schema, *, allow_immediate_blink):
     for mode, definition in schema["modes"].items():
         if not isinstance(definition, Mapping) or set(definition) != {"groups", "effects", "mechanics"}:
             raise ValueError("Each repeatable mode needs a closed standalone target plan")
@@ -162,7 +172,18 @@ def _validate_mode_branches(schema):
                                or groups[0]["count"] != 1 or groups[0].get("up_to"))):
             raise ValueError("Repeatable modes support a single required slot or no target")
         if _has_persistent_binding(definition["effects"]):
-            raise ValueError("Repeatable modes require independent result bindings")
+            if not allow_immediate_blink or not groups or not _repeatable_blink_pair(definition["effects"], groups[0], mode):
+                raise ValueError("Repeatable modes require independent result bindings")
+
+
+def _repeatable_blink_pair(effects, group, mode):
+    from .linked_exile_return_model import LinkedExileReturnSpec
+
+    expected_group = {"zones": ["battlefield"], "categories": ["permanent"], "types_none": ["land"],
+                      "count": 1, "id": f"{mode}_target_1"}
+    return native.native_repeatable_blink_pair_is_closed(
+        thaw_value(effects), thaw_value(group), expected_group, LinkedExileReturnSpec(tapped=True).to_dict(),
+    )
 
 def _has_persistent_binding(value):
     if isinstance(value, Mapping):

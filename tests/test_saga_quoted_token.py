@@ -23,6 +23,7 @@ class SagaQuotedTokenTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database(
             [ROOT / "tests/fixtures" / name for name in (
                 "bound-effect-program-cards.json", "coming-of-galactus-pinned-cards.json",
+                "summon-fat-chocobo-cards.json",
             )], path,
         )
         cls.db = CardDatabase(path)
@@ -73,6 +74,49 @@ class SagaQuotedTokenTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("graveyard", game.state.cards[opponent.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[own.object_id].zone)
         self.replay(game, load=True)
+
+    def test_printed_named_chapter_creates_a_token_that_gains_power_from_an_actual_land(self):
+        game = self.session(38010011)
+        saga = self.add(game.engine, "Summon: Fat Chocobo", zone="hand")
+        land = self.add(game.engine, "Generic Bound Plains", zone="hand", ref="wark-land")
+        bystander = self.add(game.engine, "Generic Bound Commander", ref="wark-bystander")
+        self.assert_closed(game, saga)
+        self.prepare(game, mana={"G": 5})
+        self.checkpoint(game)
+        self.cast(game, "A", saga)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, game.state.cards[saga.object_id].counters["lore"])
+        token, = (card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield")
+        self.assertEqual((2, 2), tuple(game.engine._numeric_stat(token.object_id, stat)
+                                       for stat in ("power", "toughness")))
+
+        self.priority(game, "A")
+        offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        land_offer = next(row for row in offers if row.get("card") == land.ref and row.get("kind") != "cast")
+        acted = game.act("pilot:A", {"action_id": land_offer["id"]})
+        self.assertTrue(acted.ok, acted.summary)
+        self.assertEqual(1, self.trigger_count(game, token))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((3, 2), tuple(game.engine._numeric_stat(token.object_id, stat)
+                                       for stat in ("power", "toughness")))
+        self.assertEqual(2, game.engine._numeric_stat(bystander.object_id, "power"))
+        self.replay(game, load=True)
+
+    def test_printed_named_chapter_keeps_its_typed_recurring_token_ability(self):
+        record = self.db.lookup("Summon: Fat Chocobo", fuzzy=False)
+        for profile in ("traditional", "commander_duel", "commander_review"):
+            with self.subTest(profile=profile):
+                options = {"capability_registry": self.registry, "capability_profile": profile}
+                ir = compile_oracle_card(record, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                chapter, = (node for node in ir.faces[0].nodes if node.event == "saga.chapter.1")
+                token_effect, = chapter.effects
+                self.assertEqual("create_token", token_effect["op"])
+                self.assertIn("ability_fragments", token_effect["characteristics"])
+                with patch("quorune.compiler.saga_chapter_grants.without_ability_word_label", side_effect=lambda line: line):
+                    mutant = compile_oracle_card(record, **options)
+                self.assertTrue(any("Wark" in residual.text for residual in mutant.material_residuals))
 
     def test_removed_saga_token_carrier_leaves_the_original_last_chapter_unresolved(self):
         record = self.db.lookup("The Coming of Galactus", fuzzy=False)

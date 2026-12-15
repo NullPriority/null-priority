@@ -34,6 +34,7 @@ from .creature_power_damage import (
     occurrence_power_trigger_context,
 )
 from .errors import GameRuleError
+from .rules.linked_play_damage import play_trigger_context
 from .granted_activation_model import GRANTING_ATTACHMENT_PAYMENT_FIELD
 from .increment_model import CONDITION_FIELD as INCREMENT_CONDITION_FIELD
 from .continuous_conditions import (
@@ -85,7 +86,7 @@ from .spell_history_transform import (
     SPELL_HISTORY_TRANSFORM_CONDITION_FIELD,
     SPELL_HISTORY_TRANSFORM_COVERAGE,
     SpellHistoryTransformError,
-    spell_history_transform_condition_holds,
+    upkeep_transform_condition,
 )
 from .semantic_runtime.ability_fragments import fragments_from_descriptors
 from .trigger_processing import (
@@ -221,6 +222,12 @@ def semantic_event_value(
 
 
 def _entry_condition_actual(host, field, condition, *, source, context):
+    from .rules.noncast_entry_illusion_copy import CONDITION_FIELD as NONCAST_ENTRY_COPY
+
+    if field == NONCAST_ENTRY_COPY:
+        from .rules.entry_cast_information import entry_condition_actual
+        return entry_condition_actual(host, field, condition, source=source, context=context)
+
     from .rules.unpaid_creature_entry import GRAVEYARD_COPY_CONDITION, graveyard_copy_condition_actual
     from .rules.nonhand_cast_entry_haste import CONDITION as ENTRY_HASTE_CONDITION
 
@@ -246,6 +253,11 @@ def _semantic_condition_actual(
         raise GameRuleError("Semantic event condition requires a field")
     from .rules.chosen_creature_departure import LINKED_CREATURE_CONDITION, chosen_creature_departure_matches
 
+    if field == "played_type_matches_linked_exile":
+        from .rules.linked_play_damage import matches
+
+        pair = condition["value"]
+        return pair if matches(host, source.object_id, source.logical_object_id, pair, context) else None
     if field == LINKED_CREATURE_CONDITION:
         return chosen_creature_departure_matches(source, context)
     from .rules.transform_opponent_win import FIELD as TRANSFORM_OPPONENT_LOST_FIELD, chosen_transform_opponent_lost
@@ -332,15 +344,9 @@ def _semantic_condition_actual(
             return death_return_condition_holds(counters, str(counter or ""))
         except DeathReturnError as exc:
             raise GameRuleError(str(exc)) from exc
-    if field == SPELL_HISTORY_TRANSFORM_CONDITION_FIELD:
+    if field in {"controller_upkeep_each_life_at_most_ten", SPELL_HISTORY_TRANSFORM_CONDITION_FIELD}:
         try:
-            return spell_history_transform_condition_holds(
-                host.state.turn_history,
-                current_turn_sequence=host.state.turn_sequence,
-                source=source,
-                context=context,
-                mode=condition.get("mode"),
-            )
+            return upkeep_transform_condition(host, source, condition, context)
         except SpellHistoryTransformError as exc:
             raise GameRuleError(str(exc)) from exc
     from .rules.combat_enchantment_copy import CONDITION as COMBAT_COPY_CONDITION, condition_actual as combat_copy_condition
@@ -549,6 +555,10 @@ def semantic_intervening_condition_matches(
 
     from .rules.linked_landfall_play import EXPLORE_SETTLE_CAPABILITY, exploration_links
 
+    from .rules.linked_play_damage import matches, reader_pair
+
+    if pair := reader_pair(program):
+        return matches(host, source_object_id, context.get("source_logical_object_id"), pair, context)
     if EXPLORE_SETTLE_CAPABILITY in program.capability_dependencies:
         return bool(exploration_links(host,source_object_id or getattr(source,"object_id",None),
                                       context.get("source_logical_object_id")))
@@ -947,6 +957,7 @@ def _semantic_trigger_context(
         host, source, program, event, active_zone, source_characteristics)
     from .rules.nonhand_cast_entry_haste import CONDITION as ENTRY_HASTE_CONDITION
     from .rules.loyalty_permission_programs import LOYALTY_ABSENCE_FIELD
+    from .rules.noncast_entry_illusion_copy import CONDITION_FIELD as NONCAST_ENTRY_COPY
 
     _matches, _self_event, selected_condition = _selected_event_subscription(
         program,
@@ -955,7 +966,7 @@ def _semantic_trigger_context(
     stack_context = {
         "event": event,
         **copy.deepcopy(dict(context)),
-        **linked_receiving_player_context(host, source, program, event),
+        **linked_receiving_player_context(host, source, program, event, context),
         **event_counter_recipient_context(program,event,context),
         **trigger_attachment_context(host.state.cards, source, program),
         "source_zone": active_zone,
@@ -978,6 +989,7 @@ def _semantic_trigger_context(
             ) or counted_public_trigger_coverage(selected_condition)
             or _condition_mentions_field(selected_condition, ENTRY_HASTE_CONDITION)
             or _condition_mentions_field(selected_condition, LOYALTY_ABSENCE_FIELD)
+            or _condition_mentions_field(selected_condition, NONCAST_ENTRY_COPY)
             else {}
         ),
         **(
@@ -986,7 +998,10 @@ def _semantic_trigger_context(
             else {}
         ),
     }
-    from .rules.departure_counter_copy import DEPARTURE_COUNTER_COPY_MECHANIC, DEPARTURE_COUNTERS, DEPARTURE_HAS_COUNTERS
+    from .rules.departure_counter_copy import (
+        DEPARTURE_COUNTER_COPY_MECHANIC, DEPARTURE_COUNTERS, DEPARTURE_HAS_COUNTERS,
+        DEPARTURE_MUTAGEN_CAPABILITY, DEPARTURE_PLUS_COUNT,
+    )
     from .rules.departure_counter_transfer import DEPARTURE_COUNTER_SNAPSHOT_FIELD, DEPARTURE_COUNTER_TRANSFER_COVERAGE
     from .rules.treasure_paid_cast import CAPABILITY as TREASURE_PAID_CAST_CAPABILITY
     from .rules.amass_capability_shapes import CAST_AMASS_CAPABILITY
@@ -1003,6 +1018,8 @@ def _semantic_trigger_context(
     if DEPARTURE_COUNTER_COPY_MECHANIC not in program.coverage:
         stack_context.pop(DEPARTURE_COUNTERS, None)
         stack_context.pop(DEPARTURE_HAS_COUNTERS, None)
+    if DEPARTURE_MUTAGEN_CAPABILITY not in program.capability_dependencies:
+        stack_context.pop(DEPARTURE_PLUS_COUNT, None)
     if 'cipher_grant' in program.provenance:
         stack_context['cipher_grant'] = copy.deepcopy(program.provenance['cipher_grant'])
     from .rules.state_triggers import state_trigger_context
@@ -1063,6 +1080,10 @@ def _semantic_trigger_context(
             )
         except DeathReturnError as exc:
             raise GameRuleError(str(exc)) from exc
+    return _seal_trigger_history_context(context, host, program, active_zone, event, source, source_characteristics, stack_context)
+
+
+def _seal_trigger_history_context(context, host, program, active_zone, event, source, source_characteristics, stack_context):
     if any(
         effect.get("op") == "offer_modular_counter_transfer"
         for effect in program.effects
@@ -1088,6 +1109,9 @@ def _semantic_trigger_context(
     from .rules.trigger_source_information import trigger_result_source_information
     stack_context.update(trigger_result_source_information(host, source=source, program=program,
         event=event, stack_context=stack_context, occurrence_context=context, source_characteristics=source_characteristics, active_zone=active_zone))
+    from .rules.enchanted_player_graveyard_mill import capture_enchanted_player_mill_context
+
+    stack_context.update(capture_enchanted_player_mill_context(host.state, source, program))
     return stack_context
 
 
@@ -1228,7 +1252,10 @@ def _new_semantic_trigger_item(host, *, source, program, event, context, active_
         stack_context.update(bind_departure_artifact_return_target(program, context))
         from .rules.death_toughness_return import bind_death_toughness_target
 
+        from .rules.lesser_mana_value_death_return import bind_target as bind_lesser_mana_value_death_target
+
         stack_context.update(bind_death_toughness_target(program, context))
+        stack_context.update(bind_lesser_mana_value_death_target(program, context))
         from .rules.owned_subtype_turn_death import capture_death_power_context
 
         stack_context.update(capture_death_power_context(host, program, event, context))
@@ -1259,7 +1286,7 @@ def _new_semantic_trigger_item(host, *, source, program, event, context, active_
     )
 
 
-def _source_may_observe_event(source, event, programs, *, context=None, characteristics=None):
+def _source_may_observe_event(source, event, programs, *, context=None, characteristics=None, entrant=None):
     """Retain sources with shared keywords or a potentially matching subscription."""
     if event == "permanent.enter" and is_evoked_annotation(source.annotations.get("evoked")):
         return True
@@ -1275,7 +1302,11 @@ def _source_may_observe_event(source, event, programs, *, context=None, characte
         if program.trust_level == "unresolved" or not isinstance(program.event, str):
             return True
         try:
-            matched, _, condition = _selected_event_subscription(program, event)
+            matched, self_only, condition = _selected_event_subscription(program, event)
+            # Apply the same self-only check as semantic_event_matches before
+            # evaluating global prohibitions or suspending the read frame.
+            if self_only and entrant is not None and entrant != source.ref:
+                continue
             if matched and not source_mana_tap_observer_mismatch(source, program, event, condition, context):
                 return True
         except (TypeError, ValueError, KeyError):
@@ -1310,7 +1341,8 @@ def _unrelated_copied_token_enter_observer(host, source, event, context) -> bool
     return True
 
 
-def _iter_event_observers(host, sources, event, read_programs, *, context=None, prevents=None, shared_reads=False):
+def _iter_event_observers(host, sources, event, read_programs, *, context=None, prevents=None,
+                          shared_reads=False, entrant=None):
     if event in {"card.drawn", "card.second_draw", DRAW_EXCEPT_FIRST_OWN_STEP_EVENT}:
         # Draw observers are read from the same committed state before any
         # trigger usage, pending control duration, or stack writes.
@@ -1318,7 +1350,8 @@ def _iter_event_observers(host, sources, event, read_programs, *, context=None, 
             observations = [(source, read_programs(source)) for source in sources]
         for source, (active_zone, characteristics, programs) in observations:
             if _source_may_observe_event(source, event, programs) and not (prevents and prevents(source, active_zone, characteristics)):
-                yield source, (active_zone, characteristics, programs)
+                with release_characteristic_reads(host):
+                    yield source, (active_zone, characteristics, programs)
         return
 
     remaining = iter(sources)
@@ -1327,7 +1360,7 @@ def _iter_event_observers(host, sources, event, read_programs, *, context=None, 
             for source in remaining:
                 active_zone, characteristics, programs = read_programs(source)
                 if _source_may_observe_event(
-                    source, event, programs, context=context, characteristics=characteristics,
+                    source, event, programs, context=context, characteristics=characteristics, entrant=entrant,
                 ):
                     prevented = prevents is not None and prevents(source, active_zone, characteristics)
                     break
@@ -1398,19 +1431,8 @@ def _no_registered_observers(host, event, sources) -> bool:
     if (event not in _REGISTERED_ONLY_EVENTS
             or getattr(host.semantics, "runtime_handler_compatibility_enabled", True)):
         return False
-    # The shared Evoke, Blitz, Prowess, and synthetic Cipher events are
-    # outside this set. Outside a pinned batch, use normal discovery.
-    from .characteristic_read_frames import read_pinned_trigger_events
-    from .native_observer_interest import registered_trigger_events, resolution_observers_possible
-
-    events = read_pinned_trigger_events(host.semantics, registered_trigger_events)
-    if events is None or event in events:
-        return False
-    return not resolution_observers_possible(host, event) and not any(
-        source.object_kind == "emblem" or source.permanent_composition is not None
-        or {"object_characteristics", "token_characteristics", "copy_overrides"} & source.annotations.keys()
-        for source in sources
-    )
+    from .native_observer_interest import no_observer_in_pinned_batch
+    return no_observer_in_pinned_batch(host, event, sources)
 
 
 def _event_source_reader(host, event, discovery_context, *, source_zones, source_characteristics):
@@ -1451,6 +1473,21 @@ def _event_source_reader(host, event, discovery_context, *, source_zones, source
     return read_programs
 
 
+def _event_observers(host, event, context, discovery_context, participation_sources, source_zones,
+                     source_characteristics, shared_reads):
+    read_programs = _event_source_reader(
+        host, event, discovery_context, source_zones=source_zones, source_characteristics=source_characteristics,
+    )
+    interest_context = discovery_context if event == SOURCE_MANA_TAP_EVENT and source_characteristics is None and source_zones is None else None
+    from .rules.trigger_participation_runtime import bind_trigger_observer_prevention
+    prevents = bind_trigger_observer_prevention(host, event, context, participation_sources, source_characteristics)
+    return _iter_event_observers(
+        host, participation_sources, event, read_programs, context=interest_context, prevents=prevents, shared_reads=shared_reads,
+        entrant=context.get("card") if event in {"permanent.enter", "creature.enter", "artifact.enter",
+                                                "land.enter", "enchantment.enter"} else None,
+    )
+
+
 def dispatch_semantic_event(
     host: TriggerDiscoveryHost,
     event: str,
@@ -1478,14 +1515,8 @@ def dispatch_semantic_event(
     participation_sources = _ordered_event_sources(host, sources, source_zones)
     if _no_registered_observers(host, event, participation_sources):
         return []
-    read_programs = _event_source_reader(
-        host, event, discovery_context, source_zones=source_zones, source_characteristics=source_characteristics,
-    )
-    interest_context = discovery_context if event == SOURCE_MANA_TAP_EVENT and source_characteristics is None and source_zones is None else None
-    from .rules.trigger_participation_runtime import bind_trigger_observer_prevention
-    prevents = bind_trigger_observer_prevention(host, event, context, participation_sources, source_characteristics)
-    source_programs = _iter_event_observers(
-        host, participation_sources, event, read_programs, context=interest_context, prevents=prevents, shared_reads=shared_reads,
+    source_programs = _event_observers(
+        host, event, context, discovery_context, participation_sources, source_zones, source_characteristics, shared_reads,
     )
     for source, (active_zone, characteristics, programs) in source_programs:
         evoke_item = _shared_evoke_trigger_item(host, source, event, context, characteristics=characteristics)
@@ -1534,21 +1565,12 @@ def dispatch_semantic_event(
                 continue
             from .rules.state_triggers import state_trigger_available
             if not state_trigger_available(host,source,program,trigger_batch):continue
-            match_context = discovery_context
-            occurrence_context = context
-            if event == "spell.cast" and source.object_kind == "emblem":
-                from .rules.emblem_cast_target_control import (
-                    CAPABILITY, ORIGINAL_TARGETS, capture_emblem_cast_permanent_targets,
-                )
-                if CAPABILITY in program.capability_dependencies:
-                    try:
-                        targets = capture_emblem_cast_permanent_targets(host, source, context)
-                    except (TypeError, ValueError) as exc:
-                        raise GameRuleError(str(exc)) from exc
-                    if not targets:
-                        continue
-                    occurrence_context = {**context, ORIGINAL_TARGETS: list(targets)}
-                    match_context = occurrence_context
+            match_context, occurrence_context = discovery_context, context
+            if event in {LAND_PLAY_EVENT, "spell.cast"}:
+                capture = play_trigger_context(host, source, program, event, context, discovery_context)
+                if capture is None:
+                    continue
+                match_context, occurrence_context = capture
             if not semantic_event_matches(
                 host,
                 program,

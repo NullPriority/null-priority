@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import "./game-menu.css";
 import { FullscreenToggle } from "./FullscreenToggle";
 import { BugReport } from "./BugReport";
@@ -18,7 +18,7 @@ export function BuildIdentity({ system }: { system: SystemStatus | null }) {
   </dl>;
 }
 
-export function GameMenu({ system, lifecycle, decision, move, disabled, priority, gameId, onConcede, quick, settings, children }: {
+export function GameMenu({ system, lifecycle, decision, move, disabled, priority, gameId, onConcede, quick, settings, children, summaryId }: {
   system: SystemStatus | null;
   lifecycle: GameLifecycle | null;
   decision?: string;
@@ -31,9 +31,24 @@ export function GameMenu({ system, lifecycle, decision, move, disabled, priority
   quick?: ReactNode;
   settings?: ReactNode;
   children?: ReactNode;
+  summaryId?: string;
 }) {
   const [section, setSection] = useState<"match" | "display" | "about">("match");
   const trigger = useRef<HTMLElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  useLayoutEffect(() => {
+    const item = trigger.current;
+    const bar = item?.closest<HTMLElement>(".game-shell[data-tabletop] .game-topbar");
+    if (!expanded || !bar || !item) return;
+    const owner = item.ownerDocument.defaultView!;
+    const place = () => item.parentElement?.style.setProperty("--meridian-menu-top",
+      Math.max(0, Math.ceil(bar.getBoundingClientRect().bottom) + 4) + "px");
+    const changes = new ResizeObserver(place);
+    changes.observe(bar);
+    owner.addEventListener("resize", place);
+    place();
+    return () => { changes.disconnect(); owner.removeEventListener("resize", place); };
+  }, [expanded]);
   const client = __QUORUNE_CLIENT_BUILD__;
   const server = system?.build ?? "Unavailable";
   const database = system?.card_data.database;
@@ -58,9 +73,7 @@ export function GameMenu({ system, lifecycle, decision, move, disabled, priority
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  return <details className="game-menu" onToggle={(event) => {
-    if (event.target === event.currentTarget && event.currentTarget.open) setSection("match");
-  }} onKeyDown={(event) => {
+  return <details className="game-menu" onToggle={event => setExpanded(event.currentTarget.open)} onKeyDown={(event) => {
     const disclosure = event.currentTarget;
     if (event.key !== "Escape" || event.defaultPrevented || !disclosure.open
       || !(event.target instanceof Node) || !disclosure.contains(event.target)) return;
@@ -69,7 +82,9 @@ export function GameMenu({ system, lifecycle, decision, move, disabled, priority
     disclosure.open = false;
     trigger.current?.focus({ preventScroll: true });
   }}>
-    <summary ref={trigger} data-testid="open-game-menu">Game menu</summary>
+    <summary id={summaryId} ref={trigger} data-testid="open-game-menu" onClick={event => {
+      if (!event.currentTarget.parentElement?.hasAttribute("open")) setSection("match");
+    }}>Game menu</summary>
     <div className="game-menu-panel">
       <div className="game-menu-tabs" role="group" aria-label="Game menu sections">
         {([["match", "Match"], ["display", "Table settings"], ["about", "About"]] as const).map(([value, text]) =>
@@ -136,4 +151,26 @@ export function GameMenuQuickActions({ showInspection, onInspect, onLog }: {
     <button type="button" className="secondary-button" data-testid="open-recent-activity" aria-haspopup="dialog"
       onClick={onLog}>Game log</button>
   </>;
+}
+
+export function OpponentBoardsControl({ seats, selected, onChange, onOpen }: {
+  seats: readonly string[];
+  selected: readonly string[];
+  onChange: (seat: string, checked: boolean) => void;
+  onOpen: () => boolean;
+}) {
+  return <details className="board-detach">
+    <summary>Detach boards</summary>
+    <div className="board-detach-options">
+      {seats.map(seat => <label key={seat} data-seat={seat}>
+        <input type="checkbox" checked={selected.includes(seat)} onChange={event => onChange(seat, event.currentTarget.checked)} />
+        Seat {seat}
+      </label>)}
+      <button type="button" disabled={!seats.some(seat => selected.includes(seat))} onClick={event => {
+        if (!onOpen()) return;
+        event.currentTarget.closest(".board-detach")?.removeAttribute("open");
+        event.currentTarget.closest(".game-menu")?.removeAttribute("open");
+      }}>Open detached boards</button>
+    </div>
+  </details>;
 }

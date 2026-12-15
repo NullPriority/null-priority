@@ -105,14 +105,19 @@ class SagaCounterProgressionTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.capabilities = load_default_capability_registry()
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
         cls.temporary.cleanup()
 
     def session(self, seed: int, *, players: int = 2):
-        return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, seed=seed, players=players,
+            prepared_rules_by_players=self.prepared_rules_by_players,
+        )
 
     @staticmethod
     def card(engine, owner: str, name: str) -> CardInstance:
@@ -898,6 +903,9 @@ class SagaCounterProgressionTests(unittest.TestCase):
         item = engine.state.pending_trigger_batches[-1].items[0]
         self.assertEqual("saga.chapter.1", engine.semantics.get(item.source_ability_id).event)
         self.assertIn(" — I — ", item.label)
+        for viewer in ("pilot:A", "pilot:B", "spectator"):
+            events = session.projector.event_page(viewer)["events"]
+            self.assertIn("Urza's Saga entered with 1 lore counter.", [event["summary"] for event in events])
         engine.state.pending_trigger_batches.clear()
         engine.state.stack.clear()
 

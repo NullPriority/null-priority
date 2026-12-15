@@ -1451,3 +1451,151 @@ class SourceExcludedPublicStatWithdrawalTests(SourceExcludedPublicStatNativeFixt
             self.assertIn("status:"+cap+":blocked",withdrawn.closure(deps[card.oracle_id],profile="commander_review").blockers)
         self.assertEqual("exact",compile_oracle_card(self.db.lookup("Isamaru, Hound of Konda"),
             capability_registry=withdrawn,capability_profile="commander_review").status)
+
+
+class EntryGroupCharacteristicTests(SourceExcludedPublicStatNativeFixture, unittest.TestCase):
+    """CR 603.5 and 611.2c. The choice and the affected set belong to resolution."""
+
+    def test_optional_group_applies_only_to_current_controlled_allies_and_replays(self):
+        from quorune.record import authoritative_state_hash
+
+        for index, (name, mana, keyword) in enumerate((
+            ("Highland Berserker", {"C": 1, "R": 1}, "first strike"),
+            ("Seascape Aerialist", {"C": 4, "U": 1}, "flying"),
+            ("Joraga Bard", {"C": 3, "G": 1}, "vigilance"),
+            ("Akoum Battlesinger", {"C": 1, "R": 1}, None),
+        )):
+            with self.subTest(name=name):
+                game = self.session(6112510 + index)
+                source = self.add(game.engine, name, zone="hand")
+                ally = self.add(game.engine, "Expedition Envoy", ref="controlled-ally")
+                foreign = self.add(game.engine, "Expedition Envoy", seat="B", ref="opposing-ally")
+                other = self.add(game.engine, "Grizzly Bears")
+                late = self.add(game.engine, "Expedition Envoy", ref="late-ally", zone="hand")
+                self.add(game.engine, "Plains")
+                self.assert_closed(game, source)
+                self.prepare(game, mana=mana)
+                self.checkpoint(game)
+                self.cast_for(game, "A", source)
+                self.resolve_top(game)
+                self.assertEqual(1, self.trigger_count(game, source))
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                game = self.replay(game, load=True)
+                command = {"action_id": "choose", "choice": "apply"}
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:B", command).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                self.settle(game)
+                self.cast_for(game, "A", late)
+                self.resolve_top(game)
+                self.assertEqual(1, self.trigger_count(game, source))
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                result = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
+                self.assertTrue(result.ok, result.summary)
+                self.settle(game)
+                for card in (source, ally, foreign, other, late):
+                    affected = card.object_id in {source.object_id, ally.object_id}
+                    if keyword:
+                        current = game.engine._effective_card_data(game.state.cards[card.object_id])
+                        self.assertEqual(affected, keyword in {k.casefold() for k in current["keywords"]})
+                    else:
+                        self.assertEqual((1 if card is source else 2) + int(affected), self.stats(game, card)[0])
+                self.replay(game, load=True)
+
+    def test_other_creature_group_excludes_source_across_controllers_and_replays(self):
+        for index, (name, mana, stats) in enumerate((
+            ("Harvester of Misery", {"C": 3, "B": 2}, (5, 4)),
+            ("Phyrexian Driver", {"C": 2, "B": 1}, (1, 1)),
+        )):
+            with self.subTest(name=name):
+                game = self.session(6112520 + index)
+                source = self.add(game.engine, name, zone="hand", ref="other-source")
+                bodies = self.group(game)
+                mercenaries = [
+                    self.add(game.engine, "Phyrexian Driver", seat=seat, ref="mercenary-" + seat)
+                    for seat in "AC"
+                ]
+                self.assert_closed(game, source)
+                self.prepare(game, mana=mana)
+                self.checkpoint(game)
+                self.cast_for(game, "A", source)
+                self.resolve_top(game)
+                self.assertEqual(1, self.trigger_count(game, source))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(stats, self.stats(game, source))
+                for card in bodies:
+                    self.assertEqual((4, 4) if index == 0 else (6, 6), self.stats(game, card))
+                for card in mercenaries:
+                    if index == 0:
+                        self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+                    else:
+                        self.assertEqual((2, 2), self.stats(game, card))
+                self.replay(game, load=True)
+
+
+class EntryGroupCompilerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.registry = load_default_capability_registry()
+
+    def compile(self, text):
+        from test_qualified_zone_event_queries import query_record
+
+        record = replace(query_record(text), type_line="Creature — Elf", power="2", toughness="2")
+        return compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+
+    def test_complete_subtype_clauses_keep_source_span_and_nearby_residuals(self):
+        prefix = "When this creature enters, "
+        other = "other Elf creatures get +2/-1 until end of turn."
+        optional = "Whenever this creature or another Elf you control enters, you may have Elf creatures you control gain flying until end of turn."
+        for text in (prefix + other, optional):
+            ir = self.compile(text)
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            node, = ir.faces[0].nodes
+            self.assertEqual(text, text[node.span.start:node.span.end])
+            self.assertIn("continuous.resolution.fixed_characteristics_until_end_of_turn", node.capability_dependencies)
+            effect, = node.effects
+            if text == optional:
+                self.assertIn("effect.choice.optional_fixed", node.capability_dependencies)
+                self.assertEqual("offer_optional_effect", effect["op"])
+                effect, = effect["effects"]
+                self.assertEqual("$controller", effect["predicate"]["controller"])
+            else:
+                self.assertEqual("$source.zone_object", effect["predicate"]["exclude_ref"])
+            self.assertEqual(("elf",), tuple(effect["predicate"]["subtypes_all"]))
+        for text in (
+            prefix + other.replace("Elf", "Unlistedtype"),
+            prefix + other.replace("+2/-1", "+0/+0"),
+            prefix + other.replace("end of turn", "your next turn"),
+            prefix + other + " Invent an action.",
+            optional.replace("gain flying", "gain flying if you attacked"),
+            optional.replace("gain flying", "gain unknownability"),
+            optional.replace("you control gain", "your team controls gain"),
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(self.compile(text).material_residuals)
+
+    def test_other_subtype_set_is_not_a_generic_query_permission(self):
+        from quorune.compiler.fixed_resolution_characteristics import other_creature_stats
+        from quorune.rules.fixed_resolution_characteristic_shapes import fixed_resolution_characteristic_set_node_capabilities
+
+        text = "Other Elf creatures get +1/+1 until end of turn."
+        self.assertIsNone(other_creature_stats(text, entry=False))
+        _, (effect,), _, mechanics = other_creature_stats(text, entry=True)
+
+        def dependencies(value):
+            return fixed_resolution_characteristic_set_node_capabilities(
+                effects=(value,), target_schema=None, mechanic_ids=mechanics,
+            )
+
+        self.assertTrue(dependencies(effect))
+        for changed in (
+            {**effect, "keywords": ["Flying"]},
+            {**effect, "power": True},
+            {**effect, "power": 0, "toughness": 0},
+            {**effect, "predicate": {**effect["predicate"], "subtypes_all": ["elf", "wizard"]}},
+            {**effect, "predicate": {**effect["predicate"], "exclude_ref": "$source"}},
+        ):
+            self.assertFalse(dependencies(changed))

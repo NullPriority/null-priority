@@ -734,6 +734,7 @@ def _select_payment_sources(
         unit_colors = _unit_mana_colors(grouped)
         if unit_colors is not None:
             return _select_unit_payment_sources(grouped, unit_colors, starting_pool, fixed_need, reserve, target_total)
+    simple = spending_policy is None and not snow_required
     if _quorune_rules_native is not None and spending_policy is None:
         native = _native_mana_sources(
             grouped, starting_pool, starting_snow_pool, fixed_need,
@@ -761,6 +762,13 @@ def _select_payment_sources(
     # activation/life score is at least as good. Keep the first path on ties.
     visited: dict[tuple[int, tuple[int, ...], tuple[int, ...], frozenset[str]], tuple[int, int]] = {}
 
+    providers = {ref for _, modes in grouped for mode in modes for output in mode.triggered_mana
+                 for ref in (output.provider_id, output.modifier_id)}
+    providers.update(ref for _, modes in grouped for mode in modes for ref, _ in mode.tap_mana_multipliers)
+    providers.update(ref for _, modes in grouped for mode in modes for ref in mode.land_mana_replacement_providers)
+    needs = tuple((color, fixed_need[color] + reserve[color]) for color in MANA_COLORS
+                  if fixed_need[color] + reserve[color])
+
     def dfs(
         index: int,
         pool: dict[str, int],
@@ -773,7 +781,11 @@ def _select_payment_sources(
         score = (len(chosen), life_cost)
         if best_score is not None and score >= best_score:
             return
-        key = index, tuple(pool.values()), tuple(snow_pool.values()), departed
+        # Excess colors are interchangeable only for unrestricted generic
+        # payments. Retain actual mana and chosen steps for the winning path.
+        balances = ((sum(pool.values()), *(min(pool[c], amount) for c, amount in needs))
+                    if simple else tuple(pool.values()))
+        key = index, balances, () if simple else tuple(snow_pool.values()), departed & providers
         previous = visited.get(key)
         if previous is not None and previous <= score:
             return
@@ -923,6 +935,7 @@ def auto_plan_payment(
         ordered = ordered_mana_selection(
             sources, funding, can_pay, allow_conditional=allow_conditional,
             unrestricted_demand=unrestricted_demand,
+            minimum_total=sum(fixed_need.values()) + generic_need + sum(reserve.values()),
         )
         if ordered is None:
             raise ManaPlanError("No conservative mana plan can satisfy the declared cost")

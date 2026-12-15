@@ -57,9 +57,10 @@ function drawMainboardHand(entries: EditableDeckEntry[], total: number) {
   return indices;
 }
 
-export function DeckOpeningHand({ entries, details }: {
+export function DeckOpeningHand({ entries, details, onSample }: {
   entries: EditableDeckEntry[];
   details: Record<string, DeckCardSummary>;
+  onSample?: (hand: EditableDeckEntry[]) => void;
 }) {
   const mainboard = entries.filter(({ board }) => board === "mainboard");
   const total = mainboard.reduce((sum, { quantity }) => sum + quantity, 0);
@@ -95,7 +96,11 @@ export function DeckOpeningHand({ entries, details }: {
         Early sources use listed mana outputs from lands and other cards with mana value 0–2.
         Their abilities may have conditions.</p>
       <button type="button" className="secondary-button" disabled={!canSample}
-        onClick={() => setSample({ signature, indices: drawMainboardHand(mainboard, total) })}>Sample seven cards</button>
+        onClick={() => {
+          const indices = drawMainboardHand(mainboard, total);
+          setSample({ signature, indices });
+          onSample?.(indices.map((index) => mainboard[index]));
+        }}>Sample seven cards</button>
       {!valid ? <p>Enter a card name and positive quantity for every mainboard entry.</p>
         : total < handSize && <p>Add at least seven mainboard copies to sample.</p>}
       {hand && <>

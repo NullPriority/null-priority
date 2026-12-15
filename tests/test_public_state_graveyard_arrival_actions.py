@@ -218,7 +218,7 @@ class GroupedLibraryLandReturnTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.carddb import CardDatabase
         from quorune.deck import DeckDefinition, DeckEntry
         from quorune.rules.capabilities import load_default_capability_registry
-        from scripts.build_test_database import build_fixture_database
+        from scripts.build_test_database import build_fixture_database, read_card_fixture
 
         cls.temporary = TemporaryDirectory()
         folder = Path(cls.temporary.name)
@@ -233,7 +233,7 @@ class GroupedLibraryLandReturnTests(InheritedNativeFixture, unittest.TestCase):
             "emry-graveyard-cast-cards.json": {"Noxious Revival", "Thought Scour", "Forest"},
         }
         for filename, names in support.items():
-            data = json.loads((ROOT / "tests/fixtures" / filename).read_bytes())
+            data = read_card_fixture(ROOT / "tests/fixtures" / filename)
             cards = [card for card in data["cards"] if card["name"] in names]
             assert {card["name"] for card in cards} == names, filename
             identities = {card["oracle_id"] for card in cards}

@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Pinned Scryfall Oracle and rulings test subset",
+  "cards": [
+    {
+      "oracle_id": "f7289e62-ce5e-4f11-8d64-9fb62531b578",
+      "name": "Obelisk Spider",
+      "mana_cost": "{1}{B}{G}",
+      "type_line": "Creature — Spider",
+      "oracle_text": "Reach\nWhenever this creature deals combat damage to a creature, put a -1/-1 counter on that creature.\nWhenever you put one or more -1/-1 counters on a creature, each opponent loses 1 life and you gain 1 life.",
+      "layout": "normal",
+      "cmc": 3.0,
+      "power": "1",
+      "toughness": "4",
+      "colors": [
+        "B",
+        "G"
+      ],
+      "color_identity": [
+        "B",
+        "G"
+      ],
+      "keywords": [
+        "Reach"
+      ],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "fixture_card": "Rumbling Baloth"
+    },
+    {
+      "fixture_card": "Island"
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "f7289e62-ce5e-4f11-8d64-9fb62531b578",
+      "published_at": "2017-04-18",
+      "source": "wotc",
+      "comment": "If a creature with wither or infect deals damage to a creature, the controller of the creature with wither or infect puts that many -1/-1 counters on the second creature."
+    },
+    {
+      "oracle_id": "f7289e62-ce5e-4f11-8d64-9fb62531b578",
+      "published_at": "2017-07-14",
+      "source": "wotc",
+      "comment": "If Obelisk Spider deals combat damage to a creature at the same time Obelisk Spider is dealt lethal damage, its first triggered ability will put a -1/-1 counter on the other creature. However, because Obelisk Spider has left the battlefield before that ability resolves, its last ability won’t trigger."
+    },
+    {
+      "oracle_id": "f7289e62-ce5e-4f11-8d64-9fb62531b578",
+      "published_at": "2017-07-14",
+      "source": "wotc",
+      "comment": "If you put one or more -1/-1 counter on each of multiple creatures at the same time, Obelisk Spider’s last ability triggers once for each of those creatures."
+    },
+    {
+      "oracle_id": "f7289e62-ce5e-4f11-8d64-9fb62531b578",
+      "published_at": "2017-07-14",
+      "source": "wotc",
+      "comment": "In a Two-Headed Giant game, Obelisk Spider’s last ability causes the opposing team to lose 2 life and you gain 1 life."
+    },
+    {
+      "oracle_id": "f7289e62-ce5e-4f11-8d64-9fb62531b578",
+      "published_at": "2017-07-14",
+      "source": "wotc",
+      "comment": "If Obelisk Spider deals combat damage to a creature but that creature isn’t on the battlefield as Obelisk Spider’s first triggered ability resolves, most likely because Obelisk Spider killed that creature already, that ability won’t put a -1/-1 counter on it."
+    },
+    {
+      "oracle_id": "f7289e62-ce5e-4f11-8d64-9fb62531b578",
+      "published_at": "2017-07-14",
+      "source": "wotc",
+      "comment": "Because damage remains marked on a creature until it’s removed as the turn ends, the counter Obelisk Spider’s first triggered ability puts on a creature may cause previously marked damage to become lethal."
+    },
+    {
+      "oracle_id": "f7289e62-ce5e-4f11-8d64-9fb62531b578",
+      "published_at": "2017-07-14",
+      "source": "wotc",
+      "comment": "Obelisk Spider’s first triggered ability puts only one -1/-1 counter on the creature, no matter how much combat damage it dealt."
+    }
+  ]
+}

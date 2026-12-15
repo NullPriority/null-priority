@@ -37,6 +37,15 @@ def _legality_confirmation_fingerprint(
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _validate_upload(loader: DeckLoader, deck: DeckDefinition) -> list[dict[str, Any]]:
+    issues = loader.validate_commander_deck(deck, check_legality=False)
+    legality_issues = loader.commander_legality_issues(deck)
+    issues.extend(issue["message"] for issue in legality_issues if not issue["confirmable"])
+    if issues:
+        raise StoreConflict("; ".join(issues))
+    return legality_issues
+
+
 def register_room_deck_routes(app: FastAPI) -> None:
     def editor(runtime, submitted: tuple[str, DeckDefinition]) -> dict[str, Any]:
         source_id, definition = submitted
@@ -80,15 +89,7 @@ def register_room_deck_routes(app: FastAPI) -> None:
                 _browser_deck_input, loader, runtime.store, guest["guest_id"], body,
                 followed_deck=followed_source.deck if followed_source is not None else None,
             )
-            issues = loader.validate_commander_deck(deck, check_legality=False)
-            legality_issues = loader.commander_legality_issues(deck)
-            issues.extend(
-                issue["message"]
-                for issue in legality_issues
-                if not issue["confirmable"]
-            )
-            if issues:
-                raise StoreConflict("; ".join(issues))
+            legality_issues = await asyncio.to_thread(_validate_upload, loader, deck)
             deck_fingerprint = deck_list_fingerprint(deck)
             legality_confirmation = None
             if legality_issues:
@@ -117,12 +118,12 @@ def register_room_deck_routes(app: FastAPI) -> None:
                     "confirmation_fingerprint": legality_confirmation,
                     "issues": legality_issues,
                 }
-            preflight, prepared = await asyncio.to_thread(
-                runtime.room_rules.review_deck, deck, retained_snapshots=runtime.retained_card_databases,
+            preflight, prepared = await runtime.room_rules.review_submission(
+                deck, retained_snapshots=runtime.retained_card_databases,
                 checked_revision=(guest["guest_id"], body.saved_deck_id) if body.saved_deck_id else None,
             )
-            saved = runtime.store.save_deck(
-                guest["guest_id"],
+            saved = await asyncio.to_thread(
+                runtime.store.save_deck, guest["guest_id"],
                 room_id,
                 deck,
                 fingerprint=deck_fingerprint,
@@ -132,10 +133,13 @@ def register_room_deck_routes(app: FastAPI) -> None:
             )
             runtime.room_rules.remember_deck(saved["deck_id"], prepared)
             if not has_integrity_blocker(preflight):
+                runtime.warm_room_artwork(room_id)
                 entries = [entry for entry in deck.entries
                            if entry.board in {"mainboard", "commander"} and entry.quantity > 0]
-                cards = {name: runtime.card_db.lookup(name, fuzzy=False)
-                         for name in dict.fromkeys(entry.name for entry in entries)}
+                cards = await asyncio.to_thread(
+                    lambda: {name: runtime.card_db.lookup(name, fuzzy=False)
+                             for name in dict.fromkeys(entry.name for entry in entries)},
+                )
                 images: CardImageCache = request.app.state.images
                 runtime.spawn(
                     images.prefetch((cards[entry.name], entry.printing) for entry in entries),

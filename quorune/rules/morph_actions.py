@@ -179,7 +179,18 @@ def _composed_offer_and_spec(host,seat,card,*,method,mana_cost_option,face_up_ab
         extra_source=selected!=options[0]),selected.spec
 
 
+def _turn_face_up_context(host, card):
+    effective = getattr(host, "_effective_type_parts", None)
+    if callable(effective) and "creature" in effective(card)[0]:
+        return "mana-turn-creature-face-up-v1"
+    return "mana-turn-face-up-v1"
+
+
 def _build_turn_face_up_offer(host, seat, card, spec, *, method, mana_cost_option, face_up_ability=None, extra_source=False):
+    from ..semantic_runtime.face_up_admission import attached_face_up_is_prohibited
+
+    if attached_face_up_is_prohibited(host, card):
+        return None
     from ..manifest import is_cloaked, is_manifested
     from ..morph import is_turned_face_down_by_effect
     from .nonmana_morph_costs import nonmana_morph_offer_fields
@@ -208,7 +219,7 @@ def _build_turn_face_up_offer(host, seat, card, spec, *, method, mana_cost_optio
     if not host._cost_is_affordable(
         seat,
         requirements,
-        spend_context=None,
+        spend_context=_turn_face_up_context(host, card),
         **cast_snow_payment_kwargs(symbol_costs),
     ):
         return None
@@ -328,7 +339,7 @@ def commit_turn_face_up(
         seat,
         requirements,
         response,
-        spend_context=None,
+        spend_context=_turn_face_up_context(host, card),
         **cast_snow_payment_kwargs(price),
     )
     spent, activations = mana_payment.spent, mana_payment.activations

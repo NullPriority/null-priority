@@ -86,6 +86,17 @@ def _has_aura_attachment_target(value):
 def aura_attachment_destruction_dependencies(effects, schema):
     if not _has_aura_attachment_target(schema):
         return ()
+    if not effects and isinstance(schema, Mapping) and set(schema) == {"mode_count", "modes"}:
+        from .modal_node_capabilities import modal_schema_runtime_dependencies
+
+        required = modal_schema_runtime_dependencies(schema)
+        if AURA_ATTACHMENT_TARGET_CAPABILITY not in required:
+            raise ValueError("A modal Aura destruction requires its own attachment target")
+        for mode in schema["modes"].values():
+            if _has_aura_attachment_target(mode):
+                target = {key: value for key, value in mode.items() if key not in {"effects", "mechanics"}}
+                aura_attachment_destruction_dependencies(mode["effects"], target)
+        return required
     if not isinstance(schema, Mapping) or AURA_ATTACHMENT_TARGET_FIELD not in schema:
         raise ValueError("Aura attachment targeting requires one direct target")
     spec = AuraAttachmentTargetSpec.from_mapping(schema[AURA_ATTACHMENT_TARGET_FIELD])

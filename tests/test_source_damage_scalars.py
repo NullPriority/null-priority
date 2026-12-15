@@ -71,7 +71,8 @@ class SourceDamageScalarNativeTests(unittest.TestCase):
     def setUpClass(cls):
         from scripts.build_test_database import build_fixture_database
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'source-damage-scalar.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/source-damage-scalar-cards.json'],path)
+        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json', ROOT/'tests/fixtures/source-damage-scalar-cards.json',
+                                ROOT/'tests/fixtures/strength-of-will-cards.json', ROOT/'tests/fixtures/scytheclaw-raptor-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Source damage scalar',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
@@ -83,6 +84,116 @@ class SourceDamageScalarNativeTests(unittest.TestCase):
         command={'action_id':'choose','targets':[target]};before=authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:D',command).ok);self.assertEqual(before,authoritative_state_hash(session.state))
         result=session.act('pilot:'+actor,command);self.assertTrue(result.ok,result.summary)
+
+    def test_strength_of_will_prevents_lethal_destruction_and_counts_only_dealt_damage_for_this_turn(self):
+        for prevented in (False, True):
+            with self.subTest(prevented=prevented):
+                game = self.session(120642050 + prevented)
+                strength = self.add(game.engine, "Strength of Will", zone="hand")
+                bear = self.add(game.engine, "Grizzly Bears", ref="strength-of-will-controlled")
+                opponent = self.add(game.engine, "Grizzly Bears", seat="B", ref="strength-of-will-opposing")
+                shock = self.add(game.engine, "Shock", seat="B", zone="hand")
+                shield = self.add(game.engine, "Mending Hands", zone="hand") if prevented else None
+                self.assert_closed(game, strength)
+                self.assert_closed(game, shock)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"C": 1, "G": 1, "W": 1})
+                game.state.players["B"].mana_pool["R"] = 1
+                self.checkpoint(game)
+                before = authoritative_state_hash(game.state)
+                wrong = game.act("pilot:A", {"action_id": f"cast:{strength.ref}", "targets": [opponent.ref], "pay": "auto"})
+                self.assertFalse(wrong.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+
+                self.cast_for(game, "A", strength, [bear.ref], reserve={"W": 1})
+                self.assertIsNone(self.resolve(game))
+                self.assertIn("indestructible", game.engine._combat_keywords(game.state.cards[bear.object_id]))
+                self.assertNotIn("indestructible", game.engine._combat_keywords(game.state.cards[opponent.object_id]))
+                if shield is not None:
+                    self.cast(game, "A", shield, [bear.ref])
+                    self.assertIsNone(self.resolve(game))
+                self.cast(game, "B", shock, [bear.ref])
+                self.resolve_top(game)
+                triggers = [item for item in game.state.stack if item.source_object_id == bear.object_id]
+                self.assertEqual(int(not prevented), len(triggers))
+                if triggers:
+                    self.assertEqual("damage.received", triggers[0].context["event"])
+                self.assertEqual("battlefield", game.state.cards[bear.object_id].zone)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(0 if prevented else 2, game.state.cards[bear.object_id].counters.get("+1/+1", 0))
+                turn = game.state.turn_sequence
+                self.until(game, lambda session: session.state.turn_sequence > turn)
+                self.assertNotIn("indestructible", game.engine._combat_keywords(game.state.cards[bear.object_id]))
+                self.replay(game, load=True)
+
+    def test_strength_of_will_compiles_its_paired_grant_and_exact_received_damage_child(self):
+        from quorune.compiler import temporary_quoted_ability_nodes
+        from quorune.rules.temporary_ability_grant import (
+            INDESTRUCTIBLE_DAMAGE_COUNTERS_CAPABILITY, indestructible_damage_counter_child_is_closed,
+        )
+
+        card = self.db.lookup("Strength of Will", fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        grant, child = ir.faces[0].nodes
+        self.assertEqual(["Indestructible"], grant.effects[0]["keywords"])
+        self.assertIn(INDESTRUCTIBLE_DAMAGE_COUNTERS_CAPABILITY, grant.capability_dependencies)
+        self.assertTrue(indestructible_damage_counter_child_is_closed(child))
+        from types import SimpleNamespace
+
+        without_grant = SimpleNamespace(TemporaryInteractionCompiler=SimpleNamespace(is_indestructible_damage_counter_grant=lambda _: False))
+        with patch.object(temporary_quoted_ability_nodes, "native", without_grant):
+            self.assertNotEqual("exact", compile_oracle_card(card, **profile).status)
+
+    def test_scytheclaw_checks_the_casters_turn_and_damage_survives_its_source_departure(self):
+        for active in ("A", "B"):
+            with self.subTest(active=active):
+                game = self.session(120642060 + (active == "B"))
+                raptor = self.add(game.engine, "Scytheclaw Raptor")
+                murder = self.add(game.engine, "Murder", seat="B", zone="hand")
+                bounce = self.add(game.engine, "Unsummon", zone="hand", ref="raptor-source-response")
+                for card in (raptor, murder, bounce):
+                    self.assert_closed(game, card)
+                game.state.config.semantic_policy = "trusted_only"
+                game.state.players["A"].mana_pool["U"] = 1
+                game.state.players["B"].mana_pool.update({"C": 1, "B": 2})
+                self.prepare(game, active=active, actor=active)
+                self.checkpoint(game)
+                self.cast(game, "B", murder, [raptor.ref])
+                if active == "B":
+                    self.assertEqual(1, len(game.state.stack))
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("graveyard", game.state.cards[raptor.object_id].zone)
+                    self.assertEqual(40, game.state.players["B"].life)
+                else:
+                    spell, trigger = game.state.stack
+                    self.assertEqual((raptor.object_id, spell.ref, "B"),
+                                     (trigger.source_object_id, trigger.context["stack"], trigger.context["controller"]))
+                    self.cast(game, "A", bounce, [raptor.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[raptor.object_id].zone)
+                    self.assertEqual(2, len(game.state.stack))
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual([40, 36, 40, 40], [game.state.players[seat].life for seat in "ABCD"])
+                self.replay(game, load=True)
+
+    def test_scytheclaw_compiles_the_exact_committed_off_turn_caster_damage(self):
+        from quorune.native_rules import native
+        from quorune.rules.spell_cast_events import OFF_TURN_CAST_DAMAGE_CAPABILITY, off_turn_cast_condition, off_turn_cast_damage_effect
+
+        record = self.db.lookup("Scytheclaw Raptor", fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        trigger, = (node for node in ir.faces[0].nodes if node.event == "spell.cast")
+        self.assertEqual(off_turn_cast_condition(), trigger.event_condition)
+        self.assertEqual((off_turn_cast_damage_effect(),), tuple(trigger.effects))
+        self.assertIn(OFF_TURN_CAST_DAMAGE_CAPABILITY, trigger.capability_dependencies)
+        with patch.object(native, "is_off_turn_cast_controller_damage_text", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(record, **profile).status)
 
     def test_actual_lethal_mogg_damage_uses_departed_source_and_exact_committed_amount(self):
         session=self.session(120642001);source=self.add(session.engine,'Mogg Maniac',zone='hand');shock=self.add(session.engine,'Shock',seat='B',zone='hand')

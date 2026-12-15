@@ -235,6 +235,39 @@ PUBLIC_TAKE_TEXT = (
 )
 
 
+ACCUMULATE_WISDOM = (
+    "Look at the top three cards of your library. Put one of those cards into your hand and the rest on the "
+    "bottom of your library in any order. Put each of those cards into your hand instead if there are three "
+    "or more Lesson cards in your graveyard."
+)
+
+
+class PrivateTakeAllOverrideCompilerTests(unittest.TestCase):
+    def test_lesson_take_all_preserves_source_span_and_rejects_foreign_scope(self):
+        source = compiler_controls.card_record(ACCUMULATE_WISDOM, type_line="Instant")
+        options = {"capability_registry": load_default_capability_registry(), "capability_profile": "commander_review"}
+        ir = compile_oracle_card(source, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual((0, len(ACCUMULATE_WISDOM)), (node.span.start, node.span.end))
+        wrapper, = node.effects
+        normal, = wrapper["otherwise_effects"]
+        upgraded, = wrapper["effects"]
+        self.assertEqual(("fixed_any", 1, 1), (normal["selection_policy"], normal["minimum"], normal["maximum"]))
+        self.assertEqual(("all_matching", 0, 3),
+                         (upgraded["selection_policy"], upgraded["minimum"], upgraded["maximum"]))
+        for branch in (normal, upgraded):
+            self.assertEqual(3, branch["look_count"])
+            self.assertFalse(branch["public_reveal"])
+            self.assertFalse(branch["selected_reveal"])
+        self.assertIn("library.select.fixed_controller", node.capability_dependencies)
+        for variant in (
+            ACCUMULATE_WISDOM.replace("your graveyard", "an opponent's graveyard"),
+            ACCUMULATE_WISDOM.replace("each of those cards", "each nonland card among them"),
+        ):
+            self.assertNotEqual("exact", compile_oracle_card(replace(source, oracle_text=variant), **options).status)
+
+
 class PublicTakeOverrideCompilerTests(unittest.TestCase):
     def test_private_take_override_retains_look_and_order_in_both_branches(self):
         registry = load_default_capability_registry()
@@ -281,7 +314,7 @@ class PublicTakeOverrideNativeTests(InheritedNativeFixture, unittest.TestCase):
         fixture = directory / "procedure-take-override.json"
         fixture.write_text(json.dumps({**base, "cards": [*base["cards"][:2], *additions], "rulings": []}), encoding="utf-8")
         database = directory / "procedure-take-override.sqlite3"
-        build_fixture_database([fixture], database)
+        build_fixture_database([fixture, ROOT / "tests/fixtures/accumulate-wisdom-cards.json"], database)
         cls.db = CardDatabase(database)
         cls.registry = load_default_capability_registry()
         commander = "Generic Bound Commander"
@@ -327,4 +360,46 @@ class PublicTakeOverrideNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertTrue(all(game.state.cards[objects[ref]].zone == "hand" for ref in selected))
                 self.assertEqual([objects[ref] for ref in lower], game.state.players["A"].zones["library"][:len(lower)])
                 self.assertTrue(all(ref not in json.dumps(game.packet("pilot:B", full=True)) for ref in refs))
+                self.replay(game, load=True)
+
+
+    def test_actual_accumulate_wisdom_uses_private_take_all_or_ordered_partition(self):
+        for lessons in (2, 3):
+            with self.subTest(lessons=lessons):
+                game = self.session(933231 + lessons)
+                spell = self.add(game.engine, "Accumulate Wisdom", zone="hand")
+                for index in range(lessons):
+                    self.add(game.engine, "Accumulate Wisdom", zone="graveyard", ref=f"lesson-{index}")
+                self.add(game.engine, self.INSTANT, zone="graveyard", ref="nonlesson-instant")
+                self.add(game.engine, "Accumulate Wisdom", seat="B", zone="graveyard", ref="foreign-lesson")
+                top = [self.add(game.engine, "Generic Bound Plains", zone="library", ref=f"wisdom-private-{index}")
+                       for index in range(3)]
+                self.prepare(game, mana={"U": 1, "C": 1})
+                self.assert_closed(game, spell)
+                self.checkpoint(game)
+                self.cast(game, "A", spell)
+                decision = self.resolve(game)
+                if lessons == 2:
+                    self.assertEqual("semantic.choice", decision.kind)
+                    packet = game.packet("pilot:A", full=True)["decision"]
+                    refs = [row["id"] for row in packet["ctx"]["objects"]]
+                    self.assertEqual({card.ref for card in top}, set(refs))
+                    command = {"action_id": "choose", "cards": {"hand": refs[:1], "bottom": refs[1:][::-1]}}
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:B", command).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    game = self.replay(game, load=True)
+                    result = game.act("pilot:A", command)
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertIsNone(self.resolve(game))
+                    by_reference = {card.ref: card.object_id for card in top}
+                    self.assertEqual([by_reference[ref] for ref in refs[1:][::-1]],
+                                     game.state.players["A"].zones["library"][:2])
+                    self.assertEqual("hand", game.state.cards[by_reference[refs[0]]].zone)
+                else:
+                    self.assertIsNone(decision)
+                    self.assertTrue(all(game.state.cards[card.object_id].zone == "hand" for card in top))
+                for opponent in "BCD":
+                    view = json.dumps(game.packet(f"pilot:{opponent}", full=True))
+                    self.assertTrue(all(card.ref not in view for card in top))
                 self.replay(game, load=True)

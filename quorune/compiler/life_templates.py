@@ -60,6 +60,19 @@ def static_opponent_life_gain_to_loss_handler(text: str) -> tuple[str, Mapping[s
     )
 
 
+def static_all_life_gain_zero_handler(text: str) -> tuple[str, Mapping[str, Any], str] | None:
+    if re.fullmatch(r"If a player would gain life, that player gains no life instead\.", text, re.I) is None:
+        return None
+    from ..semantic_runtime.life_replacements import ALL_LIFE_GAIN_ZERO_HANDLER_ID
+
+    return (
+        "life-gain-all-to-zero-static-v1",
+        {"handler_id": ALL_LIFE_GAIN_ZERO_HANDLER_ID, "schema_version": 1, "event": "life.change",
+         "condition": {"affected_player_relation": "any"}, "modification": {"multiplier": 0}},
+        "life.gain.replacement.static_multiplier",
+    )
+
+
 def static_life_handler(
     text: str,
 ) -> tuple[str, Mapping[str, Any], str] | None:
@@ -328,7 +341,7 @@ def fixed_life_effect_template(
             },
         )
     match = re.fullmatch(
-        rf"each (?P<relation>opponent|player) loses (?P<count>{FIXED_COUNT_PATTERN}) life\.?",
+        rf"each (?P<relation>opponent|other player|player) loses (?P<count>{FIXED_COUNT_PATTERN}) life\.?",
         normalized,
         re.IGNORECASE,
     )

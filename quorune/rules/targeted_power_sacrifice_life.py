@@ -10,6 +10,23 @@ from ..scalar_effect_amount_model import PaidCreatureStatSnapshot
 from .committed_quantity_followups import CommittedQuantityFollowup
 
 
+def capture_opponent_powers(host, intent, cards):
+    captured = []
+    controllers = set()
+    for card, identity in zip(cards, intent.result.opposing_incarnations, strict=True):
+        if (card.zone != "battlefield" or card.phased_out or card.logical_object_id != identity
+                or card.controller == intent.actor or card.controller in controllers):
+            raise GameRuleError("Maximum sacrifice life needs one current creature from each choosing opponent")
+        controllers.add(card.controller)
+        captured.append((card.object_id, identity, current_effective_creature_power(host, card)))
+    return tuple(captured)
+
+
+def maximum_committed_power(host, captured):
+    return max([0, *(power for oid, identity, power in captured
+                     if oid not in host.state.cards or host.state.cards[oid].logical_object_id != identity)])
+
+
 def capture_sacrifice_life_amount(host, intent, card) -> int | PaidCreatureStatSnapshot:
     result = intent.result
     if (card.logical_object_id != result.incarnation or card.controller != result.sacrifice_controller

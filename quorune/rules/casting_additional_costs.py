@@ -803,6 +803,7 @@ def fixed_zone_change_cost_candidates(
     cost: FixedZoneChangeAdditionalCost,
     exclude_object_id: str | None = None,
     maximum_layer: Layer | None = None,
+    activation_source_ref: str | None = None,
 ) -> tuple[str, ...]:
     """Read operation-owned candidates through the layer required by the price."""
 
@@ -845,7 +846,8 @@ def fixed_zone_change_cost_candidates(
             )
     matched = tuple(query_objects(rows, cost.bound_predicate(actor)))
     if cost.predicate_union is not None:
-        admitted = {row.ref for query in cost.predicate_union.bound_predicates(actor) for row in query_objects(rows, query)}
+        predicates = cost.predicate_union.bound_predicates(actor, activation_source_ref=activation_source_ref)
+        admitted = {row.ref for query in predicates for row in query_objects(rows, query)}
         matched = tuple(row for row in matched if row.ref in admitted)
     if cost.schema_version == DAMAGE_QUALIFIED_SACRIFICE_VERSION:
         matched = _damage_qualified_sacrifice_candidates(host, actor, matched)

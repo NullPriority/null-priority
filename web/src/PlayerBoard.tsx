@@ -69,7 +69,7 @@ export function PlayerBoard({
   priority,
   mine,
   hidden,
-  reconnecting,
+  reconnecting, windowLinks,
   view,
   labelFor,
   cardActions,
@@ -99,6 +99,7 @@ export function PlayerBoard({
   mine: boolean;
   hidden: boolean;
   reconnecting?: boolean;
+  windowLinks?: React.ReactNode;
   view: ProjectedView;
   labelFor: (ref: string) => string;
   cardActions: LegalAction[];
@@ -399,6 +400,7 @@ export function PlayerBoard({
             aria-label={`View revealed cards in Seat ${seat}'s hand`} onClick={() => onOpenZone(seat, "known_hand")}>
             Revealed hand
           </button>}
+          {windowLinks}
         </div>
         {attack?.canChooseTarget(seat) ? <button type="button" className="life player-selection" data-player-ref={seat}
           aria-label={`Attack Seat ${seat} on the battlefield`} onClick={() => attack.assignTo(seat)}>

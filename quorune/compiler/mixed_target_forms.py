@@ -9,12 +9,26 @@ from ..target_forms import TargetCharacteristicForm
 from .creature_subtypes import canonical_creature_subtype
 
 
-ARTIFACT_ENCHANTMENT_FLYING_CREATURE_TARGET = "artifact, enchantment, or creature with flying"
-_ARTIFACT_ENCHANTMENT_FLYING_CREATURE_FORMS = (
-    TargetCharacteristicForm(types_all=("artifact",)),
-    TargetCharacteristicForm(types_all=("creature",), keywords_all=("flying",)),
-    TargetCharacteristicForm(types_all=("enchantment",)),
-)
+# Here flying qualifies only the creature alternative, never the preceding types.
+FLYING_CREATURE_ALTERNATIVES = {
+    ", ".join((*types, "or creature with flying")): tuple(
+        TargetCharacteristicForm(types_all=(kind,), keywords_all=("flying",) if kind == "creature" else ())
+        for kind in sorted((*types, "creature"))
+    )
+    for types in (("artifact", "enchantment"), ("artifact", "battle", "enchantment"))
+}
+
+
+COLOR_CREATURE_ALTERNATIVES = {
+    "land or nonblack creature": (
+        TargetCharacteristicForm(types_all=("creature",), black=False),
+        TargetCharacteristicForm(types_all=("land",)),
+    ),
+    "artifact creature or black creature": (
+        TargetCharacteristicForm(types_all=("artifact", "creature")),
+        TargetCharacteristicForm(types_all=("creature",), black=True),
+    ),
+}
 
 
 def _leaf(term,card_types,noncreature_subtypes):
@@ -33,6 +47,12 @@ def _ordered(forms):
 
 
 def mixed_target_form_slug(form):
+    if form.black is not None:
+        return "black-creature" if form.black else "nonblack-creature"
+    if len(form.types_all) > 1:
+        return "-".join(form.types_all)
+    if form.numeric_characteristic:
+        return f"creature-with-power-at-least-{form.numeric_characteristic.value}"
     if form.keywords_all:
         return "creature-with-flying"
     if form.supertypes_none:
@@ -45,8 +65,10 @@ def _has_mixed_qualifications(forms):
 
 
 def mixed_permanent_target_fields(phrase,*,card_types,noncreature_subtypes):
-    if phrase == ARTIFACT_ENCHANTMENT_FLYING_CREATURE_TARGET:
-        return {"characteristic_forms_any": _ARTIFACT_ENCHANTMENT_FLYING_CREATURE_FORMS}
+    if phrase in COLOR_CREATURE_ALTERNATIVES:
+        return {"characteristic_forms_any": COLOR_CREATURE_ALTERNATIVES[phrase]}
+    if phrase in FLYING_CREATURE_ALTERNATIVES:
+        return {"characteristic_forms_any": FLYING_CREATURE_ALTERNATIVES[phrase]}
     term = r"(?:nonbasic land|[a-z][a-z'-]*)"
     if re.fullmatch(rf"{term}(?:, {term})*(?:,? or {term})", phrase) is None:
         return None
@@ -68,7 +90,8 @@ def canonicalize_mixed_direct_forms(spec,*,card_types,noncreature_subtypes):
         raise ValueError('Mixed target alternatives require two through four typed leaves')
     for form in forms:
         if not isinstance(form,TargetCharacteristicForm):raise ValueError('Mixed target leaves must be typed characteristic forms')
-        if form.keywords_all:
+        if (form.keywords_all or form.numeric_characteristic or form.black is not None
+                or form == COLOR_CREATURE_ALTERNATIVES["artifact creature or black creature"][0]):
             continue
         values=(*form.types_all,*form.subtypes_any,*form.supertypes_any)
         if len(values) != 1:
@@ -77,8 +100,15 @@ def canonicalize_mixed_direct_forms(spec,*,card_types,noncreature_subtypes):
         if form != _leaf(term, card_types, noncreature_subtypes):
             raise ValueError("Mixed target leaf is outside the closed characteristic family")
     ordered = _ordered(forms)
-    if any(form.keywords_all for form in forms):
-        if ordered != _ARTIFACT_ENCHANTMENT_FLYING_CREATURE_FORMS:
+    if any(form.black is not None or len(form.types_all) > 1 for form in forms):
+        if ordered not in COLOR_CREATURE_ALTERNATIVES.values():
+            raise ValueError("A color-qualified creature requires its exact printed alternative")
+    elif any(form.numeric_characteristic for form in forms):
+        if (tuple(form.types_all for form in ordered) != (("artifact",), ("creature",), ("enchantment",))
+                or ordered[1].numeric_characteristic is None):
+            raise ValueError("Only the creature alternative can carry a power requirement")
+    elif any(form.keywords_all for form in forms):
+        if ordered not in FLYING_CREATURE_ALTERNATIVES.values():
             raise ValueError("A Flying alternative requires the original artifact and enchantment alternatives")
     elif len(set(forms)) != len(forms) or not _has_mixed_qualifications(forms):
         raise ValueError("Mixed target alternatives require distinct typed leaves")

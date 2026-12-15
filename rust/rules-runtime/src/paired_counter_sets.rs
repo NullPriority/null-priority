@@ -13,6 +13,17 @@ pub(crate) fn paired_loyalty_grammar(normalized: &str) -> Option<i64> {
     }
 }
 
+pub(crate) fn excluded_creature_color(subject: &str) -> Option<&'static str> {
+    match subject {
+        "nonwhite creature" => Some("W"),
+        "nonblue creature" => Some("U"),
+        "nonblack creature" => Some("B"),
+        "nonred creature" => Some("R"),
+        "nongreen creature" => Some("G"),
+        _ => None,
+    }
+}
+
 pub(crate) fn includes_source(version: i64) -> Option<bool> {
     match version {
         1 => Some(false),

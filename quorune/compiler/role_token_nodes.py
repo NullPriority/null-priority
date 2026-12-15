@@ -49,16 +49,21 @@ def role_creation_parts(text: str):
     return role, '$target.0', schema
 
 
-def role_definition_children(*, role: str, record: Any, face_id: str, node_id: str, line: str,
-        span: Any, capability_registry: Any, capability_profile: str):
+def role_definition_children(*, role: str, face_id: str, node_id: str, line: str,
+        span: Any, capability_registry: Any, capability_profile: str,
+        record: CardRecord | None = None, oracle_id: str | None = None):
+    oracle_id = record.oracle_id if record is not None else oracle_id
+    if oracle_id is None:
+        return None
     from ..oracle_ir import compile_oracle_card
     from ..semantic_runtime.ability_fragments import fragments_from_descriptors
     from .attached_granted_ability_nodes import attached_granted_ability_plan
     text = '\n'.join(ROLE_DEFINITIONS[role])
-    token = CardRecord(oracle_id=record.oracle_id, name='Created Role', mana_cost='', mana_value=0,
+    token = CardRecord(oracle_id=oracle_id, name='Created Role', mana_cost='', mana_value=0,
         type_line='Token Enchantment — Aura Role', oracle_text=text, power=None, toughness=None,
         loyalty=None, defense=None, colors=(), color_identity=(), keywords=(), produced_mana=(),
-        layout='normal', released_at=record.released_at, legalities=record.legalities, faces=(), raw={})
+        layout='normal', released_at=record.released_at if record is not None else '',
+        legalities=record.legalities if record is not None else {}, faces=(), raw={})
     ir = compile_oracle_card(token, capability_registry=capability_registry, capability_profile=capability_profile)
     if ir.status != 'exact':
         return None
@@ -75,7 +80,7 @@ def role_definition_children(*, role: str, record: Any, face_id: str, node_id: s
         if child.kind == 'triggered_ability':
             child_id = f'{node_id}:token-ability:{index + 1}'
             plan = attached_granted_ability_plan(node=child, quoted_text=child.text,
-                oracle_id=record.oracle_id, face_id=face_id, source_line=span.line,
+                oracle_id=oracle_id, face_id=face_id, source_line=span.line,
                 card_name='Created Role', keywords=(), node_id=child_id)
             if plan is None:
                 return None
@@ -87,7 +92,7 @@ def role_definition_children(*, role: str, record: Any, face_id: str, node_id: s
         child = replace(child, node_id=child_id, kind='granted_static_ability', text=line, span=span)
         ability_id = generated_ability_id(kind=child.kind, face_id=face_id, line=span.line,
             static_declaration=True, node_id=child_id)
-        fragments.append(ability_fragment_to_dict(StaticComponentSpec(f'{record.oracle_id}:{ability_id}')))
+        fragments.append(ability_fragment_to_dict(StaticComponentSpec(f'{oracle_id}:{ability_id}')))
         children.append(child)
     aliases = {}
     for old, child in zip((n for f in ir.faces for n in f.nodes), children, strict=True):
@@ -95,7 +100,7 @@ def role_definition_children(*, role: str, record: Any, face_id: str, node_id: s
             static_declaration=bool(old.handlers), node_id=old.node_id)
         new_id = generated_ability_id(kind=child.kind, face_id=face_id, line=span.line,
             static_declaration=bool(child.handlers), node_id=child.node_id)
-        aliases[f'{record.oracle_id}:{old_id}'] = f'{record.oracle_id}:{new_id}'
+        aliases[f'{oracle_id}:{old_id}'] = f'{oracle_id}:{new_id}'
         aliases[old_id] = new_id
     def rewrite(value):
         if isinstance(value, dict):
@@ -118,6 +123,16 @@ def role_definition_children(*, role: str, record: Any, face_id: str, node_id: s
     return fragments, tuple(result)
 
 
+def compiled_role_creation(role, target_ref, target_schema, fragments):
+    effect = {'op': 'create_role_token', 'controller': '$controller', 'name': role, 'quantity': 1,
+        'aura_target_ref': target_ref, 'characteristics': {'type_line': 'Token Enchantment — Aura Role',
+            'colors': [], 'ability_fragments': fragments}}
+    mechanics = (ROLE_TOKEN_MECHANIC, 'cr-111-tokens')
+    if target_schema is not None:
+        mechanics = (*mechanics, 'cr-115-targets')
+    return ('create-predefined-role-v1', (effect,), target_schema, mechanics)
+
+
 def role_token_nodes(*, record, face_id, node_id, line, material_line, span, source_name,
         effect_template, keywords, printed_card_types, source_attachment_relation, trusted_mechanics,
         capability_registry, capability_profile, compile_inner, trigger_node, grant_effect_templates):
@@ -126,7 +141,17 @@ def role_token_nodes(*, record, face_id, node_id, line, material_line, span, sou
     match = re.search(r'Create a (?:Cursed|Monster|Royal|Sorcerer|Virtuous|Wicked|Young Hero) Role token attached to [^.]+\.', material_line, re.I)
     if match is None:
         return None
-    parsed = role_creation_parts(match[0])
+    from _quorune_rules_native import native_shared_target_monster_role, native_shared_target_royal_role
+    from ..rules.role_token_shapes import SHARED_MONSTER_TARGET_TEMPLATE, SHARED_ROYAL_TARGET_TEMPLATE
+
+    shared_target = None
+    shared_target_template = None
+    if set(printed_card_types).intersection({"instant", "sorcery"}):
+        if shared_target := native_shared_target_royal_role(material_line):
+            shared_target_template = SHARED_ROYAL_TARGET_TEMPLATE
+        elif shared_target := native_shared_target_monster_role(material_line):
+            shared_target_template = SHARED_MONSTER_TARGET_TEMPLATE
+    parsed = role_creation_parts(shared_target[1] if shared_target else match[0])
     if parsed is None:
         return None
     role, target_ref, target_schema = parsed
@@ -139,15 +164,20 @@ def role_token_nodes(*, record, face_id, node_id, line, material_line, span, sou
     closure = capability_registry.closure(dependencies, profile=capability_profile)
     if not closure.trusted:
         return None
-    effect = {'op': 'create_role_token', 'controller': '$controller', 'name': role, 'quantity': 1,
-        'aura_target_ref': target_ref, 'characteristics': {'type_line': 'Token Enchantment — Aura Role',
-            'colors': [], 'ability_fragments': fragments}}
+    role_result = compiled_role_creation(role, target_ref, target_schema, fragments)
+    _, (effect,), _, _ = role_result
+
     def role_effect(text, **kwargs):
         from ..oracle_ir import _without_parenthetical_reminder
         material = _without_parenthetical_reminder(text).strip()
-        if material.rstrip('.').casefold() == match[0].rstrip('.').casefold():
-            return ('create-predefined-role-v1', (effect,), target_schema,
-                (ROLE_TOKEN_MECHANIC, 'cr-111-tokens', 'cr-115-targets') if target_schema else (ROLE_TOKEN_MECHANIC, 'cr-111-tokens'))
+        if shared_target and (native_shared_target_royal_role(material) or native_shared_target_monster_role(material)) == shared_target:
+            template, effects, grant_schema, mechanics = effect_template(shared_target[0], **kwargs)
+            if template is None or len(effects) != 1 or grant_schema != target_schema:
+                return None, (), None, ()
+            return (shared_target_template, (*effects, effect), target_schema,
+                    (*mechanics, ROLE_TOKEN_MECHANIC, 'cr-111-tokens'))
+        if not shared_target and material.rstrip('.').casefold() == match[0].rstrip('.').casefold():
+            return role_result
         return effect_template(material, **kwargs)
     def role_grants(*args):
         ordinary, triggered = grant_effect_templates(*args)

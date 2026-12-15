@@ -31,6 +31,7 @@ from quorune.compiler.target_effect_corpus_assurance import (
     synthetic_target_effect_contract,
     validate_target_effect_assurance,
 )
+from quorune.flashback import FLASHBACK_CAST_OPTION_ID
 from quorune.model import CardInstance, StackItem
 from quorune.keyword_counters import (
     KEYWORD_COUNTER_MECHANICS,
@@ -76,6 +77,7 @@ def focused_card_database(directory: str) -> CardDatabase:
             / "tests"
             / "fixtures"
             / "qualified-target-characteristic-cards.json",
+            ROOT / "tests" / "fixtures" / "angelfire-ignition-cards.json",
         ],
         database,
     )
@@ -708,6 +710,26 @@ class FixedTargetEffectSequenceCompilerTests(unittest.TestCase):
             ir.faces[0].nodes[0].capability_dependencies,
         )
 
+    def test_five_fixed_keyword_grants_require_one_unrestricted_creature_target(self):
+        counter = "Put two +1/+1 counters on target creature"
+        grant = "It gains vigilance, trample, lifelink, indestructible, and haste until end of turn."
+        text = f"{counter}. {grant}"
+        ir = self.compile(text, type_line="Sorcery")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(2, node.effects[0]["amount"])
+        self.assertEqual(
+            ["Vigilance", "Trample", "Lifelink", "Indestructible", "Haste"],
+            [effect["keyword"] for effect in node.effects[1:]],
+        )
+        for invalid in (
+            text.replace("target creature", "target creature an opponent controls"),
+            text.replace("indestructible", "ward"),
+            text.replace(", and haste", ", haste, and flying"),
+        ):
+            with self.subTest(invalid=invalid):
+                self.assertNotEqual("exact", self.compile(invalid, type_line="Sorcery").status)
+
     def test_target_threaded_sequence_shape_mutants_fail_closed(self):
         template = fixed_target_effect_sequence_template(
             "Target creature gets +1/+1 until end of turn. "
@@ -1178,6 +1200,94 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
         self.assertEqual(counters_before, target.counters)
         self.assertEqual(zone_before, target.zone)
         self.assertEqual(5, engine._numeric_stat(target.object_id, "power"))
+
+    def test_actual_angelfire_ignition_targets_opposing_creature_from_both_zones(self):
+        session = self.session(60812307, players=4)
+        engine = session.engine
+        record = self.db.lookup("Angelfire Ignition")
+        card = CardInstance(
+            object_id="angelfire-source",
+            ref="angelfire-source",
+            oracle_id=record.oracle_id,
+            printed_name=record.name,
+            owner="A",
+            controller="A",
+            zone="hand",
+            known_to=["A"],
+        )
+        engine.state.cards[card.object_id] = card
+        engine.state.players["A"].zones["hand"].append(card.object_id)
+        register_generated_programs(
+            self.db,
+            engine.semantics,
+            (record,),
+            trust_level="trusted",
+            capability_registry=load_default_capability_registry(),
+            capability_profile="commander_review",
+            promote_exact_runtime_handlers=True,
+            promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True,
+            promote_exact_capability_declarations=True,
+        )
+        target = self.add_permanent(
+            engine, seat="B", name="Elves of Deep Shadow", ref="angelfire-opposing-target",
+        )
+        engine.state.players["A"].mana_pool.update({"C": 3, "R": 2, "W": 2})
+        engine.state.active_player = "A"
+        engine.state.started = True
+        engine.state.phase = "precombat_main"
+        engine.state.step = "main"
+        engine.state.phase_index = 3
+        engine._grant_priority("A")
+        engine.pump()
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        session.commands.clear()
+        session.decisions.clear()
+
+        granted = {"vigilance", "trample", "lifelink", "indestructible", "haste"}
+        for index, (option, destination, reserve) in enumerate((
+            ("normal", "graveyard", {"C": 2, "R": 1, "W": 1}),
+            (FLASHBACK_CAST_OPTION_ID, "exile", {}),
+        ), start=1):
+            packet = session.packet("pilot:A", full=True)
+            source_ref = engine.state.cards[card.object_id].ref
+            target_ref = engine.state.cards[target.object_id].ref
+            action = next(
+                row for row in packet["decision"]["ctx"]["legal"]["actions"]
+                if row.get("action") == "cast" and row.get("card") == source_ref
+            )
+            self.assertIn(target_ref, action["target_schema"]["legal_refs"])
+            self.assertIn(option, {row["id"] for row in action["cost_options"]})
+            before = authoritative_state_hash(engine.state)
+            rejected = session.act(
+                "pilot:A", {"action_id": action["id"], "targets": [source_ref], "cost_option": option},
+            )
+            self.assertFalse(rejected.ok)
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+            result = session.act(
+                "pilot:A", {
+                    "action_id": action["id"], "targets": [target_ref],
+                    "cost_option": option, "reserve": reserve,
+                },
+            )
+            self.assertTrue(result.ok, result.summary)
+            self.pass_priority(session)
+            self.assertEqual(destination, engine.state.cards[card.object_id].zone)
+            current_target = engine.state.cards[target.object_id]
+            self.assertEqual(2 * index, current_target.counters["+1/+1"])
+            self.assertTrue(granted.issubset(engine._combat_keywords(current_target)))
+
+        expected_hash = authoritative_state_hash(engine.state)
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "angelfire-ignition"
+            session.save(directory)
+            replay = replay_record(directory, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(expected_hash, replay["final_state_hash"])
+        self.assertGreater(expire_end_of_turn_continuous_effects(engine.state), 0)
+        current_target = engine.state.cards[target.object_id]
+        self.assertTrue(granted.isdisjoint(engine._combat_keywords(current_target)))
+        self.assertEqual(4, current_target.counters["+1/+1"])
 
     def test_trusted_qualified_activation_uses_real_action_path_and_replays(self):
         session = self.session(60812210, players=4)

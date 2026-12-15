@@ -1,9 +1,10 @@
-"""Choose current lands at resolution and delegate one simultaneous untap."""
+"""Choose current public permanents at resolution and delegate untapping."""
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import SetPermanentsTappedIntent, RecordChoiceIntent
+from ..rules.upkeep_dungeon_creature_untap import CAPABILITY as DUNGEON_UNTAP_CAPABILITY, OPERATION as CREATURE_UNTAP
 from ..untargeted_untap_model import (
     FixedLandUntapChoiceSpec, UNTARGETED_UNTAP_OPERATION, UNTARGETED_UNTAP_CAPABILITY,
 )
@@ -114,3 +115,78 @@ class FixedLandUntapChoiceHandler:
             actor=actor, event_code='permanent.untap.choice', message=f'{actor} chose {len(selected)} lands to untap.',
             details=FrozenMap({'stack': continuation.stack_ref, 'objects': selected}),
         )))
+
+
+def _eligible_controlled_creature(row, actor):
+    return (row is not None and row.zone == "battlefield" and not row.phased_out
+            and row.controller == actor and "creature" in row.types)
+
+
+@dataclass(frozen=True, slots=True)
+class MandatoryControlledCreatureUntapHandler:
+    operation: str = CREATURE_UNTAP
+    handler_id: str = "choice.public.fixed-controlled-creature-untap.v1"
+    schema_version: int = 1
+    rule_references: tuple[str, ...] = ("CR 400.7", "CR 608.2d", "CR 701.26b")
+    capability_dependencies: tuple[str, ...] = (DUNGEON_UNTAP_CAPABILITY, "permanent.untap.effect")
+    continuation_fields: tuple[str, ...] = ("player", "schema_version", "_choice_actor", "_legal_objects", "_stack_label")
+    private_data: tuple[str, ...] = ()
+    projected_fields: tuple[str, ...] = ("prompt", "objects", "legal_actions.choice_schema.legal_refs")
+    mutation_path: tuple[str, ...] = ("SetPermanentsTappedIntent", "tap_state.set_permanent_tapped")
+    replay_fixture: str = "mandatory-controlled-creature-untap"
+    test_modules: tuple[str, ...] = ("tests.test_white_plume_adventurer",)
+
+    def _validate(self, effect, actor, *, continuation=False):
+        fields = {"op", "schema_version", "player"}
+        if continuation:
+            fields |= _LOCAL_FIELDS
+        if (set(effect) != fields or effect.get("op") != self.operation
+                or type(effect.get("schema_version")) is not int or effect["schema_version"] != 1
+                or type(actor) is not str or not actor or effect.get("player") != actor):
+            raise SemanticChoiceError("Creature untap requires its original resolving controller")
+
+    def prepare(self, effect, context):
+        self._validate(effect, context.actor)
+        if context.actor != context.stack_controller:
+            raise SemanticChoiceError("The trigger controller must choose the creature")
+        rows = sorted((row for row in context.query.objects(zones=("battlefield",))
+                       if _eligible_controlled_creature(row, context.actor)), key=lambda row: row.ref)
+        if not rows:
+            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("No controlled creatures."))
+        if any(not row.logical_object_id for row in rows):
+            raise SemanticChoiceError("A creature lacks a current incarnation")
+        return SemanticChoicePreparation(
+            request=SemanticChoiceRequest(
+                prompt="Untap a creature you control.",
+                choice=ObjectChoice(field_name="objects", legal_refs=tuple(row.ref for row in rows),
+                                    zones=("battlefield",), minimum=1, maximum=1, optional=False),
+                public_context=FrozenMap({
+                    "stack": context.stack_ref, "operation": self.operation,
+                    "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
+                }),
+            ),
+            continuation_effect=FrozenMap({
+                **effect, "_choice_actor": context.actor, "_stack_label": context.stack_label,
+                "_legal_objects": {row.ref: row.logical_object_id for row in rows},
+            }),
+        )
+
+    def complete(self, continuation, response, query):
+        effect = continuation.effect
+        actor = effect.get("_choice_actor")
+        self._validate(effect, actor, continuation=True)
+        raw = response.get("objects")
+        if (set(response) - _RESPONSE_FIELDS or not isinstance(raw, (list, tuple)) or len(raw) != 1
+                or type(raw[0]) is not str or not raw[0]):
+            raise SemanticChoiceError("Choose exactly one creature you control")
+        ref = raw[0]
+        legal = effect["_legal_objects"]
+        row = query.object(ref, zones=("battlefield",))
+        if (not isinstance(legal, Mapping) or not legal.get(ref)
+                or not _eligible_controlled_creature(row, actor) or row.logical_object_id != legal[ref]):
+            raise SemanticChoiceError("The chosen creature is stale or ineligible")
+        return SemanticChoiceCompletion(intents=(
+            SetPermanentsTappedIntent((ref,), actor, False, effect["_stack_label"]),
+            RecordChoiceIntent(actor, "permanent.untap.choice", f"{actor} chose one creature to untap.",
+                               FrozenMap({"stack": continuation.stack_ref, "objects": (ref,)})),
+        ))

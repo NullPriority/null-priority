@@ -3,7 +3,9 @@ from __future__ import annotations
 """Closed source and controlled-creature target occurrence subscriptions."""
 
 from . import regex_working_set as re
-from _quorune_rules_native import native_target_tax_text
+from _quorune_rules_native import (
+    native_target_announcing_player_damage_text, native_target_occurrence_text, native_target_tax_text,
+)
 
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from ..rules.stack_controller_payment_shapes import (
@@ -17,10 +19,31 @@ from ..rules.target_announcements import (
 from .fixed_public_event_trigger_bindings import _spec
 
 
-_TRIGGER = re.compile(
-    r'^(?:When|Whenever) (?P<subject>.+?) becomes the target of a '
-    r'(?P<kind>spell or ability|spell|ability)(?P<opponent> an opponent controls)?, (?P<body>.+)$', re.I,
-)
+def target_announcing_player_damage_node(*, node_id, line, material_line, span, capability_registry,
+                                          capability_profile, residuals):
+    if not native_target_announcing_player_damage_text(" ".join(material_line.split())):
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.target_announcements import (
+        TARGET_ANNOUNCING_PLAYER_DAMAGE_DEPENDENCIES, controlled_dragon_opponent_target_condition,
+        target_announcing_player_damage_effect,
+    )
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    gate = explicit_capabilities_gate(TARGET_ANNOUNCING_PLAYER_DAMAGE_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile)
+    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
+        reason="The controlled Dragon trigger requires the sealed opposing target announcement and fixed damage",
+        blockers=gate.blockers),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event=TARGET_ANNOUNCEMENT_EVENT, event_condition=controlled_dragon_opponent_target_condition(),
+        effects=(target_announcing_player_damage_effect(),), lowerable=True, exact=not blocked, residual_ids=blocked,
+        mechanics=("cr-120-damage", "cr-603-handling-triggered-abilities", "trigger-event-normalized-target-announcement"),
+        template_id="controlled-dragon-target-announcing-player-damage-v1", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None)
 
 
 def target_announcement_result(binding, body: str, *, card_name: str) -> str:
@@ -72,7 +95,9 @@ def _target_announcement_spec(body, *, condition, source_targeted=False):
 
 
 def target_announcement_binding_spec(material_line: str, *, card_name: str | None = None):
-    match = _TRIGGER.fullmatch(material_line)
+    if ' becomes the target of a ' not in material_line.casefold():
+        return None
+    match = native_target_occurrence_text(material_line, re)
     if match is None:
         return None
     subject = match['subject'].casefold()
@@ -96,6 +121,9 @@ def target_announcement_binding_spec(material_line: str, *, card_name: str | Non
     if source_self_permanent_type(subject) is not None or card_name and SourceReferenceSpec(card_name).matches(match['subject']):
         source_targeted = True
         conditions.append({'field': 'card', 'op': 'eq', 'value': '$source.ref'})
+    elif subject == 'a permanent you control':
+        # This event contains only current battlefield objects, never players or cards in other zones.
+        conditions.append({'field': 'controller', 'op': 'eq', 'value': '$source.controller'})
     elif subject in {'a creature you control', 'a creature or planeswalker you control'}:
         conditions.extend((
             {'field': 'controller', 'op': 'eq', 'value': '$source.controller'},
@@ -110,6 +138,10 @@ def target_announcement_binding_spec(material_line: str, *, card_name: str | Non
         conditions.append({'field': 'stack_kind', 'op': 'in', 'value': kinds[match['kind'].casefold()]})
     if match['opponent']:
         conditions.append({'field': 'stack_controller', 'op': 'ne', 'value': '$source.controller'})
+    if match['own']:
+        if not source_targeted:
+            return None
+        conditions.append({'field': 'stack_controller', 'op': 'eq', 'value': '$source.controller'})
     return _target_announcement_spec(
         match['body'], condition={'all': conditions}, source_targeted=source_targeted,
     )

@@ -11,6 +11,14 @@ _CLAUSE_AXES = frozenset(
 )
 _LEGACY_RESTRICTIONS = frozenset(
     {
+        "turn_face_up_only",
+        "power_up_only",
+        "spell_five_or_x", "creature_four_or_x",
+        "kicked_spell_only", "nonowned_spell_only", "prohibit_spell_from_hand", "nonhand_spell_only",
+        "instant_sorcery_or_kicked", "instant_sorcery_or_disturb",
+        "face_down_or_turn_creature_up",
+        "colorless_spell_or_ability",
+        "equipment_spell_or_equip",
         "artifact_spell_or_ability",
         "artifact_spell_only",
         "creature_spell_only",
@@ -24,6 +32,8 @@ def _token(value: str) -> str:
 
 
 def _spend_clause_is_supported(kind: str, axis: str) -> bool:
+    if axis in {"creature_subtypes_any", "planeswalker_subtypes_any"}:
+        return kind == "spell"
     if kind in {ROOM_UNLOCK_SPEND_KIND, 'class_level'}:
         return axis == "any"
     return kind in {"spell", "ability"} and axis in _CLAUSE_AXES
@@ -39,6 +49,13 @@ def canonical_mana_spend_restriction(
         if not _spend_clause_is_supported(kind, axis):
             raise ValueError("mana spend restriction clause is unsupported")
         values = tuple(sorted({_token(value) for value in raw_values if value}))
+        if axis == "creature_subtypes_any":
+            from .creature_subtypes import canonical_creature_subtype
+
+            if len(values) != 1 or canonical_creature_subtype(values[0]) != values[0]:
+                raise ValueError("A creature spell requirement needs one canonical subtype")
+        if axis == "planeswalker_subtypes_any" and values != ("chandra",):
+            raise ValueError("The planeswalker mana predicate requires its represented subtype")
         if axis == "any":
             if values not in {(), ("*",)}:
                 raise ValueError("unrestricted ability clause takes no values")

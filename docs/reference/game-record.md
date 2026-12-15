@@ -594,7 +594,7 @@ before consuming a grant or advancing the scheduler.
 | `initial-checkpoint.json.gz` | Private exact replay origin, including physical objects and the pending decision |
 | `checkpoint.json` | Current authoritative state without event history or raw capabilities |
 | `commands.jsonl` | Accepted external commands with normalized payloads, principals, capability digests, RNG facts, and before/after hashes |
-| `events.jsonl` | Normalized trace at the selected trace level; excluded from the authoritative state hash |
+| `events.jsonl` | Normalized trace at the selected trace level. Standard retains public turn, land play, and stack action summaries for activity after a restart. Excluded from the authoritative state hash. |
 | `decisions.jsonl` | Accepted and rejected external attempts, legal alternatives, audit metadata, retries, and fallback status |
 | `opportunities.jsonl` | Engine priority/opportunity delivery and suppression audit |
 | `semantics.json` | Pinned canonical CardPrograms and compatibility semantic-key index |
@@ -1841,6 +1841,10 @@ transaction. An active checkpoint can record `opportunity_journal_rows` in place
 of inline priority history. Loading restores the rows from `opportunities.jsonl`
 and verifies the reconstructed state hash. Completed records and standalone
 exports include the priority history inline.
+On Windows, the writer briefly retries sharing, lock, and access-denied
+errors during recovery-directory renames. A blocked commit keeps the recovery
+directory available for rollback.
+
 The recovery directory preserves the original file lengths and any replaced
 files until the save finishes. An interrupted save restores that revision before
 the game loads, even when a new server process opens the record. The server

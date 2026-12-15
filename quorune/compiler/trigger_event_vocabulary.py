@@ -81,6 +81,7 @@ class FixedCounterTriggerEvent(str, Enum):
     PUBLIC_DEALS_DAMAGE = "damage.dealt"
     CONTROLLED_SUBTYPE_DAMAGE_OPPONENTS = "damage.dealt.controlled_subtype_opponents"
     CONTROLLED_SUBTYPE_COMBAT_DAMAGE_PLAYER = "damage.dealt.controlled_subtype_combat_player"
+    CONTROLLED_SUBTYPE_COMBAT_DAMAGE_OPPONENTS = "damage.dealt.controlled_subtype_combat_opponents"
     CONTROLLED_TRAMPLE_COMBAT_DAMAGE_PLAYER = "damage.dealt.controlled_trample_combat_player"
     CONTROLLED_FLYING_COMBAT_DAMAGE_PLAYER = "damage.dealt.controlled_flying_combat_player"
     PUBLIC_ATTACKS = "creature.attacks"

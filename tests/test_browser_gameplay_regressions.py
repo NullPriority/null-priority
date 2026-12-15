@@ -387,6 +387,9 @@ class BrowserGameplayRegressionTests(unittest.TestCase):
 
         self.assertEqual("priority", engine.state.pending_decision.kind)
         self.assertEqual(["A"], engine.state.pending_decision.actors)
+        self.assertIs(session.packet("pilot:A", full=True)["decision"]["ctx"]["manual_main_priority"], True)
+        self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
+        self.assertIsNone(session.packet("spectator", full=True)["decision"])
         capability = engine.permissions.capability_for("pilot:A")
         self.assertIsNotNone(capability)
         result = engine.submit(
@@ -399,6 +402,23 @@ class BrowserGameplayRegressionTests(unittest.TestCase):
         self.assertEqual("postcombat_main", engine.state.phase)
         self.assertEqual("priority", engine.state.pending_decision.kind)
         self.assertEqual(["A"], engine.state.pending_decision.actors)
+        self.assertIs(session.packet("pilot:A", full=True)["decision"]["ctx"]["manual_main_priority"], True)
+        self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
+        self.assertIsNone(session.packet("spectator", full=True)["decision"])
+
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
+        engine.state.players["A"].stats["turn_controlled_by"] = "B"
+        engine._grant_priority("A")
+        engine.pump()
+        controlled = session.packet("pilot:B", full=True)["decision"]
+        self.assertEqual("A", controlled["actor"])
+        self.assertIn("pass", controlled["allow"])
+        self.assertIs(controlled["ctx"]["manual_main_priority"], True)
+        owner = session.packet("pilot:A", full=True)["decision"]
+        if owner is not None:
+            self.assertNotIn("pass", owner["allow"])
+            self.assertNotIn("manual_main_priority", owner["ctx"])
 
     def test_rules_boundary_changes_session_lifecycle_to_paused(self):
         session = self.make_session(9105)

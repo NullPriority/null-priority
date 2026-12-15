@@ -1,3 +1,30 @@
+.game-shell[data-tabletop] .meridian-board-controls:has(> .meridian-watch-status) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.meridian-watch-status {
+  display: flex;
+  align-items: center;
+  margin-inline-end: auto;
+  gap: .5em;
+  font: 500 calc(12 * var(--meridian-unit, 1px))/1.3 system-ui, sans-serif;
+  min-width: 0;
+  color: #a3d9ef;
+}
+.meridian-watch-status svg { width: 1.36em; flex: none; }
+.meridian-watch-status span {
+  margin-inline-start: .4em;
+  padding-inline-start: .9em;
+  border-inline-start: 1px solid #476276;
+  color: #d4e1e5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 820px) {
+  .meridian-watch-status span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+}
+
 .game-shell .board-view-bar > .spectator-board-view {
   display: inline-flex;
   align-items: center;

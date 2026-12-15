@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
@@ -26,7 +27,8 @@ from quorune.match_artwork_subject import MatchArtworkSubject
 from scripts.build_test_database import build_fixture_database
 from server.artwork_template_management import register_artwork_template_management
 from server.deck_artwork import ArtworkCarry, ArtworkDeck, ArtworkStore
-from server.deck_artwork_media import artwork_preview_webp, clean_artwork_png, fit_generated_portrait, portrait_face_digest, portrait_rules_symbols
+from server.room_artwork_warmup import RoomArtworkWarmup
+from server.deck_artwork_media import preview_cached, artwork_preview_webp, clean_artwork_png, fit_generated_portrait, portrait_face_digest, portrait_rules_symbols
 from server.deck_artwork_queue import ArtworkRenderQueue
 from server.deck_artwork_routes import load_reviewed_portrait_proofs, register_deck_artwork_routes
 from server.deck_tokens import resolve_saved_deck_card
@@ -45,6 +47,26 @@ def _png(color: bytes, width: int = 1, height: int = 1) -> bytes:
 
 
 class MatchTokenArtworkTests(unittest.TestCase):
+    def test_preload_matches_the_public_generated_token_request_only_for_its_owner(self):
+        from server.match_artwork_routes import _preload
+        from server.match_artwork_tokens import catalog_token_art_key
+        from unittest.mock import Mock, patch
+        catalog = SimpleNamespace(oracle_id="abcd1234", name="Shark", layout="token", faces=[],
+                                  type_line="Token Creature — Shark", power="*", toughness="*",
+                                  colors=["U"], keywords=["Flying"])
+        runtime, store = Mock(), Mock()
+        store.preload_faces.return_value = []
+        deck = SimpleNamespace(owner="owner", deck_id="deck")
+        runtime.store.saved_deck.return_value.entries = [SimpleNamespace(board="tokens", printing=None)]
+        with patch("server.match_artwork_routes.resolve_saved_deck_card", return_value=catalog):
+            def originals(owner):
+                return json.loads(_preload(runtime, store, owner, {"D":deck}, {}).body)["originals"]
+            self.assertEqual(originals("visitor"), [])
+            self.assertEqual(originals("owner"), [
+                "/api/v1/cards/token/image?size=png&face=0&preview=true&preview_width=976"
+                "&token_name=Shark+Token&token_art=" + catalog_token_art_key(catalog)
+            ])
+
     def test_visible_wurm_matches_deck_art_only_for_its_own_ability(self):
         from quorune.carddb import token_art_key
         from server.match_artwork_tokens import match_token_artwork
@@ -295,6 +317,21 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         frozen = DeckDefinition("Frozen seat", self.deck.entries, self.deck.commanders)
         self.store.save_deck(self.owner_id, room_id, frozen, fingerprint=deck_list_fingerprint(frozen),
                              preflight={}, saved_source_id=self.id)
+        lobby = f"/api/v1/rooms/{room_id}/artwork/preload"
+        manifest = self.owner.get(lobby).raise_for_status().json()
+        self.assertEqual([oracle], [row["oracle"] for row in manifest["faces"]])
+        self.assertEqual(976, manifest["faces"][0]["preview_width"])
+        self.assertTrue(all("preview_width=976" in path for path in manifest["originals"]))
+        self.assertEqual([], self.visitor.get(lobby).raise_for_status().json()["faces"])
+        self.assertEqual([], self.visitor.get(lobby).raise_for_status().json()["originals"])
+        warmer = RoomArtworkWarmup(self.store, self.app.state.match_artwork)
+        digest = sha256(first_png).hexdigest()
+        self.assertIn(digest, warmer._assets(room_id))
+        asyncio.run(warmer.warm(room_id))
+        self.assertTrue(preview_cached(digest, 976))
+        with patch.object(warmer, "_encode") as encode:
+            asyncio.run(warmer.warm(room_id))
+            encode.assert_not_called()
         game = "a" * 32
         with self.store._connection(write=True) as db:
             db.execute("""INSERT INTO games(game_id, room_id, status, record_path, state_revision, created_at, updated_at)

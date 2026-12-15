@@ -44,8 +44,12 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
         path = Path(cls.temp.name)/'fixed-prevention-presence.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/static-damage-ability-presence-cards.json'], path)
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "static-damage-ability-presence-cards.json",
+            fixtures / "pariah-cards.json",
+        ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Current fixed prevention',
@@ -242,6 +246,112 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
             self.assertNotIn(private.ref, json.dumps(s.packet('pilot:'+seat, full=True)))
         self.assertIn(private.ref, json.dumps(s.packet('pilot:C', full=True)))
         self.replay(s, load=True)
+
+    def test_pariah_redirects_to_the_live_enchanted_creature_even_when_an_opponent_controls_it(self):
+        game = self.session(849106)
+        aura = self.add(game.engine, "Pariah", zone="hand")
+        creature = self.add(game.engine, "Generic Bound Body", seat="B")
+        first = self.add(game.engine, "Shock", seat="B", zone="hand", ref="pariah-first-damage")
+        second = self.add(game.engine, "Shock", seat="B", zone="hand", ref="pariah-later-damage")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.assertTrue(self.binding(game, aura)["strict_capability_ready"])
+        game.state.players["B"].mana_pool.update({"R": 2, "U": 1})
+        self.prepare(game, mana={"C": 2, "W": 1})
+        self.checkpoint(game)
+        self.cast(game, aura, [creature.ref], payment={"C": 2, "W": 1})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(creature.object_id, game.state.cards[aura.object_id].attached_to)
+
+        self.cast(game, first, ["A"], seat="B", payment={"R": 1})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(40, game.state.players["A"].life)
+        self.assertEqual(2, game.state.cards[creature.object_id].marked_damage)
+
+        self.cast(game, second, ["A"], seat="B", payment={"R": 1})
+        self.cast(game, bounce, [creature.ref], seat="B", payment={"U": 1})
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[creature.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+        self.assertEqual(38, game.state.players["A"].life)
+        self.assertEqual([40, 40, 40], [game.state.players[seat].life for seat in "BCD"])
+        self.replay(game, load=True)
+
+    def test_pariah_participates_in_the_original_affected_players_replacement_choice_and_replay(self):
+        for index, first in enumerate(("the enchanted creature", "this source")):
+            with self.subTest(first=first):
+                game = self.session(849107 + index)
+                aura = self.add(game.engine, "Pariah", zone="hand")
+                palisade = self.add(game.engine, "Palisade Giant")
+                creature = self.add(game.engine, "Generic Bound Body", seat="B")
+                shock = self.add(game.engine, "Shock", seat="B", zone="hand")
+                game.state.players["B"].mana_pool["R"] = 1
+                self.prepare(game, mana={"C": 2, "W": 1})
+                self.checkpoint(game)
+                self.cast(game, aura, [creature.ref], payment={"C": 2, "W": 1})
+                self.assertIsNone(self.resolve(game))
+                self.cast(game, shock, ["A"], seat="B", payment={"R": 1})
+                pending = self.resolve(game)
+                self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
+                options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                self.assertEqual(2, len(options))
+                choice = next(option for option in options if first in option["label"])
+                command = {"action_id": "choose", "replacement": choice["id"]}
+                self.reject(game, command, seat="B")
+                for seat in "BCD":
+                    self.assertNotIn(choice["id"], json.dumps(game.packet("pilot:" + seat, full=True)))
+                game = self.replay(game, load=True)
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                damage = tuple(game.state.cards[card.object_id].marked_damage for card in (creature, palisade))
+                self.assertEqual((2, 0) if index == 0 else (0, 2), damage)
+                self.assertEqual([40, 40, 40, 40], [game.state.players[seat].life for seat in "ABCD"])
+                self.replay(game, load=True)
+
+    def test_pariah_dependency_withdrawal_fails_closed(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.evidence import validate_capability_evidence_index
+        from quorune.semantic_runtime.damage_replacements import ATTACHED_CREATURE_REDIRECTION_CAPABILITY
+        from scripts.update_capability_evidence import build_index, discover_tests
+
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        owner = next(row for row in raw["capabilities"] if row["id"] == ATTACHED_CREATURE_REDIRECTION_CAPABILITY)
+        for capability in (owner["id"], *owner["dependencies"]):
+            with self.subTest(capability=capability):
+                changed = deepcopy(raw)
+                next(c for c in changed["capabilities"] if c["id"] == capability).update(
+                    status="blocked", blockers=["withdrawn Pariah dependency"],
+                )
+                registry = CapabilityRegistry(changed)
+                index = build_index(
+                    registry_value=changed,
+                    declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
+                    discovered_test_ids=set(discover_tests(ROOT).values()),
+                )
+                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                ir = compile_oracle_card(self.db.lookup("Pariah"), capability_registry=registry,
+                                         capability_profile="commander_review")
+                blockers = [item for residual in ir.material_residuals for item in residual.blockers]
+                self.assertTrue(any("status:" + capability + ":blocked" in item for item in blockers), blockers)
+
+    def test_pariah_redirection_withdrawal_mutant_is_killed(self):
+        from quorune.semantic_runtime.damage_replacements import (
+            ATTACHED_CREATURE_REDIRECTION_HANDLER_ID, StaticDamageRedirectionHandler,
+        )
+
+        run_witness = type(self)("test_pariah_redirects_to_the_live_enchanted_creature_even_when_an_opponent_controls_it")
+        original = StaticDamageRedirectionHandler.lower
+
+        def without_attachment_redirect(handler, descriptor, context):
+            if handler.handler_id == ATTACHED_CREATURE_REDIRECTION_HANDLER_ID:
+                return ()
+            return original(handler, descriptor, context)
+
+        with patch.object(StaticDamageRedirectionHandler, "lower", without_attachment_redirect):
+            result = unittest.TestResult()
+            run_witness.run(result)
+        self.assertEqual([], result.errors)
+        self.assertEqual(1, len(result.failures))
 
     def test_real_paid_prevention_stops_after_humble_and_resumes_after_cleanup_with_replay(self):
         s = self.session(849101)

@@ -2,6 +2,9 @@
   "schema_version": 1,
   "source": "Pinned Scryfall Oracle and rulings for a targeted artifact graveyard cast activation",
   "cards": [
+    {"fixture_card":"Changeling Outcast"},
+    {"fixture_card":"Walking Corpse"},
+    {"cmc":2.0,"color_identity":["B"],"colors":["B"],"defense":null,"keywords":["Ward"],"layout":"normal","legalities":{"alchemy":"legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"legal","standardbrawl":"legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{1}{B}","name":"Zul Ashur, Lich Lord","oracle_id":"a7c6c9b3-91f2-4ecf-b2b0-b0edd96974d9","oracle_text":"Ward—Pay 2 life. (Whenever this creature becomes the target of a spell or ability an opponent controls, counter it unless that player pays 2 life.)\n{T}: You may cast target Zombie creature card from your graveyard this turn.","power":"2","produced_mana":[],"released_at":"2024-11-15","toughness":"2","type_line":"Legendary Creature — Zombie Warlock"},
     {
       "oracle_id": "da3e7d3d-2ca0-40c3-9602-fca37c92f507",
       "name": "Emry, Lurker of the Loch",
@@ -616,6 +619,7 @@
     }
   ],
   "rulings": [
+    {"comment":"You pay all costs and follow all normal timing rules for Zombie creature cards cast with the permission granted by Zul Ashur's last ability.","oracle_id":"a7c6c9b3-91f2-4ecf-b2b0-b0edd96974d9","published_at":"2024-11-08","source":"wotc"},
     {
       "oracle_id": "da3e7d3d-2ca0-40c3-9602-fca37c92f507",
       "published_at": "2019-10-04",

@@ -74,6 +74,34 @@ class PredefinedRoleCompilerTests(unittest.TestCase):
             owner='A', controller='A', zone='battlefield')
         self.assertEqual((), compiled_static_ability_fragments(host, card))
 
+    def test_royal_treatment_rejects_split_targets_and_kills_order_or_attachment_mutations(self):
+        from types import SimpleNamespace
+        from quorune.rules.role_token_shapes import SHARED_ROYAL_TARGET_TEMPLATE, shared_royal_target_runtime_dependencies
+
+        text = ("Target creature you control gains hexproof until end of turn. "
+                "Create a Royal Role token attached to that creature.")
+        registry = load_default_capability_registry()
+
+        def compile_text(value):
+            return compile_oracle_card(role_creator(value), capability_registry=registry, capability_profile='commander_review')
+
+        ir = compile_text(text)
+        self.assertEqual('exact', ir.status)
+        node = next(node for node in ir.faces[0].nodes if node.template_id == SHARED_ROYAL_TARGET_TEMPLATE)
+        grant, role = node.effects
+        self.assertEqual(1, node.target_schema['count'])
+        self.assertEqual(grant['card'], role['aura_target_ref'])
+        split_targets = compile_text(text.replace('that creature', 'another target creature'))
+        self.assertFalse(any(node.template_id == SHARED_ROYAL_TARGET_TEMPLATE for node in split_targets.faces[0].nodes))
+
+        program = SimpleNamespace(provenance={'template_id': node.template_id}, effects=node.effects,
+            coverage=node.mechanics, event='resolve', active_zone='stack', cost_schema=None,
+            event_condition=None, handlers=(), target_schema=node.target_schema)
+        self.assertIn('token.creation.predefined_role', shared_royal_target_runtime_dependencies(program))
+        for effects in ((role, grant), (grant, {**role, 'aura_target_ref': '$target.1'}), (role,)):
+            with self.assertRaises(ValueError):
+                shared_royal_target_runtime_dependencies(SimpleNamespace(**{**vars(program), 'effects': effects}))
+
     def test_role_static_children_lower_through_existing_program_identity(self):
         from quorune.compiler.role_token_nodes import role_definition_children
         from quorune.compiler.ir_model import SourceSpan, OracleFaceIR, OracleCardIR
@@ -367,6 +395,37 @@ class PredefinedRoleNativeTests(unittest.TestCase):
         self.assertNotEqual(old, session.state.cards[body.object_id].logical_object_id)
         self.assertFalse(any(card.is_token for card in session.state.cards.values()))
         self.replay(session)
+
+    def test_royal_treatment_grants_hexproof_and_creates_royal_role_on_one_legal_target(self):
+        from quorune.record import authoritative_state_hash
+
+        session = self.session(311086)
+        engine = session.engine
+        spell = self.add(engine, 'Royal Treatment', zone='hand', ref='treatment-spell')
+        target = self.add(engine, 'Generic Role Small Creature', ref='treatment-target')
+        other = self.add(engine, 'Generic Role Small Creature', ref='treatment-other')
+        opponent = self.add(engine, 'Generic Role Small Creature', seat='B', ref='treatment-opponent')
+        self.assert_strict(session, spell)
+        offered = self.ready(session, spell, {'G': 1})
+        self.checkpoint(session)
+        for targets in ([opponent.ref], [target.ref, other.ref]):
+            before = authoritative_state_hash(session.state)
+            rejected = session.act('pilot:A', {'action_id': offered['id'], 'targets': targets, 'pay': 'auto'})
+            self.assertFalse(rejected.ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        accepted = session.act('pilot:A', {'action_id': offered['id'], 'targets': [target.ref], 'pay': 'auto'})
+        self.assertTrue(accepted.ok, accepted.summary)
+        session = self.replay(session, load=True)
+        self.resolve(session)
+        engine = session.engine
+        roles = [card for card in session.state.cards.values() if card.is_token and card.zone == 'battlefield']
+        self.assertEqual(1, len(roles))
+        self.assertEqual(target.object_id, roles[0].attached_to)
+        target_keywords = engine._effective_card_data(session.state.cards[target.object_id])['keywords']
+        self.assertIn('Hexproof', target_keywords)
+        self.assertIn('Ward {1}', target_keywords)
+        self.assertNotIn('Hexproof', engine._effective_card_data(session.state.cards[other.object_id])['keywords'])
+        self.replay(session, load=True)
 
     def test_original_embereth_veteran_pays_sacrifice_and_grants_young_hero_attack(self):
         from test_source_pronoun_results import SourcePronounRuntimeTests

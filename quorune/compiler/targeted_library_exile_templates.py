@@ -71,8 +71,23 @@ class TargetNameMultizoneExileTemplate:
                 (TARGET_LIBRARY_EXILE_MECHANIC,))
 
 
+class TargetOpponentPrivateTopTemplate:
+    def compiled(self):
+        from ..opponent_library_exile_model import target_opponent_private_top_effect, target_opponent_private_top_schema
+        from ..rules.opponent_library_exile_triggers import EACH_OPPONENT_TOP_EXILE_MECHANIC
+
+        return ("target-opponent-private-top-two-play-v1", (target_opponent_private_top_effect(),),
+                target_opponent_private_top_schema(), (EACH_OPPONENT_TOP_EXILE_MECHANIC, "cr-115-targets"))
+
+
 def targeted_library_exile_template(text):
-    match = _TARGET_NAME_MULTIZONE.fullmatch(" ".join(text.strip().split()))
+    material = " ".join(text.strip().split())
+    if material.casefold().startswith("exile the top two cards of target opponent"):
+        from _quorune_rules_native import EventPlayerTargets
+
+        if EventPlayerTargets.private_top_two_spell_text(material):
+            return TargetOpponentPrivateTopTemplate()
+    match = _TARGET_NAME_MULTIZONE.fullmatch(material)
     if match is not None:
         qualifier = match["qualifier"].casefold()
         if qualifier.split()[-1] == match["subject"].casefold():

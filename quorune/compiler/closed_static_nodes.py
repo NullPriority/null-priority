@@ -39,18 +39,10 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
     Synthetic token abilities use the record-free dispatcher below and cannot
     acquire a printed additional-cost instance from their creating card.
     """
-    retention = {
-        "you don't lose unspent red mana as steps and phases end.": ("red", "R"),
-        "you don't lose unspent green mana as steps and phases end.": ("green", "G"),
-    }.get(material_line.casefold().replace("’", "'"))
-    if retention is not None:
-        from ..rules.step_mana_retention import RETENTION_CAPABILITY, RETENTION_EVENT, retention_descriptor
-
-        name, color = retention
-        return runtime_handler_node(node_id=node_id,line=line,span=span,kind="static_ability",event=RETENTION_EVENT,
-            compiled=(f"static-step-{name}-retention-v1",retention_descriptor(color),RETENTION_CAPABILITY),
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),dependency_reason="Static mana retention needs its current component",
-            capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
+    if retention := _static_mana_retention_node(
+        material_line, node_id, line, span, capability_registry, capability_profile, residuals,
+    ):
+        return retention
     from .battlefield_activation_grant_nodes import battlefield_activation_grant_node
 
     grant = battlefield_activation_grant_node(source_name=face_name or record.name, node_id=node_id,
@@ -157,6 +149,11 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
     if recipients is not None:
         return recipients
     card_types, subtypes, _supertypes = type_parts(type_line)
+    redirection = _attached_creature_redirection_node(
+        material_line, card_types, subtypes, node_id, line, span, capability_registry, capability_profile, residuals,
+    )
+    if redirection is not None:
+        return redirection
     attached_combat = _attached_combat_template(material_line, card_types, subtypes)
     if attached_combat is not None:
         compiled, event, reason = attached_combat
@@ -172,6 +169,63 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
         permanent_card_types=permanent_card_types, source_is_class='class' in subtypes,
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
         announced_x_available=not record.faces and record.mana_cost.count('{X}') == 1)
+
+
+def _static_mana_retention_node(material_line, node_id, line, span, capability_registry, capability_profile, residuals):
+    from ..rules.step_mana_retention import ALL_PLAYERS, COLORLESS_REPLACEMENT
+
+    retention = {
+        "players don't lose unspent mana as steps and phases end.": ("all-players", ALL_PLAYERS),
+        "if you would lose unspent mana, that mana becomes colorless instead.": ("colorless-replacement", COLORLESS_REPLACEMENT),
+        "you don't lose unspent red mana as steps and phases end.": ("red", "R"),
+        "you don't lose unspent green mana as steps and phases end.": ("green", "G"),
+    }.get(material_line.casefold().replace("’", "'"))
+    if retention is not None:
+        from ..rules.step_mana_retention import RETENTION_CAPABILITY, RETENTION_EVENT, retention_descriptor
+
+        name, color = retention
+        return runtime_handler_node(node_id=node_id,line=line,span=span,kind="static_ability",event=RETENTION_EVENT,
+            compiled=(f"static-step-{name}-retention-v1",retention_descriptor(color),RETENTION_CAPABILITY),
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),dependency_reason="Static mana retention needs its current component",
+            capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
+    return None
+
+
+def _attached_creature_redirection_node(material_line, card_types, subtypes, node_id, line, span,
+                                        capability_registry, capability_profile, residuals):
+    if ("enchantment" in card_types and "aura" in subtypes and re.fullmatch(
+            r"All damage that would be dealt to you is dealt to enchanted creature instead\.",
+            material_line, re.I)):
+        from ..semantic_runtime.damage_replacements import (
+            ATTACHED_CREATURE_REDIRECTION_DEPENDENCIES, attached_creature_redirection_descriptor,
+        )
+
+        return runtime_handler_node(
+            node_id=node_id, line=line, span=span,
+            compiled=("static-damage-redirect-to-enchanted-creature-v1",
+                      attached_creature_redirection_descriptor(), ATTACHED_CREATURE_REDIRECTION_DEPENDENCIES),
+            kind="replacement_effect", event="damage", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Aura damage redirection requires its current attachment and damage ordering",
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        )
+    if ("artifact" in card_types and "equipment" in subtypes and re.fullmatch(
+            r"All damage that would be dealt to you is dealt to equipped creature instead\.",
+            material_line, re.I)):
+        from ..semantic_runtime.damage_replacements import (
+            EQUIPPED_CREATURE_REDIRECTION_DEPENDENCIES, EQUIPPED_CREATURE_REDIRECTION_HANDLER_ID,
+            attached_creature_redirection_descriptor,
+        )
+
+        return runtime_handler_node(
+            node_id=node_id, line=line, span=span,
+            compiled=("static-damage-redirect-to-equipped-creature-v1",
+                      attached_creature_redirection_descriptor(EQUIPPED_CREATURE_REDIRECTION_HANDLER_ID),
+                      EQUIPPED_CREATURE_REDIRECTION_DEPENDENCIES),
+            kind="replacement_effect", event="damage", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Equipment damage redirection requires its current attachment and damage ordering",
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        )
+    return None
 
 
 def _attached_combat_template(text: str, card_types: set[str], subtypes: set[str]):

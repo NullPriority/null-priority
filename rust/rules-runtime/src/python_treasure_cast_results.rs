@@ -174,7 +174,45 @@ fn paid_cast_validate_receipt(
     )))
 }
 
+#[pyfunction]
+fn native_class_dice_target_menace_text(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case(concat!(
+            "Whenever you roll one or more dice, target creature you control ",
+            "gets +2/+0 and gains menace until end of turn."
+        ))
+}
+
+#[pyfunction]
+fn native_class_controller_haste_text(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case("Creatures you control have haste.")
+}
+
+#[pyfunction]
+fn is_class_turn_equipped_creature_keywords_text(text: &str) -> bool {
+    text.trim().eq_ignore_ascii_case(
+        "During your turn, equipped creatures you control have double strike and haste.",
+    )
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        is_class_turn_equipped_creature_keywords_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_class_dice_target_menace_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_class_controller_haste_text,
+        module
+    )?)?;
     module.add(
         "PAID_CAST_FIXED_DRAW_LOSS_TEMPLATE",
         rules::FIXED_DRAW_LOSS_TEMPLATE,

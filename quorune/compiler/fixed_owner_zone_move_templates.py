@@ -29,6 +29,7 @@ from ..rules.opponent_spell_or_permanent_return import (
     ENTRY_SUBJECT, SUBJECT as OPPONENT_RETURN_SUBJECT, effect as opponent_return_effect,
     entry_effect, entry_target_schema, target_schema as opponent_return_target_schema,
     SPELL_SUBJECT, spell_return_effect, spell_return_target_schema,
+    SPELL_OR_CREATURE, spell_or_creature_effect, spell_or_creature_schema,
     OPPOSING_SPELL_SUBJECT, spell_effect, spell_target_schema,
     MIXED_ORDINAL_SUBJECT, mixed_ordinal_effect, mixed_ordinal_target_schema,
 )
@@ -159,6 +160,8 @@ class FixedOwnerZoneMoveTemplate(EffectTemplate[Mapping[str, Any] | None]):
             return (opponent_return_effect(),)
         if self.subject_id == SPELL_SUBJECT:
             return (spell_return_effect(),)
+        if self.subject_id == SPELL_OR_CREATURE:
+            return (spell_or_creature_effect(),)
         if self.reference is FixedOwnerZoneMoveReference.PUBLIC_CHOICE:
             assert self.choice_query is not None
             choice = deepcopy(
@@ -523,6 +526,11 @@ def _targeted_owner_hand_move(
     source_is_permanent: bool | None,
 ) -> FixedOwnerZoneMoveTemplate | None:
     if source_is_permanent is False and re.fullmatch(
+        r"Return target spell or creature to its owner['’]s hand\.", text.strip(), re.I,
+    ):
+        return FixedOwnerZoneMoveTemplate(reference=FixedOwnerZoneMoveReference.TARGET,
+            destination="hand", subject_id=SPELL_OR_CREATURE, target_schema=spell_or_creature_schema())
+    if source_is_permanent is False and re.fullmatch(
         r"Return target spell to its owner['’]s hand\.?", text.strip(), re.I,
     ):
         return FixedOwnerZoneMoveTemplate(reference=FixedOwnerZoneMoveReference.TARGET,
@@ -586,6 +594,15 @@ def fixed_owner_zone_move_effect_template(
     source_is_permanent: bool | None,
     source_attachment_relation: AttachmentReferenceKind | None,
 ) -> FixedOwnerZoneMoveTemplate | None:
+    if source_is_permanent is False and re.fullmatch(
+        r"Choose target artifact or enchantment[.] Its owner shuffles it into their library[.]",
+        " ".join(text.split()), re.IGNORECASE,
+    ):
+        return FixedOwnerZoneMoveTemplate(
+            reference=FixedOwnerZoneMoveReference.TARGET, destination="library", shuffle=True,
+            subject_id="battlefield-artifact-or-enchantment",
+            target_schema=_battlefield_owner_zone_target_schema("artifact or enchantment"),
+        )
     return (
         _mixed_ordinal_library_move(text, source_is_permanent=source_is_permanent)
         or _targeted_owner_library_move(text)

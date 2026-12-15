@@ -1,6 +1,6 @@
 export const ARTWORK_GALLERY_PATH = "/artwork/templates/";
 
-export type AdministrationSection = "accounts" | "roles" | "permissions" | "matches" | "artwork" | "performance";
+export type AdministrationSection = "accounts" | "roles" | "permissions" | "matches" | "artwork" | "performance" | "dashboard" | "tokens";
 
 export type LobbyRoute =
   | { kind: "lobby" }
@@ -8,6 +8,7 @@ export type LobbyRoute =
   | { kind: "public" }
   | { kind: "ai-games" }
   | { kind: "practice" }
+  | { kind: "tutorials"; course?: "gameplay" | "board" | "editor" | "match" }
   | { kind: "administration"; section?: AdministrationSection }
   | { kind: "replay-chapter"; gameId: string; chapterId: string }
   | { kind: "replay-playlists"; chapterLink?: string }
@@ -48,8 +49,12 @@ export function parseLobbyRoute(hash: string): LobbyRoute {
   if (hash === "#/public") return { kind: "public" };
   if (hash === "#/games/ai") return { kind: "ai-games" };
   if (hash === "#/practice") return { kind: "practice" };
+  if (hash === "#/tutorials") return { kind: "tutorials" };
+  for (const course of ["gameplay", "board", "editor", "match"] as const) {
+    if (hash === "#/tutorials/" + course) return { kind: "tutorials", course };
+  }
   if (hash === "#/admin") return { kind: "administration" };
-  const administration = /^#\/admin\/(accounts|roles|permissions|matches|artwork|performance)$/.exec(hash);
+  const administration = /^#\/admin\/(accounts|roles|permissions|matches|artwork|performance|dashboard|tokens)$/.exec(hash);
   if (administration) return { kind: "administration", section: administration[1] as AdministrationSection };
   const replay = /^#\/replay\/([0-9a-f]{32})\/((?:(?:turn|stack)-[0-9]{1,12}|bookmark-[0-9a-f]{32}))$/.exec(hash);
   if (replay) return { kind: "replay-chapter", gameId: replay[1], chapterId: replay[2] };
@@ -85,22 +90,6 @@ export function readInviteCode(input: string, origin: string): string | null {
     return route.kind === "invite" ? route.code : null;
   } catch {
     return null;
-  }
-}
-
-const DISCORD_RETURN_ROUTE = "quorune:discord-return-route";
-
-export function rememberLobbyRouteForDiscord(): void {
-  if (parseLobbyRoute(window.location.hash).kind !== "lobby") {
-    sessionStorage.setItem(DISCORD_RETURN_ROUTE, window.location.hash);
-  }
-}
-
-export function restoreLobbyRouteAfterDiscord(): void {
-  const saved = sessionStorage.getItem(DISCORD_RETURN_ROUTE);
-  sessionStorage.removeItem(DISCORD_RETURN_ROUTE);
-  if (!window.location.hash && saved && parseLobbyRoute(saved).kind !== "lobby") {
-    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + saved);
   }
 }
 

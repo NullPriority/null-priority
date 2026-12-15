@@ -11,7 +11,8 @@ from ..library_search_model import (
     validate_colorless_nonland_exile_search,
 )
 from ..replacement.immutable import FrozenMap
-from ..object_query import object_query_result, object_matches_query
+from ..native_rules import native
+from ..object_query import ObjectQueryResult, _numeric_plan, object_matches_query, object_query_result
 from ..qualified_library_search_model import QualifiedLibrarySearchSpec
 from ..named_search_model import LiteralNameBattlefieldSearchSpec, decode_literal_library_search
 from ..triggered_mana_model import FIXED_TRIGGERED_MANA_EVENT, fixed_triggered_mana_spec
@@ -70,9 +71,7 @@ def grant_colorless_search_exile_casts(host, item, moved):
 def qualified_library_card_matches(spec, row):
     return (object_matches_query(row, spec.query)
             and (spec.mana_value_max is None or row.mana_value <= spec.mana_value_max)
-            and (not spec.mana_values_any or row.mana_value in spec.mana_values_any)
-            and (spec.stat_bound is None or spec.stat_bound.permits(
-                power=row.effective_power, toughness=row.effective_toughness)))
+            and (not spec.mana_values_any or row.mana_value in spec.mana_values_any))
 
 
 def library_card_has_mana_ability(host, card, effective):
@@ -92,6 +91,7 @@ def qualified_library_search_options(host, player, effect):
     spec = QualifiedLibrarySearchSpec.from_effect(effect)
     actual_card_disjunction = spec.instant_or_flash or spec.artifact_mana_or_basic_land
     options = []
+    stat_rows = []
     for oid in library_search_object_ids(host, player, "library"):
         card = host.state.cards[oid]
         if spec.stat_bound is not None or actual_card_disjunction:
@@ -106,6 +106,9 @@ def qualified_library_search_options(host, player, effect):
             card, effective, type_parts=host._type_parts(str(effective.get("type_line") or "")),
             known_to_actor=True, attached_to_ref=None,
         )
+        if spec.stat_bound is not None:
+            stat_rows.append(row)
+            continue
         if not qualified_library_card_matches(spec, row):
             continue
         if (spec.instant_or_flash and "instant" not in row.types
@@ -118,6 +121,16 @@ def qualified_library_search_options(host, player, effect):
         if spec.keywords_any and library_card_keyword_abilities(host, card).isdisjoint(spec.keywords_any):
             continue
         options.append({"id": card.ref, "name": card.printed_name})
+    if spec.stat_bound is not None:
+        positions = native.numeric_creature_positions(
+            tuple(stat_rows), ObjectQueryResult, None, _numeric_plan(spec.stat_bound), "library",
+        )
+        if positions is None:
+            raise GameRuleError("Invalid creature statistics in the resolving library search")
+        return [
+            {"id": stat_rows[position].ref, "name": host.state.cards[stat_rows[position].object_id].printed_name}
+            for position in positions
+        ]
     return options
 
 

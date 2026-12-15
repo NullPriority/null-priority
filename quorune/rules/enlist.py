@@ -69,6 +69,8 @@ def commit_enlist_costs(host,plans):
 
 
 def enlist_trigger_items(host,plans):
+    from .enlist_shapes import ENLIST_OBSERVER_EVENT
+
     result=[]
     ordinals={}
     for ordinal,(source,card,_plan,seat,identity) in enumerate(plans):
@@ -79,4 +81,10 @@ def enlist_trigger_items(host,plans):
         result.append(StackItem(stack_id=host._stable_runtime_id('stack',ref),ref=ref,kind='triggered_ability',controller=seat,label=f'Enlist {source.ref}',source_object_id=source.object_id,
             semantic_key=programs[ordinals.get(source.object_id,0)%len(programs)].key,visibility=list(host.seats),context={'source_logical_object_id':identity,'event':'combat.enlist',SCALAR_REFERENCE_CONTEXT:{ScalarAmountOrigin.EVENT_OBJECT.value:snapshot}}))
         ordinals[source.object_id]=ordinals.get(source.object_id,0)+1
+        if host.semantics.programs_for_event(ENLIST_OBSERVER_EVENT):
+            host._dispatch_semantic_event(
+                ENLIST_OBSERVER_EVENT,
+                {"card": source.ref, "controller": seat, "enlisted": card.ref},
+                sources=(source,), trigger_batch=result,
+            )
     return result

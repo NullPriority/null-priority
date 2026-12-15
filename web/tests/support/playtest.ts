@@ -1,12 +1,27 @@
-import { expect, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
+import { errors, expect, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { driveUntil, viewRevision } from "./progress";
 import { startRoomGame } from "./startup";
 
 export type PlaytestDeck = { commander: string; cards: string };
 
-export async function clickMove(page: Page, control: Locator) {
+export async function clickMove(page: Page, control: Locator, options?: Parameters<Locator["click"]>[0]) {
   const revision = await viewRevision(page);
-  await control.click();
+  const physical = await control.getAttribute("data-fan-entry");
+  if (physical && await control.getAttribute("aria-pressed") !== "true") {
+    await control.click(options);
+    await expect(control).toHaveAttribute("aria-pressed", "true");
+    expect(await viewRevision(page)).toBe(revision);
+  }
+  await control.click(options);
+  await expect.poll(() => viewRevision(page)).toBeGreaterThan(revision);
+}
+
+export async function pressMove(page: Page, control: Locator) {
+  // Keyboard events do not wait for actionability like a pointer click.
+  // In particular Keep is mounted while the opening hand is still dealing.
+  await expect(control).toBeEnabled();
+  const revision = await viewRevision(page);
+  await control.press("Enter");
   await expect.poll(() => viewRevision(page)).toBeGreaterThan(revision);
 }
 
@@ -33,6 +48,10 @@ export async function startPlaytestPod(
   hostContext?: BrowserContext,
   onPage?: (page: Page) => void | Promise<void>,
   prepareHost?: (host: Page) => void | Promise<void>,
+  entryPaths?: readonly ("/" | "/tabletop")[],
+  beforeKeep?: (page: Page, index: number) => void | Promise<void>,
+  keep = clickMove,
+  renderer: "default" | "flat" = "default",
 ): Promise<{ contexts: BrowserContext[]; pages: Page[] }> {
   const contexts = await Promise.all(decks.map((_, index) => index === 0 && hostContext
     ? hostContext : browser.newContext({ viewport })));
@@ -48,11 +67,22 @@ export async function startPlaytestPod(
       });
     });
     await Promise.all(pages.map(async (page, index) => {
-      await page.goto("/");
+      await page.goto(entryPaths?.[index] ?? "/");
       await page.getByTestId("display-name").fill(`Playtester ${"ABCD"[index]}`);
       await page.getByTestId("create-guest").click();
       await expect(page.getByRole("heading", { name: "Find your table" })).toBeVisible();
     }));
+    // Rules and journal witnesses use the existing 2D setting. Running a
+    // software GPU per player can starve the next seat's decision stream.
+    // Renderer, motion and recovery scenarios keep their explicit settings.
+    if (renderer === "flat") await Promise.all(pages.map(page => page.evaluate(async () => {
+      const response = await fetch("/api/v1/me");
+      if (!response.ok) throw new Error("Unable to select a table renderer for the rules witness");
+      const { guest } = await response.json();
+      const key = "np:tabletop:v1:" + guest.guest_id;
+      const current = JSON.parse(localStorage.getItem(key) ?? "{}");
+      localStorage.setItem(key, JSON.stringify({ ...current, scene: false }));
+    })));
     await prepareHost?.(host);
     await host.getByTestId("room-size").selectOption(String(decks.length));
     await host.getByTestId("create-room").click();
@@ -73,7 +103,10 @@ export async function startPlaytestPod(
       await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible({ timeout: 60_000 });
     }));
     await startRoomGame(host);
-    for (const page of pages) await clickMove(page, page.getByTestId("action-keep"));
+    for (const [index, page] of pages.entries()) {
+      await beforeKeep?.(page, index);
+      await keep(page, page.getByTestId("action-keep"));
+    }
     return { contexts, pages };
   } catch (error) {
     await Promise.all(contexts.map((context) => context.close()));
@@ -93,6 +126,15 @@ export function boardCard(page: Page, name: string) {
 
 export async function submitSingleCleanupDiscard(pages: readonly Page[]): Promise<boolean> {
   for (const page of pages) {
+    const direct = page.locator("[data-meridian-hand-choice]").filter({ hasText: "Select 1 card to discard" });
+    if (await direct.isVisible()) {
+      const submit = direct.getByTestId("submit-choice");
+      if (!(await submit.isEnabled())) {
+        await page.getByTestId("tabletop-hand").getByRole("button", { name: / · Hand/ }).first().press("Enter");
+      }
+      await clickMove(page, submit);
+      return true;
+    }
     const form = page.locator('[data-testid="decision-panel"][data-decision-kind="cleanup.discard"]')
       .getByTestId("contextual-decision");
     const submit = form.getByTestId("submit-choice");
@@ -105,8 +147,17 @@ export async function submitSingleCleanupDiscard(pages: readonly Page[]): Promis
 }
 
 export async function driveTo(pages: readonly Page[], target: Locator, testInfo: TestInfo, label: string) {
-  const ready = async () =>
-    await target.isVisible() && await target.isEnabled({ timeout: 250 }).catch(() => false);
+  const ready = async () => {
+    if (!(await target.isVisible())) return false;
+    try {
+      return await target.isEnabled({ timeout: 250 });
+    } catch (error) {
+      if (!(error instanceof errors.TimeoutError)) throw error;
+      // A slow read of a visible offer must not authorize passing its priority window.
+      if (!(await target.isVisible())) return false;
+      return target.isEnabled({ timeout: 5_000 });
+    }
+  };
   await driveUntil(pages, ready, testInfo, {
     label,
     overallMs: 180_000,
@@ -121,4 +172,15 @@ export async function evidence(page: Page, testInfo: TestInfo, scenario: string)
   const screenshot = testInfo.outputPath(`${label}.png`);
   await page.screenshot({ path: screenshot });
   await testInfo.attach(label, { path: screenshot, contentType: "image/png" });
+}
+
+// The rules journeys verify real decisions, keyboard navigation and public
+// projections with the built-in 2D table. Tests that check rendering
+// switches request the default scene and exercise real 3D placement.
+export function startRulesPod(...args: Parameters<typeof startPlaytestPod>) {
+  const [browser, decks, seed, viewport, host, setup, prepare, paths, beforeKeep, keep, renderer = "flat"] = args;
+  return startPlaytestPod(browser, decks, seed, viewport, host, async page => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await setup?.(page);
+  }, prepare, paths, beforeKeep, keep, renderer);
 }

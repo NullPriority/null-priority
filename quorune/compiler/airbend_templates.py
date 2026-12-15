@@ -10,6 +10,7 @@ from ..rules.airbend import (
     airbend_targeted_creature_effect, airbend_targeted_creature_schema,
     airbend_targeted_nonland_effect, airbend_targeted_nonland_schema,
     airbend_other_creature_effect, airbend_other_creature_schema,
+    airbend_nonland_draw_effects, airbend_nonland_draw_schema,
 )
 
 
@@ -31,6 +32,28 @@ def entry_targeted_airbend_template(text):
         return None
     return (TARGETED_TEMPLATE, (airbend_targeted_nonland_effect(),), airbend_targeted_nonland_schema(),
             (ANY_NUMBER_TARGET_MECHANIC, "cr-115-targets"), None)
+
+
+def airbend_modal_controlled_creature_template(text):
+    from _quorune_rules_native import ZoneTransitionModel
+    from ..rules.airbend import (
+        MODAL_CONTROLLED_CREATURE_TEMPLATE, airbend_modal_controlled_creature_effect,
+        airbend_modal_controlled_creature_schema,
+    )
+
+    if not ZoneTransitionModel.modal_controlled_airbend_text(without_parenthetical_reminder(text)):
+        return None
+    return (MODAL_CONTROLLED_CREATURE_TEMPLATE, (airbend_modal_controlled_creature_effect(),),
+            airbend_modal_controlled_creature_schema(), ("cr-115-targets",))
+
+
+def airbend_nonland_draw_template(text):
+    if " ".join(without_parenthetical_reminder(text).split()).casefold() != (
+        "airbend target nonland permanent. draw a card."
+    ):
+        return None
+    return ("airbend-one-nonland-then-draw-v1", airbend_nonland_draw_effects(), airbend_nonland_draw_schema(),
+            ("cr-115-targets", "cr-121-drawing-a-card"))
 
 
 def airbend_and_cast_restriction_template(text):

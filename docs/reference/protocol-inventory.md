@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "87064156a17d55c979011cb9317bad7666095dc4419a0489028318861498131f"
+verified: "fe80fb8e914b11881fc031b82a5f32c9faa666b1b5c47c7b57627ba5382f2870"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `fc1a605e4f3cbb3a1fefb2205234fef018aa9c1fb8b5406bb02f65457f77580d`
+Source fingerprint: `374168b02c481cfbd1dadab07761889000ee6784ab46fa0d649f8c4c6bf75a63`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `239`
+- HTTP operations: `246`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -45,6 +45,7 @@ Source fingerprint: `fc1a605e4f3cbb3a1fefb2205234fef018aa9c1fb8b5406bb02f65457f7
 | `PUT` | `/api/v1/admin/artwork/templates/{template}/draft/recipe` | `stage_draft_recipe_api_v1_admin_artwork_templates__template__draft_recipe_put` |
 | `GET` | `/api/v1/admin/artwork/templates/{template}/draft/{digest}` | `draft_preview_api_v1_admin_artwork_templates__template__draft__digest__get` |
 | `GET` | `/api/v1/admin/artwork/templates/{template}/draft/{digest}/thumbnail` | `draft_thumbnail_api_v1_admin_artwork_templates__template__draft__digest__thumbnail_get` |
+| `GET` | `/api/v1/admin/dashboard` | `admin_dashboard_api_v1_admin_dashboard_get` |
 | `GET` | `/api/v1/admin/game-performance` | `games_api_v1_admin_game_performance_get` |
 | `GET` | `/api/v1/admin/game-performance/{game_id}` | `breakdown_api_v1_admin_game_performance__game_id__get` |
 | `PUT` | `/api/v1/admin/grants` | `edit_grant_api_v1_admin_grants_put` |
@@ -70,6 +71,8 @@ Source fingerprint: `fc1a605e4f3cbb3a1fefb2205234fef018aa9c1fb8b5406bb02f65457f7
 | `GET` | `/api/v1/games/{game_id}/artwork/preload` | `preload_api_v1_games__game_id__artwork_preload_get` |
 | `PUT` | `/api/v1/games/{game_id}/artwork/selection` | `select_api_v1_games__game_id__artwork_selection_put` |
 | `GET` | `/api/v1/games/{game_id}/artwork/status` | `status_api_v1_games__game_id__artwork_status_get` |
+| `GET` | `/api/v1/games/{game_id}/chat` | `read_chat_api_v1_games__game_id__chat_get` |
+| `POST` | `/api/v1/games/{game_id}/chat` | `send_chat_api_v1_games__game_id__chat_post` |
 | `PATCH` | `/api/v1/games/{game_id}/codex-seats/{seat}/speed` | `game_speed_api_v1_games__game_id__codex_seats__seat__speed_patch` |
 | `POST` | `/api/v1/games/{game_id}/commands` | `submit_command_api_v1_games__game_id__commands_post` |
 | `POST` | `/api/v1/games/{game_id}/decision-bookmarks` | `bookmark_decision_api_v1_games__game_id__decision_bookmarks_post` |
@@ -81,6 +84,7 @@ Source fingerprint: `fc1a605e4f3cbb3a1fefb2205234fef018aa9c1fb8b5406bb02f65457f7
 | `GET` | `/api/v1/games/{game_id}/loop-shortcut` | `loop_shortcut_status_api_v1_games__game_id__loop_shortcut_get` |
 | `POST` | `/api/v1/games/{game_id}/loop-shortcut` | `respond_to_loop_shortcut_api_v1_games__game_id__loop_shortcut_post` |
 | `GET` | `/api/v1/games/{game_id}/my-deck` | `submitted_deck_api_v1_games__game_id__my_deck_get` |
+| `GET` | `/api/v1/games/{game_id}/priority-holds` | `read_priority_holds_api_v1_games__game_id__priority_holds_get` |
 | `PUT` | `/api/v1/games/{game_id}/priority-holds` | `update_priority_holds_api_v1_games__game_id__priority_holds_put` |
 | `GET` | `/api/v1/games/{game_id}/progress` | `game_progress_api_v1_games__game_id__progress_get` |
 | `GET` | `/api/v1/games/{game_id}/recap` | `read_recap_api_v1_games__game_id__recap_get` |
@@ -203,6 +207,8 @@ Source fingerprint: `fc1a605e4f3cbb3a1fefb2205234fef018aa9c1fb8b5406bb02f65457f7
 | `POST` | `/api/v1/me/invites/{invite_id}/accept` | `accept_invite_api_v1_me_invites__invite_id__accept_post` |
 | `GET` | `/api/v1/me/permissions` | `my_permissions_api_v1_me_permissions_get` |
 | `GET` | `/api/v1/me/practice` | `owner_practice_api_v1_me_practice_get` |
+| `POST` | `/api/v1/me/practice/learn/{lesson}` | `guided_game_api_v1_me_practice_learn__lesson__post` |
+| `POST` | `/api/v1/me/practice/learn/{lesson}/prepare` | `prepare_position_api_v1_me_practice_learn__lesson__prepare_post` |
 | `POST` | `/api/v1/me/practice/setups` | `new_practice_setup_api_v1_me_practice_setups_post` |
 | `POST` | `/api/v1/me/practice/setups/{setup_id}/start` | `start_practice_api_v1_me_practice_setups__setup_id__start_post` |
 | `POST` | `/api/v1/me/presence` | `presence_api_v1_me_presence_post` |
@@ -250,6 +256,7 @@ Source fingerprint: `fc1a605e4f3cbb3a1fefb2205234fef018aa9c1fb8b5406bb02f65457f7
 | `POST` | `/api/v1/rooms/join` | `join_room_api_v1_rooms_join_post` |
 | `POST` | `/api/v1/rooms/watch` | `watch_room_api_v1_rooms_watch_post` |
 | `GET` | `/api/v1/rooms/{room_id}` | `get_room_api_v1_rooms__room_id__get` |
+| `GET` | `/api/v1/rooms/{room_id}/artwork/preload` | `lobby_preload_api_v1_rooms__room_id__artwork_preload_get` |
 | `GET` | `/api/v1/rooms/{room_id}/codex-seats` | `options_api_v1_rooms__room_id__codex_seats_get` |
 | `PUT` | `/api/v1/rooms/{room_id}/codex-seats/{seat}` | `assign_api_v1_rooms__room_id__codex_seats__seat__put` |
 | `PATCH` | `/api/v1/rooms/{room_id}/codex-seats/{seat}/speed` | `room_speed_api_v1_rooms__room_id__codex_seats__seat__speed_patch` |

@@ -59,16 +59,23 @@ def cast_mana_spend_context(host, seat, card, type_line):
         from ...private_opponent_library_cast_model import has_private_opponent_library_mana_waiver
 
         if has_private_opponent_library_mana_waiver(host, actor=seat, card=card):
+            permission = getattr(card, "annotations", {}).get("temporary_play_permission", {})
+            if permission.get("schema_version") == 3:
+                return granted_spell_mana_spend_context(context, seat, color_only=True)
             return bind_exiled_spell_mana_spending(context, payer=seat)
     return context
 
 
 def _chosen_monocolored_mana_relevant(host, seat):
     from ...mana_provenance import mana_provenance_lots
-    from ...mana_spend_rules import CHOSEN_MONOCOLORED_RESTRICTION
+    from ...mana_spend_rules import CHOSEN_MONOCOLORED_RESTRICTION, MULTICOLORED_RESTRICTION
 
+    tracked = (MULTICOLORED_RESTRICTION, "colorless_spell_or_ability", "face_down_or_turn_creature_up",
+               "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked", "instant_sorcery_or_disturb",
+               "prohibit_spell_from_hand", "nonhand_spell_only", "spell_five_or_x", "creature_four_or_x")
     player = host.state.players[seat]
-    if any(lot.restriction and lot.restriction.startswith(CHOSEN_MONOCOLORED_RESTRICTION + "|")
+    if any(lot.restriction and (lot.restriction in tracked
+                                or lot.restriction.startswith(CHOSEN_MONOCOLORED_RESTRICTION + "|"))
            for lot in mana_provenance_lots(player)):
         return True
     # The affordability adapter delegates activation reads to its underlying host.
@@ -77,7 +84,7 @@ def _chosen_monocolored_mana_relevant(host, seat):
     read_host = host.original if isinstance(host, _CastAffordabilityHost) else host
     def board_has_restricted_offer():
         return any(
-            ability.mana_spend_restriction == CHOSEN_MONOCOLORED_RESTRICTION
+            ability.mana_spend_restriction in (CHOSEN_MONOCOLORED_RESTRICTION, *tracked)
             for oid in player.zones["battlefield"]
             for card in (host.state.cards[oid],)
             if not card.phased_out and card.controller == seat
@@ -89,15 +96,43 @@ def _chosen_monocolored_mana_relevant(host, seat):
     )
 
 
-def spell_payment_colors(host, seat, card, spend_context, *, face_down=False):
+def spell_payment_colors(host, seat, card, spend_context, *, face_down=False, option=None, origin=None):
     if not _chosen_monocolored_mana_relevant(host, seat):
         return spend_context
     from dataclasses import replace
     from ...mana_restrictions import with_spell_spend_colors
 
     view = card if card.zone == "stack" else replace(card, zone="stack", controller=seat)
-    colors = () if face_down else tuple(host._effective_card_data(view).get("colors") or ())
-    return with_spell_spend_colors(spend_context, colors)
+    face_down = face_down or (card.zone == "stack" and card.face_down)
+    effective = {} if face_down else host._effective_card_data(view)
+    colors = tuple(effective.get("colors") or ())
+    from ...selection.exile_cast import mana_value_of_cost
+    from ...errors import GameRuleError
+
+    # X in the spell's own cost qualifies even when zero was announced.
+    cost = str(effective.get("mana_cost") or "")
+    try:
+        base = mana_value_of_cost(cost)
+        spell_cost = ("X" if mana_value_of_cost(cost, x_value=1) != base
+                      else "5+" if base >= 5 else "4" if base >= 4 else "")
+    except GameRuleError:
+        spell_cost = ""
+    from ...kicker import KICKER_MECHANIC_ID
+    from ...multikicker_model import MULTIKICKER_FIELD, validate_multikicker_fact
+
+    # Both callers supply the engine-built option, never the player submission.
+    option = option or {}
+    multiple = option.get(MULTIKICKER_FIELD)
+    kicked = option.get("kind") == KICKER_MECHANIC_ID or (
+        multiple is not None and validate_multikicker_fact(multiple)["count"] > 0
+    )
+    disturbed = option.get("kind") == "alternate" and option.get("disturb") is not None
+    owner = getattr(card, "owner", None)
+    foreign = owner in host.state.players and owner != seat
+    flags = ("K" if kicked else "") + ("D" if disturbed else "") + ("F" if foreign else "")
+    nonhand = (origin if origin is not None else card.zone) in {"library", "exile", "command", "graveyard", "stack"}
+    return with_spell_spend_colors(spend_context, colors, face_down=face_down, cast_flags=flags,
+                                   nonhand=nonhand, spell_cost=spell_cost)
 
 
 def cast_cost_option_mana_spend_context(host, seat, card, selected_type_line, *,
@@ -109,7 +144,7 @@ def cast_cost_option_mana_spend_context(host, seat, card, selected_type_line, *,
     from ...opponent_library_exile import LEGACY_FREE_EXILE_CAST_FIELD, opponent_library_exile_spend_context
 
     context = spell_payment_colors(host, seat, card,
-        cast_mana_spend_context(host, seat, card, str(type_line)), face_down=face_down)
+        cast_mana_spend_context(host, seat, card, str(type_line)), face_down=face_down, option=option)
     if suppress_opponent_exile_mana or (option or {}).get(LEGACY_FREE_EXILE_CAST_FIELD):
         return context
     return opponent_library_exile_spend_context(host.state, seat, card, context)

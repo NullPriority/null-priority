@@ -70,6 +70,52 @@ class AllPermanentCountersThenTokenExileIntent:
             raise CounterRemovalError("The global counter and token result requires its actor and source")
 
 
+ALL_OPPONENT_COUNTERS_FIELD = "opponents_lose_all_counters_version"
+ALL_OPPONENT_COUNTERS_CAPABILITY = "counter.removal.opponents_all_kinds"
+
+
+def all_opponent_counter_removal_effect(source="$source"):
+    return {"op": "remove_all_counters", "source": source, ALL_OPPONENT_COUNTERS_FIELD: 1}
+
+
+def validate_all_opponent_counter_removal(effect, *, resolved=False):
+    if not isinstance(effect, Mapping):
+        raise CounterRemovalError("Opponent counter removal requires its exact instruction")
+    source = effect.get("source")
+    if resolved and (type(source) is not str or not source or source.startswith("$")):
+        raise CounterRemovalError("Opponent counter removal requires its resolving source")
+    expected = all_opponent_counter_removal_effect(source if resolved else "$source")
+    if effect != expected or type(effect[ALL_OPPONENT_COUNTERS_FIELD]) is not int:
+        raise CounterRemovalError("Opponent counter removal has one closed simultaneous scope")
+    return source
+
+
+@dataclass(frozen=True, slots=True)
+class RemoveAllOpponentCountersIntent:
+    actor: str
+    source_ref: str
+    reason: str
+
+    def __post_init__(self):
+        if any(type(value) is not str or not value for value in (self.actor, self.source_ref, self.reason)):
+            raise CounterRemovalError("Opponent counter removal requires its original actor and source")
+
+
+def commit_all_opponent_counter_removals(host, actor):
+    from .counter_state import player_counter_snapshot
+
+    active_seats = host.state.active_seats()
+    if actor not in active_seats:
+        raise CounterRemovalError("Opponent counter removal requires its active controller")
+    changes = tuple(CounterChange("player", seat, counter, -amount)
+                    for seat in active_seats if seat != actor
+                    for counter, amount in player_counter_snapshot(host.state.players[seat]).items())
+    try:
+        return commit_counter_changes(host, plan_counter_changes(host, changes))
+    except CounterStateError as exc:
+        raise CounterRemovalError(str(exc)) from exc
+
+
 @dataclass(frozen=True, slots=True)
 class RemoveAllCountersIntent:
     actor: str

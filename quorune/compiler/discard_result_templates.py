@@ -83,6 +83,17 @@ def attack_discard_shortfall_result(binding, body):
 
 def discard_result_draw_template(text):
     body = ' '.join(text.strip().split())
+    from ..native_rules import native
+
+    if native.native_optional_controller_whole_hand_redraw_text(body):
+        from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC, FixedOptionalEffectTemplate
+
+        result = {"op": DISCARD_RESULT_OPERATION, "schema_version": 1, "actor": "$controller",
+                  "players": ["$controller"], "reduction": "own", "offset": 0}
+        return FixedOptionalEffectTemplate(
+            "optional-controller-whole-hand-result-draw-v1", (result,), None,
+            (FIXED_OPTIONAL_EFFECT_MECHANIC, DISCARD_RESULT_MECHANIC),
+        ).compiled()
     variable = re.fullmatch(r'(?:You )?discard any number of cards, then draw that many cards(?P<extra> plus one)?\.', body, re.I)
     if variable is not None:
         return 'variable-subset-discard-draw-v3', ({'op':'discard_draw_up_to','schema_version':3,

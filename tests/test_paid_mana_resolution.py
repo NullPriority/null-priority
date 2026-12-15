@@ -66,6 +66,64 @@ class PaidManaResolutionTests(unittest.TestCase):
             with self.subTest(variant=variant):
                 self.assertTrue(compile_oracle_card(replace(card, oracle_text=variant), **options).material_residuals)
 
+    def test_symbol_followup_keeps_the_original_target_and_requires_actual_payment(self):
+        for index, (name, required, extra, generic) in enumerate((
+            ("Seed Spark", "W", "G", 3), ("Ribbons of Night", "B", "U", 4),
+        )):
+            for paid in (False, True):
+                with self.subTest(name=name, paid=paid):
+                    game = self.session(748260+index*2+paid)
+                    source = self.add(game.engine, name, zone="hand")
+                    victim = self.add(game.engine, "Generic Bound Body" if index else "Mind Stone", seat="B")
+                    payment = {required: 1, extra if paid else "C": generic}
+                    self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+                    self.prepare(game, mana=payment)
+                    self.checkpoint(game)
+                    self.cast_paid(game, source, payment, [victim.ref])
+                    before = len(game.state.players["A"].zones["hand"])
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(before+int(paid and index), len(game.state.players["A"].zones["hand"]))
+                    self.assertEqual(44 if index else 40, game.state.players["A"].life)
+                    if index:
+                        self.assertEqual(4, game.state.cards[victim.object_id].marked_damage)
+                    else:
+                        self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+                        self.assertEqual(2*int(paid), sum(c.is_token and c.zone == "battlefield"
+                                                       for c in game.state.cards.values()))
+                    self.replay(game, load=True)
+
+    def test_hybrid_global_results_follow_each_color_actually_spent(self):
+        for index, (name, first, second, count) in enumerate((
+            ("Unnerving Assault", "U", "R", 3), ("Invert the Skies", "G", "U", 4),
+        )):
+            for mode, colors in enumerate(((first,), (second,), (first, second))):
+                with self.subTest(name=name, colors=colors):
+                    game = self.session(748270+index*3+mode)
+                    source = self.add(game.engine, name, zone="hand")
+                    body = self.add(game.engine, "Grizzly Bears")
+                    opposing = self.add(game.engine, "Suntail Hawk", seat="B")
+                    self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+                    payment = {color: 1 for color in colors}
+                    payment["C"] = count-len(colors)
+                    self.prepare(game, mana=payment)
+                    self.checkpoint(game)
+                    action = next(row for row in self.actions(game) if row["id"] == "cast:" + source.ref)
+                    option = next(row for row in action["cost_options"] if row["requirements"].get(colors[0]) == 1)
+                    result = game.act("pilot:A", {"action_id": action["id"], "cost_option": option["id"],
+                                                 "pay": "manual", "payment": payment})
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertIsNone(self.resolve(game))
+                    if index:
+                        self.assertEqual(first not in colors,
+                                         "flying" in game.engine._combat_keywords(game.state.cards[opposing.object_id]))
+                        self.assertEqual(second in colors,
+                                         "flying" in game.engine._combat_keywords(game.state.cards[body.object_id]))
+                    else:
+                        self.assertEqual(1-int(first in colors), game.engine._numeric_stat(opposing.object_id, "power"))
+                        self.assertEqual(2+int(second in colors), game.engine._numeric_stat(body.object_id, "power"))
+                    self.replay(game, load=True)
+
     def test_actual_foreboding_fruit_gives_caster_food_and_target_private_draw(self):
         session=self.session(748100);source=self.add(session.engine,'Foreboding Fruit',zone='hand')
         private=self.add(session.engine,'Generic Bound Growth',seat='C',zone='hand')

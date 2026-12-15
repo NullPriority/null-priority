@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Commander curse oracle",
+  "cards": [
+    {
+      "oracle_id": "c6f76fa7-095e-4bfe-a38c-5c4531880880",
+      "name": "Curse of Verbosity",
+      "mana_cost": "{2}{U}",
+      "cmc": 3.0,
+      "type_line": "Enchantment — Aura Curse",
+      "oracle_text": "Enchant player\nWhenever enchanted player is attacked, you draw a card. Each opponent attacking that player does the same.",
+      "layout": "normal",
+      "keywords": [
+        "Enchant"
+      ],
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "legalities": {
+        "commander": "legal"
+      },
+      "released_at": "2017-08-25"
+    },
+    {
+      "fixture_card": "Island"
+    },
+    {
+      "fixture_card": "Jace Beleren"
+    }
+  ]
+}

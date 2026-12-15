@@ -1166,6 +1166,31 @@ class IntiNativeTests(InheritedNativeFixture, unittest.TestCase):
         result = game.act('pilot:A', {'action_id': 'choose', **response})
         self.assertTrue(result.ok, result.summary)
 
+    def test_magmakin_artillerist_damages_each_opponent_once_from_one_committed_discard_group(self):
+        from quorune.discard_effect_origin import DISCARD_BATCH_EVENT
+
+        # 603.2: discarding two together is one matching group, with two
+        # damage to each opponent through 120.3a.
+        game = self.session(122603105)
+        source = self.add(game.engine, "Magmakin Artillerist")
+        looting = self.add(game.engine, "Faithless Looting", zone="hand")
+        cards = [self.add(game.engine, "Generic Bound Body", zone="hand", ref=f"artillerist-discard-{index}")
+                 for index in range(2)]
+        private = self.add(game.engine, "Generic Bound Body", zone="hand", ref="artillerist-private")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"R": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", looting)
+        self.assertIsNotNone(self.resolve(game))
+        self.assertNotIn(private.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.choose_inti(game, cards=[card.ref for card in cards])
+        trigger, = (item for item in game.state.stack if item.source_object_id == source.object_id)
+        self.assertEqual((DISCARD_BATCH_EVENT, 2), (trigger.context["event"], trigger.context["discard_count"]))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([40, 38, 38, 38], [game.state.players[seat].life for seat in "ABCD"])
+        self.replay(game, load=True)
+
     def test_discard_group_counters_count_each_committed_group_and_keep_source_identity(self):
         from quorune.discard_effect_origin import DISCARD_BATCH_EVENT
 

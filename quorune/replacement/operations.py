@@ -202,6 +202,7 @@ class HalveCounterPlacementAmount:
 TRACK_UNPREVENTABLE_AMOUNT_VERSION = 5
 HALF_ROUNDED_UP_PREVENTION_VERSION = 6
 SOURCE_INCARNATION_COUNTER_PREVENTION_VERSION = 8
+TWICE_DAMAGE_MILL_VERSION = 9
 UNPREVENTABLE_DAMAGE_ATTEMPTS = "unpreventable_damage_attempts"
 COUNTER_AFTERMATH_PREVENTION_VERSION = 7
 
@@ -240,8 +241,18 @@ class PreventAmount:
     draw_for_combat_players: bool = False
     counter_placing_player: str | None = None
     source_incarnation_counter: StaticPreventionCounterSource | None = None
+    mill_player: str | None = None
 
     def __post_init__(self) -> None:
+        if self.mill_player is not None or self.schema_version == TWICE_DAMAGE_MILL_VERSION:
+            player = self.mill_player
+            if (type(self.schema_version) is not int or self.schema_version != TWICE_DAMAGE_MILL_VERSION
+                    or type(player) is not str or not player or player.startswith("$") or player != player.strip()
+                    or self.amount is not None or self.damage_remaining is not None or self.life_gain_player is not None
+                    or self.source_incarnation_counter is not None or self.counter_placing_player is not None
+                    or self.draw_for_combat_players is not False):
+                raise ReplacementOperationError("Prevention mill requires complete prevention and one player")
+            return
         if self.counter_placing_player is not None or self.schema_version == COUNTER_AFTERMATH_PREVENTION_VERSION:
             player = self.counter_placing_player
             if (type(self.schema_version) is not int or self.schema_version != COUNTER_AFTERMATH_PREVENTION_VERSION
@@ -299,9 +310,12 @@ class PreventAmount:
 
     @property
     def tracks_unpreventable_amount(self) -> bool:
-        return self.schema_version in (TRACK_UNPREVENTABLE_AMOUNT_VERSION, SOURCE_INCARNATION_COUNTER_PREVENTION_VERSION)
+        return self.schema_version in (TRACK_UNPREVENTABLE_AMOUNT_VERSION, SOURCE_INCARNATION_COUNTER_PREVENTION_VERSION,
+                                        TWICE_DAMAGE_MILL_VERSION)
 
     def to_dict(self) -> dict[str, Any]:
+        if self.mill_player is not None:
+            return {"op": "prevent", "schema_version": self.schema_version, "mill_player": self.mill_player}
         if self.source_incarnation_counter is not None:
             return {"op": "prevent", "schema_version": self.schema_version,
                     "source_incarnation_counter": self.source_incarnation_counter.to_dict()}
@@ -1374,6 +1388,9 @@ def _draw_operation_from_dict(value: Mapping[str, Any], operation: str) -> Repla
 
 def _prevent_amount_from_dict(value):
     op = "prevent"
+    if value.get("schema_version") == TWICE_DAMAGE_MILL_VERSION or "mill_player" in value:
+        _exact_fields(value, {"op", "schema_version", "mill_player"}, operation=op)
+        return PreventAmount(schema_version=value["schema_version"], mill_player=value["mill_player"])
     if value.get("schema_version") == SOURCE_INCARNATION_COUNTER_PREVENTION_VERSION or "source_incarnation_counter" in value:
         _exact_fields(value, {"op", "schema_version", "source_incarnation_counter"}, operation=op)
         return PreventAmount(schema_version=value["schema_version"],

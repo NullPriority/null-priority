@@ -123,7 +123,7 @@ from ..combat_entry_activations import (
     resolve_ninjutsu_entry,
 )
 from ..self_zone_move import resolve_self_zone_move, SelfZoneMoveIntent
-from ..counter_removal import AllPermanentCountersThenTokenExileIntent, LoyaltyRemovalForImpulseIntent
+from ..counter_removal import AllPermanentCountersThenTokenExileIntent, LoyaltyRemovalForImpulseIntent, RemoveAllOpponentCountersIntent
 from ..rules.saga_lore_reward import SagaLoreRewardIntent
 from ..public_tap_state_sets import (
     PublicTapStateSetError,
@@ -377,7 +377,7 @@ class SemanticIntentSink(
 
     def remove_all_counters_intent(
         self,
-        intent: RemoveAllCountersIntent | AllPermanentCountersThenTokenExileIntent,
+        intent: RemoveAllCountersIntent | AllPermanentCountersThenTokenExileIntent | RemoveAllOpponentCountersIntent,
     ) -> Any: ...
 
     def counter_stack_intent(self, intent: CounterStackIntent) -> None: ...
@@ -712,16 +712,15 @@ def _execute_permanent_object_intent(
     if isinstance(intent, MovePublicZoneSetIntent):
         return intent.actor, sink.move_public_zone_set_intent(intent)
     if isinstance(intent, ReturnPermanentToOwnerHandIntent):
-        return (
-            intent.object_ref,
-            return_to_hand.return_permanent_to_owner_hand(
-                sink,
-                intent.object_ref,
-                actor=intent.actor,
-                reason=intent.reason,
-                replacement_selections=intent.replacement_selections,
-            ),
+        result = return_to_hand.return_permanent_to_owner_hand(
+            sink, intent.object_ref, actor=intent.actor, reason=intent.reason,
+            replacement_selections=intent.replacement_selections,
         )
+        if intent.draw_if_previously_controlled:
+            from ..rules.return_controlled_draw import committed_return_draw
+
+            return intent.object_ref, committed_return_draw(result, actor=intent.actor)
+        return intent.object_ref, result
     return (
         intent.object_ref,
         return_to_hand.return_graveyard_card_to_owner_hand(
@@ -1488,7 +1487,7 @@ def _execute_single_intent(sink: SemanticIntentSink, intent: object) -> tuple[st
     if isinstance(intent, COUNTER_MOVEMENT_INTENT_TYPES):
         from ..rules.counter_movement import execute_counter_movement
         return (_COUNTER_RESULT_KEY, execute_counter_movement(sink, intent))
-    if isinstance(intent, (RemoveAllCountersIntent, AllPermanentCountersThenTokenExileIntent)):
+    if isinstance(intent, (RemoveAllCountersIntent, AllPermanentCountersThenTokenExileIntent, RemoveAllOpponentCountersIntent)):
         result = sink.remove_all_counters_intent(intent)
         return (_COUNTER_RESULT_KEY, result)
     if isinstance(intent, (EliminatePlayersIntent, WinGameIntent)):

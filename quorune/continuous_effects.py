@@ -662,7 +662,9 @@ def evaluate_continuous_effects(
             inapplicable.append(effect.effect_id)
             continue
         present.append(effect)
-    if (_quorune_rules_native is not None and all(owner is standard for owner, standard in zip(
+    # Empty, unordered evaluations always fall through the native evaluator.
+    if ((present or type_order is not None or context.get("type_order") is not None)
+            and _quorune_rules_native is not None and all(owner is standard for owner, standard in zip(
                 (_matches, _matches_effect_recipient, _apply_operation, order_continuous_effects, object_matches_query),
                 _STANDARD_LAYER_OWNERS,
             ))):

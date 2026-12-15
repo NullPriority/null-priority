@@ -30,6 +30,7 @@ from scripts.cloud_generated_artifacts import (
 from scripts.update_compiler_corpus_coverage import (
     CompilerCorpusCoverageError,
     validate_reports,
+    validate_trigger_contracts,
 )
 from scripts.update_rules_derived import _normalized_generated_bytes
 from scripts.generated_artifacts import (
@@ -62,6 +63,41 @@ from quorune.rules.capabilities import load_default_capability_registry
 
 
 class SharedCompilerCensusTests(unittest.TestCase):
+    def test_printed_trigger_scopes_reject_changed_events_and_lost_instructions(self):
+        from quorune.oracle_ir import compile_oracle_card
+
+        base = next(self.database().iter_cards())
+        registry = load_default_capability_registry()
+        for head, result, mutation in (
+            ("Whenever you attack", "draw a card.", {"runtime_coverage": ()}),
+            ("Whenever this creature deals combat damage to a player", "draw a card.",
+             {"event_condition": {"any": [{"field": "combat", "op": "eq", "value": True},
+                                          {"field": "target_kind", "op": "eq", "value": "player"}]}}),
+            ("Whenever this creature deals combat damage to an opponent", "draw a card.",
+             {"event_condition": {"all": [{"field": "combat", "op": "eq", "value": True},
+                                          {"field": "target_kind", "op": "eq", "value": "player"}]}}),
+            ("Whenever you draw a card", "you gain 1 life. This ability triggers only once each turn.",
+             {"trigger_limit": None}),
+            ("Whenever a source an opponent controls deals damage to you",
+             "you may put that many +1/+1 counters on this creature.", {"event": "damage.received"}),
+            ("Whenever you're dealt damage", "you may put that many +1/+1 counters on this creature.",
+             {"event": "damage.dealt"}),
+        ):
+            with self.subTest(head=head):
+                record = replace(base, type_line="Creature — Bear", power="2", toughness="2",
+                                 oracle_text=f"{head}, {result}")
+                ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                validate_trigger_contracts(ir)
+                face, = ir.faces
+                node, = face.nodes
+                with self.assertRaisesRegex(CompilerCorpusCoverageError, record.oracle_id):
+                    validate_trigger_contracts(replace(ir, faces=(replace(face, nodes=(replace(node, **mutation),)),)))
+                if node.event == "damage.received":
+                    for nodes in ((), (replace(node, effects=()),), (replace(node, exact=False),)):
+                        with self.assertRaisesRegex(CompilerCorpusCoverageError, "lost optional damage counters"):
+                            validate_trigger_contracts(replace(ir, faces=(replace(face, nodes=nodes),)))
+
     def test_report_finalization_does_not_mutate_status_counter_identity(self):
         from quorune.compiler.corpus_reporting import _OracleCoverageCollector
 

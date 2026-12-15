@@ -117,6 +117,8 @@ def render_layered_type_line(values: Mapping[str, Any]) -> str:
 
 
 def _numeric(value: Any) -> int | None:
+    if value is None or type(value) is int:
+        return value
     try:
         return int(str(value))
     except (TypeError, ValueError):
@@ -124,6 +126,8 @@ def _numeric(value: Any) -> int | None:
 
 
 def _printed_stat(value: Any) -> int | None:
+    if value is None:
+        return None
     number=_numeric(value)
     if number is not None:return number
     text=str(value).replace(' ','')
@@ -173,6 +177,8 @@ def _annotation_terms(
 
 
 def _activation_models(values):
+    if type(values) in (tuple, list) and not values:
+        return ()
     models = compiled_activation_models(values)
     if models is not None:
         return models
@@ -185,19 +191,14 @@ def _base_characteristic_state(
     card_types, subtypes, supertypes = type_parts(
         str(result.get("type_line") or "")
     )
+    text = result.get("oracle_text") or ""
     return CharacteristicState(
         name=str(result.get("name", "") if card.shared_type_doors is not None else result.get("name") or card.printed_name),
         controller=card.controller,
         mana_cost=str(result.get("mana_cost") or ""),
         mana_value=float(result.get("mana_value") or 0),
-        text=str(result.get("oracle_text") or ""),
-        executable_text=str(
-            result.get(
-                "executable_oracle_text",
-                result.get("oracle_text") or "",
-            )
-            or ""
-        ),
+        text=str(text),
+        executable_text=str(result.get("executable_oracle_text", text) or ""),
         supertypes=supertypes,
         card_types=card_types,
         subtypes=subtypes,
@@ -909,6 +910,7 @@ def evaluate_card_characteristics(
     linked_exile_resolver=None,
     dependency_order_version: int | None = CONTINUOUS_DEPENDENCY_ORDER_VERSION,
     temporary_pt: dict[str, int | None] | None = None,
+    display_effects: list[ContinuousEffect] | None = None,
     _retain_unlayered_library: bool = False,
     _retain_activated_models: bool = False,
 ) -> dict[str, Any] | DetachedLibraryEvaluation:
@@ -1034,4 +1036,8 @@ def evaluate_card_characteristics(
     )
     if temporary_pt is not None and evaluated.temporary_pt is not None:
         temporary_pt.update(zip(("p", "q"), evaluated.temporary_pt))
+    if display_effects is not None:
+        by_id = {effect.effect_id: effect for effect in effects
+                 if effect.layer in {Layer.COPY, Layer.TEXT, Layer.ABILITY, Layer.POWER_TOUGHNESS}}
+        display_effects.extend(by_id[key] for key in evaluated.applied_effects if key in by_id)
     return _render_layered_evaluation(card, result, evaluated, effects, include_base_power=include_base_power)

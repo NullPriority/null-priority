@@ -438,6 +438,11 @@ pub struct AffectedSacrificeAlternative;
 #[pymethods]
 impl AffectedSacrificeAlternative {
     #[staticmethod]
+    fn fixed_food_token_qualifier(qualifier: &str) -> bool {
+        qualifier.eq_ignore_ascii_case("Food token")
+    }
+
+    #[staticmethod]
     fn compile_result<'py>(
         binding: &Value<'py>,
         body: &Value<'py>,

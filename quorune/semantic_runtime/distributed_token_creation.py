@@ -105,10 +105,12 @@ class DistributedTokenCreationHandler:
                 if selections:
                     raise ValueError("Zero token creation has no replacement choices")
                 creators = ()
+            from ..rules.tempt_draw_token import TREASURE_REWARD_FIELD
+
             intent = DistributedTokenCreationIntent(
                 actor, creators, FrozenMap(token), source.stack_ref,
                 source.instruction_pointer, context.default_reason, tuple(selections),
-                creator_quantities=quantities,
+                creator_quantities=quantities, reward_treasure_creators=TREASURE_REWARD_FIELD in raw,
             )
         except (ValueError, TypeError, KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc

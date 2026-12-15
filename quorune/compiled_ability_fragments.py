@@ -21,6 +21,10 @@ from .enchant_spec import (
 )
 from .card_programs.admission import program_has_complete_card_program_admission
 from .characteristic_read_frames import _ORACLE_SCOPE_READERS, read_oracle_program_candidates
+from .discard_effect_origin import PUBLIC_DISCARD_DESTINATION_SCOPE
+from .event_card_return import GRAVEYARD_SOURCE_ARRIVAL_EVENT
+from .zone_transition_model import PUBLIC_ZONES
+from .card_program_faces import current_shared_type_doors, room_program_face_is_active
 from .native_rules import native
 from .off_battlefield_creatures import OFF_BATTLEFIELD_SELF_CREATURE_HANDLER
 from .semantic_runtime.ability_fragments import fragments_from_descriptors
@@ -110,9 +114,6 @@ def _merge_current_static_programs(
 
 
 def _fragment_program_scopes(card):
-    from .discard_effect_origin import PUBLIC_DISCARD_DESTINATION_SCOPE
-    from .event_card_return import GRAVEYARD_SOURCE_ARRIVAL_EVENT
-    from .zone_transition_model import PUBLIC_ZONES
 
     handler_zones, ability_zones = native.compiled_fragment_scopes(
         card, PUBLIC_ZONES, PUBLIC_DISCARD_DESTINATION_SCOPE,
@@ -149,7 +150,6 @@ def _collect_static_fragments(
     if record is None:
         return _custom_fragments(card)
     expected_face = _face_id(record, card, face_name)
-    from .card_program_faces import current_shared_type_doors, room_program_face_is_active
     doors = current_shared_type_doors(card)
     fragments: list[StaticAbilityFragment] = []
     semantics = host.semantics

@@ -43,6 +43,7 @@ SOURCE_LOYALTY_INSTANT_CAPABILITY = "activation.permission.self_loyalty_instant"
 CONTROLLED_LOYALTY_TWICE_HANDLER_ID = "permission.action.controlled-planeswalker-loyalty-twice.v1"
 CONTROLLED_LOYALTY_TWICE_CAPABILITY = "activation.permission.controlled_planeswalker_loyalty_twice"
 EQUIP_INSTANT_CAPABILITY = "activation.permission.own_turn_equip_instant"
+ANY_TURN_EQUIP_INSTANT_CAPABILITY = "activation.permission.equip_instant"
 FIRST_EQUIP_ZERO_CAPABILITY = "activation.price.first_equip_zero"
 LIBRARY_TOP_VISIBILITY_HANDLER_ID = (
     "permission.action.library-top-visibility.v1"
@@ -65,6 +66,9 @@ MULLIGAN_REDRAW_HANDLER_ID = "permission.action.mulligan-redraw.v1"
 MULLIGAN_REDRAW_CAPABILITY = "game.opening_hand.exile_and_redraw"
 
 
+FOREST_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID = "permission.action.forest-play-from-own-graveyard.v1"
+
+
 class ActionPermissionKind(StrEnum):
     MANA_WHITE_AS_RED = 'mana_white_as_red'
     MANA_ANY_COLOR = 'mana_any_color'
@@ -79,6 +83,7 @@ class ActionPermissionKind(StrEnum):
     OPENING_HAND_REVEAL = "opening_hand_reveal"
     MULLIGAN_REDRAW = "mulligan_redraw"
     LAND_PLAY_FROM_OWN_GRAVEYARD = "land_play_from_own_graveyard"
+    FOREST_PLAY_FROM_OWN_GRAVEYARD = "forest_play_from_own_graveyard"
     ACTIVATE_CONTROLLED_CREATURE_AS_HASTE = (
         "activate_controlled_creature_as_haste"
     )
@@ -86,6 +91,7 @@ class ActionPermissionKind(StrEnum):
     ACTIVATE_CONTROLLED_LOYALTY_TWICE = "activate_controlled_loyalty_twice"
     ACTIVATE_ENTERED_SOURCE_LOYALTY_AT_INSTANT = "activate_entered_source_loyalty_at_instant"
     ACTIVATE_EQUIP_AT_INSTANT = "activate_equip_at_instant"
+    ACTIVATE_EQUIP_AT_INSTANT_ANY_TURN = "activate_equip_at_instant_any_turn"
     FIRST_EQUIP_ZERO = "first_equip_zero"
     LIBRARY_TOP_VISIBILITY = "library_top_visibility"
     LIBRARY_TOP_ACTION = "library_top_action"
@@ -103,6 +109,10 @@ SOURCE_LOYALTY_INSTANT_HANDLERS = {
 EQUIP_ACTION_PERMISSION_HANDLERS = {
     ActionPermissionKind.ACTIVATE_EQUIP_AT_INSTANT: (
         "permission.action.own-turn-equip-instant.v1", EQUIP_INSTANT_CAPABILITY,
+        ("101.1", "117.1b", "602.5d", "611.3a", "702.6a"),
+    ),
+    ActionPermissionKind.ACTIVATE_EQUIP_AT_INSTANT_ANY_TURN: (
+        "permission.action.equip-instant.v1", ANY_TURN_EQUIP_INSTANT_CAPABILITY,
         ("101.1", "117.1b", "602.5d", "611.3a", "702.6a"),
     ),
     ActionPermissionKind.FIRST_EQUIP_ZERO: (
@@ -692,6 +702,12 @@ def default_action_permission_registry() -> ActionPermissionRegistry:
                 capability_dependencies=(
                     "land.play.from_own_graveyard",
                 ),
+            ),
+            StaticActionPermissionHandler(
+                handler_id=FOREST_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID,
+                permission=ActionPermissionKind.FOREST_PLAY_FROM_OWN_GRAVEYARD,
+                rule_references=("116.2a", "305.2", "305.2a", "305.6"),
+                capability_dependencies=("land.play.from_own_graveyard",),
             ),
             StaticActionPermissionHandler(
                 handler_id=(

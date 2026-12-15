@@ -26,7 +26,7 @@ class FixedEmblemEventModelTests(unittest.TestCase):
         from quorune.compiler.scheduled_player_triggers import scheduled_player_binding_spec, scheduled_player_result
         from quorune.oracle_ir import _contextual_effect_templates
         binding = scheduled_player_binding_spec("At the beginning of each opponent's upkeep, that player sacrifices a creature of their choice.")
-        lowered, current = scheduled_player_result(SimpleNamespace(variant=binding.variant, active_zone='battlefield', event=SimpleNamespace(value=binding.event)), binding.body,
+        lowered, current = scheduled_player_result(SimpleNamespace(variant=binding.variant, body=binding.body, active_zone='battlefield', event=SimpleNamespace(value=binding.event)), binding.body,
             effect_template=_contextual_effect_templates(False, (), None)[0], card_name='Emblem')
         self.assertTrue(current); self.assertIsNone(lowered[2]); effect, = lowered[1]
         self.assertEqual(['$context.player'], effect['players']); self.assertEqual('$controller', effect['actor'])
@@ -39,7 +39,7 @@ class FixedEmblemEventModelTests(unittest.TestCase):
         choice = fixed_affected_player_sacrifice_effect_template('You sacrifice a creature.')
         effect = {**choice.effects[0], 'players': ['$context.player']}
         fields = dict(effects=(effect,), handlers=(), capability_dependencies=(), target_schema=None,
-            event='step.begin', active_zone='command', coverage=(),
+            event='step.begin', active_zone='command', coverage=(), provenance={}, cost_schema=None, trigger_limit=None,
             event_condition={'all': [{'field':'step','op':'eq','value':'upkeep'}, {'field':'player','op':'ne','value':'$source.controller'}]})
         required = scheduled_player_departure_runtime_dependencies(SimpleNamespace(**fields))
         self.assertIn('trigger.event.scheduled_player_result', required); self.assertIn('choice.affected_player.fixed_sacrifice', required)

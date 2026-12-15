@@ -66,6 +66,11 @@ pub fn is_upkeep_exile_type_tokens(event: &str, variant: &str, normalized: &str)
 }
 
 #[pyfunction]
+pub fn native_opponent_top_three_next_turn_text(normalized: &str) -> bool {
+    grammar::opponent_top_three_next_turn(normalized)
+}
+
+#[pyfunction]
 pub fn is_shuffled_top_free_play(ability: &Bound<'_, PyAny>, normalized: &str) -> PyResult<bool> {
     if !grammar::shuffled_top_free_play(normalized) {
         return Ok(false);

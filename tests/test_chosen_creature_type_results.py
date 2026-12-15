@@ -102,14 +102,14 @@ class ChosenCreatureTypeResultTests(InheritedNativeFixture, unittest.TestCase):
             effect = mode.choice_effect()
             self.assertEqual(mode, ChosenCreatureTypeResult.from_effect(effect))
             self.assertEqual(mode.capability_dependencies, fixed_resolution_characteristic_set_node_capabilities(
-                effects=(effect,), target_schema=None, mechanic_ids=(),
+                effects=(effect,), target_schema=mode.target_schema, mechanic_ids=(),
             ))
             self.assertEqual(set(mode.capability_dependencies), set(typed_result_amount_runtime_dependencies(effect)))
             self.assertEqual((), fixed_resolution_characteristic_set_node_capabilities(
                 effects=(effect,), target_schema={"count": 1}, mechanic_ids=(),
             ))
             self.assertEqual((), fixed_resolution_characteristic_set_node_capabilities(
-                effects=(effect, {"op": "draw"}), target_schema=None, mechanic_ids=(),
+                effects=(effect, {"op": "draw"}), target_schema=mode.target_schema, mechanic_ids=(),
             ))
             for bad in (dict(effect, player="B"), dict(effect, excluded="cat"),
                         dict(effect, **{CHOSEN_CREATURE_TYPE_RESULT_FIELD: {"schema_version": True, "result": mode.value}})):
@@ -134,6 +134,62 @@ class ChosenCreatureTypeResultTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertIs(mode, ChosenCreatureTypeResult.from_effect(effect))
                 self.assertIsNone(program.target_schema)
                 self.assertLessEqual(set(mode.capability_dependencies), set(program.capability_dependencies))
+
+    def test_pact_binds_the_chosen_type_result_to_one_preannounced_player(self):
+        from quorune.rules.fixed_resolution_characteristic_shapes import fixed_resolution_characteristics_runtime_dependencies
+
+        name = "Pact of the Serpent"
+        record = self.db.lookup(name, fuzzy=False)
+        report, semantics = register_card(self.db, self.registry, name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = semantics.programs_for_oracle(record.oracle_id)
+        scope = ChosenCreatureTypeResult.TARGET_PLAYER_CREATURE_DRAW_AND_LOSS
+        self.assertEqual(scope, ChosenCreatureTypeResult.from_effect(program.effects[0]))
+        self.assertEqual(scope.target_schema, program.target_schema)
+        self.assertEqual(scope.capability_dependencies, fixed_resolution_characteristics_runtime_dependencies(program))
+        with self.assertRaisesRegex(ValueError, "original target player"):
+            fixed_resolution_characteristics_runtime_dependencies(replace(program, target_schema=None))
+        for before, after in (("Target player", "Each player"), ("loses X life", "gains X life"),
+                              ("number of creatures they control", "number of permanents they control")):
+            with self.subTest(after=after):
+                edited = replace(record, oracle_text=record.oracle_text.replace(before, after))
+                self.assertTrue(compile_oracle_card(edited, capability_registry=self.registry,
+                                                   capability_profile=PROFILE).material_residuals)
+
+    def test_pact_counts_only_current_target_creatures_for_one_private_draw_and_life_amount(self):
+        game = self.session(6500190)
+        spell = self.add(game.engine, "Pact of the Serpent", zone="hand")
+        self.add(game.engine, "Goblin Piker", seat="B", ref="pact-target-goblin")
+        displaced = self.add(game.engine, "Raging Goblin", seat="B", ref="pact-displaced-goblin")
+        self.add(game.engine, "Universal Automaton", seat="B", ref="pact-target-changeling")
+        self.add(game.engine, "Boggart Shenanigans", seat="B", ref="pact-kindred-noncreature")
+        self.add(game.engine, "Goblin Piker", seat="A", ref="pact-caster-goblin")
+        reply = self.add(game.engine, "Unsummon", seat="C", zone="hand")
+        self.assert_closed(game, spell)
+        self.prepare(game, mana={"C": 1, "B": 2})
+        game.state.players["C"].mana_pool["U"] = 1
+        self.checkpoint(game)
+
+        starting_life = {seat: game.state.players[seat].life for seat in "ABCD"}
+        starting_hand = set(game.state.players["B"].zones["hand"])
+        self.cast(game, "A", spell, ["B"])
+        self.assertEqual(["B"], game.state.stack[-1].targets)
+        self.cast(game, "C", reply, [displaced.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[displaced.object_id].zone)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        self._choose(game, "Goblin")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({seat: life - 2 * (seat == "B") for seat, life in starting_life.items()},
+                         {seat: game.state.players[seat].life for seat in "ABCD"})
+        drawn = set(game.state.players["B"].zones["hand"]) - starting_hand - {displaced.object_id}
+        self.assertEqual(2, len(drawn))
+        for principal in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+            packet = json.dumps(game.packet(principal, full=True))
+            for object_id in drawn:
+                self.assertNotIn(game.state.cards[object_id].ref, packet)
+        self.replay(game, load=True)
 
     def test_bloodline_retains_convoke_and_admits_only_the_owned_untargeted_return(self):
         record = self.db.lookup(BLOODLINE, fuzzy=False)

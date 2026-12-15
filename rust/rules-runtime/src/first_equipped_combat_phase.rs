@@ -9,6 +9,10 @@ const FIELD: &str = "first_combat_phase_this_turn";
 const SCOPE: &str = "first_combat_equipped_attacker";
 const FOLLOWUP: &str = "extra_combat_after_untap";
 const VERSION: i64 = 8;
+const ALL_ATTACKERS_BODY: &str = concat!(
+    "if it's the first combat phase of the turn, untap each attacking creature. ",
+    "after this phase, there is an additional combat phase."
+);
 const BODY: &str = "if it's the first combat phase of the turn, untap it. after this phase, there is an additional combat phase.";
 
 fn integer(value: &Object<'_>, expected: i64) -> bool {
@@ -49,14 +53,22 @@ fn native_first_combat_phase(
     Ok(current == historical && phase == "combat" && integer(count, 1))
 }
 
-#[pyfunction]
-fn native_equipped_combat_phase_text(body: &str) -> bool {
-    let material = body
-        .split_whitespace()
+fn matches_equipped_combat_body(body: &str, expected: &str) -> bool {
+    body.split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
-        .replace('’', "'");
-    material.eq_ignore_ascii_case(BODY)
+        .replace('’', "'")
+        .eq_ignore_ascii_case(expected)
+}
+
+#[pyfunction]
+fn native_equipped_combat_phase_text(body: &str) -> bool {
+    matches_equipped_combat_body(body, BODY)
+}
+
+#[pyfunction]
+fn native_equipped_first_combat_all_attackers_text(body: &str) -> bool {
+    matches_equipped_combat_body(body, ALL_ATTACKERS_BODY)
 }
 
 fn leaf<'py>(
@@ -201,7 +213,47 @@ fn native_first_equipped_combat_attacker<'py>(
     Ok(creature)
 }
 
+#[pyfunction]
+fn native_equipped_creature_phase_out_text(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case("equipped creature phases out.")
+}
+
+#[pyfunction]
+fn is_second_cast_prowess_attachment_text(text: &str) -> bool {
+    let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    normalized.strip_prefix("Flurry — ").unwrap_or(&normalized).eq_ignore_ascii_case(concat!(
+        "Whenever you cast your second spell each turn, create a 1/1 white Monk creature token ",
+        "with prowess. You may attach this Equipment to it."
+    ))
+}
+
+#[pyfunction]
+fn native_modified_attack_extra_combat_text(body: &str) -> bool {
+    body.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case(concat!(
+            "untap all modified creatures you control. ",
+            "after this phase, there is an additional combat phase."
+        ))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_modified_attack_extra_combat_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        is_second_cast_prowess_attachment_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_equipped_creature_phase_out_text,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         native_validate_combat_phase_count,
         module
@@ -209,6 +261,10 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_next_combat_phase_count, module)?)?;
     module.add_function(wrap_pyfunction!(native_first_combat_phase, module)?)?;
     module.add_function(wrap_pyfunction!(native_equipped_combat_phase_text, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_equipped_first_combat_all_attackers_text,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_first_combat_phase_leaf, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_first_equipped_combat_condition,

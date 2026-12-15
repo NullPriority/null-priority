@@ -81,6 +81,13 @@ class OptionalStackTargetChangeSpec:
         }
 
 
+def optional_instant_sorcery_retarget_and_copy():
+    from .stack_spell_copy_model import FixedStackSpellCopySpec
+
+    copy = FixedStackSpellCopySpec()
+    return (*OptionalStackTargetChangeSpec(False).effects, *copy.effects), copy.target_schema, copy.mechanics
+
+
 def power_adjusted_retarget_roll():
     return {"op": "retarget_stack_item", "stack": "$target.0", POWER_ADJUSTED_RETARGET_ROLL: 1}
 

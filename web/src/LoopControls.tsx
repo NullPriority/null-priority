@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
+import { QuantityField } from "./QuantityField";
 import type { useTableLoop } from "./useTableLoop";
 
-export function LoopControls({ controller }: { controller: ReturnType<typeof useTableLoop> }) {
+export function LoopControls({ controller, meridian }: { controller: ReturnType<typeof useTableLoop>; meridian?: boolean }) {
   const { loop, canRecord, startRecording, repeat, holdNow, stop, waitingForPriority, holdingPriority } = controller;
   const [count, setCount] = useState("1");
   const [hold, setHold] = useState(true);
@@ -24,10 +25,8 @@ export function LoopControls({ controller }: { controller: ReturnType<typeof use
         <button type="button" className="secondary-button" onClick={stop}>Cancel recording</button>
       </>}
       {loop.kind === "ready" && <>
-        <label>Repeat
-          <input type="number" min={1} step={1} value={count} aria-label="Loop repeats"
-            onChange={(event) => setCount(event.target.value)} />
-        </label>
+        <QuantityField label="Repeat" accessibleName="Loop repeats" meridian={meridian}
+          min={1} value={count} onValue={setCount} />
         <p>Each player keeps their usual response windows. The shortcut submits only your recorded actions and pauses if another player responds or a required choice changes the sequence.</p>
         <label>After these repeats
           <select value={hold ? "hold" : "resume"} onChange={(event) => setHold(event.target.value === "hold")}>

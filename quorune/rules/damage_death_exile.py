@@ -16,10 +16,11 @@ def damage_death_exile_subjects(scope, events, original_target=None):
                 or not set(target_types).intersection(original_target.types)):
             raise GameRuleError('Targeted death exile requires an original incarnation in its represented type set')
         return (ContinuousObjectIdentity(original_target.object_id, original_target.logical_object_id),)
-    if scope is DamageDeathExileScope.DEALT_CREATURES:
+    if scope in {DamageDeathExileScope.DEALT_CREATURES, DamageDeathExileScope.DEALT_PERMANENTS}:
         return tuple(dict.fromkeys(
             ContinuousObjectIdentity(event.target_object_id, event.target_logical_object_id)
-            for event in events if event.was_dealt and event.target_kind == 'permanent' and 'creature' in event.target_types
+            for event in events if event.was_dealt and event.target_kind == 'permanent'
+            and (scope is DamageDeathExileScope.DEALT_PERMANENTS or 'creature' in event.target_types)
         ))
     raise GameRuleError('Damage death exile recipient scope changed')
 

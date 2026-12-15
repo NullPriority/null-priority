@@ -43,7 +43,7 @@ class SelfExileReturnSpellTests(unittest.TestCase):
             ROOT/'tests/fixtures/self-exile-return-cards.json',ROOT/'tests/fixtures/conditional-color-grant-cards.json',
             ROOT/'tests/fixtures/conditional-exile-cards.json',ROOT/'tests/fixtures/fixed-stack-spell-copy-cards.json',
             ROOT/'tests/fixtures/closed-effect-program-cards.json',ROOT/'tests/fixtures/announced-target-cardinality-cards.json',
-            ROOT/'tests/fixtures/undaunted-cards.json'],path)
+            ROOT/'tests/fixtures/undaunted-cards.json',ROOT/'tests/fixtures/alrunds-epiphany-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Self-exile return',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
@@ -199,6 +199,74 @@ class SelfExileReturnSpellTests(unittest.TestCase):
         record = self.db.lookup("All Suns' Dawn", fuzzy=False)
         with patch("quorune.compiler.return_to_hand_templates.per_color_graveyard_return_target_schema", return_value={}):
             self.assertNotEqual("exact", compile_oracle_card(record, capability_registry=self.registry).status)
+
+    def test_alrunds_epiphany_resolves_in_order_from_hand_and_foretell(self):
+        from common import advance_fixture_turn
+
+        for foretell in (False, True):
+            with self.subTest(foretell=foretell):
+                game = self.session(751180 + int(foretell))
+                source = self.add(game.engine, "Alrund's Epiphany", zone="hand")
+                self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+                self.prepare(game, mana={"C": 2} if foretell else {"C": 5, "U": 2})
+                self.checkpoint(game)
+                if foretell:
+                    stage, = (row for row in self.actions(game)
+                              if row.get("action") == "stage_cast_lifecycle" and row.get("card") == source.ref)
+                    accepted = game.act("pilot:A", {"action_id": stage["id"], "pay": "auto"})
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    staged = game.state.cards[source.object_id]
+                    self.assertEqual(("exile", True), (staged.zone, staged.face_down))
+                    self.assertNotIn("Alrund's Epiphany", json.dumps(game.packet("pilot:B", full=True)))
+                    command = {"action_id": f"cast:{source.ref}", "cost_option": "foretell", "pay": "auto"}
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:A", command).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    game = self.replay(game, load=True)
+                    advance_fixture_turn(game.engine)
+                    self.prepare(game, mana={"C": 4, "U": 2})
+                    self.checkpoint(game)
+                    accepted = game.act("pilot:A", command)
+                    self.assertTrue(accepted.ok, accepted.summary)
+                else:
+                    self.cast(game, "A", source, payment={"C": 5, "U": 2})
+                self.assertEqual("exile" if foretell else "hand", game.state.stack[-1].context["cast_origin"])
+                stack_ref = game.state.stack[-1].ref
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                exiled = game.state.cards[source.object_id]
+                self.assertEqual(("exile", False), (exiled.zone, exiled.face_down))
+                self.assertFalse(any(row["id"] == f"cast:{source.ref}" for row in self.actions(game)))
+                birds = [card for card in game.state.cards.values()
+                         if card.zone == "battlefield" and card.is_token and card.controller == "A"]
+                self.assertEqual(2, len(birds))
+                for bird in birds:
+                    self.assertEqual("Bird Token", bird.printed_name)
+                    self.assertIn("flying", game.engine._combat_keywords(bird))
+                    self.assertEqual((1, 1), tuple(game.engine._numeric_stat(bird.object_id, stat)
+                                                   for stat in ("power", "toughness")))
+                relevant = [event.code for event in game.state.events
+                            if event.code in {"token.create", "turn.extra.scheduled"}
+                            or event.code == "stack.resolve" and event.details.get("stack") == stack_ref]
+                self.assertIn("token.create", relevant)
+                self.assertLess(relevant.index("token.create"), relevant.index("turn.extra.scheduled"))
+                self.assertLess(relevant.index("turn.extra.scheduled"), relevant.index("stack.resolve"))
+                self.replay(game, load=True)
+
+    def test_countered_alrunds_epiphany_goes_to_its_owners_graveyard(self):
+        game = self.session(751182)
+        source = self.add(game.engine, "Alrund's Epiphany", zone="hand")
+        counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        game.state.players["B"].mana_pool["U"] = 2
+        self.prepare(game, mana={"C": 5, "U": 2})
+        self.checkpoint(game)
+        self.cast(game, "A", source, payment={"C": 5, "U": 2})
+        self.cast(game, "B", counter, [game.state.stack[-1].ref], {"U": 2})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertFalse(game.state.extra_turns)
+        self.assertFalse(any(event.code == "token.create" for event in game.state.events))
+        self.replay(game, load=True)
 
     def test_actual_treasured_find_returns_its_card_then_exiles_itself(self):
         self.cast_original('Treasured Find',751100,1,{'B':1,'G':1})

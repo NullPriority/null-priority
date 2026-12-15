@@ -1,6 +1,56 @@
 {
   "cards": [
     {
+      "oracle_id": "464df46a-079b-47c1-95e7-930160abef2f",
+      "name": "Brallin, Skyshark Rider",
+      "mana_cost": "{3}{R}",
+      "type_line": "Legendary Creature — Human Shaman",
+      "oracle_text": "Partner with Shabraz, the Skyshark (When this creature enters, target player may put Shabraz into their hand from their library, then shuffle.)\nWhenever you discard a card, put a +1/+1 counter on Brallin and it deals 1 damage to each opponent.\n{R}: Target Shark gains trample until end of turn.",
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "defense": null,
+      "cmc": 4.0,
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [
+        "Partner with",
+        "Partner"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2020-04-17",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {
       "cmc": 4.0,
       "color_identity": [
         "R"
@@ -8127,6 +8177,72 @@
   ],
   "fixture_kind": "public_exact-list_card_data",
   "rulings": [
+    {
+      "oracle_id": "464df46a-079b-47c1-95e7-930160abef2f",
+      "comment": "If your Commander deck has two commanders, you can only include cards whose own color identities are also found in your commanders' combined color identities. If Haldan and Pako are your commanders, your deck may contain cards with blue, red, and/or green in their color identity, but not cards with white or black.",
+      "published_at": "2020-04-17",
+      "source": "wotc"
+    },
+    {
+      "oracle_id": "464df46a-079b-47c1-95e7-930160abef2f",
+      "comment": "Brallin's middle ability gives it only one +1/+1 counter each time it resolves, no matter how many opponents are dealt damage.",
+      "published_at": "2020-04-17",
+      "source": "wotc"
+    },
+    {
+      "oracle_id": "464df46a-079b-47c1-95e7-930160abef2f",
+      "comment": "Brallin's middle ability deals 1 damage to each opponent even if you can't put a +1/+1 counter on Brallin, most likely because Brallin has left the battlefield.",
+      "published_at": "2020-04-17",
+      "source": "wotc"
+    },
+    {
+      "oracle_id": "464df46a-079b-47c1-95e7-930160abef2f",
+      "comment": "Once the game begins, your two commanders are tracked separately. If you cast one, you won't have to pay an additional {2} the first time you cast the other. A player loses the game after having been dealt 21 damage from one of them, not from both of them combined. Command Beacon's effect puts one into your hand from the command zone, not both.",
+      "published_at": "2020-04-17",
+      "source": "wotc"
+    },
+    {
+      "oracle_id": "464df46a-079b-47c1-95e7-930160abef2f",
+      "comment": "A creature with a \"partner with\" ability can't partner with any creature other than its designated partner. Losing a partner ability during the game doesn't cause either to cease to be your commander.",
+      "published_at": "2020-04-17",
+      "source": "wotc"
+    },
+    {
+      "oracle_id": "464df46a-079b-47c1-95e7-930160abef2f",
+      "comment": "If you discard a card as a cost to cast a spell or activate an ability, Brallin's middle ability resolves before that spell or ability but after you've chosen targets for it. If you discard a card while a spell or ability is resolving, that spell or ability finishes resolving before Brallin's triggered ability does.'",
+      "published_at": "2020-04-17",
+      "source": "wotc"
+    },
+    {
+      "oracle_id": "464df46a-079b-47c1-95e7-930160abef2f",
+      "comment": "Note that the target player searches their library (which may be affected by effects such as that of Stranglehold) and that the card they find is revealed, even though these words aren't included in the ability's reminder text.",
+      "published_at": "2020-04-17",
+      "source": "wotc"
+    },
+    {
+      "oracle_id": "464df46a-079b-47c1-95e7-930160abef2f",
+      "comment": "\"Partner with [name]\" represents two abilities. The first is a triggered ability: \"When this permanent enters the battlefield, target player may search their library for a card named [name], reveal it, put it into their hand, then shuffle their library.\"",
+      "published_at": "2020-04-17",
+      "source": "wotc"
+    },
+    {
+      "oracle_id": "464df46a-079b-47c1-95e7-930160abef2f",
+      "comment": "Both commanders start in the command zone, and the remaining 98 cards of your deck are shuffled to become your library.",
+      "published_at": "2020-04-17",
+      "source": "wotc"
+    },
+    {
+      "oracle_id": "464df46a-079b-47c1-95e7-930160abef2f",
+      "comment": "The triggered ability of the \"partner with\" keyword still triggers in a Commander game. If your other commander has somehow ended up in your library, you can find it. You can also target another player who might have that card in their library.",
+      "published_at": "2020-04-17",
+      "source": "wotc"
+    },
+    {
+      "oracle_id": "464df46a-079b-47c1-95e7-930160abef2f",
+      "comment": "The second ability represented by the \"partner with [name]\" keyword modifies the rules for deck construction in the Commander variant and has no function outside of that variant. If a legendary creature card with \"partner with [name]\" is designated as your commander, the named legendary creature card can also be designated as your commander.",
+      "published_at": "2020-04-17",
+      "source": "wotc"
+    },
     {
       "comment": "Because Wastes is a basic land, you can include as many of them as you like in your Constructed decks.",
       "oracle_id": "05d24b0c-904a-46b6-b42a-96a4d91a0dd4",

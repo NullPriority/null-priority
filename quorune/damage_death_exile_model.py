@@ -19,6 +19,7 @@ class DamageDeathExileScope(StrEnum):
     TARGET = 'target_incarnation'
     TARGET_CREATURE_OR_PLANESWALKER = 'target_creature_or_planeswalker_incarnation'
     DEALT_CREATURES = 'dealt_creature_incarnations'
+    DEALT_PERMANENTS = 'dealt_permanent_incarnations'
 
     @property
     def original_target_types(self) -> tuple[str, ...]:

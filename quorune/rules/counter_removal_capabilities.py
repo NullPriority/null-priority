@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping, Sequence
 
 from ..counter_removal import (
-    ALL_PERMANENT_COUNTERS_THEN_TOKEN_EXILE_FIELD, validate_all_permanent_counters_then_token_exile,
+    ALL_OPPONENT_COUNTERS_CAPABILITY, ALL_OPPONENT_COUNTERS_FIELD,
+    ALL_PERMANENT_COUNTERS_THEN_TOKEN_EXILE_FIELD, validate_all_opponent_counter_removal,
+    validate_all_permanent_counters_then_token_exile,
 )
 
 from .node_capability_shapes import (
@@ -79,6 +81,14 @@ def all_counter_removal_node_capabilities(
     """Return capabilities only for one direct all-counter removal."""
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
+    if len(effects) == 1 and ALL_OPPONENT_COUNTERS_FIELD in effects[0]:
+        if target_schema is not None or not "cr-122-counters" in mechanics:
+            return ()
+        try:
+            validate_all_opponent_counter_removal(effects[0])
+        except (TypeError, ValueError):
+            return ()
+        return (ALL_OPPONENT_COUNTERS_CAPABILITY, "counter.removal.all_effect")
     if len(effects) == 1 and isinstance(effects[0], Mapping) and ALL_PERMANENT_COUNTERS_THEN_TOKEN_EXILE_FIELD in effects[0]:
         return all_permanent_counters_then_token_exile_dependencies(effects, target_schema, mechanics)
     if (len(effects) == 1 and (effects[0].get('schema_version') == 3

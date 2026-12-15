@@ -90,6 +90,18 @@ def focused_card_database(directory: str) -> CardDatabase:
 
 
 class RegenerationCompilerTests(unittest.TestCase):
+    def test_skithiryx_shortened_legendary_name_binds_the_original_battlefield_source(self):
+        source = self.db.lookup("Skithiryx, the Blight Dragon", fuzzy=False)
+        options = {"capability_registry": self.capabilities, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(source, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = (node for face in ir.faces for node in face.nodes if node.template_id == "regenerate-named-source-v1")
+        self.assertEqual(({"op": "regenerate", "card": "$source.zone_object"},), tuple(node.effects))
+        self.assertIsNone(node.target_schema)
+        self.assertIn("permanent.regeneration.self_activation", node.capability_dependencies)
+        neighbor = replace(source, oracle_text=source.oracle_text.replace("Regenerate Skithiryx.", "Regenerate the Blight Dragon."))
+        self.assertNotEqual("exact", compile_oracle_card(neighbor, **options).status)
+
     def test_self_permanent_regeneration_reuses_source_identity_without_a_target(self):
         text='{2}: Regenerate this permanent.'
         record=replace(self.record,oracle_text=text)
@@ -700,6 +712,42 @@ class RegenerationRuntimeTests(unittest.TestCase):
                 if card["id"] == source.ref
             )
             self.assertEqual(1, public["regen"])
+        self.assert_replays(session)
+
+    def test_actual_skithiryx_pays_two_black_to_prevent_its_own_lethal_damage(self):
+        session = self.session(7011902, players=4)
+        dragon = self.add_card(session, name="Skithiryx, the Blight Dragon", ref="named-regeneration-dragon")
+        shocks = tuple(self.add_card(session, name="Shock", ref=f"regeneration-shock-{index}", owner="B", zone="hand")
+                       for index in range(2))
+        session.state.players["A"].mana_pool["B"] = 2
+        session.state.players["B"].mana_pool["R"] = 2
+        session.state.config.semantic_policy = "trusted_only"
+        self.prepare_priority(session)
+        session.initial_checkpoint = checkpoint_envelope(session.state)
+        session.commands.clear()
+        session.decisions.clear()
+        ability, = (ability for ability in session.engine._activated_abilities(dragon)
+                    if ability.effect_text.rstrip(".").casefold() == "regenerate skithiryx")
+        command = {"action_id": f"activate:{dragon.ref}:{ability.ability_id}", "pay": "auto"}
+        before = authoritative_state_hash(session.state)
+        rejected = session.act("pilot:B", command)
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        result = session.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.pass_until_resolved(session)
+        self.assertEqual((1, 0), (dragon.regeneration_shields, session.state.players["A"].mana_pool["B"]))
+        for index, shock in enumerate(shocks):
+            if session.state.priority_player == "A":
+                yielded = session.act("pilot:A", {"action_id": "pass"})
+                self.assertTrue(yielded.ok, yielded.summary)
+            self.assertEqual("B", session.state.priority_player)
+            cast = session.act("pilot:B", {"action_id": "cast:" + shock.ref, "targets": [dragon.ref], "pay": "auto"})
+            self.assertTrue(cast.ok, cast.summary)
+            self.pass_until_resolved(session)
+            current = session.state.cards[dragon.object_id]
+            self.assertEqual(("battlefield", 1 - index, 2 if index == 0 else 0, bool(index)),
+                             (current.zone, current.regeneration_shields, current.marked_damage, current.tapped))
         self.assert_replays(session)
 
     def test_targeted_regeneration_creates_shield_on_the_chosen_permanent(self):

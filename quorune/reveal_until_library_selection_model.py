@@ -145,6 +145,10 @@ def reveal_until_partition(effect, query):
 
 def reveal_until_selection_payload_dependencies(value):
     if not isinstance(value,Mapping) or value.get('op')!=REVEAL_UNTIL_OPERATION:return ()
+    from .rules.equipped_death_reveal import payload_dependencies, uses_instruction
+
+    if uses_instruction(value):
+        return payload_dependencies(value)
     if value.get("schema_version") == CHOSEN_NAME_REVEAL_VERSION:
         validate_chosen_name_reveal(value)
         return (REVEAL_UNTIL_CAPABILITY, "library.select.fixed_controller", CHOSEN_NAME_REVEAL_CAPABILITY)

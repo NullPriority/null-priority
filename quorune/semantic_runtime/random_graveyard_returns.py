@@ -9,8 +9,10 @@ from ..rules.random_graveyard_returns import (
     random_exile_cast_instruction, resolve_random_graveyard_return, validate_random_exile_cast_instruction,
 )
 from ..zone_trigger_events import ZoneTransitionKind
+from ..public_zone_moves import PublicBattlefieldController
 from .context import SemanticNodeError
 from .intents import IntentPlan,MoveObjectsSimultaneouslyIntent
+from .zone_move_intent import FrontFaceGraveyardCreatureReturnIntent
 
 
 @dataclass(frozen=True,slots=True)
@@ -62,9 +64,19 @@ def execute_random_graveyard_return(sink,intent):
         return _execute_random_exile_cast(sink, intent)
 
     def commit(refs):
-        return sink.move_objects_simultaneously_intent(MoveObjectsSimultaneouslyIntent(actor=intent.actor,
-            object_refs=refs,expected_zones=('graveyard',),destination='hand',owned_only=True,
-            reason=intent.reason,transition_kind=ZoneTransitionKind.ORDINARY,replacement_selections=intent.replacement_selections))
+        common = dict(actor=intent.actor, object_refs=refs, expected_zones=("graveyard",),
+                      owned_only=True, reason=intent.reason, transition_kind=ZoneTransitionKind.ORDINARY,
+                      replacement_selections=intent.replacement_selections)
+        if intent.selection.creature_branch:
+            ref, = refs
+            card = sink._resolve_object(intent.actor, ref, zones={"graveyard"}, owned_only=True)
+            current = sink._effective_card_data(card)
+            types, _, _ = sink._type_parts(str(current.get("type_line") or ""))
+            if "creature" in types:
+                return sink.move_objects_simultaneously_intent(FrontFaceGraveyardCreatureReturnIntent(
+                    **common, destination="battlefield", battlefield_controller=PublicBattlefieldController.ACTOR,
+                ))
+        return sink.move_objects_simultaneously_intent(MoveObjectsSimultaneouslyIntent(**common, destination="hand"))
     return resolve_random_graveyard_return(sink,intent,commit_batch=commit)
 
 

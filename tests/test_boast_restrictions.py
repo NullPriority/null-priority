@@ -45,6 +45,44 @@ class BoastRestrictionTests(unittest.TestCase):
     def ability(self,session,source):
         return next((r for r in self.actions(session) if r['id'].startswith('activate:'+source.ref+':')),None)
 
+    def test_source_untap_then_counter_keeps_its_own_activation_price_and_limits(self):
+        for index, name in enumerate(("Grimgrin, Corpse-Born", "Axgard Braggart")):
+            with self.subTest(name=name):
+                session = self.session(751190 + index)
+                source = self.add(session.engine, name, ref="untap-source")
+                source.acquired_control_turn_count = -1
+                self.assert_closed(session, source)
+                if index:
+                    for number in range(4):
+                        self.add(session.engine, "Plains", ref=f"boast-land-{number}")
+                else:
+                    source.tapped = True
+                    payment = self.add(session.engine, "Grizzly Bears")
+                self.prepare(session)
+                self.checkpoint(session)
+                if index:
+                    self.assertIsNone(self.ability(session, source))
+                    self._broadside_attack(session, source)
+                    action = self._broadside_offer(session, source)
+                    command = {"action_id": action["id"], "pay": "auto"}
+                else:
+                    action = self.ability(session, source)
+                    command = {"action_id": action["id"], "cost_objects": [payment.ref], "pay": "auto"}
+                    self._reject_broadside(session, "A", {**command, "cost_objects": [source.ref]})
+                accepted = session.act("pilot:A", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                if not index:
+                    self.assertEqual("graveyard", session.state.cards[payment.object_id].zone)
+                self.assertTrue(session.state.cards[source.object_id].tapped)
+                session = self.replay(session, load=True)
+                self.assertIsNone(self.resolve(session))
+                current = session.state.cards[source.object_id]
+                self.assertFalse(current.tapped)
+                self.assertEqual(1, current.counters["+1/+1"])
+                if index:
+                    self.assertIsNone(self._broadside_offer(session, current))
+                self.replay(session)
+
     def test_paid_boast_mana_value_damage_compiles_with_closed_price_and_scalar(self):
         from dataclasses import replace
         import json

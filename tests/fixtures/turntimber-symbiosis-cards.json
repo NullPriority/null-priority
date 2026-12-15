@@ -1,0 +1,147 @@
+{
+  "cards": [
+    {
+      "card_faces": [
+        {
+          "colors": [
+            "G"
+          ],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "{4}{G}{G}{G}",
+          "name": "Turntimber Symbiosis",
+          "oracle_text": "Look at the top seven cards of your library. You may put a creature card from among them onto the battlefield. If that card has mana value 3 or less, it enters with three additional +1/+1 counters on it. Put the rest on the bottom of your library in a random order.",
+          "power": null,
+          "toughness": null,
+          "type_line": "Sorcery"
+        },
+        {
+          "colors": [],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "",
+          "name": "Turntimber, Serpentine Wood",
+          "oracle_text": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {G}.",
+          "power": null,
+          "toughness": null,
+          "type_line": "Land"
+        }
+      ],
+      "cmc": 7.0,
+      "color_identity": [
+        "G"
+      ],
+      "colors": [],
+      "defense": null,
+      "keywords": [],
+      "layout": "modal_dfc",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{4}{G}{G}{G} // ",
+      "name": "Turntimber Symbiosis // Turntimber, Serpentine Wood",
+      "oracle_id": "403b59f3-7ade-4bc2-a3e6-de0c3c700f18",
+      "oracle_text": "Turntimber Symbiosis: Look at the top seven cards of your library. You may put a creature card from among them onto the battlefield. If that card has mana value 3 or less, it enters with three additional +1/+1 counters on it. Put the rest on the bottom of your library in a random order.\n//\nTurntimber, Serpentine Wood: As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {G}.",
+      "power": null,
+      "produced_mana": [
+        "G"
+      ],
+      "released_at": "2020-09-25",
+      "toughness": null,
+      "type_line": "Sorcery // Land"
+    }
+  ],
+  "fixture_kind": "conditional_creature_library_entry",
+  "rulings": [
+    {
+      "comment": "If an effect allows you to play a land or cast a spell from among a group of cards, you may play or cast a modal double-faced card with any face that fits the criteria of that effect.",
+      "oracle_id": "403b59f3-7ade-4bc2-a3e6-de0c3c700f18",
+      "published_at": "2020-09-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "If an effect puts a double-faced card onto the battlefield, it enters with its front face up. If that front face can't be put onto the battlefield, it doesn't enter the battlefield.",
+      "oracle_id": "403b59f3-7ade-4bc2-a3e6-de0c3c700f18",
+      "published_at": "2020-09-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "To determine whether it is legal to play a modal double-faced card, consider only the characteristics of the face you're playing and ignore the other face's characteristics.",
+      "oracle_id": "403b59f3-7ade-4bc2-a3e6-de0c3c700f18",
+      "published_at": "2020-09-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "In the Commander variant, a double-faced card's color identity is determined by the mana costs and mana symbols in the rules text of both faces combined. If either face has a color indicator or basic land type, those are also considered.",
+      "oracle_id": "403b59f3-7ade-4bc2-a3e6-de0c3c700f18",
+      "published_at": "2020-09-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "A modal double-faced card can't be transformed or be put onto the battlefield transformed. Ignore any instruction to transform a modal double-faced card or to put one onto the battlefield transformed.",
+      "oracle_id": "403b59f3-7ade-4bc2-a3e6-de0c3c700f18",
+      "published_at": "2020-09-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "Use the mana value of the creature card as it exists in your library to determine whether it receives +1/+1 counters, ignoring any replacement effects (such as that of Glasspool Mimic) that will change its mana value once it's on the battlefield.",
+      "oracle_id": "403b59f3-7ade-4bc2-a3e6-de0c3c700f18",
+      "published_at": "2020-09-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "There is a single triangle icon in the top left corner of the front face. There is a double triangle icon in the top left corner of the back face.",
+      "oracle_id": "403b59f3-7ade-4bc2-a3e6-de0c3c700f18",
+      "published_at": "2020-09-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "If an effect instructs a player to choose a card name, the name of either face may be chosen. If that effect or a linked ability refers to a spell with the chosen name being cast and/or a land with the chosen name being played, it considers only the chosen name, not the other face's name.",
+      "oracle_id": "403b59f3-7ade-4bc2-a3e6-de0c3c700f18",
+      "published_at": "2020-09-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "The mana value of a modal double-faced card is based on the characteristics of the face that's being considered. On the stack and battlefield, consider whichever face is up. In all other zones, consider only the front face. This is different than how the mana value of a transforming double-faced card is determined.",
+      "oracle_id": "403b59f3-7ade-4bc2-a3e6-de0c3c700f18",
+      "published_at": "2020-09-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "If an effect allows you to play a specific modal double-faced card, you may cast it as a spell or play it as a land, as determined by which face you choose to play. If an effect allows you to cast (rather than \"play\") a specific modal double-faced card, you can't play it as a land.",
+      "oracle_id": "403b59f3-7ade-4bc2-a3e6-de0c3c700f18",
+      "published_at": "2020-09-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "If a card in a player's library has {X} in its mana cost, X is considered to be 0.",
+      "oracle_id": "403b59f3-7ade-4bc2-a3e6-de0c3c700f18",
+      "published_at": "2020-09-25",
+      "source": "wotc"
+    }
+  ],
+  "schema_version": 1
+}

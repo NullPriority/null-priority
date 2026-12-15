@@ -54,6 +54,23 @@ def _madness_dependency_gate(
     return gate, residual_ids
 
 
+def _madness_dependencies(spec):
+    replacement_dependencies = (
+        MADNESS_CAPABILITY_ID,
+        MADNESS_DISCARD_CAPABILITY_ID,
+        "zone.change.destination_replacement",
+    )
+    trigger_dependencies = (
+        MADNESS_CAPABILITY_ID,
+        *(("casting.additional_cost.fixed_life_payment",) if spec.additional_costs else ()),
+        MADNESS_DISCARD_CAPABILITY_ID,
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement",
+    )
+    return replacement_dependencies, trigger_dependencies
+
+
 def madness_keyword_nodes(
     *,
     node_id: str,
@@ -102,18 +119,7 @@ def madness_keyword_nodes(
         )
         return (residual,)
 
-    replacement_dependencies = (
-        MADNESS_CAPABILITY_ID,
-        MADNESS_DISCARD_CAPABILITY_ID,
-        "zone.change.destination_replacement",
-    )
-    trigger_dependencies = (
-        MADNESS_CAPABILITY_ID,
-        MADNESS_DISCARD_CAPABILITY_ID,
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap",
-        "zone.change.destination_replacement",
-    )
+    replacement_dependencies, trigger_dependencies = _madness_dependencies(spec)
 
     gate_context = {
         "line": line,

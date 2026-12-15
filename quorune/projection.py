@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from bisect import bisect_right
+from dataclasses import replace
 import hashlib
 import json
 from itertools import islice
@@ -9,6 +10,9 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 from .semantic_runtime.player_designation_projection import is_public_companion, public_player_designations
 from .cast_lifecycles import FixedCastLifecycleKind, current_fixed_zone_cast_designation
 from .announced_counter_allocation import public_target_allocation_shares
+from .card_inspection_projection import (
+    CardInspectionProjection, _project_permanent_designations, oracle_fields, remember_effective_values, remember_printed_values,
+)
 from .carddb import CardDatabase
 from .characteristic_evaluation import evaluate_card_characteristics
 from .choice_forms import build_action_form
@@ -18,9 +22,6 @@ from .permissions import (
 )
 from .attachments import attachment_target_ref
 from .commander import commander_damage_source
-from .conditional_exile_model import (
-    CONDITIONAL_EXILE_BINDINGS, conditional_return_objects, source_conditional_bindings,
-)
 from .commander_cast_counts import commander_cast_count
 from .continuous_effect_state import active_resolution_effects, is_fixed_target_color_effect
 from .continuous_stat_operations import has_expiring_stat_effect
@@ -28,9 +29,10 @@ from .counter_state import player_counter_snapshot
 from .untargeted_untap_model import UNTARGETED_UNTAP_OPERATION
 from .emblem_program_model import EMBLEM_PROGRAM_ANNOTATION
 from .event_log_projection import (
-    CardEventPresentation, TargetActivity, activity_event_page, combat_activity_detail, committed_damage_hits, journaled_move_name,
-    library_placement_presentation, life_payment_summary, present_card_event, public_activity_identity,
-    public_activity_target_label, public_attack_assignments, public_attack_summary, public_damage_summary,
+    CardEventPresentation, TargetActivity, activity_event_page, combat_activity_detail, compact_activity_summary, journaled_move_name,
+    legacy_resolution_label, library_placement_presentation, live_event_tail, life_payment_summary, present_card_event, public_activity_cards,
+    public_activity_identity, public_activity_target_label, public_attack_summary, public_block_summary,
+    public_damage_summary, public_event_source, public_mana_summary, public_outcome_summary,
 )
 from .omen import omen_characteristic_face
 from .rules.action_catalog import visible_decision_payload
@@ -45,11 +47,10 @@ from .model import (
     PLAYER_COUNTERS_FIELD,
 )
 from .native_rules import native as _native
-from .object_query import exact_numeric_characteristic
 from .protocol import detach_projection, projected_oracle_prefixes
 from .projection_packets import ProjectionCursor, ProjectionPacketOwner
 from .stack_trace_projection import build_public_stack_traces
-from .turn_priority_model import upcoming_turn_player
+from .turn_priority_model import manual_main_priority, upcoming_turn_player
 from .util import stable_json, truncate
 from .zone_object_state import face_down_exile_viewers
 
@@ -98,37 +99,7 @@ def _generic_player_counter_rows(player: PlayerState) -> dict[str, int]:
     }
 
 
-def _project_permanent_designations(obj, card, *, visible, cards, is_public):
-    if card.zone == "battlefield":
-        if card.phased_out:
-            obj["phased_out"] = True
-        if CONDITIONAL_EXILE_BINDINGS in card.annotations and is_public(card):
-            links = list(dict.fromkeys(
-                linked.ref for binding in source_conditional_bindings(card)
-                for linked in conditional_return_objects(binding, cards)
-                if is_public(linked)
-            ))
-            if links:
-                obj["linked_exile"] = links
-    if visible and card.zone == "battlefield" and "chosen_number" in card.annotations:
-        from .entry_designations import EntryDesignationKind, validate_designation
-        obj["chosen_number"] = int(validate_designation(
-            EntryDesignationKind.NUMBER_ONE_TO_TEN, card.annotations["chosen_number"],
-        ))
-    if card.monstrous_value is not None:
-        obj["monstrous"] = card.monstrous_value
-    if card.suspected_at is not None:
-        obj["suspected"] = True
-    if card.renowned:
-        obj["renowned"] = True
-    if card.harnessed:
-        obj["harnessed"] = True
-    from .saddle import is_saddled
-    if is_saddled(card):
-        obj["saddled"] = True
-
-
-class StateProjector(ProjectionPacketOwner):
+class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
     """Build small, permission-aware LLM/client views of authoritative state."""
 
     def __init__(
@@ -150,11 +121,15 @@ class StateProjector(ProjectionPacketOwner):
         read_scope: Callable | None = None,
         hand_visibility_resolver: Callable[[str], bool] | None = None,
         goading_players_resolver: Callable[[CardInstance], tuple[str, ...]] | None = None,
+        activation_inspector: Callable[[CardInstance], list[dict[str, Any]]] | None = None,
+        summoning_sickness_resolver: Callable[[CardInstance], bool] | None = None,
         stack_effects_resolver: Callable[[str], Sequence[Mapping[str, Any]]] | None = None,
         stack_program_resolver: Callable[[str], Any] | None = None,
-        counterable_spells_resolver: Callable[[Sequence[Mapping]], list[str]] | None = None,
+        counterable_stack_resolver: Callable[[Sequence[Mapping]], dict[str, list[str]]] | None = None,
         land_entry_life_resolver: Callable[[CardRecord], int] | None = None,
         unblockable_attackers_resolver: Callable[[Iterable[str]], tuple[str, ...]] | None = None,
+        priority_offer_presenter: Callable[[str, Sequence[dict]], None] | None = None,
+        damage_offer_presenter: Callable[[str, list[dict]], None] | None = None,
     ):
         self.card_db = card_db
         self.state = state
@@ -163,7 +138,7 @@ class StateProjector(ProjectionPacketOwner):
         self._snapshot_epoch: object | None = None
         self._snapshot_identity: tuple[int, int, int] | None = None
         self._principal_snapshots: dict[str, tuple[dict[str, Any], str]] = {}
-        self._oracle_prefix_index: dict[int, dict[str, str]] = {}
+        self._oracle_prefix_index: dict[str, str | None] | None = None
         self._definition_snapshot: dict[str, dict[str, Any]] = {}
         self._display_characteristics: dict[str, dict[str, Any]] = {}
         self._sharing_observation_inputs = False
@@ -179,11 +154,15 @@ class StateProjector(ProjectionPacketOwner):
         self._land_play_snapshot: dict[str, int] = {}
         self.hand_visibility_resolver = hand_visibility_resolver
         self.goading_players_resolver = goading_players_resolver
+        self.activation_inspector = activation_inspector
+        self.summoning_sickness_resolver = summoning_sickness_resolver
         self.stack_effects_resolver = stack_effects_resolver
         self.stack_program_resolver = stack_program_resolver
-        self.counterable_spells_resolver = counterable_spells_resolver
+        self.counterable_stack_resolver = counterable_stack_resolver
         self.land_entry_life_resolver = land_entry_life_resolver
         self.unblockable_attackers_resolver = unblockable_attackers_resolver
+        self.priority_offer_presenter = priority_offer_presenter
+        self.damage_offer_presenter = damage_offer_presenter
 
     @staticmethod
     def seat_for(principal: str) -> str | None:
@@ -354,6 +333,8 @@ class StateProjector(ProjectionPacketOwner):
                 "colors": list(token.get("colors") or []),
             }
         printed_colors = data.pop("colors", [])
+        inspect = remember_printed_values(card, data)
+        effects_for_display = None
         base = None
         if card.shared_type_doors is not None and not card.face_down:
             from .carddb_characteristics import base_card_characteristics
@@ -378,13 +359,17 @@ class StateProjector(ProjectionPacketOwner):
                 {} if card.zone == "battlefield" and not (card.face_down or card.phased_out)
                 and has_expiring_stat_effect(effects) else None
             )
+            effects_for_display = [] if inspect else None
             evaluated = evaluate_card_characteristics(
                 card,
                 base,
                 runtime_effects=effects,
                 dependency_order_version=getattr(self.state, 'continuous_dependency_order_version', None),
                 temporary_pt=temporary_pt,
+                display_effects=effects_for_display,
             )
+        if inspect:
+            remember_effective_values(data, evaluated, effects_for_display)
         if temporary_pt:
             data["temporary_pt"] = temporary_pt
         if (base is None and _NATIVE_MERGE_DISPLAY is not None
@@ -456,6 +441,7 @@ class StateProjector(ProjectionPacketOwner):
             obj.update(self._emblem_display(card))
         elif visible:
             obj["cid"] = card.oracle_id[:8]
+            self._add_activation_rows(obj, card, principal)
             if card.printing is not None:
                 obj["printing"] = card.printing.to_dict()
             effective = self._effective(card)
@@ -496,26 +482,7 @@ class StateProjector(ProjectionPacketOwner):
             if effective.get("flip"):
                 obj["flip"] = 1
             if card.zone == "battlefield" and not card.face_down:
-                characteristics = {
-                    "type_line": effective["t"],
-                    "power": effective["p"],
-                    "toughness": effective["q"],
-                }
-                temporary_pt: dict[str, int] = {}
-                layered_temporary = effective.get("temporary_pt", {})
-                legacy_temporary = card.annotations.get("until_end_of_turn") or {}
-                for key, stat in (("p", "power"), ("q", "toughness")):
-                    current = exact_numeric_characteristic(card, characteristics, stat)
-                    if current is None:
-                        continue
-                    obj[key] = current
-                    adjustment = 0 if f"continuous_{stat}" in card.annotations else layered_temporary.get(key, 0)
-                    if adjustment is not None:
-                        delta = adjustment + int(legacy_temporary.get(stat, 0))
-                        if delta and not card.phased_out:
-                            temporary_pt[key] = delta
-                if temporary_pt:
-                    obj["temp_pt"] = temporary_pt
+                self._add_battlefield_details(obj, card, effective)
         else:
             obj["n"] = "?"
         if card.zone == "battlefield" and effective is not None and not card.face_down and effective["k"]:
@@ -534,6 +501,8 @@ class StateProjector(ProjectionPacketOwner):
             obj["ctr"] = dict(card.counters)
         if card.marked_damage:
             obj["dmg"] = card.marked_damage
+            if card.zone == "battlefield" and (sources := self._marked_damage_sources(card)):
+                obj["damage_sources"] = sources
         if card.regeneration_shields:
             obj["regen"] = card.regeneration_shields
         if card.is_token:
@@ -677,9 +646,17 @@ class StateProjector(ProjectionPacketOwner):
             if form is not None:
                 action["form"] = form
             legal_actions.append(action)
-        if decision.kind == "priority" and principal.startswith("pilot:") and self.counterable_spells_resolver:
-            if counterable := self.counterable_spells_resolver(legal_actions):
-                context["counterable_spells"] = counterable
+        if (decision.kind == "combat.damage" and capability.actor and principal == f"pilot:{capability.actor}"
+                and self.damage_offer_presenter is not None):
+            self.damage_offer_presenter(capability.actor, legal_actions)
+        if decision.kind == "priority" and capability.actor and principal == f"pilot:{capability.actor}":
+            if self.priority_offer_presenter is not None:
+                self.priority_offer_presenter(capability.actor, legal_actions)
+        if (decision.kind == "priority" and "pass" in capability.allowed_actions
+                and manual_main_priority(self.state, capability.actor)):
+            context["manual_main_priority"] = True
+        if decision.kind == "priority" and principal.startswith("pilot:") and self.counterable_stack_resolver:
+            context.update(self.counterable_stack_resolver(legal_actions))
         return {
             "cap": capability.token,
             "id": decision.decision_id,
@@ -734,8 +711,20 @@ class StateProjector(ProjectionPacketOwner):
             if effect and spec:
                 presentation.update(_search_presentation(effect, choosing=True))
             if is_fetch:
+                # Describe the issued filter, never derive it from hidden
+                # results. A land with a matching subtype need not be basic.
+                types = [name.capitalize() for name in context.get("search_types", ()) if isinstance(name, str)]
+                if not types:
+                    subject = "a land"
+                elif types == ["Basic land"]:
+                    subject = "a basic land"
+                else:
+                    options = " or ".join(types) if len(types) < 3 else ", ".join(types[:-1]) + ", or " + types[-1]
+                    article = "an" if options.startswith(("A", "E", "I", "O", "U")) else "a"
+                    subject = f"{article} {options} card"
+                tapped = " tapped" if item.context.get("fetch_entry_tapped") else ""
                 presentation.update(
-                    title="Choose a land", detail="Put the selected land onto the battlefield, then shuffle.",
+                    title=f"Choose {subject}", detail=f"Put it onto the battlefield{tapped}, then shuffle.",
                     accept="Choose selected land",
                 )
             show_entry_life = is_fetch and not item.context.get("fetch_entry_tapped") and any(
@@ -980,11 +969,12 @@ class StateProjector(ProjectionPacketOwner):
         player: Any,
         player_seat: str,
         view_seats: set[str],
+        public_top: bool,
     ) -> list[Any]:
         permission_visible = bool(
             self.library_top_visibility_resolver is not None
             and (
-                self.library_top_visibility_resolver(player_seat, None)
+                public_top
                 or any(
                     self.library_top_visibility_resolver(player_seat, seat)
                     for seat in view_seats
@@ -1092,12 +1082,19 @@ class StateProjector(ProjectionPacketOwner):
                         )
                     ]
             summary.update(self._hand_summary(player_seat, principal, view_seats))
+            # A permission to look at your own top card is private. Only
+            # mark a continuing public reveal, never a remembered identity.
+            public_top = bool(p.zones["library"] and self.library_top_visibility_resolver is not None
+                              and self.library_top_visibility_resolver(player_seat, None))
             known_top = self._known_library_top(
+                public_top=public_top,
                 player=p,
                 player_seat=player_seat,
                 view_seats=view_seats,
             )
             if known_top:
+                if public_top:
+                    summary["public_top"] = True
                 summary["known_top"] = [
                     self._obj(card, principal, known_library_top=True) for card in known_top[:5]
                 ]
@@ -1168,39 +1165,35 @@ class StateProjector(ProjectionPacketOwner):
                 )
         return snapshot
 
-    def _visible_oracles(self, *views: Any) -> set[str]:
-        prefixes = projected_oracle_prefixes(*views)
+    def _visible_oracles(self, *views: Any) -> tuple[set[str], set[str]]:
+        prefixes = {prefix for prefix in projected_oracle_prefixes(*views) if len(prefix) <= 8}
         if not prefixes:
-            return set()
-        found: set[str] = set()
-        lengths = {len(prefix) for prefix in prefixes}
-        for card in self.state.cards.values():
-            for length in lengths:
-                prefix = card.oracle_id[:length]
-                if len(prefix) == length and prefix in prefixes:
-                    found.add(card.oracle_id)
-                    prefixes.remove(prefix)
-            if not prefixes:
-                break
-        return found
-
-    def _observation_oracles(self, *views: Any) -> set[str]:
-        # Only prefixes present in the principal's projected views are queried.
-        # Build a common lookup for the current immutable observation boundary.
+            return set(), set()
+        # A registered collision is independent of which identities occur in
+        # this game or which of them this principal can see.
+        catalog_collisions = getattr(self.card_db, "ambiguous_projection_prefixes", None)
+        ambiguous = catalog_collisions(prefixes) if catalog_collisions is not None else set()
+        available = prefixes - ambiguous
+        index = self._oracle_prefix_index if self._sharing_observation_inputs else None
+        if available and index is None:
+            index = {}
+            for card in self.state.cards.values():
+                oracle_id = card.oracle_id
+                key = oracle_id[:8]
+                if self._sharing_observation_inputs or key in available:
+                    if index.setdefault(key, oracle_id) != oracle_id:
+                        index[key] = None
+            if self._sharing_observation_inputs:
+                self._oracle_prefix_index = index
         found = set()
-        for prefix in projected_oracle_prefixes(*views):
-            length = len(prefix)
-            index = self._oracle_prefix_index.get(length)
-            if index is None:
-                index = self._oracle_prefix_index[length] = {}
-                for card in self.state.cards.values():
-                    key = card.oracle_id[:length]
-                    if len(key) == length:
-                        index.setdefault(key, card.oracle_id)
-            oracle_id = index.get(prefix)
-            if oracle_id is not None:
-                found.add(oracle_id)
-        return found
+        if index is not None:
+            for prefix in available & index.keys():
+                oracle_id = index[prefix]
+                if oracle_id is None:
+                    ambiguous.add(prefix)
+                else:
+                    found.add(oracle_id)
+        return found, ambiguous
 
     def _observation_definition(self, oracle_id: str) -> dict[str, Any]:
         if oracle_id not in self._definition_snapshot:
@@ -1217,7 +1210,7 @@ class StateProjector(ProjectionPacketOwner):
                 "mv": record.mana_value,
                 "t": record.type_line,
                 "colors": list(record.colors),
-                "o": truncate(record.oracle_text.replace("\n", " / "), 520),
+                **oracle_fields(record.oracle_text),
                 **({"p": record.power, "q": record.toughness} if record.power is not None else {}),
                 **({"k": list(record.keywords)} if record.keywords else {}),
                 **({"produced_mana": list(record.produced_mana)} if record.produced_mana and record.is_land else {}),
@@ -1228,23 +1221,23 @@ class StateProjector(ProjectionPacketOwner):
                         "n": str(face.get("name") or record.name),
                         "m": str(face.get("mana_cost") or ""),
                         "t": str(face.get("type_line") or ""),
-                        "o": truncate(
-                            str(face.get("oracle_text") or "").replace(
-                                "\n", " / "
-                            ),
-                            520,
-                        ),
+                        **oracle_fields(str(face.get("oracle_text") or "")),
                     }
                     for face in record.faces
                 ]
             return definition
         except KeyError:
-            return {"cid": oracle_id[:8], "n": "Custom token"}
+            return {"cid": oracle_id[:8]}
 
     def _cast_target_label(self, ref: str) -> str:
         return public_activity_target_label(self.state, ref, self._event_public_source)
 
     def _event_summary(self, event: Event) -> str:
+        if event.summary == event.code and self._event_visible(event, "spectator"):
+            if summary := compact_activity_summary(
+                self.state, event, self._target_activity, public_card=self._event_card_public, label_for=self._cast_target_label,
+            ):
+                return summary
         if payment := life_payment_summary(event, self._event_public_source, self._effective):
             return payment
         from .rules.secret_number_choices import REVEAL_EVENT, secret_number_reveal_summary
@@ -1309,16 +1302,24 @@ class StateProjector(ProjectionPacketOwner):
                 if duration == "until your next turn." and event.actor in self.state.players:
                     duration = f"until Seat {event.actor}'s next turn."
                 return f"{names[:1].upper()}{names[1:]} changed characteristics {duration}"
-        if event.code in {"zone.move", "permanent.destroyed", "state.creatures_died", "choice.sacrifice", "cost.sacrifice"}:
+        if event.code in {"zone.move", "permanent.destroyed", "permanent.exile", "state.creatures_died", "choice.sacrifice", "cost.sacrifice"}:
             return self._zone_event_summary(event)
+        if event.code in {"mana.produce", "mana.undo"}:
+            return public_mana_summary(event, self._cast_target_label) or event.summary
         if event.code == "combat.attack":
             attack = public_attack_summary(event, self._cast_target_label)
             if attack:
                 return attack
-        if event.code in {"combat.damage", "effect.damage"}:
+        if event.code == "combat.block":
+            return public_block_summary(event, self._cast_target_label) or event.summary
+        if event.code in {"combat.damage", "effect.damage", "effect.damage.fixed_set"}:
             return public_damage_summary(event, self._cast_target_label) or event.summary
         if event.code == "player.eliminated":
             return self._departure_event_summary(event)
+        if event.code in {"counter.add", "effect.life", "replacement.apply"} and self._event_visible(event, "spectator"):
+            return public_outcome_summary(
+                self.state, event, lambda ref: self._target_activity.label(event, ref, self._cast_target_label),
+            ) or event.summary
         return event.summary
 
     def _zone_event_summary(self, event: Event) -> str:
@@ -1330,6 +1331,10 @@ class StateProjector(ProjectionPacketOwner):
                       "command": "the command zone", "stack": "the stack"}
         destination = details.get("destination") or details.get("to")
         zone = zone_names.get(destination)
+        if event.code == "permanent.exile":
+            if destination != "exile" or details.get("requested_destination") != "exile":
+                return event.summary
+            return f"{name} was exiled."
         if event.code == "zone.move":
             origin = zone_names.get(details.get("from"))
             if not origin or not zone:
@@ -1359,7 +1364,7 @@ class StateProjector(ProjectionPacketOwner):
                     if len(hits) > 4:
                         damage += f", and {len(hits) - 4} more assignments"
                     cause = f" after taking combat damage ({damage})"
-            elif isinstance(reason, str) and self._event_effect_source(event, reason):
+            elif isinstance(reason, str) and legacy_resolution_label(self._subsequent_public_events(event), reason):
                 cause = f" by {reason}"
             moved = f" and went to {zone}" if zone else ""
             return f"{name} was destroyed{cause}{moved}."
@@ -1375,7 +1380,7 @@ class StateProjector(ProjectionPacketOwner):
         if not names:
             return event.summary
         if event.code == "choice.sacrifice":
-            source = self._event_effect_source(event)
+            source = legacy_resolution_label(self._subsequent_public_events(event))
             reason = f" while {source} resolved" if source else ""
             return f"Sacrificed {', '.join(names)}{reason}."
         if len(refs) == 1 and refs[0] in (details.get("put_in_graveyard") or ()):
@@ -1389,20 +1394,6 @@ class StateProjector(ProjectionPacketOwner):
         # This aggregate historically reports proposed ordinary moves. Use
         # the per-object destruction event for the cause and actual destination.
         return f"State-based actions applied to {', '.join(names)}."
-
-    def _event_effect_source(self, event: Event, expected: str | None = None) -> str:
-        # Resolution follows its journaled effects. Attribute only the first
-        # public spell resolution in this command, when its name is recorded.
-        for row in self._subsequent_public_events(event):
-            if row.code != "stack.resolve":
-                if expected is None:
-                    break
-                continue
-            words = row.summary.rstrip(".").split(" ", 2)
-            if len(words) == 3 and row.details.get("destination") is not None and (expected is None or words[2] == expected):
-                return words[2]
-            break
-        return ""
 
     def _subsequent_public_events(self, event: Event) -> Iterable[Event]:
         index = bisect_right(self.state.events, event.event_id, key=lambda row: row.event_id)
@@ -1429,38 +1420,9 @@ class StateProjector(ProjectionPacketOwner):
     def _activity_cards(self, event: Event) -> list[dict[str, Any]]:
         if not self._event_visible(event, "spectator"):
             return []
-        details = event.details
-        if event.code in {"combat.damage", "effect.damage"}:
-            refs = [ref for source, target, _ in (committed_damage_hits(event) if event.code == "combat.damage" else committed_damage_hits(event)[:3]) for ref in (source, target)]
-        elif event.code == "combat.attack":
-            refs = [ref for pair in public_attack_assignments(event) for ref in pair]
-        elif event.code == "permanent.destroyed":
-            refs = [details.get("object"), *(ref for ref, _ in self._combat_hits_before(event, details.get("object"))[:4])]
-        elif event.code in {"state.creatures_died", "choice.sacrifice"}:
-            refs = (details.get("objects") or ())[:4]
-        elif event.code in {"stack.cast", "stack.activate", "stack.trigger", "zone.move", "land.play",
-                            "card.suspend", "state.commander_zone", "cost.sacrifice", "cascade.resolve",
-                            "suspend.cast.resolve"}:
-            refs = [details.get(key) for key in ("object", "source", "commander", "card", "spell", "candidate")]
-            refs += list((details.get("targets") or ())[:4])
-        else:
-            return []
-        ordered = dict.fromkeys(ref for ref in refs if isinstance(ref, str) and ref not in self.state.players)
-        if not ordered:
-            return []
-        rows = {}
-        for card in self.state.cards.values():
-            if card.ref not in ordered:
-                continue
-            visible = public_activity_identity(self.state, card, self._card_visible(card, "spectator"))
-            named = journaled_move_name(event, card.ref) == card.printed_name
-            if visible or named:
-                rows[card.ref] = {
-                    "id": card.ref, "n": card.printed_name, "cid": card.oracle_id[:8],
-                    **({"printing": card.printing.to_dict()} if visible and card.printing else {}),
-                    **({"tok": 1} if card.is_token else {}),
-                }
-        return [rows[ref] for ref in ordered if ref in rows]
+        return public_activity_cards(
+            self.state, event, public_card=self._event_card_public, combat_hits_before=self._combat_hits_before,
+        )
 
     def _departure_event_summary(self, event: Event) -> str:
         reason = event.details.get("reason")
@@ -1497,12 +1459,21 @@ class StateProjector(ProjectionPacketOwner):
                      if card.ref == ref and not card.face_down and public_activity_identity(self.state, card, self._card_visible(card, "spectator"))), None)
 
     def _event_presentation(self, event: Event, public: bool) -> CardEventPresentation:
-        return self._target_activity.selection(event, self._cast_target_label) or present_card_event(
+        row = self._target_activity.selection(event, self._cast_target_label) or present_card_event(
             self.state, self.card_db, event, public=public, public_source=self._event_public_source, definition=self._definition,
         ) or CardEventPresentation(
             event.code, event.actor, self._event_summary(event), tuple(self._activity_cards(event)),
             detail=combat_activity_detail(event, self._cast_target_label) if public else "",
         )
+        if public and self._event_visible(event, "spectator"):
+            source = public_event_source(
+                self.state, event, self._target_activity, following_public=self._subsequent_public_events,
+                public_card=self._event_card_public,
+                public_stack=lambda item: self._event_visible(item, "spectator"),
+            )
+            if source is not None:
+                return replace(row, source=source)
+        return row
 
     def _activity_event_visible(self, event: Event, principal: str, seats=None) -> bool:
         if event.code == "decision.response" and self._target_activity.has_selection(event):
@@ -1519,38 +1490,13 @@ class StateProjector(ProjectionPacketOwner):
 
     def _events(self, principal: str, after: int) -> list[dict[str, Any]]:
         self._refresh_target_activity()
-        result = []
-        replaced_moves: set[int] = set()
         seats = self._view_seats_for(principal, include_search_scope=False)
-        for event in reversed(self.state.events):
-            if event.event_id <= after:
-                break
-            if event.event_id in replaced_moves or not self._activity_event_visible(event, principal, seats):
-                continue
-            if event.importance <= 0 and event.code not in {"decision.response", "action.rejected"}:
-                continue
-            public = self._activity_event_visible(event, "spectator")
-            row = self._event_presentation(event, public)
-            if not public and row.public_move is not None:
-                replaced_moves.add(row.public_move)
-            details = event.details
-            if event.code == "game.created":
-                details = {key: value for key, value in details.items() if key != "seed"}
-            result.append({
-                "id": event.event_id,
-                "c": row.code,
-                "a": row.actor,
-                "s": row.summary,
-                **({"pub": True} if public else {}),
-                **({"replaces": row.public_move} if not public and row.public_move is not None else {}),
-                **({"d": details} if event.importance >= 3 and row.code == event.code
-                    and event.code not in {"library.scry", "library.surveil"} else {}),
-                **({"cards": list(row.cards)} if row.cards else {}),
-                **({"detail": row.detail} if row.detail else {}),
-            })
-            if len(result) == 24:
-                break
-        return result[::-1]
+        return live_event_tail(
+            self.state, after=after, principal=principal,
+            visible_to_viewer=lambda event: self._activity_event_visible(event, principal, seats),
+            is_public=lambda event: self._activity_event_visible(event, "spectator"),
+            describe=self._event_presentation, public_card=self._event_card_public, stack_commit=self._target_activity.stack_commit,
+        )
 
     def event_page(
         self,

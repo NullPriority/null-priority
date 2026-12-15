@@ -1230,7 +1230,11 @@ class OccurrencePowerDamageNativeTests(InheritedNativeFixture, unittest.TestCase
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "occurrence-power.sqlite3"
         fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / "prepared-power-damage-cards.json"], path)
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "prepared-power-damage-cards.json",
+            FIXTURE_PATH,
+        ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition(
@@ -1243,6 +1247,47 @@ class OccurrencePowerDamageNativeTests(InheritedNativeFixture, unittest.TestCase
         self.resolve_top(session)
         self.until(session, lambda game: game.state.pending_decision.kind == "semantic.target")
         self.assertEqual(["pilot:A"], session.pending_principals())
+
+    def test_gleeful_arsonist_deals_current_or_departure_power_only_to_the_caster(self):
+        for blink in (False, True):
+            with self.subTest(blink=blink):
+                session = self.session(120822041 + blink)
+                source = self.add(session.engine, "Gleeful Arsonist")
+                bear = self.add(session.engine, "Grizzly Bears", seat="B")
+                unsummon = self.add(session.engine, "Unsummon", seat="B", zone="hand")
+                growth = self.add(session.engine, "Giant Growth", zone="hand")
+                cloudshift = self.add(session.engine, "Cloudshift", zone="hand")
+                self.assert_closed(session, source)
+                self.prepare(session, mana={"G": 1, "W": 1})
+                session.state.players["B"].mana_pool["U"] = 1
+                self.checkpoint(session)
+                life = {seat: session.state.players[seat].life for seat in "ABCD"}
+                original = source.logical_object_id
+
+                self.cast_for(session, "B", unsummon, [bear.ref])
+                self.assertEqual(1, self.trigger_count(session, source))
+                trigger = session.state.stack[-1]
+                self.assertEqual("B", trigger.context["player"])
+                self.assertFalse(trigger.targets)
+
+                self.cast_for(session, "A", growth, [source.ref])
+                self.resolve_top(session)
+                self.assertEqual(1, self.trigger_count(session, source))
+                self.assertEqual(4, session.engine._numeric_stat(source.object_id, "power"))
+                if blink:
+                    self.cast_for(session, "A", cloudshift, [source.ref])
+                    self.resolve_top(session)
+                    returned = session.state.cards[source.object_id]
+                    self.assertNotEqual(original, returned.logical_object_id)
+                    self.assertEqual(1, session.engine._numeric_stat(returned.object_id, "power"))
+                    pending = next(item for item in session.state.stack if item.ref == trigger.ref)
+                    self.assertEqual(4, pending.context[CREATURE_POWER_DAMAGE_LKI_CONTEXT]["power"])
+
+                session = self.replay(session, load=True)
+                self.assertIsNone(self.resolve(session))
+                life["B"] -= 4
+                self.assertEqual(life, {seat: session.state.players[seat].life for seat in "ABCD"})
+                self.replay(session, load=True)
 
     def test_justice_strike_uses_the_original_creatures_current_power_and_lifelink(self):
         for blink in (False, True):

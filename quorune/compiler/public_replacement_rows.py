@@ -12,6 +12,30 @@ from .fixed_control_templates import TWO_CONTROLLER_CREATURE_TRANSFER_TEMPLATE
 
 
 def public_replacement_material_rows(rows, *, oracle_text, source_name, compile_effect):
+    if len(rows) == 2 and rows[1][1].casefold().startswith("if x is "):
+        from ..rules.announced_x_damage_protection import TEMPLATE as PROTECTED_DAMAGE_TEMPLATE
+
+        first, second = rows
+        combined = first[1] + " " + second[1]
+        if compile_effect(combined, card_name=source_name)[0] == PROTECTED_DAMAGE_TEMPLATE:
+            span = SourceSpan(first[2].start, second[2].end, first[2].line)
+            return [(oracle_text[span.start:span.end], combined, span)]
+    if len(rows) == 2 and rows[1][1].casefold().startswith("metalcraft"):
+        from ..rules.redraw_history_damage import TEMPLATE as REDRAW_DAMAGE_TEMPLATE
+
+        first, second = rows
+        combined = first[1] + " " + second[1]
+        if compile_effect(combined, card_name=source_name)[0] == REDRAW_DAMAGE_TEMPLATE:
+            span = SourceSpan(first[2].start, second[2].end, first[2].line)
+            return [(oracle_text[span.start:span.end], combined, span)]
+    if len(rows) == 2 and rows[1][1].casefold() == "draw a card.":
+        from ..rules.ferocious_keyword_append import SUBTYPE_PUMP_CANTRIP_TEMPLATE
+
+        first, second = rows
+        combined = first[1] + " " + second[1]
+        if compile_effect(combined, card_name=source_name)[0] == SUBTYPE_PUMP_CANTRIP_TEMPLATE:
+            span = SourceSpan(first[2].start, second[2].end, first[2].line)
+            return [(oracle_text[span.start:span.end], combined, span)]
     if len(rows) == 2 and all(row[1].casefold().startswith("choose an opponent.") for row in rows):
         from .paired_token_creator_templates import PAIRED_TOKEN_TEMPLATE
 
@@ -20,9 +44,22 @@ def public_replacement_material_rows(rows, *, oracle_text, source_name, compile_
         if compile_effect(combined, card_name=source_name)[0] == PAIRED_TOKEN_TEMPLATE:
             span = SourceSpan(first[2].start, second[2].end, first[2].line)
             return [(oracle_text[span.start:span.end], combined, span)]
+    return _compile_public_replacement_rows(compile_effect, oracle_text, rows, source_name)
+
+
+def _compile_public_replacement_rows(compile_effect, oracle_text, rows, source_name):
     result=[]
     for row in rows:
         material = row[1]
+        if result and material.casefold().startswith(("revolt — ", "revolt - ")):
+            from ..rules.revolt_destruction import TEMPLATE as REVOLT_DESTRUCTION_TEMPLATE
+
+            previous = result[-1]
+            combined = previous[1] + " " + material
+            if compile_effect(combined, card_name=source_name)[0] == REVOLT_DESTRUCTION_TEMPLATE:
+                span = SourceSpan(previous[2].start, row[2].end, previous[2].line)
+                result[-1] = (oracle_text[span.start:span.end], combined, span)
+                continue
         if result and material.casefold().endswith(", exile that creature."):
             from .resolution_condition_templates import CONTROLLED_ARTIFACT_TAP_EXILE_TEMPLATE
 

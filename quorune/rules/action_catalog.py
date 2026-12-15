@@ -38,7 +38,9 @@ class ActionCatalogHost(Protocol):
 
     def _compiled_zone_cast_permission(self, seat: str, card: Any) -> bool: ...
 
-    def _compiled_land_play_permission(self, seat: str, card: Any) -> bool: ...
+    def _compiled_land_play_permission(
+        self, seat: str, card: Any, *, land_face: Mapping[str, Any] | None = None,
+    ) -> bool: ...
 
     def card_record(self, card: Any) -> Any: ...
 
@@ -156,7 +158,11 @@ def _land_candidates(
         if (not faces or not host._compiled_land_play_permission(seat, card)
                 or creature_card_entry_is_prohibited(host, card)):
             continue
-        result.extend((card, face) for face in faces if land_play_timing_matches(timing, card, record, face))
+        result.extend(
+            (card, face) for face in faces
+            if land_play_timing_matches(timing, card, record, face)
+            and (len(faces) == 1 or host._compiled_land_play_permission(seat, card, land_face=face))
+        )
     return result
 
 

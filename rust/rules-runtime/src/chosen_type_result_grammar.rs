@@ -1,5 +1,7 @@
 use pyo3::prelude::*;
-use pyo3::types::PyModule;
+use pyo3::types::{PyModule, PyTuple};
+
+use crate::python_scalar_bridge::{Value, call, fields};
 
 fn boost_amount(text: &str) -> Option<(u8, bool)> {
     let body = text
@@ -28,6 +30,12 @@ fn native_chosen_creature_type_result(
         "choose a creature type. draw a card for each permanent you control of that type." => {
             "controlled_permanent_draw"
         }
+        "choose a creature type. target player draws x cards and loses x life, where x is the number of creatures they control of the chosen type." => {
+            "target_player_creature_draw_and_loss"
+        }
+        "choose a creature type. create a treasure token for each creature you control of that type." => {
+            "controlled_creature_treasure"
+        }
         "choose a creature type. reveal cards from the top of your library until you reveal a creature card of that type. put that card onto the battlefield and shuffle the rest into your library." => {
             "reveal_until_entry"
         }
@@ -40,6 +48,9 @@ fn native_chosen_creature_type_result(
         "choose a creature type. return all creature cards of the chosen type from your graveyard to the battlefield." => {
             "own_graveyard_creature_return"
         }
+        "choose a creature type. creatures you control of the chosen type get +1/+0 and gain indestructible until end of turn." => {
+            "controlled_creature_power_indestructible"
+        }
         "choose a creature type. other permanents you control of that type gain hexproof and indestructible until end of turn." => {
             "other_controlled_permanent_protection"
         }
@@ -50,6 +61,32 @@ fn native_chosen_creature_type_result(
         }
     };
     Some((scope, None, false))
+}
+
+#[pyfunction]
+fn native_target_player_chosen_type_results<'py>(
+    query: &Value<'py>,
+    predicate: &Value<'py>,
+    player: &str,
+) -> PyResult<Bound<'py, PyTuple>> {
+    let py = query.py();
+    let zones = PyTuple::new(py, ["battlefield"])?;
+    let options = fields!(py, "zones" => zones, "controller" => player);
+    let rows = query.call_method("objects", (), Some(&options))?;
+    let count = call(
+        py,
+        "quorune.object_query",
+        "query_objects",
+        (rows, predicate),
+        None,
+    )?
+    .len()?;
+    if count == 0 {
+        return Ok(PyTuple::empty(py));
+    }
+    let draw = fields!(py, "op" => "draw", "player" => player, "count" => count, "private" => true);
+    let loss = fields!(py, "op" => "lose_life", "player" => player, "amount" => count);
+    PyTuple::new(py, [draw, loss])
 }
 
 #[pyfunction]
@@ -68,6 +105,10 @@ fn native_chosen_type_original_recipient(
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(
         native_chosen_creature_type_result,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_target_player_chosen_type_results,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(

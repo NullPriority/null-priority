@@ -699,11 +699,71 @@ class CommittedCastAmassNativeTests(InheritedNativeFixture, unittest.TestCase):
         fixture = folder / "committed-cast-amass-original.json"
         fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
         db = folder / "committed-cast-amass.sqlite3"
-        build_fixture_database([original, fixture], db)
+        build_fixture_database([original, fixture, ROOT / "tests/fixtures/lazotep-plating-cards.json"], db)
         cls.db = CardDatabase(db)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Original cast amount to Amass", [DeckEntry("Generic Bound Commander", 1, "commander"),
                                   DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def test_original_lazotep_protects_its_caster_and_the_army_amassed_during_resolution(self):
+        from quorune.semantic_runtime.player_target_protection import current_player_target_keywords
+
+        game = self.session(70214931)
+        spell = self.add(game.engine, "Lazotep Plating", zone="hand")
+        permanent = self.add(game.engine, "Generic Bound Plains")
+        opponent = self.add(game.engine, "Generic Bound Body", seat="B")
+        shock = self.add(game.engine, "Shock", seat="B", zone="hand")
+        self.add(game.engine, "Mountain", seat="B")
+        self.assert_closed(game, spell)
+        self.assert_closed(game, shock)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 1, "U": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", spell)
+        self.assertIsNone(self.resolve(game))
+        army, = (card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield")
+        self.assertEqual("A", army.controller)
+        self.assertEqual(1, army.counters.get("+1/+1"))
+        type_line = game.engine._effective_card_data(army.object_id)["type_line"]
+        _, subtypes, _ = game.engine._type_parts(type_line)
+        self.assertTrue({"army", "zombie"} <= subtypes)
+        self.assertIn("hexproof", current_player_target_keywords(game.engine, "A"))
+        self.assertNotIn("hexproof", current_player_target_keywords(game.engine, "B"))
+        for protected in (permanent, army):
+            self.assertIn("hexproof", game.engine._combat_keywords(game.state.cards[protected.object_id]))
+        self.assertNotIn("hexproof", game.engine._combat_keywords(game.state.cards[opponent.object_id]))
+
+        self.priority(game, "B")
+        spell_id = "cast:" + shock.ref
+        for protected in ("A", army.ref):
+            before = authoritative_state_hash(game.state)
+            rejected = game.act("pilot:B", {"action_id": spell_id, "targets": [protected], "pay": "auto"})
+            self.assertFalse(rejected.ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        self.cast(game, "B", shock, ["B"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(38, game.state.players["B"].life)
+        self.replay(game, load=True)
+        turn = game.state.turn_sequence
+        self.until(game, lambda session: session.state.turn_sequence > turn)
+        self.assertNotIn("hexproof", current_player_target_keywords(game.engine, "A"))
+        self.assertNotIn("hexproof", game.engine._combat_keywords(game.state.cards[army.object_id]))
+        self.replay(game, load=True)
+
+    def test_lazotep_whole_spell_binding_requires_amass_before_its_hexproof_grants(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        card = self.db.lookup("Lazotep Plating", fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        program, = generated_programs(self.db, card, capability_registry=self.registry,
+                                      capability_profile="commander_review")
+        self.assertEqual(("amass", "all_player_turn_rule", "modify_all_matching_permanents_until_end_of_turn"),
+                         tuple(effect["op"] for effect in program.effects))
+        reordered = replace(program, effects=(*program.effects[1:], program.effects[0]))
+        result = bind_semantic_program_runtime(reordered, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(result["strict"], result)
 
     def _cast_amount_game(self, seed, *, army=False, zero=True):
         game = self.session(seed)

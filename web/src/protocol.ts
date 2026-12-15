@@ -71,6 +71,12 @@ function canonical(value: JsonValue, depth = 0): string {
   return encoded;
 }
 
+function mergeEventTail(previous: ProjectedView["events"], incoming: ProjectedView["events"]): ProjectedView["events"] {
+  const rows = new Map<number | Record<string, JsonValue>, Record<string, JsonValue>>();
+  for (const row of [...previous, ...incoming]) rows.set(typeof row.id === "number" ? row.id : row, row);
+  return [...rows.values()].slice(-64);
+}
+
 async function sha256(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return [...new Uint8Array(digest)]
@@ -84,6 +90,7 @@ export interface ProjectedView {
   viewHash: string;
   viewRevision: number;
   packetNumber: number;
+  fullSnapshot?: boolean;
   timeline?: string;
   decision: Decision | null;
   definitions: Record<string, Record<string, JsonValue>>;
@@ -177,6 +184,7 @@ export async function ingestPacket(
     viewHash: packet.view,
     viewRevision: packet.view_revision,
     packetNumber: packet.pkt,
+    fullSnapshot: packet.mode === "full",
     timeline,
     decision: packet.decision,
     definitions,
@@ -184,9 +192,6 @@ export async function ingestPacket(
     // A reconnect receives a full packet from a fresh per-connection cursor,
     // so its packet number restarts and its event tail replaces the previous
     // stream's baseline. Deltas continue to append in delivery order.
-    events: (packet.mode === "full"
-      ? [...(packet.events ?? [])]
-      : [...(current?.events ?? []), ...(packet.events ?? [])]
-    ).slice(-64),
+    events: mergeEventTail(packet.mode === "full" ? [] : current?.events ?? [], packet.events ?? []),
   };
 }

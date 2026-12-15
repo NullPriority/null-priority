@@ -31,6 +31,14 @@ fn native_connive_facts_valid(
         && types.windows(2).all(|pair| pair[0] < pair[1])
 }
 
+#[pyfunction]
+fn native_discard_batch_damage_text(body: &str) -> bool {
+    body.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case("this creature deals that much damage to each opponent.")
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(
         native_controlled_creature_connive_payment,
@@ -41,6 +49,7 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(native_connive_facts_valid, module)?)?;
+    module.add_function(wrap_pyfunction!(native_discard_batch_damage_text, module)?)?;
     Ok(())
 }
 

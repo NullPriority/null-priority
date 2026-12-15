@@ -132,26 +132,41 @@ def _erase_account(connection: sqlite3.Connection, target: str, now: str) -> Non
         erase_account_artwork(connection, target)
 
 
+def my_permissions(
+    game_id: Annotated[str | None, Query(max_length=80)] = None,
+    guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
+) -> dict:
+    with runtime.store._connection() as connection:
+        actor = guest["guest_id"]
+        keys = effective_permissions(connection, runtime.store, actor, game_id)
+        has_match_roles = connection.execute(
+            """
+            SELECT 1 FROM access_grants a JOIN access_roles r USING (role_id)
+            JOIN json_each(r.permissions_json) p JOIN games g ON g.game_id = a.game_scope
+            WHERE a.guest_id = ? AND g.status IN ('active', 'paused')
+                AND p.value IN ('match.pause', 'match.resume', 'match.abandon') LIMIT 1
+            """, (actor,),
+        ).fetchone() is not None
+        return {"permissions": sorted(keys), "has_match_roles": has_match_roles}
+
+
+def admin_dashboard(request: Request, guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime)):
+    from .admin_dashboard import dashboard
+    from fastapi.responses import JSONResponse
+
+    store = runtime.store
+    with store._connection() as db:
+        for permission in ("admin.manage_roles", "account.read"):
+            _require(db, store, guest["guest_id"], permission, request)
+        data = dashboard(db, request.app.state.runtime.settings.game_root)
+    return JSONResponse(data, headers={"Cache-Control": "private, no-store"})
+
+
 def register_user_admin_routes(app: FastAPI) -> None:
     router = APIRouter(prefix="/api/v1/admin")
 
-    @app.get("/api/v1/me/permissions")
-    def my_permissions(
-        game_id: Annotated[str | None, Query(max_length=80)] = None,
-        guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
-    ) -> dict:
-        with runtime.store._connection() as connection:
-            actor = guest["guest_id"]
-            keys = effective_permissions(connection, runtime.store, actor, game_id)
-            has_match_roles = connection.execute(
-                """
-                SELECT 1 FROM access_grants a JOIN access_roles r USING (role_id)
-                JOIN json_each(r.permissions_json) p JOIN games g ON g.game_id = a.game_scope
-                WHERE a.guest_id = ? AND g.status IN ('active', 'paused')
-                    AND p.value IN ('match.pause', 'match.resume', 'match.abandon') LIMIT 1
-                """, (actor,),
-            ).fetchone() is not None
-            return {"permissions": sorted(keys), "has_match_roles": has_match_roles}
+    app.get("/api/v1/me/permissions")(my_permissions)
+    router.get("/dashboard")(admin_dashboard)
 
     @router.get("")
     def administration(

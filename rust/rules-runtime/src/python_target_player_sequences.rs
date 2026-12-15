@@ -11,6 +11,16 @@ const SEQUENCE_CAPABILITY: &str = "resolution.effect.fixed_target_player_sequenc
 const SEQUENCE_MECHANIC: &str = "fixed-target-player-effect-sequence";
 const ORDERED_CAPABILITY: &str = "resolution.effect.opponent_sacrifice_discard_life_draw_gain";
 const INSPECTION: &str = "fixed_hand_inspection";
+const HAND_COUNT: &str = "target-player-hand-count-amount";
+
+fn hand_size_gain(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
+    crate::python_scalar_bridge::attr(
+        py,
+        "quorune.rules.target_hand_count_shapes",
+        "upkeep_target_hand_life_effect",
+    )?
+    .call0()
+}
 const REVALIDATE: &str = "target.revalidate_resolution";
 
 #[pyfunction]
@@ -58,7 +68,7 @@ fn exact_int(value: &Bound<'_, PyAny>, expected: i64) -> bool {
             .is_ok_and(|number| number == expected)
 }
 
-#[pyfunction]
+#[pyfunction(signature = (normalized, leaf_compilers, observe, half_library_draw, half_library_loss, half_library_mechanic, *, partition_source=None))]
 pub fn compile_fixed_player_sequence<'py>(
     normalized: &str,
     leaf_compilers: &Bound<'py, PyTuple>,
@@ -66,12 +76,70 @@ pub fn compile_fixed_player_sequence<'py>(
     half_library_draw: &Bound<'py, PyAny>,
     half_library_loss: &Bound<'py, PyAny>,
     half_library_mechanic: &str,
+    partition_source: Option<&str>,
 ) -> PyResult<Option<Bound<'py, PyTuple>>> {
     let py = leaf_compilers.py();
+    if let Some(source) = partition_source {
+        if let Some((spans, lowered)) =
+            crate::target_player_sequences::optional_other_boost(normalized)
+        {
+            return Ok(Some((PyTuple::new(py, spans)?, lowered).into_pyobject(py)?));
+        }
+        if let Some(spans) = crate::target_player_sequences::draw_loss_counter(normalized)
+            .or_else(|| crate::target_player_sequences::mixed_public_pair(normalized, source))
+        {
+            return Ok(Some(
+                (PyTuple::new(py, spans)?, py.None()).into_pyobject(py)?,
+            ));
+        }
+        if let Some(spans) = crate::target_player_sequences::life_damage_draw(normalized, source) {
+            return Ok(Some(
+                (PyTuple::new(py, spans)?, py.None()).into_pyobject(py)?,
+            ));
+        }
+        return Ok(None);
+    }
     let Some(plan) = parse(normalized) else {
         return Ok(None);
     };
     match plan {
+        Sequence::RevealThenGain => {
+            let inspection = observe.call0()?;
+            if inspection.is_none() {
+                return Ok(None);
+            }
+            let mut mechanics = inspection.get_item(3)?.extract::<Vec<String>>()?;
+            mechanics.extend(
+                [
+                    SEQUENCE_MECHANIC,
+                    "cr-119-life",
+                    "scalar-effect-amount",
+                    "declared-effect-amount",
+                    HAND_COUNT,
+                ]
+                .map(str::to_owned),
+            );
+            let effects = PyTuple::new(
+                py,
+                [inspection.get_item(1)?.get_item(0)?, hand_size_gain(py)?],
+            )?;
+            let result = (
+                "fixed-target-player-effect-sequence-v1",
+                effects,
+                inspection.get_item(2)?,
+                PyTuple::new(py, mechanics)?,
+            )
+                .into_pyobject(py)?;
+            Ok(Some(result))
+        }
+        Sequence::TappedLoss(kind) => {
+            let descriptor = crate::python_scalar_bridge::attr(
+                py,
+                "quorune.rules.target_player_query_amounts",
+                "tapped_permanent_loss",
+            )?;
+            Ok(Some(descriptor.call1((kind,))?.cast_into::<PyTuple>()?))
+        }
         Sequence::DrawTwo => {
             let (effects, schema) = pair_draw(py)?;
             let mechanics = PyTuple::new(py, ["cr-121-drawing-a-card", "cr-115-targets"])?;
@@ -168,6 +236,15 @@ fn compile_leaf<'py>(
     compilers: &Bound<'py, PyTuple>,
     observe: &Bound<'py, PyAny>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
+    if line.to_ascii_lowercase().ends_with(" at random.") {
+        let result = crate::python_scalar_bridge::attr(
+            observe.py(),
+            "quorune.random_discard",
+            "random_discard_effect_template",
+        )?
+        .call1((line,))?;
+        return Ok((!result.is_none()).then_some(result));
+    }
     if line
         .strip_suffix('.')
         .unwrap_or(line)
@@ -439,16 +516,41 @@ pub fn target_player_node_dependencies<'py>(
         .iter()
         .map(|value| mapping_reference(value, "op"))
         .collect::<PyResult<Vec<_>>>()?;
+    if operations
+        .iter()
+        .any(|op| op.as_deref() == Some("discard_random_cards"))
+        && (count != 2
+            || operations[0].as_deref() != Some("discard_random_cards")
+            || operations[1].as_deref() != Some("choose_cards_apnap")
+            || mapping_reference(&items[1], "then")?.as_deref() != Some("discard")
+            || !mapping(&items[0])?
+                .get_item("count")?
+                .is_some_and(|n| exact_int(&n, 1))
+            || !mapping(&items[1])?
+                .get_item("count")?
+                .is_some_and(|n| exact_int(&n, 1)))
+    {
+        return Ok(Vec::new());
+    }
     if count == 2
         && operations
             .iter()
             .any(|value| value.as_deref() == Some(INSPECTION))
     {
-        if relation != "any"
-            || operations[0].as_deref() != Some("lose_life")
-            || operations[1].as_deref() != Some(INSPECTION)
-            || !is_public_whole_hand_pair(&items[0], &items[1])?
-        {
+        let loss_reveal = operations[0].as_deref() == Some("lose_life")
+            && operations[1].as_deref() == Some(INSPECTION)
+            && is_public_whole_hand_pair(&items[0], &items[1])?;
+        // The scalar amount owner projects a single hand-count unit to 2
+        // for the fixed-value shape pass. Runtime checks the full producer.
+        let reveal_gain = operations[0].as_deref() == Some(INSPECTION)
+            && operations[1].as_deref() == Some("life")
+            && mapping_reference(&items[0], "inspection")?.as_deref() == Some("reveal")
+            && mapping_reference(&items[0], "action")?.as_deref() == Some("observe")
+            && mapping_reference(&items[1], "player")?.as_deref() == Some("$controller")
+            && mapping(&items[1])?
+                .get_item("delta")?
+                .is_some_and(|value| exact_int(&value, 2));
+        if relation != "any" || !(loss_reveal || reveal_gain) {
             return Ok(Vec::new());
         }
     } else if operations
@@ -531,20 +633,30 @@ fn fixed_pair_runtime_dependencies(
         return Ok(None);
     }
     let handlers = program.getattr("handlers")?;
+    let activation = matches_reference(&program.getattr("event")?, "activate")?
+        && matches_reference(&program.getattr("active_zone")?, "battlefield")?
+        && !program.getattr("cost_schema")?.is_none()
+        && handlers.len()? == 1
+        && mapping_reference(&handlers.get_item(0)?, "handler_id")?.as_deref()
+            == Some("activation.catalog.pinned.v1");
+    let spell = declared_pair
+        && matches_reference(&program.getattr("event")?, "resolve")?
+        && matches_reference(&program.getattr("active_zone")?, "stack")?
+        && program
+            .getattr("ability_id")?
+            .extract::<String>()?
+            .starts_with("spell:")
+        && program.getattr("cost_schema")?.is_none()
+        && handlers.is_empty()?;
     if !matches_pair
-        || !matches_reference(&program.getattr("event")?, "activate")?
-        || !matches_reference(&program.getattr("active_zone")?, "battlefield")?
-        || program.getattr("cost_schema")?.is_none()
+        || !(activation || spell)
         || !program.getattr("event_condition")?.is_none()
         || !program.getattr("trigger_limit")?.is_none()
-        || handlers.len()? != 1
-        || mapping_reference(&handlers.get_item(0)?, "handler_id")?.as_deref()
-            != Some("activation.catalog.pinned.v1")
         || !coverage.contains("cr-121-drawing-a-card")
         || !coverage.contains("cr-115-targets")
     {
         return Err(PyValueError::new_err(
-            "Fixed pair draw requires its original activation and two player targets",
+            "Fixed pair draw requires an original activation or spell and two player targets",
         ));
     }
     Ok(Some(vec![
@@ -681,7 +793,24 @@ pub fn target_player_runtime_dependencies<'py>(
         .into_iter()
         .filter(|value| !matches!(value.as_str(), "generated_oracle_ir" | "spell_resolution"))
         .collect();
-    let required = if hand_inspections.is_empty() {
+    let reveal_gain = !hand_inspections.is_empty()
+        && effects.len()? == 2
+        && mapping_reference(&effects.get_item(0)?, "op")?.as_deref() == Some(INSPECTION);
+    if reveal_gain
+        && (!mechanics.contains(HAND_COUNT)
+            || !mechanics.contains("scalar-effect-amount")
+            || !matches_reference(&program.getattr("event")?, "resolve")?
+            || !matches_reference(&program.getattr("active_zone")?, "stack")?
+            || !optional_attribute(program, "cost_schema")?.is_none()
+            || !freeze
+                .call1((effects.get_item(1)?,))?
+                .eq(freeze.call1((hand_size_gain(program.py())?,))?)?)
+    {
+        return Err(PyValueError::new_err(
+            "Hand reveal requires the exact controller gain from this player's hand",
+        ));
+    }
+    let required = if hand_inspections.is_empty() || reveal_gain {
         let labels = PyTuple::new(program.py(), mechanics)?;
         resolve_program
             .call1((

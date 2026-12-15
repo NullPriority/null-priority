@@ -378,12 +378,44 @@ class LibrarySearchRuleTests(unittest.TestCase):
         self.assertEqual("fetch_land", session.state.stack[-1].context["builtin"])
         self.assertIs(session.state.stack[-1].context["fetch_entry_tapped"], True)
         self.assertIsNotNone(self.resolve(session))
+        prompt = session.packet("pilot:A", full=True)["decision"]["ctx"]["presentation"]
+        self.assertEqual("Choose a basic land", prompt["title"])
+        self.assertEqual("Put it onto the battlefield tapped, then shuffle.", prompt["detail"])
         session = self.replay(session, load=True)
+        self.assertEqual(prompt, session.packet("pilot:A", full=True)["decision"]["ctx"]["presentation"])
         found = session.act("pilot:A", {"action_id": "choose", "search_card": result.ref})
         self.assertTrue(found.ok, found.summary)
         self.assertIsNone(self.resolve(session))
         card = session.state.cards[result.object_id]
         self.assertEqual(("battlefield", "A", True), (card.zone, card.controller, card.tapped))
+        expected = "Seat A found Forest and put it onto the battlefield tapped."
+        cause = {"v": 1, "kind": "ability", "label": "Evolving Wilds"}
+        loaded = self.replay(session, load=True)
+        for game in (session, loaded):
+            for principal in ("pilot:A", "pilot:B", "spectator"):
+                with self.subTest(principal=principal):
+                    row = next(row for row in game.packet(principal, full=True)["events"] if row["c"] == "library.search")
+                    self.assertEqual(expected, row["s"])
+                    self.assertEqual(cause, row["source"])
+                    self.assertEqual(["Forest"], [card["n"] for card in row["cards"]])
+            recorded = game.projector.event_page("spectator")["events"]
+            row = next(row for row in recorded if row["code"] == "library.search")
+            self.assertEqual((expected, cause), (row["summary"], row["source"]))
+            source_by_code = {row["code"]: row.get("source") for row in recorded}
+            self.assertEqual(cause, source_by_code["stack.activate"])
+            self.assertEqual(cause, source_by_code["stack.resolve"])
+
+        activation = next(row for row in loaded.state.events if row.code == "stack.activate")
+        self.assertIn("Evolving Wilds", activation.summary)
+
+        # Records predating the retained summaries can still name a proven public source.
+        loaded.state.events = [
+            replace(row, summary=row.code) if row.code == "stack.activate" else row
+            for row in loaded.state.events
+        ]
+        legacy = {row["code"]: row for row in loaded.projector.event_page("spectator")["events"]}
+        self.assertEqual("Activated Evolving Wilds.", legacy["stack.activate"]["summary"])
+        self.assertEqual((expected, cause), (legacy["library.search"]["summary"], legacy["library.search"]["source"]))
         self.replay(session)
 
     def test_legacy_unmarked_fetch_keeps_its_saved_entry_semantics_and_replays(self):
@@ -431,6 +463,10 @@ class LibrarySearchRuleTests(unittest.TestCase):
         self.assertIsNotNone(self.resolve(session))
         packet=session.packet('pilot:B',full=True)['decision']
         self.assertEqual('search.fetch',packet['kind'])
+        self.assertIn(packet['ctx']['presentation']['title'],
+                      ('Choose a Plains or Island card', 'Choose an Island or Plains card'))
+        self.assertEqual('Put it onto the battlefield, then shuffle.', packet['ctx']['presentation']['detail'])
+        self.assertNotIn('search_cards', (session.packet('pilot:A', full=True).get('decision') or {}).get('ctx', {}))
         self.assertEqual({visible[1].ref,visible[3].ref},{r['id'] for r in packet['ctx']['search_cards']})
         self.assertEqual({c.ref for c in visible},{r['id'] for r in packet['ctx']['search_window']})
         self.reject(session,{'action_id':'choose','search_card':fifth.ref},principal='pilot:B')

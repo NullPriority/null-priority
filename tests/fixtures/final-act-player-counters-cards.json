@@ -1,0 +1,476 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle/rulings subset for offline tests",
+  "cards": [
+    {
+      "oracle_id": "335a6c6a-030f-45d4-806c-467a22962eed",
+      "name": "Final Act",
+      "mana_cost": "{4}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Choose one or more \u2014\n\u2022 Destroy all creatures.\n\u2022 Destroy all planeswalkers.\n\u2022 Destroy all battles.\n\u2022 Exile all graveyards.\n\u2022 Each opponent loses all counters.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2026-04-24",
+      "cmc": 6.0,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "cfb756dd-6fe1-430a-8f04-8b10cac62a86",
+      "name": "Isamaru, Hound of Konda",
+      "mana_cost": "{W}",
+      "type_line": "Legendary Creature \u2014 Dog",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2020-07-17",
+      "cmc": 1.0,
+      "colors": [
+        "W"
+      ],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "name": "Plains",
+      "mana_cost": "",
+      "type_line": "Basic Land \u2014 Plains",
+      "oracle_text": "({T}: Add {W}.)",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2027-04-09",
+      "cmc": 0.0,
+      "colors": [],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [],
+      "produced_mana": [
+        "W"
+      ],
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "name": "Grizzly Bears",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature \u2014 Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2007-07-13",
+      "cmc": 2.0,
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "497d7ab8-07f1-4c8a-a45a-52b9a4d9400f",
+      "name": "Basri Ket",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Legendary Planeswalker \u2014 Basri",
+      "oracle_text": "+1: Put a +1/+1 counter on up to one target creature. It gains indestructible until end of turn.\n\u22122: Whenever one or more nontoken creatures attack this turn, create that many 1/1 white Soldier creature tokens that are tapped and attacking.\n\u22126: You get an emblem with \"At the beginning of combat on your turn, create a 1/1 white Soldier creature token, then put a +1/+1 counter on each creature you control.\"",
+      "power": null,
+      "toughness": null,
+      "loyalty": "3",
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2020-07-03",
+      "cmc": 3.0,
+      "colors": [
+        "W"
+      ],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "name": "Invasion of Zendikar // Awakened Skyclave",
+      "mana_cost": "{3}{G} // ",
+      "type_line": "Battle \u2014 Siege // Creature \u2014 Elemental",
+      "oracle_text": "Invasion of Zendikar: (As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.\n//\nAwakened Skyclave: Vigilance, haste\nAs long as this creature is on the battlefield, it's a land in addition to its other types.\n{T}: Add one mana of any color.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "transform",
+      "released_at": "2023-04-21",
+      "cmc": 4.0,
+      "colors": [],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [
+        "Vigilance",
+        "Transform",
+        "Haste"
+      ],
+      "produced_mana": [
+        "B",
+        "G",
+        "R",
+        "U",
+        "W"
+      ],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "card_faces": [
+        {
+          "colors": [
+            "G"
+          ],
+          "defense": "3",
+          "loyalty": null,
+          "mana_cost": "{3}{G}",
+          "name": "Invasion of Zendikar",
+          "oracle_text": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.",
+          "power": null,
+          "toughness": null,
+          "type_line": "Battle \u2014 Siege"
+        },
+        {
+          "colors": [
+            "G"
+          ],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "",
+          "name": "Awakened Skyclave",
+          "oracle_text": "Vigilance, haste\nAs long as this creature is on the battlefield, it's a land in addition to its other types.\n{T}: Add one mana of any color.",
+          "power": "4",
+          "toughness": "4",
+          "type_line": "Creature \u2014 Elemental"
+        }
+      ]
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "335a6c6a-030f-45d4-806c-467a22962eed",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "Counters that players could have include energy counters, experience counters, poison counters, rad counters, and ticket counters."
+    },
+    {
+      "oracle_id": "335a6c6a-030f-45d4-806c-467a22962eed",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "If you choose more than one mode for Final Act, you perform the actions in the order written."
+    },
+    {
+      "oracle_id": "497d7ab8-07f1-4c8a-a45a-52b9a4d9400f",
+      "published_at": "2020-06-23",
+      "source": "wotc",
+      "comment": "Although the Soldiers are attacking creatures, they were never declared as attacking creatures. This means that abilities that trigger whenever a creature attacks won't trigger when the Soldiers enter the battlefield attacking."
+    },
+    {
+      "oracle_id": "497d7ab8-07f1-4c8a-a45a-52b9a4d9400f",
+      "published_at": "2020-06-23",
+      "source": "wotc",
+      "comment": "Any effects that say that the Soldiers can't attack (such as that of Propaganda) affect only the declaration of attackers. They won't stop the Soldier tokens from entering the battlefield attacking."
+    },
+    {
+      "oracle_id": "497d7ab8-07f1-4c8a-a45a-52b9a4d9400f",
+      "published_at": "2020-06-23",
+      "source": "wotc",
+      "comment": "The Soldier token created by Basri's last ability can't attack during the turn you create it unless it gains haste somehow."
+    },
+    {
+      "oracle_id": "497d7ab8-07f1-4c8a-a45a-52b9a4d9400f",
+      "published_at": "2020-06-23",
+      "source": "wotc",
+      "comment": "The delayed triggered ability of Basri's second ability triggers if any nontoken creatures attack, and it counts how many nontoken creatures attacked. Attacking nontoken creatures that leave combat before the triggered ability resolves are counted. Token creatures that are attacking don't stop the ability from triggering and aren't counted."
+    },
+    {
+      "oracle_id": "497d7ab8-07f1-4c8a-a45a-52b9a4d9400f",
+      "published_at": "2020-06-23",
+      "source": "wotc",
+      "comment": "You choose which player or planeswalker each Soldier token is attacking. They don't have to be attacking the same players or planeswalkers that the nontoken creatures are attacking, and they don't have to be attacking the same player or planeswalker as each other."
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "A Siege's controller can't be its protector. If a Siege's protector ever gains control of it, they choose a new player to be its protector. This is a state-based action."
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "A battle can be attacked by all players other than its protector. Notably, this means a Siege's controller can attack it."
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "A battle can be dealt damage and be target of spells and/or abilities that target \"any target.\""
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "A battle's \"defense\" is displayed in the bottom right corner of the card. A battle enters the battlefield with that number of defense counters. If another permanent enters the battlefield as a copy of a battle, it also enters with that number of defense counters."
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "As a Siege enters the battlefield, its controller chooses an opponent to be its protector."
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "Awakened Skyclave is cast as a creature spell. It can be countered and otherwise responded to. It won't be a land in addition to its other types until it enters the battlefield."
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "Battles can't attack or block, even if one also becomes a creature. If an attacking or blocking creature somehow becomes a battle in addition to being a creature, it is removed from combat."
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "Damage dealt to a battle causes that many defense counters to be removed from it."
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "If Awakened Skyclave enters the battlefield, any ability that triggers whenever a land enters the battlefield will trigger."
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "If a Siege never had defense counters on it (perhaps because a permanent became a copy of one), it can't have its last defense counter removed. It will be put into its owner's graveyard. You won't exile it or cast the other face."
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "If a battle has no defense counters, and it isn't the source of a triggered ability that has triggered but not yet left the stack, that battle is put into its owner's graveyard. This is a state-based action. This doesn't cause a Siege's intrinsic triggered ability to trigger."
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "If a battle that's being attacked somehow stops being a battle, it is removed from combat. Similarly, if its controller changes in the middle of combat, it is removed from combat."
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "If a non-battle permanent that is already on the battlefield become a copy of a Siege, its controller chooses one of their opponents to be that battle's protector. However, it will most likely be put into its owner's graveyard because it has no defense counters (see below)."
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "If a permanent that is represented by a transforming double-faced card becomes a copy of a Siege, it will be exiled as that Siege's triggered ability resolves, then it will be cast transformed. Note that this applies only to transforming double-faced cards, not to modal double-faced cards that can normally be played using either face."
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "If a token or a card that isn't represented by a transforming double-faced card becomes a copy of a Siege, it can't be cast as its triggered ability resolves. It will remain in exile. If it's a token, it will cease to exist the next time state-based actions are performed."
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "In a multiplayer game, if the protector of a battle leaves the game and that battle is not currently being attacked, its controller chooses a new protector for it as a state-based action. If it is being attacked, its controller chooses a new protector for it once no creatures are attacking it. This means that it continues to be attacked and can be dealt combat damage as normal."
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "Only creatures controlled by a battle's protector can block creatures that are attacking that battle. This means a Siege's controller can never assign creatures to block for it."
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "published_at": "2023-04-14",
+      "source": "wotc",
+      "comment": "Sieges each have an intrinsic triggered ability. That ability is \"When the last defense counter is removed from this permanent, exile it, then you may cast it transformed without paying its mana cost.\""
+    }
+  ]
+}

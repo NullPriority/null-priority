@@ -18,6 +18,14 @@ class UntapStepError(ValueError):
 CONDITIONAL_UNTAP_HANDLER_ID = "participation.untap-step.conditional.v1"
 CONDITIONAL_UNTAP_CAPABILITY = "untap.step.conditional_participation"
 SOURCE_QUEST_UNTAP_SCOPE = "source_quest_counter_threshold"
+WITHOUT_STORY_SCOPE = "source_controller_without_enduring_story"
+
+
+def enduring_story_condition():
+    from .continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec, FixedPublicStateFact
+
+    return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST, amount=1,
+        schema_version=4, fact=FixedPublicStateFact.CONTROLLER_HAS_ENDURING_STORY)
 SOURCE_QUEST_UNTAP_CAPABILITY = "untap.step.other_player_creatures_source_quest"
 
 
@@ -37,6 +45,10 @@ def conditional_untap_scope_dependencies(descriptor):
     if not isinstance(condition, Mapping):
         return ()
     scope = condition.get("scope")
+    if scope == WITHOUT_STORY_SCOPE:
+        from .rules.enduring_story import STORIED_CAPABILITY
+
+        return (STORIED_CAPABILITY,)
     if scope == "subject_controller_not_monarch":
         return ("variant.monarch.designate",)
     if scope == SOURCE_QUEST_UNTAP_SCOPE:

@@ -106,7 +106,8 @@ def _single_hand_query_is_closed(query: ObjectQuerySpec) -> bool:
         return not query.types_any and not query.supertypes_all and len(query.colors_any)<=2 and query.minimum_color_count in {None,2} and not(query.colors_any and query.minimum_color_count is not None)
     if query.types_all==('artifact',):
         return not query.types_any and query.subtypes_all in {(),('equipment',)} and not query.supertypes_all and not query.colors_any and query.minimum_color_count is None
-    return query.types_any==PERMANENT_TYPES and not query.types_all and query.subtypes_all==('minotaur',) and not query.supertypes_all and not query.colors_any and query.minimum_color_count is None
+    return (query.types_any == PERMANENT_TYPES and not query.types_all and query.subtypes_all in {(), ("minotaur",)}
+            and not query.supertypes_all and not query.colors_any and query.minimum_color_count is None)
 
 
 def decode_hand_entry_queries(value: Mapping[str, Any], *, resolved=False) -> tuple[ObjectQuerySpec, ...]:

@@ -81,7 +81,7 @@ def resolving_reflexive_source(host, parent, consequence):
     """Use the resolving spell entity or the original battlefield source's locked facts."""
     from ..target_source import BOUND_TARGETING_SOURCE_VERSION, TARGETING_SOURCE_CONTEXT, capture_targeting_source
 
-    if parent.kind in {'triggered_ability', 'activated_ability'}:
+    if parent.kind in {'triggered_ability', 'triggered_ability_copy', 'activated_ability'}:
         source_id = parent.source_object_id
         return source_id, _bound_reflexive_context(parent, consequence, source_id)
     source = host.state.cards.get(parent.card_object_id)

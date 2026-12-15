@@ -137,6 +137,11 @@ class PublicActivationConditionCompilerTests(unittest.TestCase):
     def test_public_activation_conditions_compile_across_effect_families(self):
         cases = (
             (
+                "{1}: Draw a card. Activate only during any upkeep step.",
+                ACTIVATION_PHASE_CONDITION_CAPABILITY,
+                ActivationConditionKind.ANY_UPKEEP,
+            ),
+            (
                 "{1}, {T}: Draw a card. Activate only during your upkeep.",
                 ACTIVATION_PHASE_CONDITION_CAPABILITY,
                 ActivationConditionKind.CONTROLLERS_UPKEEP,
@@ -231,11 +236,15 @@ class PublicActivationConditionCompilerTests(unittest.TestCase):
                 capability_registry=self.registry,capability_profile='commander_review')
             self.assertEqual('exact',oracle.status,(restriction,oracle.material_residuals))
             self.assertIn('activation.condition.fixed_public_state',oracle.faces[0].nodes[0].capability_dependencies)
+        modified = compile_oracle_card(
+            condition_record('{1}: Draw a card. Activate only if you control an attacking modified creature.', suffix=173_001_910),
+            capability_registry=self.registry, capability_profile='commander_review',
+        )
+        self.assertEqual('exact', modified.status, modified.material_residuals)
         excluded = (
-            "Activate only during any upkeep step.",
+            "Activate only during the first upkeep step of your turn.",
             "Activate only during the declare blockers step.",
             "Activate only during an opponent's upkeep.",
-            "Activate only if you control an attacking modified creature.",
             "Activate only if you control three creatures with different powers.",
             "Activate only if an opponent has seven cards in their graveyard.",
             "Activate only if you control a creature named Grizzly Bears.",

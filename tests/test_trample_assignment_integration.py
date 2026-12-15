@@ -244,6 +244,25 @@ class TrampleAssignmentIntegrationTests(unittest.TestCase):
                 self.assertEqual(40, engine.state.players["B"].life)
                 self.assert_replay(session, f"trample-{kind}", 1)
 
+    def test_pilot_sees_deathtouch_default_and_fixed_sources_without_changing_state(self):
+        game = self.session(70219033)
+        engine = game.engine
+        dealer = self.creature(engine, "A", "Dealer", power=5, toughness=5, keywords=("Trample", "Deathtouch"))
+        extra = self.creature(engine, "A", "Extra", power=2, toughness=2)
+        wall = self.creature(engine, "B", "Wall", power=1, toughness=4)
+        dealer.attacking = extra.attacking = "B"
+        wall.blocking = dealer.object_id
+        self.combat(engine, {dealer.object_id: "B", extra.object_id: "B"}, {dealer.object_id: [wall.object_id]})
+        engine._begin_combat_damage()
+        before = authoritative_state_hash(game.state)
+        packet = game.packet("pilot:A", full=True)
+        field = packet["decision"]["legal_actions"][0]["form"]["fields"][0]
+        self.assertEqual([extra.ref], field["combat"]["fixed_sources"])
+        amounts = {(row["source"], row["target"]): row["amount"] for row in field["default"]}
+        self.assertEqual({(dealer.ref, wall.ref): 1, (dealer.ref, "B"): 4, (extra.ref, "B"): 2}, amounts)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+
     def test_four_player_trample_task_is_seat_scoped_and_replays(self) -> None:
         session = self.session(70219003, players=4)
         engine = session.engine

@@ -375,10 +375,12 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     'loyalty-fixed-discard-apnap-payment': ('choice.apnap.repeated_loyalty_discard_payment',),
     'named-library-graveyard-search': ('library.search.named_library_graveyard',),
     'qualified-library-card-search': ('library.search.qualified_card',),
+    "private-opponent-top-two-play": ("zone.exile.private_opponent_top_two_play",),
     'fixed-qualified-library-cast': ('library.search.fixed_qualified_cast',),
     'fixed-target-library-inspection': ('library.inspect.fixed_target_player',),
     'fixed-target-library-order-optional-shuffle': ('library.order.fixed_target_then_optional_shuffle',),
     'ordered-search-destination-allocation': ('library.search.ordered_destination_allocation',),
+    "search-and-committed-snow-mana-life": ("mana.result.snow_spent_search_life",),
     'overload': ('casting.alternative_cost.overload_fixed_mana',),
     'cleave': ('casting.alternative_cost.cleave_fixed_mana',),
     'awaken': ('casting.alternative_cost.awaken_fixed_mana',),
@@ -386,6 +388,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     'fixed-stack-spell-copy': ('stack.copy.fixed_instant_or_sorcery', 'target.revalidate_resolution'),
     'cast-event-spell-copy': ('stack.copy.cast_event_spell',),
     'second-cast-copy-and-suspend': ('stack.copy.second_cast_suspend_original',),
+    'draw-then-self-suspend': ('stack.exile.resolving_spell_suspend',),
     'controlled-subtype-opponents-damage-batch': ('trigger.event.controlled_subtype_damaged_opponents',),
     'controlled-subtype-combat-player-damage-batch': ('trigger.event.controlled_subtype_combat_damage_player',),
     'controlled-trample-combat-player-damage-total': ('trigger.event.controlled_trample_combat_damage_player_total',),
@@ -459,6 +462,8 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     BUDGETED_CAST_MECHANIC: (BUDGETED_CAST_CAPABILITY,),
     CONTROLLER_PRIVATE_TOP_EXILE_MECHANIC: (CONTROLLER_PRIVATE_TOP_EXILE_CAPABILITY,),
     'source-entry-cast-condition':('trigger.condition.source_entry_cast',),
+    'source-entry-paid-color':('casting.payment.mana_unit_counts',),
+    'source-entry-sacrifice-unless-paid':('casting.payment.mana_unit_counts', 'trigger.condition.source_entry_cast'),
     'source-entry-cast-hand-condition':('trigger.condition.source_entry_cast_hand',),
     'fixed-target-reanimation-set':('zone.reanimate.fixed_target_set',),
     REANIMATION_FOLLOWUP_MECHANIC: (REANIMATION_FOLLOWUP_CAPABILITY,),
@@ -531,11 +536,13 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     _VIGILANCE_MECHANIC: ("combat.attack.vigilance",),
     "cr-101-the-magic-golden-rules": ("life.change.effect",),
     "cr-119-life": ("life.change.effect",),
+    "controlled-subtype-combat-opponents-draw-discard": ("trigger.result.controlled_subtype_combat_opponents_draw_discard",),
     "target-opponent-draw-or-source-counter-mill": ("zone.mill.target_opponent_draw_or_source_counters",),
     "repeat-revealed-top-hand-life": ("library.top.repeated_revealed_hand_life",),
     "recipient-counter-placement-damage": ("damage.counter_placement.single_recipient_total",),
     "target-controller-graveyard-mana-value": ("target.mana_value.current_controller_graveyard",),
     "fixed-repeatable-mode-choices": ("casting.modal.fixed_repeatable_choices",),
+    "target-creature-count-loss-then-destroy": ("resolution.effect.target_creature_count_loss_then_destroy",),
     "committed-nonland-discard-damage": ("resolution.effect.committed_nonland_discard_damage",),
     "look-land-or-hand-random-bottom": ("library.select.private_land_or_hand_random_bottom",),
     "apnap-chosen-creature-type-return": ("zone.graveyard.return_apnap_chosen_type_union",),
@@ -1283,11 +1290,6 @@ def _registry_preparation_policy():
 _STOCK_REGISTRY_PREPARATION_POLICY = _registry_preparation_policy()
 
 
-def _targeted_effect_capabilities(*, effects, target_schema, mechanics):
-    from .effect_node_capabilities import effect_node_capabilities
-    return effect_node_capabilities(effects=effects,target_schema=target_schema,mechanics=mechanics)
-
-
 def capability_dependencies_for_node(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -1393,14 +1395,10 @@ def capability_dependencies_for_node(
         dependencies.add(
             "continuous.resolution.fixed_characteristics_until_end_of_turn"
         )
+    from .effect_node_capabilities import effect_node_capabilities
+
     schema = dict(target_schema or {})
-    dependencies.update(
-        _targeted_effect_capabilities(
-            effects=shape_effects,
-            target_schema=target_schema,
-            mechanics=shape_mechanics,
-        )
-    )
+    dependencies.update(effect_node_capabilities(effects=shape_effects, target_schema=target_schema, mechanics=shape_mechanics))
     if (
         "create_damage_prevention_shield" in all_operations
         and "cr-615-prevention-effects" in mechanics

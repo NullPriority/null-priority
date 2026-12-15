@@ -1,4 +1,4 @@
-"""Lower the closed copy-and-suspend body over the ordinary cast binding."""
+"""Lower closed cast-copy or own-resolution suspension results."""
 
 from ..event_spell_copy_model import EVENT_SPELL_COPY_MECHANIC
 from ..rules.cast_spell_suspend import MECHANIC, TEMPLATE, cast_copy_then_suspend_effects, second_controller_cast_condition
@@ -9,6 +9,30 @@ _BODY = (
     "copy it, then exile the spell you cast with four time counters on it. "
     "if it doesn't have suspend, it gains suspend."
 )
+
+
+def draw_then_self_suspend_template(text, *, source_name):
+    from ..native_rules import native
+    from ..rules.cast_spell_suspend import (
+        DESTROY_SELF_SUSPEND_TEMPLATE, SELF_SUSPEND_MECHANIC, SELF_SUSPEND_TEMPLATE,
+        destroy_then_self_suspend_shape, draw_then_self_suspend_effects,
+    )
+    from ..rules.source_references import SourceReferenceSpec
+
+    result = native.ZoneTransitionModel.self_suspend_source(text)
+    if result is None:
+        return None
+    kind, source = result
+    if not SourceReferenceSpec(source_name).matches(source):
+        return None
+    if kind == "destroy_opponent_creature":
+        effects, target_schema, mechanics = destroy_then_self_suspend_shape()
+        return DESTROY_SELF_SUSPEND_TEMPLATE, effects, target_schema, mechanics
+    if kind != "draw_two":
+        return None
+    return SELF_SUSPEND_TEMPLATE, draw_then_self_suspend_effects(), None, (
+        SELF_SUSPEND_MECHANIC, "cr-121-drawing-a-card",
+    )
 
 
 def cast_spell_suspend_template(binding, text):

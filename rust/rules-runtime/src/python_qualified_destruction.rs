@@ -20,7 +20,7 @@ const HISTORY: &str = "quorune.damage_turn_history";
 const COMBAT: &str = "combat_damaged_controller_mana_value_destruction";
 const RELATIVE: &str = "target_relative_power_destruction";
 pub(super) const SAME_NAME: &str = "same_name_anchored_destruction";
-const SOURCE_EXCLUSION: &str = "source_incarnation_exclusion_version";
+pub(super) const SOURCE_EXCLUSION: &str = "source_incarnation_exclusion_version";
 
 fn error(msg: &str) -> PyErr {
     PyValueError::new_err(msg.to_owned())
@@ -141,6 +141,7 @@ fn init_targets<'py>(
     kind: &str,
     first: &Value<'py>,
     second: &Value<'py>,
+    restriction: Option<&Value<'py>>,
 ) -> PyResult<()> {
     let py = instance.py();
     if kind == RELATIVE {
@@ -166,10 +167,84 @@ fn init_targets<'py>(
             ));
         }
     }
+    let no_type = none(py);
+    let restriction = restriction.unwrap_or(&no_type);
+    let query = if restriction.is_none() {
+        board_query(py, SAME_NAME)?
+    } else {
+        let scope = checked_name_type(restriction)?;
+        call(
+            py,
+            QUERY,
+            "ObjectQuerySpec",
+            (),
+            Some(&fields!(py, "zones" => ("battlefield",), "types_all" => (scope,))),
+        )?
+    };
     setup_set(
         instance,
-        &fields!(py, "query" => board_query(py, SAME_NAME)?),
-        &[("target_ref", first), ("stack_ref", second)],
+        &fields!(py, "query" => query),
+        &[
+            ("target_ref", first),
+            ("stack_ref", second),
+            ("permanent_type", restriction),
+        ],
+    )
+}
+
+pub(super) fn named_type(value: &str) -> Option<&'static str> {
+    ["artifact", "enchantment", "land"]
+        .into_iter()
+        .find(|kind| *kind == value)
+}
+
+fn checked_name_type(value: &Value<'_>) -> PyResult<&'static str> {
+    if exact_text(value)? {
+        if let Some(scope) = named_type(&value.extract::<String>()?) {
+            return Ok(scope);
+        }
+    }
+    Err(range_error(value.py(), "Unknown same-name permanent type"))
+}
+
+fn name_target_schema<'py>(restriction: &Value<'py>) -> PyResult<Value<'py>> {
+    let py = restriction.py();
+    if restriction.is_none() {
+        return target_schema(py, SAME_NAME, false);
+    }
+    let scope = checked_name_type(restriction)?;
+    call(
+        py,
+        "quorune.compiler.direct_target",
+        "DirectPermanentTargetSpec",
+        (),
+        Some(&fields!(py, "types_any" => (scope,))),
+    )?
+    .call_method0("to_target_schema")
+}
+
+pub(super) fn typed_name_template<'py>(
+    restriction: &Value<'py>,
+    mechanics: &Value<'py>,
+) -> PyResult<Value<'py>> {
+    let py = restriction.py();
+    let schema = name_target_schema(restriction)?;
+    let spec = call(
+        py,
+        RULES,
+        "SameNameAnchoredDestructionSetSpec",
+        ("$target.0", "$stack", restriction),
+        None,
+    )?;
+    let effect = destruction_effect(&spec, &string(py, "$source"))?;
+    tuple(
+        py,
+        &[
+            string(py, "same-name-anchored-destruction-v2"),
+            tuple(py, &[effect])?,
+            schema,
+            mechanics.clone(),
+        ],
     )
 }
 
@@ -245,6 +320,11 @@ fn wire_set<'py>(instance: &Value<'py>, kind: &str) -> PyResult<Value<'py>> {
         dict.set_item("target_ref", instance.getattr("target_ref")?)?;
         if kind == SAME_NAME {
             dict.set_item("stack_ref", instance.getattr("stack_ref")?)?;
+            let restriction = instance.getattr("permanent_type")?;
+            if !restriction.is_none() {
+                dict.set_item("schema_version", 2)?;
+                dict.set_item("permanent_type", checked_name_type(&restriction)?)?;
+            }
         }
     }
     Ok(dict.into_any())
@@ -252,6 +332,25 @@ fn wire_set<'py>(instance: &Value<'py>, kind: &str) -> PyResult<Value<'py>> {
 
 fn read_set<'py>(class: &Value<'py>, value: &Value<'py>, kind: &str) -> PyResult<Value<'py>> {
     let py = class.py();
+    if kind == SAME_NAME && kind_is(value, kind)? && exact_int(&get(value, "schema_version")?, 2)? {
+        if !exact_fields(
+            value,
+            &[
+                "selection_kind",
+                "schema_version",
+                "target_ref",
+                "stack_ref",
+                "permanent_type",
+            ],
+        )? {
+            return Err(range_error(
+                py,
+                "Typed same-name destruction needs its exact selection",
+            ));
+        }
+        let scope = checked_name_type(&get(value, "permanent_type")?)?;
+        return class.call1((get(value, "target_ref")?, get(value, "stack_ref")?, scope));
+    }
     let (fields, invalid): (&[&str], &str) = match kind {
         COMBAT => (
             &[
@@ -370,10 +469,10 @@ fn exact_instruction<'py>(value: &Value<'py>, bound: bool, kind: &str) -> PyResu
                 "Same-name destruction requires its resolved stack and target",
             ));
         }
-    } else if !as_fields(
-        value,
-        &destruction_effect(&construct_kind(py, SAME_NAME)?, &string(py, "$source"))?,
-    )? {
+    } else if !target.eq("$target.0")?
+        || !spec.getattr("stack_ref")?.eq("$stack")?
+        || !as_fields(value, &destruction_effect(&spec, &string(py, "$source"))?)?
+    {
         return Err(error(
             "Same-name destruction requires its original announced target",
         ));
@@ -438,13 +537,20 @@ fn same_node<'py>(
     if effects.len()? != 1
         || !map(target)?
         || !get(target, "count")?.get_type().is(&py.get_type::<PyInt>())
-        || !as_fields(target, &target_schema(py, SAME_NAME, false)?)?
         || !mechanics.contains("cr-115-targets")?
     {
         return tuple(py, &[]);
     }
     match exact_instruction(&effects.get_item(0)?, false, SAME_NAME) {
-        Ok(_) => attr(py, RULES, "SAME_NAME_ANCHORED_DESTRUCTION_DEPENDENCIES"),
+        Ok(spec)
+            if as_fields(
+                target,
+                &name_target_schema(&spec.getattr("permanent_type")?)?,
+            )? =>
+        {
+            attr(py, RULES, "SAME_NAME_ANCHORED_DESTRUCTION_DEPENDENCIES")
+        }
+        Ok(_) => tuple(py, &[]),
         Err(err) if closure_error(py, &err) => tuple(py, &[]),
         Err(err) => Err(err),
     }
@@ -700,6 +806,36 @@ fn bind_combat<'py>(
     Ok(dict_copy(effect)?.into_any())
 }
 
+fn matching_names<'py>(
+    host: &Value<'py>,
+    anchor: &Value<'py>,
+    rows: &Value<'py>,
+) -> PyResult<Value<'py>> {
+    let py = host.py();
+    let names = PySet::new(
+        py,
+        values(&host.call_method1("public_zone_move_rules_names", (anchor,))?)?,
+    )?;
+    if names.is_empty() {
+        return tuple(py, &[anchor.clone()]);
+    }
+    let mut selected = Vec::new();
+    for row in rows.try_iter()? {
+        let row = row?;
+        if row.is(anchor)
+            || !names
+                .call_method1(
+                    "isdisjoint",
+                    (host.call_method1("public_zone_move_rules_names", (&row,))?,),
+                )?
+                .is_truthy()?
+        {
+            selected.push(row);
+        }
+    }
+    tuple(py, &selected)
+}
+
 fn select_same<'py>(
     host: &Value<'py>,
     rows: &Value<'py>,
@@ -741,7 +877,14 @@ fn select_same<'py>(
         ));
     }
     let program = trusted(host, &original)?;
-    if program.is_none() || !truth(&program_deps(&program, SAME_NAME)?)? {
+    let restriction = spec.getattr("permanent_type")?;
+    if program.is_none()
+        || !truth(&program_deps(&program, SAME_NAME)?)?
+        || !as_fields(
+            &program.getattr("target_schema")?,
+            &name_target_schema(&restriction)?,
+        )?
+    {
         return Err(range_error(
             py,
             "Same-name destruction needs its current trusted resolving spell",
@@ -762,7 +905,8 @@ fn select_same<'py>(
         }
     }
     if anchor.is_none()
-        || anchor.getattr("types")?.contains("land")?
+        || (restriction.is_none() && anchor.getattr("types")?.contains("land")?)
+        || (!restriction.is_none() && !anchor.getattr("types")?.contains(&restriction)?)
         || !map(&snapshot)?
         || !get(&snapshot, "object_id")?.eq(anchor.getattr("object_id")?)?
         || !is_int(&get(&snapshot, "zone_change_counter")?)
@@ -776,8 +920,12 @@ fn select_same<'py>(
     {
         return Err(range_error(
             py,
-            "Same-name destruction requires its original current nonland permanent",
+            "Same-name destruction requires its original current legal permanent",
         ));
+    }
+    if !restriction.is_none() {
+        // select_affected_permanents already narrowed the rows to the printed type.
+        return matching_names(host, &anchor, rows);
     }
     // Use the established rules-name membership function. Its value below
     // contributes only selection scope and cannot schedule a zone move.
@@ -841,6 +989,29 @@ fn select_relative<'py>(
     tuple(py, &picked)
 }
 
+pub(super) fn nonland_nontoken_query(py: Python<'_>) -> PyResult<Value<'_>> {
+    call(
+        py,
+        QUERY,
+        "ObjectQuerySpec",
+        (),
+        Some(
+            &fields!(py, "zones" => ("battlefield",), "excluded_types" => ("land",), "token" => false),
+        ),
+    )
+}
+
+pub(super) fn source_excluding_nonland_nontoken_set(py: Python<'_>) -> PyResult<Value<'_>> {
+    let query = nonland_nontoken_query(py)?;
+    call(
+        py,
+        AFFECTED,
+        "AffectedPermanentSetSpec",
+        (),
+        Some(&fields!(py, "query" => query, "exclude_source" => true)),
+    )
+}
+
 fn source_exclusion<'py>(value: &Value<'py>, resolved: bool) -> PyResult<Value<'py>> {
     let py = value.py();
     let fields = dict_copy(value)?;
@@ -859,9 +1030,11 @@ fn source_exclusion<'py>(value: &Value<'py>, resolved: bool) -> PyResult<Value<'
     }
     let spec = attr(py, AFFECTED, "AffectedPermanentSetSpec")?
         .call_method1("from_dict", (get(value, "set")?,))?;
-    if !spec.eq(attr(py, RULES, "SOURCE_INCARNATION_EXCLUDING_SET")?)? {
+    if !spec.eq(attr(py, RULES, "SOURCE_INCARNATION_EXCLUDING_SET")?)?
+        && !spec.eq(source_excluding_nonland_nontoken_set(py)?)?
+    {
         return Err(error(
-            "Source-incarnation destruction requires all battlefield permanents",
+            "Source-incarnation destruction requires a supported battlefield set",
         ));
     }
     let source = get(value, "source")?;
@@ -936,6 +1109,25 @@ pub(crate) struct QualifiedDestruction;
 #[pymethods]
 impl QualifiedDestruction {
     #[staticmethod]
+    fn matching_names<'py>(
+        host: &Value<'py>,
+        anchor: &Value<'py>,
+        rows: &Value<'py>,
+    ) -> PyResult<Value<'py>> {
+        matching_names(host, anchor, rows)
+    }
+
+    #[staticmethod]
+    fn contains_literal_name(rows: &Value<'_>, name: &str) -> PyResult<bool> {
+        for row in rows.try_iter()? {
+            if row?.getattr("public_rules_names")?.contains(name)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    #[staticmethod]
     fn init_combat<'py>(
         instance: &Value<'py>,
         value: &Value<'py>,
@@ -944,13 +1136,15 @@ impl QualifiedDestruction {
         init_combat(instance, value, controllers)
     }
     #[staticmethod]
+    #[pyo3(signature = (instance, kind, first, second, restriction=None))]
     fn init_targeted<'py>(
         instance: &Value<'py>,
         kind: &str,
         first: &Value<'py>,
         second: &Value<'py>,
+        restriction: Option<&Value<'py>>,
     ) -> PyResult<()> {
-        init_targets(instance, kind, first, second)
+        init_targets(instance, kind, first, second, restriction)
     }
     #[staticmethod]
     fn set_to_dict<'py>(instance: &Value<'py>, kind: &str) -> PyResult<Value<'py>> {

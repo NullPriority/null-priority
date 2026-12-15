@@ -262,6 +262,12 @@ def temporary_declaration_restriction_effect_template(
         return requirement
     if source_pair := source_block_pair_template(normalized, allow_source=allow_source):
         return source_pair
+    if normalized.casefold() == "target creature blocks this turn if able.":
+        return ActivatedTemporaryDeclarationRestrictionTemplate("block_this_turn")
+    if normalized.casefold() == "target creature must be blocked this turn if able.":
+        return ActivatedTemporaryDeclarationRestrictionTemplate("be_blocked_this_turn")
+    if allow_source and normalized.casefold() == "this creature must be blocked this turn if able.":
+        return ActivatedTemporaryDeclarationRestrictionTemplate("be_blocked_this_turn", "$source.zone_object")
     if fixed_blocker := fixed_blocker_restriction_template(
         normalized, card_name=card_name, allow_source=allow_source,
     ):

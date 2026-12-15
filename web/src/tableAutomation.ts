@@ -11,6 +11,7 @@ type AutoPassAction = {
 };
 
 export type AutoPassWindow = {
+  autoMana?: boolean;
   passWithOptionalActivations?: boolean;
   ignoredActivations?: ReadonlyMap<string, string>;
 };
@@ -33,16 +34,25 @@ export function skipsOptionalActivation(action: AutoPassAction, window: AutoPass
     && (window.passWithOptionalActivations === true || isIgnoredActivation(action, window.ignoredActivations));
 }
 
-function isRoutineManaOffer(action: AutoPassAction): boolean {
+// Auto-mana handles ordinary sources. Choosing a sacrifice is always a
+// player decision, including when the ability produces mana.
+export function requiresManaPaymentChoice(action: AutoPassAction) {
+  const cost = action.cost_summary;
+  return action.mana_ability === true && !!cost && typeof cost === "object"
+    && ("choose_cost" in cost || "sac_self" in cost || "discard" in cost);
+}
+
+function isRoutineManaOffer(action: AutoPassAction, autoMana = false): boolean {
   const form = action.form as { v?: unknown; fields?: unknown } | undefined;
-  const needsChoice = form != null && (form.v !== 1 || !Array.isArray(form.fields) || form.fields.length > 0);
+  const needsChoice = form != null && (form.v !== 1 || !Array.isArray(form.fields)
+    || form.fields.some(field => !autoMana || field?.name !== "mana_output"));
   return action.action === "activate" && action.mana_ability === true && !needsChoice
     && (!action.cost_summary || Object.keys(action.cost_summary).every((key) => key === "tap"));
 }
 
-export function hasPriorityResponse(actions: readonly AutoPassAction[]): boolean {
+export function hasPriorityResponse(actions: readonly AutoPassAction[], autoMana = false): boolean {
   return actions.some((action) => !["pass", "concede"].includes(action.action)
-    && !isRoutineManaOffer(action));
+    && !isRoutineManaOffer(action, autoMana));
 }
 
 export function findSafeAutoPass<T extends AutoPassAction>(
@@ -51,7 +61,7 @@ export function findSafeAutoPass<T extends AutoPassAction>(
 ): T | null {
   const pass = actions.find((action) => action.action === "pass") ?? null;
   if (!pass) return null;
-  return hasPriorityResponse(actions.filter((action) => !skipsOptionalActivation(action, window))) ? null : pass;
+  return hasPriorityResponse(actions.filter((action) => !skipsOptionalActivation(action, window)), window.autoMana) ? null : pass;
 }
 
 export function interruptsPriorityAutomation(action: string, receipt: string): boolean {
@@ -76,9 +86,18 @@ export function priorityResponseSignatures(actions: readonly AutoPassAction[]): 
   return new Set(actions.filter((action) => hasPriorityResponse([action])).map(activationStopSignature));
 }
 
+// Only the immediate post-cast window belongs to the cast receipt. Payment
+// preferences don't control response timing. Later windows keep normal holds.
+export function immediateCastPass(autoPass:boolean, seat:string|undefined,
+    top:{kind?:unknown;ctl?:unknown}|undefined, revision:number|undefined,
+    move?:{action:string;receipt:string;revision?:number}|null) {
+  return Boolean(autoPass && seat && top?.kind==="spell" && top.ctl===seat && revision!==undefined &&
+    move?.action==="cast" && move.receipt==="accepted" && move.revision===revision);
+}
+
 export function ownSpellResponseHold(top: { kind?: unknown; ctl?: unknown } | undefined,
-    seat: string | undefined, offers: readonly AutoPassAction[]): boolean {
-  return Boolean(seat && top?.kind === "spell" && top.ctl === seat && hasPriorityResponse(offers));
+    seat: string | undefined, offers: readonly AutoPassAction[], autoMana = false): boolean {
+  return Boolean(seat && top?.kind === "spell" && top.ctl === seat && hasPriorityResponse(offers, autoMana));
 }
 
 export type SourcePriorityYieldOffer = { id: string; targeted: boolean };

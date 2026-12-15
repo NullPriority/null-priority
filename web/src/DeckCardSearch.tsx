@@ -14,11 +14,14 @@ function thumbnail(card: CatalogDeckCard) {
   return cardImageUrl({ n: card.name, cid: card.cid }, "small");
 }
 
-type PickerProps = { boards: Record<DeckBoard, string>; onAdd: (card: CatalogDeckCard, board: DeckBoard) => void }
+type PickerProps = { boards: Record<DeckBoard, string>; onAdd: (card: CatalogDeckCard, board: DeckBoard) => void;
+  inDeck?: (card: CatalogDeckCard, board: DeckBoard) => boolean;
+  practiceCatalog?: readonly CatalogDeckCard[] }
   | { onChoose: (card: CatalogDeckCard) => void; disabled?: boolean };
 
 export function DeckCardSearch(props: PickerProps) {
   const boardPicker = "boards" in props;
+  const catalog = boardPicker && props.practiceCatalog;
   const disabled = !boardPicker && props.disabled;
   const [text, setText] = useState("");
   const [board, setBoard] = useState<DeckBoard>("mainboard");
@@ -27,13 +30,14 @@ export function DeckCardSearch(props: PickerProps) {
   const input = useRef<HTMLInputElement>(null);
   const choices = useRef<HTMLUListElement>(null);
   const query = text.trim().toLowerCase();
-  const hit = query.length >= 2 ? queries.get(query) : undefined;
+  const hit = query.length < 2 ? undefined : catalog
+    ? catalog.filter((card) => card.name.toLowerCase().includes(query)) : queries.get(query);
   const result = hit ? { query, cards: hit } : search?.query === query ? search : undefined;
   const active = cursor.query === query ? cursor.index : -1;
   useArtworkPreload(result?.cards?.slice(0, 8).map(thumbnail) ?? [], "nearby");
 
   useEffect(() => {
-    if (query.length < 2 || queries.get(query)) return;
+    if (catalog || query.length < 2 || queries.get(query)) return;
     let current = true;
     const timer = window.setTimeout(() => {
       void queries.load(query, () => api.searchDeckCards(query).then(({ cards }) => cards)).then((cards) => {
@@ -43,7 +47,7 @@ export function DeckCardSearch(props: PickerProps) {
       });
     }, 55);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [query]);
+  }, [query, catalog]);
 
   function add(card: CatalogDeckCard) {
     if (boardPicker) props.onAdd(card, board);
@@ -84,15 +88,16 @@ export function DeckCardSearch(props: PickerProps) {
     {result?.cards && (result.cards.length ? <ul ref={choices} className="deck-catalog-results" aria-label="Matching cards">
       {result.cards.map((card, index) => {
         const src = thumbnail(card);
-        return <li key={card.cid}>
+        const existing = boardPicker && props.inDeck?.(card, board);
+        return <li key={card.cid || card.name}>
         <button type="button" className="secondary-button" data-keyboard-current={active === index || undefined}
-          disabled={disabled} aria-label={boardPicker ? `Add ${card.name} to ${props.boards[board]}` : "Use " + card.name + " as source"}
+          disabled={disabled} aria-label={existing ? `View ${card.name} in deck` : boardPicker ? `Add ${card.name} to ${props.boards[board]}` : "Use " + card.name + " as source"}
           onClick={() => add(card)}>
           <span className="deck-result-thumbnail" aria-hidden="true">{src && <img src={src}
             alt="" loading="lazy" decoding="async" onError={({ currentTarget }) => { currentTarget.hidden = true; }} />}</span>
           <span className="deck-result-name"><strong>{card.name}</strong><small>{card.type_line}</small></span>
           {card.mana_cost && <ManaText text={card.mana_cost} className="mana-cost" />}
-          <span aria-hidden="true" className="deck-result-action">{boardPicker ? "+" : "Use card"}</span>
+          <span aria-hidden="true" className="deck-result-action">{existing ? "In deck · View" : boardPicker ? "+" : "Use card"}</span>
         </button>
       </li>; })}
     </ul> : <small role="status">No cards match.</small>)}

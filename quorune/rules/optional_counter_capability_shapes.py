@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Iterable, Mapping, Sequence
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from ..received_damage_model import RECEIVED_DAMAGE_EVENT, RECEIVED_DAMAGE_MECHANIC
 from ..replacement.immutable import FrozenMap, thaw_value
 from .node_capability_shapes import (
     fixed_counter_placement_batch_node_capabilities,
@@ -97,9 +98,9 @@ def _damage_source_counter_matches(effects, target_schema, *, kinds=("+1/+1",)):
         return False
 
 
-def _damage_source_counter_is_closed(event, condition, effects, target_schema, *, expected, kinds=("+1/+1",)):
+def _damage_source_counter_is_closed(event, condition, effects, target_schema, *, expected_event, expected, kinds=("+1/+1",)):
     return (
-        event == "damage.dealt" and isinstance(condition, Mapping)
+        event == expected_event and isinstance(condition, Mapping)
         and FrozenMap(condition) == FrozenMap(expected)
         and _damage_source_counter_matches(effects, target_schema, kinds=kinds)
     )
@@ -107,12 +108,12 @@ def _damage_source_counter_is_closed(event, condition, effects, target_schema, *
 
 def opponent_damage_source_counter_is_closed(event, condition, effects, target_schema):
     return _damage_source_counter_is_closed(event, condition, effects, target_schema,
-        expected=opponent_damage_to_controller_condition())
+        expected_event="damage.dealt", expected=opponent_damage_to_controller_condition())
 
 
 def recipient_damage_source_counter_is_closed(event, condition, effects, target_schema):
     return _damage_source_counter_is_closed(event, condition, effects, target_schema,
-        expected=damage_to_controller_condition(), kinds=("+1/+1", "charge"))
+        expected_event=RECEIVED_DAMAGE_EVENT, expected=damage_to_controller_condition(), kinds=("+1/+1", "charge"))
 
 
 def _opponent_damage_source_counter_dependencies():
@@ -162,10 +163,17 @@ def recipient_damage_source_counter_runtime_dependencies(program):
         and _damage_source_counter_matches(nested, None, kinds=("charge",))
     ):
         return ()
+    # Stored source-by-source programs must retain their original event for replay.
+    legacy = ("trigger-event-normalized-damage" in program.coverage
+              and RECEIVED_DAMAGE_MECHANIC not in program.coverage
+              and _damage_source_counter_is_closed(
+                  program.event, program.event_condition, nested, program.target_schema,
+                  expected_event="damage.dealt", expected=damage_to_controller_condition(), kinds=("+1/+1", "charge")))
+    received = (RECEIVED_DAMAGE_MECHANIC in program.coverage
+                and recipient_damage_source_counter_is_closed(
+                    program.event, program.event_condition, nested, program.target_schema))
     closed = (marked and _OPPONENT_DAMAGE_COUNTER_TEMPLATE not in templates
-              and CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage
-              and recipient_damage_source_counter_is_closed(
-                  program.event, program.event_condition, nested, program.target_schema))
+              and CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage and (legacy or received))
     return _require_damage_source_counter_frame(program, wrapper, closed=closed)
 
 

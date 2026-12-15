@@ -1,0 +1,65 @@
+[data-zone-gallery] {
+  width: min(620px, calc(100vw - 24px));
+  max-height: 70dvh;
+  border: 1px solid #a2b9bd;
+  border-radius: 6px;
+  background: #112731;
+  color: #f3f1e7;
+  padding: 12px;
+}
+
+[data-zone-gallery][data-battlefield-group] {
+  inset: auto;
+  width: min(340px, calc(100vw - 18px));
+  margin: 0;
+}
+
+[data-zone-gallery][data-command-gallery] {
+  inset: auto;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  padding: 8px;
+}
+
+[data-zone-gallery][data-command-gallery] > div button {
+  min-width: 0;
+  width: clamp(78px, 7.2vw, 132px);
+  align-self: stretch;
+  row-gap: 4px;
+  text-align: center;
+}
+
+[data-zone-gallery] button:is(:hover, :focus-visible):not(:disabled) {
+  background: #1a3a46;
+  color: #fff5df;
+  border-color: #92d9ca;
+  transform: none;
+}
+
+[data-zone-gallery] header {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-block-end: 9px;
+}
+
+[data-zone-gallery] > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+[data-zone-gallery] > div button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  width: 112px;
+  padding: 4px;
+}
+
+[data-zone-gallery] img {
+  width: 100%;
+  aspect-ratio: 5 / 7;
+  object-fit: contain;
+}

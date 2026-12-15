@@ -97,6 +97,35 @@ class CommanderCastBothModesTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotIn(current.ref, contents)
             self.assertNotIn(current.object_id, contents)
 
+    def test_will_of_the_sultai_counts_lands_returned_by_its_first_mode_in_the_second(self):
+        # 601.2b, 608.2c/h: the commander permits both choices on casting;
+        # the second printed mode counts lands after the first has moved them.
+        game = self.session(5764130)
+        subject = self.add(game.engine, "Will of the Sultai", zone="hand")
+        lands = tuple(self.add(game.engine, "Plains", zone="graveyard", ref=f"sultai-land-{index}")
+                      for index in range(2))
+        commander = self.commander(game, "A")
+        self.assert_closed(game, subject)
+        self.prepare(game, mana={"W": 1, "U": 1, "B": 1, "G": 1, "C": 6})
+        self.checkpoint(game)
+        self.cast(game, "A", commander)
+        self.assertIsNone(self.resolve(game))
+        before = len(game.state.players["B"].zones["library"])
+        offer = self.offer(game, subject)
+        result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto",
+                                      "modes": ["mode_1", "mode_2"], "targets": ["B", commander.ref]})
+        self.assertTrue(result.ok, result.summary)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        for land in lands:
+            moved = self.card(game, land)
+            self.assertEqual(("battlefield", True), (moved.zone, moved.tapped))
+        current = self.card(game, commander)
+        self.assertEqual(2, current.counters.get("+1/+1", 0))
+        self.assertIn("trample", game.engine._combat_keywords(current))
+        self.assertEqual(before - 3, len(game.state.players["B"].zones["library"]))
+        self.replay(game, load=True)
+
     def test_exact_original_span_and_independent_mode_leaves(self):
         card = self.db.lookup(SPELL, fuzzy=False)
         ir = self.compile(card)

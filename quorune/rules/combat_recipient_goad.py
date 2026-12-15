@@ -4,10 +4,21 @@ from _quorune_rules_native import CombatRecipientGoad
 
 CAPABILITY = "combat.goad.combat_damage_recipient_creatures"
 MECHANIC = "combat-recipient-creature-goad"
+EQUIPMENT_CAPABILITY = "combat.goad.self_or_equipped_combat_recipient"
 
 
 def combat_recipient_condition():
     return CombatRecipientGoad.condition()
+
+
+def equipment_combat_recipient_condition(text):
+    return CombatRecipientGoad.equipment_binding_condition(text)
+
+
+def capture_equipment_combat_recipient(host, source, program, event, context):
+    if EQUIPMENT_CAPABILITY not in program.capability_dependencies:
+        return {}
+    return CombatRecipientGoad.capture_equipment(host, source, program, event, context)
 
 
 def combat_recipient_goad_template(binding, body):

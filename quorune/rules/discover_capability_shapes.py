@@ -137,6 +137,32 @@ def validate_exile_scan_program_scope(program, values, dependencies):
         validate_fixed_top_exile_program_scope(program, values)
     if DISCOVER_TREASURE_DIFFERENCE_CAPABILITY in dependencies:
         validate_discover_treasure_program(program)
+    from ..discover_model import SHUFFLED_NONLAND_REVEAL_CAPABILITY, SHUFFLED_NONLAND_REVEAL_VERSION
+
+    if SHUFFLED_NONLAND_REVEAL_CAPABILITY in dependencies:
+        if ((program.event, program.active_zone) != ("resolve", "stack") or program.handlers
+                or program.cost_schema is not None or program.target_schema is not None or len(program.effects) != 1
+                or program.effects[0].get("op") != NONLAND_SCAN_OPERATION
+                or program.effects[0].get("schema_version") != SHUFFLED_NONLAND_REVEAL_VERSION):
+            raise ValueError("The shuffled nonland reveal requires one complete untargeted resolving spell")
+    from ..discover_model import uses_capped_nonland_scan
+    from .effect_shape_walkers import nested_effects
+
+    if any(uses_capped_nonland_scan(effect) for effect in nested_effects(values)):
+        validate_capped_nonland_entry_program(program)
+
+
+def validate_capped_nonland_entry_program(program):
+    from ..discover_model import uses_capped_nonland_scan, validate_nonland_scan_effect
+
+    if ((program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+            or program.handlers or program.target_schema is not None or program.event_condition is not None
+            or program.cost_schema is not None or program.trigger_limit is not None
+            or len(program.effects) != 1 or not uses_capped_nonland_scan(program.effects[0])):
+        raise ValueError("The capped first-nonland scan requires its original self-entry trigger")
+    effect, = program.effects
+    validate_nonland_scan_effect(effect)
+    return effect["nonland_cast_limit"]
 
 
 def validate_discover_treasure_program(program):

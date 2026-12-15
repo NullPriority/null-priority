@@ -8,6 +8,7 @@ from ..activation_mana_cost import ActivationManaCostOption, fixed_complex_activ
 from ..errors import GameRuleError
 from ..library_search_model import PAID_ARTIFACT_SEARCH_VERSION
 from ..object_predicate import ObjectQuerySpec
+from ..shared_creature_type_model import canonical_creature_types
 from ..public_quantity_reductions import public_mana_value
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..scalar_effect_amount_model import PaidSacrificeManaValueSnapshot
@@ -20,10 +21,6 @@ PAID_CREATURE_PLUS_ONE_CAPABILITY = "library.search.paid_creature_mana_value_plu
 _PAID_CREATURE_PLUS_ONE_MECHANIC = "paid-creature-mana-value-plus-one-library-search"
 _PAID_CREATURE_PLUS_ONE_TEMPLATE = f"{_PAID_CREATURE_PLUS_ONE_MECHANIC}-v1"
 PAID_ARTIFACT_SEARCH_CONTEXT = "paid_artifact_search"
-_SEARCH_WORDING = (
-    "search your library for {article} {card_type} card with mana value equal to 1 plus the sacrificed "
-    "{card_type}'s mana value, put {object_pronoun} onto the battlefield, then shuffle."
-)
 _SEARCH_CAPABILITIES = {
     "artifact": PAID_ARTIFACT_SEARCH_CAPABILITY, "creature": PAID_CREATURE_PLUS_ONE_CAPABILITY,
 }
@@ -43,6 +40,11 @@ class _PaidSacrificeSearchPrice:
     pronoun: str
     another: bool = False
     mana_options: tuple[ActivationManaCostOption, ...] = ()
+    shared_type: bool = False
+
+    @property
+    def mana(self):
+        return {self.mana_symbol: self.mana_quantity} if self.mana_quantity else {}
 
     @property
     def choice(self) -> CostChoice:
@@ -51,13 +53,10 @@ class _PaidSacrificeSearchPrice:
         )
         return CostChoice("sacrifice_one", another=self.another, predicate=FrozenMap(predicate.to_dict()))
 
-    @property
-    def wording(self) -> str:
-        article = "an" if self.card_type == "artifact" else "a"
-        return _SEARCH_WORDING.format(article=article, card_type=self.card_type, object_pronoun=self.pronoun)
-
 
 _SEARCH_PRICES = (
+    _PaidSacrificeSearchPrice("GENERIC", 0, "creature", "that card", another=True),
+    _PaidSacrificeSearchPrice("GENERIC", 2, "creature", "that card", shared_type=True),
     _PaidSacrificeSearchPrice("GENERIC", 2, "artifact", "that card", another=True),
     _PaidSacrificeSearchPrice("W", 1, "artifact", "it"),
     _PaidSacrificeSearchPrice("GENERIC", 1, "creature", "that card",
@@ -78,6 +77,14 @@ def paid_artifact_search_effect(*, bound=None, card_type="artifact"):
         "selector": selector, "destination": "battlefield", "count": {"minimum": 1, "maximum": 1},
         "reveal": False, "shuffle_after": True,
     }
+
+
+def _shared_search_effect(*, bound=None, subtypes=()):
+    effect = paid_artifact_search_effect(bound=bound, card_type="creature")
+    effect["selector"]["share_paid_creature_type"] = True
+    if bound is not None:
+        effect["selector"]["subtypes_any"] = list(subtypes)
+    return effect
 
 
 def _search_card_type(effect):
@@ -102,8 +109,15 @@ def validate_paid_artifact_search_effect(effect, *, materialized=False):
             raise ValueError("Paid sacrifice search requires an exact integer mana value after payment")
     else:
         bound = None
-    if (type(effect.get("schema_version")) is not int
-            or thaw_value(effect) != paid_artifact_search_effect(bound=bound, card_type=card_type)):
+    if "share_paid_creature_type" in effect["selector"]:
+        subtypes = effect["selector"].get("subtypes_any", ())
+        if (effect["selector"]["share_paid_creature_type"] is not True
+                or not isinstance(subtypes, (tuple, list)) or canonical_creature_types(subtypes) != tuple(subtypes)):
+            raise ValueError("Shared-type searches require canonical creature types")
+        expected = _shared_search_effect(bound=bound, subtypes=subtypes)
+    else:
+        expected = paid_artifact_search_effect(bound=bound, card_type=card_type)
+    if type(effect.get("schema_version")) is not int or thaw_value(effect) != expected:
         raise ValueError("Paid sacrifice search requires its fixed private library and battlefield result")
 
 
@@ -129,7 +143,7 @@ def _fixed_search_price(cost) -> _PaidSacrificeSearchPrice | None:
     options = thaw_value(cost.get("mana_cost_options"))
     return next((
         price for price in _SEARCH_PRICES
-        if quantity == {price.mana_symbol: price.mana_quantity} and choices == [price.choice.compact()]
+        if quantity == price.mana and choices == [price.choice.compact()]
         and ("mana_cost_options" in cost) == bool(price.mana_options)
         and options == ([option.to_dict() for option in price.mana_options] if price.mana_options else None)
     ), None)
@@ -139,7 +153,7 @@ def _ability_matches_paid_sacrifice_search(ability, price):
     return (
         ability.zones == ("battlefield",) and ability.sorcery_speed and not ability.mana_ability
         and ability.tap_source and {key: value for key, value in ability.mana.items() if value}
-            == {price.mana_symbol: price.mana_quantity}
+            == price.mana
         and ability.choices == (price.choice,) and ability.target_schema is None
         and ability.mana_cost_options == price.mana_options
         and ability.activation_limit is None and not ability.activation_conditions
@@ -155,11 +169,15 @@ def _ability_matches_paid_sacrifice_search(ability, price):
 
 def paid_artifact_library_search_template(ability, text, *, public_timing, cost):
     price = _fixed_search_price(cost)
-    if (public_timing is not None or price is None or text.casefold().replace("’", "'") != price.wording
-            or not _ability_matches_paid_sacrifice_search(ability, price)):
+    if public_timing is not None or price is None or not _ability_matches_paid_sacrifice_search(ability, price):
         return None
     card_type = price.card_type
-    return _SEARCH_TEMPLATES[card_type], (paid_artifact_search_effect(card_type=card_type),), None, (
+    from ..native_rules import native
+
+    if not native.paid_sacrifice_search_clause(text, card_type, price.pronoun, price.shared_type):
+        return None
+    effect = _shared_search_effect() if price.shared_type else paid_artifact_search_effect(card_type=card_type)
+    return _SEARCH_TEMPLATES[card_type], (effect,), None, (
         _SEARCH_MECHANICS[card_type],
     )
 
@@ -173,6 +191,8 @@ def paid_artifact_search_node_capabilities(*, effects, target_schema, mechanics,
     card_type = _search_card_type(effect)
     price = _fixed_search_price(cost_schema)
     if price is None or price.card_type != card_type or _SEARCH_MECHANICS[card_type] not in mechanics:
+        return ()
+    if price.shared_type != ("share_paid_creature_type" in effect["selector"]):
         return ()
     dependencies = (paid_sacrifice_search_capability(effect), "library.search.fixed_counted",
                     "activation.selected_zone_change.fixed")
@@ -210,8 +230,13 @@ class PaidArtifactSearchReceipt:
     payer: str
     paid_object_id: str
     snapshot: PaidSacrificeManaValueSnapshot
+    creature_types: tuple[str, ...] | None = None
 
     def __post_init__(self):
+        if self.creature_types is not None and (
+            type(self.creature_types) is not tuple or canonical_creature_types(self.creature_types) != self.creature_types
+        ):
+            raise ValueError("Paid creature types must be canonical and unique")
         fields = (self.ability_key, self.source_logical_object_id, self.payer, self.paid_object_id)
         if (any(type(value) is not str or not value for value in fields)
                 or not isinstance(self.snapshot, PaidSacrificeManaValueSnapshot)
@@ -222,11 +247,17 @@ class PaidArtifactSearchReceipt:
         return {
             "ability_key": self.ability_key, "source_logical_object_id": self.source_logical_object_id,
             "payer": self.payer, "paid_object_id": self.paid_object_id, "snapshot": self.snapshot.to_dict(),
+            **({"creature_types": list(self.creature_types)} if self.creature_types is not None else {}),
         }
 
     @classmethod
     def from_dict(cls, value):
         fields = {"ability_key", "source_logical_object_id", "payer", "paid_object_id", "snapshot"}
+        if isinstance(value, Mapping) and "creature_types" in value:
+            if not isinstance(value["creature_types"], (tuple, list)):
+                raise ValueError("Paid creature types must be an array")
+            fields.add("creature_types")
+            value = {**value, "creature_types": tuple(value["creature_types"])}
         if not isinstance(value, Mapping) or set(value) != fields:
             raise ValueError("Paid artifact search has no exact sacrifice receipt")
         return cls(**{**value, "snapshot": PaidSacrificeManaValueSnapshot.from_dict(value["snapshot"])})
@@ -247,8 +278,15 @@ def capture_paid_artifact_search_receipt(host, proposal, source, ability, respon
             or refs[0] not in activation_choice_candidates(host, proposal.seat, source, price.choice, ability=ability)):
         raise ValueError(f"Pay with exactly one legal {price.card_type} you control for this price")
     card = host._resolve_object(proposal.seat, refs[0], zones={"battlefield"})
-    snapshot = PaidSacrificeManaValueSnapshot(card.logical_object_id, public_mana_value(host._effective_card_data(card)))
-    receipt = PaidArtifactSearchReceipt(program.key, source.logical_object_id, proposal.seat, card.object_id, snapshot)
+    effective = host._effective_card_data(card)
+    snapshot = PaidSacrificeManaValueSnapshot(card.logical_object_id, public_mana_value(effective))
+    subtypes = None
+    if price.shared_type:
+        types, current, _ = host._type_parts(str(effective.get("type_line") or ""))
+        if "creature" not in types:
+            raise ValueError("The selected payment must still be a creature")
+        subtypes = canonical_creature_types(current)
+    receipt = PaidArtifactSearchReceipt(program.key, source.logical_object_id, proposal.seat, card.object_id, snapshot, subtypes)
     return PAID_ARTIFACT_SEARCH_CONTEXT, receipt.to_dict()
 
 
@@ -284,7 +322,11 @@ def materialize_paid_artifact_search(host, item, effect, *, already_materialized
             raise ValueError("Paid artifact search lost its original payer")
         value = receipt.snapshot.mana_value + 1
         original = program.effects[0]
-        bounded = paid_artifact_search_effect(bound=value, card_type=_search_card_type(original))
+        shared_type = "share_paid_creature_type" in original["selector"]
+        if shared_type != (receipt.creature_types is not None):
+            raise ValueError("The original payment and its creature-type receipt disagree")
+        bounded = (_shared_search_effect(bound=value, subtypes=receipt.creature_types)
+                   if shared_type else paid_artifact_search_effect(bound=value, card_type=_search_card_type(original)))
         if already_materialized:
             if thaw_value(effect) != bounded:
                 raise ValueError("Resumed artifact search differs from the committed sacrifice")

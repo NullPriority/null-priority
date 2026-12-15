@@ -289,6 +289,29 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
             self.private_replay(session,private)
 
 
+    def test_four_mana_filter_offers_all_and_only_exact_colored_distributions(self):
+        from itertools import product
+
+        session, source, _, _, private = self.filtering_fixture("Baxter Building", 71402039, mana={"C": 4})
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        priced, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")
+                   and "mana_output" in row.get("choice_schema", {})]
+        modes = priced["choice_schema"]["mana_output"]["options"]
+        expected = {counts for counts in product(range(5), repeat=5) if sum(counts) == 4}
+        self.assertEqual(len(expected), len(modes))
+        self.assertEqual(expected, {tuple(mode["value"].get(color, 0) for color in "WUBRG") for mode in modes})
+        command = {"action_id": priced["id"], "pay": "auto"}
+        before = authoritative_state_hash(session.state)
+        for invalid in ({"W": 4, "G": 1}, {"R": 3}, {"G": 3, "C": 1}, {"G": True, "W": 3}):
+            self.assertFalse(session.act("pilot:A", {**command, "mana_output": invalid}).ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        output = {"W": 1, "U": 2, "R": 1}
+        result = session.act("pilot:A", {**command, "mana_output": output})
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(session.state.cards[source.object_id].tapped)
+        self.assertEqual(output, {key: value for key, value in session.state.players["A"].mana_pool.items() if value})
+        self.private_replay(session, private)
+
     def test_cataracts_offer_and_manual_payment_share_all_five_color_bundles(self):
         from itertools import product
 
@@ -469,6 +492,25 @@ class OrderedHybridManaPlannerTests(unittest.TestCase):
             self.assertTrue(costs.cost_is_affordable(host, "A", {"G": 1}, life_budget=3))
             self.assertEqual(3, player.life)
             self.assertEqual(normalize_mana_bundle(None), player.mana_pool)
+
+    def test_maximum_x_counts_each_treasure_once_and_pays_for_filtering(self):
+        from quorune import mana_planning as planner
+        from quorune.activation_mana_cost import ActivationManaCostOption
+        from quorune.mana import ManaMode, ManaModePrice, ManaPlanError, ManaSource, auto_plan_payment
+        from quorune.mana_provenance import PlanningManaPool
+
+        pool = PlanningManaPool.capture(SimpleNamespace(mana_pool={}, stats={}))
+        funding = planner.ManaPlanFunding(pool, lambda *_: True, None)
+        price = ManaModePrice("filter", ActivationManaCostOption("black", {"B": 1}), "activation", None)
+        lands = [ManaSource(str(i), str(i), "Land", (ManaMode({"B": 1}),)) for i in range(7)]
+        lands.append(ManaSource("filter", "filter", "Filter", (ManaMode({"R": 2}, price=price),)))
+        modes = tuple(ManaMode({color: 1}) for color in "WUBRG")
+        treasures = [ManaSource(f"T{i}", f"T{i}", "Treasure", modes, treasure=True) for i in range(5)]
+        sources = lands + treasures
+        with patch.object(planner, "_pool_after_step", side_effect=AssertionError("impossible search")):
+            with self.assertRaises(ManaPlanError):
+                auto_plan_payment({"GENERIC": 12, "R": 2}, sources, funding=funding)
+        auto_plan_payment({"GENERIC": 11, "R": 2}, sources, funding=funding)
 
     def test_native_and_host_mana_plans_keep_life_for_a_later_activation_price(self):
         from quorune import mana_planning as planner

@@ -6,14 +6,17 @@ use pyo3::types::{PyBool, PyDict, PyInt, PyString};
 
 type Object<'py> = Bound<'py, PyAny>;
 const DEATHS: &str = "controller_creature_deaths_this_turn";
+const CURRENT_SUBTYPE_COUNT: &str = "controlled_subtype_already_present";
 const AMOUNTS: &[&str] = &[
     "fixed_one",
     "source_power",
     "source_toughness",
     "source_plus_one_counters",
     DEATHS,
+    CURRENT_SUBTYPE_COUNT,
 ];
 const FIXED: &str = r"Each other (?P<kind>non-[A-Za-z-]+ |[A-Za-z-]+ )?creature you control enters with an additional \+1/\+1 counter on it";
+const SUBTYPE_ENTRY: &str = r"Each (?P<subtype>[A-Za-z][A-Za-z'’-]*) you control enters with an additional \+1/\+1 counter on it";
 const COUNTERS: &str = r"Each other creature you control enters with an additional X \+1/\+1 counters on it, where X is the number of \+1/\+1 counters on this creature";
 
 fn exact_integer(value: &Object<'_>, literal: i64) -> bool {
@@ -41,7 +44,8 @@ fn native_validate_external_entry_counter(
     let amount = text(amount)
         .filter(|kind| AMOUNTS.contains(&kind.as_str()))
         .ok_or_else(invalid)?;
-    if !exact_integer(version, 1) || !mutant.is_exact_instance_of::<PyBool>() {
+    let subtype_only = exact_integer(version, 2);
+    if (!exact_integer(version, 1) && !subtype_only) || !mutant.is_exact_instance_of::<PyBool>() {
         return Err(invalid());
     }
     for subtype in [required, excluded] {
@@ -55,12 +59,27 @@ fn native_validate_external_entry_counter(
         }
     }
     let qualified = !required.is_none() || !excluded.is_none();
+    if subtype_only
+        && (required.is_none()
+            || !excluded.is_none()
+            || mutant.is_truthy()?
+            || amount != "fixed_one")
+    {
+        return Err(PyValueError::new_err(
+            "External subtype-only entry counters require one positive subtype and a fixed counter",
+        ));
+    }
     if !required.is_none() && !excluded.is_none() {
         return Err(PyValueError::new_err(
             "External entry-counter subtype relations cannot be combined",
         ));
     }
-    if qualified && amount != "fixed_one" {
+    if amount == CURRENT_SUBTYPE_COUNT && (required.is_none() || !excluded.is_none()) {
+        return Err(PyValueError::new_err(
+            "Counted entries require exactly one common registered subtype",
+        ));
+    }
+    if qualified && amount != "fixed_one" && amount != CURRENT_SUBTYPE_COUNT {
         return Err(PyValueError::new_err(
             "Qualified external counter amounts require the fixed-one owner",
         ));
@@ -119,6 +138,32 @@ fn native_external_entry_amount_text(
     }
     if material.eq_ignore_ascii_case("nontoken creatures you control enter with an additional +1/+1 counter on them for each creature that died under your control this turn") {
         return Ok(Some((4, DEATHS.into(), None, None, false)));
+    }
+    let counted = matched(
+        regex,
+        r"Each other (?P<entrant>[A-Za-z][A-Za-z '’-]*) you control enters with an additional \+1/\+1 counter on it for each (?P<existing>[A-Za-z][A-Za-z '’-]*) you already control",
+        material,
+    )?;
+    if !counted.is_none() {
+        let entered = canonical_subtype.call1((counted.get_item("entrant")?,))?;
+        let existing = canonical_subtype.call1((counted.get_item("existing")?,))?;
+        if !entered.is_none() && entered.eq(existing)? {
+            return Ok(Some((
+                5,
+                CURRENT_SUBTYPE_COUNT.into(),
+                entered.extract()?,
+                None,
+                false,
+            )));
+        }
+        return Ok(None);
+    }
+    let subtype_entry = matched(regex, SUBTYPE_ENTRY, material)?;
+    if !subtype_entry.is_none() {
+        let subtype = canonical_subtype
+            .call1((subtype_entry.get_item("subtype")?,))?
+            .extract::<Option<String>>()?;
+        return Ok(subtype.map(|name| (6, "fixed_one".into(), Some(name), None, false)));
     }
     let source_pattern = source_reference
         .call1((source_name,))?
@@ -179,10 +224,12 @@ fn native_external_entry_amount_text(
 }
 
 #[pyfunction]
+#[pyo3(signature=(host, source, amount, required_subtype=None))]
 fn native_external_entry_source_amount<'py>(
     host: &Object<'py>,
     source: &Object<'py>,
     amount: &str,
+    required_subtype: Option<&str>,
 ) -> PyResult<Object<'py>> {
     match amount {
         "fixed_one" => Ok(1i64.into_pyobject(host.py())?.into_any()),
@@ -194,6 +241,29 @@ fn native_external_entry_source_amount<'py>(
         }
         "source_toughness" => {
             host.call_method1("_numeric_stat", (source.getattr("object_id")?, "toughness"))
+        }
+        CURRENT_SUBTYPE_COUNT => {
+            let subtype = required_subtype
+                .ok_or_else(|| PyValueError::new_err("Missing controlled subtype"))?;
+            let controller = source.getattr("controller")?;
+            let state = host.getattr("state")?;
+            let mut count = 0usize;
+            for card in state.getattr("cards")?.call_method0("values")?.try_iter()? {
+                let card = card?;
+                if !card.getattr("zone")?.eq("battlefield")?
+                    || card.getattr("phased_out")?.is_truthy()?
+                    || !card.getattr("controller")?.eq(&controller)?
+                {
+                    continue;
+                }
+                let effective = host.call_method1("_effective_card_data", (&card,))?;
+                let types =
+                    host.call_method1("_type_parts", (effective.get_item("type_line")?,))?;
+                if types.get_item(1)?.contains(subtype)? {
+                    count += 1;
+                }
+            }
+            Ok(count.into_pyobject(host.py())?.into_any())
         }
         DEATHS => {
             let state = host.getattr("state")?;
@@ -224,12 +294,39 @@ fn native_external_entry_source_amount<'py>(
     }
 }
 
+#[pyfunction]
+fn native_other_controlled_creature_counter_increment(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case(concat!(
+            "If one or more +1/+1 counters would be put on another creature you control, ",
+            "that many plus one +1/+1 counters are put on it instead."
+        ))
+}
+
+#[pyfunction]
+fn is_other_squirrel_or_food_entry_counters_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "When this creature enters, put a +1/+1 counter on it for each other ",
+        "Squirrel and/or Food you control."
+    ))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        is_other_squirrel_or_food_entry_counters_text,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         native_validate_external_entry_counter,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(native_external_entry_wire, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_other_controlled_creature_counter_increment,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_external_entry_amount_text, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_external_entry_source_amount,

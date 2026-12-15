@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from copy import deepcopy
+from dataclasses import replace
 import asyncio
 import json
 from pathlib import Path
@@ -9,18 +11,23 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from common import ROOT, make_session
+from common import ROOT, keep_all, make_session
 from quorune.carddb import CardDatabase
 from quorune.choice_forms import build_action_form
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.protocol import apply_json_patch, view_hash
 from quorune.record import authoritative_state_hash, replay_record
-from quorune.runtime import GameActor
+from quorune.runtime import GameActor, PilotPriorityWindow
 from quorune.service import GameService
+from quorune.turn_priority_model import PriorityWindowHolds
 from scripts.build_test_database import build_fixture_database
 from server.app import ProjectionHub
 from server.codex_pilot_provider import PILOT_INSTRUCTIONS, CodexPilotProviderError
-from server.codex_seat_runner import _PilotFrame, _decision_prompt, _full_decision_frame, _idle_main_phase_pass, _read_decision, run_codex_seats
+from server.codex_seat_runner import (
+    _PilotFrame, _PilotPass, _UnusableReply, _decision_prompt, _full_decision_frame, _idle_main_phase_pass,
+    _pass_option, _read_decision, _validate_response, run_codex_seats,
+)
+from server.store import StoreConflict
 
 
 def _profile(label: str = "advisory", limit: int = 4):
@@ -68,7 +75,7 @@ class _Actor:
         visible = [event for event in self.public_activity if event["id"] > after][:limit]
         return {"events": visible, "next_after": visible[-1]["id"] if visible else after, "has_more": False}
 
-    async def observe(self, principal, *, full, cursor_key, include_lifecycle):
+    async def observe(self, principal, *, full, cursor_key, include_lifecycle, include_pilot_priority=False):
         self.observations.append((principal, full, cursor_key, include_lifecycle))
         actions = []
         for action in self.actions:
@@ -118,7 +125,7 @@ class _Actor:
 class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
     def test_own_empty_main_does_not_float_mana_without_a_play(self):
         tap = {"id": "mana", "action": "activate", "mana_ability": True, "cost_summary": {"tap": 1}}
-        actions = [{"id": "pass", "action": "pass"}, tap, {"id": "undo", "action": "undo_mana"}]
+        actions = [{"id": "pass", "action": "pass"}, tap]
         base = {"principal": "pilot:A", "view_revision": 2, "decision": {
             "id": "d", "cap": "c", "kind": "priority", "actor": "A", "ctx": {},
             "allow": ["pass", "activate", "undo_mana", "cast", "play_land"],
@@ -126,6 +133,8 @@ class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
         main = {"turn": {"phase": "precombat_main", "active": "A"}, "stack": []}
         for state, offers, expected in (
             (main, actions, "pass"),
+            (main, actions + [{"id": "undo", "action": "undo_mana"}], None),
+            (main, [actions[0], {**tap, "form": {"fields": [{"name": "choice"}]}}], None),
             (main, actions + [{"id": "cast", "action": "cast"}], None),
             (main, actions + [{"id": "land", "action": "play_land"}], None),
             (main, actions + [{**tap, "id": "pay", "cost_summary": {"tap": 1, "mana": 1}}], None),
@@ -216,6 +225,193 @@ class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(baseline.warm_prompt(current, **{**inputs, **change}))
         self.assertIsNone(baseline.warm_prompt({**current, "seat": "B"}, **inputs))
         self.assertIsNone(baseline.warm_prompt({**current, "retry": {}}, **inputs))
+
+    def test_warm_public_log_slides_only_over_exact_rows(self):
+        rows = [{"id": i, "summary": f"Fixture activity {i}", "detail": {"amount": 1}} for i in range(60)]
+        old = {
+            "seat": "A", "advisory_profile": "Steady", "game": {"life": 40}, "events": [{"id": 11}],
+            "definitions": [], "public_activity": rows[:48],
+        }
+        frame = _PilotFrame("thread-A", 0, 11, old)
+        for shift, changed in ((1, False), (12, False), (1, True)):
+            with self.subTest(shift=shift, changed=changed):
+                activity = rows[shift:48 + shift]
+                if changed:
+                    activity[4] = {**activity[4], "detail": {"amount": True}}
+                new = {**old, "game": {"life": 38}, "events": [{"id": 12}], "public_activity": activity}
+                prompt = frame.warm_prompt(
+                    new, thread_id="thread-A", generation=0, revision=12, full_prompt="x" * 50_000,
+                )
+                patch = json.loads(prompt.split("\n", 1)[1])["frame_patch"]
+                fields = ("game", "events", "public_activity", "definitions")
+                rebuilt = apply_json_patch({key: old[key] for key in fields}, patch)
+                self.assertEqual(view_hash({key: new[key] for key in fields}), view_hash(rebuilt))
+                if not changed:
+                    activity_edits = [op for op in patch if op["path"].startswith("/public_activity/")]
+                    self.assertEqual(2 * shift, len(activity_edits))
+                    self.assertNotIn("Fixture activity 21", prompt)
+                self.assertEqual(rows[:48], old["public_activity"])
+
+    async def test_optional_stop_cannot_evict_history_or_definitions(self):
+        packet = (await self.actor.observe(
+            "pilot:A", full=True, cursor_key="fixture", include_lifecycle=True,
+        ))["packet"]
+        inputs = ("A", packet, _read_decision(packet, "A"), "", {"abcdef01": packet["defs"][0]},
+                  ({"id": 3, "summary": "Public action"},), None)
+        prompt, payload = _full_decision_frame(*inputs)
+        with patch("server.codex_seat_runner._PREFERRED_PROMPT_WIRE_BYTES", len(json.dumps(prompt).encode())):
+            self.assertEqual((prompt, payload), _full_decision_frame(*inputs, priority_pass={"stops": ["end_step"]}))
+
+    async def test_quiet_pass_admission_rejects_intervening_activity_and_lost_authority(self):
+        prior = PilotPriorityWindow("A", 20, 0, object(), 0)
+        now = replace(prior, revision=21, events=3)
+        events = [
+            SimpleNamespace(code="decision.response", details={"action": "pass"}),
+            SimpleNamespace(code="priority.pass"), SimpleNamespace(code="step.begin"),
+        ]
+        actor = SimpleNamespace(
+            _worker=asyncio.current_task(), _pilot_priority_window=lambda seat: now,
+            service=SimpleNamespace(session=SimpleNamespace(state=SimpleNamespace(
+                events=events, stack=[], config=SimpleNamespace(manual_active_main_phase=False)))),
+        )
+        self.assertTrue(GameActor.pilot_pass_is_current(actor, now, prior))
+        self.assertFalse(GameActor.pilot_pass_is_current(actor, now, replace(prior, policy_epoch=object())))
+        self.assertFalse(GameActor.pilot_pass_is_current(actor, now, replace(prior, loop_version=1)))
+        for code in ("stack.cast", "stack.resolve", "card.draw.private", "zone.move", "control.change",
+                     "combat.attack", "unknown"):
+            with self.subTest(code=code):
+                events[-1].code = code
+                self.assertFalse(GameActor.pilot_pass_is_current(actor, now, prior))
+        events[-1].code = "step.begin"
+        events[0].details["action"] = "choose"
+        self.assertFalse(GameActor.pilot_pass_is_current(actor, now, prior))
+        actor._pilot_priority_window = lambda seat: None
+        self.assertFalse(GameActor.pilot_pass_is_current(actor, now, now))
+
+    def test_warm_frame_falls_back_when_json_types_would_be_lost(self):
+        old = {
+            "seat": "A", "advisory_profile": "", "game": {"is_active": 1},
+            "events": [], "public_activity": [], "definitions": [],
+        }
+        current = {**old, "game": {"is_active": True}}
+        frame = _PilotFrame("thread-A", 0, 11, old)
+        warm = frame.warm_prompt(current, thread_id="thread-A", generation=0, revision=12, full_prompt="x" * 5000)
+        if warm is not None:
+            patch = json.loads(warm.split("\n", 1)[1])["frame_patch"]
+            self.assertIs(apply_json_patch(old, patch)["game"]["is_active"], True)
+
+    def test_optional_stop_requires_exact_reviewed_activations_and_current_visible_facts(self):
+        ctx = {"stack": []}
+        single = {"id": "pass", "action": "pass"}
+        single["form"] = build_action_form(single, decision_kind="priority", context=ctx)
+        activation = {
+            "id": "activate:x:a", "kind": "activate", "action": "activate", "from": "battlefield",
+            "source": "x", "ability": "a", "seat": "A", "expiry_revision": 10, "proposal_fingerprint": "one",
+            "cost_summary": {"tap": 1}, "target_schema": {"legal_refs": ["x"]},
+            "form": {"v": 1, "fields": [{"name": "targets", "required": True}]},
+        }
+        packet = {
+            "principal": "pilot:A", "view_revision": 10,
+            "state": {
+                "rev": 10, "event": 30, "game": {"id": "game"},
+                "turn": {"seq": 2, "phase": "beginning", "step": "draw", "active": "B",
+                         "priority": "A", "graveyard_activity": 3, "fast_empty_priority": True},
+                "players": {"A": {"bf": [{"id": "x"}, {"id": "y", "at": "x"}]}, "B": {"bf": []}},
+                "combat": {"atk": {}, "blk": {}}, "stack": [],
+            },
+            "decision": {
+                "actor": "A", "id": "d", "cap": "c", "sim": 0, "kind": "priority", "ctx": ctx,
+                "allow": ["pass", "activate", "cast", "undo_mana"], "legal_actions": [single, activation],
+            },
+        }
+        window = PilotPriorityWindow("A", 10, 30, object(), 0)
+        decision = _read_decision(packet, "A")
+        first = _pass_option(window, packet, decision, {}, ())
+        self.assertIsNotNone(first)
+        from server.codex_seat_runner import _automatic_choice
+
+        # Mana abilities and instants require an affirmative decision first.
+        richer = deepcopy(packet)
+        richer["state"]["players"]["A"]["hand"] = [{"id": "h"}]
+        richer["decision"]["legal_actions"].extend([
+            {**activation, "id": "mana", "mana_ability": True},
+            {"id": "cast:h", "kind": "cast", "action": "cast", "seat": "A", "expiry_revision": 10,
+             "from": "hand", "card": "h"},
+        ])
+        choices = _read_decision(richer, "A")
+        extended = _pass_option(window, richer, choices, {}, ())
+        self.assertIsNotNone(extended)
+        self.assertEqual((None, None), _automatic_choice(choices, richer, "A", window, None, extended, None))
+        quiet = deepcopy(packet)
+        quiet["decision"]["legal_actions"] = [single]
+        only = _read_decision(quiet, "A")
+        self.assertEqual(("pass", None), _automatic_choice(only, quiet, "A", window, None, None, None))
+        self.assertEqual((None, None), _automatic_choice(only, quiet, "A", None, None, None, None))
+        grant = _PilotPass(first, "end_step", "thread", 1, 2)
+        frame = _PilotFrame("thread", 2, 10, {})
+        self.assertEqual(("pass", {}), _validate_response(_answer(0), decision, stops=first.stops))
+        valid = '{"pass_until":"end_step"}'
+        self.assertEqual(("pass", {"pass_until": "end_step"}), _validate_response(
+            _answer(0, valid), decision, stops=first.stops,
+        ))
+        for index, text, stops in (
+            (0, valid, ()), (1, valid, first.stops), (0, '{"pass_until":"draw"}', first.stops),
+            (0, '{"pass_until":true}', first.stops), (0, '{"yield":"until_my_turn"}', first.stops),
+            (0, '{"pass_until":"end_step","ignored_activation_ids":["x"]}', first.stops),
+            (0, '{"pass_until":"end_step","pass_until":"postcombat_main"}', first.stops),
+        ):
+            with self.subTest(index=index, choices=text, stops=stops), self.assertRaises(_UnusableReply):
+                _validate_response(_answer(index, text), decision, stops=stops)
+
+        now = replace(window, revision=11, events=34)
+        packet["view_revision"] = packet["state"]["rev"] = 11
+        packet["state"]["turn"].update(phase="precombat_main", step="main")
+        activation.update(expiry_revision=11, proposal_fingerprint="two")
+
+        def option(current, boundary=now, defs=None, talk=()):
+            return _pass_option(boundary, current, _read_decision(current, "A"), defs or {}, talk)
+
+        same = option(packet)
+        self.assertTrue(grant.covers(same, frame))
+        self.assertFalse(grant.covers(same, replace(frame, generation=3)))
+        self.assertFalse(grant.covers(same, replace(frame, thread_id="other")))
+        self.assertFalse(grant.covers(option(packet, replace(now, loop_version=1)), frame))
+        self.assertFalse(grant.covers(option(packet, replace(now, policy_epoch=object())), frame))
+        self.assertFalse(grant.covers(option(packet, None), frame))
+        self.assertFalse(grant.covers(option(packet, defs={"abcdef": {"n": "New"}}), frame))
+        self.assertFalse(grant.covers(option(packet, talk=[{"message": "Wait"}]), frame))
+        self.assertFalse(replace(grant, stop="precombat_main").covers(same, frame))
+        for path, value in (
+            (("state", "players", "A", "bf", 1, "at"), "z"),
+            (("state", "players", "A", "bf", 0, "id"), "z"),
+            (("state", "players", "A", "bf", 0, "ctr"), {"c": 1}),
+            (("state", "players", "A", "bf", 0, "ctl"), "B"),
+            (("state", "players", "B", "hand_n"), 5),
+            (("state", "turn", "active"), "A"), (("state", "turn", "seq"), 3),
+            (("state", "turn", "phase"), "unknown"), (("state", "turn", "step"), "draw"),
+            (("state", "turn", "priority"), "B"), (("state", "turn", "graveyard_activity"), 4),
+            (("state", "turn", "fast_empty_priority"), False), (("state", "combat", "atk"), {"x": "B"}),
+            (("state", "stack"), [{"id": "spell", "targets": ["x"]}]),
+            (("decision", "kind"), "combat.attackers"), (("decision", "kind"), "search.choose"),
+            (("decision", "ctx", "manual_main_priority"), True), (("decision", "ctx", "counterable_spells"), ["s"]),
+            (("decision", "legal_actions", 0, "form", "fields", 0, "required"), True),
+            (("decision", "legal_actions", 1, "target_schema", "legal_refs"), ["y"]),
+            (("decision", "legal_actions", 1, "form", "fields", 0, "required"), False),
+            (("decision", "legal_actions", 1, "cost_summary"), {"tap": 1, "life": 2}),
+            (("decision", "legal_actions", 1, "mana_ability"), True),
+            (("decision", "legal_actions", 1, "source"), "y"),
+        ):
+            with self.subTest(change=path, value=value):
+                changed = deepcopy(packet)
+                target = changed
+                for key in path[:-1]:
+                    target = target[key]
+                target[path[-1]] = value
+                self.assertFalse(grant.covers(option(changed), frame))
+        for action in ("cast", "undo_mana", "activate"):
+            changed = deepcopy(packet)
+            changed["decision"]["legal_actions"].append({"id": "new", "action": action})
+            self.assertFalse(grant.covers(option(changed), frame))
 
     async def test_large_prompt_keeps_the_live_stack_and_complete_legal_offers(self):
         capture = await self.actor.observe("pilot:A", full=True, cursor_key="fixture", include_lifecycle=True)
@@ -637,6 +833,111 @@ class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
 
 
 class CodexSeatRunnerNativeActorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_explicit_priority_stop_preserves_actions_and_replay_and_cancels_at_admission(self):
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        database = directory / "priority.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
+            "bound-effect-program-cards.json", "announced-treasure-sacrifice-cards.json",
+            "counter-qualified-zone-cards.json",
+        )], database)
+        db = CardDatabase(database)
+        self.addCleanup(db.close)
+        commander = "Generic Bound Commander"
+        deck = DeckDefinition("Priority", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Swamp", 20), DeckEntry("Carrion Feeder", 10),
+        ], [commander])
+        all_steps = ["upkeep", "draw", "precombat_main", "beginning_combat", "declare_attackers",
+                     "end_combat", "postcombat_main", "end_step"]
+        prepared = {}
+        for mode, expected in (
+            ("once", all_steps), ("until", ["upkeep", "draw", "end_step"]),
+            ("hold", all_steps[:2] + all_steps[3:]), ("rotated", all_steps), ("edit", all_steps),
+        ):
+            with self.subTest(mode=mode):
+                session = make_session(
+                    db, deck, deck, seed=577322, players=2, auto_pass_empty=True, prepared_rules_by_players=prepared,
+                )
+                keep_all(session)
+                service = GameService(session)
+                # Develop a real, optional sacrifice activation and pass to B.
+                for name in ("play_land", "cast", *("pass",) * 6):
+                    offers = service.observe("pilot:A", full=True)["decision"]["legal_actions"]
+                    selected = next(row["id"] for row in offers if row["action"] == name)
+                    result = session.act("pilot:A", {"action_id": selected, **({"pay": "auto"} if name == "cast" else {})})
+                    self.assertTrue(result.ok, result.summary)
+                hub = ProjectionHub()
+                actor = GameActor(service, publish_command_change=hub.notify)
+                if mode == "hold":
+                    await actor.configure_priority_window_holds("A", PriorityWindowHolds(
+                        (), False, seat_steps=(("B", ("beginning_combat",)),),
+                    ))
+                requests = []
+                calls = {"A": 0, "B": 0}
+                submitted = []
+                command = actor.command
+
+                async def submit(principal, envelope, **kwargs):
+                    if mode == "edit" and len(submitted) == 3:
+                        # An edit back to identical settings racing the fourth command
+                        # still cancels its consent before the actor can apply the pass.
+                        await actor.configure_priority_window_holds("A", PriorityWindowHolds((), True))
+                        await actor.configure_priority_window_holds("A", PriorityWindowHolds((), False))
+                    submitted.append((principal, envelope))
+                    return await command(principal, envelope, **kwargs)
+
+                def reserve(_, seat):
+                    calls[seat] += 1
+                    return f"thread-{seat}", calls[seat], False, 0
+
+                def require_thread(_, seat, thread, used, generation):
+                    if mode == "rotated" and len(submitted) == 4:
+                        raise StoreConflict("Thread rotated")
+
+                def choose(**kwargs):
+                    data = _prompt_data(kwargs["prompt"])
+                    turn = data["game"]["turn"]
+                    step = turn["phase"] if turn["step"] == "main" else turn["step"]
+                    if data["seat"] == "A":
+                        requests.append((step, data))
+                    choice = '{"pass_until":"end_step"}' if mode != "once" and step == "draw" else "{}"
+                    index = next(row["action_index"] for row in data["offers"] if row["action"] == "pass")
+                    return _answer(index, choice), f"thread-{data['seat']}"
+
+                task = asyncio.create_task(run_codex_seats(
+                    game_id=actor.game_id, seats={"A": _profile(), "B": _profile()}, actor=actor,
+                    hub=hub, provider=SimpleNamespace(choose=choose), reserve_call=reserve, remember_thread=Mock(),
+                    require_thread=require_thread,
+                ))
+                try:
+                    version = 0
+                    with patch.object(actor, "command", submit):
+                        while version < 10:
+                            version = await hub.wait(actor.game_id, version, timeout=20)
+                        self.assertEqual(["pilot:B"], (await actor.inspect())["pending_principals"])
+                finally:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                    await actor.close()
+                self.assertEqual(expected, [step for step, _ in requests])
+                self.assertEqual({"A": len(expected), "B": 2}, calls)
+                self.assertIn("end_step", requests[1][1]["priority_pass"]["stops"])
+                self.assertNotIn("priority_pass", requests[-1][1])
+                self.assertTrue(all(env.action_id == "pass" and not env.choices for _, env in submitted))
+                self.assertEqual(10 + int(mode in {"rotated", "edit"}), len(submitted))
+                self.assertEqual(20, len(session.commands))
+                self.assertNotIn("pass_until", json.dumps(session.commands))
+                if mode == "until":
+                    end = requests[-1][1]
+                    self.assertEqual(["decision.response"] * 6, [row["c"] for row in end["events"]])
+                    self.assertNotIn("card.draw.private", json.dumps(requests))
+                    self.assertTrue(end["game"]["players"]["A"]["bf"])
+                    self.assertEqual(["pass", "activate", "concede"], [row["action"] for row in end["offers"]])
+                    path = directory / "priority-record"
+                    session.save(path)
+                    replay = replay_record(path, db, verify=True)
+                    self.assertTrue(replay["ok"], replay)
+                    self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+
     async def test_two_bot_seats_use_the_real_actor_and_separate_private_opening_hands(self):
         directory_scope = TemporaryDirectory()
         self.addCleanup(directory_scope.cleanup)

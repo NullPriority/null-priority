@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle/rulings subset for offline tests",
+  "cards": [
+    {
+      "oracle_id": "bfcdf563-c6e5-4a54-bb63-4aba219b94e2",
+      "name": "Beacon of Immortality",
+      "mana_cost": "{5}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Double target player's life total. Shuffle Beacon of Immortality into its owner's library.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2007-07-13",
+      "cmc": 6.0,
+      "colors": [
+        "W"
+      ],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [
+        "Double"
+      ],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "bfcdf563-c6e5-4a54-bb63-4aba219b94e2",
+      "published_at": "2007-02-01",
+      "source": "wotc",
+      "comment": "If you double a negative life total, you do the real math. A life total of -10 becomes -20."
+    },
+    {
+      "oracle_id": "bfcdf563-c6e5-4a54-bb63-4aba219b94e2",
+      "published_at": "2007-07-15",
+      "source": "wotc",
+      "comment": "If a Beacon is countered or doesn’t resolve, it’s put into its owner’s graveyard, not shuffled into the library."
+    },
+    {
+      "oracle_id": "bfcdf563-c6e5-4a54-bb63-4aba219b94e2",
+      "published_at": "2007-07-15",
+      "source": "wotc",
+      "comment": "Beacon of Immortality’s effect counts as life gain (or life loss, if the life total was negative) for effects that trigger on or replace life gain (or life loss)."
+    }
+  ]
+}

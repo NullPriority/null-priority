@@ -24,6 +24,14 @@ fn matches_noncombat_opponent_damage_draw(text: &str) -> bool {
 }
 
 #[pyfunction]
+fn matches_one_or_more_combat_proliferate(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "whenever one or more creatures you control deal combat damage to one or more players, ",
+        "proliferate."
+    ))
+}
+
+#[pyfunction]
 fn noncombat_opponent_damage_draw_scope(program: &Bound<'_, PyAny>) -> PyResult<bool> {
     Ok(program.getattr("event")?.eq("damage.dealt")?
         && program.getattr("active_zone")?.eq("battlefield")?
@@ -47,9 +55,9 @@ fn noncombat_opponent_damage_draw_declared_version(
     Ok(version.is_exact_instance_of::<PyInt>() && version.eq(1)?)
 }
 
-#[pyfunction]
-fn committed_noncombat_opponent_damage_amount<'py>(
+fn committed_noncombat_amount<'py>(
     item: &Bound<'py, PyAny>,
+    allow_trigger_copy: bool,
 ) -> PyResult<Bound<'py, PyAny>> {
     let invalid = || {
         PyValueError::new_err(
@@ -69,7 +77,10 @@ fn committed_noncombat_opponent_damage_amount<'py>(
     let combat = field(&context, "combat")?;
     let copied = live_reference(&field(&context, "copied_from_stack")?);
     let amount = field(&context, "amount")?;
-    if !item.getattr("kind")?.eq("triggered_ability")?
+    let kind = item.getattr("kind")?;
+    let permitted = kind.eq("triggered_ability")?
+        || (allow_trigger_copy && copied && kind.eq("triggered_ability_copy")?);
+    if !permitted
         || item.getattr("targets")?.is_truthy()?
         || !underway.is_exact_instance_of::<PyBool>()
         || !underway.is_truthy()?
@@ -90,7 +101,53 @@ fn committed_noncombat_opponent_damage_amount<'py>(
     Ok(amount)
 }
 
+#[pyfunction]
+fn matches_source_entry_nonbasic_land_damage(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "When this creature enters, it deals damage to each player equal to the number of ",
+        "nonbasic lands that player controls."
+    ))
+}
+
+#[pyfunction]
+fn committed_noncombat_opponent_damage_amount<'py>(
+    item: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    committed_noncombat_amount(item, false)
+}
+
+#[pyfunction]
+fn committed_noncombat_opponent_impulse_damage_amount<'py>(
+    item: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
+    committed_noncombat_amount(item, true)
+}
+
+#[pyfunction]
+fn matches_noncombat_opponent_damage_impulse(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "whenever a source you control deals noncombat damage to an opponent, ",
+        "you may exile that many cards from the top of your library. you may play those cards this turn."
+    ))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        matches_one_or_more_combat_proliferate,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        matches_noncombat_opponent_damage_impulse,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        committed_noncombat_opponent_impulse_damage_amount,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        matches_source_entry_nonbasic_land_damage,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         matches_noncombat_opponent_damage_draw,
         module

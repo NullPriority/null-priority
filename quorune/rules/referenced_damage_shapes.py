@@ -13,6 +13,32 @@ from .event_subscriptions import (
 )
 
 
+ENTRY_DINOSAUR_DAMAGE_FIELD = "entry_damage_dinosaur_source_power"
+_OTHER_CONTROLLED_CREATURE_ENTRY = {"all": [
+    {"field": "controller", "op": "eq", "value": "$source.controller"},
+    {"field": "card", "op": "ne", "value": "$source.ref"},
+]}
+
+
+def entry_dinosaur_damage_effect():
+    return {"op": "damage", "source": "$source", "target": EVENT_ENTRY_OBJECT,
+            "amount": 2, ENTRY_DINOSAUR_DAMAGE_FIELD: 1}
+
+
+def entry_dinosaur_damage_followup(events):
+    from ..replacement.immutable import FrozenMap
+    from .committed_quantity_followups import CommittedQuantityFollowup
+
+    if not any(event.was_dealt and "dinosaur" in event.target_subtypes for event in events):
+        return CommittedQuantityFollowup(())
+    result = {
+        "op": "apply_source_characteristics_until_end_of_turn", "card": "$source.zone_object",
+        "set_card_types": None, "set_subtypes": None, "set_colors": None,
+        "base_power": None, "base_toughness": None, "power": 2, "toughness": 0, "keywords": [],
+    }
+    return CommittedQuantityFollowup((FrozenMap(result),))
+
+
 def referenced_damage_kind(value):
     if value in (EVENT_ENTRY_OBJECT,'$event.permanent_object'):return 'event'
     if isinstance(value,Mapping) and value.get('kind')=='source_attachment':
@@ -29,6 +55,13 @@ def referenced_damage_kind(value):
 
 def referenced_damage_dependencies(effect):
     if not isinstance(effect,Mapping) or effect.get('op')!='damage':return ()
+    if ENTRY_DINOSAUR_DAMAGE_FIELD in effect:
+        if (dict(effect) != entry_dinosaur_damage_effect() or type(effect["amount"]) is not int
+                or type(effect[ENTRY_DINOSAUR_DAMAGE_FIELD]) is not int):
+            raise ValueError("The committed Dinosaur damage result requires the exact entrant and fixed source effect")
+        return (*referenced_damage_dependencies({key: value for key, value in effect.items()
+                                                 if key != ENTRY_DINOSAUR_DAMAGE_FIELD}),
+                "continuous.resolution.fixed_characteristics_until_end_of_turn")
     kind=referenced_damage_kind(effect.get('target'))
     if kind is None:return ()
     if (set(effect)!={'op','source','target','amount'} or effect['source']!='$source'
@@ -71,6 +104,13 @@ def referenced_damage_runtime_dependencies(program):
         if isinstance(value,Mapping):
             dependencies=referenced_damage_dependencies(value)
             if dependencies:
+                if ENTRY_DINOSAUR_DAMAGE_FIELD in value and (
+                    program.event != "creature.enter"
+                    or stable_json(program.event_condition) != stable_json(_OTHER_CONTROLLED_CREATURE_ENTRY)
+                    or program.target_schema is not None or program.cost_schema is not None
+                    or program.handlers or tuple(program.effects) != (entry_dinosaur_damage_effect(),)
+                ):
+                    raise ValueError("Dinosaur damage follow-up requires the original other controlled creature entry")
                 if program.active_zone!='battlefield':raise ValueError('Referenced damage requires its battlefield source')
                 if value['target']==EVENT_ENTRY_OBJECT and program.event not in {'creature.enter','permanent.enter'}:
                     raise ValueError('Entry damage recipient requires a creature-entry occurrence')

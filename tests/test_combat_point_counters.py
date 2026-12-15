@@ -255,7 +255,10 @@ class NestManaAndSacrificedCounterTests(InheritedNativeFixture, unittest.TestCas
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "nest-mana-and-sacrificed-counters.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/nest-mana-sacrificed-counter-cards.json"], path)
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([fixtures / "nest-mana-sacrificed-counter-cards.json",
+                                fixtures / "revel-treasure-upkeep-cards.json",
+                                fixtures / "ability-source-counter-cards.json"], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         commander = "Isamaru, Hound of Konda"
@@ -287,6 +290,94 @@ class NestManaAndSacrificedCounterTests(InheritedNativeFixture, unittest.TestCas
     def submit_doll(self, game, action, **fields):
         result = game.act("pilot:A", {"action_id": action, **fields})
         self.assertTrue(result.ok, result.summary)
+
+    def stockpile_action(self, game, stockpile, *, sacrifice):
+        ability, = (ability for ability in game.engine._activated_abilities(game.state.cards[stockpile.object_id])
+                    if ability.mana_ability and ability.sacrifice_source is sacrifice)
+        action_id = f"activate:{stockpile.ref}:{ability.ability_id}"
+        self.assertTrue(any(row["id"] == action_id for row in self.doll_actions(game, stockpile)))
+        return action_id
+
+    def test_stockpile_ordinary_and_automatic_mana_share_the_stash_replacement_and_replay(self):
+        for automatic in (False, True):
+            with self.subTest(automatic=automatic):
+                game = self.session(122605301 + int(automatic))
+                stockpile = self.add(game.engine, "Glittering Stockpile")
+                stockpile.counters["charge"] = 2
+                untap = self.add(game.engine, "Twiddle", zone="hand")
+                shock = self.add(game.engine, "Shock", zone="hand")
+                self.assert_closed(game, stockpile)
+                for index in range(2):
+                    doubler = self.add(game.engine, "Doubling Season", ref=f"stash-doubler-{index}")
+                    self.assert_closed(game, doubler)
+                self.start(game, mana={"U": 1})
+                if automatic:
+                    self.cast_for(game, "A", shock, ["B"])
+                else:
+                    self.submit_doll(game, self.stockpile_action(game, stockpile, sacrifice=False))
+                self.assertEqual("replacement.order", game.state.pending_decision.kind)
+                self.assertFalse(game.state.cards[stockpile.object_id].tapped)
+                self.assertEqual({"charge": 2}, game.state.cards[stockpile.object_id].counters)
+                self.assertEqual(0, game.state.players["A"].mana_pool["R"])
+                game = self.replay(game, load=True)
+                selection = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"][0]["id"]
+                before = authoritative_state_hash(game.state)
+                wrong_player = game.act("pilot:B", {"action_id": "choose", "replacement": selection})
+                self.assertFalse(wrong_player.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.submit_doll(game, "choose", replacement=selection)
+                current = game.state.cards[stockpile.object_id]
+                self.assertTrue(current.tapped)
+                self.assertEqual({"charge": 2, "stash": 4}, current.counters)
+                self.assertEqual(0 if automatic else 1, game.state.players["A"].mana_pool["R"])
+                if automatic:
+                    self.assertEqual("stack", game.state.cards[shock.object_id].zone)
+                    self.resolve_top(game)
+                    self.assertEqual(38, game.state.players["B"].life)
+                self.cast(game, "A", untap, [stockpile.ref])
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self.submit_doll(game, "choose", choice="untap")
+                action = self.stockpile_action(game, stockpile, sacrifice=True)
+                before = authoritative_state_hash(game.state)
+                forged = game.act("pilot:A", {"action_id": action, "mana_output": {"G": 6}})
+                self.assertFalse(forged.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.submit_doll(game, action, mana_output={"G": 4})
+                self.assertEqual("graveyard", game.state.cards[stockpile.object_id].zone)
+                self.assertEqual(4, game.state.players["A"].mana_pool["G"])
+                self.replay(game, load=True)
+
+    def test_stockpile_mana_requires_the_exact_unmodified_tap_shape(self):
+        from quorune.fixed_mana_results import FIXED_MANA_STASH_COUNTER_CAPABILITY
+
+        card = self.db.lookup("Glittering Stockpile", fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(card, **profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        stash, = (node for face in ir.faces for node in face.nodes
+                  if FIXED_MANA_STASH_COUNTER_CAPABILITY in node.capability_dependencies)
+        self.assertEqual("stash", stash.handlers[0]["ability"]["result"]["counter_name"])
+        report, semantics = register_card(self.db, self.registry, card.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        activation, = (program for program in semantics.programs_for_oracle(card.oracle_id)
+                       if FIXED_MANA_STASH_COUNTER_CAPABILITY in program.capability_dependencies)
+        dependencies = tuple(cap for cap in activation.capability_dependencies if cap != FIXED_MANA_STASH_COUNTER_CAPABILITY)
+        changed = replace(activation, capability_dependencies=dependencies,
+                          capability_closure=self.registry.closure(dependencies, profile=PROFILE).to_dict())
+        self.assertFalse(bind_semantic_program_runtime(changed, capability_registry=self.registry, profile=PROFILE)["strict"])
+        for old, new in (("Add {R}.", "Add {G}."),
+                         ("a stash counter on this artifact", "two stash counters on this artifact")):
+            changed = replace(card, oracle_text=card.oracle_text.replace(old, new, 1))
+            with self.subTest(new=new):
+                self.assertNotEqual("exact", compile_oracle_card(changed, **profile).status)
+        targeted = replace(card, oracle_text=card.oracle_text.replace("on this artifact", "on target artifact", 1))
+        target_ir = compile_oracle_card(targeted, **profile)
+        self.assertEqual("exact", target_ir.status, target_ir.material_residuals)
+        ability, = (node for face in target_ir.faces for node in face.nodes if node.kind == "activated_ability")
+        self.assertEqual(["artifact"], ability.target_schema["types_any"])
+        self.assertNotIn(FIXED_MANA_STASH_COUNTER_CAPABILITY, ability.capability_dependencies)
+        with patch("quorune.fixed_mana_abilities.native.native_mana_counter_result_parts", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(card, **profile).status)
 
     def assert_spiders(self, game, count):
         spiders = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]

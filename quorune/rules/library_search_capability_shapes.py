@@ -42,7 +42,7 @@ from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 
 
 _SELECTOR_FIELDS = frozenset(
-    {"types", "types_any", "subtypes_any", "supertypes", "colors_any"}
+    {"types", "types_any", "subtypes", "subtypes_any", "supertypes", "colors_any"}
 )
 _PERMANENT_TYPES = frozenset(
     {"artifact", "battle", "creature", "enchantment", "land", "planeswalker"}
@@ -58,6 +58,7 @@ _FIXED_TYPECYCLING_SELECTORS = (
     {"types": ["artifact", "land"]},
     {"subtypes_any": ["wizard"]},
     {"subtypes_any": ["sliver"]},
+    {"subtypes_any": ["halfling"]},
 )
 
 
@@ -118,6 +119,10 @@ def fixed_counted_library_search_node_capabilities(
 
     if BOUND_FIELD in effects[0]:
         return black_devotion_search_capabilities(effects[0], target_schema)
+    from .controlled_land_mana_value_search import FIELD as CONTROLLED_LAND_CAP, controlled_land_mana_value_capabilities
+
+    if CONTROLLED_LAND_CAP in effects[0]:
+        return controlled_land_mana_value_capabilities(effects[0], target_schema)
     if effects[0].get("schema_version") == TARGET_NAME_LIBRARY_SEARCH_VERSION:
         try:
             spec = TargetNameLibrarySearchSpec.from_effect(effects[0])
@@ -196,9 +201,7 @@ def fixed_counted_library_search_node_capabilities(
 
         return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, SHARED_LAND_TYPE_SEARCH_CAPABILITY)
     if template.different_names:
-        from ..library_search_model import DIFFERENT_NAME_CREATURE_SEARCH_CAPABILITY
-
-        return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, DIFFERENT_NAME_CREATURE_SEARCH_CAPABILITY)
+        return counted_search_bound_dependencies(effects[0])
     return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID,)
 
 
@@ -221,6 +224,7 @@ def _query(
             zones=("library",),
             types_all=tuple(selector.get("types") or ()),
             types_any=tuple(selector.get("types_any") or ()),
+            subtypes_all=tuple(selector.get("subtypes") or ()),
             subtypes_any=tuple(selector.get("subtypes_any") or ()),
             supertypes_all=tuple(selector.get("supertypes") or ()),
             colors_any=tuple(selector.get("colors_any") or ()),
@@ -230,6 +234,7 @@ def _query(
     if not (
         query.types_all
         or query.types_any
+        or query.subtypes_all
         or query.subtypes_any
         or query.supertypes_all
         or query.colors_any
@@ -417,12 +422,11 @@ def creature_stat_library_search_runtime_dependencies(program):
     ):
         return ()
     if (
-        (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
-        or program.target_schema is not None or program.cost_schema is not None
-        or program.event_condition is not None or program.trigger_limit is not None
-        or program.handlers or len(program.effects) != 1
+        program.active_zone != "battlefield" or program.target_schema is not None
+        or program.cost_schema is not None or program.event_condition is not None
+        or program.trigger_limit is not None or program.handlers or len(program.effects) != 1
     ):
-        raise ValueError("Creature stat search requires its exact untargeted source-entry trigger")
+        raise ValueError("Creature stat search requires its exact untargeted battlefield trigger")
     effect = program.effects[0]
     optional = effect.get("op") == "offer_optional_effect"
     if optional:
@@ -434,8 +438,13 @@ def creature_stat_library_search_runtime_dependencies(program):
             raise ValueError("The original resolving controller may accept the creature stat search")
         effect = children[0]
     spec = QualifiedLibrarySearchSpec.from_effect(effect)
-    if spec.stat_bound is None or optional != (spec.stat_bound.characteristic is TargetNumericCharacteristic.TOUGHNESS):
-        raise ValueError("Creature stat search requires its originally printed optional or mandatory instruction")
+    if spec.stat_bound is None:
+        raise ValueError("Creature stat search requires its inclusive numeric predicate")
+    characteristic = spec.stat_bound.characteristic
+    expected_event = ("creature.dies.self" if characteristic is TargetNumericCharacteristic.POWER_OR_TOUGHNESS
+                      else "permanent.enter.self")
+    if program.event != expected_event or optional != (characteristic is TargetNumericCharacteristic.TOUGHNESS):
+        raise ValueError("Creature stat search requires its printed occurrence and optionality")
     return (
         *spec.capabilities(), "trigger.event.normalized_zone_change",
         *(("effect.choice.optional_fixed",) if optional else ()),
@@ -456,7 +465,10 @@ def fixed_library_search_node_capabilities(
     from .dragon_graveyard_search_copy import dragon_graveyard_copy_search_node_capabilities
 
     from .targeted_search_round import target_pair_search_node_capabilities, target_player_search_node_capabilities
+    from .snow_mana_search_life import node_dependencies as snow_search_life_dependencies
 
+    if snow_search_life := snow_search_life_dependencies(effects, target_schema, mechanic_ids):
+        return snow_search_life
     if target_player := target_player_search_node_capabilities(
         effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
     ):
@@ -465,6 +477,9 @@ def fixed_library_search_node_capabilities(
         effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
     ):
         return target_pair
+    from .search_source_counter import node_dependencies as search_counter_dependencies
+    if counter_search := search_counter_dependencies(effects, target_schema, mechanic_ids):
+        return counter_search
     if dragon_search := dragon_graveyard_copy_search_node_capabilities(
         effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
     ):

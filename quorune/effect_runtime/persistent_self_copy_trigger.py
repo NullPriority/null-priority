@@ -7,6 +7,7 @@ from ..entry_results import record_persistent_copy
 from ..errors import GameRuleError
 from ..rules.persistent_public_copy import persistent_public_copy_values
 from ..rules.persistent_self_copy_trigger import (
+    NAMED_DINOSAUR_SELF_COPY_VERSION, PERSISTENT_SELF_COPY_TRIGGER_FIELD,
     is_closed_persistent_self_copy_trigger, validate_self_copy_upkeep_instruction,
 )
 from ..token_copy_recipes import TokenCopyExceptionSpec
@@ -19,7 +20,8 @@ def apply_persistent_self_copy_trigger(host, effect, *, actor, reason):
         validate_self_copy_upkeep_instruction(effect, resolved=True)
     except ValueError as exc:
         raise GameRuleError(str(exc)) from exc
-    resolved = resolving_persistent_copy_source(host, effect, actor=actor, kind="triggered_ability")
+    named = effect[PERSISTENT_SELF_COPY_TRIGGER_FIELD] == NAMED_DINOSAUR_SELF_COPY_VERSION
+    resolved = resolving_persistent_copy_source(host, effect, actor=actor, kind="triggered_ability", allow_copy=named)
     if resolved is None:
         return None
     item, source = resolved
@@ -39,6 +41,11 @@ def apply_persistent_self_copy_trigger(host, effect, *, actor, reason):
         ability_fragment_to_dict(grant), ability_fragment_to_dict(current_ability),
     ))
     values = persistent_public_copy_values(host, model, recipient=source, exception=exception)
+    if named:
+        original, = program.effects[0]["effects"]
+        if original.get("name") != effect["name"]:
+            raise GameRuleError("Self-copy lost its printed name exception")
+        values["name"] = effect["name"]
     record_persistent_copy(source, values, host=host)
     host._log(actor, "permanent.copy", f"{source.ref} became a copy of {model.ref}.",
               {"source": source.ref, "target": model.ref, "reason": reason},

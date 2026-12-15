@@ -129,6 +129,9 @@ def _rows(state: GameState) -> tuple[OptionalUntapSubject, ...]:
 
 
 def begin_optional_untap_choice(host: Any, plan: UntapStepPlan, waiting_triggers: list[StackItem]) -> bool:
+    from .rules.untap_type_choices import begin_type_choices
+    if host.state.config.auto_untap and begin_type_choices(host, waiting_triggers):
+        return True
     if plan.selection_limits:
         from .untap_selection import begin_limited_untap_choice
         return begin_limited_untap_choice(host,plan,waiting_triggers)
@@ -160,6 +163,9 @@ def begin_optional_untap_choice(host: Any, plan: UntapStepPlan, waiting_triggers
 
 
 def complete_optional_untap_choice(host: Any, decision: Any) -> None:
+    if 'untap_types' in decision.continuation:
+        from .rules.untap_type_choices import complete_type_choices
+        return complete_type_choices(host, decision)
     if 'untap_selection' in decision.continuation:
         from .untap_selection import complete_limited_untap_choice
         return complete_limited_untap_choice(host,decision)

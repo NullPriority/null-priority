@@ -11,6 +11,7 @@ import re
 from ..attachment_references import AttachmentReferenceKind, AttachmentReferenceSpec
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
 from ..object_predicate import ObjectQuerySpec, object_query_capabilities
+from ..native_rules import native
 from ..qualified_attack_model import ATTACK_CHARACTERISTIC_RESULT_CAPABILITY
 from ..replacement.immutable import thaw_value
 from ..resolution_characteristic_model import CHARACTERISTIC_OPERATION
@@ -39,18 +40,23 @@ class FixedStatMultiplier:
     stat: MultipliedStat
     grant_first_strike: bool = False
     grant_trample: bool = False
+    grant_vigilance: bool = False
 
     def __post_init__(self):
         if type(self.factor) is not int or self.factor not in (2, 3) or not isinstance(self.stat, MultipliedStat):
             raise ValueError("A fixed stat multiplier requires a closed factor and characteristic")
-        if type(self.grant_first_strike) is not bool or type(self.grant_trample) is not bool:
+        if any(type(flag) is not bool for flag in (self.grant_first_strike, self.grant_trample, self.grant_vigilance)):
             raise ValueError("A fixed stat multiplier keyword grant must be boolean")
-        if self.grant_trample and (self.grant_first_strike or self.factor != 2 or self.stat is not MultipliedStat.BOTH):
-            raise ValueError("The trample rider requires its exact power and toughness doubling")
+        self._validate_keyword()
+
+    def _validate_keyword(self):
+        return native.native_stat_multiplier_keyword(
+            self.factor, self.stat.value, self.grant_first_strike, self.grant_trample, self.grant_vigilance,
+        )
 
     @property
     def granted_keyword(self):
-        return "First Strike" if self.grant_first_strike else "Trample" if self.grant_trample else None
+        return self._validate_keyword()
 
     def delta(self, power: int | None, toughness: int | None) -> tuple[int, int]:
         if any(value is not None and type(value) is not int for value in (power, toughness)):
@@ -70,16 +76,19 @@ def decode_fixed_stat_multiplier(effect, *, controller: str | None = None):
     fields = {"op", "schema_version", "factor", "stat"}
     if not is_fixed_stat_multiplier(effect) or type(effect["schema_version"]) is not int:
         raise ValueError("Fixed stat multiplier version is malformed")
-    riders = {"grant_first_strike", "grant_trample"} & effect.keys()
+    riders = {"grant_first_strike", "grant_trample", "grant_vigilance"} & effect.keys()
     if any(effect[rider] is not True for rider in riders):
         raise ValueError("A combined stat result grants the fixed keyword or omits the field")
     fields.update(riders)
     try:
         spec = FixedStatMultiplier(effect["factor"], MultipliedStat(effect["stat"]),
-                                  "grant_first_strike" in riders, "grant_trample" in riders)
+                                  "grant_first_strike" in riders, "grant_trample" in riders,
+                                  "grant_vigilance" in riders)
     except KeyError as exc:
         raise ValueError("Fixed stat multiplier fields are incomplete") from exc
     if set(effect) == fields | {"card"}:
+        if spec.grant_vigilance:
+            raise ValueError("The vigilance result requires the whole controlled other-creature set")
         ref = effect["card"]
         if controller is not None and (ref is None or type(ref) is str and ref and not ref.startswith("$")):
             return spec, ref, False
@@ -91,13 +100,15 @@ def decode_fixed_stat_multiplier(effect, *, controller: str | None = None):
             if not riders and isinstance(ref, Mapping) and AttachmentReferenceSpec.from_dict(ref) == EQUIPPED_MULTIPLIER_RECIPIENT:
                 return spec, EQUIPPED_MULTIPLIER_RECIPIENT, False
         raise ValueError("Fixed stat multiplier has an unbound recipient")
-    if riders or set(effect) != fields | {"predicate", "exclude_source"} or type(effect["exclude_source"]) is not bool:
+    if riders - {"grant_vigilance"} or set(effect) != fields | {"predicate", "exclude_source"} or type(effect["exclude_source"]) is not bool:
         raise ValueError("Fixed stat multiplier selection fields are closed")
     query = ObjectQuerySpec.from_dict(effect["predicate"])
     expected = ObjectQuerySpec(zones=("battlefield",), controller=controller or "$controller",
         types_all=("creature",), subtypes_all=query.subtypes_all)
     if len(query.subtypes_all) > 1 or query != expected or thaw_value(effect["predicate"]) != expected.to_dict():
         raise ValueError("Fixed stat multiplier requires one controlled battlefield creature set")
+    if spec.grant_vigilance and (not effect["exclude_source"] or query.subtypes_all):
+        raise ValueError("The vigilance result requires the whole controlled other-creature set")
     return spec, query, effect["exclude_source"]
 
 
@@ -107,6 +118,8 @@ def fixed_stat_multiplier_runtime_dependencies(effect, *, target_schema):
     if spec.granted_keyword:
         required.update(FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES[spec.granted_keyword])
     if isinstance(subject, ObjectQuerySpec):
+        if spec.grant_vigilance and target_schema is not None:
+            raise ValueError("The vigilance result cannot introduce targets")
         required.update(object_query_capabilities(subject))
     elif isinstance(subject, AttachmentReferenceSpec):
         required.add("attachment.reference.current_or_lki")

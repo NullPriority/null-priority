@@ -48,7 +48,8 @@ def validate_public_trigger_metadata(binding):
 
 
 _PUBLIC_DAMAGE_TRIGGER = re.compile(
-    r"^Whenever (?P<subject>"
+    r"^When(?:ever)? (?P<subject>"
+    r"a creature you control with (?:deathtouch|shadow)|a historic creature you control|"
     r"a creature you control|an artifact creature you control|"
     r"a [A-Z][A-Za-z'-]* you control|"
     r"[A-Z][A-Za-z', -]+) "
@@ -86,13 +87,8 @@ def _anywhere_graveyard_spec(material_line):
     return _spec('card.enter_graveyard', ANYWHERE_GRAVEYARD_VARIANT, match['body'],
         'fixed-counter-public-anywhere-graveyard-trigger-v1', 'trigger-event-normalized-zone-change',
         condition={'all': conditions}, capabilities=(ANYWHERE_GRAVEYARD_CAPABILITY,))
-_OPPONENT_LIBRARY_EXILE_PLAY_TRIGGER = re.compile(
-    r"^Whenever a spell or ability you control causes one or more cards "
-    r"to be exiled from an opponent['’]s library, (?P<body>.+)$",
-    re.IGNORECASE,
-)
 _PUBLIC_BLOCK_TRIGGER = re.compile(
-    r"^(?:When|Whenever) (?P<subject>this creature|a creature(?: you control(?: with defender)?)?) "
+    r"^(?:When|Whenever) (?P<subject>this creature|enchanted creature|a creature(?: you control(?: with defender)?)?) "
     r"(?P<event>blocks|becomes blocked)"
     r"(?P<blocked> a creature with flying| by a creature)?, (?P<body>.+)$",
     re.IGNORECASE,
@@ -329,6 +325,21 @@ def _public_spell_action_spec(
                     "value": ["$source.ref"],
                 },
             ),
+        )
+    from ..native_rules import native
+    from ..rules.event_player_result_shapes import opponent_spell_action_condition
+
+    if excluded := native.native_excluded_color_cast_loss(material_line):
+        return _spec(
+            "spell.cast", "excluded_color_cast_player", "that player loses 1 life.",
+            "fixed-counter-excluded-color-cast-loss-v1", "trigger-event-normalized-spell-cast",
+            condition={"not": {"field": "colors", "op": "contains_any", "value": [excluded]}},
+        )
+    if native.native_opponent_spell_action_loss(material_line):
+        return _spec(
+            "spell.cast_or_copy", "opponent_instant_or_sorcery_action", "they lose 1 life.",
+            "fixed-counter-magecraft-spell-action-trigger-v1", "trigger-event-normalized-spell-action",
+            condition=opponent_spell_action_condition(),
         )
     magecraft = _MAGECRAFT_TRIGGER.fullmatch(material_line)
     if magecraft is not None:
@@ -727,6 +738,27 @@ def _named_source_graveyard_spec(
 def _attachment_attack_or_damage_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    from ..native_rules import native
+
+    blocked = native.native_equipped_block_pair_optional_draw_body(material_line)
+    if blocked is not None:
+        return _spec(
+            "creature.becomes_blocked_by", "equipped_creature_blocked_pair", blocked,
+            "fixed-equipped-creature-block-pair-trigger-v1", "trigger-event-normalized-public-action",
+            condition={"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"},
+            capabilities=("attachment.reference.current_or_lki",),
+        )
+    if native.native_self_or_enchanted_attack_loss(material_line):
+        return _spec(
+            "creature.attacks", "public_attack_source_or_enchanted_creature",
+            "defending player loses 2 life.", "fixed-counter-source-or-enchanted-attack-loss-v1",
+            "trigger-event-normalized-public-action",
+            condition={"any": [
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"},
+            ]},
+            capabilities=("attachment.reference.current_or_lki",),
+        )
     attack = _ATTACHMENT_ATTACK_TRIGGER.fullmatch(material_line)
     if attack is not None:
         return _spec(
@@ -795,7 +827,12 @@ def _attachment_death_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
     from .enchanted_departure_return_templates import enchanted_departure_return_binding
+    from ..native_rules import native
+    from ..rules.equipped_death_counters import BODY, DEPENDENCIES, TEMPLATE, VARIANT, equipped_death_condition
 
+    if native.native_equipped_death_counter_text(material_line):
+        return _spec("creature.dies", VARIANT, BODY, TEMPLATE, "trigger-event-normalized-zone-change",
+                     condition=equipped_death_condition(), capabilities=DEPENDENCIES)
     if linked := enchanted_departure_return_binding(material_line):
         return linked
     graveyard=re.fullmatch(r'(?:When|Whenever) enchanted (?P<type>artifact|creature|enchantment|land|permanent) is put into a graveyard(?: from the battlefield)?, (?P<body>.+)',material_line,re.I)
@@ -880,6 +917,25 @@ def _controlled_zone_departure_spec(
 def _controlled_entry_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    artifact_or_vehicle = re.fullmatch(
+        r"Whenever another nontoken artifact creature or Vehicle you control enters, (?P<body>.+)",
+        material_line, re.I,
+    )
+    if artifact_or_vehicle is not None:
+        from ..rules.paid_entrant_artifact_copy import entry_condition
+
+        return _spec(
+            "permanent.enter", "other_controlled_nontoken_artifact_creature_or_vehicle_enters",
+            artifact_or_vehicle["body"], "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition={"all": [*entry_condition()["all"], {"any": [
+                {"all": [
+                    {"field": "types", "op": "contains_any", "value": ["artifact"]},
+                    {"field": "types", "op": "contains_any", "value": ["creature"]},
+                ]},
+                {"field": "subtypes", "op": "contains_any", "value": ["vehicle"]},
+            ]}]},
+        )
     small = _SMALL_CREATURE_ENTRY_TRIGGER.fullmatch(material_line)
     if small is not None:
         return _spec(
@@ -985,6 +1041,14 @@ def _public_zone_spec(
     *,
     card_name: str | None,
 ) -> FixedPublicEventBindingSpec | None:
+    from ..native_rules import native
+
+    if native.native_graveyard_land_life_loss(material_line):
+        return _spec(
+            "permanent.enter.self", "source_graveyard_land_entry", "you lose 2 life.",
+            "source-graveyard-land-entry-loss-v1", "trigger-event-normalized-zone-change",
+            condition={"field": "from", "op": "eq", "value": "graveyard"},
+        )
     from .owned_subtype_turn_death import owned_subtype_turn_death_binding
     if owned_death := owned_subtype_turn_death_binding(material_line):
         return owned_death
@@ -1024,6 +1088,17 @@ def _damage_subject_condition(
     card_name: str | None,
 ) -> Mapping[str, Any] | None:
     controller = {"field": "source_controller", "op": "eq", "value": "$source.controller"}
+    if subject in {"a creature you control with shadow", "a creature you control with deathtouch",
+                   "a historic creature you control"}:
+        if subject == "a historic creature you control":
+            quality = {"any": [
+                {"field": "source_supertypes", "op": "contains_any", "value": ["legendary"]},
+                {"field": "source_types", "op": "contains_any", "value": ["artifact"]},
+                {"field": "source_subtypes", "op": "contains_any", "value": ["saga"]},
+            ]}
+        else:
+            quality = {"field": "source_keywords", "op": "contains_any", "value": [subject.split()[-1]]}
+        return _all_conditions(controller, {"field": "source_types", "op": "contains_any", "value": ["creature"]}, quality)
     if subject in {"a creature you control", "an artifact creature you control"}:
         return _all_conditions(
             controller,
@@ -1054,7 +1129,23 @@ def _public_damage_spec(
     *,
     card_name: str | None,
 ) -> FixedPublicEventBindingSpec | None:
-    from ..rules.combat_recipient_goad import combat_recipient_condition
+    from ..rules.combat_recipient_goad import (
+        CombatRecipientGoad, combat_recipient_condition, equipment_combat_recipient_condition,
+    )
+
+    if draw_condition := CombatRecipientGoad.equipment_draw_condition(material_line):
+        return _spec(
+            "damage.dealt", "self_or_equipped_creature_combat_draw",
+            "draw a card.", "fixed-counter-public-damage-trigger-v1",
+            "trigger-event-normalized-damage", condition=draw_condition,
+            capabilities=("attachment.reference.current_or_lki",),
+        )
+    if equipment_condition := equipment_combat_recipient_condition(material_line):
+        return _spec(
+            "damage.dealt", "self_or_equipped_creature_combat_recipient_goad",
+            "goad each creature that player controls.", "fixed-counter-public-damage-trigger-v1",
+            "trigger-event-normalized-damage", condition=equipment_condition,
+        )
 
     recipient_goad = re.fullmatch(
         r"Whenever a creature you control deals combat damage to a player, (?P<body>goad each creature that player controls[.])",
@@ -1078,6 +1169,17 @@ def _public_damage_spec(
             "damage.dealt", COMMANDER_COMBAT_DAMAGE_RESULT, commander["body"],
             COMMANDER_COMBAT_DAMAGE_BINDING, "trigger-event-normalized-damage",
             condition=commander_combat_damage_condition(),
+        )
+    from ..native_rules import native
+
+    if native.DamageEventBindings.is_source_combat_damage_other_opponents_text(" ".join(material_line.split())):
+        from ..rules.event_damage_sources import (
+            SELF_COMBAT_DAMAGE_BINDING, SELF_COMBAT_DAMAGE_RESULT, self_combat_damage_condition,
+        )
+
+        return _spec(
+            "damage.dealt", SELF_COMBAT_DAMAGE_RESULT, material_line.split(",", 1)[1].strip(),
+            SELF_COMBAT_DAMAGE_BINDING, "trigger-event-normalized-damage", condition=self_combat_damage_condition(),
         )
     if grouped := controlled_subtype_damage_binding_parts(material_line):
         event, variant, body, template, mechanic, condition = grouped
@@ -1135,7 +1237,16 @@ def _public_block_spec(material_line: str) -> FixedPublicEventBindingSpec | None
     subject = " ".join(match.group("subject").casefold().split())
     event = match.group("event").casefold()
     blocked_text = str(match.group("blocked") or "").casefold()
-    if (subject == "a creature you control" and (event != "becomes blocked" or blocked_text)
+    if subject == "enchanted creature":
+        if event != "blocks" or blocked_text:
+            return None
+        return _spec(
+            "creature.blocks", "enchanted_creature_blocks", match["body"],
+            "fixed-counter-public-block-trigger-v1", "trigger-event-normalized-public-action",
+            condition={"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"},
+            capabilities=("attachment.reference.current_or_lki",),
+        )
+    if (subject == "a creature you control" and blocked_text
         or subject == "a creature" and (event != "blocks" or blocked_text)):
         return None
     blocked_flying = blocked_text == " a creature with flying"
@@ -1313,6 +1424,17 @@ def _public_misc_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
             "card.drawn", "any_player_card_draw_damage", any_draw_damage["body"],
             "fixed-counter-any-player-card-draw-damage-v1", "trigger-event-normalized-card-draw",
         )
+    from ..native_rules import native
+
+    if attached := native.native_attached_player_draw_result(material_line):
+        from ..rules.attached_player_draw import ATTACHMENT, attached_draw_condition
+
+        body, opponent_only = attached
+        return _spec(
+            "card.drawn", "attached_player_card_draw", body,
+            "fixed-counter-attached-player-draw-v1", "trigger-event-normalized-card-draw",
+            condition=attached_draw_condition(opponent_only=opponent_only), capabilities=(ATTACHMENT,),
+        )
     opponent_draw = _OPPONENT_CARD_DRAW_TRIGGER.fullmatch(material_line)
     if opponent_draw is not None:
         body = re.sub(
@@ -1423,34 +1545,6 @@ def _transform_into_spec(material_line, *, card_name):
     )
 
 
-def _opponent_library_exile_play_spec(
-    material_line: str,
-) -> FixedPublicEventBindingSpec | None:
-    match = _OPPONENT_LIBRARY_EXILE_PLAY_TRIGGER.fullmatch(material_line)
-    if match is None:
-        return None
-    from ..opponent_library_exile_model import (
-        OPPONENT_LIBRARY_EXILE_ACTOR_FIELD,
-        OPPONENT_LIBRARY_EXILE_EVENT,
-    )
-    from ..resolving_library_exile import OPPONENT_LIBRARY_EXILE_EVENT_CAPABILITY
-    from .opponent_library_exile_templates import OPPONENT_LIBRARY_EXILE_PLAY_VARIANT
-
-    return _spec(
-        OPPONENT_LIBRARY_EXILE_EVENT,
-        OPPONENT_LIBRARY_EXILE_PLAY_VARIANT,
-        match["body"],
-        "controlled-opponent-library-exile-play-trigger-v1",
-        "trigger-event-resolving-opponent-library-exile",
-        condition={
-            "field": OPPONENT_LIBRARY_EXILE_ACTOR_FIELD,
-            "op": "eq",
-            "value": "$source.controller",
-        },
-        capabilities=(OPPONENT_LIBRARY_EXILE_EVENT_CAPABILITY,),
-    )
-
-
 def fixed_public_event_binding_spec(
     material_line: str,
     *,
@@ -1459,6 +1553,7 @@ def fixed_public_event_binding_spec(
     from .blight_templates import opponent_blight_entry_spec
     from .crew_nodes import resolved_source_crew_spec
     from .event_player_results import attacking_death_binding
+    from .opponent_library_exile_templates import opponent_library_exile_play_spec
     from .qualified_attack_batches import controlled_commander_solo_attack_spec
 
     from .opposing_owner_entry_life import opposing_owner_entry_binding
@@ -1466,7 +1561,7 @@ def fixed_public_event_binding_spec(
     owned_entry = opposing_owner_entry_binding(material_line, spec=_spec)
     if owned_entry is not None:
         return owned_entry
-    exile_play = _opponent_library_exile_play_spec(material_line)
+    exile_play = opponent_library_exile_play_spec(material_line)
     if exile_play is not None:
         return exile_play
     from .source_counter_cast_binding import source_counter_cast_binding_spec

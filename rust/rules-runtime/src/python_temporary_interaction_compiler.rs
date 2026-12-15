@@ -710,6 +710,126 @@ pub(crate) struct TemporaryInteractionCompiler;
 #[pymethods]
 impl TemporaryInteractionCompiler {
     #[staticmethod]
+    fn optional_entry_group(py: Python<'_>, text: &str) -> PyResult<Option<String>> {
+        let Some(matched) = full(
+            py,
+            r"You may have (([A-Za-z]+) creatures you control (?:gain [A-Za-z]+(?: [A-Za-z]+)?|get [+-][0-9]+/[+-][0-9]+) until end of turn\.)",
+            text,
+        )?
+        else {
+            return Ok(None);
+        };
+        let subtype = call(
+            py,
+            "quorune.creature_subtypes",
+            "canonical_creature_subtype",
+            (matched.get_item(2)?,),
+            None,
+        )?;
+        if subtype.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(matched.get_item(1)?.extract()?))
+    }
+
+    #[staticmethod]
+    fn other_creature_stats<'py>(py: Python<'py>, text: &str, entry: bool) -> Optional<'py> {
+        let pattern = if entry {
+            r"other (?:([A-Za-z]+) )?creatures get ([+-][0-9]+)/([+-][0-9]+) until end of turn\.?"
+        } else {
+            r"All other creatures get ([+-][0-9]+)/([+-][0-9]+) until end of turn\.?"
+        };
+        let Some(matched) = full(py, pattern, text.trim())? else {
+            return Ok(None);
+        };
+        let mut subtype = py.None().into_bound(py);
+        if entry && !matched.get_item(1)?.is_none() {
+            subtype = call(
+                py,
+                "quorune.creature_subtypes",
+                "canonical_creature_subtype",
+                (matched.get_item(1)?,),
+                None,
+            )?;
+            if subtype.is_none() {
+                return Ok(None);
+            }
+        }
+        let index = 1 + usize::from(entry);
+        let power = call(py, "builtins", "int", (matched.get_item(index)?,), None)?;
+        let toughness = call(py, "builtins", "int", (matched.get_item(index + 1)?,), None)?;
+        if !power.is_truthy()? && !toughness.is_truthy()? {
+            return Ok(None);
+        }
+        Ok(Some(
+            (subtype, power, toughness).into_pyobject(py)?.into_any(),
+        ))
+    }
+
+    #[staticmethod]
+    fn countered_creature_double_strike_text(text: &str) -> bool {
+        text.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .eq_ignore_ascii_case(
+                "Creatures you control with counters on them gain double strike until end of turn.",
+            )
+    }
+
+    #[staticmethod]
+    fn controller_color_damage_protection_text(text: &str) -> bool {
+        let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        normalized.eq_ignore_ascii_case(concat!(
+            "You and permanents you control gain hexproof until end of turn. ",
+            "Prevent all damage that black and/or red sources would deal to creatures you control this turn.",
+        ))
+    }
+
+    #[staticmethod]
+    fn controlled_treefolk_and_forests_indestructible_text(text: &str) -> bool {
+        let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        normalized.eq_ignore_ascii_case("Treefolk and Forests you control gain indestructible")
+    }
+
+    #[staticmethod]
+    fn is_indestructible_damage_counter_grant(text: &str) -> bool {
+        text.eq_ignore_ascii_case(concat!(
+            "Until end of turn, target creature you control gains indestructible and ",
+            "\"Whenever this creature is dealt damage, put that many +1/+1 counters on it.\""
+        ))
+    }
+
+    #[staticmethod]
+    fn attached_stat_choice(material: &str) -> Option<((i16, i16), (i16, i16))> {
+        fn signed(value: &str) -> Option<i16> {
+            let digits = value.strip_prefix(['+', '-'])?;
+            if !matches!(digits.len(), 1 | 2) || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            value.parse().ok()
+        }
+        fn pair(value: &str) -> Option<(i16, i16)> {
+            let (power, toughness) = value.split_once('/')?;
+            let result = (signed(power)?, signed(toughness)?);
+            (result != (0, 0)).then_some(result)
+        }
+        let choices = material
+            .strip_prefix("enchanted creature gets ")?
+            .strip_suffix(" until end of turn.")?;
+        let (first, second) = choices.split_once(" or ")?;
+        let pair = (pair(first)?, pair(second)?);
+        (pair.0 != pair.1).then_some(pair)
+    }
+
+    #[staticmethod]
+    fn avatar_four_keyword_result_text(text: &str) -> bool {
+        text.split_whitespace().collect::<Vec<_>>().join(" ").eq_ignore_ascii_case(concat!(
+            "Until end of turn, target creature you control becomes an Avatar in addition to its other types ",
+            "and gains flying, first strike, lifelink, and hexproof."
+        ))
+    }
+
+    #[staticmethod]
     fn template_post_init(value: &Value<'_>) -> PyResult<()> {
         let py = value.py();
         if !truth(&value.getattr("_effects")?)? || !truth(&value.getattr("_mechanics")?)? {
@@ -746,6 +866,27 @@ impl TemporaryInteractionCompiler {
             ],
         )
     }
+    #[staticmethod]
+    fn controlled_creature_cast_x_base_text(text: &str) -> bool {
+        text.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .eq_ignore_ascii_case(
+                "Creatures you control have base power and toughness X/X until end of turn.",
+            )
+    }
+
+    #[staticmethod]
+    fn controlled_blue_artifact_addition_text(text: &str) -> bool {
+        text.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .eq_ignore_ascii_case(concat!(
+                "Until end of turn, target creature you control becomes a blue artifact ",
+                "in addition to its other colors and types."
+            ))
+    }
+
     #[staticmethod]
     fn linked_creature_subtype_stats_template<'py>(py: Python<'py>, text: &str) -> Optional<'py> {
         linked_stats(py, text)
@@ -788,6 +929,23 @@ impl TemporaryInteractionCompiler {
         }
         Ok(None)
     }
+    #[staticmethod]
+    fn loyalty_counter_subtype_keyword_text(text: &str) -> bool {
+        text.eq_ignore_ascii_case(concat!(
+            "Put two +1/+1 counters on target creature. ",
+            "It becomes an Angel in addition to its other types and gains flying."
+        ))
+    }
+
+    #[staticmethod]
+    fn loyalty_vampire_grant_counter_text(text: &str) -> bool {
+        let normalized = text.replace('’', "'");
+        normalized.eq_ignore_ascii_case(concat!(
+            "Target creature you control gains deathtouch and lifelink until end of turn. ",
+            "If it's a Vampire, put a +1/+1 counter on it."
+        ))
+    }
+
     #[staticmethod]
     fn restrict_context<'py>(
         record: &Value<'py>,

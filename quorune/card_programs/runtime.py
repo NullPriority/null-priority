@@ -275,6 +275,18 @@ class _FixedPublicStateSnapshotResolver:
         zone_value = public_zone_fact_value(self.state, source.controller, fact.value, condition.fact_parameter)
         if zone_value is not None:
             return zone_value
+        if fact is FixedPublicStateFact.CONTROLLER_LARGEST_CREATURE_TYPE_GROUP:
+            from collections import Counter
+            from ..shared_creature_type_model import canonical_creature_types
+
+            rows = self._controlled_battlefield(source.controller)
+            if rows is None:
+                return None
+            # One common subtype must cover the whole group. A changeling
+            # cannot connect two creatures that share no type with each other.
+            counts = Counter(subtype for row in rows if "creature" in row.types
+                             for subtype in canonical_creature_types(row.subtypes))
+            return max(counts.values(), default=0)
         if fact is FixedPublicStateFact.CONTROLLER_CONTROLS_OWN_COMMANDER:
             return int(any(card.zone == 'battlefield' and not card.phased_out
                 and card.is_commander and card.owner == source.controller and card.controller == source.controller

@@ -80,3 +80,39 @@ def commit_hand_redraw(host, seat: str, offered: Any) -> None:
             f"{seat} exiled {exiled_count} card(s) and redrew their hand.",
             {"exiled_count": exiled_count}, changed_players=[seat],
         )
+
+
+def issue_bottom_choices(host, seats, *, after_keep=None):
+    """Keep legacy simultaneous redraws and a single keeper's private choice distinct."""
+    state = host.state
+    host.permissions.issue(
+        kind="mulligan.bottom",
+        role="pilot",
+        actors=seats,
+        allowed_actions=["bottom"],
+        payload_by_actor={
+            seat: {
+                "count": state.players[seat].mulligan_penalty,
+                "hand": [
+                    {"id": state.cards[oid].ref, "name": state.cards[oid].printed_name}
+                    for oid in state.players[seat].zones["hand"]
+                ],
+            }
+            for seat in seats
+        },
+        simultaneous=after_keep is None,
+        continuation=after_keep,
+    )
+
+
+def mulligan_policy(config, after_free: bool, next_penalty: int) -> str:
+    if not after_free:
+        return "This is the multiplayer free-mulligan decision. Mulligan only for a materially better chance at a functional opener, not a perfect one."
+    if config.mulligan_bottom_on_keep_version:
+        return ("Keep a functional hand. A redraw draws a new opening hand. "
+                f"If you keep the new hand, put {next_penalty} card(s) on the bottom.")
+    return (
+        "KEEP any functional hand after the free redraw. Do not chase an ideal seven: "
+        "rejecting this hand means selecting the next opener from seven and immediately "
+        f"bottoming {next_penalty}, for a {config.opening_hand_size - next_penalty}-card keep."
+    )

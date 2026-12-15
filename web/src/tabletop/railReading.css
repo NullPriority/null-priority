@@ -1,0 +1,51 @@
+/* Keep browser zoom independent of the board's viewport-scaled root.
+   Leave condition badges and power/toughness on their own sizing. */
+[data-meridian-rail] [data-meridian-viewer-slot] .card-inspector-panel {
+  --rail-rule-size: calc(16px * var(--meridian-rules-scale, 1));
+  padding: 9px;
+  gap: 6px;
+}
+[data-meridian-rail] [data-meridian-viewer-slot] .card-inspector-panel .inspector-heading strong {
+  font-size: 18px;
+}
+[data-meridian-rail] [data-meridian-viewer-slot] .card-inspector-panel > .inspector-text {
+  align-content: start;
+  gap: 5px;
+  padding: 7px;
+}
+[data-meridian-rail] .card-inspector-panel > .inspector-text > small {
+  font-size: 14px;
+}
+[data-meridian-rail] [data-meridian-viewer-slot] .card-inspector-panel .inspector-text :is(.oracle-rules, p, button.inline-activation) {
+  font-size: var(--rail-rule-size);
+  line-height: 1.35;
+}
+[data-meridian-rail] .inspector-text .oracle-rules,
+[data-meridian-rail] .inspector-text .merged-rules > div { gap: .32em; }
+[data-meridian-rail] .merged-rules button.inline-activation {
+  padding: .3em .4em;
+  margin: 0;
+}
+
+[data-meridian-activity-slot] .activity-panel { padding: 8px 10px; }
+[data-meridian-activity-slot] .activity-panel > header { padding-bottom: 5px; }
+[data-meridian-activity-slot] .activity-panel > .activity-event-list {
+  gap: 0;
+  margin-top: 3px;
+}
+[data-meridian-activity-slot] .activity-panel .activity-event-list > li {
+  padding-block: 5px;
+  gap: 2px 8px;
+  font-size: 14px;
+  line-height: 1.32;
+  overflow-wrap: anywhere;
+}
+[data-meridian-activity-slot] .activity-panel li:has(> .activity-attribution + .activity-description) {
+  grid-template-columns: fit-content(30%) minmax(0, 1fr);
+}
+[data-meridian-activity-slot] .activity-panel .activity-attribution { gap: 2px 5px; }
+[data-meridian-activity-slot] .activity-panel .activity-attribution .seat-label { font-size: 13px; }
+[data-meridian-activity-slot] .activity-panel > header .link-button,
+[data-meridian-activity-slot] .activity-panel .activity-filters :is(select, label) {
+  font-size: 13px;
+}

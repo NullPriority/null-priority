@@ -149,7 +149,6 @@ class GraveyardSelfReturnNativeTests(InheritedNativeFixture,unittest.TestCase):
         result=s.act('pilot:'+seat,command);self.assertTrue(result.ok,result.summary)
 
     def test_returned_original_cast_targets_players_and_revalidates_a_bounced_creature(self):
-        from quorune.turn_step_owner import TURN_STEPS
 
         for target_kind, respond in (('player', False), ('creature', False), ('creature', True)):
             with self.subTest(target=target_kind, response=respond):
@@ -167,20 +166,7 @@ class GraveyardSelfReturnNativeTests(InheritedNativeFixture,unittest.TestCase):
                 body_counter = body.zone_change_counter
                 for uid in tuple(s.state.players['D'].zones['hand']):
                     s.engine.move_card(uid, 'library', log=False)
-                self.prepare(s, mana={})
-                s.engine.permissions.invalidate_current()
-                s.state.pending_decision = None
-                s.state.active_player = 'D'
-                s.state.last_normal_turn_player = 'D'
-                if s.state.current_turn is not None:
-                    s.state.current_turn = replace(s.state.current_turn, player='D')
-                s.state.phase_index = TURN_STEPS.index(('ending', 'end_step'))
-                s.state.phase, s.state.step = 'ending', 'end_step'
-                s.state.priority_passes = []
-                s.engine._grant_priority('D')
-                s.engine.pump()
-                self.checkpoint(s)
-                self.until(s, lambda game: game.state.active_player == 'A' and game.state.step == 'upkeep')
+                self.enter_owner_upkeep(s)
                 self.assertEqual('semantic.choice', self.resolve(s).kind)
                 self.optional(s, 'A', accept=True)
                 self.assertIsNone(self.resolve(s))
@@ -314,7 +300,6 @@ class GraveyardSelfReturnNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.replay(s,load=True)
 
     def test_actual_upkeep_owner_and_intervening_condition_recheck_after_opponent_draw(self):
-        from quorune.turn_step_owner import TURN_STEPS
         for empty in (False,True):
             with self.subTest(empty=empty):
                 s=self.session(113600204+int(empty))
@@ -326,13 +311,7 @@ class GraveyardSelfReturnNativeTests(InheritedNativeFixture,unittest.TestCase):
                 for uid in tuple(s.state.players['B'].zones['hand'])[int(not empty):]:s.engine.move_card(uid,'library',log=False)
                 for uid in tuple(s.state.players['D'].zones['hand'])[3:]:s.engine.move_card(uid,'library',log=False)
                 for card in (squee,conditional,top):self.assert_closed(s,card)
-                self.prepare(s,mana={});s.engine.permissions.invalidate_current();s.state.pending_decision=None
-                s.state.active_player='D';s.state.last_normal_turn_player='D'
-                if s.state.current_turn is not None:s.state.current_turn=replace(s.state.current_turn,player='D')
-                s.state.phase_index=TURN_STEPS.index(('ending','end_step'))
-                s.state.phase='ending';s.state.step='end_step';s.state.priority_passes=[]
-                s.engine._grant_priority('D');s.engine.pump();self.checkpoint(s)
-                self.until(s,lambda current:current.state.active_player=='A' and current.state.step=='upkeep')
+                self.enter_owner_upkeep(s)
                 if s.state.pending_decision.kind=='trigger.order':
                     ctx=s.packet('pilot:A',full=True)['decision']['ctx']
                     self.assertTrue(s.act('pilot:A',{'action_id':'order','triggers':[r['id'] for r in ctx['triggers']]}).ok)

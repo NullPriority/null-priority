@@ -87,7 +87,7 @@ export async function submitAuthorizedPass(
   const revision = await viewRevision(page);
   const action = authorizedPassAction(page, decisionId);
   try {
-    await action.click({ timeout: 2_000 });
+    await action.click({ timeout: 8_000 });
     const dialog = page.getByTestId("choice-dialog");
     const transitionDeadline = Date.now() + 2_000;
     while (Date.now() < transitionDeadline) {

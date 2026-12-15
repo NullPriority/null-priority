@@ -19,6 +19,7 @@ from ..private_hand_entry_model import PRIVATE_HAND_COLLECTION_OPERATION
 from ..rules.hand_inspection import FIXED_HAND_INSPECTION_OPERATION
 from .optional_effect import optional_choice_uses_draw_permission
 from ..rules.target_library_inspection import scoped_target_library_inspection_libraries
+from ..rules.defender_land_reveal import scoped_defender_library
 from ..rules.opponent_library_shuffle import (
     admitted_opponent_shuffle_scope, scoped_opponent_shuffle_library,
 )
@@ -627,7 +628,9 @@ class SemanticChoiceCoordinationMixin:
                 continue
             try:
                 from ..preparation import canonical_preparation_name
-                if (name:=canonical_preparation_name(self.card_db.lookup(value),value)) is not None:canonical[value.casefold()]=name
+                record = self.card_db.lookup(value, prefer_deck_cards=False)
+                if (name := canonical_preparation_name(record, value)) is not None:
+                    canonical[value.casefold()] = name
             except KeyError:
                 continue
         return canonical
@@ -638,6 +641,16 @@ class SemanticChoiceCoordinationMixin:
         effect: Mapping[str, Any],
         object_rows: tuple[ChoiceObjectView, ...],
     ) -> frozenset[str]:
+        from ..rules.paid_upkeep_untap import OPERATION as PAID_UNTAP, eligible
+        if effect.get("op") == PAID_UNTAP:
+            count = sum(eligible(row, actor) for row in object_rows)
+            affordable = set()
+            for n in range(1, count + 1):
+                cost = {"GENERIC": 2*n}
+                if not self._cost_is_affordable(actor, cost):
+                    break
+                affordable.add(SnapshotSemanticChoiceQuery._cost_key(actor, cost))
+            return frozenset(affordable)
         if effect.get('op')=='ward_counter_unless_pay':
             from ..trigger_participation import WardSpec
             from ..rules.ward_waterbend import payable as waterbend_ward_payable
@@ -845,12 +858,18 @@ class SemanticChoiceCoordinationMixin:
         from ..ability_resolution_ordinal import is_ability_resolution_ordinal
         from ..other_spell_history_model import is_other_spell_draw
         from ..rules.announced_x_draw_replacement import uses_announced_x_draw_replacement
+        from ..rules.announced_x_token_threshold import uses_announced_x_token_threshold
+        from ..rules.announced_x_control_copy import uses as uses_announced_x_control_copy
         from ..rules.entrant_power_branch import uses_entrant_power_branch
         from ..rules.controlled_artifact_token_result import uses_controlled_artifact_result_branch
         from ..rules.counter_recipient_control import uses_counter_recipient_control
         from ..rules.named_cast_win import uses_named_cast_win
 
+        from ..rules.landmark_counter_transform import FIELD as LANDMARK_COUNTER_TRANSFORM
+
         condition_facts = {}
+        if LANDMARK_COUNTER_TRANSFORM in choice_effect:
+            return condition_facts
         from ..rules.attachment_reassignment import OPERATION, MECHANIC, attachment_reassignment_snapshot
         from ..rules.countered_death_land import (
             OPERATION as DEATH_LAND, MECHANIC as DEATH_LAND_MECHANIC, countered_death_land_snapshot,
@@ -873,11 +892,16 @@ class SemanticChoiceCoordinationMixin:
         from ..rules.attack_trigger_copy import uses_quest_copy
 
         from ..rules.conditional_artifact_results import uses_artifact_target_branch
+        from ..rules.target_destruction_mana_value_tokens import is_removal_threshold
+
+        if is_removal_threshold(choice_effect):
+            return condition_facts
 
         if (uses_point_game_loss(choice_effect) or uses_quest_copy(choice_effect)
                 or uses_artifact_target_branch(choice_effect) or uses_attack_counter_hand_win(choice_effect)):
             return condition_facts
-        if (uses_announced_x_draw_replacement(choice_effect)
+        if (uses_announced_x_draw_replacement(choice_effect) or uses_announced_x_token_threshold(choice_effect)
+                or uses_announced_x_control_copy(choice_effect)
                 or is_ability_resolution_ordinal(choice_effect) or is_other_spell_draw(choice_effect)
                 or uses_entrant_power_branch(choice_effect) or uses_controlled_artifact_result_branch(choice_effect)
                 or uses_named_cast_win(choice_effect) or uses_counter_recipient_control(choice_effect)):
@@ -999,6 +1023,7 @@ class SemanticChoiceCoordinationMixin:
         from .optional_effect import require_optional_choice_source
         from ..rules.event_player_result_shapes import require_opponent_creature_entry_loss_choice
 
+        scoped_defender_library(self, stack_item, actor, choice_effect)
         require_optional_choice_source(self, stack_item, actor, choice_effect)
         from ..rules.named_card_copy import remaining_names, uses_named_copy
 

@@ -345,14 +345,15 @@ _WITNESSES = {
         ("Enchant",),
     ),
     "pemmins-aura": _Witness(
-        "Pemmin's Aura",
+        "Generic Three-Branch Attached Stat Boundary Fixture",
         "Enchantment — Aura",
         "Enchant creature\n"
         "{U}: Untap enchanted creature.\n"
         "{U}: Enchanted creature gains flying until end of turn.\n"
         "{U}: Enchanted creature gains shroud until end of turn. (It can't "
         "be the target of spells or abilities.)\n"
-        "{1}: Enchanted creature gets +1/-1 or -1/+1 until end of turn.",
+        # A third choice remains outside the two-alternative attached stat grammar.
+        "{1}: Enchanted creature gets +1/-1 or -1/+1 or +2/-2 until end of turn.",
         "{1}{U}{U}",
         ("Enchant",),
     ),

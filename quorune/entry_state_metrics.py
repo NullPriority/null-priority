@@ -80,6 +80,8 @@ def entry_condition_metrics(
         )
     if destination_controller is None:
         return metrics
+    if FixedEntryMetric.CONTROLLER_IS_ACTIVE in optional_metrics:
+        metrics[FixedEntryMetric.CONTROLLER_IS_ACTIVE.value] = int(host.state.active_player == destination_controller)
     basic_metric = {
         "plains": FixedEntryMetric.CONTROLLER_PLAINS,
         "island": FixedEntryMetric.CONTROLLER_ISLANDS,

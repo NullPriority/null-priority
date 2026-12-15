@@ -200,3 +200,62 @@ def complete_empower_jace(continuation, response, query):
     if row is None or identity != ContinuousObjectIdentity(row.object_id, row.logical_object_id):
         raise SemanticChoiceError("The chosen Jace token changed eligibility or incarnation")
     return SemanticChoiceCompletion(intents=(_empower_jace_place(actor, ref, source),))
+
+
+def execute_controlled_token_copy_intent(host, intent):
+    from ..errors import GameRuleError
+    from copy import deepcopy
+
+    original = host._resolve_object(
+        intent.actor,
+        intent.chosen_token_ref,
+        zones={"battlefield"},
+        controlled_only=True,
+    )
+    from ..entry_results import record_persistent_copy
+
+    current_copy = intent.schema_version == 2
+    if not original.is_token:
+        raise GameRuleError("Token-copy choice requires a token")
+    if current_copy and (
+        original.phased_out or original.controller != intent.controller or intent.controller != intent.actor
+    ):
+        raise GameRuleError("Token-copy choice requires a present controlled token")
+    characteristics = host._copyable_characteristics(original)
+    changed: list[str] = []
+    for object_id in tuple(
+        host.state.players[intent.controller].zones["battlefield"]
+    ):
+        token = host.state.cards[object_id]
+        if (
+            token.controller != intent.controller
+            or not token.is_token
+            or token.object_id == original.object_id
+            or (current_copy and token.phased_out)
+        ):
+            continue
+        if current_copy:
+            record_persistent_copy(token, characteristics, host=host)
+        else:
+            # Archived mandatory-copy payloads retain their original state transition.
+            token.annotations["copy_overrides"] = deepcopy(characteristics)
+        changed.append(token.object_id)
+    changed_refs = tuple(
+        host.state.cards[object_id].ref for object_id in changed
+    )
+    host._log(
+        intent.actor,
+        "token.copy_all",
+        (
+            f"{len(changed)} other token(s) became copies of "
+            f"{original.ref}."
+        ),
+        {
+            "source": intent.source_stack_ref,
+            "chosen_token": original.ref,
+            "objects": list(changed_refs),
+        },
+        importance=2,
+        changed_objects=changed,
+    )
+    return changed_refs

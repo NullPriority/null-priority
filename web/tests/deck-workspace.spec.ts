@@ -160,7 +160,7 @@ test("@browser-lifecycle links checked rules reasons to each affected printing a
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
   await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
-  await page.route("**/api/v1/me/deck-editor/check", (route) => {
+  await page.route("**/api/v1/me/deck-editor/check?coverage=true", (route) => {
     const body = route.request().postDataJSON();
     const affected_rows = body.entries.flatMap((entry: { name: string; board: string }, index: number) =>
       entry.name === "Mountain" && entry.board === "mainboard"
@@ -196,9 +196,9 @@ test("@browser-lifecycle links checked rules reasons to each affected printing a
   await editor.getByLabel("Filter cards, types, and tags").fill("Krenko");
   await expect(editor.getByRole("button", { name: /Mountain.*Mainboard/ })).toHaveCount(0);
   await workspace.getByRole("button", { name: "Check legality and card coverage", exact: true }).click();
-  const overview = workspace.getByRole("complementary", { name: "Deck overview" });
+  const overview = workspace.getByRole("region", { name: "Current checks" });
   await expect(overview.getByText("Rules review needed", { exact: true })).toBeVisible();
-  await overview.getByText("2 entries need rules review", { exact: true }).click();
+  await expect(overview.getByText("2 entries need rules review", { exact: true })).toBeVisible();
   const review = overview.getByRole("list", { name: "Deck entries needing rules review" });
   await expect(review.getByText("Casting cost needs additional rules support", { exact: true })).toHaveCount(2);
   const first = review.getByRole("button", { name: "Mountain · Mainboard · M21 #269", exact: true });
@@ -251,6 +251,27 @@ test("@browser-lifecycle filters exact saved tag groups alongside board and text
   const island = rows.getByRole("button", { name: /copies Island Maybeboard/ });
   const rampant = rows.getByRole("button", { name: /copies Sol Ring Mainboard/ });
   const selected = editor.getByRole("region", { name: "Selected card" });
+  const names = rows.locator("[data-deck-entry] .deck-editor-card-label > strong");
+  await expect(editor.getByLabel("Order cards")).toHaveValue("type");
+  await expect(names).toHaveText(["Krenko, Tin Street Kingpin", "Sol Ring", "Arcane Signet", "Mountain"]);
+  await expect(rows.getByRole("button", { name: "Add one Sol Ring" })).toHaveCount(0);
+  await expect(rows.getByRole("button", { name: "Add one Mountain" })).toBeVisible();
+  await editor.getByRole("button", { name: "Compact", exact: true }).click();
+  await editor.getByLabel("Jump to card type").selectOption({ label: "Artifacts (2)" });
+  await expect(rampant).toBeFocused();
+  await expect(selected.getByLabel("Card name", { exact: true })).toHaveValue("Sol Ring");
+  await rows.getByRole("button", { name: "Remove one Sol Ring" }).click();
+  await expect(rampant).toHaveCount(0);
+  await editor.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(rampant).toBeVisible();
+  const find = editor.getByRole("searchbox", { name: "Find a card" });
+  await find.fill("Sol Ring");
+  await editor.getByRole("button", { name: "View Sol Ring in deck" }).click();
+  await expect(selected.getByLabel("Quantity", { exact: true })).toHaveValue("1");
+  await editor.getByRole("button", { name: "List", exact: true }).click();
+  await editor.getByLabel("Order cards").selectOption("list");
+  await expect(names).toHaveText(["Krenko, Tin Street Kingpin", "Mountain", "Sol Ring", "Arcane Signet"]);
+  await editor.getByLabel("Order cards").selectOption("type");
   await mountain.click();
   await selected.getByLabel("Tags", { exact: true }).fill("ramp, Draw");
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
@@ -987,7 +1008,12 @@ test("@browser-lifecycle previews Codex advice and saves the generated Markdown 
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.route("**/api/v1/me/deck-editor/codex", (route) =>
     route.fulfill({ json: { review: true, primer: true } }));
+  await page.route("**/api/v1/me/deck-editor/codex/models", (route) => route.fulfill({ json: {
+    models: [{ id: "gpt-6.3-astra", label: "GPT-6.3-Astra", reasoning_efforts: ["medium"] }],
+    defaults: { model: "gpt-6.3-astra", reasoning_effort: "medium" },
+  } }));
   await page.route("**/api/v1/me/deck-editor/codex/review", (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ model: "gpt-6.3-astra", reasoning_effort: "medium" });
     expect(route.request().postDataJSON().brief).toBe("Keep the deck affordable and tutorless.");
     expect(route.request().postDataJSON().entries).toHaveLength(3);
     return route.fulfill({ json: result });
@@ -1157,13 +1183,17 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   const savedPrimerResult = { markdown: generatedMarkdown, visibility: "public" };
   const reviewJob = "4".repeat(32);
   const primerJob = "5".repeat(32);
-  await page.route("**/api/v1/me/deck-editor/codex/models", (route) => route.fulfill({ json: {
-    models: [
-      { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", reasoning_efforts: ["medium", "high"] },
-      { id: "gpt-6.2-astra", label: "GPT-6.2 Astra", reasoning_efforts: ["medium", "xhigh"] },
-    ],
-    defaults: { model: "gpt-6.2-sol", reasoning_effort: "medium" },
-  } }));
+  let modelReads = 0;
+  await page.route("**/api/v1/me/deck-editor/codex/models", (route) => {
+    if (++modelReads === 1) return route.fulfill({ status: 503, json: { detail: "Catalog unavailable." } });
+    return route.fulfill({ json: {
+      models: [
+        { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", reasoning_efforts: ["medium", "high"] },
+        { id: "gpt-6.3-astra", label: "GPT-6.3-Astra", reasoning_efforts: ["low", "medium", "xhigh"] },
+      ],
+      defaults: { model: "gpt-6.2-sol", reasoning_effort: "medium" },
+    } });
+  });
   await page.route("**/api/v1/me/deck-editor/codex/jobs/active**", (route) => {
     const deckId = new URL(route.request().url()).searchParams.get("deck_id");
     const instance = route.request().headers()["x-deck-editor-instance"];
@@ -1193,7 +1223,7 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
       } });
     }
     expect(request.review_revision).toBe(request.previous_id);
-    expect(request).toMatchObject({ model: "gpt-6.2-astra", reasoning_effort: "xhigh",
+    expect(request).toMatchObject({ model: "gpt-6.3-astra", reasoning_effort: "xhigh",
       review_bracket: 2, playstyle: "Goblin combat and recovery" });
     expect(route.request().headers()["prefer"]).toBe("respond-async");
     editorInstance = route.request().headers()["x-deck-editor-instance"];
@@ -1209,7 +1239,7 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   await page.route("**/api/v1/me/deck-editor/codex/primer", (route) => {
     expect(route.request().headers()["prefer"]).toBe("respond-async");
     const request = route.request().postDataJSON();
-    expect(request).toMatchObject({ model: "gpt-6.2-sol", reasoning_effort: "high", keep_primer_as_draft: false });
+    expect(request).toMatchObject({ model: "gpt-6.3-astra", reasoning_effort: "low", keep_primer_as_draft: false });
     expect(request.primer_draft_key).toMatch(/^[a-f0-9]{64}$/);
     const instance = route.request().headers()["x-deck-editor-instance"];
     expect(instance).toBe(editorInstance);
@@ -1237,6 +1267,9 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   await workspace.getByLabel("Deck name", { exact: true }).fill("Goblin march");
   await expect(workspace.getByRole("button", { name: "Review deck with Codex", exact: true })).toBeDisabled();
   await expect(workspace.getByText("Select a commander in the deck editor to continue.")).toBeVisible();
+  await expect(workspace.getByText(/Couldn’t load Codex models/)).toBeVisible();
+  await expect(workspace.getByRole("button", { name: "Generate primer draft" })).toBeDisabled();
+  await workspace.getByRole("button", { name: "Refresh models" }).click();
   await workspace.getByRole("button", { name: "Deck text or JSON" }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON").fill("1 " + commander.name + " *CMDR*");
   await workspace.getByRole("button", { name: "Review import" }).click();
@@ -1259,11 +1292,14 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   const primerThought = workspace.getByRole("combobox", { name: "Primer thought level" });
   await expect(reviewModel).toHaveValue("gpt-6.2-sol");
   await expect(reviewThought).toHaveValue("medium");
-  await reviewModel.selectOption("gpt-6.2-astra");
+  await reviewModel.selectOption("gpt-6.3-astra");
   await reviewThought.selectOption("xhigh");
   await workspace.getByLabel("Target bracket").selectOption("2");
   await workspace.getByLabel("Playstyle (optional)").fill("Goblin combat and recovery");
-  await primerThought.selectOption("high");
+  const primerModel = workspace.getByRole("combobox", { name: "Primer model" });
+  await expect(primerModel).toHaveValue("gpt-6.2-sol");
+  await primerModel.selectOption("gpt-6.3-astra");
+  await primerThought.selectOption("low");
   if (process.env.QUORUNE_REVIEW_VISUAL_DIR) {
     await mkdir(process.env.QUORUNE_REVIEW_VISUAL_DIR, { recursive: true });
     await workspace.getByRole("region", { name: "Codex deck tools" }).screenshot({
@@ -1276,8 +1312,10 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   await expect(workspace.getByRole("button", { name: "Generate primer", exact: true })).toBeEnabled();
   await page.reload();
   await expect(workspace.getByRole("button", { name: "Reviewing deck…" })).toBeDisabled();
-  await expect(reviewModel).toHaveValue("gpt-6.2-astra");
-  await expect(primerThought).toHaveValue("high");
+  await expect(reviewModel).toHaveValue("gpt-6.3-astra");
+  await expect(reviewThought).toHaveValue("xhigh");
+  await expect(primerModel).toHaveValue("gpt-6.3-astra");
+  await expect(primerThought).toHaveValue("low");
   await workspace.getByRole("button", { name: "Generate primer", exact: true }).click();
   await expect(workspace.getByRole("button", { name: "Generating primer…" })).toBeDisabled();
   releaseReview = true;
@@ -1319,6 +1357,12 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   await expect(editor.getByRole("button", { name: /copies Sol Ring Mainboard/ })).toBeVisible();
   await expect(editor.getByRole("button", { name: /copies Arcane Signet Mainboard/ })).toHaveCount(0);
   await expect(workspace.getByText(/Unsaved changes/, { exact: false }).first()).toBeVisible();
+  const saving = page.waitForResponse(response => response.url().endsWith("/me/decks/draft"));
+  await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  const saved = await (await saving).json();
+  expect(saved.deck.draft.revision).toBe(2);
+  const library = await page.evaluate(async () => (await fetch("/api/v1/me/decks")).json());
+  expect(library.decks.map((row: { id: string }) => row.id)).toEqual([saved.deck.id]);
 });
 
 test("@browser-lifecycle discovers exact token variants and saves a chosen printing", async ({ page }) => {

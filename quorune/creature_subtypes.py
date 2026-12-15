@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from functools import lru_cache
+
 
 # Pinned from Comprehensive Rules 205.3m in the repository's
 # 2026-06-19 rules snapshot. Runtime descriptors and compiler templates share
@@ -67,9 +69,12 @@ def canonical_creature_subtype(value: str) -> str | None:
 
     if type(value) is not str:
         return None
-    normalized = " ".join(
-        value.casefold().replace("’", "'").replace("\ufffd", "'").split()
-    )
+    return _normalized_subtype(value)
+
+
+@lru_cache(maxsize=1024)
+def _normalized_subtype(value: str) -> str | None:
+    normalized = " ".join(value.casefold().replace("’", "'").replace("\ufffd", "'").split())
     return normalized if normalized in CREATURE_SUBTYPES else None
 
 
@@ -81,8 +86,8 @@ def canonical_creature_subtype_surface(value: str) -> str | None:
     normalized = " ".join(
         value.casefold().replace("’", "'").replace("\ufffd", "'").split()
     )
-    if direct := canonical_creature_subtype(normalized):
-        return direct
+    if normalized in CREATURE_SUBTYPES:
+        return normalized
     if normalized in _IRREGULAR_CREATURE_PLURALS:
         return canonical_creature_subtype(
             _IRREGULAR_CREATURE_PLURALS[normalized]

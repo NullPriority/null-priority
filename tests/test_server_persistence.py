@@ -427,6 +427,87 @@ class VerifiedJournalWriterTests(unittest.TestCase):
             self.assertEqual(canonical.read_bytes(), journal.read_bytes())
 
 
+    def test_transient_sharing_errors_at_record_transaction_renames(self):
+        from quorune import persistence
+
+        for rollback in (False, True):
+            with self.subTest(rollback=rollback), tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp)
+                (directory / "manifest.json").write_text(json.dumps({"game_id": directory.name}), encoding="utf-8")
+                checkpoint = directory / "checkpoint.json"
+                checkpoint.write_text("previous", encoding="utf-8")
+                attempts = {}
+                real_rename = Path.rename
+
+                def rename(source, target):
+                    step = (source.name, Path(target).name)
+                    attempts[step] = attempts.get(step, 0) + 1
+                    if attempts[step] == 1:
+                        locked = PermissionError("Temporary sharing violation")
+                        locked.winerror = 32
+                        raise locked
+                    return real_rename(source, target)
+
+                def save():
+                    with persistence._record_save_transaction(directory):
+                        replacement = directory / "checkpoint.new"
+                        replacement.write_text("updated", encoding="utf-8")
+                        replacement.replace(checkpoint)
+                        if rollback:
+                            raise OSError("The test write failed")
+
+                with mock.patch.object(Path, "rename", rename):
+                    if rollback:
+                        with self.assertRaisesRegex(OSError, "test write failed"):
+                            save()
+                    else:
+                        save()
+                self.assertEqual("previous" if rollback else "updated", checkpoint.read_text(encoding="utf-8"))
+                pending = persistence._SAVE_RECOVERY_DIRECTORY
+                self.assertFalse((directory / pending).exists())
+                self.assertEqual({("before", pending): 2, (pending, "restored" if rollback else "before"): 2}, attempts)
+
+    def test_record_rename_propagates_a_permanent_permission_error(self):
+        from quorune import persistence
+
+        denied = PermissionError("A persistent permissions fault")
+        denied.winerror = 1314
+        with mock.patch.object(Path, "rename", side_effect=denied) as rename, mock.patch.object(persistence, "sleep") as pause:
+            with self.assertRaisesRegex(PermissionError, "persistent permissions fault"):
+                persistence._rename_record_directory(Path("before"), Path("pending"))
+        rename.assert_called_once_with(Path("pending"))
+        pause.assert_not_called()
+
+    def test_exhausted_sharing_retries_keep_the_rollback_record(self):
+        from quorune import persistence
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "manifest.json").write_text(json.dumps({"game_id": directory.name}), encoding="utf-8")
+            checkpoint = directory / "checkpoint.json"
+            checkpoint.write_text("previous", encoding="utf-8")
+            pending = persistence._SAVE_RECOVERY_DIRECTORY
+            real_rename = Path.rename
+
+            def rename(source, target):
+                if source.name == pending:
+                    locked = PermissionError("The recovery directory is still open")
+                    locked.winerror = 32
+                    raise locked
+                return real_rename(source, target)
+
+            with mock.patch.object(Path, "rename", rename), mock.patch.object(persistence, "sleep") as pause:
+                with self.assertRaisesRegex(PermissionError, "still open"):
+                    with persistence._record_save_transaction(directory):
+                        replacement = directory / "checkpoint.new"
+                        replacement.write_text("updated", encoding="utf-8")
+                        replacement.replace(checkpoint)
+                self.assertEqual(4, pause.call_count)
+            self.assertTrue((directory / pending).is_dir())
+            persistence._restore_interrupted_record(directory)
+            self.assertEqual("previous", checkpoint.read_text(encoding="utf-8"))
+            self.assertFalse((directory / pending).exists())
+
     def test_owned_append_restores_committed_bytes_after_failed_save(self):
         from quorune.persistence import _record_save_transaction
 

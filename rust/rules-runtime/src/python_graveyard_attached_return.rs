@@ -657,6 +657,31 @@ pub struct GraveyardAttachedReturn;
 #[pymethods]
 impl GraveyardAttachedReturn {
     #[staticmethod]
+    fn attachment_source_return_route(
+        text: &str,
+    ) -> Option<(&'static str, &'static str, bool, u8)> {
+        let body = text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+            .replace('’', "'");
+        match body.as_str() {
+            "return this card from your graveyard to the battlefield." => {
+                Some(("controller", "immediate", false, 1))
+            }
+            "return this card to the battlefield at the beginning of the next end step." => {
+                Some(("any", "next_end_step", false, 1))
+            }
+            "return this card to the battlefield transformed under your control." => {
+                Some(("any", "immediate", true, 1))
+            }
+            "return this card to its owner's hand." => Some(("any", "immediate", false, 2)),
+            _ => None,
+        }
+    }
+
+    #[staticmethod]
     fn compiler_node<'py>(options: &Bound<'py, PyDict>) -> PyResult<Value<'py>> {
         compiler_node(options)
     }

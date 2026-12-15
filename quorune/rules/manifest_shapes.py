@@ -5,13 +5,42 @@ from collections.abc import Mapping
 from ..manifest import (
     MANIFEST_ATTACHMENT_CAPABILITY, MANIFEST_ATTACHMENT_RESULT, MANIFEST_ATTACHMENT_VERSION,
     MANIFEST_CAPABILITY, MANIFEST_COUNTERS_CAPABILITY, MANIFEST_COUNTERS_FIELD, MANIFEST_COUNTERS_OPERATION,
-    MANIFEST_DREAD_CAPABILITY, MANIFEST_TOP_TWO_CAPABILITY, is_manifested,
+    MANIFEST_DREAD_CAPABILITY, MANIFEST_HAND_CAPABILITY, MANIFEST_TOP_TWO_CAPABILITY, is_manifested,
 )
 from ..query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABILITY
 from ..shared_type_doors import DOOR_UNLOCKED_EVENT
 
 
+DEATH_COUNT = "death_counter_count"
+DEATH_MANIFEST_REQUIREMENTS = (
+    MANIFEST_CAPABILITY, "quantity_expression.public_counter_total", "trigger.event.normalized_zone_change", "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+
+
+def death_manifest_effect():
+    return {"op": "manifest_card", "player": "$controller", "mode": DEATH_COUNT, "count": "$context.death_counter_total"}
+
+
+def death_manifest_context(source, program, event, occurrence):
+    from ..counter_snapshot import permanent_counter_total
+
+    if not program.effects or program.effects[0].get("mode") != DEATH_COUNT:
+        return {}
+    if (event != "creature.dies" or occurrence.get("card") != source.ref
+            or occurrence.get("from") != "battlefield" or occurrence.get("to") != "graveyard"
+            or occurrence.get("card_object_identity") != source.logical_object_id):
+        raise ValueError("Manifest count requires the source's original battlefield departure")
+    return {"death_counter_total": permanent_counter_total(source.counters)}
+
+
 def validate_manifest_instruction(effect, actor, *, resolved=False):
+    if effect.get("mode") == DEATH_COUNT:
+        count = effect.get("count")
+        if (effect != {**death_manifest_effect(), "player": actor, "count": count}
+                or (resolved and (type(count) is not int or count < 0))
+                or (not resolved and count != "$context.death_counter_total")):
+            raise ValueError("Death manifest requires the source's original counter total")
+        return False
     fields = {"op", "player", "mode"}
     attaches = MANIFEST_ATTACHMENT_VERSION in effect
     counters = MANIFEST_COUNTERS_FIELD in effect
@@ -21,14 +50,14 @@ def validate_manifest_instruction(effect, actor, *, resolved=False):
         fields.add(MANIFEST_COUNTERS_FIELD)
     if (set(effect) != fields or effect.get("op") != "manifest_card"
             or effect.get("player") != actor or type(effect.get("mode")) is not str
-            or effect["mode"] not in {"top", "top_two", "dread"}):
+            or effect["mode"] not in {"top", "top_two", "dread", "hand"}):
         raise ValueError("Manifest needs one current controller and represented mode")
     if attaches and (effect["mode"] != "dread" or type(effect[MANIFEST_ATTACHMENT_VERSION]) is not int
                      or effect[MANIFEST_ATTACHMENT_VERSION] != 1):
         raise ValueError("Manifest attachment requires one versioned Dread result")
     if counters:
         spec = effect[MANIFEST_COUNTERS_FIELD]
-        if (attaches or effect["mode"] == "top_two" or not isinstance(spec, Mapping)
+        if (attaches or effect["mode"] in {"top_two", "hand"} or not isinstance(spec, Mapping)
                 or set(spec) != {"schema_version", "count"} or type(spec["schema_version"]) is not int
                 or spec["schema_version"] != 1):
             raise ValueError("Manifest counters require one versioned creature result")
@@ -42,15 +71,38 @@ def validate_manifest_instruction(effect, actor, *, resolved=False):
 
 
 def manifest_result_payload_dependencies(effect):
+    if effect.get("op") == "manifest_card" and effect.get("mode") == DEATH_COUNT:
+        validate_manifest_instruction(effect, "$controller")
+        return DEATH_MANIFEST_REQUIREMENTS
     if MANIFEST_ATTACHMENT_RESULT in effect or effect.get("op") == MANIFEST_COUNTERS_OPERATION:
         raise ValueError("Manifest follow-ups require a committed choice")
     if (MANIFEST_ATTACHMENT_VERSION in effect or MANIFEST_COUNTERS_FIELD in effect
-            or (effect.get("op") == "manifest_card" and effect.get("mode") == "top_two")):
+            or (effect.get("op") == "manifest_card" and effect.get("mode") in {"top_two", "hand"})):
         return _manifest_effect_capabilities(effect)
     return ()
 
 
 def validate_manifest_result_envelope(program):
+    from .effect_shape_walkers import nested_effects
+
+    if any(effect.get("mode") == DEATH_COUNT for effect in nested_effects((*program.effects, *program.handlers))):
+        if ((program.event, program.active_zone) != ("creature.dies.self", "battlefield")
+                or program.target_schema is not None or program.cost_schema is not None or program.event_condition
+                or program.handlers or program.trigger_limit is not None or tuple(program.effects) != (death_manifest_effect(),)):
+            raise ValueError("Death manifest requires one unqualified self-death trigger")
+    hand = tuple(effect for effect in nested_effects((*program.effects, *program.handlers))
+                 if effect.get("op") == "manifest_card" and effect.get("mode") == "hand")
+    if hand:
+        if (program.event != "activate" or tuple(program.effects) != hand
+                or len(program.handlers) != 1
+                or program.handlers[0].get("handler_id") != "activation.catalog.pinned.v1"
+                or program.event_condition is not None
+                or not hand_manifest_activation_capabilities(
+                    effects=hand, target_schema=program.target_schema,
+                    active_zone=program.active_zone, cost_schema=program.cost_schema,
+                )):
+            raise ValueError("Manifest from hand requires the original untargeted tap activation")
+
     def contains(value, field):
         if isinstance(value, Mapping):
             return field in value or any(contains(child, field) for child in value.values())
@@ -100,11 +152,27 @@ def _manifest_effect_capabilities(effect):
         deps.add(MANIFEST_DREAD_CAPABILITY)
     if effect["mode"] == "top_two":
         deps.add(MANIFEST_TOP_TWO_CAPABILITY)
+    if effect["mode"] == "hand":
+        deps.add(MANIFEST_HAND_CAPABILITY)
     if MANIFEST_COUNTERS_FIELD in effect:
         deps.add(MANIFEST_COUNTERS_CAPABILITY)
         if isinstance(effect[MANIFEST_COUNTERS_FIELD]["count"], Mapping):
             deps.add(DECLARED_AMOUNT_CAPABILITY)
     return tuple(sorted(deps))
+
+
+def hand_manifest_activation_capabilities(*, effects, target_schema, active_zone, cost_schema):
+    if (active_zone != "battlefield" or target_schema is not None or len(effects) != 1
+            or not isinstance(cost_schema, Mapping) or cost_schema.get("text") != "{T}"
+            or cost_schema.get("tap_source") is not True):
+        return ()
+    effect, = effects
+    if effect.get("mode") != "hand":
+        return ()
+    try:
+        return _manifest_effect_capabilities(effect)
+    except (TypeError, ValueError):
+        return ()
 
 
 def manifest_node_capabilities(*, effects, target_schema, mechanics):
@@ -114,7 +182,8 @@ def manifest_node_capabilities(*, effects, target_schema, mechanics):
         deps = {cap for effect in effects for cap in _manifest_effect_capabilities(effect)}
     except (TypeError, ValueError, KeyError):
         return ()
-    if len(effects) != 1 and deps & {MANIFEST_ATTACHMENT_CAPABILITY, MANIFEST_COUNTERS_CAPABILITY, MANIFEST_TOP_TWO_CAPABILITY}:
+    if len(effects) != 1 and deps & {MANIFEST_ATTACHMENT_CAPABILITY, MANIFEST_COUNTERS_CAPABILITY, MANIFEST_TOP_TWO_CAPABILITY,
+                                     MANIFEST_HAND_CAPABILITY}:
         return ()
     if 'cr-603-handling-triggered-abilities' in mechanics:
         deps.add('trigger.placement.apnap')

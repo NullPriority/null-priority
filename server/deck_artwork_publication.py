@@ -187,6 +187,35 @@ def public_artwork_version(store: ServerStore) -> str | None:
         return sha256(json.dumps([tuple(row) for row in grants]).encode("ascii")).hexdigest()
 
 
+def _published_deck_source(connection: sqlite3.Connection, deck: ArtworkDeck) -> tuple[ArtworkDeck, str] | None:
+    choices = []
+    direct = None
+    for row in connection.execute(
+        "SELECT deck_id FROM deck_artwork_publications WHERE deck_digest=?", (deck.digest,),
+    ):
+        source = _public_deck(connection, row["deck_id"])
+        if source is None or source.digest != deck.digest:
+            continue
+        grant = _grant(connection, source)
+        if grant is None:
+            continue
+        granted = (source, grant["artwork_revision"])
+        if source.deck_id == deck.deck_id:
+            direct = granted
+            break
+        choices.append(granted)
+    if direct is None and len(choices) != 1:
+        return None
+    return direct or choices[0]
+
+
+def published_preview_revision(store: ServerStore, deck: ArtworkDeck) -> str | None:
+    """Find an unambiguous public fallback for internal preview encoding only."""
+    with _publication_connection(store) as connection:
+        selected = _published_deck_source(connection, deck)
+        return selected[1] if selected else None
+
+
 def published_match_revision(
     store: ServerStore, cards: CardDatabase, game: str, seat: str, oracle: str, face: int,
 ) -> str | None:
@@ -204,25 +233,10 @@ def published_match_revision(
             submitted["owner_guest_id"], submitted["deck_id"],
             DeckDefinition.from_dict(json.loads(submitted["definition_json"])),
         )
-        choices = []
-        direct = None
-        for row in connection.execute(
-            "SELECT deck_id FROM deck_artwork_publications WHERE deck_digest=?", (deck.digest,),
-        ):
-            source = _public_deck(connection, row["deck_id"])
-            if source is None or source.digest != deck.digest:
-                continue
-            grant = _grant(connection, source)
-            if grant is None:
-                continue
-            granted = (source, grant["artwork_revision"])
-            if source.deck_id == deck.deck_id:
-                direct = granted
-                break
-            choices.append(granted)
-        if direct is None and len(choices) != 1:
+        selected = _published_deck_source(connection, deck)
+        if selected is None:
             return None
-        source, revision = direct or choices[0]
+        source, revision = selected
         rows = _revision_faces(connection, source, revision, (oracle, face))
         return revision if rows and _current_face_name(cards, rows[0]) else None
 

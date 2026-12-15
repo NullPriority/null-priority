@@ -8,10 +8,13 @@ from collections import Counter
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..chosen_color_mana_model import ChosenColorManaOutput
 from ..fixed_mana_abilities import FixedManaMode
+from ..native_rules import native
 from ..triggered_mana_model import (
     FIXED_TRIGGERED_MANA_EVENT,
     FIXED_TRIGGERED_MANA_FIELD,
     MANA_LAND_SUBTYPES,
+    NONLAND_MANA_SUBJECT,
+    NONLAND_TAP_MANA_TEMPLATE,
     SOURCE_CHOSEN_TRIGGERED_MANA_CAPABILITY,
     SOURCE_CHOSEN_TRIGGERED_MANA_TEMPLATE,
     FixedTriggeredManaSpec,
@@ -65,6 +68,8 @@ def _source_chosen_spec(material_line):
 def _triggered_mana_template(spec):
     if spec.capability == SOURCE_CHOSEN_TRIGGERED_MANA_CAPABILITY:
         return SOURCE_CHOSEN_TRIGGERED_MANA_TEMPLATE
+    if spec.subject == NONLAND_MANA_SUBJECT:
+        return NONLAND_TAP_MANA_TEMPLATE
     return "chosen-triggered-mana-v2" if isinstance(spec.output, TriggeredManaChoice) else "fixed-triggered-mana-v1"
 
 
@@ -84,6 +89,10 @@ def _fixed_spec(material_line):
 
 
 def _choice_spec(material_line):
+    normalized = " ".join(material_line.split())
+    if (normalized.casefold().startswith("whenever you tap a nonland permanent ")
+            and native.matches_controller_nonland_tap_mana(normalized)):
+        return FixedTriggeredManaSpec("controller", NONLAND_MANA_SUBJECT, TriggeredManaChoice("produced_type", 1))
     copied = _COPIED_OUTPUT.fullmatch(material_line)
     if copied is not None:
         controlled = copied["actor"].casefold() == "you tap"

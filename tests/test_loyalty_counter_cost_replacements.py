@@ -242,8 +242,13 @@ class CounterQuantityReplacementV2Tests(unittest.TestCase):
                 self.assertEqual(expected[1], condition["target_types_all"])
                 self.assertEqual(expected[2], condition["target_types_any"])
 
+        other_creature = static_counter_quantity_replacement_handler(
+            "If one or more +1/+1 counters would be put on another creature you control, that many plus one +1/+1 counters are put on it instead."
+        )
+        self.assertIsNotNone(other_creature)
+        self.assertIs(other_creature[1]["exclude_counter_replacement_source"], True)
+        self.assertEqual(["creature"], other_creature[1]["condition"]["target_types_all"])
         for text in (
-            "If one or more +1/+1 counters would be put on another creature you control, that many plus one +1/+1 counters are put on it instead.",
             "If one or more counters would be put on a permanent your team controls, that many plus one of each of those kinds of counters are put on that permanent instead.",
             "If an opponent would put one or more counters on a permanent or player, they put half that many counters there instead, rounded down.",
             "If one or more -1/-1 counters would be put on a creature you control, that many minus one are put on it instead.",

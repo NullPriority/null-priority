@@ -35,7 +35,7 @@ def _closed_keyword_rule_components():
 @lru_cache(maxsize=1)
 def default_continuous_effect_component_registry(
 ) -> ContinuousEffectComponentRegistry:
-    from .riot_grants import NontokenRiotGrantHandler
+    from .riot_grants import NontokenRiotGrantHandler, OtherSpiderRiotGrantHandler, SPIDER_RIOT_GRANT_CAPABILITY
     from ..rules.granted_land_animation import GrantedLandCountBaseHandler
     from ..rules.attached_attack_haste import AttachedAttackHastePermissionHandler
     from .station_symbols import StationSymbolsHandler
@@ -69,11 +69,10 @@ def default_continuous_effect_component_registry(
     from .linked_exile_activations import LinkedExileActivatedGrantHandler, LinkedSelfExileActivatedGrantHandler
     from .fixed_characteristic_settings import (
         FixedCharacteristicSettingsHandler, ConditionalCharacteristicSettingsHandler,
-        ConditionalCreatureTypeRemovalHandler, ControlledEnchantmentAnimationHandler,
+        ControlledEnchantmentAnimationHandler,
         AuraCountCharacteristicSettingsHandler, ControlledAuraRecipientSettingsHandler,
         FixedOpponentBaseToughnessHandler, NonownerCreatureModifierHandler,
     )
-    from .attached_control import AttachedControlHandler
     from .attached_combat_strike import EquippedCombatStrikeHandler
     from .equipped_planeswalker import EquippedPlaneswalkerHandler
     from .combat_metadata import CombatCounterpartLifelinkHandler
@@ -122,6 +121,8 @@ def default_continuous_effect_component_registry(
             FixedQueryAbilityGrantHandler(),
             FixedQueryKeywordGrantHandler(),
             NontokenRiotGrantHandler(),
+            *((OtherSpiderRiotGrantHandler(),)
+              if load_default_capability_registry().capability(SPIDER_RIOT_GRANT_CAPABILITY) is not None else ()),
             CombatCounterpartLifelinkHandler(),
             EquippedCombatStrikeHandler(),
             EquippedPlaneswalkerHandler(),
@@ -177,12 +178,18 @@ def default_continuous_effect_component_registry(
             ControlledEnchantmentAnimationHandler(),
             AuraCountCharacteristicSettingsHandler(),
             ControlledAuraRecipientSettingsHandler(),
-            ConditionalCreatureTypeRemovalHandler(),
-            AttachedControlHandler(),
+            *_attached_type_and_control_components(),
             *_recipient_anthem_components(),
         )
     )
     return registry.freeze_with_capabilities(load_default_capability_registry())
+
+
+def _attached_type_and_control_components():
+    from .fixed_characteristic_settings import ConditionalCreatureTypeRemovalHandler
+    from .attached_control import AttachedControlHandler
+
+    return ConditionalCreatureTypeRemovalHandler(), AttachedControlHandler()
 
 
 def off_battlefield_ability_grant_effects(host, card, *, maximum_layer=None):

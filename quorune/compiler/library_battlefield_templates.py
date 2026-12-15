@@ -8,7 +8,9 @@ from ..mana_value_limit import ManaValueLimitSpec
 from ..library_battlefield_model import (
     LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION, LIBRARY_SHUFFLE_REMAINDER, validate_library_battlefield_effect,
     land_count_creature_entry_effect, public_revealed_land_graveyard_effect, random_revealed_creature_entry_effect,
+    PRIVATE_CREATURE_ENTRY_COUNTER_VERSION, private_creature_entry_counter_effect,
 )
+from ..native_rules import native
 from .fixed_library_selection_templates import fixed_library_selection_effect_template
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .oracle_source_text import without_ability_word_label
@@ -55,6 +57,9 @@ def library_battlefield_selection_effect_template(text):
                     (random_revealed_creature_entry_effect(count),), None, ("fixed-library-selection",))
     if followup := _revealed_creature_entry_followup(material):
         return followup
+    if native.native_private_creature_entry_counter_text(material):
+        return (f"private-creature-entry-counters-v{PRIVATE_CREATURE_ENTRY_COUNTER_VERSION}",
+                (private_creature_entry_counter_effect(),), None, ("fixed-library-selection",))
     destinations=list(re.finditer(r'onto the battlefield(?P<tapped> tapped)?',material,re.I))
     if len(destinations)!=1:return None
     destination=destinations[0]

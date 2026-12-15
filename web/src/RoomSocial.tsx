@@ -1,5 +1,7 @@
+import { listenForControls } from "./tabletop/audio/interfaceSound";
 import { createContext, type FormEvent, type ReactNode, useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { ApiError, api, roomJoinRequestPending, type PlayerInvitation, type PodReadiness, type Room } from "./api";
+import { invitationChime } from "./tabletop/audio/invitation";
 import "./room-social.css";
 import { nativeDisplayRule } from "./nativeBrowserRules";
 
@@ -113,6 +115,9 @@ export function RoomSocialScope({ guestId, onRoom, children }: {
   const resolved = useRef(new Map<string, number>());
   const handling = useRef(false);
   const mounted = useRef(false);
+  const [chime] = useState(invitationChime);
+  useEffect(listenForControls, []);
+  useEffect(() => chime.listen(), [chime]);
 
   const refresh = useVisibleRoomPoll(true, INVITATION_POLL_INTERVAL, async (signal) => {
     const chosen = desiredAvailability.current;
@@ -125,6 +130,7 @@ export function RoomSocialScope({ guestId, onRoom, children }: {
         if (expiration <= now) resolved.current.delete(id);
       }
       const live = result.invites.filter((invite) => Date.parse(invite.expires_at) > now && !resolved.current.has(invite.id));
+      chime.receive(live, result.available && chosen !== false && desiredAvailability.current !== false, now);
       setInbox((current) => (
         current?.length === live.length && current.every((invite, index) => invite.id === live[index].id) ? current : live
       ));
@@ -138,7 +144,10 @@ export function RoomSocialScope({ guestId, onRoom, children }: {
       }
       setPresenceFailed(false);
     } catch (error) {
-      if (!signal.aborted) setPresenceFailed(true);
+      if (!signal.aborted) {
+        chime.reset();
+        setPresenceFailed(true);
+      }
       throw error;
     }
   });
@@ -148,6 +157,7 @@ export function RoomSocialScope({ guestId, onRoom, children }: {
     desiredAvailability.current = value;
     setPreference(value);
     if (value === false) {
+      chime.reset();
       if (podReady || pendingPod.current) {
         pendingPod.current = { value: null };
         setPodUpdating(true);
@@ -155,7 +165,7 @@ export function RoomSocialScope({ guestId, onRoom, children }: {
       setPodReady(null);
     }
     refresh();
-  }, [podReady, refresh]);
+  }, [chime, podReady, refresh]);
 
   useEffect(() => {
     function syncAvailability(event: StorageEvent) {
@@ -302,6 +312,19 @@ function PodReadinessForm({ social }: { social: Social }) {
     {social.podUpdating ? <p role="status">Updating pod readiness…</p>
       : social.podReady && <p role="status">Ready for a pod</p>}
   </form>;
+}
+
+export function InvitationAvailability() {
+  const social = useContext(SocialContext);
+  if (!social) return null;
+  return <div className="meridian-invite-availability">
+    <button type="button" role="switch" className="meridian-invite-switch" aria-checked={social.available}
+      onClick={() => social.setAvailable(!social.available)}>
+      <span className="meridian-invite-switch-track" aria-hidden="true" />
+      Available for invites
+    </button>
+    {social.presenceFailed && <small role="status">Couldn’t refresh invites. Trying again shortly.</small>}
+  </div>;
 }
 
 export function InvitationInbox() {

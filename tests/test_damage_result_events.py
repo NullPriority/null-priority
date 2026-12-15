@@ -99,14 +99,21 @@ class DamageResultEventTests(unittest.TestCase):
         )
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
         cls.temporary.cleanup()
 
-    def session(self, seed: int, *, players: int = 2):
-        return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
+    def session(self, seed: int, *, players: int = 2, use_prepared_rules: bool = True):
+        session_options = {}
+        if use_prepared_rules:
+            session_options["prepared_rules_by_players"] = self.prepared_rules_by_players
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, seed=seed, players=players, **session_options,
+        )
 
     def permanent(self, engine, seat: str, name: str, *, ref: str):
         record = self.db.lookup(name)
@@ -938,7 +945,7 @@ class DamageResultEventTests(unittest.TestCase):
             plan_resolved_counter_placement_commit(engine, (invalid,))
 
     def test_damage_counter_owner_mutants_are_killed(self):
-        engine = self.session(120_300_031).engine
+        engine = self.session(120_300_031, use_prepared_rules=False).engine
         source = self.token(engine, "A", "Infect Source", keywords=("Infect",))
         target = self.token(
             engine,

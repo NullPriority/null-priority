@@ -12,6 +12,48 @@ DEPENDENCIES = (
     "zone.reanimate.fixed_target", "zone.reanimate.fixed_target_set", "resolution.effect.fixed_homogeneous_target_set",
 )
 
+PERMANENT_HAND_RETURN_FIELD = "gift_card_owned_permanent_hand_return"
+PERMANENT_HAND_RETURN_TEMPLATE = "gift-card-owned-permanent-hand-return-v1"
+PERMANENT_HAND_RETURN_CAPABILITY = "casting.additional_cost.gift_card_owned_permanent_hand_return"
+PERMANENT_HAND_RETURN_DEPENDENCIES = (
+    PERMANENT_HAND_RETURN_CAPABILITY, GIFT_CARD_CAPABILITY, "zone.draw.library_to_hand",
+    "target.revalidate_resolution", "card.return.own_graveyard_to_owner_hand",
+    "resolution.effect.fixed_homogeneous_target_set", "zone.change.destination_replacement",
+)
+
+
+def permanent_hand_return_targets(promised):
+    from .graveyard_card_targets import GraveyardCardTargetKind, OwnGraveyardCardTargetSpec
+
+    schema = OwnGraveyardCardTargetSpec(GraveyardCardTargetKind.PERMANENT_CARD).to_target_schema()
+    return {**schema, "count": 2 if promised else 1}
+
+
+def permanent_hand_return_effects(promised=False):
+    if promised:
+        return ({"op": "return_graveyard_targets_to_owner_hand", "cards": "$targets", "maximum_targets": 2},)
+    return ({"op": "return_graveyard_card_to_owner_hand", "card": "$target.0"},)
+
+
+def permanent_hand_return_cost():
+    return {PERMANENT_HAND_RETURN_FIELD: {"schema_version": 1,
+        "unpromised": permanent_hand_return_targets(False), "promised": permanent_hand_return_targets(True)}}
+
+
+def permanent_hand_return_dependencies(program):
+    cost = program.cost_schema
+    if (thaw_value(cost) != permanent_hand_return_cost()
+            or type(cost[PERMANENT_HAND_RETURN_FIELD]["schema_version"]) is not int
+            or any(type(cost[PERMANENT_HAND_RETURN_FIELD][branch]["count"]) is not int
+                   for branch in ("unpromised", "promised"))
+            or (program.event, program.active_zone) != ("resolve", "stack")
+            or program.event_condition is not None or program.handlers
+            or thaw_value(program.target_schema) != permanent_hand_return_targets(False)
+            or type(program.target_schema["count"]) is not int
+            or tuple(thaw_value(program.effects)) != permanent_hand_return_effects()):
+        raise ValueError("Gift permanent return requires the original one- or two-card owned graveyard branch")
+    return PERMANENT_HAND_RETURN_DEPENDENCIES
+
 
 def target_schema(promised):
     return {"zones": ["graveyard"], "categories": ["card"], "owner_relation": "you",
@@ -31,6 +73,9 @@ def runtime_dependencies(program):
     if program is None:
         return ()
     cost = program.cost_schema
+    if (isinstance(cost, Mapping) and PERMANENT_HAND_RETURN_FIELD in cost
+            or (program.provenance or {}).get("template_id") == PERMANENT_HAND_RETURN_TEMPLATE):
+        return permanent_hand_return_dependencies(program)
     if isinstance(cost, Mapping) and GREED_COST_FIELD in cost or (program.provenance or {}).get('template_id') == GREED_TEMPLATE:
         return greed_dependencies(program)
     if isinstance(cost, Mapping) and SWEEP_RETURN_COST_FIELD in cost or (program.provenance or {}).get('template_id') == SWEEP_RETURN_TEMPLATE:
@@ -81,6 +126,8 @@ def return_copy_cost_schema():
 
 
 def target_schema_for_program(program, promised):
+    if PERMANENT_HAND_RETURN_FIELD in program.cost_schema:
+        return permanent_hand_return_targets(promised)
     if GREED_COST_FIELD in program.cost_schema:
         return greed_target_schema(promised)
     if SWEEP_RETURN_COST_FIELD in program.cost_schema:
@@ -115,6 +162,8 @@ def return_copy_dependencies(program):
 
 
 def gift_graveyard_resolution(program, promised):
+    if PERMANENT_HAND_RETURN_FIELD in program.cost_schema:
+        return permanent_hand_return_effects(promised)
     if GREED_COST_FIELD in program.cost_schema:
         return greed_effects(promised)
     if SWEEP_RETURN_COST_FIELD in program.cost_schema:

@@ -150,7 +150,9 @@
       },
       "cmc": 3.0
     },
-    {"fixture_card": "Stifle"},
+    {
+      "fixture_card": "Stifle"
+    },
     {
       "oracle_id": "bc9dd3e8-6f43-5aaa-91d4-48f14429f689",
       "name": "Generic Reflexive Sacrifice",
@@ -189,8 +191,12 @@
         "commander": "legal"
       }
     },
-    {"fixture_card": "Mountain"},
-    {"fixture_card": "Island"},
+    {
+      "fixture_card": "Mountain"
+    },
+    {
+      "fixture_card": "Island"
+    },
     {
       "oracle_id": "7d90ee3e-52ee-533e-92db-4b7aa4f2158d",
       "name": "Generic Reflexive Spell",
@@ -261,7 +267,9 @@
       },
       "cmc": 3.0
     },
-    {"fixture_card": "Generic Reflexive Lore"},
+    {
+      "fixture_card": "Generic Reflexive Lore"
+    },
     {
       "oracle_id": "f5aa7385-12ea-4ecb-86eb-e8622ebb6908",
       "name": "Halana, Kessig Ranger",
@@ -312,10 +320,18 @@
         "vintage": "legal"
       }
     },
-    {"fixture_card": "Child of Night"},
-    {"fixture_card": "Giant Growth"},
-    {"fixture_card": "Unsummon"},
-    {"fixture_card": "Wall of Stone"},
+    {
+      "fixture_card": "Child of Night"
+    },
+    {
+      "fixture_card": "Giant Growth"
+    },
+    {
+      "fixture_card": "Unsummon"
+    },
+    {
+      "fixture_card": "Wall of Stone"
+    },
     {
       "oracle_id": "f976a244-1240-4430-9182-bb8d6d932ea0",
       "name": "Itzquinth, Firstborn of Gishath",
@@ -418,7 +434,9 @@
         "vintage": "legal"
       }
     },
-    {"fixture_card": "Wrath of God"},
+    {
+      "fixture_card": "Wrath of God"
+    },
     {
       "oracle_id": "e875b468-b475-4573-adf6-312ca4ab6994",
       "name": "Escape Protocol",
@@ -466,7 +484,9 @@
         "vintage": "legal"
       }
     },
-    {"fixture_card": "Lonely Sandbar"},
+    {
+      "fixture_card": "Lonely Sandbar"
+    },
     {
       "oracle_id": "1817acd5-5ed0-47b8-8e56-4715a488867e",
       "name": "Sparktongue Dragon",
@@ -614,10 +634,18 @@
         "vintage": "legal"
       }
     },
-    {"fixture_card": "Honden of Infinite Rage"},
-    {"fixture_card": "Disenchant"},
-    {"fixture_card": "Moonlace"},
-    {"fixture_card": "Silver Knight"},
+    {
+      "fixture_card": "Honden of Infinite Rage"
+    },
+    {
+      "fixture_card": "Disenchant"
+    },
+    {
+      "fixture_card": "Moonlace"
+    },
+    {
+      "fixture_card": "Silver Knight"
+    },
     {
       "oracle_id": "07c93bf5-91a3-4594-b2da-f29a19d7bcde",
       "name": "Generic Reflexive Kindred Dinosaur",
@@ -937,18 +965,179 @@
       },
       "cmc": 5.0
     },
-    {"fixture_card": "Grizzly Bears"},
-    {"fixture_card": "Universal Automaton"},
-    {"fixture_card": "Merfolk of the Pearl Trident"},
-    {"fixture_card": "Hydrosurge"},
-    {"oracle_id":"3b601721-90ca-45d3-9a3a-19c719799bfa","name":"Gastal Blockbuster","mana_cost":"{2}{R}","type_line":"Creature — Human Berserker","oracle_text":"When this creature enters, you may sacrifice a creature or Vehicle. When you do, destroy target artifact an opponent controls.","power":"3","toughness":"2","loyalty":null,"defense":null,"colors":["R"],"color_identity":["R"],"keywords":[],"produced_mana":[],"layout":"normal","released_at":"2025-02-14","legalities":{"alchemy":"legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"legal","paupercommander":"legal","penny":"not_legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"legal","standardbrawl":"legal","timeless":"legal","tlr":"legal","vintage":"legal"},"faces":[],"cmc":3.0},
-    {"oracle_id":"ade54bb7-3df8-4578-add8-1f85afee57ab","name":"General Traag, Heart of Stone","mana_cost":"{3}{R}{R}","type_line":"Legendary Artifact Creature — Elemental Soldier","oracle_text":"Trample\nWhen General Traag enters, you may sacrifice another artifact. When you do, General Traag deals 4 damage to target creature.","power":"4","toughness":"3","loyalty":null,"defense":null,"colors":["R"],"color_identity":["R"],"keywords":["Trample"],"produced_mana":[],"layout":"normal","released_at":"2026-03-06","legalities":{"alchemy":"legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"legal","standardbrawl":"legal","timeless":"legal","tlr":"not_legal","vintage":"legal"},"faces":[],"cmc":5.0},
-    {"oracle_id":"9f4093a6-83f1-4c1d-8b03-8fe15647fb11","name":"The Falcon, Airship Restored","mana_cost":"{2}{B}","type_line":"Legendary Artifact — Vehicle","oracle_text":"Flying\nWhenever The Falcon deals combat damage to a player, you may sacrifice it. When you do, return target creature card from your graveyard to the battlefield.\n{4}{B}: Return this card from your graveyard to the battlefield tapped.\nCrew 2","power":"4","toughness":"3","loyalty":null,"defense":null,"colors":["B"],"color_identity":["B"],"keywords":["Flying","Crew"],"produced_mana":[],"layout":"normal","released_at":"2025-06-13","legalities":{"alchemy":"not_legal","brawl":"not_legal","commander":"legal","competitivebrawl":"not_legal","duel":"legal","future":"not_legal","gladiator":"not_legal","historic":"not_legal","legacy":"legal","modern":"not_legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"not_legal","predh":"not_legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"not_legal","tlr":"legal","vintage":"legal"},"faces":[],"cmc":3.0},
-    {"fixture_card": "Sky Skiff"},
-    {"fixture_card": "Sol Ring"},
-    {"fixture_card": "Cloudshift"},
-    {"fixture_card": "Wind Drake"}
-,
+    {
+      "fixture_card": "Grizzly Bears"
+    },
+    {
+      "fixture_card": "Universal Automaton"
+    },
+    {
+      "fixture_card": "Merfolk of the Pearl Trident"
+    },
+    {
+      "fixture_card": "Hydrosurge"
+    },
+    {
+      "oracle_id": "3b601721-90ca-45d3-9a3a-19c719799bfa",
+      "name": "Gastal Blockbuster",
+      "mana_cost": "{2}{R}",
+      "type_line": "Creature — Human Berserker",
+      "oracle_text": "When this creature enters, you may sacrifice a creature or Vehicle. When you do, destroy target artifact an opponent controls.",
+      "power": "3",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2025-02-14",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "faces": [],
+      "cmc": 3.0
+    },
+    {
+      "oracle_id": "ade54bb7-3df8-4578-add8-1f85afee57ab",
+      "name": "General Traag, Heart of Stone",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Legendary Artifact Creature — Elemental Soldier",
+      "oracle_text": "Trample\nWhen General Traag enters, you may sacrifice another artifact. When you do, General Traag deals 4 damage to target creature.",
+      "power": "4",
+      "toughness": "3",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [
+        "Trample"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2026-03-06",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "faces": [],
+      "cmc": 5.0
+    },
+    {
+      "oracle_id": "9f4093a6-83f1-4c1d-8b03-8fe15647fb11",
+      "name": "The Falcon, Airship Restored",
+      "mana_cost": "{2}{B}",
+      "type_line": "Legendary Artifact — Vehicle",
+      "oracle_text": "Flying\nWhenever The Falcon deals combat damage to a player, you may sacrifice it. When you do, return target creature card from your graveyard to the battlefield.\n{4}{B}: Return this card from your graveyard to the battlefield tapped.\nCrew 2",
+      "power": "4",
+      "toughness": "3",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [
+        "Flying",
+        "Crew"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2025-06-13",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "faces": [],
+      "cmc": 3.0
+    },
+    {
+      "fixture_card": "Sky Skiff"
+    },
+    {
+      "fixture_card": "Sol Ring"
+    },
+    {
+      "fixture_card": "Cloudshift"
+    },
+    {
+      "fixture_card": "Wind Drake"
+    },
     {
       "oracle_id": "176f5ba8-6e7b-4234-a298-b6164f51656f",
       "name": "Inti, Seneschal of the Sun",
@@ -974,8 +1163,154 @@
         "commander": "legal"
       }
     },
-    {"cmc":1.0,"color_identity":["R"],"colors":["R"],"defense":null,"keywords":["Cycling"],"layout":"normal","legalities":{"alchemy":"legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"legal","standardbrawl":"legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{R}","name":"Marauding Mako","oracle_id":"e349be42-5f14-44a9-9608-281985c10e2d","oracle_text":"Whenever you discard one or more cards, put that many +1/+1 counters on this creature.\nCycling {2} ({2}, Discard this card: Draw a card.)","power":"1","produced_mana":[],"released_at":"2025-02-14","toughness":"1","type_line":"Creature — Shark Pirate"},
-    {"cmc":2.0,"color_identity":["U"],"colors":["U"],"defense":null,"keywords":["Flying","Cycling"],"layout":"normal","legalities":{"alchemy":"legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"legal","standardbrawl":"legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{1}{U}","name":"Scrounging Skyray","oracle_id":"3a46d85b-ce1a-4842-a342-92a5bddb1053","oracle_text":"Flying\nWhenever you discard one or more cards, put that many +1/+1 counters on this creature.\nCycling {2} ({2}, Discard this card: Draw a card.)","power":"1","produced_mana":[],"released_at":"2025-02-14","toughness":"2","type_line":"Creature — Fish Pirate"}
+    {
+      "cmc": 1.0,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [
+        "Cycling"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{R}",
+      "name": "Marauding Mako",
+      "oracle_id": "e349be42-5f14-44a9-9608-281985c10e2d",
+      "oracle_text": "Whenever you discard one or more cards, put that many +1/+1 counters on this creature.\nCycling {2} ({2}, Discard this card: Draw a card.)",
+      "power": "1",
+      "produced_mana": [],
+      "released_at": "2025-02-14",
+      "toughness": "1",
+      "type_line": "Creature — Shark Pirate"
+    },
+    {
+      "cmc": 2.0,
+      "color_identity": [
+        "U"
+      ],
+      "colors": [
+        "U"
+      ],
+      "defense": null,
+      "keywords": [
+        "Flying",
+        "Cycling"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{1}{U}",
+      "name": "Scrounging Skyray",
+      "oracle_id": "3a46d85b-ce1a-4842-a342-92a5bddb1053",
+      "oracle_text": "Flying\nWhenever you discard one or more cards, put that many +1/+1 counters on this creature.\nCycling {2} ({2}, Discard this card: Draw a card.)",
+      "power": "1",
+      "produced_mana": [],
+      "released_at": "2025-02-14",
+      "toughness": "2",
+      "type_line": "Creature — Fish Pirate"
+    },
+    {
+      "cmc": 3.0,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [
+        "Cycling"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{2}{R}",
+      "name": "Magmakin Artillerist",
+      "oracle_id": "900b9409-9c16-414d-8674-2ea42c2415a1",
+      "oracle_text": "Whenever you discard one or more cards, this creature deals that much damage to each opponent.\nCycling {1}{R} ({1}{R}, Discard this card: Draw a card.)\nWhen you cycle this card, it deals 1 damage to each opponent.",
+      "power": "1",
+      "produced_mana": [],
+      "released_at": "2025-02-14",
+      "toughness": "4",
+      "type_line": "Creature — Elemental Pirate"
+    }
   ],
   "rulings": [
     {
@@ -1314,17 +1649,35 @@
       "source": "wotc",
       "comment": "Use the power of the creature as it was sacrificed to determine how much damage is dealt. Damage will be dealt before blockers are declared."
     },
-      {
-        "oracle_id": "176f5ba8-6e7b-4234-a298-b6164f51656f",
-        "published_at": "2023-11-10",
-        "source": "wotc",
-        "comment": "You pay all costs and follow all normal timing rules for cards played due to the last ability. For example, if the exiled card is a land card, you may play it only during your main phase while the stack is empty."
-      },
-      {
-        "oracle_id": "176f5ba8-6e7b-4234-a298-b6164f51656f",
-        "published_at": "2023-11-10",
-        "source": "wotc",
-        "comment": "You don't choose a target for Inti, Seneschal of the Sun's first ability at the time it triggers. Rather, a second \"reflexive\" ability triggers when you discard a card this way. You choose targets for that ability as it goes on the stack. Each player may respond to this triggered ability as normal."
-      }
+    {
+      "oracle_id": "176f5ba8-6e7b-4234-a298-b6164f51656f",
+      "published_at": "2023-11-10",
+      "source": "wotc",
+      "comment": "You pay all costs and follow all normal timing rules for cards played due to the last ability. For example, if the exiled card is a land card, you may play it only during your main phase while the stack is empty."
+    },
+    {
+      "oracle_id": "176f5ba8-6e7b-4234-a298-b6164f51656f",
+      "published_at": "2023-11-10",
+      "source": "wotc",
+      "comment": "You don't choose a target for Inti, Seneschal of the Sun's first ability at the time it triggers. Rather, a second \"reflexive\" ability triggers when you discard a card this way. You choose targets for that ability as it goes on the stack. Each player may respond to this triggered ability as normal."
+    },
+    {
+      "oracle_id": "900b9409-9c16-414d-8674-2ea42c2415a1",
+      "published_at": "2025-02-07",
+      "source": "wotc",
+      "comment": "You can cycle a card even if it has a triggered ability from cycling that won’t have a legal target. This is because the cycling ability and the triggered ability are separate. This also means that if either ability is countered (with Disallow, for example), the other ability will still resolve."
+    },
+    {
+      "oracle_id": "900b9409-9c16-414d-8674-2ea42c2415a1",
+      "published_at": "2025-02-07",
+      "source": "wotc",
+      "comment": "Some cards with cycling have an ability that triggers when you cycle them, and some cards have an ability that triggers whenever you cycle any card or discard any card. These triggered abilities resolve before you draw from the cycling ability."
+    },
+    {
+      "oracle_id": "900b9409-9c16-414d-8674-2ea42c2415a1",
+      "published_at": "2025-02-07",
+      "source": "wotc",
+      "comment": "Triggered abilities from cycling a card and the cycling ability itself aren’t spells. Effects that interact with spells (such as that of Cancel) won’t affect them."
+    }
   ]
 }

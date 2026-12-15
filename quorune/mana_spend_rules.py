@@ -13,6 +13,7 @@ from .mana_restriction_model import _token
 MANA_SPEND_RULE_CAPABILITY = "mana.activated.typed_spend_rules"
 CHOSEN_SUBTYPE_MANA_CAPABILITY = "mana.activated.chosen_subtype_spending"
 PAID_MANA_HASTE_CAPABILITY = "mana.spend.creature_haste"
+CREATURE_ENTRY_COUNTER_MANA_CAPABILITY = "mana.spend.creature_entry_counters"
 CREATURE_SPELL_OR_BATTLEFIELD_ABILITY_CAPABILITY = "mana.spend.creature_spell_or_battlefield_ability"
 NONCAST_MANA_PAYMENT_CAPABILITY = "mana.spend.noncast_payment"
 EXILE_CAST_MANA_CAPABILITY = "mana.spend.cast_from_exile"
@@ -22,12 +23,14 @@ MANA_SPEND_RULES = ("106.6", "601.2h", "605.1a", "605.3b", "701.6a", "707.2")
 _PREFIX = "mana-spend-rule-v2|"
 _COMMANDER_SCRY_PREFIX = "mana-cast-commander-scry-v1|"
 _COMMANDER_ENTRY_COUNTER_PREFIX = "mana-cast-commander-entry-counters-v1|"
+_DRAGON_LIFE_GAIN_PREFIX = "mana-cast-dragon-life-gain-v1|"
+DRAGON_LIFE_GAIN_MANA_CAPABILITY = "mana.spend.dragon_creature_life_gain"
 COMMANDER_ENTRY_COUNTER_MANA_CAPABILITY = "mana.spend.commander_entry_counters"
 COMMANDER_TYPE_SCRY_CAPABILITY = "mana.spend.commander_type_scry"
 
 
 @dataclass(frozen=True, slots=True)
-class _CommanderCastMana:
+class _SourceBoundCastMana:
     """An unrestricted mana unit carrying its original ability source and controller."""
 
     prefix: ClassVar[str]
@@ -61,26 +64,32 @@ class _CommanderCastMana:
         return unit
 
 
-class CommanderScryMana(_CommanderCastMana):
+class CommanderScryMana(_SourceBoundCastMana):
     __slots__ = ()
     prefix = _COMMANDER_SCRY_PREFIX
     label = "Commander Scry"
 
 
-class CommanderEntryCounterMana(_CommanderCastMana):
+class CommanderEntryCounterMana(_SourceBoundCastMana):
     __slots__ = ()
     prefix = _COMMANDER_ENTRY_COUNTER_PREFIX
     label = "Commander entry counter"
 
 
+class DragonLifeGainMana(_SourceBoundCastMana):
+    __slots__ = ()
+    prefix = _DRAGON_LIFE_GAIN_PREFIX
+    label = "Dragon cast life gain"
+
+
 def is_source_bound_cast_mana(value: object) -> bool:
     return isinstance(value, str) and value.startswith(
-        (_COMMANDER_SCRY_PREFIX, _COMMANDER_ENTRY_COUNTER_PREFIX)
+        (_COMMANDER_SCRY_PREFIX, _COMMANDER_ENTRY_COUNTER_PREFIX, _DRAGON_LIFE_GAIN_PREFIX)
     )
 
 
-def decode_source_bound_cast_mana(value: object) -> _CommanderCastMana | None:
-    return CommanderScryMana.decode(value) or CommanderEntryCounterMana.decode(value)
+def decode_source_bound_cast_mana(value: object) -> _SourceBoundCastMana | None:
+    return CommanderScryMana.decode(value) or CommanderEntryCounterMana.decode(value) or DragonLifeGainMana.decode(value)
 
 
 def is_commander_scry_mana(value: object) -> bool:
@@ -95,6 +104,7 @@ class ManaSpendRuleKind(StrEnum):
     NONCAST_PAYMENT = "noncast_payment"
     CAST_FROM_EXILE = "cast_from_exile"
     CHOSEN_MONOCOLORED_SPELL = "chosen_monocolored_spell"
+    MULTICOLORED_SPELL = "multicolored_spell"
     CHOSEN_CREATURE = "chosen_creature"
     CHOSEN_CREATURE_OR_ABILITY = "chosen_creature_or_ability"
     CHOSEN_OR_LEGENDARY_CREATURE = "chosen_or_legendary_creature"
@@ -105,6 +115,8 @@ class ManaSpendRuleKind(StrEnum):
     CREATURE_HASTE = "creature_haste"
     CREATURE_TEMPORARY_HASTE = "creature_temporary_haste"
     DRAGON_CREATURE_TEMPORARY_HASTE = "dragon_creature_temporary_haste"
+    CREATURE_ENTRY_COUNTER = "creature_entry_counter"
+    DRAGON_CAST_LIFE_GAIN = "dragon_cast_life_gain"
 
 
 class PaidManaHasteLifetime(StrEnum):
@@ -148,9 +160,12 @@ class ManaSpendRule:
     def requires_choice(self) -> bool:
         return self.kind not in {
             ManaSpendRuleKind.NONCAST_PAYMENT,
+            ManaSpendRuleKind.MULTICOLORED_SPELL,
             ManaSpendRuleKind.CAST_FROM_EXILE,
             ManaSpendRuleKind.INSTANT_OR_SORCERY_UNCOUNTERABLE,
             ManaSpendRuleKind.CREATURE_SPELL_OR_BATTLEFIELD_ABILITY,
+            ManaSpendRuleKind.CREATURE_ENTRY_COUNTER,
+            ManaSpendRuleKind.DRAGON_CAST_LIFE_GAIN,
             *_HASTE_LIFETIMES,
         }
 
@@ -164,6 +179,11 @@ class ManaSpendRule:
             return (MANA_SPEND_RULE_CAPABILITY, EXILE_CAST_MANA_CAPABILITY)
         if self.kind is ManaSpendRuleKind.CREATURE_SPELL_OR_BATTLEFIELD_ABILITY:
             return (MANA_SPEND_RULE_CAPABILITY, CREATURE_SPELL_OR_BATTLEFIELD_ABILITY_CAPABILITY)
+        if self.kind is ManaSpendRuleKind.DRAGON_CAST_LIFE_GAIN:
+            return (MANA_SPEND_RULE_CAPABILITY, DRAGON_LIFE_GAIN_MANA_CAPABILITY, "life.change.effect",
+                    "trigger.event.normalized_spell_cast", "trigger.placement.apnap")
+        if self.kind is ManaSpendRuleKind.CREATURE_ENTRY_COUNTER:
+            return (MANA_SPEND_RULE_CAPABILITY, CREATURE_ENTRY_COUNTER_MANA_CAPABILITY)
         if self.kind in _HASTE_LIFETIMES:
             return (MANA_SPEND_RULE_CAPABILITY, PAID_MANA_HASTE_CAPABILITY)
         if self.kind is ManaSpendRuleKind.CHOSEN_SUBTYPE_SPELL_OR_ABILITY:
@@ -182,6 +202,8 @@ class ManaSpendRule:
                colors=(), spell_from_exile=False) -> bool:
         if self.kind is ManaSpendRuleKind.CAST_FROM_EXILE:
             return action == "spell" and spell_from_exile is True
+        if self.kind is ManaSpendRuleKind.MULTICOLORED_SPELL:
+            return action == "spell" and len(set(colors).intersection("WUBRG")) >= 2
         if self.kind is ManaSpendRuleKind.CHOSEN_MONOCOLORED_SPELL:
             return (action == "spell" and self.bound and self.chosen_type is not None
                     and set(colors) == {self.chosen_type})
@@ -224,7 +246,10 @@ class ManaSpendRule:
 
 NONCAST_MANA_PAYMENT_RESTRICTION = ManaSpendRule(ManaSpendRuleKind.NONCAST_PAYMENT).encode()
 EXILE_CAST_MANA_RESTRICTION = ManaSpendRule(ManaSpendRuleKind.CAST_FROM_EXILE).encode()
+CREATURE_ENTRY_COUNTER_MANA_RESTRICTION = ManaSpendRule(ManaSpendRuleKind.CREATURE_ENTRY_COUNTER).encode()
+DRAGON_LIFE_GAIN_MANA_RESTRICTION = ManaSpendRule(ManaSpendRuleKind.DRAGON_CAST_LIFE_GAIN).encode()
 CHOSEN_MONOCOLORED_RESTRICTION = ManaSpendRule(ManaSpendRuleKind.CHOSEN_MONOCOLORED_SPELL).encode()
+MULTICOLORED_RESTRICTION = ManaSpendRule(ManaSpendRuleKind.MULTICOLORED_SPELL).encode()
 CHOSEN_MONOCOLORED_MANA_CAPABILITY = "mana.spend.chosen_monocolored_spell"
 
 

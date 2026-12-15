@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
+from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from quorune.card_programs.adapters import CardProgramSourceMismatch
@@ -144,6 +147,20 @@ def _affected_card(row: dict[str, Any]) -> dict[str, Any] | None:
     else:
         return None
     return {"name": row["name"], "reasons": reasons}
+
+
+def queue_checked_cards(store: Path, report: dict[str, Any]) -> None:
+    """Keep one private work item per Oracle ID, without deck or player identifiers."""
+    ids = {row["oracle_id"] for row in report.get("cards", []) if row.get("oracle_id") and (
+        _affected_card(row) or row.get("trust_level") != "trusted"
+        or not row.get("card_program_strict_capability_ready")
+    )}
+    ids.update(issue["oracle_id"] for issue in report.get("data_integrity_blockers", []) if issue.get("oracle_id"))
+    if not ids:
+        return
+    with closing(sqlite3.connect(store.with_name("coverage-requests.sqlite3"), timeout=10)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS requests (oracle_id TEXT PRIMARY KEY)")
+        db.executemany("INSERT OR IGNORE INTO requests VALUES (?)", [(oid,) for oid in sorted(ids)])
 
 
 def compact_deck_preflight(

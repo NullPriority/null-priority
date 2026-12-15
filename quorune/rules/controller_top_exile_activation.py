@@ -17,22 +17,29 @@ def controller_top_exile_effect():
     return {"op": _TOP_EXILE_OPERATION, "player": "$controller"}
 
 
-def _has_exact_tap_and_life_price(cost):
-    if not isinstance(cost, Mapping):
+def _has_exact_controller_exile_price(cost):
+    from ..native_rules import native
+
+    if not isinstance(cost, Mapping) or not isinstance(cost.get("text"), str):
         return False
-    text = cost.get("text")
-    life = cost.get("life_payment")
-    return (
-        isinstance(text, str) and " ".join(text.casefold().split()) == "{t}, pay 1 life"
-        and type(life) is int and life == 1
-        and has_exact_tap_price({**cost, "text": "{T}", "life_payment": 0})
-    )
+    expected = native.controller_top_exile_price(cost["text"])
+    if expected is None or not isinstance(cost.get("mana"), Mapping):
+        return False
+    tap, life, generic = expected
+    if (cost.get("tap_source") is not tap or type(cost.get("life_payment")) is not int
+            or cost["life_payment"] != life or type(cost["mana"].get("GENERIC")) is not int
+            or cost["mana"]["GENERIC"] != generic):
+        return False
+    return has_exact_tap_price({
+        **cost, "text": "{T}", "tap_source": True, "life_payment": 0,
+        "mana": {**cost["mana"], "GENERIC": 0},
+    })
 
 
 def controller_top_exile_activation_dependencies(effects, target_schema, active_zone, cost_schema):
     if (
         active_zone != "battlefield" or target_schema is not None
-        or not _has_exact_tap_and_life_price(cost_schema)
+        or not _has_exact_controller_exile_price(cost_schema)
         or thaw_value(effects) != [controller_top_exile_effect()]
     ):
         return ()

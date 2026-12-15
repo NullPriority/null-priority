@@ -127,6 +127,7 @@ class DistributedTokenCreationIntent:
     reason: str
     replacement_selections: tuple[str | FrozenMap, ...] = ()
     creator_quantities: tuple[int, ...] = ()
+    reward_treasure_creators: bool = False
 
     def __post_init__(self) -> None:
         if any(type(value) is not str or not value for value in (self.actor, self.stack_ref, self.reason)):
@@ -143,6 +144,8 @@ class DistributedTokenCreationIntent:
             raise ValueError("Distributed token quantities must match the ordered creators")
         if not isinstance(self.token, FrozenMap):
             raise ValueError("Distributed token creation requires a frozen token definition")
+        if type(self.reward_treasure_creators) is not bool:
+            raise ValueError("Distributed Treasure rewards require a strict flag")
         object.__setattr__(self, "replacement_selections", _freeze_replacement_selections(
             tuple(self.replacement_selections), family="Distributed token creation",
         ))

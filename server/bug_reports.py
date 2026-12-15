@@ -8,7 +8,7 @@ import logging
 import os
 import re
 from time import time
-from typing import Any, Protocol
+from typing import Any, TYPE_CHECKING
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -16,7 +16,8 @@ from urllib.request import Request, urlopen
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import Field
 
-from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
+from .game_stream_routes import scoped_game_packet
+from .request_auth import StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .store import ServerStore, StoreConflict, StoreForbidden, StoreNotFound, utc_now
 
 
@@ -27,8 +28,10 @@ _REPORT_MARKER = re.compile(r"<!-- null-priority-report:([0-9a-f]{32}) -->")
 _RECONCILE_SECONDS = 60
 
 
-class ReportRuntime(RequestRuntime, Protocol):
-    async def game_summary(self, game_id: str, guest_id: str, *, token: str | None = None) -> dict[str, Any]: ...
+if TYPE_CHECKING:
+    from .app import ServerRuntime
+else:
+    ServerRuntime = Any
 
 
 class PlayerBugReport(StrictModel):
@@ -78,6 +81,22 @@ def _body(report: PlayerBugReport, game: dict[str, Any] | None, server_build: st
             ("phase", "Phase"), ("step", "Step"), ("state_revision", "Revision"),
         ) if game.get(field) is not None)
         metadata.append(f"- Reporter: {'Seat ' + game['seat'] if game.get('seat') else 'Spectator'}")
+    # Never copy raw events, payloads, decisions or player identifiers into a public issue.
+    public = [event for event in (game or {}).get("report_events", [])
+              if isinstance(event, dict) and event.get("pub") is True]
+    diagnostics = {
+        "version": 1, "server_build": server_build, "browser_build": report.client_build,
+        "match": {key: game[key] for key in ("format_profile", "turn_sequence", "active_player",
+                  "phase", "step", "state_revision", "seat") if game and key in game},
+        "recent_public_actions": [
+            {"event": event.get("id"), "action": event.get("c"), "seat": event.get("a"),
+             "summary": str(event.get("s", ""))[:240]}
+            for event in public[-16:]
+        ],
+    }
+    diagnostic_text = json.dumps(diagnostics, ensure_ascii=False, indent=2).replace("`", "\\u0060").replace("@", "\\u0040")
+    metadata.extend(["", "<details><summary>Report diagnostics</summary>", "", "```json",
+                     diagnostic_text, "```", "", "</details>"])
     return (
         _report_prefix(report) + "\n".join(metadata)
         + f"\n\n<!-- null-priority-report:{report.report_id} -->"
@@ -262,7 +281,7 @@ def register_bug_report_routes(app: FastAPI, *, server_build: str) -> None:
     @app.post("/api/v1/bug-reports", dependencies=[Depends(_csrf)], status_code=202)
     async def bug_report(
         body: PlayerBugReport, guest: dict = Depends(_guest),
-        token: str = Depends(_bearer), runtime: ReportRuntime = Depends(_runtime),
+        token: str = Depends(_bearer), runtime: ServerRuntime = Depends(_runtime),
     ) -> dict[str, str]:
         if _settings() is None:
             raise HTTPException(503, detail="GitHub bug reporting is unavailable on this server")
@@ -270,7 +289,10 @@ def register_bug_report_routes(app: FastAPI, *, server_build: str) -> None:
             raise HTTPException(422, detail="Enter a title and describe what happened")
         guest_id = guest["guest_id"]
         try:
-            game = await runtime.game_summary(body.game_id, guest_id, token=token) if body.game_id else None
+            game = None
+            if body.game_id:
+                snapshot = await scoped_game_packet(runtime, body.game_id, guest_id, token, full=True, cursor="report")
+                game = {**snapshot["game"], "report_events": snapshot["packet"].get("events", [])}
             text = _body(body, game, server_build)
             await asyncio.to_thread(enqueue_report, runtime.store, guest_id, body, text)
         except (StoreConflict, StoreForbidden, StoreNotFound) as exc:

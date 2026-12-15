@@ -298,13 +298,13 @@ def fixed_mana_life_runtime_dependencies(program):
 
     from ..abilities import ActivatedAbility
     from ..compiler.activated_costs import activated_ability_cost
-    from ..fixed_mana_results import FIXED_MANA_LIFE_GAIN_CAPABILITY, GAIN_CONTROLLER_LIFE
+    from ..fixed_mana_results import FIXED_MANA_LIFE_GAIN_CAPABILITY, GAIN_CONTROLLER_LIFE, LOSE_LIFE_ALL
     from ..replacement.immutable import thaw_value
     from .activated_abilities import ACTIVATED_ABILITY_CATALOG_HANDLER_ID
 
     def is_life_result(value):
         return isinstance(value, Mapping) and (
-            value.get("schema_version") == 3 or value.get("kind") == GAIN_CONTROLLER_LIFE
+            value.get("schema_version") in (3, 16) or value.get("kind") in (GAIN_CONTROLLER_LIFE, LOSE_LIFE_ALL)
         )
 
     catalogs = tuple(row["ability"] for row in program.handlers
@@ -319,10 +319,12 @@ def fixed_mana_life_runtime_dependencies(program):
         raise ValueError("Printed fixed mana life gain requires the paired result and catalog")
     spec, = fixed_mana_specs_from_descriptors(results)
     expected = replace(spec.to_activated_ability(), builtin_semantic_key=program.key)
-    if (expected.fixed_mana_result is None or expected.fixed_mana_result.kind != GAIN_CONTROLLER_LIFE
+    if (expected.fixed_mana_result is None or expected.fixed_mana_result.kind not in (GAIN_CONTROLLER_LIFE, LOSE_LIFE_ALL)
             or ActivatedAbility.from_dict(thaw_value(catalogs[0])) != expected
             or thaw_value(program.cost_schema) != activated_ability_cost(expected)):
         raise ValueError("Printed fixed mana life gain changed the result or its tap price")
+    if expected.fixed_mana_result.kind == LOSE_LIFE_ALL:
+        return ("life.change.effect",)
     return (FIXED_MANA_LIFE_GAIN_CAPABILITY,)
 
 

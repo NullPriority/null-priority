@@ -55,7 +55,7 @@ def _exert_players(card: Any) -> list[str]:
 
 
 def exert_permanent(host: Any, card: Any, *, actor: str, linked_program: str | None,
-                    trigger_batch: list[Any] | None) -> None:
+                    trigger_batch: list[Any] | None, activation_price: bool = False) -> None:
     """Pay one CR 701.43 cost and publish its linked result before later costs."""
     if (card.zone != 'battlefield' or card.phased_out or actor not in host.active_seats
             or (linked_program is not None and (type(linked_program) is not str or not linked_program))):
@@ -68,6 +68,7 @@ def exert_permanent(host: Any, card: Any, *, actor: str, linked_program: str | N
                'object_id': card.object_id, 'logical_object_id': card.logical_object_id,
                **({'linked_exert_program': linked_program} if linked_program is not None else {})}
     summary = ("Permanent was exerted as an attack cost." if linked_program is not None
+               else "Permanent was exerted as an activation cost." if activation_price
                else "Permanent was exerted as a mana ability cost.")
     host._log(actor, 'permanent.exerted', summary,
               context, changed_objects=[card.object_id], changed_players=[actor])
@@ -265,16 +266,10 @@ def tap_declared_attackers(
             card.tapped = True
             record_source_transition(host, card, previous_tapped=False)
             tapped_refs.append(card.ref)
-    pending: list[Any] = []
-    for card, should_tap in prepared:
-        if should_tap:
-            dispatch_tap_state_occurrence(
-                host, card, tapped=True, reason="attack declaration",
-                declared_attacker=True, trigger_batch=pending,
-            )
-    if pending:
-        from .trigger_processing import enqueue_trigger_batch
-        enqueue_trigger_batch(host, pending)
+    dispatch_tap_state_members(
+        host, (card for card, should_tap in prepared if should_tap),
+        tapped=True, reason="attack declaration", declared_attacker=True,
+    )
     return tapped_refs
 
 
@@ -463,7 +458,7 @@ def set_permanent_tapped(
 def dispatch_tap_state_occurrence(
     host: TapStateHost, card: Any, *, tapped: bool, reason: str,
     declared_attacker: bool = False, trigger_batch: list[Any] | None = None,
-) -> None:
+) -> dict[str, Any] | None:
     """Publish an actual committed transition through the shared trigger owner.
 
     Entry state and rollback do not call this boundary. Coordinated groups
@@ -490,8 +485,14 @@ def dispatch_tap_state_occurrence(
     )
     if trigger_batch is not None:
         trigger_batch.extend(pending)
-    elif pending:
-        enqueue_trigger_batch(host, pending)
+    else:
+        if tapped:
+            from .rules.grouped_tapped_merfolk import collect_grouped_tap_triggers
+
+            pending.extend(collect_grouped_tap_triggers(host, (context,)))
+        if pending:
+            enqueue_trigger_batch(host, pending)
+    return context
 
 
 def tap_state_occurrence_context(
@@ -533,13 +534,32 @@ def dispatch_tap_state_group(
     """Announce an explicitly simultaneous instruction's committed members."""
 
     synchronize_control_effects(host, reason="simultaneous source tap states changed")
+    dispatch_tap_state_members(
+        host, sorted(cards, key=lambda value: value.object_id), tapped=tapped, reason=reason,
+    )
+
+
+def dispatch_tap_state_members(
+    host: TapStateHost, cards: Iterable[Any], *, tapped: bool, reason: str,
+    declared_attacker: bool = False,
+) -> None:
+    """Collect member and group triggers before the shared APNAP placement."""
     pending: list[Any] = []
-    for card in sorted(cards, key=lambda value: value.object_id):
-        dispatch_tap_state_occurrence(
-            host, card, tapped=tapped, reason=reason, trigger_batch=pending,
+    contexts = []
+    for card in cards:
+        context = dispatch_tap_state_occurrence(
+            host, card, tapped=tapped, reason=reason, declared_attacker=declared_attacker,
+            trigger_batch=pending,
         )
+        if context is not None:
+            contexts.append(context)
+    if tapped and contexts:
+        from .rules.grouped_tapped_merfolk import collect_grouped_tap_triggers
+
+        pending.extend(collect_grouped_tap_triggers(host, contexts))
     if pending:
         from .trigger_processing import enqueue_trigger_batch
+
         enqueue_trigger_batch(host, pending)
 
 

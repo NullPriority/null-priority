@@ -20,6 +20,7 @@ from scripts.build_test_database import build_fixture_database
 
 
 CAP = DAMAGED_PLAYER_GRAVEYARD_EXILE_CAPABILITY
+RETURN_CAP = "zone.reanimate.damaged_player_graveyard_target"
 
 
 class DamagedPlayerGraveyardTargetsTests(InheritedNativeFixture, unittest.TestCase):
@@ -38,9 +39,10 @@ class DamagedPlayerGraveyardTargetsTests(InheritedNativeFixture, unittest.TestCa
             DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    def setup_combat(self, seed, *, cards_in_damage_graveyard=True):
+    def setup_combat(self, seed, *, cards_in_damage_graveyard=True, reanimate=False):
         game = self.session(seed)
-        ninja = self.add(game.engine, "Skullsnatcher", zone="hand")
+        name = "Ink-Eyes, Servant of Oni" if reanimate else "Skullsnatcher"
+        ninja = self.add(game.engine, name, zone="hand")
         attacker = self.add(game.engine, "Generic Bound Body", ref="ninjutsu-unblocked-attacker")
         candidate_a = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard", ref="damaged-grave-a") if cards_in_damage_graveyard else None
         candidate_b = self.add(game.engine, "Murder", seat="B", zone="graveyard", ref="damaged-grave-b") if cards_in_damage_graveyard else None
@@ -50,7 +52,8 @@ class DamagedPlayerGraveyardTargetsTests(InheritedNativeFixture, unittest.TestCa
         self.add(game.engine, "Swamp", seat="C")
         self.assert_closed(game, ninja)
         attacker.attacking = "B"
-        game.state.players["A"].mana_pool["B"] = 1
+        mana = {"C": 3, "B": 2} if reanimate else {"B": 1}
+        game.state.players["A"].mana_pool.update(mana)
         game.state.active_player = "A"
         game.state.started = True
         game.state.phase = "combat"
@@ -126,6 +129,65 @@ class DamagedPlayerGraveyardTargetsTests(InheritedNativeFixture, unittest.TestCa
                     self.assertEqual(stale_counter, game.state.cards[original.object_id].zone_change_counter)
                     self.assertEqual("exile", game.state.cards[candidates[1].object_id].zone)
                 self.replay(game, load=True)
+
+    def test_actual_ninjutsu_announces_one_creature_and_replays_optional_entry(self):
+        for choice in ("apply", "decline", "stale"):
+            with self.subTest(choice=choice):
+                game, source, attacker, (creature, noncreature), foreign, _, exile = self.setup_combat(
+                    7024950 + len(choice), reanimate=True,
+                )
+                self.trigger_from_normal_damage(game, source, attacker)
+                before = authoritative_state_hash(game.state)
+                for invalid_refs in ([], [foreign.ref], [noncreature.ref]):
+                    rejected = game.act("pilot:A", {"action_id": "choose", "targets": invalid_refs})
+                    self.assertFalse(rejected.ok, rejected.summary)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                accepted = game.act("pilot:A", {"action_id": "choose", "targets": [creature.ref]})
+                self.assertTrue(accepted.ok, accepted.summary)
+                if choice == "stale":
+                    self.cast(game, "C", exile, [creature.ref])
+                    self.resolve_top(game)
+                    self.resolve_top(game)
+                    self.assertEqual("exile", game.state.cards[creature.object_id].zone)
+                    self.assertNotEqual("semantic.choice", game.state.pending_decision.kind)
+                else:
+                    self.until(game, lambda s: s.state.pending_decision.kind == "semantic.choice")
+                    self.assertEqual(["A"], game.state.pending_decision.actors)
+                    before = authoritative_state_hash(game.state)
+                    rejected = game.act("pilot:B", {"action_id": "choose", "choice": "apply"})
+                    self.assertFalse(rejected.ok, rejected.summary)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    game = self.replay(game, load=True)
+                    accepted = game.act("pilot:A", {"action_id": "choose", "choice": choice})
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    current = game.state.cards[creature.object_id]
+                    expected = ("battlefield", "A", "B", False) if choice == "apply" else ("graveyard", "B", "B", False)
+                    self.assertEqual(expected, (current.zone, current.controller, current.owner, current.tapped))
+                self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_optional_entry_requires_the_original_combat_recipient_and_creature_card(self):
+        record = self.db.lookup("Ink-Eyes, Servant of Oni", fuzzy=False)
+        compile_options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        result = compile_oracle_card(record, **compile_options)
+        self.assertEqual("exact", result.status, result.material_residuals)
+        node, = (node for face in result.faces for node in face.nodes if RETURN_CAP in node.capability_dependencies)
+        self.assertEqual("$context.target", node.target_schema["owner_seat"])
+        self.assertEqual(1, node.target_schema["count"])
+        for text in (
+            record.oracle_text.replace("deals combat damage", "deals damage"),
+            record.oracle_text.replace("target creature card", "target permanent card"),
+        ):
+            neighbor = compile_oracle_card(replace(record, oracle_text=text), **compile_options)
+            self.assertTrue(neighbor.material_residuals)
+
+        game, source, *_ = self.setup_combat(7024961, reanimate=True)
+        program, = (program for program in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if RETURN_CAP in program.capability_dependencies)
+        changed = replace(program, target_schema={key: value for key, value in program.target_schema.items()
+                                                  if key != "owner_seat"})
+        self.assertFalse(bind_semantic_program_runtime(changed, capability_registry=self.registry,
+                                                       profile="commander_review")["strict"])
 
     def test_printed_effect_requires_the_same_damage_player_at_both_boundaries(self):
         record = self.db.lookup("Skullsnatcher", fuzzy=False)

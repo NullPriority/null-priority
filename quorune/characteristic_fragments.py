@@ -105,6 +105,9 @@ COMBAT_STATE_BASIC_LAND_COUNT_CAPABILITY = "quantity_expression.combat_state_bas
 
 LINKED_OPPONENT_HAND_QUERY = ObjectQuerySpec(zones=("hand",))
 DISTINCT_LAND_NAMES_QUERY = ObjectQuerySpec(zones=("battlefield",), types_all=("land",))
+DISTINCT_DEMON_NAMES_QUERY = ObjectQuerySpec(
+    zones=("battlefield",), types_all=("creature",), subtypes_all=("demon",),
+)
 LINKED_OPPONENT_TAPPED_LANDS_QUERY = ObjectQuerySpec(zones=("battlefield",), types_all=("land",), tapped=True)
 LINKED_OPPONENT_CREATURES_QUERY = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
 _LINKED_OPPONENT_DEFINITION_QUERIES = (
@@ -308,9 +311,10 @@ class CharacteristicQuantitySpec:
             raise CharacteristicFragmentError('Zone maxima require their explicit zone-cardinality version')
         if self.reduction is CharacteristicQuantityReduction.DISTINCT_PUBLIC_NAMES and (
             self.schema_version != 2 or self.scope is not CharacteristicQuantityScope.CONTROLLER_ZONE
-            or self.query != DISTINCT_LAND_NAMES_QUERY or self.exclude_source or self.exclude_attached_object
+            or self.query not in (DISTINCT_LAND_NAMES_QUERY, DISTINCT_DEMON_NAMES_QUERY)
+            or self.exclude_source or self.exclude_attached_object
         ):
-            raise CharacteristicFragmentError("Distinct names require the complete controlled battlefield land query")
+            raise CharacteristicFragmentError("Distinct names require a reviewed controlled battlefield query")
         if type(self.multiplier) is not int or self.multiplier < 1 or type(self.offset) is not int or self.offset < 0:
             raise CharacteristicFragmentError("Characteristic reduction arithmetic requires positive multiplier and nonnegative fixed offset")
         if self.reduction in {CharacteristicQuantityReduction.COLORED_MANA_SYMBOLS, CharacteristicQuantityReduction.DEVOTION}:

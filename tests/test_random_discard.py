@@ -89,6 +89,39 @@ class RandomDiscardActionTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
 
+    def test_announced_random_discard_uses_paid_x_for_one_batch_and_clamps_to_hand(self):
+        cases = (("Mind Twist", 0), ("Mind Shatter", 5), ("Mind Twist", 9), ("Greel, Mind Raker", 3))
+        for index, (name, amount) in enumerate(cases):
+            with self.subTest(card=name, x=amount):
+                game = self.session(701950 + index)
+                activation = name == "Greel, Mind Raker"
+                source = self.add(game.engine, name, ref="MIND", zone="battlefield" if activation else "hand")
+                source.acquired_control_turn_count = -1
+                action = self.ready(game, source, {"B": 2 if name == "Mind Shatter" else 1, "C": amount})
+                self.checkpoint(game)
+                command = {"action_id": action["id"], "targets": ["B"], "x": amount, "pay": "auto"}
+                if activation:
+                    command["cost_cards"] = action["cost_summary"]["choose_cost"][0]["legal_refs"][:2]
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", {**command, "x": amount + 1}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                initial = set(game.state.players["B"].zones["hand"])
+                accepted = game.act("pilot:A", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertEqual(amount, game.state.stack[-1].x_value)
+                if activation:
+                    self.assertTrue(game.state.cards[source.object_id].tapped)
+                    self.assertEqual(2, len(game.state.players["A"].zones["graveyard"]))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                hand = set(game.state.players["B"].zones["hand"])
+                self.assertEqual(min(amount, len(initial)), len(initial - hand))
+                self.assertTrue(all(game.state.cards[oid].zone == "graveyard" for oid in initial - hand))
+                observer = json.dumps(game.packet("pilot:C", full=True))
+                for oid in hand:
+                    self.assertNotIn(game.state.cards[oid].ref, observer)
+                self.replay(game, load=True)
+
     def test_original_hymn_trusted_target_rollback_private_survivors_and_replay(self):
         session=self.session(701900);engine=session.engine
         spell=self.add(engine,'Hymn to Tourach',zone='hand',ref='original-random-hymn')

@@ -1,0 +1,145 @@
+[data-board-nav-key]:has(> [data-power-toughness]) .counterRail b:not([data-battlefield-counter="lore"]) {
+  font-size: clamp(10px, min(9.5cqmin, 1.16vh), 32px);
+  border-radius: .22em;
+  padding-inline: .19em;
+}
+
+.counterRail {
+  position: absolute;
+  inset: 6px auto auto 13px;
+  display: grid;
+  max-inline-size: calc(100% - 22px);
+  gap: 1px;
+  justify-items: start;
+  pointer-events: none;
+}
+
+[data-outcome-grouped] .counterRail { inset-block-start: 12px; }
+
+.counterRail b {
+  max-inline-size: 100%;
+  padding: 0 2px;
+  overflow: hidden;
+  border: 1px solid #b79f73;
+  border-radius: 3px;
+  background: #14202a;
+  color: #ffdea7;
+  font: 700 .625rem/1.18 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Stay inside the title strip on the short edge, including a tapped
+   creature. The full description remains on the original hit target. */
+.counterRail[data-abbreviated]:not([data-lore-only],[data-stat-only]) {
+  inset: 3% 6% auto auto;
+  max-inline-size: 86%;
+  justify-items: end;
+}
+.counterRail b[data-battlefield-counter]:not([data-battlefield-counter="lore"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: .05em;
+  box-sizing: border-box;
+  line-height: 1.1;
+}
+.counterRail[data-abbreviated] :is(svg,i) {
+  flex: none;
+  width: .96em;
+  height: .96em;
+}
+.counterRail[data-single-row] {
+  display: flex;
+  gap: 2px;
+}
+.counterRail[data-abbreviated] b[data-counter-overflow] {
+  flex: none;
+  background: #0e1c28;
+  color: #cddfe8;
+  border-color: #8aa4b3;
+}
+[data-board-nav-key]:has(> [data-side-pucks]) > .counterRail[data-abbreviated] {
+  inset-inline-end: 24%;
+  max-inline-size: 56%;
+}
+
+/* Keep the net counter adjustment separate from the current stats. The
+   viewer and button description retain the exact count and counter type. */
+.counterRail[data-stat-only] {
+  inset: 3% 7% auto auto;
+  max-inline-size: 86%;
+}
+.counterRail b:is([data-battlefield-counter="+1/+1"],[data-battlefield-counter="-1/-1"]) {
+  --ink: #aaffd9;
+  --rim: #69c5a0;
+  --base: #155345;
+  color: var(--ink);
+  border-color: var(--rim);
+  background: linear-gradient(var(--base),#08181c);
+  box-shadow: 0 .1em .16em #010609cf, inset 0 .07em #fff2;
+  font-weight: 800;
+  text-shadow: 0 .06em .09em #010609;
+}
+.counterRail b[data-battlefield-counter="-1/-1"] {
+  --ink: #ffdfce;
+  --rim: #fa9a79;
+  --base: #732c2b;
+}
+[data-board-nav-key]:has(> [data-power-toughness]) .counterRail[data-stat-only] b[data-battlefield-counter] {
+  font-size: clamp(10px, min(11cqmin, 1.3vh), 28px);
+  border-radius: .31em;
+  padding: .04em .24em;
+  line-height: 1.05;
+}
+
+/* The rim reads as an attached chapter medallion at the near and far ends. */
+.counterRail[data-lore-only] {
+  inset: auto 2% 1% auto;
+  max-inline-size: 88%;
+}
+[data-board-nav-key]:has([data-power-toughness]) .counterRail[data-lore-only] {
+  inset: 3% 3% auto auto;
+}
+.counterRail b[data-battlefield-counter="lore"] {
+  max-inline-size: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: visible;
+  font-size: calc(14.5 * var(--meridian-unit, 1px));
+  filter: drop-shadow(0 1px 1px #040d14);
+}
+.loreMark, .loreMark > span {
+  display: grid;
+  place-items: center;
+  clip-path: polygon(50% 0,90% 14%,100% 50%,90% 86%,50% 100%,10% 86%,0 50%,10% 14%);
+}
+.loreMark {
+  box-sizing: border-box;
+  width: 1.09em;
+  height: 1.2em;
+  padding: .085em;
+  background: linear-gradient(148deg,#fff7ce 9%,#ba8739 41%,#ffe1a2 56%,#86612e 86%);
+}
+.loreMark > span {
+  width: 100%;
+  height: 100%;
+  color: #fff3d6;
+  background: radial-gradient(ellipse at 50% 25%,#395159,#11232a 60%,#0b161b);
+  font: 700 .72em/1 Georgia,serif;
+  letter-spacing: -.045em;
+  text-shadow: 0 1px #090c10;
+}
+.loreMark[data-wide] { width: 1.35em; }
+.loreMark[data-wide] > span { font-size: .61em; }
+@media (forced-colors: active) {
+  .loreMark, .loreMark > span { clip-path: none; background: Canvas; color: CanvasText; }
+  .loreMark { outline: 2px solid CanvasText; border-radius: 25%; }
+}
+
+[data-board-nav-key]:has(> [data-power-toughness]) .counterRail[data-abbreviated] b[data-dense-count] {
+  font-size: clamp(8px, 8cqmin, 14px);
+  padding-inline: 1px;
+  letter-spacing: -.04em;
+}

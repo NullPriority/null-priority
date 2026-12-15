@@ -657,7 +657,7 @@ class FixedManaCompilerTests(unittest.TestCase):
             "{T}: Add {G}. Spend this mana only to cast spells you don't own from exile.",
             "+1: Add one mana of any color among permanents you control.",
             "{T}: Target player adds {G}.",
-            "Discard a card: Add {G}.",
+            "Discard two cards: Add {G}.",
             "Exile a card from your graveyard: Add {B}.",
             "{Q}: Add {U}.",
             "Remove a counter from this artifact: Add {C}.",

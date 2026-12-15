@@ -36,15 +36,3 @@ def fixed_blight_amount(effect, *, actor="$controller") -> int:
     ):
         raise ValueError("Blight requires its fixed amount and bound player")
     return effect["amount"]
-
-
-def blight_decline_branch_is_closed(payment_kind, paid, declined) -> bool:
-    if (
-        not isinstance(paid, (list, tuple)) or paid
-        or not isinstance(declined, (list, tuple)) or not 1 <= len(declined) <= 4
-        or any(not isinstance(effect, Mapping) for effect in declined)
-    ):
-        return False
-    return payment_kind == "blight" or (
-        payment_kind == "mana" and len(declined) == 1 and declined[0].get("op") == BLIGHT_OPERATION
-    )

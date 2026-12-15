@@ -78,7 +78,7 @@ DeclarationRestrictionMode = Literal[
     "minimum_option_uses",
     "maximum_option_uses",
 ]
-PowerOperand = Literal["fixed", "source"]
+PowerOperand = Literal["fixed", "source", "source_controller_hand_size"]
 PowerOperator = Literal["eq", "lt", "le", "gt", "ge"]
 ComparedStat = Literal["power", "toughness"]
 DeclarationConditionPlayer = Literal[
@@ -103,6 +103,7 @@ DeclarationRequirementKind = Literal[
 ]
 
 DECLARATION_COMPONENT_CAPABILITY_ID = "combat.declaration.typed_components"
+SOURCE_CONTROLLER_HAND_SIZE_ATTACK_TEMPLATE = "global-source-controller-hand-size-attack-v1"
 PHYREXIAN_DEFENDER_TAX_CAPABILITY = "combat.attack.payment.phyrexian_defender"
 PHYREXIAN_DEFENDER_TAX_TEMPLATE = "source-controller-phyrexian-attack-tax-player-planeswalker-v1"
 
@@ -431,14 +432,21 @@ class StatComparison:
             raise ValueError("Unknown declaration comparison stat")
         if self.operator not in {"eq", "lt", "le", "gt", "ge"}:
             raise ValueError("Unknown declaration comparison operator")
-        if self.operand not in {"fixed", "source"}:
+        if self.operand not in {"fixed", "source", "source_controller_hand_size"}:
             raise ValueError("Unknown declaration comparison operand")
         if self.operand == "fixed" and self.value is None:
             raise ValueError("A fixed stat comparison requires a value")
         if self.operand == "source" and self.value is not None:
             raise ValueError("A source stat comparison cannot set a value")
+        if self.operand == "source_controller_hand_size" and self.value is not None:
+            raise ValueError("A live hand-size comparison cannot set a fixed value")
+        if self.operand == "source_controller_hand_size" and (self.stat, self.operator) != ("power", "gt"):
+            raise ValueError("Hand size only bounds attacking creatures' power")
         if self.value is not None and type(self.value) is not int:
             raise ValueError("A declaration comparison value must be an integer")
+
+    def matches(self, engine, candidate, source) -> bool:
+        return _native.declaration_stat_matches(self, engine, candidate, source)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -882,6 +890,28 @@ class DeclarationRestrictionTemplate:
             ),
         ):
             raise ValueError("Declaration restriction condition must be typed")
+        hand_size_operand = any(
+            comparison.operand == "source_controller_hand_size"
+            for predicate in (self.subject, self.opposing, self.matching)
+            for comparison in (predicate.stat, *predicate.additional_stats)
+            if comparison is not None
+        )
+        if hand_size_operand or self.template_id == SOURCE_CONTROLLER_HAND_SIZE_ATTACK_TEMPLATE:
+            if (
+                self.template_id != SOURCE_CONTROLLER_HAND_SIZE_ATTACK_TEMPLATE
+                or (self.declarations, self.scope, self.mode, self.count) != (("attack",), "global", "prohibit", 0)
+                or self.subject != DeclarationObjectPredicate(
+                    types_any=("creature",),
+                    stat=StatComparison("power", "gt", "source_controller_hand_size"),
+                )
+                or self.opposing != DeclarationObjectPredicate()
+                or self.matching != DeclarationObjectPredicate()
+                or self.condition is not None
+                or not self.applies_when_condition
+                or self.option_relation is not None
+                or self.includes_planeswalkers
+            ):
+                raise ValueError("Hand size requires the complete global power restriction")
         rad = isinstance(self.condition, DeclarationPlayerStateCondition) and self.condition.state == "rad_counter"
         if rad or self.template_id == DEFENDING_PLAYER_RAD_BLOCK_TEMPLATE:
             if (not rad or self.template_id != DEFENDING_PLAYER_RAD_BLOCK_TEMPLATE

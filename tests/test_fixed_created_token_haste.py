@@ -17,6 +17,9 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.token_creation_capability_shapes import created_token_haste_closure
+from quorune.temporary_attack_requirement_model import (
+    CREATED_TOKEN_COMBAT_ATTACK_FIELD, CREATED_TOKEN_COMBAT_ATTACK_ONLY_VERSION,
+)
 from quorune.token_creation_events import publish_token_creations
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
@@ -31,7 +34,10 @@ class FixedCreatedTokenHasteTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "fixed-created-token-haste.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fixed-created-token-haste-cards.json"], path)
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "fixed-created-token-haste-cards.json", fixtures / "howlsquad-heavy-cards.json",
+        ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         commander = "Isamaru, Hound of Konda"
@@ -60,6 +66,102 @@ class FixedCreatedTokenHasteTests(InheritedNativeFixture, unittest.TestCase):
     def tokens(self, game):
         return {card.object_id: card for card in game.state.cards.values()
                 if card.zone == "battlefield" and card.is_token}
+
+    def test_original_song_uses_announced_x_and_then_hastes_the_resolution_cohort(self):
+        # 107.3a and 608.2c fix X on casting and keep the printed instruction order.
+        # Under Song's ruling, the new tokens and the earlier creatures gain Haste.
+        # 611.2c limits that grant to the creatures present at resolution.
+        for amount in (0, 2):
+            with self.subTest(x=amount):
+                game = self.session(61258210 + amount)
+                song = self.add(game.engine, "Song of Totentanz", zone="hand")
+                earlier = self.add(game.engine, "Grizzly Bears", ref="song-friendly-creature")
+                opponent = self.add(game.engine, "Grizzly Bears", seat="B", ref="song-enemy-creature")
+                self.start(game, song, mana={"R": 1, "C": amount})
+                before = authoritative_state_hash(game.state)
+                command = {"action_id": f"cast:{song.ref}", "pay": "auto"}
+                self.assertFalse(game.act("pilot:A", {**command, "x": -1}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.act_ok(game, "A", {**command, "x": amount})
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertTrue(has_effective_haste(game.engine, game.state.cards[earlier.object_id]))
+                enemy = game.state.cards[opponent.object_id]
+                self.assertFalse(has_effective_haste(game.engine, enemy))
+                tokens = tuple(self.tokens(game).values())
+                self.assertEqual(amount, len(tokens))
+                for token in tokens:
+                    self.assertEqual(("Rat Token", "A"), (token.printed_name, token.controller))
+                    self.assertTrue(has_effective_haste(game.engine, token))
+                    self.assertFalse(game.engine._can_block(enemy, token)[0])
+                self.assertTrue(game.engine._can_block(enemy, game.state.cards[earlier.object_id])[0])
+                self.replay(game, load=True)
+
+    def test_quoted_token_period_keeps_full_source_and_rejects_unclosed_siblings(self):
+        record = self.db.lookup("Song of Totentanz", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        oracle = compile_oracle_card(record, **options)
+        self.assertEqual("exact", oracle.status, oracle.material_residuals)
+        spell, = oracle.faces[0].nodes
+        self.assertEqual(record.oracle_text, spell.text)
+        self.assertEqual("create_token", spell.effects[0]["op"])
+        unknown_sibling = replace(record, oracle_text=record.oracle_text + " Choose a commander opponent.")
+        self.assertNotEqual("exact", compile_oracle_card(unknown_sibling, **options).status)
+
+    def test_howlsquad_creates_a_goblin_with_only_a_current_combat_requirement(self):
+        for source_stolen in (False, True):
+            with self.subTest(source_stolen=source_stolen):
+                game = self.session(61258210 + source_stolen)
+                source = self.add(game.engine, "Howlsquad Heavy")
+                other = self.add(game.engine, "Grizzly Bears")
+                other.acquired_control_turn_count = -1
+                if source_stolen:
+                    theft = self.add(game.engine, "Turn Against", seat="B", zone="hand")
+                    for index in range(5):
+                        self.add(game.engine, "Mountain", seat="B", ref=f"howlsquad-response-mana-{index}")
+                    self.start(game, source, theft)
+                else:
+                    self.start(game, source)
+
+                self.until(game, lambda session: session.state.step == "beginning_combat")
+                self.assertEqual(1, self.trigger_count(game, source))
+                if source_stolen:
+                    self.cast(game, "B", theft, [source.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("B", game.state.cards[source.object_id].controller)
+                    self.assertEqual(1, self.trigger_count(game, source))
+
+                self.assertIsNone(self.resolve(game))
+                token, = self.tokens(game).values()
+                self.assertEqual(("Goblin Token", "A"), (token.printed_name, token.controller))
+                data = game.engine._effective_card_data(token.object_id)
+                self.assertIn("Goblin", data["type_line"])
+                self.assertEqual(["R"], data["colors"])
+                self.assertEqual((1, 1), (game.engine._numeric_stat(token.object_id, "power"),
+                                          game.engine._numeric_stat(token.object_id, "toughness")))
+                self.assertEqual(not source_stolen, has_effective_haste(game.engine, token))
+                self.until(game, lambda session: session.state.pending_decision is not None
+                           and session.state.pending_decision.kind == "combat.attackers")
+                before = authoritative_state_hash(game.state)
+                prohibited = {token.ref: "B"} if source_stolen else {}
+                self.assertFalse(game.act("pilot:A", {"action_id": "attack", "attackers": prohibited}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                game = self.replay(game, load=True)
+                self.attack(game, [(other, "B")] if source_stolen else [(token, "B")])
+                self.assertEqual(not source_stolen, token.object_id in game.state.combat.attackers)
+                self.replay(game, load=True)
+
+    def test_howlsquad_compiles_attack_requirement_without_implied_haste(self):
+        card = self.db.lookup("Howlsquad Heavy", fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        trigger, = (node for node in ir.faces[0].nodes if node.event == "step.begin")
+        self.assertEqual(CREATED_TOKEN_COMBAT_ATTACK_ONLY_VERSION,
+                         trigger.effects[0][CREATED_TOKEN_COMBAT_ATTACK_FIELD])
+        self.assertNotIn(CREATED_TOKEN_HASTE_FIELD, trigger.effects[0])
+        malformed = replace(card, oracle_text=card.oracle_text.replace("attacks this combat", "attacks each combat"))
+        mismatch = compile_oracle_card(malformed, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertTrue(mismatch.material_residuals)
 
     def test_loyal_apprentice_checks_commander_on_both_boundaries_and_hastes_only_its_thopter(self):
         for seed, mode in enumerate(("absent", "commander_taken", "source_taken"), 61258201):

@@ -287,6 +287,7 @@ _NATIVE_NUMERIC_KINDS = {
     TargetNumericCharacteristic.TOUGHNESS: 1,
     TargetNumericCharacteristic.POWER_OR_TOUGHNESS: 2,
     TargetNumericCharacteristic.TOTAL_POWER_AND_TOUGHNESS: 3,
+    TargetNumericCharacteristic.POWER_AND_TOUGHNESS: 4,
 }
 _PACKED_QUERY_OPTIONS = (
     "owner", "controller", "excluded_controllers", "commander", "token", "tapped", "known_to_actor",

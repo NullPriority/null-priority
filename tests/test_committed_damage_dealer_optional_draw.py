@@ -122,6 +122,85 @@ class CommittedDamageDealerOptionalDrawTests(InheritedNativeFixture, unittest.Te
                    s.state.pending_decision.kind == "priority")
         return game, attacker, control, bounce, private
 
+    def test_qualified_combat_damage_preserves_the_dealer_and_result_controller(self):
+        for i, (name, dealer) in enumerate((
+            ("Synapse Sliver", "Metallic Sliver"), ("Lyna, Veil of Vengeance", "Dauthi Horror"),
+            ("Aya of Alexandria", "Memnite"), ("White Widow, Yelena Belova", "Sedge Scorpion"),
+        )):
+            with self.subTest(source=name):
+                game = self.session(120460400+i)
+                source = self.add(game.engine, name, seat="A" if not i else "B")
+                self.assert_closed(game, source)
+                attacker = self.add(game.engine, dealer, seat="B")
+                other = self.add(game.engine, "Grizzly Bears", seat="B", ref="ordinary-dealer")
+                self.add(game.engine, "Grizzly Bears", seat="A", ref="available-blocker")
+                for body in (attacker, other):
+                    body.acquired_control_turn_count = -1
+                self.prepare(game, actor="B", active="B")
+                self.checkpoint(game)
+                self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+                hand = {seat: len(game.state.players[seat].zones["hand"]) for seat in "ABCD"}
+                attack = game.act("pilot:B", {"action_id": "attack", "attackers": {attacker.ref: "A", other.ref: "A"}})
+                self.assertTrue(attack.ok, attack.summary)
+                self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+                block = game.act("pilot:A", {"action_id": "block", "blocks": {}})
+                self.assertTrue(block.ok, block.summary)
+                self.until(game, lambda s: s.state.step == "combat_damage" and s.state.pending_decision.kind == "priority")
+                self.assertEqual(1, self.trigger_count(game, source))
+                game = self.replay(game, load=True)
+                pending = self.resolve(game)
+                if not i:
+                    self.assertEqual(("semantic.choice", ["B"]), (pending.kind, list(pending.actors)))
+                    command = {"action_id": "choose", "choice": "draw"}
+                    self.assertFalse(game.act("pilot:A", command).ok)
+                    accepted = game.act("pilot:B", command)
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    pending = self.resolve(game)
+                self.assertIsNone(pending)
+                for seat in hand:
+                    self.assertEqual(hand[seat]+int(i in (0, 1) and seat == "B"),
+                                     len(game.state.players[seat].zones["hand"]))
+                if i == 2:
+                    token, = [c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token]
+                    self.assertEqual("B", token.controller)
+                    self.assertIn("menace", game.engine._combat_keywords(token))
+                if i == 3:
+                    self.assertEqual(1, game.state.cards[attacker.object_id].counters.get("+1/+1", 0))
+                    self.assertFalse(game.state.cards[other.object_id].counters)
+                    self.assertFalse(game.state.cards[source.object_id].counters)
+                self.replay(game, load=True)
+
+    def test_a_counter_and_above_base_power_use_distinct_damage_facts_and_limits(self):
+        for i, name in enumerate(("Phlox, Unorthodox Doctor", "Ray Fillet, Wave Warrior", "Ms. Marvel, Elastic Ally")):
+            for stats in (True, False):
+                with self.subTest(name=name, power_change=stats):
+                    game = self.session(120460440+i*2+stats)
+                    source = self.add(game.engine, name)
+                    self.assert_closed(game, source)
+                    attackers = [self.add(game.engine, "Grizzly Bears", ref=f"damage-body-{j}") for j in range(3)]
+                    for j, body in enumerate(attackers):
+                        body.acquired_control_turn_count = -1
+                        if j < 2:
+                            body.counters["+1/+1" if stats else "charge"] = 1
+                    self.add(game.engine, "Grizzly Bears", seat="B", ref="available-blocker")
+                    self.prepare(game)
+                    self.checkpoint(game)
+                    hand = len(game.state.players["A"].zones["hand"])
+                    self.attack(game, [(a, "B") for a in attackers])
+                    self.until(game, lambda s: s.state.step == "combat_damage" and
+                               s.state.pending_decision.kind in ("trigger.order", "priority"))
+                    expected = 2 if i < 2 else int(stats)
+                    if game.state.pending_decision.kind == "trigger.order":
+                        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]
+                        self.assertEqual(expected, len(rows))
+                        ordered = game.act("pilot:A", {"action_id": "order", "triggers": [r["id"] for r in rows]})
+                        self.assertTrue(ordered.ok, ordered.summary)
+                    self.assertEqual(expected, self.trigger_count(game, source))
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(hand + expected, len(game.state.players["A"].zones["hand"]))
+                    self.replay(game, load=True)
+
     def test_actual_third_party_damage_uses_current_and_departure_controller(self):
         for leaves in (False, True):
             with self.subTest(leaves=leaves):

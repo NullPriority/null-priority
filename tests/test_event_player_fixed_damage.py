@@ -25,6 +25,30 @@ from scripts.build_test_database import build_fixture_database
 
 
 class EventPlayerFixedDamageCompilerTests(unittest.TestCase):
+    def test_single_controller_discard_counter_and_damage_grammar(self):
+        registry = load_default_capability_registry()
+        text = ('Whenever you discard a card, put a +1/+1 counter on Generic Query Observer '
+                'and it deals 1 damage to each opponent.')
+        record = query_record(text)
+        ir = compile_oracle_card(record, capability_registry=registry)
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual('card.discarded', node.event)
+        self.assertIsNone(node.target_schema)
+        self.assertEqual((
+            {'op': 'place_counters', 'card': '$source.zone_object', 'counter': '+1/+1', 'amount': 1,
+             'source': '$source'},
+            {'op': 'damage_each_opponent', 'source': '$source', 'amount': 1},
+        ), node.effects)
+        for changed in (
+            text.replace('you discard', 'an opponent discards'),
+            text.replace('a card', 'one or more cards'),
+            text.replace('on Generic Query Observer', 'on another creature'),
+        ):
+            with self.subTest(changed=changed):
+                self.assertNotEqual('exact', compile_oracle_card(
+                    replace(record, oracle_text=changed), capability_registry=registry).status)
+
     def test_zone_damage_preserves_the_kind_of_controller_read(self):
         registry = load_default_capability_registry()
         cases = (
@@ -131,12 +155,49 @@ class EventPlayerFixedDamageNativeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'event-player-damage.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/event-player-fixed-damage-cards.json'],path)
+        fixtures = ROOT / 'tests/fixtures'
+        build_fixture_database([
+            fixtures / 'bound-effect-program-cards.json',
+            fixtures / 'event-player-fixed-damage-cards.json',
+            fixtures / 'discard-batch-token-creation-cards.json',
+        ], path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Event player damage',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
     @classmethod
     def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+
+    def test_brallin_places_one_counter_and_deals_damage_to_each_opponent_per_discard(self):
+        # CR 603.2 and 608.2c. The 2020-04-17 rulings specify one counter
+        # per trigger and waiting for a resolving effect to finish.
+        game = self.session(60877302)
+        source = self.add(game.engine, 'Brallin, Skyshark Rider')
+        opponent_source = self.add(game.engine, 'Brallin, Skyshark Rider', seat='B', ref='opponent-brallin')
+        looting = self.add(game.engine, 'Faithless Looting', zone='hand')
+        cards = [self.add(game.engine, 'Generic Bound Body', zone='hand', ref=f'brallin-discard-{i}')
+                 for i in range(2)]
+        self.assert_closed(game, source)
+        self.prepare(game, mana={'R': 1})
+        self.checkpoint(game)
+        self.cast_for(game, 'A', looting)
+        decision = self.resolve(game)
+        self.assertEqual(['A'], decision.actors)
+        command = {'action_id': 'choose', 'cards': [card.ref for card in cards]}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act('pilot:B', command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act('pilot:A', command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual('trigger.order', game.state.pending_decision.kind)
+        rows = game.packet('pilot:A', full=True)['decision']['ctx']['triggers']
+        self.assertEqual(2, len(rows))
+        ordered = game.act('pilot:A', {'action_id': 'order', 'triggers': [row['id'] for row in rows]})
+        self.assertTrue(ordered.ok, ordered.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({'+1/+1': 2}, game.state.cards[source.object_id].counters)
+        self.assertEqual({}, game.state.cards[opponent_source.object_id].counters)
+        self.assertEqual([40, 38, 38, 38], [game.state.players[seat].life for seat in 'ABCD'])
+        self.replay(game, load=True)
 
     def test_runtime_bound_damage_dependency_is_inferred_without_capability_or_marker(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime

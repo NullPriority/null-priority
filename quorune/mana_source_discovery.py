@@ -81,7 +81,8 @@ def _mana_plan_cost_is_supported(host, seat, card, ability: ActivatedAbility) ->
     """Admit an existing closed priced mode or a currently free source."""
     from .rules.forage import has_forage_cost
 
-    if has_forage_cost(ability):
+    # Automatic payment cannot reserve energy or choose a card to discard.
+    if ability.energy_payment or has_forage_cost(ability) or any(c.kind == "discard_one" for c in ability.choices):
         return False
     if has_ordinary_mana_mode_price(ability):
         return True
@@ -193,9 +194,8 @@ def _discover_battlefield_mana_sources(
         treasure = is_treasure_mana_source(host.state, card_types, subtypes)
         record = host.card_record(card)
         if not record:
-            if card.tapped or ('creature' in card_types and summoning_sickness_prohibits_tap_or_untap_cost(
-                    host,card,as_though_haste=host._may_activate_creature_as_haste(seat,card))):
-                continue
+            # mana_plan_abilities checks tap costs per ability. Sacrificing
+            # a tapped or newly created token can still produce mana.
             compiled_modes = typed_mana_modes_for_abilities(host, seat, card,
                 tuple(ability for ability in mana_plan_abilities(host, seat, card, card_types=card_types)
                     if activation_condition_status(host, seat, ability, card)[0] == 'payable'))

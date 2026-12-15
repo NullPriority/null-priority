@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from .creature_subtypes import canonical_creature_subtype
 from .object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec, object_query_capabilities
 
 
@@ -13,6 +14,11 @@ LIVE_BATTLEFIELD_QUANTITY_CAPABILITY = 'quantity_expression.live_battlefield_cou
 LIVE_QUALIFIED_CREATURE_COUNT_CAPABILITY = 'quantity_expression.live_qualified_creature_count'
 LIVE_ATTACKING_PLAYER_COUNT_CAPABILITY = 'quantity_expression.live_attacking_player_count'
 OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION = 4
+HALF_CONTROLLED_SUBTYPE_COUNT_VERSION = 5
+CONTROLLED_NONTOKEN_ENTRANTS_VERSION = 6
+CONTROLLED_NONTOKEN_ENTRANTS_QUERY = ObjectQuerySpec(
+    zones=("battlefield",), token=False, state_predicate=PermanentStatePredicateSpec(entered_this_turn=True),
+)
 OWNED_OPPONENT_BATTLEFIELD_COUNT_CAPABILITY = "quantity_expression.owned_opponent_battlefield_count"
 _OWNED_OPPONENT_QUERY = ObjectQuerySpec(zones=("battlefield",), owner="$controller")
 
@@ -43,16 +49,31 @@ class LiveBattlefieldQuantitySpec:
     schema_version: int = 1
 
     def __post_init__(self):
-        if (type(self.schema_version) is not int or self.schema_version not in (1, 2, 3, OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION)
+        if (type(self.schema_version) is not int or self.schema_version not in (
+                    1, 2, 3, OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION, HALF_CONTROLLED_SUBTYPE_COUNT_VERSION,
+                    CONTROLLED_NONTOKEN_ENTRANTS_VERSION,
+                )
                 or type(self.controller_relation) is not str
                 or self.controller_relation not in {'any', 'source_controller', 'source_opponents'}
                 or type(self.exclude_source) is not bool):
             raise ValueError('Live battlefield quantity identity is unsupported')
         q = self.query
+        if self.schema_version == CONTROLLED_NONTOKEN_ENTRANTS_VERSION:
+            if (self.controller_relation != "source_controller" or self.exclude_source
+                    or not isinstance(q, ObjectQuerySpec) or q != CONTROLLED_NONTOKEN_ENTRANTS_QUERY):
+                raise ValueError("Nontoken entrants require the exact controlled battlefield entry predicate")
+            return
         if self.schema_version == OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION:
             if (self.controller_relation != "source_opponents" or self.exclude_source
                     or not isinstance(q, ObjectQuerySpec) or q != _OWNED_OPPONENT_QUERY):
                 raise ValueError("Owned opponent counts require the exact resolving controller and live public set")
+            return
+        if self.schema_version == HALF_CONTROLLED_SUBTYPE_COUNT_VERSION:
+            if (self.controller_relation != "source_controller" or self.exclude_source
+                    or not isinstance(q, ObjectQuerySpec) or len(q.subtypes_all) != 1
+                    or canonical_creature_subtype(q.subtypes_all[0]) != q.subtypes_all[0]
+                    or q != ObjectQuerySpec(zones=("battlefield",), subtypes_all=q.subtypes_all)):
+                raise ValueError("Halved counts require one controlled battlefield subtype")
             return
         if self.schema_version == 3:
             if (self.controller_relation != 'any' or self.exclude_source
@@ -78,6 +99,7 @@ class LiveBattlefieldQuantitySpec:
     @property
     def capability_dependencies(self):
         return (LIVE_BATTLEFIELD_QUANTITY_CAPABILITY,
+            *(object_query_capabilities(self.query) if self.schema_version == CONTROLLED_NONTOKEN_ENTRANTS_VERSION else ()),
             *((LIVE_QUALIFIED_CREATURE_COUNT_CAPABILITY,*object_query_capabilities(self.query))
                 if self.schema_version == 2 else ()),
             *((LIVE_ATTACKING_PLAYER_COUNT_CAPABILITY,) if self.schema_version == 3 else ()),

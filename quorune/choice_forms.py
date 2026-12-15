@@ -658,7 +658,7 @@ def _special_fields(
         ]
     if action_name == "pass":
         return _priority_pass_fields(context)
-    if action_name == "mulligan":
+    if action_name == "mulligan" and context.get("mulligan_reason_required", True):
         return [
             {
                 "name": "override_reason",

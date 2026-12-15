@@ -40,6 +40,24 @@ class ControlledFlyingResolutionStatsTests(InheritedNativeFixture, unittest.Test
         data = game.engine._effective_card_data(game.state.cards[card.object_id])
         return "flying" in {keyword.casefold() for keyword in data["keywords"]}
 
+    def test_olivias_wrath_counts_only_controlled_vampires_and_excludes_every_vampire_receiver(self):
+        # 205.3m and 608.2h: the amount uses only A's current Vampires,
+        # while the non-Vampire cohort includes creatures of every controller.
+        game = self.playing(61127372)
+        spell = self.add(game.engine, "Olivia's Wrath", zone="hand")
+        own = [self.add(game.engine, "Vampire Nighthawk", ref=f"wrath-own-vampire-{index}") for index in range(2)]
+        opposing = self.add(game.engine, "Vampire Nighthawk", seat="B", ref="wrath-foreign-vampire")
+        bears = [self.add(game.engine, "Grizzly Bears", seat=seat, ref=f"wrath-bear-{seat}") for seat in ("A", "B")]
+        self.assert_closed(game, spell)
+        self.prepare(game, mana={"C": 4, "B": 2})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(all(game.state.cards[card.object_id].zone == "graveyard" for card in bears))
+        self.assertTrue(all(self.stats(game, card) == (2, 3) for card in (*own, opposing)))
+        self.replay(game, load=True)
+
     def test_actual_untap_holds_triggers_and_locks_only_current_controlled_fliers(self):
         game = self.playing(61127278)
         spell = self.add(game.engine, RALLY, zone="hand")

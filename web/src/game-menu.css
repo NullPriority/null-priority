@@ -46,6 +46,20 @@
 .game-menu-quick { padding-block-end: .6rem; border-bottom: 1px solid var(--line); }
 .match-menu-actions { align-items: start; }
 .game-menu-panel .match-menu-actions > button, .game-menu-danger > button { justify-self: start; }
+.game-menu-panel .board-detach-options {
+  position: static;
+  width: auto;
+  max-width: 100%;
+  margin-top: .25rem;
+  box-shadow: none;
+}
 @media (max-width: 620px) {
   .game-menu-panel { position: fixed; inset-inline-end: .6rem; inset-block-start: 3.6rem; }
+  .game-shell[data-tabletop] .game-menu-panel {
+    inset-block-start: var(--meridian-menu-top, 7rem);
+    max-block-size: calc(100dvh - var(--meridian-menu-top, 7rem) - .5rem);
+  }
+  .game-shell[data-tabletop] .game-menu-tabs button { min-height: 44px; padding-inline: .5rem; }
+  .game-shell[data-tabletop] .game-menu .table-settings-grid { grid-template-columns: minmax(0, 1fr); }
+  .game-shell[data-tabletop] .game-menu .table-settings-grid select { min-width: 0; width: 100%; }
 }

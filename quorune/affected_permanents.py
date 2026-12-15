@@ -61,8 +61,16 @@ class AffectedPermanentSetSpec:
     exclude_source: bool = False
     mana_value_filter: ManaValueFilter | None = None
     missing_color_version: int | None = None
+    random_survivor: str | None = None
 
     def __post_init__(self) -> None:
+        if self.random_survivor is not None and (
+            type(self.random_survivor) is not str or not self.random_survivor
+            or self.query != ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+            or self.controller_relation is not PermanentControllerRelation.ANY or self.exclude_source
+            or self.mana_value_filter is not None or self.missing_color_version is not None
+        ):
+            raise AffectedPermanentSetError("A random survivor requires all current creatures")
         if self.mana_value_filter is not None and not isinstance(self.mana_value_filter,ManaValueFilter):
             raise AffectedPermanentSetError('Affected permanent mana-value filters must be typed')
         if not isinstance(self.query, ObjectQuerySpec):
@@ -125,6 +133,7 @@ class AffectedPermanentSetSpec:
             "exclude_source": self.exclude_source,
             "query": self.query.canonical_dict(),
             **({'mana_value_filter':self.mana_value_filter.to_dict()} if self.mana_value_filter is not None else {}),
+            **({"random_survivor": self.random_survivor} if self.random_survivor is not None else {}),
             **({MISSING_COLOR_SET_FIELD: self.missing_color_version} if self.missing_color_version is not None else {}),
         }
 
@@ -139,7 +148,9 @@ class AffectedPermanentSetSpec:
                 return CombatDamagedControllerDestructionSpec.from_dict(value)
             from .attachment_destruction_model import AttachmentDestructionSetSpec
             return AttachmentDestructionSetSpec.from_dict(value)
-        optional = {"mana_value_filter", MISSING_COLOR_SET_FIELD}
+        optional = {"mana_value_filter", MISSING_COLOR_SET_FIELD, "random_survivor"}
+        if isinstance(value, Mapping) and "random_survivor" in value and not value["random_survivor"]:
+            raise AffectedPermanentSetError("Random survivor selection is missing")
         if (not isinstance(value, Mapping) or frozenset(value) - optional != _SET_FIELDS
                 or MISSING_COLOR_SET_FIELD in value and value[MISSING_COLOR_SET_FIELD] is None):
             raise AffectedPermanentSetError(
@@ -155,6 +166,7 @@ class AffectedPermanentSetSpec:
                 exclude_source=value["exclude_source"],
                 mana_value_filter=ManaValueFilter.from_dict(value['mana_value_filter']) if 'mana_value_filter' in value else None,
                 missing_color_version=value.get(MISSING_COLOR_SET_FIELD),
+                random_survivor=value.get("random_survivor"),
             )
         except (
             KeyError,
@@ -479,6 +491,11 @@ def select_affected_permanents(
         raise AffectedPermanentSetError(
             "Affected permanent query returned an invalid public identity"
         )
+    if spec.random_survivor is not None:
+        if spec.random_survivor not in {row.object_id for row in selected} and (
+                selected or spec.random_survivor != "$empty"):
+            raise AffectedPermanentSetError("The random survivor must be chosen at resolution")
+        selected = tuple(row for row in selected if row.object_id != spec.random_survivor)
     deduplicated: dict[str, ObjectQueryResult] = {}
     for row in selected:
         previous = deduplicated.get(row.logical_object_id)

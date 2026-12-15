@@ -22,6 +22,25 @@ class ExertAttackCost:
     result_semantic_key: str
 
 
+def check_tap_exert_price(ability):
+    """CR 701.43. A battlefield source taps and exerts itself in one payment."""
+    import re
+    from ..util import ORDINARY_FIXED_MANA_PATTERN, mana_cost_to_vector
+
+    printed = re.fullmatch(rf"(?:(?P<mana>{ORDINARY_FIXED_MANA_PATTERN}), )?\{{T\}}, Exert [^:;{{}}]+",
+                           ability.cost_text, re.I)
+    if (not printed or mana_cost_to_vector(printed["mana"] or "")[0] != dict(ability.mana)
+            or not ability.tap_source or ability.zones != ("battlefield",) or ability.mana_ability
+            or ability.activation_limit is not None or ability.loyalty_delta is not None
+            or any((ability.untap_source, ability.sacrifice_source, ability.discard_source, ability.exile_source,
+                    ability.source_library_bottom, ability.source_hand_return, ability.exile_library_top,
+                    ability.mill_library_cost, ability.choices, ability.uncompiled_costs, ability.complex_symbols,
+                    ability.mana_cost_options, ability.life_payment, ability.energy_payment, ability.waterbend,
+                    ability.random_discard_payment, ability.source_counter_placement_cost,
+                    ability.source_counter_removal_cost, ability.granting_attachment_payment))):
+        raise ValueError("Exert requires a self tap and optional ordinary mana")
+
+
 def current_exert_specs(host, card):
     return tuple(spec for spec in canonical_ability_fragments(
         host._effective_card_data(card).get('ability_fragments', ())

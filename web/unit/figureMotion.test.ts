@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Group, type Object3D } from "three";
+import { figures, presets, type Figure } from "../src/tabletop/motion/figureCatalog.ts";
+import { advanceCue, beginCue } from "../src/tabletop/scene/characters/poseTransition.ts";
+import { perform, watchTable, type Rig } from "../src/tabletop/scene/characters/motion.ts";
+
+// Run the production pose code with the joint hierarchy alone. No canvas or
+// animation clock is needed to sample either side of a gesture boundary.
+function figureRig(id:Figure) {
+  const torso=new Group(), head=new Group(), chest=new Group();
+  chest.position.y=.62;
+  torso.add(chest);
+  chest.add(head);
+  const arms=[-1,1].map(s=>{
+    const socket=new Group(), upper=new Group(), lower=new Group(), palm=new Group();
+    const mantle=new Group(), curl=new Group();
+    socket.position.set(.33*s,-.38,0);
+    lower.position.y=-.26;
+    palm.position.y=-.31;
+    chest.add(socket);
+    socket.add(upper,mantle);
+    upper.add(lower);
+    lower.add(palm);
+    palm.add(curl);
+    const flex=(value:number)=>{palm.userData.grip=value;};
+    return {id,s,anchor:socket.position.y,socket,mantle,upper,lower,palm,curl,flex};
+  });
+  const paired=()=>[-1,1].map(s=>{
+    const joint=new Group();
+    joint.position.x=.12*s;
+    head.add(joint);
+    return joint;
+  });
+  const eyes=paired();
+  for(const eye of eyes)eye.userData.closeLid=(value:number)=>{eye.userData.blink=value;};
+  const rig:Rig={id,torso,head,arms,eyes,ears:paired(),wings:paired(),fringe:paired(),brows:paired(),stones:[]};
+  const pose=(bodyOnly=false)=>{
+    const values:number[]=[];
+    const collect=(joint:Object3D)=>{
+      values.push(...joint.position.toArray(),...joint.quaternion.toArray(),...joint.scale.toArray(),
+        joint.userData.blink??0,joint.userData.grip??0);
+    };
+    if(bodyOnly)for(const arm of arms)arm.socket.traverse(collect);
+    else torso.traverse(collect);
+    assert.ok(values.every(Number.isFinite));
+    return values.map(x=>Math.round(x*1e8)||0);
+  };
+  perform(rig,"idle",0);
+  return {rig,pose};
+}
+
+test("every figure returns to its own resting pose after a gesture, recoil or glance",()=>{
+  for(const id of figures){
+    const {rig,pose}=figureRig(id);
+    const rest=pose();
+    for(const direction of [-1,1]){
+      for(const name of [...presets,"hit","nod"]){
+        watchTable(rig,.417,direction);
+        perform(rig,name,0,direction);
+        assert.deepEqual(pose(),rest,id+" begins "+name);
+        for(const t of [.12,.32,.56,.78]){perform(rig,name,t,direction);pose();}
+        perform(rig,name,1,direction);
+        assert.deepEqual(pose(),rest,id+" ends "+name);
+      }
+      for(const brief of [false,true]){
+        watchTable(rig,.32,direction,brief);
+        const turn=pose();
+        assert.notDeepEqual(turn,rest,id);
+        watchTable(rig,.32,direction,brief);
+        assert.deepEqual(pose(),turn,id+" must not accumulate rotations");
+        watchTable(rig,1,direction,brief);
+        assert.deepEqual(pose(),rest,id);
+      }
+    }
+  }
+});
+
+test("contact starts at the displayed pose, even during a second hit or a blink",()=>{
+  for(const id of figures){
+    const {rig,pose}=figureRig(id);
+    for(const action of [...presets,"watch"]){
+      const current=action==="watch"?undefined:beginCue(rig,undefined,action,0,false);
+      if(current){
+        advanceCue(rig,current,0);
+        advanceCue(rig,current,435);
+      }else watchTable(rig,.421,1);
+      const start=pose();
+      const hit=beginCue(rig,current,"hit",437,!current,-1);
+      assert.deepEqual(pose(),start);
+      advanceCue(rig,hit,441);
+      assert.deepEqual(pose(),start,id+" interrupted "+action);
+      advanceCue(rig,hit,547);
+      const peak=pose();
+      assert.notDeepEqual(peak,start);
+      assert.ok(rig.head.rotation.x<-.12,id+" reads contact before wrists settle");
+      advanceCue(rig,hit,547);
+      assert.deepEqual(pose(),peak,"sampling must not accumulate");
+      const again=beginCue(rig,hit,"hit",548,false);
+      advanceCue(rig,again,554);
+      assert.deepEqual(pose(),peak,id+" repeat impact");
+      advanceCue(rig,again,850);
+      assert.equal(again.blend,undefined);
+      assert.equal(advanceCue(rig,again,1200),undefined);
+    }
+  }
+});
+
+test("a wrist never flips when applause or recoil interrupts a raised hand",()=>{
+  for(const id of figures){
+    const {rig}=figureRig(id);
+    for(const name of ["laugh","celebrate","hello","challenge"] as const){
+      for(const next of ["nice_play","hit","challenge"] as const){
+        for(const t of [.2,.4,.8]){
+          const current=beginCue(rig,undefined,name,0,false);
+          perform(rig,name,t);
+          const cue=beginCue(rig,current,next,500,true);
+          const last=rig.arms.map(arm=>arm.palm.quaternion.clone());
+          for(let ms=0;ms<=260;ms+=10){
+            advanceCue(rig,cue,500+ms);
+            rig.arms.forEach(({palm},i)=>{
+              // Even an emphatic beckon stays well below a half turn in 10 ms.
+              assert.ok(last[i].angleTo(palm.quaternion)<.6,id+" "+name+" to "+next+" at "+ms);
+              last[i].copy(palm.quaternion);
+            });
+          }
+        }
+      }
+    }
+  }
+});
+
+test("a new emote protects the first recoil and only the latest fresh gesture follows it",()=>{
+  const {rig,pose}=figureRig("elf");
+  const hit=beginCue(rig,undefined,"hit",45,false);
+  advanceCue(rig,hit,50);
+  assert.equal(beginCue(rig,hit,"celebrate",62,false),hit);
+  assert.equal(beginCue(rig,hit,"thanks",117,false),hit);
+  advanceCue(rig,hit,157);
+  assert.equal(hit.name,"hit");
+  assert.ok(rig.head.rotation.x<-.18);
+  advanceCue(rig,hit,344);
+  const recovery=pose();
+  advanceCue(rig,hit,345);
+  assert.equal(hit.name,"thanks");
+  assert.deepEqual(pose(),recovery);
+  advanceCue(rig,hit,912);
+  const bow=pose();
+  perform(rig,"thanks",.45);
+  assert.deepEqual(pose(),bow);
+
+  const burst=beginCue(rig,undefined,"hit",1100,false);
+  advanceCue(rig,burst,1100);
+  beginCue(rig,burst,"hello",1170,false);
+  advanceCue(rig,burst,1280);
+  const last=beginCue(rig,burst,"hit",1280,false);
+  advanceCue(rig,last,1280);
+  advanceCue(rig,last,1590);
+  assert.equal(last.name,"hit");
+  assert.equal(last.pending,undefined);
+  assert.equal(advanceCue(rig,last,1901),undefined);
+});
+
+test("a nod leaves the shoulders, forearms and fingers at rest",()=>{
+  for(const id of figures){
+    const {rig,pose}=figureRig(id);
+    const rest=pose(true);
+    const chin=rig.head.rotation.x;
+    perform(rig,"nod",.5);
+    assert.ok(rig.head.rotation.x>chin,id);
+    assert.deepEqual(pose(true),rest,id);
+  }
+});
+
+test("wrists stay below the bust at rest and rise for a wave",()=>{
+  for(const id of figures){
+    if(id==="hart"||id==="ram"||id==="owl"||id==="drake")continue;
+    const {rig}=figureRig(id);
+    const heights=()=>{
+      rig.torso.updateMatrixWorld();
+      return rig.arms.map(arm=>arm.palm.matrixWorld.elements[13]);
+    };
+    for(const brief of [false,true])for(let i=0;i<=24;i++){
+      watchTable(rig,i/24,1,brief);
+      assert.ok(heights().every(y=>y<-.72),id+" hanging wrists");
+    }
+    perform(rig,"hello",.48);
+    assert.ok(heights().some(y=>y>-.45),id+" lifted wrist");
+    perform(rig,"hello",1);
+    assert.ok(heights().every(y=>y<-.72),id+" settled wrists");
+  }
+});

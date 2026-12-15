@@ -233,10 +233,20 @@ fn expected_move<'py>(
             material.push(row);
         }
     }
-    if let [body, as_drawn] = material.as_slice()
-        && fixed_as_drawn_line(host, as_drawn)?
-    {
+    let [body, keyword] = material.as_slice() else {
+        return Ok(None);
+    };
+    if fixed_as_drawn_line(host, keyword)? {
         return parse_terminal_move(host, body, source);
+    }
+    if host
+        .get("_fixed_foretell_line")?
+        .call1((keyword,))?
+        .is_truthy()?
+        && let Some((body, movement)) = parse_terminal_move(host, body, source)?
+        && movement.is(&host.get("SELF_EXILE")?)
+    {
+        return Ok(Some((body, movement)));
     }
     Ok(None)
 }
@@ -459,6 +469,43 @@ fn terminal_spell_program_closed<'py>(
         args.set_item("recognizers", PyTuple::new(py, [body_is_closed])?)?;
         return price_is_closed.call((program,), Some(&args));
     };
+    if body_template == "composed-spell-effect-sequence-v1" {
+        let components = provenance.call_method1("get", ("components",))?;
+        if !movement.is(&host.get("SELF_EXILE")?)
+            || !components.is_instance_of::<PyList>()
+            || components.len()? != 2
+            || !program.getattr("cost_schema")?.is_none()
+        {
+            return Ok(PyBool::new(py, false).to_owned().into_any());
+        }
+        for index in 0..2 {
+            let child = components.get_item(index)?;
+            let terminal = index == 1;
+            if !child.is_instance_of::<PyDict>()
+                || !child
+                    .call_method1("get", ("coverage",))?
+                    .is_instance_of::<PyList>()
+                || !child
+                    .call_method1("get", ("capability_dependencies",))?
+                    .is_instance_of::<PyList>()
+                || child
+                    .call_method1("get", ("template_id",))?
+                    .extract::<String>()
+                    .is_ok_and(|id| id.starts_with(&prefix))
+                    != terminal
+                || child
+                    .get_item("coverage")?
+                    .contains(movement.getattr("mechanic")?)?
+                    != terminal
+                || child
+                    .get_item("capability_dependencies")?
+                    .contains(movement.getattr("capability")?)?
+                    != terminal
+            {
+                return Ok(PyBool::new(py, false).to_owned().into_any());
+            }
+        }
+    }
     if !program.getattr("cost_schema")?.is_none() {
         return host
             .get("fixed_overload_program_is_closed")?
@@ -483,8 +530,18 @@ fn terminal_spell_program_closed<'py>(
     body_is_closed.call1((body,))
 }
 
+#[pyfunction]
+fn is_double_target_player_life_total(text: &str) -> bool {
+    text.eq_ignore_ascii_case("Double target player's life total.")
+        || text.eq_ignore_ascii_case("Double target player’s life total.")
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<TerminalSpellCompiler>()?;
+    module.add_function(wrap_pyfunction!(
+        is_double_target_player_life_total,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(terminal_exile_body, module)?)?;
     module.add_function(wrap_pyfunction!(terminal_shuffle_body, module)?)?;
     module.add_function(wrap_pyfunction!(terminal_bottom_body, module)?)?;

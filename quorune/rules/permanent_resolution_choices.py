@@ -211,11 +211,45 @@ def token_then_vigilance_runtime_dependencies(program):
     return required
 
 
+def optional_counter_then_stats():
+    from ..counter_placement_targets import optional_two_counters_choice
+
+    query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+    return optional_two_counters_choice(), {
+        "op": "modify_all_matching_permanents_until_end_of_turn", "predicate": query.to_dict(),
+        "power": -4, "toughness": -4,
+    }
+
+
 def permanent_resolution_choice_capabilities(*, effects, target_schema, mechanics, cost_schema=None):
     from ..counter_placement_targets import (
         CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD,
+        CONTROLLED_CREATURE_SHIELD_COUNTER_CHOICE_VERSION, controlled_creature_counter_choice_dependencies,
         CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
+        OPTIONAL_TWO_COUNTERS_VERSION,
     )
+    if any(effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == OPTIONAL_TWO_COUNTERS_VERSION for effect in effects):
+        from _quorune_rules_native import native_turn_result_fields
+        from .fixed_effect_clause_shapes import FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY
+        from .fixed_resolution_characteristic_shapes import fixed_resolution_characteristic_set_node_capabilities
+
+        if (target_schema is not None or cost_schema is not None
+                or not {"cr-122-counters", "cr-611-continuous-effects", "fixed-effect-clause-sequence"} <= set(mechanics)
+                or not native_turn_result_fields(effects, {}, optional_counter_then_stats(), {})):
+            return ()
+        stats = fixed_resolution_characteristic_set_node_capabilities(
+            effects=effects[1:], target_schema=None, mechanic_ids=mechanics,
+        )
+        return (FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY, *controlled_creature_counter_choice_dependencies(effects[0]),
+                *stats) if stats else ()
+    if any(effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_SHIELD_COUNTER_CHOICE_VERSION
+           for effect in effects):
+        if len(effects) != 1 or target_schema is not None or cost_schema is not None or "cr-122-counters" not in mechanics:
+            return ()
+        try:
+            return controlled_creature_counter_choice_dependencies(effects[0])
+        except (TypeError, ValueError):
+            return ()
     if any(SPARE_PERMANENT_FIELD in effect for effect in effects):
         return _spare_permanent_capabilities(effects, target_schema, mechanics, cost_schema)
 

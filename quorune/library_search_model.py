@@ -42,6 +42,8 @@ COLORLESS_NONLAND_EXILE_SEARCH_CAPABILITY = "library.search.colorless_nonland_ex
 COLORLESS_NONLAND_LIBRARY_QUERY = ObjectQuerySpec(zones=("library",), excluded_types=("land",), colorless=True)
 DIFFERENT_NAME_CREATURE_SEARCH_CAPABILITY = "library.search.two_creatures_with_different_names"
 DIFFERENT_NAME_SEARCH_FIELD = "different_names"
+DISTINCT_QUALIFIED_SEARCH_CAPABILITY = "library.search.distinct_qualified_cards"
+DISTINCT_DRAGON_EXCLUDED_NAME_FIELD = "excluded_name"
 SHARED_LAND_TYPE_SEARCH_FIELD = "shared_land_type"
 SHARED_LAND_TYPE_SEARCH_CAPABILITY = "library.search.two_basic_lands_shared_type"
 _SHARED_LAND_TYPE_SEARCH_SELECTOR = FrozenMap({"types": ["land"], "supertypes": ["basic"]})
@@ -122,6 +124,7 @@ BARGAIN_SEARCH_VERSION = 24
 PAID_ARTIFACT_SEARCH_VERSION = 25
 PAID_CREATURE_SEARCH_VERSION = 26
 DRAGON_GRAVEYARD_COPY_SEARCH_VERSION = 27
+SEARCH_SOURCE_COUNTER_VERSION = 95
 CAST_X_ZONE_SEARCH_VERSION = 28
 PRIVATE_SEARCH_PLAY_VERSION = 29
 TARGET_OPPONENT_PRIVATE_PLAY_SEARCH_VERSION = 30
@@ -341,7 +344,7 @@ def project_semantic_search_result_publication(
             *SIMULTANEOUS_CREATURE_SEARCH_VERSIONS,
             COMMITTED_ATTACKING_EXILE_SEARCH_VERSION, COMMITTED_LAND_SEARCH_VERSION,
             TARGET_NAME_MULTIZONE_EXILE_VERSION,
-            DRAGON_GRAVEYARD_COPY_SEARCH_VERSION,
+            DRAGON_GRAVEYARD_COPY_SEARCH_VERSION, SEARCH_SOURCE_COUNTER_VERSION,
             TARGET_OPPONENT_PRIVATE_PLAY_SEARCH_VERSION,
             TARGET_PLAYER_BASIC_LAND_SEARCH_VERSION, ANY_NUMBER_TAPPED_LAND_TYPE_VERSION,
             LINKED_ARTIFACT_SEARCH_VERSION,
@@ -381,7 +384,7 @@ def project_semantic_search_result_publication(
         restrict_public_results or (public_choice and is_bargain_search_effect(effect))
         or targeted_exile_life
         or effect.get("schema_version") in (
-            DRAGON_GRAVEYARD_COPY_SEARCH_VERSION, TARGET_OPPONENT_PRIVATE_PLAY_SEARCH_VERSION,
+            DRAGON_GRAVEYARD_COPY_SEARCH_VERSION, SEARCH_SOURCE_COUNTER_VERSION, TARGET_OPPONENT_PRIVATE_PLAY_SEARCH_VERSION,
             LINKED_SAGA_LIBRARY_SEARCH_VERSION,
         )
     ) else public_order
@@ -517,11 +520,12 @@ SEARCH_LAND_SUBTYPES = frozenset(
     {"plains", "island", "swamp", "mountain", "forest", "cave", "desert", "gate", "town"}
 )
 SEARCH_NONCREATURE_SUBTYPES = frozenset(
-    {"arcane", "aura", "equipment", "lesson", "plan", "trap", "vehicle"}
+    {"arcane", "aura", "equipment", "lesson", "plan", "saga", "trap", "vehicle"}
 )
 SEARCH_SUBTYPES = CREATURE_SUBTYPES | SEARCH_LAND_SUBTYPES | SEARCH_NONCREATURE_SUBTYPES
 
 
+COLORLESS_CREATURE_SEARCH_QUERY = ObjectQuerySpec(types_all=("creature",), colorless=True)
 NONCREATURE_ARTIFACT_SEARCH_QUERY = ObjectQuerySpec(types_all=("artifact",), excluded_types=("creature",))
 NONCREATURE_ARTIFACT_SEARCH_SELECTOR = FrozenMap({"types": ["artifact"], "excluded_types": ["creature"]})
 
@@ -534,7 +538,11 @@ def search_query_is_representable(query: ObjectQuerySpec) -> bool:
     """Keep the existing selector codec lossless within its closed vocabulary."""
     if not isinstance(query, ObjectQuerySpec):
         return False
-    if query == NONCREATURE_ARTIFACT_SEARCH_QUERY:
+    if query.subtypes_all:
+        return (len(query.subtypes_all) == 2 and len(set(query.subtypes_all)) == 2
+                and set(query.subtypes_all) <= CREATURE_SUBTYPES
+                and query == ObjectQuerySpec(subtypes_all=query.subtypes_all))
+    if query in (NONCREATURE_ARTIFACT_SEARCH_QUERY, COLORLESS_CREATURE_SEARCH_QUERY):
         return True
     if (
         set((*query.types_all, *query.types_any)) - _CARD_TYPES
@@ -550,18 +558,28 @@ def search_query_is_representable(query: ObjectQuerySpec) -> bool:
     )
 
 
-def search_selector(query: ObjectQuerySpec) -> dict[str, list[str]]:
+def search_selector(query: ObjectQuerySpec) -> dict[str, list[str] | bool]:
     if not search_query_is_representable(query):
         raise ValueError("Search query cannot be represented by the closed selector codec")
     fields = {
         "types": query.types_all,
         "types_any": query.types_any,
         "excluded_types": query.excluded_types,
+        "subtypes": query.subtypes_all,
         "subtypes_any": query.subtypes_any,
         "supertypes": query.supertypes_all,
         "colors_any": query.colors_any,
     }
-    return {name: list(values) for name, values in fields.items() if values}
+    selector = {name: list(values) for name, values in fields.items() if values}
+    if query.colorless is True:
+        return {**selector, "colorless": True}
+    return selector
+
+
+def counted_search_colorless_qualifier(selector: Mapping[str, Any]) -> bool | None:
+    if "colorless" not in selector:
+        return None
+    return native.decode_counted_search_colorless(selector)
 
 
 def counted_search_mana_value_slot(path: tuple[str, ...]) -> bool:
@@ -1079,8 +1097,13 @@ def counted_search_bound_dependencies(effect: Mapping[str, Any]) -> tuple[str, .
         FixedCountedLibrarySearchTemplate.from_effect(effect)
         return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, SHARED_LAND_TYPE_SEARCH_CAPABILITY)
     if DIFFERENT_NAME_SEARCH_FIELD in effect:
-        FixedCountedLibrarySearchTemplate.from_effect(effect)
-        return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, DIFFERENT_NAME_CREATURE_SEARCH_CAPABILITY)
+        search = FixedCountedLibrarySearchTemplate.from_effect(effect)
+        if search.is_distinct_basic_or_town_search:
+            return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, DISJUNCTIVE_LIBRARY_SEARCH_CAPABILITY_ID,
+                    DISTINCT_QUALIFIED_SEARCH_CAPABILITY)
+        capability = (DISTINCT_QUALIFIED_SEARCH_CAPABILITY if search.is_distinct_dragon_search
+                      else DIFFERENT_NAME_CREATURE_SEARCH_CAPABILITY)
+        return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, capability)
     selector = effect.get("selector")
     if effect.get("schema_version") == 3 or isinstance(selector, Mapping) and SEARCH_ALTERNATIVES in selector:
         FixedCountedLibrarySearchTemplate.from_effect(effect)
@@ -1129,13 +1152,18 @@ def _counted_search_leaf_is_closed(
         return destination == "battlefield" and native.empty_source_power_search_selector(selector, EMPTY_SOURCE_POWER_SEARCH_FIELD)
     if isinstance(selector, Mapping) and EMPTY_SHARED_COLOR_SEARCH_FIELD in selector:
         return destination == "hand" and native.exact_empty_color_search_selector(selector, EMPTY_SHARED_COLOR_SEARCH_FIELD)
+    if isinstance(selector, Mapping) and "subtypes" in selector:
+        values = selector["subtypes"]
+        return (destination == "hand" and set(selector) == {"subtypes"}
+                and isinstance(values, (tuple, list)) and len(values) == 2 and values[0] != values[1]
+                and all(type(value) is str and value in CREATURE_SUBTYPES for value in values))
     if not isinstance(selector, Mapping) or set(selector) - {
-        "types", "types_any", "subtypes_any", "supertypes", "colors_any", "names", "mana_value",
+        "types", "types_any", "subtypes_any", "supertypes", "colors_any", "colorless", "names", "mana_value",
     }:
         return False
     ordinary = {
         key: value for key, value in selector.items()
-        if key not in {"names", "mana_value"}
+        if key not in {"colorless", "names", "mana_value"}
     }
     if any(
         not isinstance(value, (list, tuple)) or not value
@@ -1150,12 +1178,16 @@ def _counted_search_leaf_is_closed(
             subtypes_any=tuple(ordinary.get("subtypes_any", ())),
             supertypes_all=tuple(ordinary.get("supertypes", ())),
             colors_any=tuple(ordinary.get("colors_any", ())),
+            colorless=counted_search_colorless_qualifier(selector),
         )
     except (TypeError, ValueError):
         return False
     if not search_query_is_representable(query):
         return False
-    if search_selector(query) != {key: list(value) for key, value in ordinary.items()}:
+    expected = {key: list(value) for key, value in ordinary.items()}
+    if "colorless" in selector:
+        expected = {**expected, "colorless": True}
+    if search_selector(query) != expected:
         return False
     types = set((*query.types_all, *query.types_any))
     if types - _CARD_TYPES:
@@ -1192,6 +1224,18 @@ def counted_search_selector_is_closed(selector: Mapping[str, Any], *, destinatio
     if not all(leaf and _counted_search_leaf_is_closed(leaf, destination=destination) for leaf in leaves):
         return False
     return len({FrozenMap(leaf) for leaf in leaves}) == len(leaves)
+
+
+_DISTINCT_BASIC_OR_TOWN_SELECTOR = FrozenMap({SEARCH_ALTERNATIVES: [
+    {"types": ["land"], "supertypes": ["basic"]}, {"types": ["land"], "subtypes_any": ["town"]},
+]})
+
+
+def distinct_basic_or_town_battlefield_search():
+    return FixedCountedLibrarySearchTemplate(
+        2, True, _DISTINCT_BASIC_OR_TOWN_SELECTOR, "battlefield", False,
+        enters_tapped=True, different_names=True,
+    )
 
 
 UP_TO_TWO_FOREST_BATCH_CAPABILITY = "library.search.up_to_two_forests_to_battlefield"
@@ -1266,12 +1310,21 @@ class FixedCountedLibrarySearchTemplate:
             raise ValueError("Fixed search flags must be booleans")
         if (
             type(self.destination) is not str
-            or self.destination not in {"hand", "battlefield", "graveyard", "library_top"}
+            or self.destination not in {"hand", "battlefield", "graveyard", "library_top", "library_third"}
         ):
             raise ValueError("Fixed search destination or cardinality is unsupported")
-        if self.different_names and (self.count != 2 or not self.optional_count or self.destination != "hand"
-                or not self.reveal or self.enters_tapped or FrozenMap(self.selector) != FrozenMap({"types": ["creature"]})):
-            raise ValueError("Different names require the complete up-to-two creature search and reveal")
+        if self.destination == "library_third" and (
+            self.count != 1 or self.optional_count or self.reveal or self.selector or self.enters_tapped
+            or self.different_names or self.shared_land_type or self.post_shuffle_untap_minimum_lands is not None
+        ):
+            raise ValueError("A third-from-top search requires one mandatory private card and a prior shuffle")
+        is_distinct_creature_hand_search = (
+            self.count == 2 and self.optional_count and self.destination == "hand" and self.reveal
+            and not self.enters_tapped and FrozenMap(self.selector) == FrozenMap({"types": ["creature"]})
+        )
+        if self.different_names and not (is_distinct_creature_hand_search or self.is_distinct_dragon_search
+                                         or self.is_distinct_basic_or_town_search):
+            raise ValueError("Different names require a complete reviewed distinct-card search")
         if self.shared_land_type and (self.count != 2 or not self.optional_count or self.destination != "battlefield"
                 or self.reveal or not self.enters_tapped or FrozenMap(self.selector) != _SHARED_LAND_TYPE_SEARCH_SELECTOR):
             raise ValueError("Shared land type requires the complete up-to-two basic-land search and tapped entry")
@@ -1285,7 +1338,8 @@ class FixedCountedLibrarySearchTemplate:
             raise ValueError("Conditional untap requires one mandatory tapped basic-land search")
         if self.enters_tapped and self.destination != "battlefield":
             raise ValueError("Only battlefield search results may enter tapped")
-        if not counted_search_selector_is_closed(self.selector, destination=self.destination):
+        if (not self.is_distinct_dragon_search
+                and not counted_search_selector_is_closed(self.selector, destination=self.destination)):
             raise ValueError("Fixed search selector is outside the closed vocabulary")
         object.__setattr__(self, "selector", FrozenMap(self.selector))
         if (self.destination == "battlefield" and self.selector == _ARTIFACT_OR_DRAGON_SELECTOR
@@ -1296,6 +1350,23 @@ class FixedCountedLibrarySearchTemplate:
                 and not (self._tapped_land_batch() or self.up_to_two_forest_batch
                          or self.shared_land_type or self._ordered_creature_graveyard_batch())):
             raise ValueError("Fixed search destination or cardinality is unsupported")
+
+    @property
+    def is_distinct_dragon_search(self) -> bool:
+        if (not self.different_names or self.count != 5 or not self.optional_count
+                or self.destination != "hand" or not self.reveal or self.enters_tapped):
+            return False
+        name = self.selector.get(DISTINCT_DRAGON_EXCLUDED_NAME_FIELD)
+        return (type(name) is str and bool(name) and name == name.strip() and "\n" not in name and "\r" not in name
+                and FrozenMap(self.selector) == FrozenMap(
+                    {"subtypes_any": ["dragon"], DISTINCT_DRAGON_EXCLUDED_NAME_FIELD: name},
+                ))
+
+    @property
+    def is_distinct_basic_or_town_search(self) -> bool:
+        return (self.different_names and self.count == 2 and self.optional_count
+                and self.destination == "battlefield" and not self.reveal and self.enters_tapped
+                and FrozenMap(self.selector) == _DISTINCT_BASIC_OR_TOWN_SELECTOR)
 
     @property
     def up_to_two_forest_batch(self):
@@ -1329,8 +1400,8 @@ class FixedCountedLibrarySearchTemplate:
             "count": {"minimum": 0 if self.optional_count else self.count, "maximum": self.count},
             "destination": self.destination,
             "reveal": self.reveal,
-            "shuffle_after": self.destination != "library_top",
-            "shuffle_before_placement": self.destination == "library_top",
+            "shuffle_after": self.destination not in {"library_top", "library_third"},
+            "shuffle_before_placement": self.destination in {"library_top", "library_third"},
         }
         if self.enters_tapped:
             value["enters_tapped_override"] = True
@@ -1370,6 +1441,7 @@ class FixedCountedLibrarySearchTemplate:
             not isinstance(effect, Mapping)
             or set(effect) not in (
                 fields, fields | {"enters_tapped_override"}, fields | {DIFFERENT_NAME_SEARCH_FIELD},
+                fields | {"enters_tapped_override", DIFFERENT_NAME_SEARCH_FIELD},
                 fields | {"enters_tapped_override", SHARED_LAND_TYPE_SEARCH_FIELD},
                 fields | {"enters_tapped_override", CONDITIONAL_UNTAP_SEARCH_FIELD},
             )
@@ -1409,13 +1481,15 @@ class QueryBoundLibrarySearchSpec:
     enters_tapped: bool = True
 
     def __post_init__(self):
-        from .query_effect_amount_model import validate_query_bound_search_amount
+        from .query_effect_amount_model import source_death_power_search_amount, validate_query_bound_search_amount
 
+        placements = {('battlefield', False, True), ('hand', True, False)}
+        if self.amount == source_death_power_search_amount():
+            placements = {('battlefield', False, False)}
         if (type(self.reveal) is not bool or type(self.enters_tapped) is not bool
-                or (self.destination,self.reveal,self.enters_tapped) not in {
-                    ('battlefield',False,True),('hand',True,False)}):
+                or (self.destination, self.reveal, self.enters_tapped) not in placements):
             raise ValueError('Query-bounded search requires its complete printed placement')
-        validate_query_bound_search_amount(self.amount, tapped_battlefield=self.destination == 'battlefield')
+        validate_query_bound_search_amount(self.amount, tapped_battlefield=self.enters_tapped)
 
     def effect(self):
         value={'op':'search','schema_version':QUERY_BOUND_SEARCH_VERSION,'zone':'library',
@@ -1449,12 +1523,12 @@ class QueryBoundLibrarySearchSpec:
                 or effect.get('selector')!={'types':['land'],'supertypes':['basic']}
                 or effect.get('shuffle_after') is not True or effect.get('shuffle_before_placement') is not False):
             raise ValueError('Query-bounded search requires its complete version8 instruction')
-        expected=fields|({'enters_tapped_override'} if effect.get('destination')=='battlefield' else set())
+        spec=cls(query_bound_search_amount_from_dict(effect['bound']),effect['destination'],
+            effect['reveal'],effect.get('enters_tapped_override',False))
+        expected=fields|({'enters_tapped_override'} if spec.enters_tapped else set())
         resolved=QUERY_BOUND_SEARCH_RESOLVED in effect
         if set(effect)!=expected|({QUERY_BOUND_SEARCH_RESOLVED} if resolved else set()):
             raise ValueError('Query-bounded search has unknown or missing fields')
-        spec=cls(query_bound_search_amount_from_dict(effect['bound']),effect['destination'],
-            effect['reveal'],effect.get('enters_tapped_override',False))
         count=effect['count']
         if (not isinstance(count,Mapping) or set(count)!={'minimum','maximum'}
                 or type(count['minimum']) is not int or count['minimum']!=0):

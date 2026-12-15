@@ -49,6 +49,31 @@ def ring_color_search_runtime_dependencies(program):
     return required
 
 
+def is_closed_graveyard_ring_activation(program):
+    if (program.event != "activate" or program.active_zone != "graveyard"
+            or RING_MECHANIC not in program.coverage or program.event_condition is not None
+            or program.trigger_limit is not None or len(program.handlers) != 1):
+        return False
+    from ..compiler.activated_costs import activated_ability_cost, activated_ability_cost_capabilities
+    from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+
+    abilities = activated_abilities_from_descriptors(program.handlers)
+    if len(abilities) != 1:
+        return False
+    ability, = abilities
+    if (not ability.exile_source or not ability.sorcery_speed or ability.mana_ability
+            or ability.zones != ("graveyard",) or ability.target_schema is not None
+            or not ability.compiled_cost or ability.builtin_semantic_key != program.key
+            or FrozenMap(activated_ability_cost(ability)) != FrozenMap(program.cost_schema or {})):
+        return False
+    required = ring_temptation_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    return required == (RING_TEMPTATION_CAPABILITY,) and {
+        *required, "activation.source_zone_change.fixed", *activated_ability_cost_capabilities(ability),
+    }.issubset(program.capability_dependencies)
+
+
 def is_closed_ring_color_search_program(program):
     if RING_LEGENDARY_COLOR_SEARCH_CAPABILITY not in program.capability_dependencies:
         return False

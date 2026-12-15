@@ -133,6 +133,8 @@ def target_set_result_sequence_template(text,*,compile_independent):
             clause=re.sub(r'^(?:Then|And)\s+','',clause,flags=re.I)
             result=None
             counter=re.fullmatch(rf'(?P<result>Put .+) on each of {_REFERENCE}\.',clause,re.I)
+            if counter is None and first["count"].casefold() == "up to one":
+                counter = re.fullmatch(r"(?P<result>Put .+) on it\.", clause, re.I)
             characteristic=re.fullmatch(rf'(?:Each of {_REFERENCE}|They each|Those creatures each) (?P<verb>gets?|gains?) (?P<result>.+)',clause,re.I)
             if counter is not None and not independent:
                 result=quantified_counter_target_template('Choose '+first['count']+' target '+first['subject']+'. '+counter['result']+' on each of them.')

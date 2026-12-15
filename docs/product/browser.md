@@ -22,6 +22,12 @@ A guest chooses a display name before hosting, joining, or watching. If Discord
 sign-in is available, you can sign in with Discord or link your current guest
 session from the lobby. Linking keeps your saved decks and seats.
 
+The packaged browser opens Meridian at `/` and also accepts `/tabletop`. An available game
+appears under **Resume a game**, above **Join by invite** and **Host a table**.
+The room shows seat portraits, deck readiness, and **Room rules** beside the
+seats on wide screens. Opening an eligible game loads the 3D scene when the
+**3D battlefield** option is on.
+
 When you return in the same browser, a new tab restores your Discord sign-in
 while the seven-day Null Priority session is valid. Tabs with an active player
 keep that player. If you already have an active Discord session, opening the
@@ -97,15 +103,17 @@ an invite link from the current Null Priority site or an invite code into
 spectator access to a public game. The host can share the link or code from
 the room header.
 
-Open **Invite an online player** in a table to find currently available players.
-Available friends appear first. The list refreshes while it is open. Active
-public profiles are available by default. Use **Available for invitations** under **Table invitations** to turn
-availability off or opt in with a private profile. An invitation gives you
+Open **Invite** in a Meridian room to choose **Invite to play** or
+**Invite to watch** for an available player. The list refreshes while open.
+The lobby header has an **Available for invites** switch. It starts on for
+public profiles and remembers when you turn it off. Private profiles can
+opt in with the same switch. Classic uses **Available for invitations** under
+**Table invitations**. An invitation gives you
 **Accept** and **Decline** on the lobby, room, or game screen. Accept opens the
 invited table and keeps any seat you already hold. An invitation to watch
 opens spectator access.
 
-Open **Ready for a pod** under **Table invitations**. Choose a preferred
+In Classic, open **Ready for a pod** under **Table invitations**. Choose a preferred
 format and session length, then select **Mark ready**. People inviting a
 player to a seat can see the preference while the browser is available.
 **Clear readiness** removes it from the invite picker.
@@ -176,11 +184,26 @@ entering the deck and model settings. The host gives up that seat and watches
 the match. The host can still configure other open seats and start the game
 once the Codex decks are ready.
 
+In Meridian, **Fill vacant seats with Codex** picks defaults at random from
+your saved decks. Each seat has a deck selector labeled **Deck name — Commander**.
+Deck checks run independently, so the host can submit a deck or invite people
+while another seat is being checked. In an open lobby with this setup, a
+joining player takes the lowest available seat, including a seat occupied by
+one of these Codex pilots. If that player leaves before the game starts,
+the prepared Codex pilot returns while the host's permission remains active.
+Open **Invite** to find players and choose **Invite to play** or **Invite to watch**
+where the table allows it.
+
 The host can pick an occupied seat under **Starting player** or leave it on
 **Random**. Under **Advanced settings**, the host can set the starting life
 total for every player. The default is 40 life.
 
-Under **Games**, choose **Play** to host or join a table and see **Recent games**.
+In Meridian, **Tables** puts **Host a table** above **Join by invite** on the
+left, with public listings in the taller right column. The list refreshes while the lobby
+is visible and offers **Join table** for open seats and **Watch game** for
+public matches.
+
+In Classic, under **Games**, choose **Play** to host or join a table and see **Recent games**.
 Match summaries appear first, with open actions added after the rules build
 check completes. **Public tables** lists open tables and visible games.
 
@@ -232,9 +255,11 @@ which games match. These results are visible only to you, including when you
 share a deck.
 
 **Save draft** keeps the latest editing revision in the library.
-**Check legality and card coverage** reviews legality and rules support without opening a table. Open the rules
-review list to see the reason for each affected entry. Choose a card to reveal
-and focus its exact printing in the editor. Editing the list clears its checks.
+**Check legality and card coverage** shows construction, legality, and rules issues above Export.
+Choose a flagged entry to focus its exact printing. Editing the list clears the results.
+Checks also queue identified coverage gaps for implementation, even before you save the deck.
+In the lobby, the host sees how many submitted decks have full card coverage and which
+seats have missing or unverified coverage. Only the submitting player sees the card names.
 **Check and start a lobby** opens a lobby and starts checking the selected revision as soon as it
 opens. The ordinary deck checks and preview confirmations apply.
 
@@ -317,6 +342,9 @@ a reference for a quick preview, or select it to open the card viewer.
 
 When granted access to **Codex deck tools**, choose a review bracket and
 playstyle, or give a brief for this draft, and use **Review deck with Codex**.
+Review and Primer use separate model and reasoning selections. If the
+server cannot load its model list, use **Refresh models**. Each action
+still requires its own permission and an available model.
 A short Commander list receives suggestions to fill its open slots alongside
 swaps for existing cards. **Apply all changes** loads the validated packages
 into the editor. Save the draft when the new list is ready. The current brief
@@ -683,6 +711,24 @@ banned, missing, already-released illegal, or unsupported semantic behavior.
 Other seats see only that an override exists, not the implicated private deck
 entries.
 
+## Learn to play
+
+Choose **Tutorials → Learn to play** for a private duel or four-player game.
+Both use the normal match, phases, stack and rules. The fixed opening teaches
+one land play, manual mana and a creature spell. Inspect a Forest and Llanowar
+Elves, then keep the hand. The lesson disables mulligans. After the guided
+opening, play continues with the usual legal choices. Use **Practice** to
+resume an unfinished lesson.
+
+A click selects a hand card. Click the same card again or drag onto the open
+play area to play it. You can also press Enter on a focused hand card.
+With **Manual mana**, double-click a mana source to use it. Single clicks
+still select targets and assign creatures in combat.
+
+Drag sideways or use Shift and the arrow keys to rearrange your hand.
+Press **R** to shuffle the display with shortcuts enabled. This never moves
+cards between zones, changes the library or reveals your hand.
+
 ## Solo practice
 
 Open **Practice**, choose a saved Commander deck, and set who plays first.
@@ -698,6 +744,16 @@ practice** to start a new run. Practice games stay out of the public directory
 and competitive results.
 
 ## Use the table
+
+In Meridian, open **Chat** and select **Preview** beside **Your figure**.
+Use **All figures** to compare the roster. Previewing a gesture sends
+nothing to other players. Choose **Use figure** to apply your selection.
+On a narrow screen, open the game menu to find the chat controls.
+
+The speaker control adjusts master volume and mute. Open **Audio** in
+the game settings for individual channels. To suppress movement, use
+reduced motion. The current turn, priority and results remain visible
+without the animation.
 
 The table renders only the current projected state:
 
@@ -726,6 +782,10 @@ The table renders only the current projected state:
   the next page. **Show routine entries** includes
   priority passes and other detailed steps. Recorded public reveals and
   discards include card links and the responsible source when available.
+  In Meridian, **Open log in window** keeps the public log in a separate window
+  while the main table stays usable. Its default view emphasizes plays and
+  outcomes. New entries leave your place in the list intact. Choose **Latest**
+  to return to the newest entries.
   Destruction entries include the spell or nearby combat damage when the
   recorded event identifies it.
 
@@ -772,8 +832,11 @@ damage marks a distinct pattern alongside their seat color.
 Under **Saved layouts**, save your current visual settings to **Laptop**,
 **Phone**, or **Spectator**. Choose **Use layout** to restore that setup.
 
-Click a permanent with an offered activated ability to use it. The picker shows
-the effect and available cost information when more than one action is offered.
+Click a permanent to pin it in the card viewer. Hover or focus an activated
+ability in its rules text to inspect the cost. Select the row to prepare the
+action in the bottom right. A simple mana activation can resolve immediately.
+If an ability has no matching rules paragraph, look below the text for the
+additional controls. Press Escape or choose **Unpin** to follow previews again.
 The hand uses the space its cards need, up to your hand-width setting. The
 decision dock uses the remaining width above the bottom table controls.
 The decision dock highlights offered targets and payments on the table when
@@ -964,16 +1027,31 @@ Only an unchanged pure tap-for-mana activation can be undone before spending or
 passing. Costs with sacrifice, life payment, restrictions, or other side
 effects are not locally reversible.
 
-**Pass priority** or **Resolve** passes once from your seat. **Pass turn** at
-the bottom right keeps passing your priority during the current turn, even
-when a spell or ability is available. It declares no attackers whenever an
-empty declaration is legal. Required attacks, blocker declarations, and other
-required choices wait for you before passing resumes. Pass Turn ends when
-your next turn begins or you refresh. A pass releases the counterable-spell
-stop for spells already on the stack. Newly cast spells can still cause a stop.
+**Pass priority** or **Resolve** passes once from your seat. On someone
+else’s turn, **Pass until my turn** skips routine responses until your
+next turn. Automatic passing pauses if it recognizes a way to save a
+permanent from destruction or lethal damage. For example, you can use an
+offered ability to move a threatened artifact to your library. When a
+response shares the opponent’s target but its effect is unclear, the game
+can still pause for you to decide. Pass once to release that hold. Set
+**Priority stops** for other events you want to answer, such as an attack
+or any spell targeting your creature.
+At a stop, pass once to resume, play a response, or select **Cancel**
+to regain control. Required choices such as declaring blockers still wait
+for your input. The shortcut ends on your next turn or when you refresh.
+
+On your turn, **Combat** advances through an empty beginning of combat
+to attacker selection. **No Attacks** submits the empty declaration in one
+step when legal. **End turn** skips optional attacks. Required attacks and
+other required choices still need your input. A pass releases the counterable
+stop for the current stack. New spells can still trigger a selected stop.
 When **Auto-pass** is on, the browser declines Rhystic Study and Esper Sentinel
-payments if the server confirms you cannot pay them. Other payment prompts
-still wait for your choice.
+payments if the server confirms you cannot pay them. It also declines your
+own triggered mana payment when the server offers only **Decline** and says
+the cost is unpayable. If you can pay, you still choose.
+For a recurring optional effect such as Pawn of Ulamog’s token creation,
+check **Remember for this ability** before choosing **Apply** or **Decline**.
+Auto-pass repeats that answer for the same ability this game.
 Use **Concede on my next turn** in the game menu to pass priority until the
 first priority window you control on your next turn, when the server concedes
 for you. You can cancel the scheduled concession before then. **Cancel pass turn** holds your
@@ -998,9 +1076,20 @@ main phase, choose **Main 1** and **Advance to first main** to pass your
 priority until that boundary. Required decisions and any selected earlier
 holds can interrupt the advance.
 
-Auto-pass uses the offered pass for routine priority, including an empty
-main phase or a window with only ordinary mana abilities. It keeps meaningful
-spell and land offers available. After manually passing through a window with only optional
+In Meridian, a server with revisioned fast-empty stops applies the phase
+and seat stops to the current match. The priority panel shows the revision
+and the decision or state after which the match applied the edit. A conflicting
+edit offers **Use match stops** or **Apply my stops**. Automatic passing waits
+while those settings are unresolved. **Save stops as account defaults** saves
+the phase and seat choices for new matches and reports that save separately.
+During reconnect, Meridian reloads the match stops before automatic passing
+resumes. Classic uses the existing priority settings controls.
+
+Auto-pass uses the offered pass for routine priority, including windows with
+only ordinary mana abilities. In Meridian, a main-phase window that the server
+reserves for your input stays open. Pass once or choose an explicit turn advance
+when you are ready. Fast-empty mode skips eligible empty windows on the server
+and keeps meaningful spell and land offers available. After manually passing through a window with only optional
 activations, Auto-pass remembers those unchanged offers for the current turn.
 Use **Auto-pass through optional activations** for all such offers, or choose
 **Skip unchanged this game** for one ability in **Priority stops**. The
@@ -1134,7 +1223,7 @@ readiness cleared. They can edit or change decks before readying up.
 ## Bug reports
 
 Use **Report a bug** in the lobby or the game menu. Match reports include the
-current step and revision and wait until the match ends before posting to
+current step, revision and up to 16 recent public events in JSON. They wait until the match ends before posting to
 GitHub. Retrying unchanged text keeps the original report and match details.
 Submitting edited text starts a separate report.
 
@@ -1222,15 +1311,18 @@ link a matching public deck, and can remove their link at any time. The host
 can unpublish the recap.
 
 Every game member can inspect safe lifecycle metadata. If you hold a seat or
-own the table, choose **Rejoin game** from **Games** to open your saved view.
+own the table, choose **Resume game** from **Tables** in Meridian or
+**Rejoin game** from **Games** in Classic to open your saved view.
 The host controls **Stop match**. A seated player or the host can open
 **Game menu** and choose **Resume match** when a stopped game is resumable.
 That restores the saved decision. If you see **Codex seat paused**, choose
 **Resume with fresh Codex chats**. The new chats get the current seat view as
 their decisions arrive. During reconnect, actions become
-available after the browser validates a fresh projection. A seat shows
-**Reconnecting** briefly when its last connected tab drops. Rejoining
-clears the badge. A retry after uncertain delivery uses the original command.
+available after the browser validates a fresh projection. On Meridian and
+Classic, a remote seat still in the game shows **Reconnecting** briefly when
+its last connected tab drops. Rejoining clears the badge. Your own connection
+status appears in the match toolbar. A retry after uncertain delivery uses the
+original command.
 
 The host can enable **Turn clock** in **Game menu**. It starts on the next
 turn. Use **Pause clock**, **Resume clock**, or **Extend 30 seconds** to
@@ -1307,6 +1399,6 @@ selected card row.
 
 Signed-in players can report a bug from the lobby or game menu. Match reports
 wait until the game ends before publication. The report sends the text you
-enter, the client and server builds, and basic match metadata. Server operators
+enter, the client and server builds, match metadata and a short public action history. Server operators
 configure `QUORUNE_BUG_REPORT_GITHUB_TOKEN` with write permission for issues
 in `QUORUNE_BUG_REPORT_REPOSITORY`, which defaults to `NullPriority/null-priority`.

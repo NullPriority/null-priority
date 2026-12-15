@@ -138,7 +138,6 @@ def select_same_name_zone_rows(query, spec, rows):
     anchor = next((row for row in rows if row.ref == spec.same_name_target), None)
     if anchor is None or not same_name_zone_move_scope(spec).permits_anchor(anchor):
         raise PublicZoneMoveError("Same-name zone moves require their current legal target anchor")
-    names = set(query.public_zone_move_rules_names(anchor))
-    if not names:
-        return (anchor,)
-    return tuple(row for row in rows if row is anchor or not names.isdisjoint(query.public_zone_move_rules_names(row)))
+    from ..native_rules import native
+
+    return native.QualifiedDestruction.matching_names(query, anchor, rows)

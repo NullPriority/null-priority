@@ -12,6 +12,11 @@ fn fixed_library_arrival_subject_and_body(text: &str) -> Option<(&'static str, S
     rules::library_arrival_body(text).map(|(kind, body)| (kind, body.to_owned()))
 }
 
+#[pyfunction]
+fn own_turn_creature_graveyard_arrival_body(text: &str) -> Option<String> {
+    rules::own_turn_creature_arrival_body(text).map(str::to_owned)
+}
+
 #[pyfunction(signature = (occurrences, fact_factory, required_origin, card_type))]
 fn grouped_physical_graveyard_arrivals<'py>(
     occurrences: &Bound<'py, PyAny>,
@@ -94,6 +99,10 @@ fn owned_land_graveyard_draw_program(
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(owned_land_graveyard_draw_matches, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        own_turn_creature_graveyard_arrival_body,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         fixed_library_arrival_subject_and_body,
         module

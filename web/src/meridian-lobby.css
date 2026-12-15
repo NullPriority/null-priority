@@ -1,0 +1,665 @@
+:root:has([data-meridian-lobby]) {
+  background: #0b161a;
+}
+
+body:has([data-meridian-lobby]) {
+  background: radial-gradient(ellipse at 46% 0%, #1c3030 0%, #101d22 37%, #0b161a 78%);
+}
+
+[data-meridian-lobby] {
+  --canvas: #0b161a;
+  --ink: #f4f0e6;
+  --muted: #a7b8b8;
+  --faint: #809696;
+  --surface: #14262b;
+  --surface-raised: #172c32;
+  --surface-soft: #243b40;
+  --line: #3c5356;
+  --line-strong: #617775;
+  --accent: #edc88b;
+  --accent-strong: #ffe0a8;
+  --accent-ink: #171e20;
+  color: var(--ink);
+}
+
+.page-shell[data-meridian-lobby] {
+  max-inline-size: 80rem;
+}
+
+[data-meridian-lobby] :is(h1, h2) {
+  color: var(--ink);
+  font-family: Georgia, "Times New Roman", serif;
+  letter-spacing: normal;
+}
+
+[data-meridian-lobby] .lobby-header h1 {
+  font-size: clamp(2rem, 3.3vw, 3rem);
+}
+
+[data-meridian-lobby] :is(.setup-card, .entry-form) {
+  background: linear-gradient(130deg, #12272d, #0d1e24);
+}
+
+[data-meridian-lobby] .setup-card h1 {
+  font-size: clamp(2rem, 4.2vw, 3.3rem);
+  line-height: 1.08;
+}
+
+[data-meridian-lobby] :is(.hero-copy, .community-tables, .replay-playlists, .profile-directory,
+    .ai-match-history, .profile-community, .panel:not(.deck-workspace, .deck-discovery, .deck-artwork-page)) a:not([class]) {
+  color: var(--accent);
+  text-underline-offset: .16em;
+}
+
+[data-meridian-lobby] .admin-page {
+  --admin-border: var(--line);
+  --admin-panel: var(--surface);
+}
+
+[data-meridian-lobby] .admin-nav a:hover { background: var(--surface-soft); }
+[data-meridian-lobby] .admin-permissions thead th { background: var(--surface-raised); }
+
+/* In the lobby a pending invitation must never cover the account controls.
+   The table's separate, in-game notifications keep their own placement. */
+#root:has(> [data-meridian-lobby] ~ .social-invite-toast) {
+  display: flex;
+  flex-direction: column;
+}
+
+#root > [data-meridian-lobby] ~ .social-invite-toast {
+  position: static;
+  order: -1;
+  width: min(76rem, calc(100% - 3rem));
+  margin: .9rem auto 0;
+  padding: .65rem 1rem;
+  background: #192f31;
+  border: 1px solid #a48858;
+  color: #fff0d3;
+  box-shadow: none;
+  --muted: #bfd2d1;
+  --line-strong: #829896;
+  --surface-soft: #324b50;
+}
+
+#root > [data-meridian-lobby] ~ .social-invite-toast :is(.social-invite-prompt, .social-toast-content) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .55rem;
+}
+
+#root > [data-meridian-lobby] ~ .social-invite-toast .secondary-button {
+  background: #edc88b;
+  color: #102329;
+  border-color: #edc88b;
+}
+
+@media (min-width: 68rem) {
+  .lobby-shell[data-meridian-lobby] {
+    padding-block-start: 1.55rem;
+    --lobby-gap: 1rem;
+  }
+  [data-meridian-lobby] .lobby-header { gap: 1.2rem; align-items: center; }
+  [data-meridian-lobby] .lobby-header > :first-child { flex: none; }
+  [data-meridian-lobby] .lobby-identity { gap: .37rem .58rem; padding: .47rem .66rem; justify-content: end; }
+  [data-meridian-lobby] .lobby-identity :is(button.quiet-button, button.secondary-button) { padding: .58rem .64rem; }
+  [data-meridian-lobby] .meridian-resume {
+    display: grid;
+    grid-template-columns: auto minmax(0,1fr);
+    align-items: center;
+    gap: 1.25rem;
+  }
+  [data-meridian-lobby] .meridian-resume :is(h2, ul, li) { margin: 0; padding: 0; border: 0; }
+  [data-meridian-lobby] .meridian-resume h2 { font-size: 1.25rem; }
+  [data-meridian-lobby] .meridian-resume li > div { display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap; }
+  [data-meridian-lobby] .meridian-table-actions .stack-form :is(input, select) { padding-block: .68rem; }
+  [data-meridian-lobby] .meridian-table-directory .meridian-table-actions > .lobby-entry-panel {
+    padding-block: .75rem;
+    gap: .15rem;
+  }
+  [data-meridian-lobby] .meridian-table-actions .lobby-entry-actions { gap: .6rem; }
+  [data-meridian-lobby] .meridian-host-panel .lobby-field-help { margin-block: .12rem; }
+  [data-meridian-lobby] :is(.room-deck-picker, .deck-ready-card) { padding: 1.1rem 1.35rem; }
+
+  /* Size the list, selected printing and statistics from the space left
+     between the two library rails. The viewport can be much wider. */
+  .lobby-shell[data-meridian-lobby]:has(.deck-library-workspace) { max-inline-size: 120rem; }
+  [data-meridian-lobby] .deck-library-workspace { --deck-rail-width: clamp(13rem, 14vw, 18rem); }
+  [data-meridian-lobby] .deck-rail { container: deck-rail / inline-size; }
+  @container deck-rail (width < 13.5rem) {
+    [data-meridian-lobby] .deck-rail-filters { grid-template-columns: minmax(0, 1fr); }
+  }
+  [data-meridian-lobby] .deck-workspace-main { container: deck-main / inline-size; }
+  [data-meridian-lobby] .deck-library-workspace .deck-editor-browse-list { container-type: inline-size; }
+  [data-meridian-lobby] .deck-library-workspace .deck-workspace-content:not([data-overview="false"]) {
+    grid-template-columns: minmax(0, 1fr) clamp(12rem, 21%, 18rem);
+  }
+  [data-meridian-lobby] .deck-library-workspace .deck-workspace-content .deck-editor-body {
+    grid-template-columns: minmax(0, 1fr) clamp(15rem, 41%, 30rem);
+  }
+  @container deck-main (width < 51rem) {
+    [data-meridian-lobby] .deck-library-workspace .deck-workspace-content:not([data-overview="false"]) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
+
+@media (min-width: 68rem) and (max-height: 51rem) {
+  .lobby-shell[data-meridian-lobby] { --lobby-gap: .75rem; padding-block-start: 1rem; }
+  [data-meridian-lobby] .meridian-table-actions .lobby-entry-panel h2 { margin-bottom: .25rem; }
+  [data-meridian-lobby] .meridian-table-actions .lobby-entry-panel .stack-form { gap: .36rem .55rem; }
+  [data-meridian-lobby] .meridian-table-actions .lobby-field-help { line-height: 1.35; }
+}
+
+[data-meridian-lobby] .deck-editor-list li > button:hover:not(:disabled),
+[data-meridian-lobby] .deck-editor-list li > button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--surface-soft);
+  border-color: var(--accent);
+}
+
+[data-meridian-lobby] .deck-rail-tile::before {
+  background: linear-gradient(180deg, #0b1b2545, #0a171edb 66%, #08151bf7);
+}
+
+[data-meridian-lobby].public-artwork-gallery {
+  --gallery-ink: var(--ink);
+  --gallery-muted: var(--muted);
+  --gallery-rule: var(--line);
+  --template-focus: var(--accent);
+  --template-image-bg: #0e2028;
+  color-scheme: dark;
+  background: transparent;
+  padding-block-start: clamp(1.4rem, 2.5vw, 2.5rem);
+}
+
+[data-meridian-lobby].public-artwork-gallery header > .lobby-brand { color: var(--accent); }
+[data-meridian-lobby].public-artwork-gallery h1 { font-size: clamp(2rem, 3.5vw, 3.1rem); }
+[data-meridian-lobby].public-artwork-gallery section { margin-top: 1.55rem; }
+[data-meridian-lobby].public-artwork-gallery dialog { background: var(--surface); border-radius: var(--radius); }
+[data-meridian-lobby].public-artwork-gallery .public-artwork-filters :is(input, select) {
+  background: var(--canvas);
+  color: var(--ink);
+}
+[data-meridian-lobby] .public-artwork-dialog-actions button {
+  color: var(--ink);
+  border-color: var(--line-strong);
+  background: var(--surface-raised);
+}
+[data-meridian-lobby] .public-artwork-dialog-actions button:hover:not(:disabled) {
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+
+[data-meridian-lobby] :is(.lobby-brand, .meridian-room-title) {
+  display: inline-flex;
+  align-items: center;
+  gap: .6rem;
+}
+
+.meridian-lobby-mark {
+  inline-size: 1.45rem;
+  block-size: 1.45rem;
+  flex: none;
+}
+
+.welcome-shell[data-meridian-lobby] .meridian-lobby-mark {
+  inline-size: 3rem;
+  block-size: 3rem;
+  margin-block-end: 1rem;
+}
+
+[data-meridian-lobby] .hero-card {
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+[data-meridian-lobby] .lobby-tabs {
+  border-radius: var(--radius-sm);
+}
+
+/* Match the deck, room and practice controls to the table’s ink, felt and
+   brass. Preserve the semantic colors on warnings, costs and legality. */
+[data-meridian-lobby] :is(.panel, .deck-ready-card, .solo-practice, .deck-rail, .hero-form) {
+  border-color: var(--line);
+  background: linear-gradient(145deg, var(--surface), #102127);
+}
+[data-meridian-lobby] :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select, textarea) {
+  background-color: #0d1d22;
+  border-color: var(--line);
+}
+[data-meridian-lobby] :is(input, select, textarea):focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px #e2be7f30;
+}
+[data-meridian-lobby] :is(.deck-workspace-header, .deck-rail, .solo-practice-fields, .lobby-entry-panel, .room-deck-picker) label {
+  color: #b5c9c8;
+  letter-spacing: .045em;
+}
+[data-meridian-lobby] .deck-workspace-artwork-link {
+  font-size: .86rem;
+  font-weight: 650;
+  min-height: 2.5rem;
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+[data-meridian-lobby] .deck-workspace-artwork-link:hover {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+[data-meridian-lobby] .hero-copy {
+  background: radial-gradient(ellipse at 13% 20%, #27606465, transparent 70%);
+}
+[data-meridian-lobby] :is(.lobby-header, .room-header, .deck-ready-actions, .workspace-actions, .solo-practice-fields) button:not(.icon-button, .link-button) {
+  letter-spacing: .018em;
+  text-transform: none;
+  font-size: .85rem;
+  font-weight: 650;
+}
+
+[data-meridian-lobby] :focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 3px;
+}
+
+.play-library.meridian-lobby-flow {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--lobby-gap);
+  margin: 0;
+}
+
+[data-meridian-lobby] .meridian-lobby-flow .lobby-entry-panel {
+  padding: clamp(1.1rem, 3vw, 1.8rem);
+}
+
+[data-meridian-lobby] .meridian-resume {
+  border-color: #897653;
+}
+
+.meridian-room-seating {
+  display: grid;
+  gap: .85rem;
+  margin-block: 1.25rem;
+}
+
+.meridian-room-seating .seat-row {
+  margin: 0;
+}
+
+@media (min-width: 70rem) {
+  .meridian-room-seating:has(.room-rule-zero) {
+    grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr);
+    align-items: start;
+  }
+
+  .meridian-room-seating:has(.room-rule-zero) .seat-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.seat-card[data-meridian-seat] {
+  min-height: 0;
+  padding: .7rem .85rem;
+  gap: .35rem .7rem;
+  border-radius: 9px;
+}
+
+.seat-card[data-meridian-seat].mine {
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+.meridian-seat-portrait {
+  position: relative;
+  display: grid;
+  place-items: end start;
+  inline-size: 62px;
+  block-size: 70px;
+}
+
+.meridian-seat-portrait img {
+  position: absolute;
+  inset: -19% auto auto -14%;
+  width: 136%;
+  max-width: none;
+  height: 134%;
+  pointer-events: none;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 3px #0007);
+}
+
+.meridian-seat-portrait .seat-letter { position: relative; }
+.meridian-seat-portrait img + .seat-letter { translate: -5px 4px; }
+.meridian-seat-portrait .seat-letter:only-child { place-self: center; }
+
+[data-meridian-seat] .seat-letter {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border-color: var(--line-strong);
+  border-radius: 4px;
+  background: #101e24;
+  font-size: .75rem;
+}
+
+[data-meridian-seat] .seat-state {
+  letter-spacing: .04em;
+}
+
+[data-meridian-lobby].room-shell {
+  padding-block-start: clamp(1.25rem, 3vw, 2.3rem);
+}
+
+[data-meridian-lobby] .room-header h1 {
+  font-size: clamp(2rem, 4vw, 3.4rem);
+}
+
+[data-meridian-lobby] .room-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  inline-size: min(100%, 33rem);
+}
+
+[data-meridian-lobby] .invite-chip {
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+
+[data-meridian-lobby] .invite-chip > .invite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+}
+
+[data-meridian-lobby] .room-action-bar:has(.room-deck-submit),
+[data-meridian-lobby] .start-bar {
+  position: static;
+}
+
+[data-meridian-lobby] .start-bar {
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.meridian-room-seating .room-rule-zero {
+  padding: 1.1rem;
+}
+
+@media (forced-colors: active) {
+  body:has([data-meridian-lobby]),
+  [data-meridian-lobby] .hero-card {
+    color: CanvasText;
+    background: Canvas;
+  }
+
+  [data-meridian-lobby] :is(h1, h2) { color: CanvasText; }
+  [data-meridian-lobby] :focus-visible { outline-color: Highlight; }
+}
+
+/* The Meridian room keeps its entry controls in the header. */
+[data-meridian-lobby].room-shell {
+  padding-block-start: clamp(.85rem, 1.8vw, 1.5rem);
+}
+
+[data-meridian-lobby] .room-header {
+  gap: .65rem 1.25rem;
+  align-items: center;
+}
+
+[data-meridian-lobby] .room-header > div:first-child .eyebrow {
+  display: none;
+}
+
+[data-meridian-lobby] .room-header h1 {
+  margin-block-start: 0;
+  font-size: clamp(1.9rem, 3.3vw, 3.05rem);
+}
+
+[data-meridian-lobby] .room-header-actions {
+  inline-size: min(100%, 43rem);
+  gap: .35rem;
+}
+
+[data-meridian-lobby] .room-header-actions .invite-chip {
+  flex-basis: auto;
+  padding: .35rem .45rem;
+  gap: .35rem;
+}
+
+[data-meridian-lobby] .invite-chip > div {
+  min-inline-size: 0;
+  padding-inline-start: 0;
+}
+
+[data-meridian-lobby] .room-header-actions :is(button, select, summary) {
+  min-block-size: 2rem;
+  padding: .35rem .55rem;
+}
+
+[data-meridian-lobby] .room-header-actions :is(.room-player-invites, .codex-seat-setup) {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius-sm);
+}
+
+[data-meridian-lobby] .room-header-actions :is(.room-player-invite-body, .codex-seat-setup-body) {
+  position: absolute;
+  z-index: 10;
+  inset-block-start: calc(100% + .3rem);
+  inset-inline-end: 0;
+  inline-size: min(35rem, calc(100vw - 2rem));
+  max-block-size: min(68vh, 34rem);
+  overflow-y: auto;
+  padding: .7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: .5rem;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow);
+}
+
+[data-meridian-lobby] .room-header-actions .codex-seat-setup-body {
+  max-block-size: min(35rem, calc(100dvh - 10rem));
+  gap: .55rem;
+}
+
+[data-meridian-lobby] .room-header-actions .codex-seat-editor fieldset {
+  gap: .6rem;
+}
+
+.room-invite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+
+[data-meridian-lobby] .meridian-room-seating {
+  margin-block: .75rem;
+  gap: .65rem;
+}
+
+[data-meridian-lobby] .seat-card[data-meridian-seat] {
+  padding-block: .45rem;
+}
+
+[data-meridian-lobby] .meridian-seat-portrait {
+  inline-size: 52px;
+  block-size: 55px;
+}
+
+[data-meridian-lobby] :is(.deck-ready-card, .start-bar) {
+  margin-block-start: .65rem;
+  padding-block: .7rem;
+}
+
+@media (max-width: 660px) {
+  [data-meridian-lobby] .room-header-actions {
+    justify-content: flex-start;
+  }
+
+  [data-meridian-lobby] .room-header-actions :is(.room-player-invites, .codex-seat-setup) {
+    position: static;
+  }
+
+  [data-meridian-lobby] .room-header-actions :is(.room-player-invite-body, .codex-seat-setup-body) {
+    position: static;
+    inline-size: min(35rem, calc(100vw - 2rem));
+  }
+}
+
+.meridian-invite-availability {
+  display: grid;
+  gap: .2rem;
+}
+
+.meridian-invite-availability > small {
+  max-inline-size: 16rem;
+  color: var(--warning);
+}
+
+.meridian-invite-switch {
+  display: inline-flex;
+  gap: .55rem;
+  align-items: center;
+  min-block-size: 2.5rem;
+  padding: .35rem .7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 100vw;
+  background: var(--surface);
+  color: var(--muted);
+  font: 700 .78rem/1.2 system-ui, sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.meridian-invite-switch[aria-checked="true"] {
+  border-color: #978462;
+  color: var(--accent-strong);
+  background: #211f19;
+}
+
+.meridian-invite-switch:hover {
+  border-color: var(--accent);
+}
+
+[data-meridian-lobby] .meridian-invite-switch:hover:not(:disabled) {
+  background: #254044;
+  color: var(--ink);
+}
+
+[data-meridian-lobby] :is(.quiet-button, .deck-focus-control button, .deck-editor-display button, .deck-rail-library-tabs button):hover:not(:disabled) {
+  color: var(--ink);
+  background-color: var(--surface-soft);
+  border-color: var(--accent);
+}
+
+.meridian-invite-switch-track {
+  display: flex;
+  align-items: center;
+  inline-size: 1.8rem;
+  block-size: 1rem;
+  padding-inline: .14rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 100vw;
+  background: var(--surface-soft);
+}
+
+.meridian-invite-switch-track::before {
+  content: "";
+  inline-size: .62rem;
+  block-size: .62rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.meridian-invite-switch[aria-checked="true"] .meridian-invite-switch-track {
+  justify-content: flex-end;
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.meridian-invite-switch[aria-checked="true"] .meridian-invite-switch-track::before {
+  background: var(--accent-ink);
+}
+
+@media (forced-colors: active) {
+  .meridian-invite-switch-track,
+  .meridian-invite-switch[aria-checked="true"] .meridian-invite-switch-track {
+    border-color: ButtonText;
+    background: ButtonFace;
+  }
+
+  .meridian-invite-switch-track::before,
+  .meridian-invite-switch[aria-checked="true"] .meridian-invite-switch-track::before {
+    forced-color-adjust: none;
+    background: ButtonText;
+  }
+}
+
+.meridian-table-directory {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--lobby-gap);
+}
+
+.meridian-table-actions {
+  min-inline-size: 0;
+  display: grid;
+  align-content: start;
+  gap: var(--lobby-gap);
+}
+
+.meridian-table-actions .lobby-entry-panel .stack-form {
+  gap: .5rem .65rem;
+}
+
+.meridian-table-actions .meridian-invite-panel .stack-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.meridian-invite-panel .stack-form > :is([role="alert"], [role="status"], .lobby-entry-actions) {
+  grid-column: 1 / -1;
+}
+
+[data-meridian-lobby] .meridian-table-directory :is(.lobby-entry-panel, .meridian-tables-panel) {
+  padding: 1rem clamp(.8rem, 2vw, 1.4rem);
+}
+
+.meridian-table-directory .lobby-entry-actions {
+  margin-block-start: 0;
+}
+
+.meridian-tables-panel {
+  display: grid;
+  align-content: start;
+  min-block-size: min(34rem, 64vh);
+  gap: .9rem;
+}
+
+.meridian-directory-list h3 {
+  margin: 0 0 .35rem;
+  font-size: .85rem;
+}
+
+.meridian-directory-list > p {
+  margin: 0;
+  font-size: .82rem;
+}
+
+.meridian-directory-list .community-table-list {
+  max-block-size: min(24rem, 42vh);
+  margin-block-start: 0;
+  overflow-y: auto;
+}
+
+@media (max-width: 799px) {
+  .meridian-table-directory {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

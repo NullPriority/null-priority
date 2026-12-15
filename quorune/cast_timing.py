@@ -29,6 +29,7 @@ class CastTimingPermissionError(ValueError):
 
 
 class OpponentUpkeepWindow(StrEnum):
+    TURN = "entire_turn"
     DURING = "during_upkeep"
     AFTER = "after_upkeep"
 
@@ -58,6 +59,8 @@ class OpponentUpkeepCastWindow:
         if (active == actor or active not in state.players or actor not in state.players
                 or not state.players[active].in_game or not state.players[actor].in_game):
             return False
+        if self.window is OpponentUpkeepWindow.TURN:
+            return True
         if self.window is OpponentUpkeepWindow.DURING:
             return (state.phase, state.step) == ("beginning", "upkeep")
         return state.upkeep_completed is True

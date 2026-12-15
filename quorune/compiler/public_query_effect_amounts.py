@@ -10,6 +10,7 @@ from ..query_effect_amount_model import (
     PublicQueryAmountError,
     PublicQueryAmountSpec,
     ATTACK_SHARED_TYPE_AMOUNT_VERSION,
+    SOURCE_EQUIPMENT_COUNT_QUANTITY,
 )
 from ..live_battlefield_quantity_model import LiveBattlefieldQuantitySpec
 from ..characteristic_fragments import CharacteristicQuantitySpec
@@ -215,7 +216,8 @@ def _parsed_candidate(
     source_name: str,
 ) -> tuple[str, str, int, str, bool] | None:
     energy = re.fullmatch(
-        r'You get an amount of \{E\}(?: \(energy counters\))?\s+equal to the number of '
+        r'You get (?:an amount of \{E\}(?: \(energy counters\))?\s+equal to the number of |'
+        r'\{E\}(?: \(an energy counter\))?\s+for each )'
         r'(?P<quantity>.+?)\.?', text, re.I,
     )
     if energy is not None:
@@ -502,7 +504,9 @@ def public_query_effect_amount_template(
         return None
     effect = deepcopy(dict(effects[0]))
     operation = str(effect.get("op") or "")
-    if amount.uses_source_relative_count and (operation != "create_token" or target_schema is not None):
+    if (amount.uses_source_relative_count or amount.quantity == SOURCE_EQUIPMENT_COUNT_QUANTITY) and (
+        operation != "create_token" or target_schema is not None
+    ):
         return None
     field = _AMOUNT_FIELDS.get(operation)
     if field is None or type(effect.get(field)) is not int:
@@ -567,7 +571,14 @@ def _fixed_shape_effects(
     """Project query-derived scalars to positive fixed values for shape checks."""
 
     wrapper = None
-    if len(effects) == 1 and effects[0].get("op") == OPTIONAL_EFFECT_OPERATION:
+    if len(effects) == 1 and effects[0].get("op") == "offer_optional_mana_payment":
+        from ..native_rules import native
+
+        if not native.FixedPaymentShapes.controlled_token_quantity(effects[0]):
+            return None
+        wrapper = effects[0]
+        effects = wrapper["effects"]
+    elif len(effects) == 1 and effects[0].get("op") == OPTIONAL_EFFECT_OPERATION:
         wrapper = effects[0]
         children = wrapper.get("effects")
         if (
@@ -619,7 +630,10 @@ def _fixed_shape_effects(
         ):
             return None
     elif len(projected) != 1:
-        return None
+        from .target_land_count_counter_grant import is_target_land_count_counter_grant
+
+        if not is_target_land_count_counter_grant(projected):
+            return None
     descriptor_count = 0
     for effect in projected:
         operation = str(effect.get("op") or "")
@@ -753,6 +767,13 @@ def public_query_amount_program_is_closed(program: Any, *, required_dependencies
         return False
     effects, mechanics = context
     required = set(required_dependencies)
+    from ..query_effect_amount_model import SOURCE_EQUIPMENT_COUNT_CAPABILITY
+    from ..rules.source_equipment_quantity import source_equipment_token_program_is_closed
+
+    if ((SOURCE_EQUIPMENT_COUNT_CAPABILITY in required
+         or SOURCE_EQUIPMENT_COUNT_CAPABILITY in program.capability_dependencies)
+            and not source_equipment_token_program_is_closed(program)):
+        return False
     amount_owners = {
         capability
         for mechanic, capability in (
@@ -855,6 +876,16 @@ def public_query_amount_shape_context(
     except (TypeError,ValueError):return None
 
     if SCALAR_AMOUNT_MECHANIC in mechanics:
+        from ..rules.variable_library_selection_shapes import variable_library_selection_node_capabilities
+        from ..variable_library_selection_model import uses_private_damage_window_to_hand
+
+        if len(effects) == 1 and uses_private_damage_window_to_hand(effects[0]):
+            # The library shape owner validates the committed receipt itself.
+            if not variable_library_selection_node_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+            ):
+                return None
+            return tuple(effects), set(mechanics)
         scalar=scalar_amount_shape_context(effects, mechanics)
         if scalar is None:return None
         if PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC in scalar[1]:

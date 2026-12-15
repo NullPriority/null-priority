@@ -1,0 +1,146 @@
+.lesson-entry { max-width: 1040px; margin: 0 auto; padding: 4vh 4vw; color:#e7f0e8; }
+.lesson-entry header { display:flex; align-items:center; justify-content:space-between; }
+.lesson-entry header span,.lesson-entry article small,.live-lesson small {
+  font:700 .76em/1.3 system-ui,sans-serif; text-transform:uppercase; color:#eabf79; letter-spacing:.1em;
+}
+.lesson-entry h1,.lesson-entry h2,.live-lesson h2 { color:#fff1d2; font-family:Georgia,serif; letter-spacing:normal; }
+.lesson-entry h1 { font-size:clamp(2.3rem,4.8vw,4rem); margin:.55em 0 .3em; }
+.lesson-entry p { max-width:66ch; font-size:1.05rem; line-height:1.5; }
+.lesson-tables { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:1.2rem; margin:1.6rem 0; }
+.lesson-tables article { display:flex; flex-direction:column; padding:1.65rem; border-radius:14px; border:1px solid #466369; background:linear-gradient(#13353a,#0a1c23); }
+.lesson-tables article + article { background:linear-gradient(#3b2930,#141c24); }
+.lesson-tables img { max-height:clamp(120px,20vh,220px); object-fit:contain; margin-bottom:.8rem; }
+.lesson-tables h2 { font-size:1.8rem; margin:.4em 0 0; }
+.lesson-tables button { margin-top:auto; min-height:48px; }
+.lesson-entry footer { font-size:.92rem; color:#afc7c4; }
+.live-lesson {
+  display:grid; grid-template-columns:minmax(10em,.7fr) minmax(15em,2.4fr) minmax(14em,1.15fr) auto;
+  box-sizing:border-box; block-size:8.1em; overflow-y:auto;
+  gap:1em; align-items:center; flex:none; padding:.75em 1.25em; border-block-end:1px solid #ad8952;
+  background:linear-gradient(110deg,#112930,#0d1d28 55%,#12342f);
+  font:500 clamp(14px,1.03vw,26px)/1.38 system-ui,sans-serif; color:#e5eeeb;
+}
+.live-lesson h2 { font-size:1.36em; margin:.17em 0 0; line-height:1.08; }
+.live-lesson p { margin:0; }
+.live-lesson > .lesson-body {
+  max-block-size:6.7em;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+  line-height:1.34;
+  font-size:.94em;
+  text-wrap:pretty;
+}
+.live-lesson > .lesson-body:focus-visible { outline:2px solid #9be5d2; outline-offset:3px; }
+.live-lesson > .lesson-buttons { min-inline-size:7.1em; }
+@media (min-width:851px) {
+  .live-lesson:not([data-folded]) {grid-template-rows:minmax(0,1fr);}
+  .live-lesson:not([data-folded]) .lesson-buttons {min-inline-size:9.25em;}
+  .live-lesson:not([data-folded]) .lesson-fold {max-width:9.25em;}
+}
+@media (max-width:850px) {
+  .live-lesson > .lesson-body {max-block-size:5.25em;}
+  .live-lesson > .lesson-buttons {min-inline-size:0;}
+}
+.live-lesson strong { color:#baffeb; border-inline-start:2px solid #65dfbc; padding-left:1em; }
+.live-lesson button { background:transparent; border:1px solid #668586; padding:.52em .85em; color:#f1ddad; font:inherit; text-transform:none; }
+.live-lesson button:hover:not(:disabled) {background:#1a3a46; color:#fff5df; transform:none;}
+.live-lesson .lesson-complete { display:flex; justify-content:end; gap:.4em; min-width:0; }
+.live-lesson .lesson-complete button { flex:1; min-width:0; padding:.42em .28em; line-height:1.2; font-size:.95em; }
+.live-lesson .lesson-complete button:first-child {background:#edc88a; color:#092029; font-weight:bold;}
+@media(min-width:851px) and (max-width:1150px) {
+  .live-lesson {block-size:8.5em;gap:.65em; padding-inline:.9em;}
+  .live-lesson h2 {font-size:1.14em;}
+  .live-lesson > .lesson-body {max-block-size:7.4em;}
+}
+.live-lesson[data-folded] {grid-template-columns:minmax(11em,auto) 1fr auto; block-size:4.8em;}
+@media(max-width: 850px) {
+  .live-lesson,.live-lesson[data-folded] { grid-template-columns:1fr auto; gap:.4em; padding:.6em .8em; font-size:13px; }
+  .live-lesson {block-size:12.6em;}
+  .live-lesson[data-folded] {block-size:8.5em;}
+  .live-lesson .lesson-complete {grid-column:1 / -1; justify-content:start;}
+  .live-lesson > div {display:flex; flex-wrap:wrap; align-items:baseline; gap:.5em;}
+  .live-lesson p,.live-lesson strong {grid-column:1 / -1;}
+  .live-lesson > button {grid-column:2;grid-row:1;}
+  .live-lesson h2 {font-size:1.18em;}
+}
+@media(min-width:376px) and (max-width:420px) {
+  .live-lesson {block-size:13.25em;}
+}
+@media(max-width:375px) {
+  .live-lesson {block-size:14.5em;}
+}
+
+/* The keyboard rectangle remains available during loading and on the
+   flat fallback. A projected silhouette replaces it on a painted slab. */
+.game-shell[data-tabletop] [data-guided-slab]:focus-visible { outline:none; }
+.guide-light .rim {stroke-width:clamp(1.8px,.22vh,4.8px);stroke-linejoin:round;}
+
+.live-lesson .lesson-explain, .live-lesson .lesson-help:not(:popover-open) { display:none; }
+.live-lesson .lesson-help:popover-open {
+  display:grid; gap:1em; width:min(32rem, calc(100vw - 2rem)); max-height:calc(100dvh - 2rem);
+  box-sizing:border-box; margin:auto; padding:1.15rem; border:1px solid #689b95; border-radius:.75rem;
+  background:#10232d; color:#e5eeeb; font:500 1rem/1.45 system-ui,sans-serif;
+}
+.live-lesson .lesson-help::backdrop { background:#0410169e; }
+.live-lesson .lesson-help button { justify-self:end; }
+
+/* On short tables the spoken explanation is available on demand. Keep
+   the current instruction in the same place while the engine advances. */
+@media (max-height:600px), (max-width:420px) and (max-height:710px) {
+  .live-lesson, .live-lesson[data-folded] {
+    grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto auto; align-content:center;
+    padding:4px 9px; gap:3px 8px; block-size:74px; font-size:13px; line-height:1.22;
+  }
+  .live-lesson .lesson-body,.live-lesson .lesson-fold,.live-lesson small { display:none; }
+  .live-lesson .lesson-explain { display:inline-block; min-height:34px; padding:4px 6px; }
+  .live-lesson .lesson-buttons { grid-column:2; grid-row:1/3; align-items:center; flex-direction:row; }
+  .live-lesson h2 { margin:0; font-size:1.12em; }
+  .live-lesson > strong {grid-area:2/1; border:none; padding:0;}
+  .live-lesson .lesson-complete {grid-area:2/1; display:flex; flex-wrap:nowrap;}
+  .live-lesson .lesson-complete button { min-block-size:35px; padding:4px 8px; }
+}
+@media (max-width:470px) and (max-height:710px) {
+  .live-lesson, .live-lesson[data-folded] {block-size:98px;grid-template-rows:36px auto;}
+  .live-lesson .lesson-buttons {grid-row:1;}
+  .live-lesson > strong, .live-lesson .lesson-complete {grid-column:1/-1;}
+  .live-lesson .lesson-complete {justify-content:stretch;}
+  .live-lesson .lesson-complete button {flex:1;}
+}
+
+/* During a lesson the coach already explains the fixed hand. */
+.game-shell[data-tabletop]:has(.live-lesson):has([data-compact-table]) .decision-panel:has([data-meridian-opening-actions]) {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:6px; align-items:center;
+}
+.game-shell[data-tabletop]:has(.live-lesson):has([data-compact-table]) .decision-panel:has([data-meridian-opening-actions]) .decision-copy {display:none;}
+.game-shell[data-tabletop]:has(.live-lesson):has([data-compact-table]) [data-opening-world] {padding:0; gap:4px;}
+.game-shell[data-tabletop]:has(.live-lesson):has([data-compact-table]) [data-meridian-opening-actions] {min-width:0;}
+@media (max-width:470px), (max-height:520px) {
+  .game-shell[data-tabletop]:has(.live-lesson):has([data-compact-table]) [data-opening-world] {grid-template-columns:minmax(0,1fr);}
+  .game-shell[data-tabletop]:has(.live-lesson):has([data-compact-table]) [data-opening-world] > span {
+    position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden;
+  }
+}
+
+/* Use the landscape action area beside the fan for the guided opening
+   and declarations, just like an ordinary priority pass. */
+.game-shell[data-tabletop]:has(.live-lesson):has([data-player-pair]) > .table-bottom-dock:not(.spectator):has([data-meridian-opening-actions], [data-meridian-attack-actions]):not(:has([role="alert"])) {
+  position:absolute;
+  inset:auto 4px max(4px,env(safe-area-inset-bottom)) auto;
+  width:calc(var(--paired-actions) - 8px);
+  padding:0; border:0; min-height:0; overflow:visible;
+}
+.game-shell[data-tabletop]:has(.live-lesson):has([data-player-pair]) .decision-panel:has([data-meridian-opening-actions]) {
+  grid-template-columns:minmax(0,1fr);
+  gap:3px;
+}
+.game-shell[data-tabletop]:has(.live-lesson):has([data-player-pair]) [data-opening-world] select {
+  min-height:36px;
+}
+.game-shell[data-tabletop]:has(.live-lesson):has([data-player-pair]) [data-meridian-opening-actions] button {
+  min-height:42px;
+}
+@media (min-width:540px) and (max-height:440px) {
+  .live-lesson, .live-lesson[data-folded] {block-size:60px; gap:2px 6px; padding-block:3px;}
+  .live-lesson .lesson-complete button {min-block-size:32px; padding:3px 6px;}
+}

@@ -831,6 +831,15 @@ class FixedQueryAbilityGrantHandler:
 
 
 def _ordinary_fixed_query_keywords(abilities, fragments, condition, predicate):
+    from ..ability_fragments import ToxicSpec
+
+    if any(isinstance(fragment, ToxicSpec) for fragment in fragments):
+        expected = ObjectQuerySpec(zones=("battlefield",), subtypes_all=("rat",))
+        if (abilities != ("Toxic 1",) or fragments != (ToxicSpec(1),)
+                or condition["target_controller"] != "source_controller"
+                or condition["exclude_source"] is not True or predicate != expected):
+            raise SemanticNodeError("The fixed toxic grant requires the controller's other Rats and one exact Toxic ability")
+        return ()
     expected_triggered = tuple(
         triggered[1] for ability in abilities
         if (triggered := triggered_keyword_grant(ability)) is not None

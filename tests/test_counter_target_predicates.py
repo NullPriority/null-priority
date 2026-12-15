@@ -244,12 +244,20 @@ class CounterTargetPredicateCompilerTests(unittest.TestCase):
         self.assertIsNotNone(template)
         self.assertIs(template.target_schema['token'], False)
         self.assertEqual('exact',self.compile(nontoken).status)
+        enchanted = "Put a +1/+1 counter on target enchanted creature."
+        template = fixed_counter_placement_effect_template(enchanted, card_name="Fixture")
+        self.assertIsNotNone(template)
+        self.assertEqual(["creature"], template.target_schema["types_any"])
+        self.assertIs(template.target_schema["state_predicate"]["enchanted"], True)
+        ir = self.compile(enchanted)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertIn("state_query.permanent.public_state_predicate", ir.faces[0].nodes[0].capability_dependencies)
         unsupported = (
             "target modified creature",
             "target nontoken creature with the chosen name",
             "target commander creature",
             "target equipped creature",
-            "target enchanted creature",
+            "target creature enchanted by an Aura an opponent controls",
             "target creature with flying and vigilance",
             "target creature with a counter on it that entered last turn",
             "target creature that entered last turn",

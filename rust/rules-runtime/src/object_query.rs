@@ -144,6 +144,7 @@ pub(crate) fn matches_numeric(
         1 => toughness.is_some_and(permits),
         2 => power.is_some_and(permits) || toughness.is_some_and(permits),
         3 => power.zip(toughness).is_some_and(|(a, b)| permits(a + b)),
+        4 => !at_least && power == Some(threshold) && toughness == Some(threshold),
         _ => false,
     }
 }

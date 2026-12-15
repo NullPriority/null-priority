@@ -44,6 +44,16 @@ def faction_face_ability_compiler(fallback, *, material_rows, card_types):
     """Bind faction branches only where their whole entry choice is present."""
     source = tuple(" ".join(row[0].casefold().split()) for row in material_rows)
     if "enchantment" in card_types:
+        from .khans_dragons_faction import khans_dragons_face_compiler
+
+        siege_compiler = khans_dragons_face_compiler(fallback, source)
+        if siege_compiler is not fallback:
+            return siege_compiler
+        from .mirran_phyrexian_faction import mirran_phyrexian_face_compiler
+
+        mirran_phyrexian_compiler = mirran_phyrexian_face_compiler(fallback, source)
+        if mirran_phyrexian_compiler is not fallback:
+            return mirran_phyrexian_compiler
         from .temur_sultai_faction import face_compiler as temur_sultai_compiler
         result=temur_sultai_compiler(fallback,source)
         if result is not fallback:return result

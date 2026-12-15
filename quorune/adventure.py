@@ -70,3 +70,23 @@ def adventure_cast_permission(host,seat,card):
     if record is None or record.layout!='adventure':return False
     face=card.active_face or str(record.faces[0]['name'])
     return face==raw['normal_face']
+
+
+def present_exile_cast_areas(host, seat, offers):
+    from .cast_lifecycles import FixedCastLifecycleKind, fixed_zone_cast_designation
+
+    casts = {offer.get("card") for offer in offers if offer.get("action") == "cast" and offer.get("from") == "exile"}
+    if not casts:
+        return
+    areas = {}
+    for card in host.state.cards.values():
+        if card.ref not in casts or card.zone != "exile":
+            continue
+        designation = fixed_zone_cast_designation(host.state, card, actor=seat)
+        if designation is not None and designation.lifecycle.kind is FixedCastLifecycleKind.PLOT:
+            areas[card.ref] = "plot"
+        elif adventure_cast_permission(host, seat, card):
+            areas[card.ref] = "adventure"
+    for offer in offers:
+        if offer.get("action") == "cast" and offer.get("card") in areas:
+            offer["offer_area"] = areas[offer["card"]]

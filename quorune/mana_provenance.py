@@ -553,9 +553,15 @@ def clear_mana_provenance(stats: MutableMapping[str, Any]) -> None:
     stats.pop(_RESTRICTED_MANA_KEY, None)
 
 
-def lose_all_unspent_mana(player: Any) -> dict[str, int]:
+def lose_all_unspent_mana(player: Any, *, convert_loss: bool = False) -> dict[str, int]:
     """Remove the current pool and its provenance as an explicit effect."""
     pool = normalize_mana_bundle(player.mana_pool)
+    if convert_loss:
+        lots = [replace(lot, bundle=(("C", sum(dict(lot.bundle).values())),))
+                for lot in mana_provenance_lots(player)]
+        player.mana_pool = normalize_mana_bundle({"C": sum(pool.values())})
+        _store_lots(player, lots)
+        return {}
     player.mana_pool = normalize_mana_bundle(None)
     clear_mana_provenance(player.stats)
     return {color: amount for color, amount in pool.items() if amount}
@@ -570,6 +576,7 @@ def clear_step_mana(
     phase: str,
     step: str,
     preserve_colors: Sequence[str] = (),
+    convert_loss: bool = False,
     turn_sequence: int | None = None,
 ) -> dict[str, int]:
     """Clear the pool except for mana retained by duration or current static rules."""
@@ -587,11 +594,21 @@ def clear_step_mana(
     if preserve_turn and keeps_red and "R" not in preserve_colors:
         preserve_colors = (*preserve_colors, "R")
     kept_lots = []
+    expiring = []
     for lot in mana_provenance_lots(player):
         if (preserve_combat and lot.retention == "end_of_combat") or (preserve_turn and lot.retention == "end_of_turn"):
             kept_lots.append(lot)
-        elif bundle := tuple(pair for pair in lot.bundle if pair[0] in preserve_colors):
-            kept_lots.append(replace(lot,bundle=bundle,retention=None))
+            continue
+        # A temporary duration can expire while the underlying mana survives.
+        # Ordinary mana needs no journal entry once that is its only annotation.
+        if not (lot.snow or lot.treasure or lot.restriction):
+            continue
+        if bundle := tuple(pair for pair in lot.bundle if pair[0] in preserve_colors):
+            kept_lots.append(replace(lot, bundle=bundle, retention=None))
+        if convert_loss:
+            amount = sum(n for color, n in lot.bundle if color not in preserve_colors)
+            if amount:
+                expiring.append(replace(lot, bundle=(("C", amount),), retention=None))
     kept = normalize_mana_bundle(None)
     for lot in kept_lots:
         for color, amount in lot.bundle:
@@ -607,6 +624,10 @@ def clear_step_mana(
         for color in _COLORS
         if pool[color] != kept[color]
     }
+    if convert_loss:
+        kept["C"] += sum(lost.values())
+        kept_lots.extend(expiring)
+        lost = {}
     player.mana_pool = kept
     _store_lots(player, kept_lots)
     return lost

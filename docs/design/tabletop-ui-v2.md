@@ -103,7 +103,18 @@ Group only equivalent public presentations. Start with `battlefieldStackShape`, 
 
 Zone counts open nonmodal searchable galleries anchored to the chosen seat. Preserve graveyard ordering, unordered public exile semantics, hidden backs and authorized known top only. Keep chosen targets and a jump-back link on paging. A disconnected seat keeps its place and a reconnect label. A defeated seat shows Out, retains public history and collapses after focus moves. Only the authenticated projection can switch a pilot to spectator or restore that seat.
 
-At 1440p cap hand height at 300 and use more rows before enlarging controls. Above 21:9 hold central play within ~2100 CSS px and use margins for pinned zones and history. At 4K use CSS geometry and capped backing resolution. Recompute from measured client area after browser zoom, DPR, fonts and popup moves. At 900–1199 CSS px shorten headers, focus one opponent, shrink the dock to a named tab strip with action footer. Below 900 or at 200% zoom switch to four persistent seat summaries, one detailed opponent and local lanes, a short fan with 3–7 exposed slots above sticky controls, and one expandable nonmodal sheet. At 390 × 680 reserve 56 px controls, 135 px fan and 44 px seat switcher. Clamp the full card above controls. Use tap to inspect, second explicit action to commit, never depend on hover. At very short heights provide a scrollable board with sticky decision and hand access. Keep keyboard paths equivalent.
+At 1440p cap hand height at 300 and use more rows before enlarging controls. Above 21:9 hold central play within ~2100 CSS px and use margins for pinned zones and history. At 4K use CSS geometry and at least one backing pixel per CSS pixel so large boards retain at least CSS-pixel resolution. Recompute from measured client area after browser zoom, DPR, fonts and popup moves. At 900–1199 CSS px shorten headers, focus one opponent, shrink the dock to a named tab strip with action footer. Below 900 or at 200% zoom switch to four persistent seat summaries, one detailed opponent and local lanes, a short fan with 3–7 exposed slots above sticky controls, and one expandable nonmodal sheet. At 390 × 680 reserve 56 px controls, 135 px fan and 44 px seat switcher. Clamp the full card above controls. Use tap to inspect, second explicit action to commit, never depend on hover. At very short heights provide a scrollable board with sticky decision and hand access. Keep keyboard paths equivalent.
+
+The connected layout keeps the local board and one selected opponent in
+the compact view. All seat summaries remain available above the board.
+Card viewer, Activity and stack, and Zones share one nonmodal sheet.
+The Zones sheet supplies 44 px controls for the same public piles. A touch
+on a permanent opens its viewer. An available action takes a separate tap
+on the named Use button. The hand has its own access button and a single
+live announcement for its count and visible range. The action footer stays
+in view when the compact board scrolls. Under forced colors, the flat board
+uses system surfaces and visible focus. Ultrawide screens keep the world
+surface full width and center the board positions in the play area.
 
 
 ### Four physical zones per seat
@@ -183,7 +194,16 @@ Reserve a seat-local plinth above each pile block. Aim for 104–130 px silhouet
 
 Build the figures as a small reusable mesh kit (up to 4k triangles each, one shared palette material plus emissive mask). Author separate base, torso, head, ear/crest pivots and a face socket. Use local transforms or compact glTF nodes, no physics or per-avatar canvas. Face the camera with a slight inward yaw. Keep the base planted. A new turn gets a 220 ms nod, priority a single rim glint, an explicit emote a brief head turn. Pause at rest. Impact outranks emotes. Reconnect dims the rim. Elimination extinguishes it only after confirmed state. Keep outlines, names and hits clear of zone buttons, priority and each other.
 
-**Contact choreography, proposed timings.** On a proven positive combat hit, take a visual-only instance from the attacker's last authorized pose. Pull back 5% of a card width over 45 ms, bank up to 16°, accelerate for 115 ms along a shallow rising arc. Land the leading edge on the recipient's face socket or the actual defending card's near edge. Compress only the cosmetic pose for 32 ms. A head recoils 8° with 3° shoulder follow-through, or a struck card dips 4 px and rocks 5°. Add a short ivory burst and a signed amount beside the contact, outside the life label. Recover over 150 ms, crossfade to the current live source only if it still exists. No whole-camera jolt, pause in input, life interpolation or simulated rules. The authoritative totals are visible immediately. Show damage as damage, even if it changes counters instead of life. Parallel hits share a 350 ms envelope, maximum three flights with remaining confirmed amounts grouped per recipient and step. Never serialize a token army. Keep first strike separate. Stop cosmetics on an invalidating update. Reduced motion uses a static amount, labeled target and concise announcement once.
+Meridian uses one seat target across its label, 3D figure and fallback
+portrait. The public turn and priority fields drive brief gestures.
+Table emotes reuse the existing social feed, including when chat is
+collapsed, and respect each viewer's mutes. A new projection baseline
+clears old gestures. Combat recoil interrupts head turns. Focus on the
+seat target announces public counters, and a seat stays visible until
+the game confirms elimination. The figure settles without scheduling
+idle frames.
+
+**Contact choreography.** On a proven positive combat hit, take a visual-only instance from the attacker's last authorized pose. Pull back 5% of a card width over 45 ms, bank up to 16°, accelerate for 115 ms along a shallow rising arc. Land the leading edge on the recipient's face socket or the actual defending card's near edge. Compress only the cosmetic pose for 32 ms. A head recoils 8° with 3° shoulder follow-through, or a struck card dips 4 px and rocks 5°. Add a short ivory burst and a signed amount beside the contact, outside the life label. Recover over 150 ms, crossfade to the current live source only if it still exists. No whole-camera jolt, pause in input, life interpolation or simulated rules. The authoritative totals are visible immediately. Show damage as damage, even if it changes counters instead of life. Parallel hits share a 350 ms envelope, maximum three flights with remaining confirmed amounts grouped per recipient and step. Never serialize a token army. Keep first strike separate. Stop cosmetics on an invalidating update. Reduced motion uses a static amount, labeled target and concise announcement once.
 
 ## Shared session and coexistence
 
@@ -309,27 +329,57 @@ On first/full snapshot, rewind, reconnect, bad base, dropped packet, principal c
 | Elimination · K/P | `players[seat].in` and permitted `player.eliminated`, lifecycle outcome. Disconnect is distinct. | Clear private surfaces first. Dim plinth 180 ms, keep labeled public seat and restore appropriate spectator controls. Test disconnect, elimination, rewind return and final result. |
 | Shortcut · K/result.id | `loop_result.selected, completed, reason` and optional playback, life, mana, turn, mill, token and counter playback fields from [api.ts](../../web/src/api.ts). | Use existing played/total and 100 ms [playback](../../web/src/useLoopPlayback.ts) cadence where active. Summary otherwise. Keep skip and holds, no per-event double replay. Test interrupted repeat, skip, late revisit, rewind and reduced motion with identical controller release. |
 
+Meridian keeps tap and untap angles tied to consecutive accepted battlefield states. A physical slab turns over 135 ms and follows the card's movement into or out of the tapped-land row. The committed controls, hit positions and card badges update immediately. A new or replaced card, a merge with untouched cards, and a fresh snapshot settle directly. Reduced motion and the flat fallback show the committed orientation immediately.
+
+Live stack cues carry a versioned public stack reference and can include a verified public destination. Meridian matches that reference against consecutive accepted views before highlighting a new row or marking a known resolution or counter. A public ability source can send a small marker to its row when its battlefield anchor is visible. Spell casts with no proven source join highlight their row in place. A spell that comes and goes between views produces no motion. For a physical spell that moves once from an observed face-up stack row to a
+visible zone, a neutral outline follows its preview toward the committed card
+or pile. A missing source anchor leaves a pulse at the destination. A spell
+that loses all legal targets is labeled Did not resolve. Outcome markers
+avoid cached card art and keep the activity, stack and priority controls usable.
+
+Meridian uses the actor's private draw receipt to locate an authorized new hand slot. The sleeve travels as a back and the printed face appears on landing. Other seats' draws cue the public hand count. A land moves from its visible hand or offer only when the accepted play, source disappearance and new battlefield reference agree. The rules position and controls update immediately. Full snapshots and ambiguous joins settle in place.
+
+Consecutive accepted states drive signed life, counter, commander damage and current stat changes. These markers describe net values without attributing damage or guessing a cause. Exact public departure events can send a neutral outline toward a visible pile. A committed destruction adds a brief broken edge at the prior battlefield position. A token with no remaining object can show the edge with no destination. A mill can highlight a graveyard when the accepted library and graveyard counts corroborate it. These cues keep the committed board and current controls visible.
+
+Committed noncombat damage uses a static amount at the authorized recipient.
+The amount still appears when life gain cancels the net life change. A matching
+net loss and dealt amount share one label. Prevention has no damage label.
+The live board and its priority controls update immediately.
+
+When the engine confirms an elimination, Meridian retires the seat's public figure for 180 ms and leaves a compact Out marker with its seat identity. An eliminated seat's boards, targets and private decision surfaces clear at the accepted boundary. The authenticated spectator view can follow any surviving seat, and a verified rewind restores the original pilot controls and removes the Out marker. Reconnects display the current seat markers.
+
 ### Minimal data decision
 
-The first connected slice can use current schemas for entry, targeting, hand, priority, layout and neutral motion. Precise hits require a reviewed projection addition. [Combat commit](../../quorune/engine.py) and [effect commit](../../quorune/effect_runtime/damage_life_and_turns.py) log these events at importance 2. Current `_events` includes details only at importance ≥3 and under additional conditions. [Event presentation](../../quorune/event_log_projection.py) can read committed_damage_hits server-side. Its formatted detail and activity cards do not provide an ordered client-side damage contract. Likewise [stack trace](../../quorune/stack_trace_projection.py) deliberately withholds stale sources. Never promote importance or leak journal details for effects.
+Entry, targeting, hand, priority and neutral motion use the existing schemas. Combat hits use a narrow field on the live projection. [Combat commit](../../quorune/engine.py) and [effect commit](../../quorune/effect_runtime/damage_life_and_turns.py) log these events at importance 2. Current `_events` includes details only at importance ≥3 and under additional conditions. [Event presentation](../../quorune/event_log_projection.py) can read committed_damage_hits server-side. Its formatted detail and activity cards do not provide an ordered client-side damage contract. Likewise [stack trace](../../quorune/stack_trace_projection.py) deliberately withholds stale sources. Never promote importance or leak journal details for effects.
 
-Propose an optional versioned event member only after proving the need. Sketch, not an existing type
+The live combat event carries an optional versioned member for public,
+committed hits. The accepted event's turn sequence fences delayed cues
+without tying their lifetime to the current phase.
 
 ```ts
-type Endpoint = {kind: "seat" | "card" | "stack", ref: string}
-type MotionV1 =
-  | {v: 1, kind: "hits", step: number, firstStrike: boolean, hits: readonly {
-      source?: Endpoint, recipient: Endpoint, amount: number
-    }[]}
-  | {v: 1, kind: "transfer", from: Endpoint, to: Endpoint,
-      fromZone: string, toZone: string}
+type Endpoint = {kind: "seat" | "card", ref: string}
+type MotionV1 = {v: 1, kind: "hits", turn: number, step: number, firstStrike: boolean, hits: readonly {
+  source?: Endpoint, recipient: Endpoint, amount: number
+}[]}
 ```
+
+Public pile transfers use a versioned live member because ordinary activity
+rows omit the exact source and destination. The server compares the face-up
+endpoints of one consecutive stream delta and checks that the accepted move
+advanced the object's incarnation exactly once. Meridian draws a neutral
+outline from the prior pile to the current pile or battlefield anchor.
+Reduced motion pulses the current destination. The committed card and
+controls are ready throughout.
 
 Implement combat damage-step hits first. Emit only post-replacement, positive dealt amounts, with actual recipient kind and a stable event-local ordinal via array index. Require proof of visible identity at the relevant boundaries. If the recipient would leak, omit the hit entirely. If only the source is unavailable and amount and recipient are independently public, use recipient-only text. Use the committed step when known. Never use declared assignment, unfiltered object IDs or speculative links to a returned permanent. Bound to 32 hits per event. Omit the cue on overflow or incomplete attribution and use aggregate final labels. Only add the transfer variant if correlated flight cannot be established with available facts. Restrict both endpoints to visible, scoped refs proved by the journal and projection owner. Whitelist zone values and avoid hidden-zone correlation. An authorized private source can never create a public identity link. A disappearance and return without provable continuity creates fresh presentation objects.
 
 Owners are StateProjector and event_log_projection with rules owners checking [damage semantics](../architecture/damage.md), stack trace and zone journal. Derive an allowlisted view per principal before transport. Start with spectator-safe facts for everyone. Explicitly deny private extensions to opponents, spectators, coordinators and live analysts. Private pilot-only mapping requires a distinct review including delegated control. Keep public history, persisted Game Record v3, authoritative state, replay hashes, retry semantics and top-level schemas unchanged. Current `events.items` is open object data. Document and validate nested shape with protocol owners, guard each field on read and ignore unknown versions. Check legacy consumers and generated inventory. If compatibility, hash or replay assumptions fail, defer and negotiate a protocol change independently. Require full, delta, grant loss, reconnect, delayed spectator, rewind, malicious ref, old client, history, persistence and replay tests before enabling precise contact.
 
 ## Performance and rollout
+
+The live scene reuses prepared seats and battlefield layout when only inspection changes. A new projected view, a changed visible seat or board override, a staged card that splits a group, or changed action availability refreshes the scene data.
+
+The dock and floating preview can use the same full-source WebP as a current battlefield card. When that image fails, both use the standard card preview.
 
 Proposed gates, apart from the earlier build and geometry samples. Reference machine for future measurements is a plugged-in Ryzen 5 5600G desktop using integrated Radeon graphics, dual-channel 16 GB DDR4-3200, Windows 11, 60 Hz 1080p. Record actual driver, browser build, monitor refresh, zoom, DPR, acceleration and power mode. Separately report a second 1080p display, 1440p, 21:9 and 4K/DPR 2. Use current Chromium-family and Firefox releases. Software headless evidence covers behavior and screenshots only.
 
@@ -338,20 +388,30 @@ Proposed gates, apart from the earlier build and geometry samples. Reference mac
 | Ordinary play | Four seats, 48 permanents, 8 attachments, 4 pile blocks, 7+2 fan, stack 3. Aim 60 fps, p95 frame interval ≤18 ms, p99 ≤33 ms during scripted 30 s sweep/target/resolve. |
 | Crowded play | 160 permanents including 80 tokens, 24 attachments, 30+6 fan, 64 stack rows, split combat, dock and two companions. p95 ≤33 ms, input p95 ≤100 ms. Never drop choices, labels or visibility updates. |
 | Input | Warm hover/focus → first matching viewer paint p95 ≤50 ms. Gesture → visible local feedback p95 ≤80 ms. No art fetch on critical path. Compare projection receipt → committed decision paint with classic, p95 regression ≤10 ms. Measure network and server time separately. |
-| Load | Zero engine bytes requested in classic or lobby, classic startup growth ≤5 KiB gzip. Table-specific JS ≤350 KiB gzip, initial art/figures ≤1.5 MiB. First usable board within 2 s of projection on 20 Mbps / 40 ms RTT cold, 500 ms warm. Display shared controls while loading. |
-| GPU and idle | One canvas per actual 3D board window, no per-card canvas. DPR cap 1.5 and 4 MP main, 1.25 and 2 MP secondary. GPU texture target ≤128 MiB main, ≤64 MiB companion and ≤192 MiB combined, separate render target accounting. No scene frames over 10 quiet seconds once settled, excluding actual model changes. |
+| Load | Zero engine bytes requested in classic or lobby, classic startup growth ≤5 KiB gzip. Table-specific JS ≤350 KiB gzip. Measure initial art and figure transfer with the larger battlefield and zone WebPs. Canonical prints use WebPs made from the provider's full card PNG, typically 744 × 1040, with large and normal prints available as fallbacks. Approved artwork uses the 976 px-wide preview if the source supports it. First usable board within 2 s of projection on 20 Mbps / 40 ms RTT cold, 500 ms warm. Display shared controls while loading. |
+| GPU and idle | One canvas per actual 3D board window, no per-card canvas. Main backing resolution uses 1–1.5 DPR with a 4 MP limit on supersampling. Secondary backing resolution caps at 1.25 DPR and 2 MP. GPU texture cap ≤256 MiB main to account for large board prints, ≤64 MiB companion and ≤320 MiB combined, separate render target accounting. No scene frames over 10 quiet seconds once settled, excluding actual model changes. |
 
 Benchmark the same seeded fixtures in release builds with the same principal, actions and asset warmth, first classic then alternate order. Five cold loads, five warm runs, at least 100 hover samples per browser/configuration. Use Performance marks at pointer, preview commit, next paint proxy and verified packet ingestion. Corroborate with frame traces and screenshots. Log p50/p95/p99, long tasks, canvas size, draw calls, geometry/texture counts and estimated bytes, dropped frames, post-close listeners and memory after ten detach/switch cycles. No raw packets or face URLs. Keep visual assertions on bounds, focus, z-order, authority, clipping and final frames independent of platform raster differences. Recheck the Windows persistence warning with isolated runtime paths before using latency data.
 
-Use Fiber demand mode. Invalidate on layout, asset, input or effect changes and only while motion is live. Mutate local refs in frame callbacks. Reuse geometry and instance equivalent backs and trim. Budget RGBA8 with mipmaps as width × height × 4 × 4/3. A 256 × 352 crop is ~0.46 MiB, 160 unique crops ~73 MiB. Prefer 128 × 176 at distance, 256 × 352 close, full faces in DOM. Limit concurrent decodes to four, prioritize visible candidates and evict unused least-recently-used assets before allocation. Track decoded CPU and render target bytes separately. Release listeners, RAF, workers, observers, materials, geometries, textures, bitmaps and renderer on teardown. On pressure reduce DPR, shadow samples, secondary detail, particle count, then use portrait and classic. Keep text, inspector and offer accuracy. On context loss prevent default, stop drawing, provide immediate classic controls and rebuild from newest authorized snapshot only on successful restoration. No automatic command replay.
+Use Fiber demand mode. Invalidate on layout, asset, input or effect changes and only while motion is live. Mutate local refs in frame callbacks. Reuse geometry and instance equivalent backs and trim. The rounded slab draws each layer once per render pass using shared geometry for each palette and a material that reads per-vertex color and metalness. Budget RGBA8 with mipmaps as width × height × 4 × 4/3. A 256 × 352 crop is ~0.46 MiB, 160 unique crops ~73 MiB. Prefer 128 × 176 at distance, 256 × 352 close, full faces in DOM. Limit concurrent decodes to four, prioritize visible candidates and evict unused least-recently-used assets before allocation. Track decoded CPU and render target bytes separately. Release listeners, RAF, workers, observers, materials, geometries, textures, bitmaps and renderer on teardown. On pressure reduce DPR, shadow samples, secondary detail, particle count, then use portrait and classic. Keep text, inspector and offer accuracy. On context loss prevent default, stop drawing, provide immediate classic controls and rebuild from newest authorized snapshot only on successful restoration. No automatic command replay.
 
-Ship dark behind a build/runtime eligibility flag and explicit path. Independent kill switches for scene, motion and precise hit cues. Stages are internal fixtures, connected opt-in, mixed-client private pods, hardware/accessibility review, then broader opt-in. Any leak, duplicate command, lost stop or unreachable confirmation blocks rollout. Return to classic without changing session. Keep classic default until a separate reviewed decision. Open questions are GPU headroom with real art, touch target comfort, privacy-safe incarnation and damage attribution, production proxy callback behavior, consolidation timing and which seat sculptures players prefer.
+The live table shows the interactive printed board during WebGL initialization. The 3D view takes over after the visible prints have loaded or fallen back and a frame has rendered. If a player is pressing a card when the frame is ready, the switch waits for that pointer gesture to finish.
+
+Ship dark behind a build/runtime eligibility flag and explicit path. `VITE_TABLETOP_SCENE_ENABLED=0` forces the flat board. `VITE_TABLETOP_MOTION_ENABLED=0` keeps board changes and feedback stationary. `VITE_TABLETOP_HIT_CUES_ENABLED=0` hides confirmed combat hit overlays while the current totals remain visible. The 3D battlefield and Board animations settings switch the local presentation without changing the game, actor, or staged choice. Stages are internal fixtures, connected opt-in, mixed-client private pods, hardware/accessibility review, then broader opt-in. Any leak, duplicate command, lost stop or unreachable confirmation blocks rollout. Return to classic without changing session. Keep classic default until a separate reviewed decision. Open questions are GPU headroom with real art, touch target comfort, privacy-safe incarnation and damage attribution, production proxy callback behavior, consolidation timing and which seat sculptures players prefer.
 
 ## Detailed interaction contract
 
 ![Current vs printed inspector, staged attacker controls, public allocation and server-synced priority controls](tabletop-ui-v2/choices.webp)
 
 [Interaction plate](tabletop-ui-v2/choices.webp) or `?mode=choices` at 1800 × 1320. These are independent illustrative states. The upper center shows successive attack states in a single annotated sequence. The public allocation below it must leave table targets available. The right panel shows a subset of stops.
+
+The Three scene uses the attacker's resident face texture and approved
+battlefield anchor for a temporary card. The leading edge meets the
+recipient's face socket or battlefield card. Only the figure or card
+recoils. The damage amount remains available when art or a source anchor
+is unavailable. Physical combat contact requires `VITE_TABLETOP_CONTACT_ENABLED=1`.
+The default shows the confirmed amount with the non-flight cue. Reduced motion
+shows the amount in place.
 
 ### Damage-step ownership and phase overlap
 
@@ -395,6 +455,8 @@ Create one immutable **visible card presentation** selector for the board, fan, 
 This change belongs to state projection and [display characteristics](../../quorune/carddb_characteristics.py), with equivalent native merge and generated binding review. Unlike optional event decoration, changing state changes the projected hash. Require a full new baseline at negotiation/version boundary, identical server/client canonical hash, fallback for existing clients, schema and [Game Record](../reference/game-record.md) compatibility review, replay parity and no change to engine semantics. Test positive and negative owner, controller, opposing seat, spectator, delegated controller, analyst/coordinator exclusion, consent expiration, hidden hand, unknown library, public history, reconnection and delta redaction. Instrument changed payload bytes for 500 repeated tokens.
 
 ### Keyboard-only routes and modal grammar
+
+Each visible battlefield lane has one Tab stop among its cards. The wells of each seat form a group, and the visible seat headers form a group, with one Tab stop apiece. Arrows move between projected positions without committing an action. Home and End select the bounds of the current group. Page Up and Page Down move through paged lanes and focus a card on the destination page. The blocker confirmation announces each staged blocker and its attacker.
 
 Use [TableCommandPalette](../../web/src/TableCommandPalette.tsx), [AdaptiveDecisionSurface](../../web/src/AdaptiveDecisionSurface.tsx), [ChoiceForm](../../web/src/ChoiceForm.tsx), [issued controls](../../quorune/choice_forms.py) and existing staged focus. The palette already supports Ctrl/Command+K and groups Actions, Panels and Cards. Expand coverage, not authority. Disable single-key shortcuts by default outside a focused composite. Never override browser shortcuts or typing in inputs, selects, editable text, IME composition, screen reader browsing or another modal. Provide visible equivalents if the browser reserves Alt or Ctrl+K. Keyboard-only participation must work with optional shortcuts disabled.
 
@@ -495,6 +557,15 @@ Use the same source → destination → explicit review model for blocks and dam
 | 180–420 ms | Fragments settle and dust fades with the glowing cracks. | Mist falls away, crystal edges melt, cloth returns. | Fade to a clean table with no persistent gameplay marker. |
 
 Trigger only on a proven newly entered battlefield permanent in an accepted transition. Reuse the landing beat from a confirmed transfer. Never fire on cast announcement, mere face reveal, tap, transform, control change, reflow, phasing in, opening snapshot, reconnect, rewind or texture load. If a same-ref blink cannot be proved, settle neutrally. Arrival is a local surface effect, never a player strike, damage cue or evidence that an ability triggered. Choose by an explicit cosmetic style or approved visible art theme, with a neutral default. No rules inference, hidden theme leak or color-based mechanical claim. Let one hero effect occupy at most 1.6 card widths, clip below badges and neighboring hit planes, and coalesce simultaneous tokens by lane into one brief pulse with the real count. Cap two bursts per board. Cancel on revoke or interaction conflict. Reduced motion and low graphics use a stationary border and optional “Entered” text. Dispose at end, no idle loop.
+
+Table settings offers Neutral, Shatter and Frost arrival effects. The
+selection stays in the browser. The WebGL board reuses its world placement
+and applies the slab offset to the visual model while the pick plane stays
+at the committed position. Two short-lived bursts at most use the generated
+decal masks and pooled geometry. Proven transfers start their entry effect
+at the transfer`s landing beat. Face-down arrivals settle directly as card
+backs. The flat board and reduced motion show a stationary outline. Setting
+`VITE_TABLETOP_ARRIVALS_ENABLED=0` disables the cosmetic layer.
 
 ### Asset production for implementation
 

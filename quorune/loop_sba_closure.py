@@ -22,6 +22,7 @@ from .loop_zone_closure import _graveyard_view
 from .object_predicate import ObjectQuerySpec
 from .permissions import CapabilityManager
 from .record import authoritative_state_hash
+from .trigger_participation import TriggerMultiplierSpec
 
 
 if TYPE_CHECKING:
@@ -36,6 +37,9 @@ class LoopStateBasedCertificate:
 _FIXED_FRAGMENTS = (
     GrantedActivatedAbilitySpec, GrantedTriggeredAbilitySpec, StaticComponentSpec,
     LinkedGraveyardCreatureEnchantSpec, TypedEnchantSpec, DeclarationRestrictionTemplate, ProtectionSpec,
+    # Trigger participation is checked against all occurrences by the observer
+    # certificate. It does not modify the source's own power or toughness.
+    TriggerMultiplierSpec,
 )
 _FIXED_GRAVEYARD_QUERY = ObjectQuerySpec(zones=("graveyard",), types_all=("creature",))
 

@@ -5,8 +5,9 @@ from dataclasses import dataclass
 
 from ..creature_subtypes import canonical_creature_subtype
 from ..hand_entry_queries import DAMAGE_PERMANENT_HAND_KIND, damage_permanent_hand_query
-from ..replacement.immutable import thaw_value
+from ..replacement.immutable import FrozenMap, thaw_value
 from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+from . import combat_opponent_count_draw_discard
 
 
 EVENT = "damage.dealt.controlled_subtype_opponents"
@@ -20,6 +21,10 @@ COMBAT_CAPABILITY = "trigger.event.controlled_subtype_combat_damage_player"
 COMBAT_MECHANIC = "controlled-subtype-combat-player-damage-batch"
 COMBAT_TEMPLATE = "controlled-subtype-combat-player-damage-v1"
 COMBAT_VARIANT = "controlled-subtype-combat-player-permanent-from-hand"
+DAMAGED_PLAYER_DESTROY_CAPABILITY = "trigger.event.controlled_cat_combat_player_destroy"
+DAMAGED_PLAYER_DESTROY_MECHANIC = "controlled-cat-combat-player-destroy"
+DAMAGED_PLAYER_DESTROY_TEMPLATE = "controlled-cat-combat-player-destroy-v1"
+DAMAGED_PLAYER_DESTROY_VARIANT = "controlled-cat-combat-player-destroy"
 FLYING_EVENT = "damage.dealt.controlled_flying_combat_player"
 FLYING_CAPABILITY = "trigger.event.controlled_flying_combat_damage_player_draw"
 FLYING_MECHANIC = "controlled-flying-combat-player-damage-draw"
@@ -63,6 +68,14 @@ def combat_subtype_hand_entry_effect():
             "query": damage_permanent_hand_query(), "tapped": False}
 
 
+def damaged_player_destroy_result():
+    return (
+        {"op": "destroy_targets", "cards": "$targets", "maximum_targets": 1},
+        {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["artifact", "enchantment"],
+         "up_to": 1, "controller_seat": "$context.target"},
+    )
+
+
 def controlled_subtype_damage_condition(subtype):
     return {"all": [
         {"field": "source_controller", "op": "eq", "value": "$source.controller"},
@@ -92,6 +105,22 @@ def _condition_subtype(condition, *, combat=False):
 
 
 def controlled_subtype_damage_node_capabilities(*, effects, target_schema, mechanics):
+    if combat_opponent_count_draw_discard.MECHANIC in mechanics:
+        return combat_opponent_count_draw_discard.node_dependencies(effects, target_schema, mechanics)
+    if DAMAGED_PLAYER_DESTROY_MECHANIC in mechanics:
+        from ..compiler.fixed_homogeneous_target_sets import FIXED_HOMOGENEOUS_TARGET_SET_CAPABILITY
+
+        effect, targets = damaged_player_destroy_result()
+        if (COMBAT_MECHANIC not in mechanics or len(effects) != 1
+                or not isinstance(target_schema, Mapping)
+                or FrozenMap(target_schema) != FrozenMap(targets)
+                or type(target_schema.get("up_to")) is not int
+                or FrozenMap(effects[0]) != FrozenMap(effect)
+                or type(effects[0].get("maximum_targets")) is not int):
+            return ()
+        return (DAMAGED_PLAYER_DESTROY_CAPABILITY, "trigger.event.normalized_damage", "trigger.effect.fixed_event",
+                "trigger.placement.apnap", "target.revalidate_resolution", "permanent.destroy.effect",
+                FIXED_HOMOGENEOUS_TARGET_SET_CAPABILITY)
     if FLYING_MECHANIC in mechanics:
         if (target_schema is not None or thaw_value(effects) != [flying_damage_draw_effect()]
                 or type(effects[0].get("count")) is not int or effects[0].get("private") is not True):
@@ -137,6 +166,12 @@ def controlled_subtype_damage_node_capabilities(*, effects, target_schema, mecha
 
 
 def controlled_subtype_damage_runtime_dependencies(program):
+    if (program.event == combat_opponent_count_draw_discard.EVENT
+            or combat_opponent_count_draw_discard.MECHANIC in program.coverage
+            or any(combat_opponent_count_draw_discard.uses_result(effect) for effect in program.effects)):
+        return combat_opponent_count_draw_discard.runtime_dependencies(program)
+    if damaged := damaged_player_destroy_program_dependencies(program):
+        return damaged
     if program.event == FLYING_EVENT or FLYING_MECHANIC in program.coverage:
         required = controlled_subtype_damage_node_capabilities(
             effects=program.effects, target_schema=program.target_schema, mechanics=program.coverage,
@@ -166,6 +201,21 @@ def controlled_subtype_damage_runtime_dependencies(program):
             or program.handlers or program.cost_schema is not None or program.trigger_limit is not None):
         raise ValueError("Grouped damage requires its complete battlefield trigger")
     _condition_subtype(program.event_condition, combat=event == COMBAT_EVENT)
+    return required
+
+
+def damaged_player_destroy_program_dependencies(program):
+    if (DAMAGED_PLAYER_DESTROY_CAPABILITY not in getattr(program, "capability_dependencies", ())
+            and DAMAGED_PLAYER_DESTROY_MECHANIC not in program.coverage
+            and not (program.event == COMBAT_EVENT and program.target_schema is not None)):
+        return ()
+    required = controlled_subtype_damage_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanics=program.coverage,
+    )
+    if (not required or (program.event, program.active_zone) != (COMBAT_EVENT, "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(controlled_subtype_combat_damage_condition("cat"))
+            or program.handlers or program.cost_schema is not None or program.trigger_limit is not None):
+        raise ValueError("Grouped Cat damage requires its original damaged player's optional artifact or enchantment")
     return required
 
 
@@ -276,7 +326,7 @@ def dispatch_controlled_subtype_damage_batches(host, result, *, sources, source_
     registry = getattr(host, "semantics", None)
     if registry is None:
         return
-    for event in (EVENT, COMBAT_EVENT, TRAMPLE_EVENT, FLYING_EVENT):
+    for event in (EVENT, COMBAT_EVENT, TRAMPLE_EVENT, FLYING_EVENT, combat_opponent_count_draw_discard.EVENT):
         contexts = _current_grouped_damage_contexts(host, result, registry, event)
         for context in contexts:
             host._dispatch_semantic_event(
@@ -289,6 +339,14 @@ def _current_grouped_damage_contexts(host, result, registry, event):
         program for program in registry.programs_for_event(event)
         if host.semantic_program_is_current_trusted(program) and is_closed_controlled_subtype_damage_program(program)
     )
+    if event == combat_opponent_count_draw_discard.EVENT:
+        if next(programs, None) is None:
+            return ()
+        occurrences = controlled_subtype_damage_occurrences(
+            (row for row in result.events if row.combat), event_id=result.event_batch_id,
+            active_seats=frozenset(host.active_seats), wanted_subtypes=frozenset({"zombie"}),
+        )
+        return tuple({**occurrence.semantic_context(), "combat": True} for occurrence in occurrences)
     if event in {TRAMPLE_EVENT, FLYING_EVENT}:
         if next(programs, None) is None:
             return ()

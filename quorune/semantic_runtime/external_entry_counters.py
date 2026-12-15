@@ -10,6 +10,8 @@ from ..external_entry_counter_model import (
     ExternalEntryCounterSpec, ExternalEntryCounterSourceSnapshot,
     EXTERNAL_NONTOKEN_ENTRY_COUNTER_CAPABILITY, EXTERNAL_NONTOKEN_ENTRY_COUNTER_HANDLER,
     EXTERNAL_DEATH_COUNT_AMOUNT, EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_CAPABILITY, EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_HANDLER,
+    EXTERNAL_SUBTYPE_COUNT_AMOUNT, EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_CAPABILITY, EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_HANDLER,
+    EXTERNAL_SUBTYPE_ONLY_ENTRY_COUNTER_VERSION,
 )
 from ..replacement import ReplacementClass,ReplacementEffect
 from ..replacement.operations import AddAffectedObjectCounter,GrantAffectedObjectSubtype
@@ -37,6 +39,10 @@ class ExternalEntryCounterHandler:
             raise SemanticNodeError(str(exc)) from exc
         if (spec.amount_source == EXTERNAL_DEATH_COUNT_AMOUNT) != (self.handler_id == EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_HANDLER):
             raise SemanticNodeError("Turn death-count entry counters require their exact amount handler")
+        if (spec.amount_source == EXTERNAL_SUBTYPE_COUNT_AMOUNT) != (self.handler_id == EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_HANDLER):
+            raise SemanticNodeError("Controlled subtype-count entry counters require their exact amount handler")
+        if spec.schema_version == EXTERNAL_SUBTYPE_ONLY_ENTRY_COUNTER_VERSION and self.handler_id != EXTERNAL_ENTRY_COUNTER_HANDLER:
+            raise SemanticNodeError("Subtype-only entry counters require the base entry-counter handler")
         return spec
 
     def _spec_with_source(self, spec, source_context):
@@ -55,7 +61,12 @@ class ExternalEntryCounterHandler:
             return None
         amount=source_context.nonnegative_amount
         if amount==0 and not spec.add_mutant:return None
-        predicate={'contains_all':['creature',*([spec.required_subtype] if spec.required_subtype else [])]}
+        subtype_only = (spec.schema_version == EXTERNAL_SUBTYPE_ONLY_ENTRY_COUNTER_VERSION
+                        or spec.amount_source == EXTERNAL_SUBTYPE_COUNT_AMOUNT)
+        types = [] if subtype_only else ["creature"]
+        if spec.required_subtype:
+            types.append(spec.required_subtype)
+        predicate = {"contains_all": types}
         if spec.excluded_subtype:predicate['contains_none']=[spec.excluded_subtype]
         return ReplacementEffect(effect_id=f'{self.handler_id}:{source_ref}:{component_id}',source_id=source_ref,
             event_kind='zone.change',replacement_class=ReplacementClass.OTHER,
@@ -128,3 +139,13 @@ class ExternalDeathCountEntryCounterHandler(ExternalEntryCounterHandler):
         if effect is None:
             return None
         return replace(effect, conditions={**effect.conditions, "object_kind": {"eq": "card"}})
+
+
+@dataclass(frozen=True, slots=True)
+class ExternalSubtypeCountEntryCounterHandler(ExternalEntryCounterHandler):
+    handler_id: str = EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_HANDLER
+    schema_version: int = 5
+    capability_dependencies: tuple[str, ...] = (
+        EXTERNAL_ENTRY_COUNTER_CAPABILITY, "counter.placement.quantity_replacement",
+        EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_CAPABILITY, "state_query.permanent.public_state_predicate",
+    )

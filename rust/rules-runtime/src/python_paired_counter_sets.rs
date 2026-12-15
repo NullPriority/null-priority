@@ -91,6 +91,19 @@ fn source_and_controlled_subtype_counter_parts(text: &str) -> Option<(String, St
     rules::source_and_subtype(text).map(|(source, subtype)| (source.to_owned(), subtype.to_owned()))
 }
 
+#[pyfunction]
+fn controller_fifth_draw_body(text: &str) -> Option<&str> {
+    let prefix = "whenever you draw your fifth card each turn, ";
+    let (beginning, body) = text.split_at_checked(prefix.len())?;
+    (beginning.eq_ignore_ascii_case(prefix) && !body.is_empty()).then_some(body)
+}
+
+#[pyfunction]
+fn source_and_controlled_subtype_hand_pump_parts(text: &str) -> Option<(&str, &str)> {
+    text.strip_suffix(" you control each get +x/+x until end of turn, where x is the number of cards in your hand.")?
+        .rsplit_once(" and ")
+}
+
 fn nonempty_text(value: &Bound<'_, PyAny>) -> PyResult<bool> {
     Ok(value.is_exact_instance_of::<PyString>() && value.is_truthy()?)
 }
@@ -497,7 +510,66 @@ fn source_power_combat_counter_program_scope(
             .starts_with("trigger:"))
 }
 
+#[pyfunction]
+fn fixed_counter_keyword_sequence_width(
+    schema: &Bound<'_, PyAny>,
+    counter: &Bound<'_, PyAny>,
+) -> PyResult<Option<usize>> {
+    if !get(counter, "op")?.eq("place_counters")? || schema.is_none() {
+        return Ok(None);
+    }
+    let types = get(schema, "types_any")?;
+    if !types
+        .extract::<Vec<String>>()
+        .is_ok_and(|types| types == ["creature"])
+    {
+        return Ok(None);
+    }
+    if get(schema, "controller_relation")?.eq("you")? {
+        return Ok(Some(4));
+    }
+    if !closed_fields(schema, &["zones", "categories", "types_any", "count"])?
+        || !get(schema, "zones")?
+            .extract::<Vec<String>>()
+            .is_ok_and(|zones| zones == ["battlefield"])
+        || !get(schema, "categories")?
+            .extract::<Vec<String>>()
+            .is_ok_and(|categories| categories == ["permanent"])
+        || !get(schema, "count")?.is_exact_instance_of::<PyInt>()
+        || !get(schema, "count")?.eq(1)?
+        || !get(counter, "counter")?.eq("+1/+1")?
+    {
+        return Ok(None);
+    }
+    Ok(Some(5))
+}
+
+#[pyfunction]
+fn native_target_land_count_counter_grant(text: &str) -> bool {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case(concat!(
+            "Put X +1/+1 counters on target creature, where X is the number of lands you control. ",
+            "It gains trample until end of turn."
+        ))
+}
+
+#[pyfunction]
+fn native_artifact_creature_or_vehicle_counter_receiver(phrase: &str) -> bool {
+    phrase.eq_ignore_ascii_case("artifact creature and/or vehicle you control")
+}
+
+#[pyfunction]
+fn counter_set_excluded_creature_color(subject: &str) -> Option<&'static str> {
+    rules::excluded_creature_color(subject)
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        counter_set_excluded_creature_color,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         paired_planeswalker_loyalty_version,
         module
@@ -510,6 +582,11 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(counter_pair_source_authority, module)?)?;
     module.add_function(wrap_pyfunction!(
         source_and_controlled_subtype_counter_parts,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(controller_fifth_draw_body, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        source_and_controlled_subtype_hand_pump_parts,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(validate_counter_set_header, module)?)?;
@@ -558,6 +635,18 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(closed_source_subtype_program, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        fixed_counter_keyword_sequence_width,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_target_land_count_counter_grant,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_artifact_creature_or_vehicle_counter_receiver,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(
         source_power_combat_counter_program_scope,
         module

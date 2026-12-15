@@ -34,6 +34,59 @@ class OpponentLifeGainSelfCounterTests(InheritedNativeFixture, unittest.TestCase
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
+    def test_nykthos_paragon_binds_the_optional_life_amount_set_and_its_own_turn_usage(self):
+        from quorune.rules.optional_life_counters import optional_life_counters_effect
+        from quorune.rules.trigger_limits import LIFE_GAIN_COUNTER_SET_LIMIT_VERSION, validate_program_trigger_limit
+        from quorune.replacement.immutable import thaw_value
+
+        name = "Nykthos Paragon"
+        binding, semantics = register_card(self.db, self.registry, name)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        card = self.db.lookup(name, fuzzy=False)
+        program, = semantics.programs_for_oracle(card.oracle_id)
+        self.assertEqual(LIFE_GAIN_COUNTER_SET_LIMIT_VERSION, program.trigger_limit["schema_version"])
+        self.assertEqual(optional_life_counters_effect(), thaw_value(program.effects[0]))
+        self.assertIsNone(program.target_schema)
+        validate_program_trigger_limit(program)
+
+    def test_nykthos_paragon_may_decline_one_gain_then_spend_its_result_once_with_native_replay(self):
+        game = self.session(11990219)
+        paragon = self.add(game.engine, "Nykthos Paragon")
+        owned = self.add(game.engine, "Healer's Hawk", ref="paragon-owned-creature")
+        foreign = self.add(game.engine, "Healer's Hawk", seat="B", ref="paragon-foreign-creature")
+        gains = [self.add(game.engine, "Heroes' Reunion", zone="hand", ref=f"paragon-gain-{index}")
+                 for index in range(3)]
+        for card in (paragon, *gains):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"G": 3, "W": 3})
+        self.checkpoint(game)
+
+        self.cast_for(game, "A", gains[0], ["A"])
+        self.resolve_top(game)
+        first, = game.state.stack
+        self.cast_for(game, "A", gains[1], ["A"])
+        self.resolve_top(game)
+        self.assertEqual([first.ref], [item.ref for item in game.state.stack[:-1]])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        declined = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
+        self.assertTrue(declined.ok, declined.summary)
+        self.assertEqual({}, game.state.cards[owned.object_id].counters)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        before = authoritative_state_hash(game.state)
+        apply = {"action_id": "choose", "choice": "apply"}
+        self.assertFalse(game.act("pilot:B", apply).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        accepted = game.act("pilot:A", apply)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((7, 7, 0), tuple(game.state.cards[card.object_id].counters.get("+1/+1", 0)
+                                          for card in (paragon, owned, foreign)))
+        self.cast_for(game, "A", gains[2], ["A"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(7, game.state.cards[owned.object_id].counters["+1/+1"])
+        self.replay(game, load=True)
+
     def test_original_registers_its_exact_opponent_occurrence_and_source_counters(self):
         binding, semantics = register_card(self.db, self.registry, ORIGINAL)
         self.assertTrue(binding["strict_capability_ready"], binding["blockers"])

@@ -17,10 +17,25 @@ _MAX_OPTIONS = 128
 
 def activation_mana_option_runtime_dependencies(program: Any) -> tuple[str, ...]:
     """Keep typed activation price alternatives bound to their existing owner."""
+    from .cycling_abilities import CYCLING_HANDLER_ID, OrdinaryCyclingAbilitySpec
     from .fixed_mana_abilities import FIXED_MANA_HANDLER_ID
 
     schema = getattr(program, "cost_schema", None)
     for descriptor in getattr(program, "handlers", ()):
+        if descriptor.get("handler_id") == CYCLING_HANDLER_ID:
+            ability = descriptor.get("ability")
+            if not isinstance(ability, Mapping):
+                raise ValueError("Cycling requires a typed activation descriptor")
+            spec = OrdinaryCyclingAbilitySpec.from_dict(ability)
+            if ("/" in spec.cost_text or spec.cost_text == "Pay 2 life"
+                    or (isinstance(schema, Mapping) and ("mana_cost_options" in schema or schema.get("life_payment")))):
+                from .compiler.activated_costs import activated_ability_cost
+
+                expected = activated_ability_cost(spec.to_activated_ability())
+                if (not isinstance(schema, Mapping) or FrozenMap(schema) != FrozenMap(expected)
+                        or type(schema.get("life_payment")) is not int or schema.get("discard_source") is not True):
+                    raise ValueError("Cycling requires the complete printed price and self-discard")
+            continue
         if descriptor.get("handler_id") != FIXED_MANA_HANDLER_ID:
             continue
         ability = descriptor.get("ability")

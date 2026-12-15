@@ -505,6 +505,31 @@ class OpponentCreatureActivationGrantTests(InheritedNativeFixture, unittest.Test
             self.assertNotIn(hidden.ref, json.dumps(game.packet(f"pilot:{seat}", full=True)))
         self.replay(game, load=True)
 
+    def test_inspection_prioritizes_shared_loyalty_use_over_timing_and_cost(self):
+        game = self.session(1564012)
+        walker = self.add(game.engine, "Jace Beleren")
+        walker.counters["loyalty"] = 3
+        self.start(game, walker)
+
+        def inspect():
+            card = game.state.cards[walker.object_id]
+            rows = game.projector._obj(card, "pilot:A")["activation_rows"]
+            self.assertEqual(3, len(rows))
+            return {row["ref"]: row for row in rows}
+
+        catalog = game.engine._activated_abilities(walker)
+        plus, = (ability for ability in catalog if ability.loyalty_delta == 2)
+        ultimate, = (ability for ability in catalog if ability.loyalty_delta == -10)
+        before = inspect()
+        self.assertTrue(before[plus.ability_id]["queueable"])
+        self.assertEqual("Not enough loyalty counters", before[ultimate.ability_id]["reason"])
+        self.send(game, "A", self.command(walker, plus))
+        for row in inspect().values():
+            self.assertEqual("Loyalty ability already used this turn", row["reason"])
+            self.assertFalse(row["queueable"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"Loyalty ability already used this turn"}, {row["reason"] for row in inspect().values()})
+
     def test_actual_copied_and_granted_mana_and_loyalty_follow_current_creature_and_controller(self):
         from quorune.attachments import attach_objects
 

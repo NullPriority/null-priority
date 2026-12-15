@@ -149,6 +149,7 @@ class TypecyclingCompilerTests(unittest.TestCase):
             "Artifact land": {"types": ["artifact", "land"]},
             "Wizard": {"subtypes_any": ["wizard"]},
             "Sliver": {"subtypes_any": ["sliver"]},
+            "Halfling": {"subtypes_any": ["halfling"]},
         }
         for label, selector in categories.items():
             with self.subTest(label=label):
@@ -708,6 +709,31 @@ class PairedTypecyclingRuntimeTests(unittest.TestCase):
     ready=_bound.BoundEffectProgramRuntimeTests.ready
     checkpoint=_bound.BoundEffectProgramRuntimeTests.checkpoint
     replay=_bound.BoundEffectProgramRuntimeTests.replay
+
+    def test_halflingcycling_discards_land_and_searches_subtype_privately(self):
+        from quorune.engine import TURN_STEPS
+
+        session = self.session(347103)
+        source = self.add(session.engine, "Hobbit Hole", zone="hand")
+        hit = self.add(session.engine, "Delighted Halfling", zone="library", ref="private-halfling")
+        self.add(session.engine, "Jhessian Zombies", zone="library")
+        session.state.phase_index = TURN_STEPS.index(("precombat_main", "main"))
+        self.ready(session, source, {"C": 4})
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row["id"].startswith("activate:" + source.ref + ":")]
+        self.checkpoint(session)
+        accepted = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual("graveyard", source.zone)
+        TypecyclingRuntimeTests.resolve_until(session, lambda:
+            "search_cards" in ((session.packet("pilot:A", full=True).get("decision") or {}).get("ctx") or {}))
+        choices = session.packet("pilot:A", full=True)["decision"]["ctx"]["search_cards"]
+        self.assertEqual([hit.ref], [row["id"] for row in choices])
+        self.assertNotIn(hit.ref, json.dumps(session.packet("pilot:B", full=True)))
+        accepted = session.act("pilot:A", {"action_id": "choose", "search_card": hit.ref})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual("hand", hit.zone)
+        self.replay(session)
 
     def test_original_jhessian_offers_distinct_searches_with_private_choices_and_replay(self):
         from quorune.card_programs import bind_card_program_runtime

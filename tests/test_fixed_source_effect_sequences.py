@@ -586,6 +586,11 @@ class FixedSourceEffectSequenceRuntimeTests(unittest.TestCase):
             ("unavailable", "exhaust_ability_already_activated"),
             session.engine._ability_availability("A", source, ability),
         )
+        rows = session.projector._obj(source, "pilot:A")["activation_rows"]
+        used, = (row for row in rows if row["ref"] == ability.ability_id)
+        self.assertEqual("Exhaust already used on this permanent", used["reason"])
+        self.assertFalse(used["queueable"])
+        self.assertTrue(any(row.get("reason") == "Already tapped" for row in rows))
 
         expected_hash = authoritative_state_hash(session.state)
         with tempfile.TemporaryDirectory() as temporary:

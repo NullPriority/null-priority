@@ -26,11 +26,31 @@ def source_attack_declaration_results(binding, body, *, card_name):
     if ((binding.event.value, binding.active_zone) != ("creature.attacks", "battlefield")
             or thaw_value(binding.event_condition) != ATTACK_CONDITION or body != binding.body):
         return None
+    if boost := _energy_attack_boost(binding, body):
+        return boost, True
     if damage := _source_attack_treasure_damage(body, card_name=card_name):
         return damage, False
     if ordered_damage := _attack_token_count_damage(body):
         return ordered_damage, True
     return None
+
+
+def _energy_attack_boost(binding, body):
+    """Bind the paid pronoun to the attacking incarnation, never a target or a new object."""
+    if binding.variant != "source_attacks" or not re.match(r"You may pay (?:\{E\})+\. If you do, it gets ", body, re.I):
+        return None
+    from .fixed_effect_payment_templates import fixed_effect_payment_template
+    from .fixed_target_effect_sequences import fixed_source_characteristics_effect_template
+    from .source_self_effect_templates import normalized_source_result_body
+
+    def paid_result(text):
+        normalized = normalized_source_result_body(text)
+        result = normalized and fixed_source_characteristics_effect_template(
+            normalized, source_is_permanent=True, source_card_types=("creature",),
+        )
+        return result.compiled() if result else (None, (), None, ())
+
+    return fixed_effect_payment_template(body, compile_effect=paid_result, source_is_permanent=True)
 
 
 def _source_attack_treasure_damage(body, *, card_name):

@@ -93,6 +93,9 @@ FIXED_TRIGGERED_MANA_CAPABILITY = "mana.triggered.fixed_output"
 CHOSEN_TRIGGERED_MANA_CAPABILITY = "mana.triggered.chosen_output"
 SOURCE_CHOSEN_TRIGGERED_MANA_CAPABILITY = "mana.triggered.source_chosen_color"
 SOURCE_CHOSEN_TRIGGERED_MANA_TEMPLATE = "source-chosen-color-triggered-mana-v3"
+NONLAND_TAP_MANA_TEMPLATE = "nonland-tap-produced-type-mana-v4"
+NONLAND_MANA_SUBJECT = "nonland"
+NONLAND_TAP_MANA_VERSION = 4
 TRIGGERED_MANA_OPTION_FIELD = "triggered_mana_option"
 MANA_LAND_SUBTYPES = frozenset({"plains", "island", "swamp", "mountain", "forest"})
 
@@ -166,7 +169,7 @@ class FixedTriggeredManaSpec:
     def __post_init__(self) -> None:
         if (type(self.scope) is not str or self.scope not in {"attached", "controller", "any"}
                 or type(self.subject) is not str
-                or self.subject not in {"permanent", "land", "creature", *MANA_LAND_SUBTYPES}
+                or self.subject not in {"permanent", "land", "creature", NONLAND_MANA_SUBJECT, *MANA_LAND_SUBTYPES}
                 or not isinstance(self.output, (FixedManaMode, TriggeredManaChoice, ChosenColorManaOutput))):
             raise ValueError("Unsupported fixed triggered mana subject or output")
         if self.produced_color is not None and (
@@ -180,6 +183,12 @@ class FixedTriggeredManaSpec:
             raise ValueError("Malformed triggered mana qualifications")
         if isinstance(self.output, ChosenColorManaOutput):
             self._validate_source_chosen_output()
+            return
+        if self.subject == NONLAND_MANA_SUBJECT:
+            if (self.scope != "controller" or self.produced_color is not None or self.basic_only
+                    or self.subtypes_any or self.requires_monarch
+                    or self.output != TriggeredManaChoice("produced_type", 1)):
+                raise ValueError("Nonland tap triggers require a controller's tap and one actual produced type")
             return
         if self.scope == "attached" and (self.subject != "land" or self.produced_color is not None):
             raise ValueError("An attached mana trigger requires a land and unrestricted production type")
@@ -213,6 +222,8 @@ class FixedTriggeredManaSpec:
             return {**value, "schema_version": 1, "output": _compact(self.output.bundle)}
         if isinstance(self.output, ChosenColorManaOutput):
             return {**value, "schema_version": 3, "output": self.output.to_dict(), "basic_only": self.basic_only}
+        if self.subject == NONLAND_MANA_SUBJECT:
+            return {**value, "schema_version": NONLAND_TAP_MANA_VERSION, "output": self.output.to_dict()}
         return {**value, "schema_version": 2, "output": self.output.to_dict(), "basic_only": self.basic_only,
                 "subtypes_any": list(self.subtypes_any), "requires_monarch": self.requires_monarch}
 
@@ -220,7 +231,7 @@ class FixedTriggeredManaSpec:
     def from_dict(cls, value: Any) -> FixedTriggeredManaSpec:
         version = value.get("schema_version") if isinstance(value, Mapping) else None
         base = {"schema_version", "scope", "subject", "output", "produced_color"}
-        if type(version) is not int or version not in (1, 2, 3):
+        if type(version) is not int or version not in (1, 2, 3, NONLAND_TAP_MANA_VERSION):
             raise ValueError("Malformed fixed triggered mana descriptor")
         if version == 1 and set(value) == base and isinstance(value["output"], Mapping):
             result = cls(value["scope"], value["subject"], FixedManaMode.from_bundle(value["output"]), value["produced_color"])
@@ -231,6 +242,9 @@ class FixedTriggeredManaSpec:
         elif version == 3 and set(value) == base | {"basic_only"}:
             result = cls(value["scope"], value["subject"], ChosenColorManaOutput.from_dict(value["output"]),
                          value["produced_color"], value["basic_only"])
+        elif version == NONLAND_TAP_MANA_VERSION and set(value) == base:
+            result = cls(value["scope"], value["subject"], TriggeredManaChoice.from_dict(value["output"]),
+                         value["produced_color"])
         else:
             raise ValueError("Malformed triggered mana descriptor fields")
         if result.to_dict() != value:

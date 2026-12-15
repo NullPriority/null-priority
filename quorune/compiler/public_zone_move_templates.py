@@ -11,6 +11,7 @@ from ..creature_subtypes import canonical_creature_subtype
 from ..public_zone_moves import (
     FixedMixedZoneExileSpec, MixedZoneExileScope,
     PUBLIC_AURA_ENTRY_VERSION,
+    TARGET_PLAYER_GRAVEYARD_EXILE_VERSION,
     public_graveyard_power_return_spec,
     own_graveyard_type_return_choice_effect,
     PublicBattlefieldController,
@@ -252,19 +253,37 @@ _SAME_TURN_RETURN_SEATS = {
 
 def _same_turn_graveyard_return_template(text: str) -> PublicZoneMoveSetTemplate | None:
     normalized = " ".join(text.casefold().split())
-    if normalized == (
-        "choose up to two target permanent cards in your graveyard that were put there from the battlefield "
-        "this turn. return them to the battlefield tapped."
-    ):
-        return PublicZoneMoveSetTemplate(
-            same_turn_graveyard_return_spec(PublicZoneSeatRelation.ACTOR, targeted=True),
-            target_schema=targeted_same_turn_graveyard_return_schema(),
-        )
+    if normalized.startswith("choose up to "):
+        from ..native_rules import native
+
+        profile = native.GraveyardReturnChoiceCompiler.same_turn_graveyard_target_profile(text)
+        if profile is not None:
+            spec = same_turn_graveyard_return_spec(
+                PublicZoneSeatRelation.ACTOR, targeted=True, target_profile=profile,
+            )
+            return PublicZoneMoveSetTemplate(
+                spec, target_schema=targeted_same_turn_graveyard_return_schema(spec),
+            )
     relation = _SAME_TURN_RETURN_SEATS.get(normalized)
     return PublicZoneMoveSetTemplate(same_turn_graveyard_return_spec(relation)) if relation is not None else None
 
 
 def _graveyard_set_template(text: str) -> PublicZoneMoveSetTemplate | None:
+    if text.casefold().startswith("target player exiles all "):
+        from ..native_rules import native
+
+        kind = native.GraveyardReturnRules.player_exile_type(" ".join(text.casefold().split()))
+        if kind is not None:
+            return PublicZoneMoveSetTemplate(
+                PublicZoneMoveSetSpec(
+                    schema_version=TARGET_PLAYER_GRAVEYARD_EXILE_VERSION,
+                    query=native.GraveyardReturnRules.player_exile_query(kind),
+                    origin=PublicZoneOrigin.GRAVEYARD, destination=PublicZoneDestination.EXILE,
+                    relation_axis=PublicZoneRelationAxis.OWNER, seat_relation=PublicZoneSeatRelation.TARGET_PLAYER,
+                    target_seat="$target.0",
+                ),
+                target_schema=_player_target_schema(),
+            )
     normalized = " ".join(text.strip().split()).casefold().rstrip(".")
     relation = None
     target_schema = None
@@ -364,7 +383,35 @@ def _battlefield_exile_template(text: str) -> PublicZoneMoveSetTemplate | None:
     )
 
 
-def _battlefield_return_template(text: str) -> PublicZoneMoveSetTemplate | None:
+class IslandToughnessReturnTemplate(EffectTemplate[None]):
+    @property
+    def template_id(self):
+        from ..rules.island_toughness_return import TEMPLATE
+
+        return TEMPLATE
+
+    @property
+    def effects(self):
+        from ..rules.island_toughness_return import instruction
+
+        return (instruction(),)
+
+    @property
+    def target_schema(self):
+        return None
+
+    @property
+    def mechanics(self):
+        from ..rules.island_toughness_return import MECHANICS
+
+        return MECHANICS
+
+
+def _battlefield_return_template(text: str) -> PublicZoneMoveSetTemplate | IslandToughnessReturnTemplate | None:
+    from ..native_rules import native
+
+    if native.ZoneTransitionModel.island_toughness_return_text(text):
+        return IslandToughnessReturnTemplate()
     if re.fullmatch(
         r"Return each nonland permanent that['’]s not historic to its owner['’]s hand\."
         r"(?: \(Artifacts, legendaries, and Sagas are historic\.\))?",
@@ -722,6 +769,7 @@ def public_zone_move_effect_template(
 ) -> (
     PublicGraveyardCardExileTemplate
     | PublicZoneMoveSetTemplate
+    | IslandToughnessReturnTemplate
     | FixedMixedZoneExileTemplate
     | OwnGraveyardTypeReturnTemplate
     | FixedPublicTapStateSetTemplate

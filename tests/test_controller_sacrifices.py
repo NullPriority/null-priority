@@ -51,6 +51,8 @@ class ControllerSacrificeCompilerTests(unittest.TestCase):
 
 
 class ControllerSacrificeActionTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+
     add=bound_witnesses.BoundEffectProgramRuntimeTests.add
     ready=bound_witnesses.BoundEffectProgramRuntimeTests.ready
     checkpoint=bound_witnesses.BoundEffectProgramRuntimeTests.checkpoint

@@ -47,6 +47,10 @@ class SpellCastManaValueLimitTests(InheritedNativeFixture, unittest.TestCase):
             "ability-source-counter-cards.json": {"Grizzly Bears"},
             "bound-effect-program-cards.json": {"Generic Bound Plains"},
             "source-attack-alone-cards.json": {"Isamaru, Hound of Konda"},
+            "kozileks-unsealing-cards.json": {"Kozilek's Unsealing"},
+            "prepared-power-damage-cards.json": {
+                "Wall of Stone", "Flame Elemental", "Serra Angel", "Flayer of the Hatebound", "Stalking Vengeance",
+            },
         }
         parts = []
         for filename, names in support.items():
@@ -147,6 +151,31 @@ class SpellCastManaValueLimitTests(InheritedNativeFixture, unittest.TestCase):
         for item in items:
             self.assertEqual(("spell.cast", caster, mana_value, []),
                              (item.context["event"], item.context["player"], item.context["mana_value"], item.targets))
+
+    def test_kozileks_unsealing_separates_the_spawn_values_from_the_high_value_draw(self):
+        game = self.session(76156699)
+        unsealing = self.add(game.engine, "Kozilek's Unsealing")
+        originals = ("Wall of Stone", "Flame Elemental", "Serra Angel",
+                     "Flayer of the Hatebound", "Stalking Vengeance")
+        spells = [self.add(game.engine, name, zone="hand") for name in originals]
+        self.assert_closed(game, unsealing)
+        self.prepare(game, mana={"C": 18, "R": 7, "W": 2})
+        self.checkpoint(game)
+        for value, spell in zip(range(3, 8), spells):
+            with self.subTest(mana_value=value):
+                spawn_before = sum(card.is_token and card.zone == "battlefield"
+                                   for card in game.state.cards.values())
+                self._cast(game, "A", spell)
+                self._assert_triggers(game, "A", value, (unsealing,) if value >= 4 else ())
+                hand = len(game.state.players["A"].zones["hand"])
+                if value == 6:
+                    game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                spawned = sum(card.is_token and card.zone == "battlefield"
+                              for card in game.state.cards.values()) - spawn_before
+                self.assertEqual(2 if value in (4, 5, 6) else 0, spawned)
+                self.assertEqual(hand + (3 if value == 7 else 0), len(game.state.players["A"].zones["hand"]))
+        self.replay(game, load=True)
 
     def test_actual_announced_x_at_boundary_and_pending_damage_after_source_departure(self):
         game = self.session(76156700)

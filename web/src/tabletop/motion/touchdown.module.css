@@ -1,0 +1,9 @@
+.touch{clip-path:polygon(evenodd,-230% -230%,330% -230%,330% 330%,-230% 330%,-230% -230%,0 0,0 100%,100% 100%,100% 0,0 0);position:absolute;z-index:2;pointer-events:none;isolation:isolate;overflow:visible}
+.touch i{position:absolute;display:block;pointer-events:none;margin:0;will-change:transform,opacity}
+.crest{width:126%;left:-13%;bottom:100%;filter:drop-shadow(0 0 .36em #ffc439b0)}
+.crest svg{display:block;width:100%}
+.skid,.ash,.spark{top:50%;left:50%;translate:-50% -50%}
+.skid{width:66%;height:12%;background:linear-gradient(177deg,transparent 10%,var(--tone) 39%,#fffbe5 48%,var(--tone) 59%,transparent 82%);clip-path:polygon(0 0,61% 36%,46% 28%,100% 37%,64% 51%,79% 57%,37% 58%,72% 100%,0 74%)}
+.spark{width:2.6em;height:.61em;border-radius:100%;background:linear-gradient(90deg,transparent,var(--tone),#fffadd);box-shadow:0 0 .9em var(--tone)}
+.ash{width:1.15em;height:1em;clip-path:polygon(15% 0,100% 13%,68% 87%,0 100%);background:linear-gradient(128deg,#fff8ca 0 29%,var(--tone) 30% 64%,#742f25 65%)}
+@media(prefers-reduced-motion:reduce){.touch{display:none}}

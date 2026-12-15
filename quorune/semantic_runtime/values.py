@@ -180,6 +180,13 @@ def _resolve_typed_semantic_value(host, value, item):
         from .per_player_query_life import resolve_per_player_query_life
         try:return resolve_per_player_query_life(host,value,item)
         except (TypeError,ValueError) as exc:raise SemanticNodeError(str(exc)) from exc
+    from ..rules.redraw_history_damage import KIND as REDRAW_DAMAGE_KIND, resolve_redraw_damage_amount
+
+    if value["kind"] == REDRAW_DAMAGE_KIND:
+        try:
+            return resolve_redraw_damage_amount(host, value, item)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     if value['kind'] in {'per_player_public_query_damage_amount','bound_per_player_public_query_damage_amount'}:
         from .per_player_query_damage import resolve_per_player_query_damage
         try:return resolve_per_player_query_damage(host,value,item)
@@ -604,6 +611,14 @@ def _resolve_effect_mapping(host, value, item):
             )
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules.optional_whole_hand_redraw import bind_target_damage_redraw, is_target_damage_redraw
+
+    if is_target_damage_redraw(value) and "target" in value:
+        try:
+            return bind_target_damage_redraw(host, value, item,
+                                              resolve_target=lambda operand: resolve_semantic_value(host, operand, item))
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     if value.get('op') == 'counter_unless_pay' and value.get('schema_version') == 5:
         if resolve_semantic_value(host, value['stack'], item) is None:
             return {**value, 'stack': None}
@@ -621,6 +636,14 @@ def _resolve_effect_mapping(host, value, item):
 
     if value.get("op") == "create_token" and COMMITTED_DEATH_COPY_FIELD in value:
         return dict(value)
+    from ..rules.island_toughness_return import FIELD as ISLAND_TOUGHNESS, bind as bind_island_toughness
+
+    if ISLAND_TOUGHNESS in value:
+        try:
+            return bind_island_toughness(host, value, item,
+                                         resolve_source=lambda operand: resolve_semantic_value(host, operand, item))
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     result_operations = (GRAVEYARD_EXILE_TOKEN_OPERATION, GRAVEYARD_EXILE_TYPE_OUTCOME_OPERATION)
     deferred_field = 'result' if value.get('op') in result_operations else 'followup'
     if deferred_field in value and value.get('op') in (
@@ -682,6 +705,20 @@ def _resolve_effect_subject_values(host, value, item):
         ):
             raise SemanticNodeError("Source exclusion requires the triggering source incarnation")
     resolved = {key: resolve_semantic_value(host, child, item) for key, child in value.items()}
+    if value.get("op") == "linked_exile_return" and value.get("phase") == "exile" and isinstance(value.get("cards"), (list, tuple)):
+        from ..pawprint_modes import REPEATABLE_MODE_SELECTION_FIELD
+
+        schema = item.context.get("target_schema_override") or {}
+        if schema.get(REPEATABLE_MODE_SELECTION_FIELD) is True:
+            from ..native_rules import native
+            from ..selection.target_query import target_identity_matches_snapshot
+
+            try:
+                resolved["cards"] = native.native_repeatable_blink_current_targets(
+                    host, item.context.get("target_snapshots"), resolved["cards"], target_identity_matches_snapshot,
+                )
+            except (TypeError, ValueError) as exc:
+                raise SemanticNodeError(str(exc)) from exc
     if source_exclusion and resolved["exclude_ref"] is None:
         del resolved["exclude_ref"]
     if value.get('op')=='damage':
@@ -828,6 +865,13 @@ def resolve_semantic_value(host: SemanticValueHost, value: Any, item: Any) -> An
             raise SemanticNodeError(str(exc)) from exc
     if isinstance(value, Mapping) and value.get("kind") == "source_attachment":
         return _resolve_attachment_reference(host, value, item)
+    from ..rules.equipped_death_counters import AMOUNT_KIND, resolve_equipped_death_counter_amount
+
+    if isinstance(value, Mapping) and value.get("kind") == AMOUNT_KIND:
+        try:
+            return resolve_equipped_death_counter_amount(host, value, lambda operand: resolve_semantic_value(host, operand, item))
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     if isinstance(value, Mapping) and value.get('kind')=='source_attachment_controller_information':
         from ..rules.attachment_controller_information import resolve_attachment_controller
         try:return resolve_attachment_controller(host,value,item)
@@ -839,11 +883,23 @@ def resolve_semantic_value(host: SemanticValueHost, value: Any, item: Any) -> An
             return resolve_experience_amount(host, value, item)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
-    from ..rules import opponent_power_treasure
+    from ..rules import opponent_hand_threshold_draw, opponent_power_treasure
 
+    if opponent_hand_threshold_draw.uses(value):
+        try:
+            return opponent_hand_threshold_draw.resolve(host, value, item)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     if opponent_power_treasure.uses(value):
         try:
             return opponent_power_treasure.resolve(host, value, item)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules import cast_history_token_copy
+
+    if cast_history_token_copy.uses(value):
+        try:
+            return cast_history_token_copy.resolve(host, value, item)
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
     from ..rules.squirrel_token_copy import uses as uses_squirrel_copy, resolve as resolve_squirrel_copy
@@ -859,8 +915,15 @@ def resolve_semantic_value(host: SemanticValueHost, value: Any, item: Any) -> An
             return resolve_opponent_creature_token_count(host, value, item)
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules.activation.paid_characteristic_results import PAID_TOUGHNESS_FOOD_AMOUNT_KIND, resolve_paid_toughness_food_quantity
+
+    if isinstance(value, Mapping) and value.get("kind") == PAID_TOUGHNESS_FOOD_AMOUNT_KIND:
+        try:
+            return resolve_paid_toughness_food_quantity(host, value, item)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     if isinstance(value, Mapping) and value.get('kind') in (PUBLIC_QUERY_AMOUNT_KIND, CAST_X_AMOUNT_KIND, SCALAR_AMOUNT_KIND, 'source_entry_x_amount','devoured_entry_creatures_amount','selected_target_count', 'source_entry_designation_predicate','source_entry_designation_scope','source_entry_designation_library_filter','unique_player_maximum','target_player_public_query_amount','per_player_public_query_damage_amount','bound_per_player_public_query_damage_amount','per_player_current_life_damage_amount','bound_per_player_current_life_damage_amount','per_player_public_query_life_loss_amount','bound_per_player_public_query_life_loss_amount','all_player_turn_life_loss_amount','current_controller_life_effect_amount','target_player_greatest_creature_power',
-            'postcombat_opponent_life_loss_mana_amount'):
+            'postcombat_opponent_life_loss_mana_amount', 'post_redraw_each_opponent_draw_history_damage'):
         return _resolve_typed_semantic_value(host, value, item)
     if isinstance(value, dict):
         return _resolve_wrapped_effect(host, value, item)

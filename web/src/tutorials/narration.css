@@ -1,0 +1,59 @@
+.guide-voice, .lesson-buttons { display:flex; align-items:center; justify-content:center; gap:.25rem; }
+.guide-voice button, .live-lesson .guide-voice button {
+  display:inline-grid; place-items:center; width:2.25em; height:2.25em; min-width:32px; min-height:32px;
+  border:1px solid #42616b; border-radius:7px; color:#dbe7e4; padding:0; background:#0e222e;
+}
+.guide-voice button[aria-pressed="true"] {color:#81ebcc;}
+.guide-voice[data-speaking] button[aria-pressed="true"] { background:#143c38; border-color:#77e4c7; }
+.guide-voice svg {width:1.27em;height:1.27em;stroke:currentColor;stroke-width:1.85;fill:none;stroke-linecap:round;stroke-linejoin:round;}
+.guide-voice button:hover:not(:disabled), .guide-voice button:focus-visible {border-color:#ffda94;color:#ffe2aa;}
+.guide-voice button:disabled { opacity:.42; }
+.guide-light {position:fixed;inset:0;width:100%;height:100%;z-index:15;pointer-events:none;overflow:hidden;}
+.guide-voice .guide-next, .live-lesson .guide-voice .guide-next {
+  width:auto; padding:0 .6em; font-weight:bold; background:#edc98b; color:#102129;
+}
+.guide-light .shade {fill:#010911;opacity:0;}
+.guide-light .release {transform:translate(var(--glow-x,50%),var(--glow-y,50%)) scale(0);}
+.guide-light .rim {stroke:#ffe5a5;stroke-width:2;fill:none;filter:drop-shadow(0px 0px 3px #faba598a);}
+.game-shell [data-guided-hand] [data-fan-face]::after {
+  content:"";border-radius:inherit;position:absolute;inset:-3px;border:2px solid #ffdfa2;
+  pointer-events:none;box-shadow:0 0 12px #fbd184ad;
+}
+@media(prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .guide-light .shade { animation:guide-dim .77s ease-out both; }
+  .guide-light .release { animation:guide-reveal .65s .12s ease-in both; }
+  .guide-light .rim,.game-shell [data-guided-hand] [data-fan-face]::after { animation:guide-pulse 1.25s 4s ease-in-out; }
+}
+body:has([data-static-scene]) .guide-light :is(.shade,.release,.rim),
+.game-shell:has([data-static-scene]) [data-guided-hand] [data-fan-face]::after { animation:none; }
+@keyframes guide-dim {
+  0%,100% {opacity:0}
+  16%,50% {opacity:.18}
+}
+@keyframes guide-reveal {
+  from { transform:translate(var(--glow-x,50%),var(--glow-y,50%)) scale(0); }
+  to { transform:translate(var(--glow-x,50%),var(--glow-y,50%)) scale(1); }
+}
+@keyframes guide-pulse {
+  50% {filter:drop-shadow(0 0 8px #ffbc60) brightness(1.3)}
+}
+@media (forced-colors:active){.guide-light .shade{opacity:0}.guide-light .rim{stroke:Highlight;stroke-width:4}}
+@media (min-width:851px){.lesson-buttons {flex-direction:column;gap:.25em}.live-lesson .lesson-buttons>button{width:100%;padding:.24em .45em}.live-lesson[data-folded] .lesson-buttons{flex-direction:row}}
+@media (max-width:850px){.live-lesson .lesson-buttons{grid-column:2;grid-row:1;flex-wrap:nowrap;gap:3px}}
+.rally-guide .guide-voice {justify-content:start;margin-bottom:.5em;}
+
+/* Raise each counted face just above its neighbors, preserving fan order. */
+.game-shell:has([data-lesson-cue="A3"]) [data-fan-entry][data-guided-hand]:not([data-raised]) {
+  z-index: 30 !important;
+}
+.game-shell:has([data-lesson-cue="A3"]) [data-fan-entry][data-guided-hand]:not([data-raised]) [data-fan-face] {
+  --shift-y: clamp(-70px,-5vh,-22px) !important;
+}
+
+/* A moving card owns its highlight so the two use the very same transform. */
+.game-shell:has(.live-lesson) :is([data-guided-motion], [data-tableau-depth="0"], [data-hand-departure], [data-slam-ref], [data-zone-cue-ref]) {
+  outline: 2px solid #ffe5a5;
+  outline-offset: 1px;
+  box-shadow: 0 0 10px #faba5999, 0 8px 20px #0008;
+}
+.game-shell:has(.live-lesson) [data-tableau-depth="0"]::after { top: calc(100% + 5px); }

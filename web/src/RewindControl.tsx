@@ -83,9 +83,10 @@ export function useRewindRecovery(gameId: string, lifecycle: GameLifecycle | nul
   return { rewindSeat, rewindPaused, recoveringRewind };
 }
 
-export function RewindControl({ gameId, seat, revision, proposal, opener, recovering }: {
+export function RewindControl({ gameId, seat, revision, proposal, opener, recovering, onOpenChange }: {
   gameId: string; seat: string; revision: number; proposal?: RewindProposalState;
   opener: RefObject<HTMLButtonElement | null>; recovering: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -116,8 +117,9 @@ export function RewindControl({ gameId, seat, revision, proposal, opener, recove
     prompted.current = proposalId;
     setProblem("");
     setOpen(true);
+    onOpenChange?.(true);
     if (!element.open) element.showModal();
-  }, [awaitingVote, proposalId]);
+  }, [awaitingVote, proposalId, onOpenChange]);
 
   useEffect(() => {
     if (!open || active || recovering) return;
@@ -140,6 +142,7 @@ export function RewindControl({ gameId, seat, revision, proposal, opener, recove
   function show() {
     refresh();
     setOpen(true);
+    onOpenChange?.(true);
     if (dialog.current && !dialog.current.open) dialog.current.showModal();
   }
   async function submit(target: RewindTarget) {
@@ -179,7 +182,7 @@ export function RewindControl({ gameId, seat, revision, proposal, opener, recove
       {awaitingVote ? "Vote to rewind" : active ? "Rewind vote" : "Rewind"}
     </button>
     {createPortal(<dialog className="rewind-dialog" ref={dialog} aria-labelledby={title}
-      onClose={() => { setOpen(false); opener.current?.focus({ preventScroll: true }); }}>
+      onClose={() => { setOpen(false); onOpenChange?.(false); opener.current?.focus({ preventScroll: true }); }}>
       {open && <>
         <header className="rewind-header">
           <h2 id={title}>Rewind match</h2>

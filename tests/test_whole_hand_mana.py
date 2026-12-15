@@ -121,6 +121,71 @@ class WholeHandManaTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(3, game.state.players["A"].mana_pool["U"])
         self.replay(game, load=True)
 
+    def test_discard_hand_nonmana_activation_pays_all_or_nothing_before_the_stack(self):
+        for index, (name, mana) in enumerate((("Null Brooch", 2), ("Slate of Ancestry", 4))):
+            for number in (0, 2):
+                with self.subTest(source=name, hand=number):
+                    game = self.session(3045020+index*5+number)
+                    for oid in tuple(game.state.players["A"].zones["hand"]):
+                        game.engine.move_card(oid, "library", log=False)
+                    source = self.add(game.engine, name)
+                    self.assert_closed(game, source)
+                    cards = [self.add(game.engine, "Plains", zone="hand", ref=f"discarded-{n}") for n in range(number)]
+                    self.add(game.engine, "Grizzly Bears")
+                    bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
+                    self.prepare(game, mana={"C": mana})
+                    game.state.players["B"].mana_pool["R"] = 1
+                    self.checkpoint(game)
+                    if not index:
+                        self.cast_for(game, "B", bolt, ["A"])
+                        self.priority(game, "A")
+                    actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    action, = (row for row in actions if row.get("source") == source.ref)
+                    self.assertEqual(1, action["cost_summary"]["discard_hand"])
+                    self.assertNotIn("sac_self", action["cost_summary"])
+                    command = {"action_id": action["id"], "pay": "auto"}
+                    if not index:
+                        command["targets"] = [game.state.stack[-1].ref]
+                    self.rejected(game, "B", command)
+                    if cards:
+                        self.rejected(game, "A", {**command, "cost_cards": [cards[0].ref]})
+                    self.accepted(game, "A", command)
+                    self.assertTrue(game.state.cards[source.object_id].tapped)
+                    self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+                    self.assertFalse(game.state.players["A"].zones["hand"])
+                    self.assertTrue(all(game.state.cards[c.object_id].zone == "graveyard" for c in cards))
+                    self.assertEqual(0, game.state.players["A"].mana_pool["C"])
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(40, game.state.players["A"].life)
+                    self.assertEqual(index, len(game.state.players["A"].zones["hand"]))
+                    self.replay(game, load=True)
+
+    def test_discard_price_can_resume_replacements_without_sacrificing_the_source(self):
+        game = self.session(3045040)
+        for oid in tuple(game.state.players["A"].zones["hand"]):
+            game.engine.move_card(oid, "library", log=False)
+        source = self.add(game.engine, "Slate of Ancestry")
+        card = self.add(game.engine, "Plains", zone="hand")
+        self.add(game.engine, "Rest in Peace", seat="B")
+        self.add(game.engine, "Leyline of the Void", seat="B")
+        self.prepare(game, mana={"C": 4})
+        self.checkpoint(game)
+        action = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                      if row.get("source") == source.ref)
+        self.accepted(game, "A", {"action_id": action["id"], "pay": "auto"})
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        self.assertEqual(4, game.state.players["A"].mana_pool["C"])
+        game = self.replay(game, load=True)
+        choice = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        self.accepted(game, "A", {"action_id": "choose", "replacement": choice["options"][0]["id"]})
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(0, game.state.players["A"].mana_pool["C"])
+        self.assertEqual("exile", game.state.cards[card.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
     def test_actual_diamond_replacement_resume_keeps_the_whole_private_cost_sealed(self):
         game, source = self.scene(3045004)
         cards = [self.add(game.engine, "Plains", zone="hand", ref=f"whole-private-{index}") for index in range(2)]

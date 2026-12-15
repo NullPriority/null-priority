@@ -27,6 +27,7 @@ class ControlledArtifactMyriadTests(InheritedNativeFixture, unittest.TestCase):
         fixtures = ROOT / "tests" / "fixtures"
         build_fixture_database([fixtures / name for name in (
             "bound-effect-program-cards.json", "equipped-myriad-cards.json", "controlled-artifact-myriad-cards.json",
+            "legion-loyalty-cards.json",
         )], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -113,6 +114,63 @@ class ControlledArtifactMyriadTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(["C", "C", "D", "D"], sorted(card.attacking for card in copies))
         self.assertFalse(game.state.stack)
         self.replay(game, load=True)
+
+    def test_legion_loyalty_grants_all_controlled_creatures_myriad_and_queues_before_departure(self):
+        game = self.session(618609)
+        legion = self.add(game.engine, "Legion Loyalty", zone="hand")
+        bear = self.add(game.engine, "Grizzly Bears", ref="legion-loyalty-attacking-bear")
+        legend = self.add(game.engine, "Memnarch")
+        opposing = self.add(game.engine, "Grizzly Bears", seat="B", ref="legion-loyalty-opposing-bear")
+        destroy = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+        private = self.add(game.engine, "Unsummon", seat="D", zone="hand", ref="legion-loyalty-private-spell")
+        for index in range(2):
+            self.add(game.engine, "Generic Bound Plains", seat="B", ref=f"legion-loyalty-response-plains-{index}")
+        bear.acquired_control_turn_count = -1
+        self.assert_closed(game, legion)
+        self.assert_closed(game, destroy)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 6, "W": 2})
+        self.checkpoint(game)
+        self.cast(game, "A", legion)
+        self.resolve_top(game)
+        for receiver in (bear, legend):
+            self.assertEqual(1, len(self.myriad_grants(game, receiver)))
+        self.assertEqual([], self.myriad_grants(game, opposing))
+        self.attack(game, [(bear, "B")])
+        trigger, = (item for item in game.state.stack if item.source_object_id == bear.object_id)
+        self.assertEqual("B", trigger.context["defending_player"])
+        self.cast(game, "B", destroy, [legion.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[legion.object_id].zone)
+        self.assertEqual([], self.myriad_grants(game, bear))
+        game = self.replay(game, load=True)
+        self.create_copies(game, {"myriad:C:0": "C", "myriad:D:0": "D"})
+        copies = [card for card in game.state.cards.values() if card.is_token and card.oracle_id == bear.oracle_id]
+        self.assertEqual(["C", "D"], sorted(card.attacking for card in copies))
+        self.assertTrue(all(card.tapped and card.controller == "A" for card in copies))
+        self.assertFalse(game.state.stack)
+        self.assertNotIn(private.ref, json.dumps(game.packet("pilot:A", full=True)))
+        self.until(game, lambda session: session.state.phase == "postcombat_main")
+        self.assertTrue(all(game.state.cards[card.object_id].zone == "outside" for card in copies))
+        self.replay(game, load=True)
+
+    def test_legion_loyalty_compiles_the_original_myriad_child_without_artifact_or_legend_filter(self):
+        from types import SimpleNamespace
+        from quorune.compiler import granted_keyword_event_nodes
+
+        record = self.db.lookup("Legion Loyalty", fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        outer, child = ir.faces[0].nodes
+        condition = outer.handlers[0]["condition"]
+        self.assertEqual("source_controller", condition["target_controller"])
+        self.assertEqual({"creature"}, set(condition["predicate"]["types_all"]))
+        self.assertFalse(condition["predicate"].get("excluded_supertypes"))
+        self.assertEqual("granted_triggered_ability", child.kind)
+        disabled = SimpleNamespace(AbilityFragmentModels=SimpleNamespace(is_controlled_creature_myriad_grant=lambda _: False))
+        with patch.object(granted_keyword_event_nodes, "native", disabled):
+            self.assertNotEqual("exact", compile_oracle_card(record, **profile).status)
 
     def test_qualified_grant_binds_the_typed_predicate_and_original_myriad_child(self):
         card = self.db.lookup("Cybermen Squadron", fuzzy=False)

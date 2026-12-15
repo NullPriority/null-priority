@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..attack_transition_model import AttackRecipientKind
+from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from .attack_recipient_continuity import (
     ATTACK_RECIPIENT_DEPARTURES, declaration_for_recipient_tracking,
@@ -12,6 +13,7 @@ from .attack_recipient_continuity import (
 from .attacking_opponent_library_exile import ATTACKED_PLAYER_OR_WALKER_EVENT, player_or_walker_defenders
 
 
+DECLARATION_DRAW_TEMPLATE = "fixed-defender-declaration-draw-v1"
 DEFENDED_ATTACK_DRAW_CAPABILITY = "trigger.condition.defended_attack_recipient_continuity"
 DEFENDED_ATTACK_DRAW_FIELD = "defended_declared_attack_count"
 DEFENDED_ATTACK_DRAW_COVERAGE = "defended-attack-draw-intervening"
@@ -32,6 +34,22 @@ def _uses_count(value):
 
 
 def defended_attack_draw_runtime_dependencies(program):
+    if getattr(program, "provenance", {}).get("template_id") == DECLARATION_DRAW_TEMPLATE:
+        from .attacking_opponent_library_exile import attack_top_exile_condition
+
+        if (len(program.effects) != 1 or type(program.effects[0].get("count")) is not int
+                or program.effects[0].get("private") is not True
+                or DEFENDED_ATTACK_DRAW_COVERAGE in program.coverage
+                or DEFENDED_ATTACK_DRAW_CAPABILITY in program.capability_dependencies
+                or "intervening_condition" in program.coverage
+                or not native.native_closed_turn_result(
+                    program, ("trigger:", ATTACKED_PLAYER_OR_WALKER_EVENT, "battlefield"),
+                    ((dict(_DRAW),), None, attack_top_exile_condition()),
+                    (CURRENT_ABILITY_FRAGMENT_COVERAGE,), DECLARATION_DRAW_TEMPLATE,
+                )):
+            raise ValueError("Declared defender draw requires the original defender and one private draw")
+        return ("trigger.event.normalized_public_action", "trigger.effect.fixed_event",
+                "trigger.placement.apnap", "zone.draw.library_to_hand")
     condition = program.event_condition
     if (DEFENDED_ATTACK_DRAW_COVERAGE not in program.coverage
             and DEFENDED_ATTACK_DRAW_CAPABILITY not in program.capability_dependencies and not _uses_count(condition)):

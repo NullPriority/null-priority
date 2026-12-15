@@ -185,6 +185,44 @@ class AttackingCardEntryNativeTests(unittest.TestCase):
         stack_id = session.state.stack[-1].stack_id
         self.until(session, lambda game: all(item.stack_id != stack_id for item in game.state.stack))
 
+    def test_ilharg_delayed_return_uses_only_the_committed_attacking_incarnation(self):
+        # 508.4 and 603.7c track the permanent put into combat. Under 400.7,
+        # Cloudshift creates a new battlefield object which the delay cannot move.
+        for blink in (False, True):
+            with self.subTest(blink=blink):
+                game = self.session(508420 + blink)
+                source = self.attack_with(game, "Ilharg, the Raze-Boar")[0]
+                chosen = self.add(game.engine, "Generic Bound Body", zone="hand", ref="ilharg-private-creature")
+                response = self.add(game.engine, "Cloudshift", zone="hand")
+                self.add(game.engine, "Generic Bound Plains")
+                self.assert_closed(game, source)
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack_player(game, source, "B")
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self.assertNotIn(chosen.ref, json.dumps(game.packet("pilot:D", full=True)))
+                command = {"action_id": "choose", "card": chosen.ref}
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:D", command).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                selected = game.act("pilot:A", command)
+                self.assertTrue(selected.ok, selected.summary)
+                game = self.replay(game, load=True)
+                self.choose(game, "C")
+                self.assertIsNone(self.resolve(game))
+                entrant = game.state.cards[chosen.object_id]
+                self.assertEqual(("battlefield", True), (entrant.zone, entrant.tapped))
+                original_incarnation = entrant.logical_object_id
+                self.assertEqual("C", game.state.combat.attackers[entrant.object_id])
+                if blink:
+                    self.cast(game, "A", response, [chosen.ref])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertNotEqual(original_incarnation, game.state.cards[entrant.object_id].logical_object_id)
+                self.until(game, lambda current: current.state.step == "end_step" and bool(current.state.stack))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("battlefield" if blink else "hand", game.state.cards[chosen.object_id].zone)
+                self.replay(game, load=True)
+
     def test_captain_keeps_its_hand_private_and_enters_attacking_without_declaring_again(self):
         session = self.session(508401)
         engine = session.engine

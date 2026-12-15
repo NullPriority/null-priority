@@ -9,6 +9,7 @@ from .impulse_access import temporary_play_permission_is_current
 from .impulse_access_model import ImpulseAccessDuration
 from .opponent_library_exile_model import (
     ATTACKING_OPPONENT_TOP_EXILE_VERSION, DAMAGED_PLAYER_PRIVATE_TOP_VERSION, PRIVATE_TOP_EXILE_VERSION,
+    TARGET_OPPONENT_PRIVATE_TOP_VERSION,
     validate_each_opponent_top_exile,
     validate_opponent_library_exile_play,
 )
@@ -34,6 +35,10 @@ def apply_each_opponent_top_exile(host, effect, *, actor, operation, reason):
     except (TypeError, ValueError) as error:
         raise GameRuleError(str(error)) from error
     host._require_seat(actor, in_game=True)
+    if effect["schema_version"] == TARGET_OPPONENT_PRIVATE_TOP_VERSION:
+        from .rules.private_opponent_top_exile import apply_private_target_opponent_top_exile
+
+        return apply_private_target_opponent_top_exile(host, effect, actor, reason)
     if effect["schema_version"] == DAMAGED_PLAYER_PRIVATE_TOP_VERSION:
         from .rules.private_opponent_top_exile import apply_private_damage_top_exile
 
@@ -110,16 +115,8 @@ def apply_opponent_library_exile_play(host, effect, *, actor, operation, reason)
         if card.owner != occurrence.library_owner:
             raise GameRuleError("Opponent-library permission lost its original library owner")
         exiled.append(card)
-    player = host.state.players[actor]
     for card in exiled:
-        card.annotations[PLAY_PERMISSIONS_FIELD] = {
-            **_existing_permissions(card),
-            actor: {
-                "schema_version": 1,
-                "logical_object_id": card.logical_object_id,
-                "expires_at_turns_begun": player.turns_begun + 1,
-            },
-        }
+        grant_bounded_opponent_play(host, card, actor)
     public = tuple(card for card in exiled if not card.face_down)
     if public:
         host._log(
@@ -130,12 +127,16 @@ def apply_opponent_library_exile_play(host, effect, *, actor, operation, reason)
     return len(public)
 
 
-def grant_chosen_bounded_opponent_play(host, card, actor):
+def grant_bounded_opponent_play(host, card, actor, *, color_only=False):
     card.annotations[PLAY_PERMISSIONS_FIELD] = {
         **_existing_permissions(card),
-        actor: {"schema_version": 2, "logical_object_id": card.logical_object_id,
+        actor: {"schema_version": 2 if color_only else 1, "logical_object_id": card.logical_object_id,
                 "expires_at_turns_begun": host.state.players[actor].turns_begun + 1},
     }
+
+
+def grant_chosen_bounded_opponent_play(host, card, actor):
+    grant_bounded_opponent_play(host, card, actor, color_only=True)
 
 
 def _current_bounded_exile_play_permission(state, seat, card):

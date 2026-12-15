@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle and rulings for Treasure Map and Cove",
+  "cards": [
+    {
+      "oracle_id": "0b55eac6-a745-4bf4-8926-5ce83bc38d7d",
+      "name": "Treasure Map // Treasure Cove",
+      "mana_cost": "{2} // ",
+      "type_line": "Artifact // Land",
+      "oracle_text": "Treasure Map: {1}, {T}: Scry 1. Put a landmark counter on this artifact. Then if there are three or more landmark counters on it, remove those counters, transform this artifact, and create three Treasure tokens. (They're artifacts with \"{T}, Sacrifice this token: Add one mana of any color.\")\n//\nTreasure Cove: (Transforms from Treasure Map.)\n{T}: Add {C}.\n{T}, Sacrifice a Treasure: Draw a card.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "transform",
+      "released_at": "2023-11-17",
+      "cmc": 2.0,
+      "colors": [],
+      "color_identity": [],
+      "keywords": [
+        "Transform",
+        "Treasure",
+        "Scry"
+      ],
+      "produced_mana": [
+        "B",
+        "C",
+        "G",
+        "R",
+        "U",
+        "W"
+      ],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "card_faces": [
+        {
+          "colors": [],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "{2}",
+          "name": "Treasure Map",
+          "oracle_text": "{1}, {T}: Scry 1. Put a landmark counter on this artifact. Then if there are three or more landmark counters on it, remove those counters, transform this artifact, and create three Treasure tokens. (They're artifacts with \"{T}, Sacrifice this token: Add one mana of any color.\")",
+          "power": null,
+          "toughness": null,
+          "type_line": "Artifact"
+        },
+        {
+          "colors": [],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "",
+          "name": "Treasure Cove",
+          "oracle_text": "(Transforms from Treasure Map.)\n{T}: Add {C}.\n{T}, Sacrifice a Treasure: Draw a card.",
+          "power": null,
+          "toughness": null,
+          "type_line": "Land"
+        }
+      ]
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "0b55eac6-a745-4bf4-8926-5ce83bc38d7d",
+      "source": "wotc",
+      "published_at": "2017-09-29",
+      "comment": "If a third landmark counter is put on Treasure Map by something other than the resolution of its first ability (as modified by any applicable replacement effects), you won't remove those counters, transform Treasure Map, or get Treasures yet. You'll have to wait until you activate its first ability again."
+    },
+    {
+      "oracle_id": "0b55eac6-a745-4bf4-8926-5ce83bc38d7d",
+      "source": "wotc",
+      "published_at": "2017-09-29",
+      "comment": "If Treasure Map leaves the battlefield before its ability resolves, you can't put a landmark counter on it. However, if it somehow already had three landmark counters on it before it left the battlefield, you'll get three Treasures."
+    }
+  ]
+}

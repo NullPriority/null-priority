@@ -5,16 +5,16 @@ from dataclasses import asdict
 import hashlib
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, Iterator
 
 from .card_programs.runtime_requirements import deck_requirement_snapshot
 from .carddb import CardDatabase, CardRecord
 from .compiler.chosen_basic_land_entry import basic_land_entry_choice_handler
 from .compiler.entry_state_templates import static_entry_state_handler
-from .compiler.ir_model import OracleCardIR
+from .compiler.ir_model import OracleCardIR, OracleResidual
 from .compiler.preflight_keyword_coverage import static_lines_without_keyword_owners
 from .compiler.program_generation import rulings_source_hash
-from .card_programs.adapters import card_program_source_diagnostics
+from .card_programs.adapters import card_program_source_diagnostics, with_checked_source_residuals
 from .card_programs.binding import bind_card_program_runtime, deck_component_binding_snapshot
 from .card_programs.trust import compute_match_trust_closure
 from .cycling_abilities import PRINTED_CYCLING_KEYWORD_PATTERN
@@ -597,6 +597,21 @@ def _has_bound_day_night_pair(record, bound_modes):
     })
 
 
+def _has_intrinsic_siege_creature_cast(record):
+    """Check the intrinsic Siege cast handled by the native battle owner."""
+    if record.layout != "transform" or len(record.faces) != 2:
+        return False
+    from .cast_timing import type_line_has_card_type
+
+    front, back = record.faces
+    return (
+        bool(front.get("name") and back.get("name") and front["name"] != back["name"])
+        and re.fullmatch(r"Battle\s+[—–-]\s+Siege", str(front.get("type_line") or ""), re.I) is not None
+        and type_line_has_card_type(str(back.get("type_line") or ""), "creature")
+        and not str(back.get("mana_cost") or "")
+    )
+
+
 def _trusted_generated_source_coverage(
     record, oracle_ir, programs, capability_registry, profile, *, verified_sources,
 ):
@@ -663,6 +678,11 @@ def _trusted_generated_source_coverage(
         if keyword.casefold() == "transform":
             material_matches = [(face.face_id, match) for face in oracle_ir.faces
                                 for match in pattern.finditer(material_text[face.face_id])]
+            if (verify_face_coverage and not material_matches
+                    and all(face_id == oracle_ir.faces[0].face_id for face_id, _ in matches)
+                    and _has_intrinsic_siege_creature_cast(record)):
+                keywords.add("transform")
+                continue
             # A bound Disturb instruction can describe its back-face cast in reminder text.
             matches = material_matches or matches
             if not matches and _has_bound_day_night_pair(record, bound_day_night):
@@ -733,6 +753,25 @@ def _unresolved_source_materials(
     ):
         unresolved.append("zone_permission")
     return tuple(unresolved), frozenset(legacy_coverage), source_lines, activation_lines, native_activation_slots
+
+
+def _material_trigger_residuals(oracle_ir: OracleCardIR) -> Iterator[tuple[str, OracleResidual]]:
+    """Find printed trigger gaps by face and source residual, including dependencies."""
+    for face in oracle_ir.faces:
+        if not face.residuals:
+            continue
+        trigger_ids = {
+            residual_id
+            for node in face.nodes
+            if node.kind in {"triggered_ability", "granted_triggered_ability"}
+            for residual_id in node.residual_ids
+        }
+        for residual in face.residuals:
+            if residual.material and (
+                residual.residual_id in trigger_ids
+                or residual.kind in {"trigger", "trigger_effect", "trigger_linked_ability", "saga_chapter"}
+            ):
+                yield face.face_id, residual
 
 
 def _oracle_ir_report(oracle_ir, status: str, trusted_programs) -> dict[str, Any]:
@@ -869,6 +908,10 @@ def card_semantic_status(
         unresolved = [
             value for value in unresolved if value != "triggered_ability"
         ]
+    # The legacy heuristic can explain a textual hint. An explicit source
+    # gap requires coverage of that trigger itself.
+    if next(_material_trigger_residuals(oracle_ir), None) is not None:
+        unresolved.append("triggered_ability")
     if (
         "replacement_effect" in legacy_coverage
         or "replacement_destination" in legacy_coverage
@@ -1009,6 +1052,7 @@ def _deck_preflight_rows(
     capability_profile: str,
     source_diagnostics: dict[str, dict[str, Any]] | None,
     compiled_oracle_irs: dict[str, tuple[CardRecord, OracleCardIR]],
+    runtime_card_programs: dict[str, Any] | None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     cards: list[dict[str, Any]] = []
     card_programs: dict[str, Any] = {}
@@ -1016,13 +1060,16 @@ def _deck_preflight_rows(
         if entry.board not in {"mainboard", "commander", "companion"}:
             continue
         record = db.lookup(entry.name)
+        compiled = compiled_oracle_irs.get(record.oracle_id)
+        if compiled is None or compiled[0] != record:
+            compiled = (record, _status_oracle_ir(record, capability_registry, capability_profile))
         row = card_semantic_status(
             record,
             registry,
             db=db,
             capability_registry=capability_registry,
             capability_profile=capability_profile,
-            _compiled_oracle_ir=compiled_oracle_irs.get(record.oracle_id),
+            _compiled_oracle_ir=compiled,
         )
         if source_diagnostics is not None:
             diagnostics = card_program_source_diagnostics(
@@ -1039,6 +1086,9 @@ def _deck_preflight_rows(
             else None
         )
         if program is not None:
+            if runtime_card_programs is not None:
+                runtime_card_programs[record.oracle_id] = program
+            program = with_checked_source_residuals(program, _material_trigger_residuals(compiled[1]))
             card_programs[record.oracle_id] = program
             binding = bind_card_program_runtime(
                 program,
@@ -1105,9 +1155,12 @@ def semantic_preflight(
         db, deck, registry, capability_registry, capability_profile, compiled_oracle_irs,
     )
     source_diagnostics: dict[str, dict[str, Any]] | None = {} if collect_source_diagnostics else None
+    # Prepared room rules reuse the registered runtime descriptors. Source
+    # gaps apply to the assessment so a warm start matches a cold compile.
+    runtime_card_programs = {} if checked_card_programs is not None else None
     cards, card_programs = _deck_preflight_rows(
         db, deck, registry, capability_registry, capability_profile, source_diagnostics,
-        compiled_oracle_irs,
+        compiled_oracle_irs, runtime_card_programs,
     )
     quantities = Counter()
     for row in cards:
@@ -1177,8 +1230,8 @@ def semantic_preflight(
             if row["card_program_runtime_binding"] is not None
         )
     )
-    if checked_card_programs is not None:
-        checked_card_programs.update(card_programs)
+    if checked_card_programs is not None and runtime_card_programs is not None:
+        checked_card_programs.update(runtime_card_programs)
     return {
         "schema_version": PREFLIGHT_SCHEMA_VERSION,
         "deck": deck.name,

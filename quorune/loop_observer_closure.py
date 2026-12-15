@@ -19,6 +19,7 @@ from .recipient_counter_occurrences import RECIPIENT_COUNTER_EVENT
 from .rules.crime import crime_count_this_turn
 from .trigger_discovery import _ordered_event_sources
 from .trigger_participation import TriggerMultiplierSpec
+from .trigger_participation_query_model import trigger_participation_rule
 
 
 if TYPE_CHECKING:
@@ -76,6 +77,7 @@ def _domains(host: Any, plan: NativeLoopResourcePlan, moving: Any, feeder: Any,
         )),
         *(LoopOccurrenceDomain("ability.creature.activated", {"card": card.ref, "player": actor}, {})
           for card in (moving, feeder)),
+        LoopOccurrenceDomain("ability.controlled_artifact.activated", {"player": actor}, {}),
         LoopOccurrenceDomain("ability.nonmana.activated", {"player": actor}, {}),
         *(LoopOccurrenceDomain(event, {}, {}) for event in (
             COUNTER_PLACEMENT_EVENT, SINGLE_COUNTER_EVENT, COUNTER_TRANSITION_EVENT, RECIPIENT_COUNTER_EVENT,
@@ -84,15 +86,30 @@ def _domains(host: Any, plan: NativeLoopResourcePlan, moving: Any, feeder: Any,
     )
 
 
+def _could_modify_trigger(spec: TriggerMultiplierSpec, events: frozenset[str]) -> bool:
+    # Match the native event filter only. No inference from controller, a
+    # current numeric value, or an apparently empty set of legal responses.
+    if spec.schema_version != 2:
+        return True
+    rule = trigger_participation_rule(spec.rule, spec.subtype)
+    return not rule.events or not events.isdisjoint(rule.events)
+
+
 def _would_observe(host: Any, domains: tuple[LoopOccurrenceDomain, ...]) -> set[tuple[str, str, str]]:
     event_types = tuple(dict.fromkeys(domain.event for domain in domains))
+    trigger_events = frozenset(event.removesuffix(".self") for event in event_types)
     observers: set[tuple[str, str, str]] = set()
     with characteristic_read_frame(host):
         for source in _ordered_event_sources(host, None):
             facts = ImmutableSourceFacts(source.ref, source.controller, source.owner, source.object_id)
             characteristics = host._effective_card_data(source)
             fragments = canonical_ability_fragments(characteristics.get("ability_fragments", ()))
-            if any(isinstance(fragment, TriggerMultiplierSpec) for fragment in fragments):
+            # Both native multiplier owners require a battlefield source. Still
+            # inspect ordinary trigger programs in every represented zone.
+            if source.zone == "battlefield" and any(
+                isinstance(fragment, TriggerMultiplierSpec) and _could_modify_trigger(fragment, trigger_events)
+                for fragment in fragments
+            ):
                 raise ValueError("A trigger multiplier is outside the proved loop domain.")
             for zone, program in compile_snapshot_observers(
                 host, source, event_types, characteristics=characteristics, fragments=fragments,

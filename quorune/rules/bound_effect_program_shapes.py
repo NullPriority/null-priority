@@ -304,7 +304,11 @@ def bound_effect_program_node_capabilities(
         player_schema = {
             "zones": ["player"], "categories": ["player"], "player_relation": "any", "count": 1,
         }
-        if dict(target_schema) not in (player_schema, {**player_schema, "player_relation": "opponent"}):
+        # The mill owner omits the optional "any" relation on target player.
+        implicit_any = (effects[0].get("op") == "mill" and effects[0].get("player") == "$target.0"
+                        and "player_relation" not in target_schema
+                        and {**target_schema, "player_relation": "any"} == player_schema)
+        if not implicit_any and dict(target_schema) not in (player_schema, {**player_schema, "player_relation": "opponent"}):
             if not direct_permanent_target_schema_is_closed(target_schema):
                 legacy = {"zones": ["battlefield"], "categories": ["permanent"],
                           "creature": True, "controller": "you", "count": 1}

@@ -24,7 +24,7 @@ import test_attachment_followup_bindings as attachment_controls
 
 
 EXCLUDED = ("Ajani's Aid", "Angrath's Fury", "Chandra's Flame Wave", "Dovin's Dismissal",
-            "Elspeth, Undaunted Hero", "Grand Master of Flowers", "The First Doctor")
+            "Elspeth, Undaunted Hero", "Grand Master of Flowers")
 FIXTURE = ROOT / "tests/fixtures/named-zone-search-cards.json"
 
 

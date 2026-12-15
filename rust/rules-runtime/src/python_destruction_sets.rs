@@ -265,7 +265,15 @@ fn after<'py>(
                 controllers.push(permanent.getattr("controller")?);
             }
         }
-        return follow.call_method1("from_committed_controllers", (tuple(py, &controllers)?,));
+        let controllers = tuple(py, &controllers)?;
+        if flag(follow, "uses_controller_life_loss")? {
+            return follow.call_method(
+                "life_loss_from_committed_controllers",
+                (controllers,),
+                Some(&fields!(py, "actor" => actor, "source_ref" => source)),
+            );
+        }
+        return follow.call_method1("from_committed_controllers", (controllers,));
     }
     if flag(follow, "uses_mana_allocation")? {
         return follow.call_method(

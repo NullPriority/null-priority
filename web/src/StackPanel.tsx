@@ -1,5 +1,6 @@
+import { CardMention } from "./table/inspection/CardMention";
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { asList, asRecord, cardName, CardTile } from "./CardSurface";
+import { asList, asRecord, cardName, CardArtworkThumbnail, CardTile } from "./CardSurface";
 import { CardPageControls } from "./CardPages";
 import type { JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
@@ -7,6 +8,7 @@ import type { TableObjectSelection } from "./PublicActionDraft";
 import { modeLabel, visibleObjectLabel } from "./tablePresentation";
 import { SeatLabel, tableSeat } from "./SeatLabel";
 import "./stack-trace.css";
+import compactStyles from "./tabletop/meridianStack.module.css";
 
 const manaColors = { W: "white", U: "blue", B: "black", R: "red", G: "green", C: "colorless" };
 const originNames: Readonly<Record<string, string>> = {
@@ -61,11 +63,12 @@ function visibleStackTargetCards(players: JsonValue | undefined): Map<string, st
   return labels;
 }
 
-export function StackPanel({ stack, view, labelFor, positions, targets, onFocusItem, onMinimize, onInspect, onOpenInspector,
-  selection, traceRef, onTraceItem }: {
+export function StackPanel({ stack, view, labelFor, rowLabel = labelFor, positions, targets, onFocusItem, onMinimize, onInspect, onOpenInspector,
+  selection, traceRef, onTraceItem, compact = false }: {
   stack: JsonValue[];
   view: ProjectedView;
   labelFor: (ref: string) => string;
+  rowLabel?: (ref: string) => string;
   positions: ReadonlyMap<string, number>;
   targets: string[];
   onFocusItem: (ref: string) => void;
@@ -75,6 +78,7 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
   selection?: TableObjectSelection | null;
   traceRef?: string;
   onTraceItem?: (ref: string) => void;
+  compact?: boolean;
 }) {
   const targetCards = useMemo(() => visibleStackTargetCards(view.state.players), [view.state.players]);
   const rows = useRef(new Map<string, HTMLLIElement>());
@@ -88,8 +92,8 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
   const top = ids[0];
   const pages = pageStarts.filter((offset) => offset === 0 || offset < stack.length);
   const page = pages.filter((offset) => offset <= pageAnchor).length - 1;
-  const first = pages[page];
-  const last = pages[page + 1] ?? stack.length;
+  const first = compact ? 0 : pages[page];
+  const last = compact ? stack.length : pages[page + 1] ?? stack.length;
   const incoming = new Map<string, string[]>();
   const controllers = new Map<string, string>();
   for (const item of stack) {
@@ -111,7 +115,7 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
 
   useLayoutEffect(() => {
     const viewport = list.current;
-    if (!viewport) return;
+    if (compact || !viewport) return;
     const window = viewport.ownerDocument.defaultView!;
     let frame = 0;
     const update = () => {
@@ -145,7 +149,7 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
       window.cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [order]);
+  }, [compact, order]);
 
   useLayoutEffect(() => {
     const focus = focusAfterPaging.current;
@@ -162,6 +166,7 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
     const row = rows.current.get(ref);
     const position = positions.get(ref);
     if (!row || !position) return;
+    if (compact) row.scrollIntoView({ block: "nearest" });
     if (position > first && position <= last) {
       row.focus({ preventScroll: true });
       onFocusItem(source);
@@ -180,6 +185,21 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
     </Fragment>);
   }
 
+  function phoneDetails(value:JsonValue,id:string,refs:string[]) {
+    const trace=asRecord(asRecord(value).trace);
+    const cost=paidCosts(trace.paid);
+    const source=asRecord(trace.source);
+    const from=typeof source.label==="string"?source.label:
+      typeof trace.origin==="string"?originNames[trace.origin]:undefined;
+    if(!refs.length && !cost.length && !from && !trace.copied)return null;
+    return <dl className={compactStyles.mobileTargets} data-public-stack-detail>
+      {!!refs.length && <><dt>{refs.length===1?"Target":"Targets"}</dt><dd>{links(refs,id)}</dd></>}
+      {from && <><dt>From</dt><dd>{from}</dd></>}
+      {trace.copied===true ? <><dt>Cost</dt><dd>Copied</dd></>
+        : !!cost.length && <><dt>Paid</dt><dd>{cost.join(" · ")}</dd></>}
+    </dl>;
+  }
+
   function renderTrace() {
     if (traced === undefined || !traceRef || !onTraceItem) return null;
     const row = asRecord(traced);
@@ -189,15 +209,20 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
     const spellOrigin = row.kind === "spell" && !source.label && origin;
     const refs = asList(row.targets).map(String);
     const costs = paidCosts(trace.paid);
+    const modes = asList(row.modes).map(modeLabel);
     return <section className="stack-trace" aria-label="Selected stack trace" data-testid="stack-trace">
       <header>
         <strong>{labelFor(traceRef)}</strong>
         <button type="button" className="link-button" onClick={() => onTraceItem("")}>Clear trace</button>
       </header>
       <dl>
+        {typeof row.x === "number" && <><dt>Chosen X</dt><dd>X = {row.x}</dd></>}
+        {!!modes.length && <><dt>Modes</dt><dd>{modes.join(" · ")}</dd></>}
         <dt>Source</dt>
         <dd>
-          {typeof source.label === "string" ? source.label : spellOrigin || "Public source unavailable"}
+          {typeof source.label === "string" && typeof source.ref === "string"
+            ? <CardMention cardRef={source.ref}>{source.label}</CardMention>
+            : typeof source.label === "string" ? source.label : spellOrigin || "Public source unavailable"}
           {origin && !spellOrigin ? <small> · {origin}</small> : null}
         </dd>
         <dt>Targets</dt><dd>{refs.length ? links(refs, traceRef) : "None"}</dd>
@@ -208,13 +233,13 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
     </section>;
   }
 
-  return <section className="stack-panel" id="match-stack" aria-label="Stack" data-testid="stack-panel">
+  return <section className={compact ? "stack-panel " + compactStyles.stack : "stack-panel"} id="match-stack" aria-label="Stack" data-testid="stack-panel">
     <header>
       <strong>Stack</strong>
       {onMinimize && <button type="button" className="link-button" aria-label="Minimize stack" onClick={onMinimize}>Minimize</button>}
     </header>
     {renderTrace()}
-    <CardPageControls label="Stack" page={page} pages={pages.length} onPage={(next) => setPageAnchor(pages[next])} />
+    {!compact && <CardPageControls label="Stack" page={page} pages={pages.length} onPage={(next) => setPageAnchor(pages[next])} />}
     {stack.length > 0 ? <ol ref={list} className="stack-items" aria-label="Next to resolve first">
       {stack.map((item, index) => {
         const object = asRecord(item);
@@ -222,6 +247,11 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
         const modes = asList(object.modes).map(modeLabel);
         const id = String(object.id ?? index);
         const sources = incoming.get(id) ?? [];
+        const targetNames = refs.map(ref => positions.has(ref) ? rowLabel(ref)
+          : tableSeat(ref) ? "Seat " + ref : targetCards.get(ref) ?? labelFor(ref));
+        const targetText = targetNames.join(", ");
+        const firstTarget = targetNames[0]?.replace(/ \(Seat ([A-D])’s battlefield(, copy (\d+) of \d+)?\)$/, (_, seat, _copy, index) =>
+          " · " + seat + (index ? " #" + index : ""));
         const kind = typeof object.kind === "string" ? object.kind.replaceAll("_", " ") : "stack item";
         const exileCast = object.kind === "spell" && asRecord(object.trace).origin === "exile";
         const offPage = index < first || index >= last;
@@ -230,12 +260,37 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
             if (node) rows.current.set(id, node);
             else rows.current.delete(id);
           }}
-          onMouseEnter={() => onFocusItem(refs.length ? id : "")}
+          onMouseEnter={() => { onFocusItem(compact || refs.length ? id : ""); if (compact) onInspect(item); }}
           onMouseLeave={() => onFocusItem("")}
-          onFocus={() => onFocusItem(refs.length ? id : "")}
+          onFocus={() => { onFocusItem(compact || refs.length ? id : ""); if (compact) onInspect(item); }}
           onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget)) onFocusItem("");
           }}>
+          {compact ? <div className={compactStyles.line}>
+            <span className="stack-position" aria-label={index === 0 ? "Next to resolve" : undefined}>#{index + 1}</span>
+            <button type="button" className={compactStyles.item} title={targetText ? labelFor(id) + " → " + targetText : labelFor(id)}
+              aria-description={targetText ? "Targets " + targetText : undefined}
+              aria-label={(selection?.refs.includes(id) ? "Select " : "Inspect ") + labelFor(id)}
+              aria-pressed={selection?.refs.includes(id) ? selection.selected.includes(id) : undefined}
+              onClick={() => {
+                if (selection?.refs.includes(id)) selection.select(id);
+                else if (onTraceItem) { onInspect(item); onTraceItem(traceRef === id ? "" : id); }
+                else onOpenInspector?.(item);
+              }}>
+              <span className={compactStyles.art} data-stack-spell-anchor aria-hidden="true">
+                <CardArtworkThumbnail value={item} view={view} size="small" />
+              </span>
+              <span className={compactStyles.description}><span>{rowLabel(id)}</span>
+                {targetText && <small data-stack-target-summary>→ {firstTarget}{refs.length > 1 && " +" + (refs.length - 1)}</small>}
+              </span>
+              {typeof object.x === "number" && <b className={compactStyles.x} data-chosen-x={object.x}>X = {object.x}</b>}
+            </button>
+            {controllers.has(id) && <span className="seat-label" data-seat={controllers.get(id)}
+              aria-label={`Seat ${controllers.get(id)}`}>{controllers.get(id)}</span>}
+            {onTraceItem && <button type="button" className="link-button" aria-label={`Trace ${labelFor(id)}`}
+              aria-pressed={traceRef === id} onClick={() => onTraceItem(traceRef === id ? "" : id)}>Trace</button>}
+            {index===0 && !traced && phoneDetails(item,id,refs)}
+          </div> : <>
           <div className="stack-row-caption">
             <span className="stack-position">#{index + 1}</span>
             <SeatLabel seat={controllers.get(id)} />
@@ -266,6 +321,7 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
           {sources.length > 0 && <p className="stack-relationship">Targeted by {links(sources, id, true)}</p>}
           {modes.length > 0 && <p>{modes.join(" · ")}</p>}
           {object.x != null && <p>X = {String(object.x)}</p>}
+          </>}
         </li>;
       })}
     </ol> : <p className="stack-empty">The stack is empty</p>}

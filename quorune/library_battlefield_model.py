@@ -17,6 +17,7 @@ LAND_COUNT_CREATURE_ENTRY_VERSION = 30
 PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION = 32
 PUBLIC_REVEALED_LAND_GRAVEYARD_CAPABILITY = "library.select.revealed_land_then_graveyard"
 REVEALED_CREATURE_AND_LAND_ENTRY_VERSION = 37
+PRIVATE_CREATURE_ENTRY_COUNTER_VERSION = 49
 LAND_COUNT_CREATURE_ENTRY_CAPABILITY = "library.select.creature_up_to_controlled_lands"
 PRIVATE_TOP_LAND_ENTRY_VERSION = 7
 PRIVATE_TOP_LAND_OPTIONAL_BOTTOM_VERSION = 8
@@ -34,15 +35,18 @@ _ENTRY_FIELDS={'schema_version','selected_destination','entry_tapped','mana_valu
 class RevealedCreatureEntryFollowup:
     counters: int | None
     shuffle_only: bool = False
+    mana_value_max: int | None = None
 
     def __post_init__(self) -> None:
         if type(self.shuffle_only) is not bool:
             raise ValueError("A revealed entry followup needs a Boolean shuffle-only mode")
         if self.shuffle_only:
-            if self.counters is not None:
+            if self.counters is not None or self.mana_value_max is not None:
                 raise ValueError("A shuffle-only followup cannot add counters")
         elif type(self.counters) is not int or not 1 <= self.counters <= 10:
             raise ValueError("A revealed creature entry requires a bounded positive counter count")
+        if self.mana_value_max is not None and (type(self.mana_value_max) is not int or self.mana_value_max < 0):
+            raise ValueError("A counter entry threshold requires a nonnegative mana value")
 
     @classmethod
     def from_dict(cls, value: Mapping) -> RevealedCreatureEntryFollowup:
@@ -50,11 +54,17 @@ class RevealedCreatureEntryFollowup:
                 and type(value["schema_version"]) is int and value["schema_version"] == 2
                 and value["kind"] == "shuffle_only"):
             return cls(None, shuffle_only=True)
+        if (isinstance(value, Mapping) and set(value) == {"schema_version", "counters", "mana_value_max"}
+                and type(value["schema_version"]) is int and value["schema_version"] == 3
+                and type(value["mana_value_max"]) is int):
+            return cls(value["counters"], mana_value_max=value["mana_value_max"])
         if not isinstance(value, Mapping) or set(value) != {"counters"}:
             raise ValueError("A revealed creature entry followup has a closed shape")
         return cls(value["counters"])
 
     def to_dict(self) -> dict[str, int | str]:
+        if self.mana_value_max is not None:
+            return {"schema_version": 3, "counters": self.counters, "mana_value_max": self.mana_value_max}
         return {"counters": self.counters} if self.counters is not None else {"schema_version": 2, "kind": "shuffle_only"}
 
 
@@ -71,12 +81,34 @@ def _validate_revealed_entry_followup(effect):
     followup = RevealedCreatureEntryFollowup.from_dict(effect.get("entry_followup"))
     groups = effect["predicate_groups"]
     creature = ObjectQuerySpec(zones=("library",), types_any=("creature",))
-    if (followup.counters is None or effect.get("look_count") != 10 or effect.get("public_reveal") is not True
+    if (followup.counters is None or followup.mana_value_max is not None
+            or effect.get("look_count") != 10 or effect.get("public_reveal") is not True
             or effect.get("selected_reveal") is not False or effect.get("selection_policy") != "up_to_matching"
             or effect.get("minimum") != 1 or effect.get("maximum") != 1 or effect.get("remainder_order") != "random"
             or effect["entry_tapped"] or effect["mana_value_limit"] is not None or len(groups) != 1
             or len(groups[0]) != 1 or ObjectQuerySpec.from_dict(groups[0][0]) != creature):
         raise ValueError("The revealed entry followup requires one creature from ten public cards and a shuffle")
+
+
+def private_creature_entry_counter_effect(*, player="$controller"):
+    return {
+        **random_revealed_creature_entry_effect(7, player=player),
+        "schema_version": PRIVATE_CREATURE_ENTRY_COUNTER_VERSION,
+        "public_reveal": False,
+        "selection_policy": "up_to_matching",
+        "minimum": 0,
+        "entry_followup": RevealedCreatureEntryFollowup(3, mana_value_max=3).to_dict(),
+    }
+
+
+def validate_private_creature_entry_counter_effect(effect, *, player="$controller"):
+    value = thaw_value(effect)
+    if (not isinstance(value, Mapping) or type(player) is not str or not player
+            or any(type(value.get(field)) is not int for field in ("schema_version", "look_count", "minimum", "maximum"))
+            or any(value.get(field) is not False for field in ("public_reveal", "selected_reveal", "entry_tapped"))
+            or value != private_creature_entry_counter_effect(player=player)):
+        raise ValueError("Creature entry counters require the exact private choice and random bottom remainder")
+    RevealedCreatureEntryFollowup.from_dict(value["entry_followup"])
 
 
 def random_revealed_creature_entry_effect(look_count, *, player="$controller"):
@@ -177,6 +209,9 @@ def uses_revealed_creature_and_land_entry(effect):
 
 def validate_library_battlefield_effect(effect):
     version = effect.get("schema_version") if isinstance(effect, Mapping) else None
+    if version == PRIVATE_CREATURE_ENTRY_COUNTER_VERSION:
+        validate_private_creature_entry_counter_effect(effect, player=effect.get("player"))
+        return
     if version == PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION:
         validate_public_revealed_land_graveyard(effect, player=effect.get("player"))
         return
@@ -308,6 +343,10 @@ def library_battlefield_payload_dependencies(value):
     if value.get("schema_version") == LAND_COUNT_CREATURE_ENTRY_VERSION:
         validate_land_count_creature_entry(value)
         return (LIBRARY_BATTLEFIELD_CAPABILITY, "library.select.fixed_controller", LAND_COUNT_CREATURE_ENTRY_CAPABILITY)
+    if value.get("schema_version") == PRIVATE_CREATURE_ENTRY_COUNTER_VERSION:
+        validate_private_creature_entry_counter_effect(value)
+        return (LIBRARY_BATTLEFIELD_CAPABILITY, "library.select.fixed_controller",
+                "counter.producer.effect_entry", "zone.change.destination_replacement")
     if value.get("schema_version") == PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION:
         validate_public_revealed_land_graveyard(value)
         return (LIBRARY_BATTLEFIELD_CAPABILITY, "library.select.fixed_controller",

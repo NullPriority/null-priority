@@ -203,16 +203,15 @@ def _typed_condition_status(
         if not permits(host.state.phase, host.state.step):
             return "unavailable", "only_during_end_of_combat"
         return "payable", None
-    if kind is ActivationConditionKind.CONTROLLERS_UPKEEP:
-        return (
-            ("payable", None)
-            if (
-                host.state.active_player == seat
-                and host.state.phase == "beginning"
-                and host.state.step == "upkeep"
-            )
-            else ("unavailable", "only_during_your_upkeep")
-        )
+    if kind in {ActivationConditionKind.CONTROLLERS_UPKEEP, ActivationConditionKind.ANY_UPKEEP}:
+        from ...native_rules import native
+
+        if native.activation_upkeep_permitted(
+            kind.value, host.state.phase, host.state.step, host.state.active_player == seat,
+        ):
+            return "payable", None
+        reason = "only_during_upkeep" if kind is ActivationConditionKind.ANY_UPKEEP else "only_during_your_upkeep"
+        return "unavailable", reason
     if kind is ActivationConditionKind.CONTROLLERS_TURN_BEFORE_ATTACKERS:
         before_attackers = (
             (host.state.phase == "beginning")
@@ -233,6 +232,12 @@ def _typed_condition_status(
             if host.state.active_player == seat
             else ("payable", None)
         )
+    if kind is ActivationConditionKind.RED_NONCOMBAT_FOUR:
+        from ...damage_turn_history import red_noncombat_damage
+        amount = red_noncombat_damage(host.state, seat)
+        if amount is None:
+            return "unresolved", "damage_history_unavailable"
+        return ("payable", None) if amount >= 4 else ("unavailable", "requires_four_red_noncombat_damage")
     if kind is ActivationConditionKind.TOKEN_CREATED_THIS_TURN:
         from ...turn_history import committed_token_count
 

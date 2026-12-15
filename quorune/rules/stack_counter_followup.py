@@ -38,15 +38,21 @@ _SPELL_TARGET = {"zones": ["stack"], "categories": ["spell"], "source_exclusion"
 
 
 class StackManaValueResult(str, Enum):
+    CONTROLLER_LIFE = "controller_life"
     TREASURE = "treasure"
     THOPTER = "thopter"
+    ENERGY = "energy"
+    OOZE = "ooze"
     DRAW = "draw"
     HAND_CAST = "hand_cast"
     NEXT_MAIN_COLORLESS = "next_main_colorless"
     NEXT_PRECOMBAT_COLORS = "next_precombat_colors"
+    PROLIFERATE_AT_MOST_THREE = "proliferate_at_most_three"
 
 
 def _stack_mana_value_target(result):
+    if result is StackManaValueResult.CONTROLLER_LIFE:
+        return {**_SPELL_TARGET, "types_any": ["artifact", "enchantment"]}
     if result is StackManaValueResult.DRAW:
         return {**_SPELL_TARGET, "types_any": ["creature"]}
     return dict(_SPELL_TARGET)
@@ -64,6 +70,8 @@ def _mana_value_followup(effect, *, bound=False):
     fields = {"op", "schema_version", "stack", "result"}
     if bound:
         fields.add("mana_value")
+        if effect.get("result") == StackManaValueResult.CONTROLLER_LIFE.value:
+            fields.add("recipient")
     if (set(effect) != fields or effect.get("op") != STACK_COUNTER_FOLLOWUP_OPERATION
             or type(effect.get("schema_version")) is not int
             or effect["schema_version"] != STACK_MANA_VALUE_FOLLOWUP_VERSION):
@@ -93,14 +101,26 @@ def _stack_mana_value_node_capabilities(effects, target_schema, mechanic_ids):
         if "cr-121-drawing-a-card" not in mechanics:
             return ()
         output = ("stack.counter.mana_value_draw", "zone.draw.library_to_hand")
+    elif result is StackManaValueResult.CONTROLLER_LIFE:
+        if "cr-119-life" not in mechanics:
+            return ()
+        output = ("life.change.effect",)
     elif result is StackManaValueResult.HAND_CAST:
         from ..bounded_hand_cast_model import BOUNDED_HAND_CAST_CAPABILITY
 
         output = ("stack.counter.mana_value_hand_cast", BOUNDED_HAND_CAST_CAPABILITY)
-    elif result in {StackManaValueResult.TREASURE, StackManaValueResult.THOPTER}:
+    elif result is StackManaValueResult.ENERGY:
+        if "cr-122-counters" not in mechanics:
+            return ()
+        output = ("counter.producer.fixed_player_effect",)
+    elif result in {StackManaValueResult.TREASURE, StackManaValueResult.THOPTER, StackManaValueResult.OOZE}:
         output = ("token.creation.fixed_definition",)
     elif result is StackManaValueResult.NEXT_MAIN_COLORLESS:
         output = ("mana.production.fixed_resolution", "trigger.placement.apnap")
+    elif result is StackManaValueResult.PROLIFERATE_AT_MOST_THREE:
+        if "proliferate" not in mechanics:
+            return ()
+        output = ("counter.producer.proliferate",)
     else:
         output = ("mana.production.fixed_resolution_choice", "mana.production.variable_resolution_choice",
                   "trigger.placement.apnap")
@@ -140,11 +160,15 @@ class StackCounterSubject(str, Enum):
         return "planeswalker" in types and "jace" in subtypes
 
 
-_RECIPIENT_EFFECTS = frozenset({"draw", "lose_life", "mill", "choose_cards_apnap", "create_token", _CAST_PROHIBITION})
+_RECIPIENT_EFFECTS = frozenset({"draw", "offer_draw", "damage", "lose_life", "mill", "choose_cards_apnap", "create_token", _CAST_PROHIBITION})
 _SECOND_EFFECT = {"draw": "draw", "lose_life": "life"}
 
 
 def _recipient_binding(op, recipient):
+    if op == "damage":
+        return {"target": recipient}
+    if op == "offer_draw":
+        return {"player": recipient, "drawer": recipient}
     if op == "choose_cards_apnap":
         return {"players": [recipient]}
     return {"controller" if op == "create_token" else "player": recipient}
@@ -183,7 +207,18 @@ def _leaf_dependencies(effect, *, recipient):
             effects=({**effect, "player": "$target.0"},), target_schema=STACK_FOLLOWUP_PLAYER_SCHEMA,
             mechanic_ids=("temporary-cast-prohibition", "cr-115-targets"),
         )
-    if op == "draw":
+    if op == "damage":
+        from .damage_capability_shapes import fixed_damage_node_capabilities
+
+        if (set(effect) != {"op", "source", "target", "amount"} or effect["source"] != "$source"
+                or type(effect["amount"]) is not int or effect["amount"] < 1):
+            return ()
+        return fixed_damage_node_capabilities(
+            effects=({**effect, "target": "$target.0"},),
+            target_schema={"zones": ["player"], "categories": ["player"], "count": 1},
+            mechanic_ids=("cr-120-damage", "cr-115-targets"),
+        )
+    if op in ("draw", "offer_draw"):
         return fixed_draw_node_capabilities(effects=(projected,), target_schema=None,
                                             mechanic_ids=("cr-121-drawing-a-card",))
     if op == "mill":
@@ -416,6 +451,8 @@ def stack_counter_followup_node_capabilities(*, effects, target_schema, mechanic
             followups = ()
         else:
             followups, owned = _compiled_followups(effects[0])
+            if followups[0]["op"] in ("damage", "offer_draw") and target_schema != _SPELL_TARGET:
+                return ()
         if len(effects) == 2:
             # A separate printed draw line remains ordered after the bound result.
             extra = thaw_value(effects[1])
@@ -608,11 +645,14 @@ def materialize_stack_counter_followup(effect, *, resolve, snapshot=None, mana_v
     if effect.get("schema_version") == STACK_BOUND_MANA_DELAY_VERSION:
         return _bind_stack_mana_delay(effect, resolve, spell_source_ref)
     if effect.get("schema_version") == STACK_MANA_VALUE_FOLLOWUP_VERSION:
-        _mana_value_followup(effect)
+        result = _mana_value_followup(effect)
         stack = resolve(effect["stack"])
         if type(stack) is not str or not stack or mana_value is None:
             raise ValueError("Mana-value followup requires a revalidated original spell")
-        return {**effect, "stack": stack, "mana_value": mana_value(stack)}
+        bound = {**effect, "stack": stack, "mana_value": mana_value(stack)}
+        if result is StackManaValueResult.CONTROLLER_LIFE:
+            bound["recipient"] = resolve(STACK_TARGET_CONTROLLER)
+        return bound
     if effect.get("schema_version") == STACK_CHARACTERISTIC_FOLLOWUP_VERSION:
         subject, followup, _owned = _characteristic_followup(effect)
         stack = resolve(effect["stack"])
@@ -629,10 +669,18 @@ def materialize_stack_counter_followup(effect, *, resolve, snapshot=None, mana_v
     return {**effect, "stack": stack, "recipient": recipient, "followups": followups}
 
 
-def _stack_mana_value_result(effect):
+def _stack_mana_value_result(effect, active_seats):
     result = _mana_value_followup(effect, bound=True)
     counter = {**_COUNTER, "stack": effect["stack"]}
     amount = effect["mana_value"]
+    if result is StackManaValueResult.CONTROLLER_LIFE:
+        from ..native_rules import native
+
+        return (counter, *native.native_counter_controller_life(amount, effect["recipient"], active_seats))
+    if result is StackManaValueResult.PROLIFERATE_AT_MOST_THREE:
+        from ..native_rules import native
+
+        return (counter, *native.native_counter_mana_value_proliferate(amount))
     if result is StackManaValueResult.DRAW:
         draw = {"op": "draw", "player": "$controller", "count": amount, "private": True}
         return (counter, draw) if amount else (counter,)
@@ -641,6 +689,23 @@ def _stack_mana_value_result(effect):
         from ..mana_value_limit import ManaValueLimitSpec
 
         return counter, BoundedHandCastSpec(ManaValueLimitSpec(amount)).effect()
+    if result is StackManaValueResult.ENERGY:
+        energy = {"op": "place_player_counters", "subjects": "controller", "counter": "energy",
+                  "amount": amount, "source": "$source"}
+        return (counter, energy) if amount else (counter,)
+    if result is StackManaValueResult.OOZE:
+        from ..fixed_token_production import TOKEN_LITERAL_NAME_VERSION_FIELD, fixed_ordinary_token_name
+
+        # One token is still created when the countered spell's mana value is zero.
+        return counter, {
+            "op": "create_token", "controller": "$controller",
+            "name": fixed_ordinary_token_name("Ooze"), "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Creature — Ooze", "colors": ["G"],
+                "power": str(amount), "toughness": str(amount), "keywords": [],
+                TOKEN_LITERAL_NAME_VERSION_FIELD: 1,
+            },
+        }
     if result is StackManaValueResult.TREASURE:
         if amount == 0:
             return (counter,)
@@ -702,7 +767,7 @@ def bound_stack_counter_instructions(effect, *, active_seats):
     if effect.get("schema_version") == STACK_SHARED_TYPE_HAND_CAST_VERSION:
         return _bound_shared_type_hand_cast_instructions(effect)
     if effect.get("schema_version") == STACK_MANA_VALUE_FOLLOWUP_VERSION:
-        return _stack_mana_value_result(effect)
+        return _stack_mana_value_result(effect, active_seats)
     if effect.get("schema_version") == STACK_CHARACTERISTIC_FOLLOWUP_VERSION:
         _subject, result, _owned = _characteristic_followup(effect, bound=True)
         counter = {**_COUNTER, "stack": effect["stack"]}

@@ -19,7 +19,7 @@ from ..compiler.affected_player_sacrifice_templates import (
 )
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..object_predicate import ObjectQueryError, ObjectQuerySpec
+from ..object_predicate import ObjectQueryError, ObjectQuerySpec, object_query_capabilities
 from ..power_sacrifice_model import (
     ATTACK_SACRIFICE_STAT_FIELD, ATTACK_SACRIFICE_STAT_TEMPLATE, validate_attack_sacrifice_stat_effect,
     CONTROLLER_SACRIFICE_LIFE_FIELD, CONTROLLER_SACRIFICE_LIFE_TEMPLATE,
@@ -232,7 +232,10 @@ def greatest_power_sacrifice_runtime_dependencies(program):
     if not _greatest_power_sacrifice_target_is_closed(program.target_schema, spec):
         raise ValueError("Greatest-power sacrifice has the wrong affected target scope")
     event_zone = (program.event, program.active_zone)
-    if spec.mana_value:
+    if spec.greatest_life:
+        if event_zone != ("permanent.enter.self", "battlefield") or len(program.effects) != 1 or program.event_condition:
+            raise ValueError("Maximum sacrifice life requires an unconditional entry trigger")
+    elif spec.mana_value:
         if event_zone != ("resolve", "stack") or len(program.effects) != 1:
             raise ValueError("Greatest mana-value sacrifice requires one closed untargeted spell result")
     elif spec.target_player is not None:
@@ -264,6 +267,7 @@ def _greatest_power_sacrifice_dependencies(spec):
         "zone.change.destination_replacement",
         PUBLIC_QUERY_AMOUNT_CAPABILITY if spec.mana_value else PUBLIC_STAT_AGGREGATE_CAPABILITY,
         *(("condition.history.fixed_public_query",) if spec.lost_life_only else ()),
+        *(("life.change.effect",) if spec.greatest_life else ()),
         *(("target.revalidate_resolution",) if spec.opponent_only else
           ("target.revalidate_resolution", "life.change.effect") if spec.target_player is not None else ()),
     )
@@ -453,6 +457,16 @@ def _ordinary_sacrifice_node_capabilities(effect, target_schema, mechanics):
         *payment_dependencies,
         *((SOURCE_EXCLUDED_SACRIFICE_CAPABILITY,) if excluded else ()),
     }
+    if "permanent_mana_value_max" in effect["predicate"] or effect["predicate"].get("state_predicate") is not None:
+        if (not targeted or excluded or payment_dependencies or effect["count"] != 1
+                or not isinstance(target_schema, Mapping) or target_schema.get("player_relation") != "any"
+                or type(target_schema.get("count")) is not int):
+            return ()
+        dependencies.update(object_query_capabilities(effect["predicate"]))
+        if effect["predicate"].get("state_predicate") is not None:
+            from .permanent_predicate_capability_shapes import PUBLIC_PERMANENT_STATE_CAPABILITY
+
+            dependencies.add(PUBLIC_PERMANENT_STATE_CAPABILITY)
     if targeted:
         if (
             effect.get("target") != "$target.0"

@@ -372,6 +372,8 @@ class StaticSettingCompilerTests(unittest.TestCase):
 
 
 class StaticSettingRuntimeTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+
     def test_actual_owned_commander_setting_cast_matches_owner_across_control_and_replays(self):
         from quorune.zone_transitions import ZoneTransitionOwner
         session=self.session(284090);engine=session.engine;zone_owner=ZoneTransitionOwner(engine)

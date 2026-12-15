@@ -22,7 +22,8 @@ class RandomDiscardHandler:
     capability_dependencies: tuple[str, ...] = (RANDOM_DISCARD_CAPABILITY,)
 
     def lower(self, effect, context):
-        if (set(effect) - {"op", "actor", "players", "count", "reason", "_replacement_selections", BOUND_DISCARD_EFFECT_ORIGIN}
+        if (set(effect) - {"op", "actor", "players", "count", "reason", "_replacement_selections",
+                           "_announced_x", BOUND_DISCARD_EFFECT_ORIGIN}
                 or not {"op", "actor", "players", "count"} <= set(effect)
                 or effect["op"] != self.operation or effect["actor"] != context.actor):
             raise SemanticNodeError("Random discard fields or actor are invalid")
@@ -40,6 +41,7 @@ class RandomDiscardHandler:
         try:
             intent = RandomDiscardIntent(
                 actor=context.actor, players=players, count=effect["count"],
+                announced_x=effect.get("_announced_x"),
                 randomization_key=f"{context.source.stack_ref}|{context.source.instruction_pointer}",
                 reason=str(effect.get("reason") or context.default_reason),
                 replacement_selections=effect.get("_replacement_selections", ()),

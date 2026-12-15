@@ -468,6 +468,44 @@ class CidDualZoneAnthemTests(InheritedNativeFixture, unittest.TestCase):
     def stats(self, game, card):
         return tuple(game.engine._numeric_stat(card.object_id, key) for key in ("power", "toughness"))
 
+    def test_swarmyard_massacre_counts_the_created_squirrels_and_excludes_each_subtype(self):
+        # 608.2c/h and 611.2c: creation happens first and the shrink uses
+        # the current controlled union and affects both sides at resolution.
+        game = self.session(15041730)
+        spell = self.add(game.engine, "Swarmyard Massacre", zone="hand")
+        friendly_changeling = self.add(game.engine, "Universal Automaton", ref="swarmyard-friendly-changeling")
+        enemy_changeling = self.add(game.engine, "Universal Automaton", seat="B", ref="swarmyard-enemy-changeling")
+        friendly_bear = self.add(game.engine, "Grizzly Bears")
+        enemy_body = self.add(game.engine, "Generic Bound Body", seat="C")
+        self.assert_closed(game, spell)
+        self.prepare(game, mana={"C": 3, "B": 2})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[friendly_bear.object_id].zone)
+        self.assertEqual((-1, 3), self.stats(game, enemy_body))
+        self.assertEqual((1, 1), self.stats(game, friendly_changeling))
+        self.assertEqual((1, 1), self.stats(game, enemy_changeling))
+        tokens = tuple(card for card in game.state.cards.values()
+                       if card.is_token and card.zone == "battlefield")
+        self.assertEqual(2, len(tokens))
+        self.assertTrue(all(card.printed_name == "Squirrel Token" for card in tokens))
+        self.assertTrue(all(self.stats(game, card) == (1, 1) for card in tokens))
+        self.replay(game, load=True)
+
+    def test_swarmyard_exclusion_keeps_every_printed_subtype(self):
+        record = self.db.lookup("Swarmyard Massacre", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        spell, = ir.faces[0].nodes
+        _, shrink = spell.effects
+        query = ObjectQuerySpec.from_dict(shrink["predicate"])
+        self.assertEqual({"insect", "rat", "spider", "squirrel"}, set(query.excluded_subtypes))
+        mutant = replace(record, oracle_text=record.oracle_text.replace("isn't an Insect", "isn't an Object"))
+        self.assertNotEqual("exact", compile_oracle_card(mutant, **options).status)
+
     def test_cid_exact_dual_scope_and_missing_anthem_authority_rejection(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.semantic_runtime.quantified_anthems import DUAL_ZONE_SUBTYPE_ANTHEM_CAPABILITY

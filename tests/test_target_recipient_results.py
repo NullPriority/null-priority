@@ -146,6 +146,31 @@ class TargetRecipientModelCompilerTests(unittest.TestCase):
         with patch("quorune.compiler.target_recipient_results.target_recipient_result_template", return_value=None):
             self.assertNotEqual("exact", self.compile(text).status)
 
+    def test_mandatory_creature_or_planeswalker_destroy_investigates_for_its_controller(self):
+        from quorune.fixed_token_production import clue_token_effect
+        from quorune.target_controller_reference import target_controller_reference
+
+        text = "Destroy target creature or planeswalker. Its controller investigates."
+        ir = self.compile(text)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual({"creature", "planeswalker"}, set(node.target_schema["types_any"]))
+        self.assertEqual(1, node.target_schema["count"])
+        self.assertEqual("destroy", node.effects[0]["op"])
+        self.assertEqual({**clue_token_effect(1), "controller": target_controller_reference()}, node.effects[1])
+        self.assertLessEqual(
+            {CAP, "resolution.target_controller_information", "keyword_action.investigate.fixed"},
+            set(node.capability_dependencies),
+        )
+        for variant in (
+            text.replace("Its controller", "Its owner"),
+            text.replace("investigates.", "investigates twice."),
+            text.replace("Destroy target", "Destroy up to one target"),
+            text + " Draw a card.",
+        ):
+            with self.subTest(variant=variant):
+                self.assertNotEqual("exact", self.compile(variant).status)
+
     def test_recipient_compiler_omission_cannot_satisfy_the_original_positive_contract(self):
         with patch('quorune.compiler.target_recipient_results.target_recipient_result_template',return_value=None):
             self.assertNotEqual('exact',self.compile('Destroy target creature. Its owner gains 4 life.').status)
@@ -161,7 +186,10 @@ class TargetRecipientNativeTests(InheritedNativeFixture,unittest.TestCase):
         base=json.loads((ROOT/'tests/fixtures/bound-effect-program-cards.json').read_text(encoding='utf-8'))
         base['cards']=[row for row in base['cards'] if row['name']=='Generic Bound Plains'];base['rulings']=[]
         basic=Path(cls.temporary.name)/'basic.json';basic.write_text(json.dumps(base),encoding='utf-8')
-        build_fixture_database([basic,ROOT/'tests/fixtures/target-recipient-result-cards.json'],path)
+        build_fixture_database([
+            basic, ROOT/'tests/fixtures/target-recipient-result-cards.json',
+            ROOT/'tests/fixtures/fateful-absence-cards.json',
+        ], path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Target recipient results',[DeckEntry('Sliver Hivelord',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
@@ -308,6 +336,48 @@ class TargetRecipientNativeTests(InheritedNativeFixture,unittest.TestCase):
                 self.assertEqual(0 if bounce else 1,len(self.tokens(session,'B')))
                 if not bounce:self.assertEqual('B',self.tokens(session,'B')[0].owner)
                 self.finish(session,private)
+
+    def test_fateful_absence_uses_the_legal_targets_current_or_last_known_controller(self):
+        cases = (
+            ("Grizzly Bears", "control", "graveyard", "B"),
+            ("Jace Beleren", None, "graveyard", "C"),
+            ("Darksteel Myr", None, "battlefield", "C"),
+            ("Grizzly Bears", "bounce", "hand", None),
+        )
+        for index, (name, response_kind, zone, recipient) in enumerate(cases):
+            with self.subTest(name=name, response=response_kind):
+                game = self.session(999080 + index)
+                source = self.add(game.engine, "Fateful Absence", zone="hand")
+                target = self.add(game.engine, name, seat="C")
+                target.owner = "D"
+                if name == "Jace Beleren":
+                    target.counters["loyalty"] = 3
+                response = None
+                if response_kind == "control":
+                    response = self.control_response(game, target)
+                elif response_kind == "bounce":
+                    response = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                    self.add(game.engine, "Island", seat="B")
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 1, "W": 1})
+                self.checkpoint(game)
+                self.cast(game, "A", source, targets=[target.ref])
+                if response is not None:
+                    self.cast(game, "B", response, targets=[target.ref])
+                    self.resolve_top(game)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(zone, game.state.cards[target.object_id].zone)
+                for seat in "ABCD":
+                    tokens = self.tokens(game, seat)
+                    if seat == recipient:
+                        clue, = tokens
+                        self.assertEqual(seat, clue.owner)
+                        self.assertIn("Artifact", game.engine._effective_card_data(clue)["type_line"])
+                        self.assertIn("Clue", game.engine._effective_card_data(clue)["type_line"])
+                    else:
+                        self.assertEqual([], tokens)
+                self.replay(game, load=True)
 
     def test_actual_owner_life_is_distinct_from_caster_original_and_current_controller(self):
         session=self.session(999020);source=self.add(session.engine,"Misfortune's Gain",zone='hand')

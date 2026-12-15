@@ -86,6 +86,30 @@ def resolution_result_is_fixed(effects: Any, mechanic_ids: Any) -> bool:
     return not _DERIVED_RESULT_MECHANICS.intersection(mechanic_ids) and not _contains_derived_result_value(effects)
 
 
+FIXED_RESOLUTION_MANA_MECHANIC = 'fixed-resolution-mana'
+
+
+def spell_mastery_mana_result_is_fixed(condition, effects, mechanic_ids, *, player="$controller"):
+    """Permit the fixed attributed mana result of the resolving player's spell mastery."""
+    expected = FixedPublicStateConditionSpec(
+        FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST, amount=2, schema_version=2,
+        quantity=CharacteristicQuantitySpec(
+            scope=CharacteristicQuantityScope.CONTROLLER_ZONE, schema_version=2,
+            query=ObjectQuerySpec(zones=("graveyard",), types_any=("instant", "sorcery"), token=False),
+        ),
+    )
+    if condition != expected or tuple(mechanic_ids) != (FIXED_RESOLUTION_MANA_MECHANIC,) or len(effects) != 1:
+        return False
+    mana, = effects
+    source = mana.get("source")
+    return (
+        type(source) is str and bool(source)
+        and (source == "$source" if player == "$controller" else not player.startswith("$") and not source.startswith("$"))
+        and type(mana.get("amount")) is int
+        and FrozenMap(mana) == FrozenMap({"op": "mana", "player": player, "color": "B", "amount": 3, "source": source})
+    )
+
+
 def cast_fact_result_is_fixed(effects: Any, mechanic_ids: Any, *, allow_fixed_damage_source: bool=False,
         allow_targeted_damage_source: bool=False) -> bool:
     """An adopted instruction's source attribution is not a result quantity."""
@@ -595,7 +619,10 @@ def validate_resolution_condition_instruction(
         raise ValueError("Resolution conditions require a bounded nonnested effect program")
     fixed=(_conditional_branch_result_is_fixed(nested,effect['mechanic_ids'],effect.get('schema_version'),effect.get('source_binding','$source'))
         if cast_fact or has_otherwise else resolution_result_is_fixed(nested,effect['mechanic_ids']))
-    if not fixed:
+    if not fixed and not (
+        not cast_fact and not has_otherwise
+        and spell_mastery_mana_result_is_fixed(condition, nested, effect["mechanic_ids"], player=effect["player"])
+    ):
         raise ValueError("Derived or source-relative results require a separate binding and timing boundary")
     if has_otherwise:
         if type(effect['schema_version']) is not int:raise ValueError('Conditional branch version must be an exact integer')

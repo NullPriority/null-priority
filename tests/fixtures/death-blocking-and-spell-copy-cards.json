@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Pinned Scryfall Oracle and rulings test subset",
+  "cards": [
+    {
+      "oracle_id": "72e2aa4f-b4b4-42ab-adc0-d0ac09cd5f92",
+      "name": "Guildsworn Prowler",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Tiefling Rogue Assassin",
+      "oracle_text": "Deathtouch\nWhen this creature dies, if it wasn't blocking, draw a card.",
+      "layout": "normal",
+      "cmc": 2.0,
+      "power": "2",
+      "toughness": "1",
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [
+        "Deathtouch"
+      ],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "e3d2df4d-8c79-4391-bc4e-69325958a5be",
+      "name": "Mage Hunter",
+      "mana_cost": "{3}{B}",
+      "type_line": "Creature — Horror",
+      "oracle_text": "Whenever an opponent casts or copies an instant or sorcery spell, they lose 1 life.",
+      "layout": "normal",
+      "cmc": 4.0,
+      "power": "3",
+      "toughness": "4",
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "e3d2df4d-8c79-4391-bc4e-69325958a5be",
+      "published_at": "2021-04-16",
+      "source": "wotc",
+      "comment": "Mage Hunter’s triggered ability will resolve before the spell that caused it to trigger."
+    }
+  ]
+}

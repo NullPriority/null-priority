@@ -62,6 +62,108 @@ class TargetDestructionManaValueTokenTests(InheritedNativeFixture, unittest.Test
         self.assertFalse(result.ok, result.summary)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
+    def test_conditional_followup_reads_the_same_target_after_it_leaves(self):
+        cases = (
+            ("Fading Hope", "hand", "scry", 1),
+            ("Perilous Voyage", "hand", "scry", 2),
+            ("Consuming Ashes", "exile", "surveil", 2),
+            ("Raze to the Ground", "graveyard", "draw", 1),
+            ("Extinguish the Light", "graveyard", "life", 3),
+            ("Seedship Impact", "graveyard", "token", "Lander"),
+            ("Tainted Treats", "graveyard", "token", "Food"),
+            ("Containment Breach", "graveyard", "token", "Pest"),
+            ("Serum Snare", "hand", "proliferate", 1),
+            ("Carnivorous Canopy", "graveyard", "proliferate", 1),
+        )
+        for index, (name, destination, outcome, value) in enumerate(cases):
+            for small in (False, True):
+                with self.subTest(spell=name, small=small):
+                    game = self.session(76350500+index*2+small)
+                    source = self.add(game.engine, name, zone="hand")
+                    creature = outcome in {"life", "scry", "surveil"}
+                    target_name = ("Grizzly Bears" if creature else "Sol Ring") if small else "Obsianus Golem"
+                    victim = self.add(game.engine, target_name, seat="B")
+                    keeper = self.add(game.engine, "Isamaru, Hound of Konda")
+                    keeper.counters["charge"] = 1
+                    self.ready(game, source, victim, mana={"C": 3, "U": 1, "B": 2, "R": 1, "G": 1})
+                    self.cast_for(game, "A", source, [victim.ref])
+                    hand = len(game.state.players["A"].zones["hand"])
+                    game = self.replay(game, load=True)
+                    pending = self.resolve(game)
+                    self.assertEqual(destination, game.state.cards[victim.object_id].zone)
+                    if small and outcome in ("scry", "surveil", "proliferate"):
+                        self.assertEqual(["A"], pending.actors)
+                        prompt = game.packet("pilot:A", full=True)["decision"]["ctx"]
+                        self.assertEqual(outcome, prompt["operation"])
+                        if outcome == "proliferate":
+                            command = {"action_id": "choose", "objects": [keeper.ref]}
+                        else:
+                            cards = list(prompt["legal_actions"][0]["choice_schema"]["legal_refs"])
+                            self.assertEqual(value, len(cards))
+                            command = {"action_id": "choose", "cards": {
+                                "top": cards, "bottom" if outcome == "scry" else "graveyard": [],
+                            }}
+                            for seat in "BCD":
+                                self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+                        self.reject(game, "B", command)
+                        game = self.replay(game, load=True)
+                        accepted = game.act("pilot:A", command)
+                        self.assertTrue(accepted.ok, accepted.summary)
+                        pending = self.resolve(game)
+                    self.assertIsNone(pending)
+                    self.assertEqual(1+int(small and outcome == "proliferate"),
+                                     game.state.cards[keeper.object_id].counters["charge"])
+                    self.assertEqual(hand + int(small and outcome == "draw"), len(game.state.players["A"].zones["hand"]))
+                    self.assertEqual(43 if small and outcome == "life" else 40, game.state.players["A"].life)
+                    tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                    self.assertEqual(int(small and outcome == "token"), len(tokens))
+                    if tokens:
+                        self.assertIn(value, game.engine._effective_card_data(tokens[0])["type_line"])
+                    self.replay(game, load=True)
+
+    def test_threshold_requires_a_legal_target_and_the_pest_keeps_its_death_ability(self):
+        for departed in (True, False):
+            with self.subTest(departed=departed):
+                game = self.session(76350601 + departed)
+                breach = self.add(game.engine, "Containment Breach", zone="hand")
+                victim = self.add(game.engine, "Sol Ring", seat="B")
+                response = self.add(game.engine, "Boomerang", seat="B", zone="hand")
+                removal = self.add(game.engine, "Extinguish the Light", zone="hand")
+                self.ready(game, breach, victim, response, removal, mana={"C": 4, "G": 1, "B": 2})
+                self.cast_for(game, "A", breach, [victim.ref])
+                if departed:
+                    self.cast_for(game, "B", response, [victim.ref])
+                self.assertIsNone(self.resolve(game))
+                tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                self.assertEqual(0 if departed else 1, len(tokens))
+                if not departed:
+                    self.cast_for(game, "A", removal, [tokens[0].ref])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(44, game.state.players["A"].life)
+                self.replay(game, load=True)
+
+    def test_removal_threshold_requires_one_target_and_an_exact_mana_value_comparison(self):
+        from quorune.scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
+
+        original = self.db.lookup("Perilous Voyage", fuzzy=False)
+        for before, after in (("mana value", "power"), ("or less", "or greater"),
+                              ("2 or less", "X or less"), ("scry 2.", "scry 2. Rewrite history."),
+                              ("target nonland", "up to one target nonland")):
+            with self.subTest(after=after):
+                text = original.oracle_text.replace(before, after)
+                self.assertNotEqual(original.oracle_text, text)
+                candidate = compile_oracle_card(replace(original, oracle_text=text),
+                    capability_registry=self.registry, capability_profile=PROFILE)
+                self.assertNotEqual("exact", candidate.status)
+        report, programs = register_card(self.db, self.registry, original.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = programs.programs_for_oracle(original.oracle_id)
+        deps = tuple(key for key in program.capability_dependencies if key != SCALAR_AMOUNT_CAPABILITY)
+        withdrawn = replace(program, capability_dependencies=deps,
+                            capability_closure=self.registry.closure(deps, profile=PROFILE).to_dict())
+        result = bind_semantic_program_runtime(withdrawn, capability_registry=self.registry, profile=PROFILE)
+        self.assertIn("capability:undeclared_runtime_dependency:" + SCALAR_AMOUNT_CAPABILITY, result["blockers"])
+
     def test_paid_artifact_mutation_uses_the_actual_copy_mana_value_through_exile_and_replay(self):
         game = self.session(76350001)
         spell = self.add(game.engine, "Artifact Mutation", zone="hand")

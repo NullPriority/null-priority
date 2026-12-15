@@ -68,8 +68,8 @@ def bind_attached_copy_payment(host, item, raw):
 
 
 def copy_reference_snapshot(host: Any, item: Any, recipe: TokenCopyRecipeSpec, *, target_index=None,
-                            use_phased_lki=False, paid_attachment=False) -> Mapping[str, Any] | None:
-    return TokenCopyReferences.reference(host, item, recipe, target_index, use_phased_lki, paid_attachment)
+                            paid_attachment=False) -> Mapping[str, Any] | None:
+    return TokenCopyReferences.reference(host, item, recipe, target_index, paid_attachment)
 
 
 def pin_copy_characteristic_departures(host: Any, cards: Sequence[Any], *, error_type=TokenCopyRecipeError,

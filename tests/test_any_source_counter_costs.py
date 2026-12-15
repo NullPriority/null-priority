@@ -345,6 +345,7 @@ class AnySourceCounterRuntimeTests(unittest.TestCase):
 
     def test_fresh_original_admission_kills_omitted_any_kind_source_compiler(self):
         method = 'test_seven_originals_close_with_real_distribution_forms_and_preserved_mana_constraints'
-        with patch('quorune.compiler.activated_counter_costs.fixed_any_source_counter_activation', side_effect=lambda ability: ability):
+        with patch('quorune.compiler.activated_counter_costs.fixed_any_source_counter_activation',
+                   side_effect=lambda ability, *, source_name: ability):
             with self.assertRaises(AssertionError):
                 getattr(type(self)(method), method)()

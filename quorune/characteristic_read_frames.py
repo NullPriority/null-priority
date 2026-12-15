@@ -8,7 +8,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Mapping
-from functools import wraps
+from functools import cache, wraps
 from inspect import getattr_static
 from types import GetSetDescriptorType, MemberDescriptorType
 from weakref import WeakKeyDictionary
@@ -31,6 +31,14 @@ class CharacteristicStateView:
 class CharacteristicReadHost:
     original: Any
     state: Any
+
+    @property
+    def semantics(self):
+        return self.original.semantics
+
+    @property
+    def card_db(self):
+        return self.original.card_db
 
     def __getattr__(self,name):
         value=getattr(self.original,name)
@@ -244,12 +252,17 @@ def characteristic_source_rulings_cache(database):
 _REGISTRY_DESCRIPTORS = WeakKeyDictionary()
 
 
+@cache
+def _semantics_module():
+    # Import lazily to avoid the registry / characteristic reader cycle.
+    from . import semantics
+    return semantics
+
+
 def _compiled_descriptor_cache(frame):
     batch = _ORACLE_BATCH.get()
     if batch is not None and getattr(frame.host, "semantics", None) is batch.registry:
-        from .semantics import SemanticRegistry
-
-        if type(batch.registry) is SemanticRegistry:
+        if type(batch.registry) is _semantics_module().SemanticRegistry:
             # The native reader admits immutable descriptor shapes and keys by value.
             # Keep them outside registry snapshots and retire them on program changes.
             identity = batch.registry._oracle_lookup_identity
@@ -303,9 +316,7 @@ def _fragment_descriptor_memo_unobserved(read, decode) -> bool:
     elif (type(frame.host).__getattribute__ is object.__getattribute__
           and getattr_static(frame.host, "semantics", None) is batch.registry
           and getattr_static(type(batch.registry), "__get__", None) is None):
-        from .semantics import SemanticRegistry
-
-        if type(batch.registry) is SemanticRegistry:
+        if type(batch.registry) is _semantics_module().SemanticRegistry:
             retained = _REGISTRY_DESCRIPTORS.get(batch.registry)
             cache = retained[1] if retained is not None and retained[0] is batch.registry._oracle_lookup_identity else None
         else:
@@ -390,7 +401,7 @@ def release_characteristic_reads(host):
 
 
 def _copy_root_read(value, *, deepcopy_compatible=False):
-    if value is None or value is True or value is False or (type(value) is tuple and not value):
+    if value is None or value is True or value is False or type(value) in (str, int, float, bytes) or (type(value) is tuple and not value):
         return value
     if _quorune_rules_native is None:
         raise RuntimeError("Build the native rules extension to copy characteristic snapshots")

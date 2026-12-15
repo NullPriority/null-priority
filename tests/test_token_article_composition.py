@@ -115,9 +115,16 @@ class TokenArticleCompositionTests(unittest.TestCase):
         self.assertEqual((),token_definition_payload_dependencies({**effect,'copy_of':'$source'}))
         promoted=compile_oracle_card(self.db.lookup('Fractal Summoning'),capability_registry=self.registry,capability_profile='commander_review')
         self.assertEqual('exact',promoted.status,promoted.material_residuals)
-        for name in ('Mystic Genesis','Grove of the Guardian'):
-            other=compile_oracle_card(self.db.lookup(name),capability_registry=self.registry,capability_profile='commander_review')
-            self.assertNotEqual('exact',other.status,name);self.assertTrue(other.material_residuals)
+        genesis = self.db.lookup('Mystic Genesis')
+        compiled = compile_oracle_card(genesis, capability_registry=self.registry, capability_profile='commander_review')
+        self.assertEqual('exact', compiled.status, compiled.material_residuals)
+        node, = compiled.faces[0].nodes
+        self.assertEqual(genesis.oracle_text, node.text)
+        self.assertIn('stack.counter.mana_value_followup', node.capability_dependencies)
+        other = compile_oracle_card(self.db.lookup('Grove of the Guardian'),
+                                    capability_registry=self.registry, capability_profile='commander_review')
+        self.assertNotEqual('exact', other.status)
+        self.assertTrue(other.material_residuals)
 
     def test_actual_announced_x_creates_fixed_base_body_including_real_zero_token(self):
         for size in (0,1,3):

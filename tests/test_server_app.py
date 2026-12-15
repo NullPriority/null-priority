@@ -34,7 +34,7 @@ from server.spectator_delay import SpectatorDelayBuffer
 
 class SavedGameLoadConcurrencyTests(unittest.IsolatedAsyncioTestCase):
     async def test_slow_game_does_not_block_another_game_or_duplicate_its_own_actor(self):
-        from unittest.mock import AsyncMock
+        from unittest.mock import AsyncMock, Mock, call
 
         from server.app import ServerRuntime
 
@@ -45,6 +45,7 @@ class SavedGameLoadConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         runtime.resident_commands = ()
         runtime._acquire_game_writer = lambda _: BytesIO()
         runtime.rewinds = SimpleNamespace(public_state=lambda _: None)
+        runtime.priority_policies = SimpleNamespace(restore=Mock(return_value={}))
         runtime._prepared_loop_source = None
         runtime.persistence = None
         runtime.hub = SimpleNamespace(notify=lambda _: None)
@@ -95,6 +96,7 @@ class SavedGameLoadConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                 release.set()
                 first_result, duplicate_result = await asyncio.gather(first, duplicate)
         self.assertIs(first_result, duplicate_result)
+        self.assertCountEqual(runtime.priority_policies.restore.call_args_list, [call("fast", None), call("slow", None)])
         self.assertEqual({}, runtime._game_loads)
 
 
@@ -2145,6 +2147,21 @@ class ServerApplicationTests(unittest.TestCase):
                 projector=StateProjector(database, state), engine=object(),
             )
             subject = lambda ref, face: visible_match_artwork_subject(session, ref, face)
+            card.zone = "library"
+            state.players["A"].zones = {"library": [card.object_id]}
+            self.assertIsNone(subject(card.ref, 0))
+            session.projector.library_top_visibility_resolver = lambda seat, viewer: viewer == "A"
+            self.assertIsNone(visible_match_artwork_subject(session, card.ref, 0, "A"))
+            self.assertIsNone(subject(card.ref, 0))
+            session.projector.library_top_visibility_resolver = lambda seat, viewer: seat == "A"
+            self.assertEqual(MatchArtworkSubject("A", definition.oracle_id, 0), subject(card.ref, 0))
+            self.assertIsNone(subject(card.ref, 1))
+            state.players["A"].zones["library"].append("new-top")
+            self.assertIsNone(subject(card.ref, 0))
+            state.players["A"].zones["library"].pop()
+            session.projector.library_top_visibility_resolver = None
+            self.assertIsNone(subject(card.ref, 0))
+            card.zone = "battlefield"
             self.assertEqual(MatchArtworkSubject("A", definition.oracle_id, 0), subject(card.ref, 0))
             self.assertIsNone(subject(card.ref, 1))
             card.active_face = "Valakut Stoneforge"
@@ -2247,6 +2264,8 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual([(1,), (2,)], versions)
 
     def test_table_settings_are_durable_scope_checked_and_merge_independent_edits(self):
+        from server.table_settings import account_priority_defaults
+
         first, _ = self.guest("Settings pilot A")
         second, _ = self.guest("Settings pilot B")
         first_headers, second_headers = self.auth(first), self.auth(second)
@@ -2264,11 +2283,15 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(200, updated.status_code, updated.text)
         self.assertEqual({"accent": "#ffffff", "background": "#123abc"}, updated.json()["colors"])
         merged = self.client.patch(endpoint, headers=first_headers, json={
-            "guest_id": first_id, "preferences": {"priorityStops": ["draw"], "seatPatterns": True},
+            "guest_id": first_id, "preferences": {"priorityStops": ["draw"], "seatPatterns": True, "holdNewSpells": False,
+                                                "holdNewAbilities": True, "holdTargetedCreatures": False, "holdOpponentAttacks": True},
         })
         self.assertEqual(200, merged.status_code, merged.text)
-        self.assertEqual({"autoPass": False, "handWidth": 41, "priorityStops": ["draw"], "seatPatterns": True},
+        self.assertEqual({"autoPass": False, "handWidth": 41, "priorityStops": ["draw"], "seatPatterns": True,
+                          "holdNewSpells": False, "holdNewAbilities": True, "holdTargetedCreatures": False, "holdOpponentAttacks": True},
                          merged.json()["preferences"])
+        self.assertTrue(account_priority_defaults({"autoPass": True, "holdOpponentAttacks": True}).preserve_empty)
+        self.assertFalse(account_priority_defaults({"autoPass": True, "holdOpponentAttacks": False}).preserve_empty)
 
         wrong_owner = self.client.patch(endpoint, headers=second_headers, json={
             "guest_id": first_id, "preferences": {"autoPass": True},
@@ -2276,7 +2299,8 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(403, wrong_owner.status_code)
         self.assertEqual({"guest_id": second_id, "preferences": None, "colors": None},
                          self.client.get(endpoint, headers=second_headers).json())
-        for bad in ({"handWidth": True}, {"privateDeck": "artifact"}, {"priorityStops": ["unknown"]}, {"seatPatterns": "true"}):
+        for bad in ({"handWidth": True}, {"privateDeck": "artifact"}, {"priorityStops": ["unknown"]}, {"seatPatterns": "true"},
+                    {"holdNewSpells": "true"}, {"holdOpponentAttacks": 1}):
             with self.subTest(bad=bad):
                 invalid = self.client.patch(endpoint, headers=first_headers,
                     json={"guest_id": first_id, "preferences": bad})
@@ -3305,19 +3329,23 @@ class ServerApplicationTests(unittest.TestCase):
         check_url = "/api/v1/me/deck-editor/check"
         request = {"name": draft["name"], "saved_deck_id": revision}
         with patch.object(deck_readiness, "semantic_preflight", wraps=deck_readiness.semantic_preflight) as review:
+            # Background lessons also run preflight while this server is live.
+            def review_count():
+                return sum(call.args[1].name == draft["name"] for call in review.call_args_list)
+
             checked = self.client.post(check_url, headers=auth, json={**draft, "previous_id": revision})
             self.assertEqual(200, checked.status_code, checked.text)
-            self.assertEqual(1, review.call_count)
+            self.assertEqual(1, review_count())
             repeated = self.client.post(check_url, headers=auth, json={**draft, "previous_id": revision})
             self.assertEqual(200, repeated.status_code, repeated.text)
             self.assertEqual(checked.json(), repeated.json())
-            self.assertEqual(1, review.call_count)
+            self.assertEqual(1, review_count())
             submitted = self.client.put(endpoint, headers=auth, json=request)
             self.assertEqual(200, submitted.status_code, submitted.text)
             checked_preflight = checked.json()["preflight"]
             self.assertEqual([], checked_preflight.pop("affected_rows"))
             self.assertEqual(checked_preflight, submitted.json()["preflight"])
-            self.assertEqual(1, review.call_count)
+            self.assertEqual(1, review_count())
             self.assertEqual(404, self.client.post(check_url, headers=self.auth(outsider), json={
                 **draft, "previous_id": revision,
             }).status_code)
@@ -3331,7 +3359,7 @@ class ServerApplicationTests(unittest.TestCase):
                 self.assertTrue(rejected_check.json()["legality_issues"])
                 denied = self.client.put(endpoint, headers=auth, json=request)
             self.assertEqual(409, denied.status_code, denied.text)
-            self.assertEqual(1, review.call_count)
+            self.assertEqual(1, review_count())
 
     def test_checked_saved_workspace_falls_back_for_changes_and_stale_inputs(self):
         import os
@@ -3353,36 +3381,41 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual(status, submitted.status_code, submitted.text)
 
         with patch.object(deck_readiness, "semantic_preflight", wraps=deck_readiness.semantic_preflight) as review:
+            # Ignore unrelated background lesson and room reviews on the same server.
+            def review_count():
+                names = {draft["name"], "Unsaved edit", "Renamed room list"}
+                return sum(call.args[1].name in names for call in review.call_args_list)
+
             edited = {**draft, "name": "Unsaved edit", "previous_id": revision}
             response = self.client.post(check_url, headers=auth, json=edited)
             self.assertEqual(200, response.status_code, response.text)
-            self.assertEqual(1, review.call_count)
+            self.assertEqual(1, review_count())
             submit()
-            self.assertEqual(2, review.call_count)
+            self.assertEqual(2, review_count())
 
             checked = self.client.post(check_url, headers=auth, json={**draft, "previous_id": revision})
             self.assertEqual(200, checked.status_code, checked.text)
-            self.assertEqual(3, review.call_count)
+            self.assertEqual(3, review_count())
             submit()
-            self.assertEqual(3, review.call_count)
+            self.assertEqual(3, review_count())
             submit(name="Renamed room list")
-            self.assertEqual(4, review.call_count)
+            self.assertEqual(4, review_count())
             with patch("server.room_rules.current_runtime_capability_fingerprints",
                        return_value=("changed-registry", "changed-evidence")):
                 submit()
-            self.assertEqual(5, review.call_count)
+            self.assertEqual(5, review_count())
 
             current = self.settings.card_db.stat()
             os.utime(self.settings.card_db, ns=(current.st_atime_ns, current.st_mtime_ns + 2_000_000_000))
             submit()
-            self.assertEqual(6, review.call_count)
+            self.assertEqual(6, review_count())
             checked_stale = self.client.post(check_url, headers=auth, json={**draft, "previous_id": revision})
             self.assertEqual(200, checked_stale.status_code, checked_stale.text)
-            self.assertEqual(7, review.call_count)
+            self.assertEqual(7, review_count())
             successor = self.client.post(save_url, headers=auth, json=edited).json()["deck"]["id"]
             submit(status=404)
             submit(name=edited["name"], saved_id=successor)
-            self.assertEqual(8, review.call_count)
+            self.assertEqual(8, review_count())
 
     def test_library_workspace_share_is_private_read_only_and_revocable(self):
         from server.store import token_hash
@@ -3860,6 +3893,8 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(readiness, owned["deck"]["preflight"])
         self.assertFalse(public["ready"])
         self.assertNotIn("preflight", public["deck"])
+        self.assertFalse(owned["deck"]["coverage_complete"])
+        self.assertNotIn("coverage_complete", public["deck"])
 
     def test_rulings_conflict_saves_a_private_draft_and_blocks_admission(self):
         from unittest.mock import AsyncMock, patch
@@ -4470,6 +4505,32 @@ class ServerApplicationTests(unittest.TestCase):
         own_seat = cleared.json()["room"]["seats"][0]
         self.assertFalse(own_seat["ready"])
         self.assertIsNone(own_seat["deck"])
+
+    def test_active_match_resumes_with_same_pending_choice_after_restart(self):
+        game, seats, _ = self.create_ready_game(player_count=2)
+        url = f"/api/v1/games/{game}"
+        def observe(index):
+            reply = self.client.get(url + "/state?full=true", headers=self.auth(seats[index]))
+            self.assertEqual(reply.status_code, 200)
+            return reply.json()["packet"]
+        def keep(index, packet):
+            decision = packet["decision"]
+            reply = self.client.post(url + "/commands", headers=self.auth(seats[index]), json={
+                "protocol_version": "3.0", "game_id": game, "command_id": f"restart-keep-{index}",
+                "decision_id": decision["id"], "action_id": "keep", "capability": decision["cap"],
+                "expected_view_revision": packet["view_revision"], "choices": {},
+            })
+            self.assertTrue(reply.json()["receipt"]["ok"])
+        keep(0, observe(0))
+        before = observe(1)
+        self.assertTrue(self.client.app.state.runtime.can_restart())
+        self.restart_client()
+        after = observe(1)
+        self.assertEqual(after["decision"]["id"], before["decision"]["id"])
+        self.assertEqual(after["view_revision"], before["view_revision"])
+        self.assertEqual(after["state"], before["state"])
+        keep(1, after)
+        self.assertGreater(observe(0)["view_revision"], after["view_revision"])
 
     def test_persisted_game_reopens_with_its_retained_card_snapshot(self):
         game_id, tokens, _ = self.create_ready_game()
@@ -5120,6 +5181,99 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual({"B": settings}, {seat: value.to_dict() for seat, value in actor.priority_window_holds.items()})
         self.assertEqual(revision, actor.service.session.state.revision)
 
+    def test_priority_policy_acknowledges_exactly_one_same_revision_edit(self):
+        game_id, tokens, _ = self.create_ready_game(player_count=2)
+        url = f"/api/v1/games/{game_id}/priority-holds"
+        own = self.auth(tokens[0])
+        opponent = self.auth(tokens[1])
+        spectator, _ = self.guest("Priority policy spectator")
+        self.assertEqual(200, self.client.post("/api/v1/rooms/watch", headers=self.auth(spectator),
+            json={"invite_code": self.last_ready_invite}).status_code)
+        self.assertEqual(403, self.client.get(url, headers=self.auth(spectator)).status_code)
+        owner_id = self.client.get("/api/v1/me", headers=own).json()["guest"]["guest_id"]
+        prefs_url = "/api/v1/me/table-preferences"
+        defaults = {"autoPass": False, "priorityStops": ["draw"], "seatPriorityStops": {"B": ["end_step"]}}
+        saved = self.client.patch(prefs_url, headers=own, json={"guest_id": owner_id, "preferences": defaults})
+        self.assertEqual(200, saved.status_code, saved.text)
+        first_tab = self.client.get(url, headers=own)
+        self.assertEqual(200, first_tab.status_code, first_tab.text)
+        self.assertEqual("no-store", first_tab.headers["Cache-Control"])
+        self.assertIsNone(first_tab.json()["holds"])
+        self.assertEqual({"steps": ["draw"], "seat_steps": {"B": ["end_step"]}, "preserve_empty": True},
+            first_tab.json()["defaults"])
+        revision = first_tab.json()["policy"]["revision"]
+        self.assertEqual(revision, self.client.get(url, headers=own).json()["policy"]["revision"])
+        actor = self.client.app.state.runtime.manager.get(game_id)
+        state_revision = actor.service.session.state.revision
+        edits = [
+            {"steps": [step], "preserve_empty": False, "policy": {
+                "version": 1, "expected_revision": revision, "request_id": ident * 32,
+            }} for step, ident in [("upkeep", "1"), ("draw", "2")]
+        ]
+        barrier = Barrier(2)
+
+        def submit(edit):
+            barrier.wait(timeout=5)
+            return self.client.put(url, headers=own, json=edit)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            responses = list(executor.map(submit, edits))
+        self.assertEqual([200, 409], sorted(item.status_code for item in responses))
+        winning = next(index for index, item in enumerate(responses) if item.status_code == 200)
+        effective = responses[winning].json()
+        receipt = effective["policy"]
+        self.assertEqual(edits[winning]["steps"], effective["holds"]["steps"])
+        self.assertNotEqual(revision, receipt["revision"])
+        self.assertEqual("A", receipt["seat"])
+        self.assertEqual("match", receipt["enforced_by"])
+        self.assertEqual(["empty_windows"], receipt["scopes"])
+        self.assertEqual(state_revision, receipt["applies_after"]["state_revision"])
+        self.assertEqual(actor.service.session.state.pending_decision.decision_id, receipt["applies_after"]["decision_id"])
+        self.assertEqual(effective, self.client.put(url, headers=own, json=edits[winning]).json())
+        self.assertEqual(409, self.client.put(url, headers=own, json={
+            **edits[winning], "steps": ["cleanup"],
+        }).status_code)
+        self.assertEqual(409, self.client.put(url, headers=opponent, json=edits[winning]).status_code)
+        self.assertIsNone(self.client.get(url, headers=opponent).json()["holds"])
+        self.assertNotIn("decision_id", self.client.get(url, headers=opponent).json()["policy"]["applies_after"])
+        self.assertEqual(state_revision, actor.service.session.state.revision)
+        self.assertEqual({"A": effective["holds"]}, {seat: holds.to_dict() for seat, holds in actor.priority_window_holds.items()})
+        self.assertEqual(defaults, self.client.get(prefs_url, headers=own).json()["preferences"])
+
+        legacy = {"steps": ["end_step"], "preserve_empty": False}
+        response = self.client.put(url, headers=own, json=legacy)
+        self.assertEqual({"holds": legacy}, response.json())
+        self.assertEqual(409, self.client.put(url, headers=own, json={
+            **edits[winning], "policy": {
+                "version": 1, "expected_revision": receipt["revision"], "request_id": "3" * 32,
+            },
+        }).status_code)
+        baseline = self.client.get(url, headers=own).json()["policy"]["revision"]
+        reapplied = {**legacy, "policy": {
+            "version": 1, "expected_revision": baseline, "request_id": "4" * 32,
+        }}
+        reapplied["steps"] = ["cleanup"]
+        runtime = self.client.app.state.runtime
+        with patch.object(runtime.priority_policies, "save", side_effect=sqlite3.OperationalError("injected write failure")):
+            failed = self.client.put(url, headers=own, json=reapplied)
+        self.assertEqual(503, failed.status_code, failed.text)
+        self.assertEqual("priority_policy_unavailable", failed.json()["detail"]["code"])
+        self.assertEqual(baseline, self.client.get(url, headers=own).json()["policy"]["revision"])
+        self.assertEqual(("end_step",), actor.priority_window_holds["A"].steps)
+        before_restart = self.client.put(url, headers=own, json=reapplied)
+        self.assertEqual(200, before_restart.status_code, before_restart.text)
+        self.restart_client()
+        after_restart = self.client.get(url, headers=own)
+        self.assertEqual(200, after_restart.status_code, after_restart.text)
+        self.assertNotEqual(before_restart.json()["policy"]["revision"], after_restart.json()["policy"]["revision"])
+        self.assertEqual({"steps": ["cleanup"], "preserve_empty": False}, after_restart.json()["holds"])
+        self.assertEqual(409, self.client.put(url, headers=own, json=reapplied).status_code)
+        runtime = self.client.app.state.runtime
+        recovered = runtime.manager.get(game_id)
+        self.assertEqual({"steps": ["cleanup"], "preserve_empty": False}, recovered.priority_window_holds["A"].to_dict())
+        conservative = runtime.priority_policies.restore(game_id, "another-timeline")
+        self.assertEqual({"steps": [], "preserve_empty": True}, conservative["A"].to_dict())
+
     def test_bug_report_claims_a_match_report_only_after_the_game_ends(self):
         import io
         import os
@@ -5159,6 +5313,20 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertIn(report["description"], created["body"])
             self.assertNotIn(game_id, created["body"])
             self.assertNotIn("test-token", created["body"])
+            info = json.loads(created["body"].split("```json", 1)[1].split("```", 1)[0])
+            self.assertEqual(info["match"]["seat"], "A")
+            self.assertIn("recent_public_actions", info)
+
+    def test_bug_report_includes_only_recent_public_actions(self):
+        from server.bug_reports import PlayerBugReport, _body
+        report = PlayerBugReport(report_id="c" * 32, title="Test", description="Test submission")
+        public = [{"id": n, "pub": True, "c": "priority.pass", "a": "B", "s": "B passed priority.",
+                   "d": {"hidden": "PRIVATE"}} for n in range(19)]
+        body = _body(report, {"seat":"A", "report_events": [
+            *public, {"pub": False, "s": "PRIVATE"}, {"s": "PRIVATE"}]}, "test")
+        self.assertNotIn("PRIVATE", body)
+        info = json.loads(body.split("```json", 1)[1].split("```", 1)[0])
+        self.assertEqual([row["event"] for row in info["recent_public_actions"]], list(range(3, 19)))
 
     def test_bug_report_reconciles_a_lost_github_reply_without_creating_another_issue(self):
         import io
@@ -5320,6 +5488,51 @@ class ServerApplicationTests(unittest.TestCase):
                 self.assertEqual(packet["view_revision"], game["state_revision"])
                 for other, player in packet["state"]["players"].items():
                     self.assertEqual(other == seat, "hand" in player)
+
+    def test_admin_dashboard_scopes_activity_and_deduplicates_token_totals(self):
+        from server.admin_dashboard import note_presence, record_usage
+
+        owner, _ = self.guest("Dashboard reader")
+        headers = self.auth(owner)
+        store = self.client.app.state.runtime.store
+        actor = store.authenticate(owner)["guest_id"]
+        path = "/api/v1/admin/dashboard"
+        self.assertEqual(403, self.client.get(path, headers=headers).status_code)
+        with store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?,?,?)",
+                       ("operations", "Operations", '["admin.manage_roles"]'))
+            db.execute("INSERT INTO access_grants(guest_id,role_id) VALUES (?,?)", (actor, "operations"))
+        self.assertEqual(403, self.client.get(path, headers=headers).status_code)
+        with store._connection(write=True) as db:
+            db.execute("UPDATE access_roles SET permissions_json=? WHERE role_id='operations'",
+                       ('["admin.manage_roles","account.read"]',))
+        settings = dict(kind="review", model="fixture-model", effort="high", fast=False)
+        for total in (40, 40, 60):
+            record_usage(store, None, "private-thread", {"totalTokens": total, "cachedInputTokens": 30,
+                         "outputTokens": 5}, 14, **settings)
+        self.assertFalse(record_usage(store, None, "private-thread", {"totalTokens": 60}, 0,
+                                      historical=True, **settings))
+        record_usage(store, None, "private-primer", {"totalTokens": 123}, 0, historical=True,
+                     reports=None, kind="primer", model="other", effort="low", fast=None)
+        response = self.client.get(path, headers=headers)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("private, no-store", response.headers["cache-control"])
+        data = response.json()
+        self.assertNotIn("private-thread", response.text)
+        self.assertNotIn(actor, response.text)
+        rows = {r["kind"]: r for r in data["ai_activity"]}
+        self.assertEqual((60, 30, 2, "high"), tuple(rows["review"][k] for k in
+                         ("measured_tokens", "uncached_tokens", "measured_calls", "reasoning_effort")))
+        self.assertIsNone(rows["primer"]["uncached_tokens"])
+        self.assertIsNone(rows["primer"]["ultrafast"])
+        user = next(r for r in data["users"] if r["name"] == "Dashboard reader")
+        self.assertTrue(user["online"])
+        self.assertTrue(user["last_login"])
+        with store._connection(write=True) as db:
+            db.execute("UPDATE dashboard_activity SET last_seen=? WHERE guest_id=?", ("2001-01-01", actor))
+        self.assertEqual(0, self.client.get(path, headers=headers).json()["totals"]["online"])
+        note_presence(store, actor)
+        self.assertEqual(1, self.client.get(path, headers=headers).json()["totals"]["online"])
 
     def test_performance_profiles_capture_real_commands_and_require_administration(self):
         import time
@@ -5918,6 +6131,58 @@ class ServerApplicationTests(unittest.TestCase):
         me = self.client.get("/api/v1/me", headers=self.auth(alice))
         self.assertEqual("Alice", me.json()["guest"]["display_name"])
 
+    def test_websocket_display_text_offer_preserves_tab_auth_and_legacy_delivery(self):
+        from copy import deepcopy
+
+        from quorune.protocol import view_hash
+        from server.projection_text import DISPLAY_TEXT_PROTOCOL
+        from server.request_auth import TAB_PROTOCOL_PREFIX, _tab_cookie_name
+
+        game_id, tokens, _ = self.create_ready_game(player_count=2)
+        tab = "c" * 32
+        selector = TAB_PROTOCOL_PREFIX + tab
+        stream_url = f"/api/v1/games/{game_id}/stream"
+        headers = {"origin": "http://testserver", "cookie": f"{_tab_cookie_name(tab)}={tokens[0]}"}
+        actor = self.client.app.state.runtime.manager.get(game_id)
+        observe = actor.observe
+        text = "Whenever this creature attacks, you gain 1 life. " * 15
+
+        async def observe_repeated_public_text(*args, **kwargs):
+            capture = await observe(*args, **kwargs)
+            if capture["packet"]["mode"] != "full":
+                return capture
+            packet = deepcopy(capture["packet"])
+            battlefield = packet["state"]["players"]["A"]["bf"]
+            battlefield.extend(
+                {"id": ref, "n": "Test token", "tok": 1, "display_v1": {"text_mode": "override", "text": text}}
+                for ref in ("T41", "T42")
+            )
+            packet["view"] = view_hash(packet["state"])
+            return {**capture, "packet": packet}
+
+        frames = []
+        with patch.object(actor, "observe", side_effect=observe_repeated_public_text):
+            for protocols in ([selector], [selector, DISPLAY_TEXT_PROTOCOL]):
+                with self.client.websocket_connect(stream_url, subprotocols=protocols, headers=dict(headers)) as stream:
+                    frame = stream.receive_json()
+                    self.assertEqual(selector, stream.accepted_subprotocol)
+                    self.assertEqual("pilot:A", frame["packet"]["principal"])
+                    self.assertEqual("full", frame["packet"]["mode"])
+                    self.assertIn("hand", frame["packet"]["state"]["players"]["A"])
+                    self.assertNotIn("hand", frame["packet"]["state"]["players"]["B"])
+                    frames.append(frame)
+
+        legacy, negotiated = frames
+        self.assertNotIn("display_texts_v1", legacy)
+        self.assertEqual([text], negotiated["display_texts_v1"])
+        self.assertEqual(legacy["packet"]["view"], negotiated["packet"]["view"])
+        def token_texts(frame):
+            battlefield = frame["packet"]["state"]["players"]["A"]["bf"]
+            return [card["display_v1"]["text"] for card in battlefield[-2:]]
+
+        self.assertEqual([text, text], token_texts(legacy))
+        self.assertEqual([{"text_ref": 0}] * 2, token_texts(negotiated))
+
     def test_websocket_preserves_packet_and_lifecycle_revision_when_a_move_commits(self):
         from quorune import CommandEnvelope
 
@@ -6468,6 +6733,15 @@ class ServerApplicationTests(unittest.TestCase):
             json={**draft, "audience": "public_preview"}).status_code)
         self.assertEqual(422, self.client.post(create, headers=first,
             json={**draft, "consent": False}).status_code)
+        # A terminal command can acknowledge before the derived review has
+        # replaced its manifest. Read a settled record on Windows as well.
+        import time
+        records = self.client.app.state.runtime.records
+        deadline = time.monotonic() + 30
+        while game_id in records.pending_terminal_review_game_ids():
+            if time.monotonic() >= deadline:
+                self.fail("Terminal review did not finish before replay projection")
+            time.sleep(0.05)
         opened = self.client.post(create, headers=first, json=draft)
         self.assertEqual(201, opened.status_code, opened.text)
         clip = opened.json()

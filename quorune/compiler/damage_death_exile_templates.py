@@ -5,6 +5,7 @@ from __future__ import annotations
 from . import regex_working_set as re
 
 from ..damage_death_exile_model import DAMAGE_DEATH_EXILE_FIELD, DAMAGE_DEATH_EXILE_MECHANIC, DamageDeathExileScope
+from ..native_rules import native
 from ..rules.damage_capability_shapes import damage_death_exile_scope_is_closed
 
 
@@ -20,16 +21,23 @@ _TARGETED_FOLLOWUP_SCOPES = {
 
 
 def damage_death_exile_template(text, *, compile_body):
-    match = _FOLLOWUP.fullmatch(text.strip())
-    if match is None:
-        return None
-    template, effects, schema, mechanics = compile_body(match['body'])
+    material = text.strip()
+    match = _FOLLOWUP.fullmatch(material)
+    if match is not None:
+        body = match['body']
+        scope = _TARGETED_FOLLOWUP_SCOPES.get(match['subject'].casefold(), DamageDeathExileScope.DEALT_CREATURES)
+    else:
+        head, separator, tail = material.rpartition('. ')
+        if not separator or not native.DestructionShapes.dealt_permanent_death_exile_text(tail):
+            return None
+        body = head + '.'
+        scope = DamageDeathExileScope.DEALT_PERMANENTS
+    template, effects, schema, mechanics = compile_body(body)
     if template is None or not effects or effects[0].get('op') not in {'damage', 'damage_fixed_set'}:
         return None
     # These intervening instructions cannot move an affected object before SBA.
     if any(effect.get('op') not in {'mana', 'apply_source_characteristics_until_end_of_turn'} for effect in effects[1:]):
         return None
-    scope = _TARGETED_FOLLOWUP_SCOPES.get(match['subject'].casefold(), DamageDeathExileScope.DEALT_CREATURES)
     damage = {**effects[0], DAMAGE_DEATH_EXILE_FIELD: scope.value}
     if not damage_death_exile_scope_is_closed(damage, schema):
         return None

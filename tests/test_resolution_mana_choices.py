@@ -146,6 +146,55 @@ class ResolutionManaChoiceTests(unittest.TestCase):
         option=next((o for o in self.options(s,body) if o['id']=='normal'),None);self.assertIsNotNone(option)
         self.use(s,body,option,{'W':1});self.assertIsNone(self.resolve(s));self.assertEqual(1,s.state.players['A'].mana_pool['U']);self.private_replay(s,private)
 
+    def test_restricted_allocations_apply_to_every_color_and_only_pay_for_dragon_spells(self):
+        from quorune.mana_provenance import mana_provenance_lots
+        from quorune.resolution_mana_model import DRAGON_SPELL_MANA, ResolutionManaChoiceSpec
+
+        for index, name in enumerate(("Sarkhan, Fireblood", "Desolation of Smaug")):
+            with self.subTest(name=name):
+                game = self.session(805090+index)
+                source = self.add(game.engine, name, zone="hand" if index else "battlefield")
+                dragon = self.add(game.engine, "Dragon Hatchling", zone="hand")
+                ring = self.add(game.engine, "Sol Ring", zone="hand")
+                other = self.add(game.engine, "Generic Bound Body", seat="B")
+                self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+                if not index:
+                    source.counters["loyalty"] = 3
+                self.prepare(game, mana={"C": 2, "R": 2} if index else {})
+                self.checkpoint(game)
+                if index:
+                    self.cast(game, "A", source)
+                else:
+                    ability = next(a for a in game.engine._activated_abilities(source)
+                                   if "Add two mana" in a.effect_text)
+                    paid = game.act("pilot:A", {"action_id": f"activate:{source.ref}:{ability.ability_id}", "pay": "auto"})
+                    self.assertTrue(paid.ok, paid.summary)
+                    self.assertEqual(4, game.state.cards[source.object_id].counters["loyalty"])
+                context = self.mana_choice(game)
+                amount = 4 if index else 2
+                self.assertEqual(("combination", amount), (context["selection"], context["amount"]))
+                game = self.replay(game, load=True)
+                self.choose(game, mana={"R": 1, "U": amount-1})
+                self.assertIsNone(self.resolve(game))
+                if index:
+                    self.assertEqual("battlefield", game.state.cards[other.object_id].zone)
+                    self.assertEqual(3, game.state.cards[other.object_id].marked_damage)
+                lots = mana_provenance_lots(game.state.players["A"])
+                self.assertEqual({DRAGON_SPELL_MANA}, {lot.restriction for lot in lots})
+                self.assertEqual(amount, sum(qty for lot in lots for _, qty in lot.bundle))
+                self.priority(game, "A")
+                self.assertFalse(game.act("pilot:A", {"action_id": f"cast:{ring.ref}", "pay": "auto"}).ok)
+                self.cast(game, "A", dragon)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("battlefield", game.state.cards[dragon.object_id].zone)
+                self.assertEqual(amount-2, sum(game.state.players["A"].mana_pool.values()))
+                self.replay(game, load=True)
+        original = ResolutionManaChoiceSpec("combination", 2, spend_restriction=DRAGON_SPELL_MANA).effect()
+        for change in ({"spend_restriction": None}, {"schema_version": 2},
+                       {"amount": True}, {"selection": "one_color"}):
+            with self.assertRaises(ValueError):
+                ResolutionManaChoiceSpec.from_effect({**original, **change})
+
     def test_invalid_partial_unknown_and_colorless_allocations_roll_back(self):
         s=self.session(805030);spell=self.add(s.engine,'Manamorphose',zone='hand');drawn=self.top(s,'Sol Ring','rejected-top')
         private=self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')

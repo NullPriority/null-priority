@@ -36,6 +36,8 @@ _COLORS = {
 
 
 def _hand_entry_query(subject: str) -> ObjectQuerySpec | None:
+    from _quorune_rules_native import native_private_hand_entry_permanent_subject
+
     normalized = " ".join(subject.casefold().split())
     fields: dict[str, Any] = {"zones": ("hand",)}
     if normalized == "land":
@@ -79,6 +81,8 @@ def _hand_entry_query(subject: str) -> ObjectQuerySpec | None:
                 )
             )
             fields.update(types_all=("creature",), colors_any=values)
+        elif native_private_hand_entry_permanent_subject(normalized):
+            fields["types_any"] = _PERMANENT_TYPES
         elif normalized == "minotaur permanent":
             fields.update(
                 types_any=_PERMANENT_TYPES,
@@ -164,6 +168,32 @@ def fixed_private_hand_entry_effect_template(
         )
         if query is not None
         else None
+    )
+
+
+def conditional_enchantment_hand_entry_result(binding, body, *, card_name):
+    from ..hand_entry_queries import creature_or_land_hand_entry_query_descriptor
+    from ..native_rules import native
+    from ..resolution_conditions import RESOLUTION_CONDITION_MECHANIC, RESOLUTION_CONDITION_OPERATION
+    from .public_state_queries import fixed_public_state_condition
+
+    if (binding.variant != "constellation_controlled_enchantment"
+            or (binding.event.value, binding.active_zone) != ("permanent.enter", "battlefield")
+            or body != binding.body or not native.OutcomeTemplates.enchantment_count_hand_entry_text(body)):
+        return None
+    condition = fixed_public_state_condition("you control six or more enchantments", source_name=card_name)
+    if condition is None:
+        return None
+    land = FixedPrivateHandEntryTemplate(ObjectQuerySpec(zones=("hand",), types_all=("land",)), tapped=True)
+    either = FixedPrivateHandEntryTemplate(creature_or_land_hand_entry_query_descriptor(), tapped=True)
+    effect = {
+        "op": RESOLUTION_CONDITION_OPERATION, "schema_version": 3, "player": "$controller",
+        "condition": condition.to_dict(), "effects": list(either.effects), "mechanic_ids": list(either.mechanics),
+        "otherwise_effects": list(land.effects), "otherwise_mechanic_ids": list(land.mechanics),
+        "prefix_mechanic_ids": [],
+    }
+    return "conditional-enchantment-count-hand-entry-v1", (effect,), None, (
+        RESOLUTION_CONDITION_MECHANIC, *land.mechanics,
     )
 
 

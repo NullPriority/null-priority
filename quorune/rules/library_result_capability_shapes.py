@@ -192,6 +192,9 @@ def library_result_payload_dependencies(value):
         is_paid_artifact_search, paid_sacrifice_search_capability, validate_paid_artifact_search_effect,
     )
 
+    from .search_source_counter import payload_dependencies as search_counter_payload
+    if counter_search := search_counter_payload(value):
+        return counter_search
     if dragon_search := dragon_graveyard_copy_search_payload_dependencies(value):
         return dragon_search
     if is_paid_artifact_search(value):

@@ -6,6 +6,7 @@ import hashlib
 from typing import Any, Iterable, Literal, Mapping
 
 from ..carddb import CardDatabase, CardRecord
+from ..compiler.ir_model import OracleResidual
 from ..compiler.program_generation import (
     _generated_programs_from_ir,
     rulings_source_hash,
@@ -437,11 +438,11 @@ def _compile_card_program_from_ir(
     abilities = _bind_program_faces(
         (*programs.values(), *card_form_programs), faces
     )
-    residuals = [
-        {"face_id": face.face_id, **residual.to_dict()}
+    residuals = _source_residual_rows(
+        (face.face_id, residual)
         for face in ir.faces
         for residual in face.residuals
-    ]
+    )
     for face in ir.faces:
         spell_nodes = tuple(node for node in face.nodes if node.kind == 'spell_ability' and node.lowerable)
         if not spell_nodes or any(program.ability_id == 'spell:' + face.face_id for program in programs.values()):
@@ -630,6 +631,37 @@ def card_program_from_semantic_programs(
                 }
             ),
         },
+    )
+
+
+def _source_residual_rows(
+    residuals: Iterable[tuple[str, OracleResidual]],
+) -> list[dict[str, Any]]:
+    return [{"face_id": face_id, **residual.to_dict()} for face_id, residual in residuals]
+
+
+def with_checked_source_residuals(
+    program: CardProgram, residuals: Iterable[tuple[str, OracleResidual]],
+) -> CardProgram:
+    """Carry preflight's proven source gaps into the assessed program."""
+    checked = _source_residual_rows(residuals)
+    if not checked:
+        return program
+    checked_slots = {(value["face_id"], value["residual_id"]) for value in checked}
+    return CardProgram.create(
+        compiler_version=program.compiler_version,
+        oracle_id=program.oracle_id,
+        card_name=program.card_name,
+        faces=program.faces,
+        oracle_source_hash=program.oracle_source_hash,
+        rulings_source_hash=program.rulings_source_hash,
+        abilities=program.abilities,
+        residuals=(
+            *checked,
+            *(value for value in program.residuals
+              if (value.get("face_id"), value.get("residual_id")) not in checked_slots),
+        ),
+        provenance=program.provenance,
     )
 
 

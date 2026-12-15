@@ -43,6 +43,10 @@ from .spectator_admission import (
     approved_spectator_games, has_approved_spectator_admission, initialize_spectator_admission,
     public_watch_target,
 )
+from .room_codex_backfill import (
+    claim_lobby_seat, has_backfills, initialize_codex_backfills, place_prepared_codex,
+    restore_codex_backfill, seat_for_join,
+)
 from .spectator_delay import initialize_spectator_delay
 from .spectator_share import clear_game_spectator_shares, initialize_spectator_share
 from .store_errors import RoomJoinNeedsApproval, StoreConflict, StoreForbidden, StoreNotFound
@@ -176,6 +180,7 @@ class ServerStore(DeckLibraryStore):
         initialize_sqlite(self.path)
         with self._connection(write=True) as connection:
             initialize_lobby_lifecycle(connection)
+            initialize_codex_backfills(connection)
             initialize_spectator_admission(connection)
             initialize_spectator_share(connection)
             initialize_decision_bookmarks(connection)
@@ -598,31 +603,33 @@ class ServerStore(DeckLibraryStore):
                 raise StoreConflict("Room is no longer open")
             if is_room_banned(connection, room_id, guest_id):
                 raise StoreForbidden(BANNED_MESSAGE)
-            occupied = connection.execute(
-                "SELECT guest_id FROM room_seats WHERE room_id = ? AND seat = ?",
-                (room_id, seat),
-            ).fetchone()
-            if occupied is None:
-                raise StoreNotFound("Seat not found")
-            if occupied["guest_id"] not in (None, guest_id):
-                raise StoreConflict(f"Seat {seat} is occupied")
             existing = connection.execute(
                 "SELECT seat FROM room_seats WHERE room_id = ? AND guest_id = ?",
                 (room_id, guest_id),
             ).fetchone()
-            if existing is not None and existing["seat"] != seat:
-                raise StoreConflict("Guest already occupies another seat")
+            if existing is not None:
+                if existing["seat"] != seat and not has_backfills(connection, room_id):
+                    raise StoreConflict("Guest already occupies another seat")
+                seat = str(existing["seat"])
+            else:
+                target = seat_for_join(connection, room_id, seat)
+                if target is None:
+                    if has_backfills(connection, room_id):
+                        raise StoreConflict("This room has no open seats.")
+                    raise StoreNotFound("Seat not found")
+                if not target["available"]:
+                    raise StoreConflict(f"Seat {seat} is occupied")
+                seat = str(target["seat"])
             admitted = existing is not None or can_request_seat(connection, room_id, guest_id)
             if admitted:
                 connection.execute("""
                     INSERT INTO room_members(room_id, guest_id, joined_at) VALUES (?, ?, ?)
                     ON CONFLICT(room_id, guest_id) DO UPDATE SET spectator = 0
                 """, (room_id, guest_id, now))
-                connection.execute("UPDATE room_seats SET guest_id = ? WHERE room_id = ? AND seat = ?",
-                                   (guest_id, room_id, seat))
-                connection.execute("UPDATE rooms SET updated_at = ? WHERE room_id = ?", (now, room_id))
                 if existing is None:
+                    claim_lobby_seat(connection, room_id, seat, guest_id)
                     record_admitted(connection, room_id, guest_id)
+                connection.execute("UPDATE rooms SET updated_at = ? WHERE room_id = ?", (now, room_id))
         if not admitted:
             raise RoomJoinNeedsApproval("Room re-entry requires host approval")
         return self.room(room_id, guest_id)
@@ -731,6 +738,7 @@ class ServerStore(DeckLibraryStore):
                 connection.execute("DELETE FROM guest_sessions WHERE guest_id = ?", (target["guest_id"],))
             else:
                 record_removed(connection, room_id, target["guest_id"])
+                self._restore_lobby_backfill(connection, room_id, seat, owner_guest_id)
             connection.execute(
                 "UPDATE rooms SET updated_at = ? WHERE room_id = ?",
                 (utc_now(), room_id),
@@ -773,7 +781,7 @@ class ServerStore(DeckLibraryStore):
             if room["status"] != "open":
                 raise StoreConflict("A player cannot leave after game start")
             target = connection.execute(
-                "SELECT deck_id FROM room_seats WHERE room_id = ? AND guest_id = ?",
+                "SELECT seat FROM room_seats WHERE room_id = ? AND guest_id = ?",
                 (room_id, guest_id),
             ).fetchone()
             if target is None:
@@ -787,6 +795,7 @@ class ServerStore(DeckLibraryStore):
                 (room_id, guest_id),
             )
             record_voluntary_departure(connection, room_id, guest_id)
+            self._restore_lobby_backfill(connection, room_id, target["seat"], room["owner_guest_id"])
             connection.execute(
                 "UPDATE rooms SET updated_at = ? WHERE room_id = ?",
                 (utc_now(), room_id),
@@ -1415,8 +1424,10 @@ class ServerStore(DeckLibraryStore):
         self, room_id: str, owner_guest_id: str, seat: str, config: CodexSeatConfig,
         deck: DeckDefinition, *, fingerprint: str, preflight: dict[str, Any],
         replace_own_seat: bool = False, source_deck_id: str | None = None,
-        token: str | None = None,
+        token: str | None = None, backfill: bool = False,
     ) -> str:
+        if backfill and (token is None or replace_own_seat or source_deck_id is None or has_integrity_blocker(preflight)):
+            raise StoreForbidden("A replaceable Codex seat requires the host's permission and a reviewed saved deck.")
         now = utc_now()
         guest_id, deck_id = uuid.uuid4().hex, uuid.uuid4().hex
         with self._connection(write=True) as connection:
@@ -1443,8 +1454,14 @@ class ServerStore(DeckLibraryStore):
                     (room_id, owner_guest_id),
                 ).rowcount:
                     raise StoreConflict("You can only hand your own occupied seat to Codex.")
-            elif target["guest_id"] is not None:
+            elif target["guest_id"] is not None and (not backfill or target["guest_id"] == owner_guest_id or connection.execute(
+                "SELECT 1 FROM room_codex_seats WHERE room_id = ? AND seat = ?", (room_id, seat),
+            ).fetchone()):
                 raise StoreConflict(f"Seat {seat} is already occupied")
+            if backfill and connection.execute(
+                "SELECT 1 FROM room_codex_backfills WHERE room_id = ? AND seat = ?", (room_id, seat),
+            ).fetchone():
+                raise StoreConflict(f"Seat {seat} already has a Codex player for vacancies")
             if source_deck_id is not None and not connection.execute(
                 """
                 SELECT 1 FROM decks WHERE deck_id = ? AND owner_guest_id = ?
@@ -1472,18 +1489,9 @@ class ServerStore(DeckLibraryStore):
                 (deck_id, guest_id, deck.name, fingerprint, json.dumps(deck.to_dict(), sort_keys=True),
                  json.dumps(preflight, sort_keys=True), now),
             )
-            connection.execute(
-                """
-                INSERT INTO room_codex_seats(room_id, seat, model, reasoning_effort, ultrafast,
-                                             call_limit, instructions, ultrafast_available, source_deck_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (room_id, seat, config.model, config.reasoning_effort, int(config.ultrafast),
-                 config.call_limit, config.instructions, int(config.ultrafast_available), source_deck_id),
-            )
-            connection.execute(
-                "UPDATE room_seats SET guest_id = ?, deck_id = ?, ready = ? WHERE room_id = ? AND seat = ?",
-                (guest_id, deck_id, int(not has_integrity_blocker(preflight)), room_id, seat),
+            place_prepared_codex(
+                connection, room_id, seat, guest_id, deck_id, config, source_deck_id,
+                ready=not has_integrity_blocker(preflight), backfill=backfill,
             )
             connection.execute("UPDATE rooms SET updated_at = ? WHERE room_id = ?", (now, room_id))
         return deck_id
@@ -1492,6 +1500,17 @@ class ServerStore(DeckLibraryStore):
         with self._connection() as connection:
             game = connection.execute("SELECT room_id FROM games WHERE game_id = ?", (game_id,)).fetchone()
             return _read_codex_seats(connection, game["room_id"]) if game else {}
+
+    def _restore_lobby_backfill(
+        self, connection: sqlite3.Connection, room_id: str, seat: str, owner: str,
+    ) -> None:
+        if not has_backfills(connection, room_id):
+            return
+        try:
+            self._require_codex_permission(connection, owner)
+        except StoreForbidden:
+            return
+        restore_codex_backfill(connection, room_id, seat)
 
     def _require_codex_permission(self, connection: sqlite3.Connection, owner: str) -> None:
         from .permissions import effective_permissions
@@ -1525,16 +1544,8 @@ class ServerStore(DeckLibraryStore):
                 """, (game_id,)).fetchone()
                 if owner is None or "match.codex" not in effective_permissions(connection, self, owner[0]):
                     return None
-            row = connection.execute(
-                """
-                UPDATE room_codex_seats SET calls_used = calls_used + 1
-                WHERE room_id = (SELECT room_id FROM games WHERE game_id = ? AND status = 'active')
-                  AND seat = ?
-                RETURNING thread_id, calls_used, ultrafast, thread_generation
-                """,
-                (game_id, seat),
-            ).fetchone()
-            return (row["thread_id"], row["calls_used"], bool(row["ultrafast"]), row["thread_generation"]) if row else None
+            from .admin_dashboard import reserve_pilot_turn
+            return reserve_pilot_turn(connection, game_id, seat)
 
     def rotate_paused_codex_threads(self, game_id: str) -> None:
         with self._connection(write=True) as connection:
@@ -1609,7 +1620,7 @@ class ServerStore(DeckLibraryStore):
             )
 
     def remember_codex_thread(
-        self, game_id: str, seat: str, thread_id: str, used_count: int, generation: int,
+        self, game_id: str, seat: str, thread_id: str, used_count: int, generation: int, *, bind_if_missing: bool = True,
     ) -> None:
         # The usual result verifies an existing binding. An unchanged thread does
         # not need to wait for unrelated writes to the shared control database.
@@ -1622,10 +1633,10 @@ class ServerStore(DeckLibraryStore):
                 """,
                 (game_id, seat, used_count, generation),
             ).fetchone()
-        if bound is None or bound["thread_id"] not in (None, thread_id):
-            raise StoreConflict("Codex changed its assigned seat session")
-        if bound["thread_id"] == thread_id:
+        if bound is not None and bound["thread_id"] == thread_id:
             return
+        if not bind_if_missing or bound is None or bound["thread_id"] is not None:
+            raise StoreConflict("Codex changed its assigned seat session")
 
         # The first result still binds the thread in a conditional transaction,
         # including when a different runner changed the reservation after the read.

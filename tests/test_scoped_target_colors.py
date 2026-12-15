@@ -71,7 +71,10 @@ class ScopedColorNativeTests(InheritedNativeFixture,unittest.TestCase):
     def setUpClass(cls):
         names={*NAMES,'Sliver Hivelord','Generic Bound Plains','Grizzly Bears','Counterspell','Fusion Elemental',
             'Dragonfire Blade','Thoughtlace','Unsummon','Island','Forest','Fervor','Ornithopter','Boreal Elemental','Incite'}
+        names.update({"Tidal Visionary", "Distorting Lens", "Blind Seer", "Illusion // Reality",
+                      "Sisay's Ingenuity", "Alchor's Tomb"})
         paths=(*compact_ci_fixture_paths(root=ROOT),ROOT/'tests/fixtures/bound-effect-program-cards.json',
+            ROOT/'tests/fixtures/target-choice-color-cards.json',
             ROOT/'tests/fixtures/temporary-target-interaction-cards.json')
         docs=[read_card_fixture(p) for p in paths]
         cards={r['name']:r for d in docs for r in d['cards'] if r['name'] in names};assert set(cards)==names,names-set(cards)
@@ -104,6 +107,46 @@ class ScopedColorNativeTests(InheritedNativeFixture,unittest.TestCase):
         row=next(r for r in rows if r['id'].startswith('activate:'+source.ref+':') and (ability_id is None or r['id'].endswith(':'+ability_id)))
         command={'action_id':row['id'],'targets':[target],'pay':'auto'};self.reject(s,'B',command)
         result=s.act('pilot:A',command);self.assertTrue(result.ok,result.summary)
+
+    def test_choose_target_color_on_resolution_and_preserve_the_declared_duration(self):
+        for index, name in enumerate(("Tidal Visionary", "Distorting Lens", "Blind Seer", "Illusion // Reality",
+                                      "Sisay's Ingenuity", "Alchor's Tomb")):
+            with self.subTest(name=name):
+                spell = index in (3, 4)
+                game = self.session(2021950+index)
+                source = self.add(game.engine, name, zone="hand" if spell else "battlefield")
+                source.acquired_control_turn_count = -1
+                body = self.add(game.engine, "Grizzly Bears")
+                private = self.add(game.engine, "Counterspell", seat="C", zone="hand")
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 6, "U": 4})
+                self.checkpoint(game)
+                if index == 3:
+                    actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    offers = [a for a in actions if a["id"] in (f"cast:{source.ref}", f"cast:{source.ref}:face:Illusion")]
+                    self.assertEqual(1, len(offers), [a["id"] for a in actions])
+                    result = game.act("pilot:A", {"action_id": offers[0]["id"], "targets": [body.ref], "pay": "auto"})
+                    self.assertTrue(result.ok, result.summary)
+                elif index == 4:
+                    self.cast(game, "A", source, [body.ref])
+                    self.assertIsNone(self.resolve(game))
+                    self.activate(game, body, body.ref)
+                else:
+                    self.activate(game, source, body.ref)
+                self.assertEqual({"G"}, self.colors(game, body))
+                decision = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+                selected = "WUBRWR"[index]
+                self.reject(game, "B", {"action_id": "choose", "choice": selected})
+                self.reject(game, "A", {"action_id": "choose", "choice": "C"})
+                game = self.replay(game, load=True)
+                result = game.act("pilot:A", {"action_id": "choose", "choice": selected})
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual({selected}, self.colors(game, body))
+                self.finish_turn(game)
+                self.assertEqual({selected} if index == 5 else {"G"}, self.colors(game, body))
+                self.finish(game, private)
 
     def test_originals_bind_normally_and_color_authority_cannot_be_removed_with_labels(self):
         for name in NAMES:

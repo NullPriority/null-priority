@@ -130,6 +130,26 @@ def committed_milled_creature_token_template(text):
 
 def committed_mill_card_template(text):
     normalized = " ".join(text.split()).casefold()
+    if normalized.startswith("mill ") and normalized.endswith(" life."):
+        body, separator, tail = normalized.partition(". you gain ")
+        if separator and tail in {"1 life.", "2 life."}:
+            from ..rules.closed_effect_program_shapes import CLOSED_EFFECT_PROGRAM_MECHANIC
+
+            if result := committed_mill_card_template(body + "."):
+                first = result[1][0]
+                if first.get("followup", {}).get("selector") == "permanent":
+                    life = {"op": "life", "player": "$controller", "delta": int(tail[0])}
+                    return ("mill-filtered-hand-then-life-v1", (first, life), None,
+                            (CLOSED_EFFECT_PROGRAM_MECHANIC, MILL_MECHANIC_ID, "cr-119-life"))
+    if normalized.startswith("mill ") and normalized.endswith("your hand."):
+        from _quorune_rules_native import ScopedCommittedMill
+
+        if matched := ScopedCommittedMill.filtered_hand(normalized):
+            from ..rules.milled_creature_land_to_hand import FilteredMillHandChoice
+
+            count, minimum, maximum, selector = matched
+            result = FilteredMillHandChoice(count=count, minimum=minimum, maximum=maximum, selector=selector)
+            return "mill-filtered-public-hand-choice-v1", (result.effect(),), None, (MILL_MECHANIC_ID,)
     paid = re.fullmatch(
         rf"mill (?P<count>{_MILL_COUNT_PATTERN}) (?P<card_word>cards?)\. then you may pay "
         r"\{(?P<generic>[1-9][0-9]?)\} and (?P<life>[1-9][0-9]?) life\. "
@@ -264,12 +284,10 @@ def event_recipient_mill_result(binding,body,*,compile_fixed,source_name):
     elif subject == 'defending player':
         from .event_player_results import _event_player
         player=_event_player(binding,'defending player')
-    elif binding.event.value in {'damage.dealt','damage.dealt.self'}:
-        def guarantees_player(condition):
-            return isinstance(condition,Mapping) and (condition=={'field':'target_kind','op':'eq','value':'player'}
-                or any(guarantees_player(child) for child in condition.get('all',())))
-        if guarantees_player(binding.event_condition):player='$context.target'
     elif binding.event.value=='spell.cast':player='$context.player'
+    else:
+        from ..native_rules import native
+        player = native.DamageEventBindings.player_recipient(binding.event.value, binding.event_condition)
     if player is None:return None
     amount = match["body"]
     if re.match(r"^half\b", amount, re.IGNORECASE):

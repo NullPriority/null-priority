@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Iterable, Protocol
 
 
+RED_NONCOMBAT_MARKER = "history:red_noncombat"
 COMBAT_DAMAGE_HISTORY_MARKER = "history:combat"
 COMMANDER_DAMAGE_HISTORY_MARKER = "history:commander"
 
@@ -30,6 +31,10 @@ def record_damage_turn_history(
 ) -> None:
     """Record one committed positive damage result and its source snapshot."""
 
+    from .rules.source_power_damage_floor import HANDLER
+    # Retain this additional fact only for registries consuming the paired damage history.
+    track_red = (not event.combat and "R" in getattr(event, "source_colors", ())
+                 and getattr(host, "semantics", None) is not None and host.semantics.programs_for_handler(HANDLER))
     host._record_turn_history(
         "player_damaged" if event.target_kind == "player" else "permanent_damaged",
         actor=event.source_controller,
@@ -40,6 +45,7 @@ def record_damage_turn_history(
         types=(
             *event.source_types,
             *event.source_subtypes,
+            *((RED_NONCOMBAT_MARKER,) if track_red else ()),
             *((COMBAT_DAMAGE_HISTORY_MARKER,) if event.combat else ()),
             *(
                 (COMMANDER_DAMAGE_HISTORY_MARKER,)
@@ -51,13 +57,25 @@ def record_damage_turn_history(
     )
 
 
+def red_noncombat_damage(state, controller):
+    history = state.turn_history
+    if history is None or history.schema_version != 1 or history.turn_sequence != state.turn_sequence:
+        return None
+    return sum(event.amount for event in history.events
+               if event.kind in {"player_damaged", "permanent_damaged"} and event.actor == controller
+               and RED_NONCOMBAT_MARKER in event.types and COMBAT_DAMAGE_HISTORY_MARKER not in event.types)
+
+
 def committed_damage_to_player_this_turn(state: Any, recipient: str) -> int | None:
     """Sum the actual final damage results for one current-turn recipient."""
     history = state.turn_history
     if history is None or history.schema_version != 1 or history.turn_sequence != state.turn_sequence:
         return None
-    return sum(event.amount for event in history.events
-               if event.kind == "player_damaged" and event.target == recipient)
+    from .native_rules import native
+
+    return native.native_committed_player_damage_total(
+        recipient, [(event.kind, event.target, event.amount) for event in history.events],
+    )
 
 
 def players_dealt_combat_damage_by_this_turn(state: Any, source_incarnation: str) -> tuple[str, ...]:

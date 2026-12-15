@@ -243,6 +243,17 @@ fn characteristic<'py>(
     source_event: bool,
 ) -> Optional<'py> {
     let py = rules.py;
+    if event == Some("creature.dies")
+        && value.eq_ignore_ascii_case("the power of the creature that died")
+        && body.eq_ignore_ascii_case("put X +1/+1 counters on target creature you control")
+    {
+        // The new target receives counters. Its own power is irrelevant to X.
+        return Ok(Some(scalar_spec(
+            py,
+            "EVENT_OBJECT",
+            Some(&fields!(py, "characteristic" => "power")),
+        )?));
+    }
     let source_value = string(py, value);
     let hand = call(
         py,
@@ -747,6 +758,26 @@ fn parse_amount<'py>(
         return Ok(optional(aggregate)
             .map(|producer| ParsedAmount::counted("Draw X cards.".into(), producer, 1)));
     }
+    if rules.is_full(
+        concat!(
+            "This creature deals damage equal to the number of Goblins that entered ",
+            "the battlefield under your control this turn to any target[.]"
+        ),
+        text,
+    )? {
+        let query = call(
+            py,
+            HISTORY_MODEL,
+            "controlled_subtype_entry_query",
+            ("goblin",),
+            None,
+        )?;
+        return Ok(Some(ParsedAmount::counted(
+            "This creature deals X damage to any target.".into(),
+            history_count_spec(py, query)?,
+            1,
+        )));
+    }
     if let Some(counted) = counted_history(rules, text)? {
         return Ok(Some(counted));
     }
@@ -795,10 +826,11 @@ fn parse_amount<'py>(
             false,
         )));
     }
-    if let Some(each) = rules.full(concat!(r"(?P<head>Draw a card|(?:You |Target player |Target opponent )?gain 1 life|Create (?:a|one) .+? token) ",
+    if let Some(each) = rules.full(concat!(r"(?P<head>Draw a card|Each player draws a card|(?:You |Target player |Target opponent )?gain 1 life|Create (?:a|one) .+? token) ",
         r"for each (?P<counter>[A-Za-z0-9+/-]+) counters? on (?P<reference>.+?)\."), text)? {
         let head = group(&each, "head")?;
         let body = rules.sub(r"^Draw a card$", "Draw X cards", &head, 0)?;
+        let body = rules.sub(r"^Each player draws a card$", "Each player draws X cards", &body, 0)?;
         let body = rules.sub(r"\bgain 1 life\b", "gain X life", &body, 0)?;
         let body = rules.sub(r"^Create (?:a|one) (.+) token$", r"Create X \1 tokens", &body, 0)? + ".";
         let quantity = format!("the number of {} counters on {}", group(&each, "counter")?, group(&each, "reference")?);
@@ -1735,6 +1767,17 @@ fn compile_trigger_scalar<'py>(
     {
         text = rules.sub(r"\bits mana value\b", "that spell's mana value", &text, 0)?;
     }
+    if trimmed
+        .to_ascii_lowercase()
+        .contains("the power of the creature that died")
+        && !context.is(
+            "creature.dies",
+            "creature:source_controller:including_source:any_object",
+            "battlefield",
+        )
+    {
+        return Ok(None);
+    }
     let mut event = Some(context.event.as_str());
     if attr(
         py,
@@ -2275,6 +2318,14 @@ pub(crate) struct ScalarEffectAmountCompiler;
 
 #[pymethods]
 impl ScalarEffectAmountCompiler {
+    #[staticmethod]
+    fn paid_creature_toughness_food_text(text: &str) -> bool {
+        text.eq_ignore_ascii_case(concat!(
+            "Create a Food token. If the sacrificed creature's toughness was 4 or greater, ",
+            "create two Food tokens instead."
+        ))
+    }
+
     #[staticmethod]
     fn history_terms(py: Python<'_>) -> PyResult<Bound<'_, PyDict>> {
         let terms = PyDict::new(py);

@@ -19,6 +19,7 @@ from .triggered_mana_model import (
     FIXED_TRIGGERED_MANA_EVENT,
     LAND_MANA_TAP_EVENT,
     MANA_LAND_SUBTYPES,
+    NONLAND_MANA_SUBJECT,
     SOURCE_CHOSEN_TRIGGERED_MANA_CAPABILITY,
     SOURCE_MANA_TAP_EVENT,
     TRIGGERED_MANA_OPTION_FIELD,
@@ -202,6 +203,8 @@ def fixed_mana_providers(host: Any) -> tuple[_ManaProvider, ...]:
 
 
 def _subject_matches(spec: FixedTriggeredManaSpec, source: TapManaSource) -> bool:
+    if spec.subject == NONLAND_MANA_SUBJECT:
+        return _quorune_rules_native.is_nonland_mana_permanent(source.types)
     if spec.basic_only and "basic" not in source.supertypes:
         return False
     if spec.subtypes_any and source.subtypes.isdisjoint(spec.subtypes_any):

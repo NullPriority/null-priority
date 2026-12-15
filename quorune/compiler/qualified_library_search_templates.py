@@ -22,8 +22,25 @@ _CREATURE_STAT_SEARCH = re.compile(
 )
 
 
-def creature_stat_library_search_template(text: str):
-    match = _CREATURE_STAT_SEARCH.fullmatch(" ".join(text.split()))
+_SOURCE_DEATH_STAT_SEARCH = (
+    "search your library for a creature card with power or toughness 6 or greater, "
+    "reveal it, put it into your hand, then shuffle."
+)
+
+
+def creature_stat_library_search_template(text: str, *, source_death: bool = False):
+    normalized = " ".join(text.split())
+    query = ObjectQuerySpec(zones=("library",), types_all=("creature",))
+    if source_death:
+        if normalized.casefold() != _SOURCE_DEATH_STAT_SEARCH:
+            return None
+        return QualifiedLibrarySearchSpec(
+            query, "hand", True,
+            stat_bound=TargetNumericCharacteristicSpec(
+                TargetNumericCharacteristic.POWER_OR_TOUGHNESS, TargetNumericComparison.AT_LEAST, 6,
+            ),
+        ).compiled()
+    match = _CREATURE_STAT_SEARCH.fullmatch(normalized)
     if match is None:
         return None
     stat = TargetNumericCharacteristic(match["stat"].casefold())
@@ -31,7 +48,7 @@ def creature_stat_library_search_template(text: str):
     if optional != (stat is TargetNumericCharacteristic.TOUGHNESS):
         return None
     template, effects, targets, mechanics = QualifiedLibrarySearchSpec(
-        ObjectQuerySpec(zones=("library",), types_all=("creature",)),
+        query,
         "hand",
         True,
         stat_bound=TargetNumericCharacteristicSpec(stat, TargetNumericComparison.AT_MOST, 2),

@@ -121,3 +121,51 @@ def attacking_power_look_program_dependencies(program):
         raise ValueError("The attacking-power look requires one untargeted controlled attack-declaration trigger")
     decode_attacking_power_look(program.effects[0], actor="$controller")
     return ATTACK_POWER_LOOK_DEPENDENCIES
+
+
+ENERGY_LOOK_VERSION = 3
+ENERGY_LOOK_CAPABILITY = "library.look.energy_activation_cast_one"
+ENERGY_LOOK_TEMPLATE = "energy-activation-private-top-six-cast-v1"
+ENERGY_LOOK_DEPENDENCIES = (ENERGY_LOOK_CAPABILITY, "activation.energy.fixed_payment")
+
+
+@dataclass(frozen=True, slots=True)
+class EnergyActivationLibraryLook:
+    controller: str
+
+
+def uses_energy_library_look(effect):
+    return isinstance(effect, Mapping) and effect.get(MANA_VALUE_CAST_FIELD) == ENERGY_LOOK_VERSION
+
+
+def energy_library_look_instruction(*, actor="$controller"):
+    return {"op": "choose_objects", "player": actor, MANA_VALUE_CAST_FIELD: ENERGY_LOOK_VERSION}
+
+
+def decode_energy_library_look(effect, *, actor):
+    if (type(effect.get(MANA_VALUE_CAST_FIELD)) is not int
+            or FrozenMap(effect) != FrozenMap(energy_library_look_instruction(actor=actor))
+            or type(actor) is not str or not actor):
+        raise ValueError("The energy activation look requires its original resolving-controller instruction")
+    return EnergyActivationLibraryLook(actor)
+
+
+def energy_library_look_program_dependencies(program):
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+    from ..replacement.immutable import thaw_value
+
+    if ((program.event, program.active_zone) != ("activate", "battlefield")
+            or len(program.effects) != 1 or program.target_schema is not None or not program.cost_schema
+            or program.event_condition is not None or len(program.handlers) != 1 or program.trigger_limit is not None):
+        raise ValueError("The energy look requires its original battlefield activation")
+    decode_energy_library_look(program.effects[0], actor="$controller")
+    ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    if (ability.builtin_semantic_key != program.key or ability.zones != ("battlefield",)
+            or ability.energy_payment != 6 or not ability.tap_source or any(ability.mana.values())
+            or ability.choices or ability.complex_symbols or ability.untap_source or ability.exile_source
+            or ability.sacrifice_source or ability.discard_source or ability.life_payment or ability.mana_ability
+            or ability.sorcery_speed or ability.activation_conditions or ability.loyalty_delta is not None
+            or activated_ability_cost(ability) != thaw_value(program.cost_schema)):
+        raise ValueError("The private top six cast requires the exact tap and six-energy price")
+    return ENERGY_LOOK_DEPENDENCIES

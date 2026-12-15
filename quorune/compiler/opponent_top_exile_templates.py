@@ -1,7 +1,8 @@
 """Recognize one printed opponent-library top without changing its supplier."""
 
 from ..land_exile_source_return_model import LAND_EXILE_RETURN_MECHANIC, land_exile_source_return_instruction
-from ..opponent_library_top_model import OpponentLibraryTopSpec, opponent_half_top_exile_effect
+from ..native_rules import native
+from ..opponent_library_top_model import OpponentLibraryTopSpec, opponent_half_top_exile_effect, opponent_next_turn_top_exile_effect
 from ..replacement.immutable import FrozenMap
 from ..targeted_exile_land_entry import (
     TARGETED_EXILE_LAND_ENTRY_MECHANIC, targeted_exile_land_entry_instruction,
@@ -31,6 +32,13 @@ _EXILE_LAND_RETURN = _EXILE + " if it's a land card, you may return this creatur
 
 def _compiled(allows_play):
     return ("targeted-opponent-top-exile-v1", (OpponentLibraryTopSpec(allows_play).effect(),),
+            opponent_top_exile_target_schema(), OPPONENT_TOP_EXILE_MECHANICS)
+
+
+def opponent_next_turn_top_exile_spell_template(text):
+    if not native.native_opponent_top_three_next_turn_text(" ".join(text.split())):
+        return None
+    return ("targeted-opponent-top-three-next-turn-access-v1", (opponent_next_turn_top_exile_effect(),),
             opponent_top_exile_target_schema(), OPPONENT_TOP_EXILE_MECHANICS)
 
 

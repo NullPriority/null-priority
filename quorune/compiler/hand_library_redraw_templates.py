@@ -33,6 +33,19 @@ class HandLibraryRedrawTemplate:
                 (self.redraw.effect(),), None, (HAND_LIBRARY_REDRAW_MECHANIC,))
 
 
+def metalcraft_redraw_damage_template(text, *, source_name):
+    from ..native_rules import native
+    from ..rules.redraw_history_damage import TEMPLATE, redraw_damage_effects
+    from ..rules.source_references import SourceReferenceSpec
+
+    subject = native.native_metalcraft_redraw_damage_source(" ".join(text.split()))
+    if subject is None or not SourceReferenceSpec(source_name).matches(subject):
+        return None
+    return TEMPLATE, redraw_damage_effects(), None, (
+        HAND_LIBRARY_REDRAW_MECHANIC, "cr-120-damage",
+    )
+
+
 def hand_library_redraw_template(text):
     parsed = _CLAUSES.get(' '.join(text.casefold().split()))
     return HandLibraryRedrawTemplate(HandLibraryRedrawSpec(*parsed)) if parsed is not None else None

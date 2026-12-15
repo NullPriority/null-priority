@@ -1,5 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, gameOpenBlockLabel, request, type RecentGame, type SavedDeck } from "./api";
+import { dressGame, rememberSource, sourceDeck } from "./tabletop/deckAppearance";
+import { DeckAppearance } from "./tabletop/DeckStyleStudio";
 import "./solo-practice.css";
 
 type StartingSeat = "A" | "B";
@@ -12,7 +14,7 @@ const runStatuses: Record<Run["status"], string> = {
   waiting: "Preparing", active: "In progress", paused: "Paused", complete: "Complete", aborted: "Ended",
 };
 
-export function SoloPractice({ onGame }: { onGame: (gameId: string, roomId?: string) => void }) {
+export function SoloPractice({ guest, onGame }: { guest: string; onGame: (gameId: string, roomId?: string) => void }) {
   const [library, setLibrary] = useState<Library>({ setups: [], runs: [] });
   const [decks, setDecks] = useState<SavedDeck[]>([]);
   const [deckId, setDeckId] = useState("");
@@ -50,7 +52,10 @@ export function SoloPractice({ onGame }: { onGame: (gameId: string, roomId?: str
       const result = await request<{ game_id: string; room_id: string }>(route + "/setups/" + id + "/start", {
         method: "POST", signal: active.signal,
       });
-      if (!active.signal.aborted) onGame(result.game_id, result.room_id);
+      if (!active.signal.aborted) {
+        dressGame(guest, result.game_id, sourceDeck(guest, "practice", id));
+        onGame(result.game_id, result.room_id);
+      }
     } catch (error) {
       if (!active.signal.aborted) setProblem(error instanceof Error ? error.message : "Practice couldn't start.");
     } finally {
@@ -69,6 +74,7 @@ export function SoloPractice({ onGame }: { onGame: (gameId: string, roomId?: str
         body: JSON.stringify({ name: setupName.trim() || selected.name.slice(0, 80), deck_id: selected.id, first_player: firstPlayer }),
       });
       if (!signal.aborted) setLibrary((current) => ({ ...current, setups: [setup, ...current.setups] }));
+      rememberSource(guest, "practice", setup.setup_id, selected.id);
       return setup.setup_id;
     });
   }
@@ -95,6 +101,7 @@ export function SoloPractice({ onGame }: { onGame: (gameId: string, roomId?: str
           </select>
         </label>
         <button type="submit" className="secondary-button" disabled={busy || !deckId}>Save setup and start</button>
+        {!busy && deckId && <DeckAppearance key={deckId} guest={guest} deck={deckId} name={decks.find(deck => deck.id === deckId)?.name ?? "Practice deck"} />}
       </form>}
     {problem && <p role="alert">{problem}</p>}
     {library.setups.length > 0 && <>

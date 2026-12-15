@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Scryfall Oracle/rulings subset for offline tests",
+  "cards": [
+    {
+      "oracle_id": "116ef9ea-d199-49b8-89c7-d61dd92711f5",
+      "name": "Mirelurk Queen",
+      "mana_cost": "{4}{U}",
+      "type_line": "Creature — Crab Mutant",
+      "oracle_text": "Vigilance\nWhen this creature enters, target player gets two rad counters.\nWhenever one or more nonland cards are milled, draw a card, then put a +1/+1 counter on this creature. This ability triggers only once each turn.",
+      "power": "4",
+      "toughness": "4",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [
+        "Vigilance"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-03-08",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "cmc": 5.0,
+      "card_faces": []
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "116ef9ea-d199-49b8-89c7-d61dd92711f5",
+      "published_at": "2024-03-08",
+      "source": "wotc",
+      "comment": "Rad counters are a kind of counter that a player may have. They’re not associated with any specific permanents."
+    },
+    {
+      "oracle_id": "116ef9ea-d199-49b8-89c7-d61dd92711f5",
+      "published_at": "2024-03-08",
+      "source": "wotc",
+      "comment": "Rad counters don’t go away as steps, phases, or turns end. They only go away when an effect instructs a player to remove rad counters from themselves."
+    },
+    {
+      "oracle_id": "116ef9ea-d199-49b8-89c7-d61dd92711f5",
+      "published_at": "2024-03-08",
+      "source": "wotc",
+      "comment": "In a game using the shared team turns option, such as an Archenemy or Two-Headed Giant game, the inherent triggered ability associated with rad counters triggers once for each player on the active team that has rad counters. Each instance of that ability is controlled by one of those players."
+    },
+    {
+      "oracle_id": "116ef9ea-d199-49b8-89c7-d61dd92711f5",
+      "published_at": "2024-03-08",
+      "source": "wotc",
+      "comment": "There is an inherent triggered ability associated with having rad counters. This triggered ability has no source and is controlled by the active player. The full text of this ability is “At the beginning of the precombat main phase of a player with rad counters, that player mills cards equal to the number of rad counters they have. For each nonland card milled this way, that player loses 1 life and removes one rad counter from themselves.”"
+    },
+    {
+      "oracle_id": "116ef9ea-d199-49b8-89c7-d61dd92711f5",
+      "published_at": "2024-03-08",
+      "source": "wotc",
+      "comment": "If a player has fewer cards remaining in their library than the number of rad counters they have when the triggered ability resolves, they’ll mill as many cards as they can."
+    },
+    {
+      "oracle_id": "116ef9ea-d199-49b8-89c7-d61dd92711f5",
+      "published_at": "2024-03-08",
+      "source": "wotc",
+      "comment": "Any effects (such as proliferate) that interact with counters a player gets, has, or loses can interact with rad counters."
+    },
+    {
+      "oracle_id": "116ef9ea-d199-49b8-89c7-d61dd92711f5",
+      "published_at": "2024-03-08",
+      "source": "wotc",
+      "comment": "Keep track of how many rad counters each player has. Potential ways to track this include writing them down on paper or using dice, but any method that is clear and mutually agreeable is fine."
+    },
+    {
+      "oracle_id": "116ef9ea-d199-49b8-89c7-d61dd92711f5",
+      "published_at": "2024-03-08",
+      "source": "wotc",
+      "comment": "The cards are milled all at once, which means abilities that trigger “whenever one or more nonland cards are milled” will trigger exactly once as long as at least one nonland card was milled."
+    }
+  ]
+}

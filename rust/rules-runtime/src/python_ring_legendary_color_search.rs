@@ -17,6 +17,18 @@ fn matches_standalone_ring_temptation(text: &str) -> bool {
 }
 
 #[pyfunction]
+fn other_ring_bearer_draw_source(text: &str) -> Option<&str> {
+    const PREFIX: &str = "whenever the ring tempts you, if you chose a creature other than ";
+    const SUFFIX: &str = " as your ring-bearer, draw a card.";
+    let normalized = text.to_ascii_lowercase();
+    if !normalized.starts_with(PREFIX) || !normalized.ends_with(SUFFIX) {
+        return None;
+    }
+    let source = text.get(PREFIX.len()..text.len() - SUFFIX.len())?;
+    (!source.is_empty() && source.trim() == source).then_some(source)
+}
+
+#[pyfunction]
 fn owned_ring_instruction(effect: &Bound<'_, PyAny>, op: &str) -> PyResult<bool> {
     let Ok(mapping) = effect.cast::<PyMapping>() else {
         return Ok(false);
@@ -77,6 +89,7 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         matches_standalone_ring_temptation,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(other_ring_bearer_draw_source, module)?)?;
     module.add_function(wrap_pyfunction!(owned_ring_instruction, module)?)?;
     module.add_function(wrap_pyfunction!(exact_empty_color_search_selector, module)?)?;
     module.add_function(wrap_pyfunction!(

@@ -10,7 +10,7 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
-from quorune.compiler import trigger_result_templates
+from quorune.compiler import source_combat_trigger_results
 from quorune.compiler.destruction_templates import mass_destruction_effect_template
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -178,7 +178,7 @@ class WorldslayerSourceExclusionTests(InheritedNativeFixture, unittest.TestCase)
         self.replay(game, load=True)
 
     def test_omitting_exact_equipped_result_restores_one_material_residual(self):
-        with patch.object(trigger_result_templates, "_equipment_source_excluding_destruction_result", return_value=None):
+        with patch.object(source_combat_trigger_results, "_equipment_source_excluding_destruction_result", return_value=None):
             source = self.db.lookup(WORLD, fuzzy=False)
             ir = compile_oracle_card(source, capability_registry=self.registry, capability_profile=PROFILE)
             residual, = ir.material_residuals

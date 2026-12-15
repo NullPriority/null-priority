@@ -109,6 +109,8 @@ def _intent_data(intent):
             values.pop("entry_life_payment_refs")
     if isinstance(intent, typed.GraveyardCastIntent) and intent.assist_payment is None:
         values.pop("assist_payment")
+    if isinstance(intent, typed.ReturnPermanentToOwnerHandIntent) and not intent.draw_if_previously_controlled:
+        values.pop("draw_if_previously_controlled")
     if isinstance(intent, typed.ReturnGraveyardCardToOwnerHandIntent) and intent.scope is GraveyardReturnScope.OWN:
         values.pop("scope")
     return _data(values)
@@ -191,6 +193,8 @@ def decode_remaining_completion(value):
                 if values.get("battlefield_controller") != PublicBattlefieldController.ACTOR.value:
                     raise SemanticChoiceError("Saved entry payment must be for entries under the actor")
                 values = {**values, "battlefield_controller": PublicBattlefieldController.ACTOR}
+        if cls is typed.ReturnPermanentToOwnerHandIntent and "draw_if_previously_controlled" not in values:
+            expected_fields.remove("draw_if_previously_controlled")
         if cls is typed.ReturnGraveyardCardToOwnerHandIntent and "scope" not in values:
             expected_fields.remove("scope")
         if set(values) != expected_fields:

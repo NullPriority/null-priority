@@ -63,6 +63,10 @@ def apply_attachment_source_return(host, effect, *, actor, operation, reason):
     if (not link.matches_first_graveyard(card)
             or not spec.allows_graveyard(graveyard_owner=card.owner, trigger_controller=actor)):
         return None
+    if spec.returns_to_owner_hand:
+        moved = host.move_card(card.object_id, 'hand', reason=reason, semantic_events=True,
+                               replacement_selections=tuple(effect.get('_replacement_selections', ())))
+        return moved.ref if moved is not None and moved.zone == 'hand' else None
     face = None
     if spec.transformed:
         from .linked_exile_return import transformed_return_face

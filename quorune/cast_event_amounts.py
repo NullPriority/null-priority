@@ -1,5 +1,7 @@
 """Adapt native receipts for exact committed cast quantities."""
 
+from collections.abc import Mapping
+
 import _quorune_rules_native as _native
 
 from .public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY, PublicCharacteristicAggregateSpec
@@ -14,6 +16,7 @@ CAST_LOCKED_COPY_FIELD = _native.CAST_LOCKED_COPY_FIELD
 CAST_LOCKED_RESULT_FIELD = _native.CAST_LOCKED_RESULT_FIELD
 CAST_LOCKED_TEMPLATE = _native.CAST_LOCKED_TEMPLATE
 CAST_LOCKED_MECHANICS = ("cr-121-drawing-a-card", "cr-119-life")
+COLORLESS_CAST_SOURCE_GROWTH_TEMPLATE = "colorless-cast-mana-value-source-growth-v1"
 
 
 def _mana_dependencies(effects, mechanics, event, *, runtime):
@@ -27,8 +30,48 @@ def cast_mana_value_amount_dependencies(effects, mechanics):
     return _mana_dependencies(effects, mechanics, None, runtime=False)
 
 
+def colorless_cast_source_growth_effect():
+    from .scalar_effect_amount_model import ScalarEffectAmountSpec
+
+    amount = ScalarEffectAmountSpec(
+        ScalarAmountOrigin.CAST_SPELL_MANA_VALUE, characteristic="mana_value", schema_version=8,
+    ).to_dict()
+    return {
+        "op": "apply_source_characteristics_until_end_of_turn", "card": "$source.zone_object",
+        "set_card_types": None, "set_subtypes": None, "set_colors": None,
+        "base_power": None, "base_toughness": None, "power": amount, "toughness": amount,
+        "keywords": ["Trample"],
+    }
+
+
+def is_colorless_cast_source_growth_effect(effect):
+    from .replacement.immutable import FrozenMap
+
+    return (effect.get("op") == "apply_source_characteristics_until_end_of_turn"
+            and isinstance(effect.get("power"), Mapping)
+            and FrozenMap(effect) == FrozenMap(colorless_cast_source_growth_effect()))
+
+
+def colorless_cast_source_growth_context(event, active_zone, condition):
+    from .replacement.immutable import FrozenMap
+
+    return (event, active_zone) == ("spell.cast", "battlefield") and FrozenMap(condition or {}) == FrozenMap({"all": [
+        {"field": "controller", "op": "eq", "value": "$source.controller"},
+        {"field": "colors", "op": "falsy", "value": True},
+    ]})
+
+
 def cast_mana_value_runtime_dependencies(program):
-    return _mana_dependencies(program.effects, program.coverage, program.event, runtime=True)
+    required = _mana_dependencies(program.effects, program.coverage, program.event, runtime=True)
+    if any(is_colorless_cast_source_growth_effect(effect) for effect in program.effects):
+        from .ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        if (len(program.effects) != 1 or program.target_schema is not None or program.cost_schema is not None
+                or program.trigger_limit is not None or program.handlers
+                or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+                or not colorless_cast_source_growth_context(program.event, program.active_zone, program.event_condition)):
+            raise ValueError("Cast-based source growth needs its original controlled colorless cast")
+    return required
 
 
 def committed_cast_mana_value_facts(item):

@@ -271,15 +271,21 @@ class ZoneMoveIntent:
 
     def __post_init__(self) -> None:
         _validate_triggered_move_actor(self.triggered_movement_cause, self.actor)
+        from ..manifest import face_down_entry_source_zone
+
         if (
             type(self.manifest_entry) is not bool or type(self.cloak_entry) is not bool
             or self.manifest_entry and self.cloak_entry
             or self.library_face_down_entry and (
-                self.expected_zones != ('library',) or self.destination != 'battlefield'
+                not isinstance(self.expected_zones, tuple) or len(self.expected_zones) != 1
+                or type(self.expected_zones[0]) is not str
+                or not face_down_entry_source_zone(self.expected_zones[0], cloaked=self.cloak_entry)
+                or self.expected_zones[0] == "hand" and self.owned_only is not True
+                or self.destination != 'battlefield'
                 or self.expected_zone_change_counter is None or self.new_controller != self.actor
             )
         ):
-            raise ValueError('A face-down zone intent requires one controller-bound library incarnation')
+            raise ValueError('A face-down zone intent requires one controller-bound source incarnation')
         if type(self.transformed_entry) is not bool or self.transformed_entry and (
             self.library_face_down_entry or self.expected_zones != ("graveyard",) or self.destination != "battlefield"
             or type(self.expected_zone_change_counter) is not int or self.expected_zone_change_counter < 1

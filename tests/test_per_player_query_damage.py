@@ -164,7 +164,7 @@ class PerPlayerQueryDamageNativeTests(InheritedNativeFixture,unittest.TestCase):
         base=json.loads((ROOT/'tests/fixtures/bound-effect-program-cards.json').read_text(encoding='utf-8'))
         base['cards']=[r for r in base['cards'] if r['name']=='Generic Bound Plains'];base['rulings']=[]
         path=folder/'basic.json';path.write_text(json.dumps(base),encoding='utf-8')
-        build_fixture_database([path,FIXTURE],folder/'per-player-damage.sqlite3')
+        build_fixture_database([path,FIXTURE,ROOT/'tests/fixtures/sunspine-lynx-cards.json'],folder/'per-player-damage.sqlite3')
         cls.db=CardDatabase(folder/'per-player-damage.sqlite3');cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Per-player public damage',[DeckEntry('Sliver Hivelord',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
@@ -235,6 +235,61 @@ class PerPlayerQueryDamageNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.land(s,'C','Watery Grave',0).owner='D';self.land(s,'D','Mountain',0)
         self.prepare(s,mana={'C':5,'G':1});self.checkpoint(s);self.cast(s,'A',source)
         self.assertIsNone(self.resolve(s));self.assertEqual([40,38,39,40],self.lives(s));self.finish(s,private)
+
+    def test_sunspine_counts_each_current_nonbasic_set_and_keeps_the_trigger_after_departure(self):
+        for leave in (False, True):
+            with self.subTest(leave=leave):
+                game, private = self.start(718030 + leave)
+                lynx = self.add(game.engine, "Sunspine Lynx", zone="hand")
+                moved = self.land(game, "B", "Darksteel Citadel", 0)
+                for seat, name, index in (("A", "Forest", 0), ("A", "Steam Vents", 1),
+                                          ("B", "Watery Grave", 1), ("B", "Temple Garden", 2),
+                                          ("B", "Wastes", 3), ("C", "Steam Vents", 0), ("D", "Island", 0)):
+                    self.land(game, seat, name, index)
+                bounce_land = self.add(game.engine, "Boomerang", seat="B", zone="hand", ref="sunspine-land-bounce")
+                shield = self.add(game.engine, "Mending Hands", seat="B", zone="hand")
+                bounce_lynx = self.add(game.engine, "Boomerang", seat="B", zone="hand", ref="sunspine-source-bounce") if leave else None
+                for card in (lynx, bounce_land, shield):
+                    self.assert_closed(game, card)
+                game.state.config.semantic_policy = "trusted_only"
+                game.state.players["B"].mana_pool.update({"U": 4, "W": 1})
+                self.prepare(game, mana={"C": 2, "R": 2})
+                self.checkpoint(game)
+                self.cast(game, "A", lynx)
+                self.resolve_top(game)
+                self.assertEqual(1, self.trigger_count(game, lynx))
+                self.assertEqual([40] * 4, self.lives(game))
+                self.cast(game, "B", bounce_land, [moved.ref])
+                self.resolve_top(game)
+                self.assertEqual("hand", game.state.cards[moved.object_id].zone)
+                current_lynx = game.state.cards[lynx.object_id]
+                if bounce_lynx is not None:
+                    self.cast(game, "B", bounce_lynx, [current_lynx.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[lynx.object_id].zone)
+                self.cast(game, "B", shield, ["B"])
+                self.resolve_top(game)
+                self.assertEqual(1, self.trigger_count(game, lynx))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual([39, 40 if leave else 38, 39, 40], self.lives(game))
+                self.finish(game, private)
+
+    def test_sunspine_entry_accepts_only_the_printed_source_and_live_nonbasic_count(self):
+        from quorune.native_rules import native
+
+        record = self.db.lookup("Sunspine Lynx", fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        entry, = (node for node in ir.faces[0].nodes if node.event == "permanent.enter.self")
+        self.assertIn(CAP, entry.capability_dependencies)
+        self.assertIn("trigger.event.normalized_zone_change", entry.capability_dependencies)
+        self.assertEqual(("basic",), Spec.from_dict(entry.effects[0]["amount"]).amount.quantity.query.excluded_supertypes)
+        bad = replace(record, oracle_text=record.oracle_text.replace("that player controls", "you control"))
+        self.assertNotEqual("exact", compile_oracle_card(bad, **profile).status)
+        with patch.object(native, "matches_source_entry_nonbasic_land_damage", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(record, **profile).status)
 
     def test_actual_zero_counts_still_pay_full_price_without_damage_events(self):
         s,private=self.start(718013);source=self.add(s.engine,'Acidic Soil',zone='hand');self.assert_closed(s,source)

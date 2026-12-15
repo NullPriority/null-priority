@@ -178,6 +178,16 @@
     },
     {
       "method": "GET",
+      "operation_id": "admin_dashboard_api_v1_admin_dashboard_get",
+      "path": "/api/v1/admin/dashboard",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Admin Dashboard"
+    },
+    {
+      "method": "GET",
       "operation_id": "games_api_v1_admin_game_performance_get",
       "path": "/api/v1/admin/game-performance",
       "request_schema": null,
@@ -446,6 +456,28 @@
       "summary": "Status"
     },
     {
+      "method": "GET",
+      "operation_id": "read_chat_api_v1_games__game_id__chat_get",
+      "path": "/api/v1/games/{game_id}/chat",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read Chat"
+    },
+    {
+      "method": "POST",
+      "operation_id": "send_chat_api_v1_games__game_id__chat_post",
+      "path": "/api/v1/games/{game_id}/chat",
+      "request_schema": "#/components/schemas/ChatPost",
+      "response_statuses": [
+        "201",
+        "422"
+      ],
+      "summary": "Send Chat"
+    },
+    {
       "method": "PATCH",
       "operation_id": "game_speed_api_v1_games__game_id__codex_seats__seat__speed_patch",
       "path": "/api/v1/games/{game_id}/codex-seats/{seat}/speed",
@@ -504,7 +536,7 @@
       "method": "POST",
       "operation_id": "send_table_emote_api_v1_games__game_id__emotes_post",
       "path": "/api/v1/games/{game_id}/emotes",
-      "request_schema": "#/components/schemas/_EmotePost",
+      "request_schema": "#/components/schemas/_EmotePost | #/components/schemas/_FigurePost",
       "response_statuses": [
         "201",
         "422"
@@ -565,6 +597,17 @@
         "422"
       ],
       "summary": "Submitted Deck"
+    },
+    {
+      "method": "GET",
+      "operation_id": "read_priority_holds_api_v1_games__game_id__priority_holds_get",
+      "path": "/api/v1/games/{game_id}/priority-holds",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read Priority Holds"
     },
     {
       "method": "PUT",
@@ -1901,6 +1944,28 @@
     },
     {
       "method": "POST",
+      "operation_id": "guided_game_api_v1_me_practice_learn__lesson__post",
+      "path": "/api/v1/me/practice/learn/{lesson}",
+      "request_schema": null,
+      "response_statuses": [
+        "201",
+        "422"
+      ],
+      "summary": "Guided Game"
+    },
+    {
+      "method": "POST",
+      "operation_id": "prepare_position_api_v1_me_practice_learn__lesson__prepare_post",
+      "path": "/api/v1/me/practice/learn/{lesson}/prepare",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Prepare Position"
+    },
+    {
+      "method": "POST",
       "operation_id": "new_practice_setup_api_v1_me_practice_setups_post",
       "path": "/api/v1/me/practice/setups",
       "request_schema": "#/components/schemas/_NewSetup",
@@ -2409,6 +2474,17 @@
         "422"
       ],
       "summary": "Get Room"
+    },
+    {
+      "method": "GET",
+      "operation_id": "lobby_preload_api_v1_rooms__room_id__artwork_preload_get",
+      "path": "/api/v1/rooms/{room_id}/artwork/preload",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Lobby Preload"
     },
     {
       "method": "GET",
@@ -3246,7 +3322,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "fc1a605e4f3cbb3a1fefb2205234fef018aa9c1fb8b5406bb02f65457f77580d",
+  "source_fingerprint": "374168b02c481cfbd1dadab07761889000ee6784ab46fa0d649f8c4c6bf75a63",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

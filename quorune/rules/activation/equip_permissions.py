@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, fields
 
 from ...abilities import ActivatedAbility
+from ...native_rules import native
 
 from ...semantic_runtime.action_permissions import ActionPermissionKind, controller_has_action_permission
 from ...turn_history import equip_activated_this_turn, record_first_equip_activation
@@ -31,9 +32,7 @@ def _own_turn_equip(host, seat, source, ability):
 
 
 def equip_instant_timing(host, seat, source, ability):
-    return _own_turn_equip(host, seat, source, ability) and controller_has_action_permission(
-        host, seat, ActionPermissionKind.ACTIVATE_EQUIP_AT_INSTANT,
-    )
+    return native.ActivationPriceCompiler.equip_instant_timing(host, seat, source, ability)
 
 
 def zero_equip_price(host, seat, source, ability):

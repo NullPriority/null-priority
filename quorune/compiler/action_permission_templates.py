@@ -23,7 +23,7 @@ from ..semantic_runtime.action_permissions import (
     LIBRARY_TOP_LIFE_ACTION_CAPABILITY,
     LIBRARY_TOP_LIFE_ACTION_HANDLER_ID,
     LIBRARY_TOP_VISIBILITY_HANDLER_ID,
-    LAND_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID,
+    LAND_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID, FOREST_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID,
     OPENING_HAND_BATTLEFIELD_HANDLER_ID,
     OPENING_HAND_BATTLEFIELD_CAPABILITY,
     OPENING_HAND_LUCK_HANDLER_ID,
@@ -392,16 +392,6 @@ def _self_loyalty_instant_handler(text, *, source_name):
     )
 
 
-_EQUIP_PERMISSIONS = {
-    "during your turn, you may activate equip abilities any time you could cast an instant":
-        ActionPermissionKind.ACTIVATE_EQUIP_AT_INSTANT,
-    "as long as it's your turn, you may activate equip abilities any time you could cast an instant":
-        ActionPermissionKind.ACTIVATE_EQUIP_AT_INSTANT,
-    "you may pay {0} rather than pay the equip cost of the first equip ability you activate during each of your turns":
-        ActionPermissionKind.FIRST_EQUIP_ZERO,
-}
-
-
 def static_action_permission_handler(
     text: str,
     *,
@@ -409,9 +399,12 @@ def static_action_permission_handler(
 ) -> ActionPermissionHandlerTemplate | None:
     """Lower one closed controller/public action-permission sentence."""
 
+    from ..native_rules import native
+
     normalized = text.strip()
-    equip = _EQUIP_PERMISSIONS.get(" ".join(normalized.casefold().replace("’", "'").split()).removesuffix("."))
-    if equip is not None:
+    equip_kind = native.ActivationPriceCompiler.equip_permission_text(normalized)
+    if equip_kind is not None:
+        equip = ActionPermissionKind(equip_kind)
         handler, capability, _rules = EQUIP_ACTION_PERMISSION_HANDLERS[equip]
         return equip.value.replace("_", "-") + "-v1", _descriptor(handler_id=handler, permission=equip), capability
     if loyalty := _self_loyalty_instant_handler(normalized, source_name=source_name):
@@ -436,6 +429,13 @@ def static_action_permission_handler(
                 handler_id=LAND_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID,
                 permission=ActionPermissionKind.LAND_PLAY_FROM_OWN_GRAVEYARD,
             ),
+            "land.play.from_own_graveyard",
+        )
+    if native.OutcomeTemplates.forest_play_from_own_graveyard_text(" ".join(normalized.split())):
+        return (
+            "forest-play-from-own-graveyard-permission-v1",
+            _descriptor(handler_id=FOREST_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID,
+                        permission=ActionPermissionKind.FOREST_PLAY_FROM_OWN_GRAVEYARD),
             "land.play.from_own_graveyard",
         )
     if _ACTIVATE_CREATURES_AS_HASTE.fullmatch(normalized) is not None:

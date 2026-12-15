@@ -58,6 +58,9 @@ def multisentence_effect_program(text: str, *, compile_component):
         from ..rules.captured_draw_keyword_grant import CAPTURED_DRAW_KEYWORD_MECHANICS, captured_draw_keyword_instruction
 
         return "captured-draw-keyword-grant-v1", (captured_draw_keyword_instruction(),), None, CAPTURED_DRAW_KEYWORD_MECHANICS
+    from ..native_rules import native
+
+    normalized = native.native_opponent_discard_then_mill_clauses(normalized) or normalized
     positions = _top_level_positions(normalized, '. ')
     if positions is None or not 2 <= len(positions) <= 7:
         return None

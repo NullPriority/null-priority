@@ -21,6 +21,7 @@ from quorune.replacement.immutable import thaw_value
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.target_characteristic_sets import exact_optional_creature_vehicle_keyword_grant
 from scripts.build_test_database import build_fixture_database
+from scripts.compact_ci_dependencies import read_card_fixture
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -60,7 +61,7 @@ class OptionalCounterKeywordSequenceTests(InheritedNativeFixture, unittest.TestC
         }
         subsets = []
         for name, names in support.items():
-            doc = json.loads((FIXTURES / name).read_bytes())
+            doc = read_card_fixture(FIXTURES / name)
             doc["cards"] = [row for row in doc["cards"] if row["name"] in names]
             assert names == {row["name"] for row in doc["cards"]}, name
             ids = {row["oracle_id"] for row in doc["cards"]}

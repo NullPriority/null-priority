@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+from functools import partial
 from hashlib import sha256
+import json
 import logging
 from pathlib import Path
 import re
@@ -88,7 +90,10 @@ class CodexLobby:
         if settings and settings.pairing_key:
             from .codex_pilot_provider import CodexPilotProvider
 
+            from functools import partial
+            from .admin_dashboard import meter
             self.provider = CodexPilotProvider(settings.binary, project_parent=settings.project_parent)
+            self.provider.usage_sink = partial(meter, store)
         self._catalog: list[dict[str, Any]] = []
         self._catalog_until = 0.0
         self._catalog_lock = asyncio.Lock()
@@ -161,6 +166,8 @@ class CodexLobby:
                 return await asyncio.to_thread(request)
         except CodexPilotProviderError as exc:
             _LOG.warning("Codex deck request failed stage=%s kind=%s", exc.stage, exc.kind)
+            if exc.kind == "instructions":
+                raise HTTPException(503, "Codex found unapproved instructions. Ask the host to check the pilot configuration.") from None
             if exc.kind == "timeout":
                 raise HTTPException(504, "Codex ran out of time while preparing this deck report. Try again.") from None
             raise HTTPException(503, "Codex could not complete this deck request. Try again.") from None
@@ -260,6 +267,22 @@ class CodexLobby:
             return {"status": "complete", "result": job.result}
         return {"status": "pending"}
 
+    def _starting_list(self, game_id: str, seat: str):
+        """Only this pilot's submitted list, with no current locations or draw order."""
+        with self.store._connection() as db:
+            row = db.execute("""
+                SELECT d.definition_json FROM games g JOIN room_codex_seats c USING(room_id)
+                JOIN room_seats s ON s.room_id=c.room_id AND s.seat=c.seat
+                JOIN decks d ON d.deck_id=s.deck_id
+                WHERE g.game_id=? AND c.seat=? AND g.status='active'
+                """, (game_id, seat)).fetchone()
+        if not row:
+            return None
+        deck = json.loads(row[0])
+        return {"commanders": deck.get("commanders", []), "main": sorted(
+            (item["name"], item["quantity"]) for item in deck["entries"] if item["board"] == "mainboard"
+        )}
+
     def start(
         self, game_id: str, actor: GameActor, seats: Mapping[str, CodexSeatConfig],
     ) -> None:
@@ -276,9 +299,10 @@ class CodexLobby:
         task = asyncio.create_task(run_codex_seats(
             game_id=game_id, seats=seats, actor=actor, hub=self.hub, provider=self.provider,
             reserve_call=self.store.reserve_authorized_codex_call, remember_thread=self.store.remember_codex_thread,
+            require_thread=partial(self.store.remember_codex_thread, bind_if_missing=False),
             release_call=self.store.release_codex_call, forget_thread=self.store.forget_codex_thread,
             authorize=lambda: self.store.require_codex_host_permission(game_id),
-            provider_slots=self._provider_slots,
+            starting_list=self._starting_list, provider_slots=self._provider_slots,
             game_slot=self._game_slots.setdefault(game_id, asyncio.Semaphore(1)),
             table_talk=lambda seat: self.table_talk.visible(game_id, target=seat),
         ), name=f"codex-pilots-{game_id}")
@@ -392,6 +416,7 @@ class _SeatRequest(StrictModel):
     source_url: str | None = Field(default=None, max_length=400)
     instructions: str = Field(default="", max_length=2000)
     replace_own_seat: bool = Field(default=False, strict=True)
+    backfill: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
     def validate_source(self) -> _SeatRequest:
@@ -400,6 +425,8 @@ class _SeatRequest(StrictModel):
             raise ValueError("Choose a saved deck, a pasted list, or a supported public link.")
         if self.saved_deck_id and (self.name.strip() or (self.commander or "").strip()):
             raise ValueError("Use the saved deck as it appears in your library.")
+        if self.backfill and (not self.saved_deck_id or self.replace_own_seat):
+            raise ValueError("Fill a vacant seat with an owned saved deck.")
         if not self.saved_deck_id and not self.name.strip():
             raise ValueError("Enter a deck name.")
         return self
@@ -475,7 +502,7 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
         guest_id = guest["guest_id"]
         room = await asyncio.to_thread(_require_host, runtime, room_id, guest_id)
         lobby = runtime.codex_lobby
-        require_live_permission(runtime.store, guest_id, _bearer(request) or "", "match.codex")
+        await asyncio.to_thread(require_live_permission, runtime.store, guest_id, _bearer(request) or "", "match.codex")
         lobby.require_provider()
         target = next((row for row in room["seats"] if row["seat"] == seat), None)
         if target is None:
@@ -496,19 +523,21 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
         )
         try:
             deck = await asyncio.to_thread(_prepare_deck, runtime, body, guest_id)
-            preflight, prepared = await asyncio.to_thread(
-                runtime.room_rules.review_deck, deck, retained_snapshots=runtime.retained_card_databases,
+            preflight, prepared = await runtime.room_rules.review_submission(
+                deck, retained_snapshots=runtime.retained_card_databases,
+                checked_revision=(guest_id, body.saved_deck_id) if body.saved_deck_id else None,
             )
             if has_integrity_blocker(preflight):
                 raise StoreConflict("This deck needs a card data review before Codex can use it.")
-            require_live_permission(runtime.store, guest_id, _bearer(request) or "", "match.codex")
+            await asyncio.to_thread(require_live_permission, runtime.store, guest_id, _bearer(request) or "", "match.codex")
             deck_id = await asyncio.to_thread(
                 runtime.store.assign_codex_seat,
                 room_id, guest_id, seat, config, deck, fingerprint=deck_list_fingerprint(deck), preflight=preflight,
                 replace_own_seat=body.replace_own_seat, source_deck_id=body.saved_deck_id,
-                token=_bearer(request) or "",
+                token=_bearer(request) or "", backfill=body.backfill,
             )
             runtime.room_rules.remember_deck(deck_id, prepared)
+            runtime.warm_room_artwork(room_id)
             return {"room": await asyncio.to_thread(runtime.store.room, room_id, guest_id)}
         except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
             raise _translate_store_error(exc) from exc

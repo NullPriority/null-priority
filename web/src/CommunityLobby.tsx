@@ -4,6 +4,7 @@ import { ProfileActivityView } from "./ProfileActivity";
 import { PrivateProfileCommunity } from "./ProfileCommunity";
 import { useSpectatorRequests } from "./SpectatorAdmission";
 import { nativeDisplayRule } from "./nativeBrowserRules";
+import { useVisibleRoomPoll } from "./RoomSocial";
 
 type OnGame = (gameId: string, roomId?: string) => void;
 
@@ -26,13 +27,27 @@ function statusLabel(status: string): string {
   return "Ended";
 }
 
-export function PublicTables({ gameId, onGame }: { gameId?: string; onGame: OnGame }) {
+export function PublicTables({ gameId, onGame, embedded = false }: { gameId?: string; onGame: OnGame; embedded?: boolean }) {
   const [games, setGames] = useState<PublicGame[] | null>(null);
   const [accessReady, setAccessReady] = useState(false);
   const [problem, setProblem] = useState("");
   const [opening, setOpening] = useState("");
-  const { statuses, ask } = useSpectatorRequests(!gameId && Boolean(games?.some((game) => game.visibility === "invite")));
+  const { statuses, ask } = useSpectatorRequests(!embedded && !gameId && Boolean(games?.some((game) => game.visibility === "invite")));
+  const [listFailed, setListFailed] = useState(false);
+  const refreshLiveGames = useVisibleRoomPoll(embedded, 8_000, async (signal) => {
+    try {
+      const verified = await api.publicGames(undefined, signal);
+      if (signal.aborted) return;
+      setGames(verified.games);
+      setAccessReady(true);
+      setListFailed(false);
+    } catch (error) {
+      if (!signal.aborted) setListFailed(true);
+      throw error;
+    }
+  });
   useEffect(() => {
+    if (embedded) return;
     const controller = new AbortController();
     const { signal } = controller;
     setGames(null);
@@ -54,7 +69,7 @@ export function PublicTables({ gameId, onGame }: { gameId?: string; onGame: OnGa
     }
     void loadGames();
     return () => controller.abort();
-  }, [gameId]);
+  }, [gameId, embedded]);
   async function openGame(game: PublicGame, approved = false) {
     setOpening(game.game_id);
     setProblem("");
@@ -65,6 +80,7 @@ export function PublicTables({ gameId, onGame }: { gameId?: string; onGame: OnGa
       onGame(result.game_id, result.room_id);
     } catch (caught) {
       setProblem(caught instanceof Error ? caught.message : "Couldn’t open this game.");
+      if (embedded) refreshLiveGames();
     } finally {
       setOpening("");
     }
@@ -80,12 +96,14 @@ export function PublicTables({ gameId, onGame }: { gameId?: string; onGame: OnGa
       setOpening("");
     }
   }
-  const visible = games?.filter((game) => game.status !== "complete" && (
-    !gameId || (game.game_id === gameId && (game.visibility === "public" || game.can_rejoin))
-  ));
-  return <section className="panel community-tables">
-    <h2>{gameId ? "Watch a game" : "Games"}</h2>
-    {!games && !problem && <p role="status">Loading games…</p>}
+  const visible = games?.filter(game => game.status !== "complete"
+    && (!embedded || game.visibility === "public" && !game.open_block)
+    && (!gameId || (game.game_id === gameId && (game.visibility === "public" || game.can_rejoin))));
+  return <section className={embedded ? "meridian-directory-list" : "panel community-tables"}
+    aria-labelledby={embedded ? "meridian-games-in-progress" : undefined}>
+    {embedded ? <h3 id="meridian-games-in-progress">Games in progress</h3> : <h2>{gameId ? "Watch a game" : "Games"}</h2>}
+    {listFailed && <p role="status">Couldn’t refresh games.</p>}
+    {!games && !problem && !listFailed && <p role="status">Loading games…</p>}
     {games && !accessReady && !problem && <p role="status">Checking game availability…</p>}
     {accessReady && visible?.length === 0 && <p>{gameId ? "That game is unavailable." : "No games to show."}</p>}
     {accessReady && gameId && visible?.length === 0 && <a href="#/public">Browse games</a>}
@@ -93,7 +111,7 @@ export function PublicTables({ gameId, onGame }: { gameId?: string; onGame: OnGa
       {visible.map((game) => {
         const status = statuses[game.game_id];
         const watchRequest = !gameId && game.visibility === "invite" && (Boolean(status) || !game.can_rejoin);
-        return <li key={game.game_id} data-game-id={game.game_id} className="profile-recent-entry">
+        return <li key={game.game_id} data-game-id={game.game_id} className={embedded ? undefined : "profile-recent-entry"}>
           <div>
             <strong>{game.seat_count === 2 ? "Commander duel" : "Commander pod"}</strong>
             <small>{game.host ? "Hosted by " + game.host + " · " : ""}{statusLabel(game.status)} · {game.visibility === "public" ? "Public" : "Invite only"}</small>
@@ -112,7 +130,7 @@ export function PublicTables({ gameId, onGame }: { gameId?: string; onGame: OnGa
               onClick={() => void openGame(game)}>
               {opening === game.game_id ? "Opening…" : game.can_rejoin ? "Rejoin game" : "Watch game"}
             </button>
-            {!gameId && game.visibility === "public" && <a href={"#/watch/" + game.game_id}>Spectator link</a>}
+            {!embedded && !gameId && game.visibility === "public" && <a href={"#/watch/" + game.game_id}>Spectator link</a>}
           </div>)}
         </li>;
       })}

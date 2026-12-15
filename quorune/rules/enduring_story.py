@@ -4,11 +4,11 @@ from typing import Mapping
 from _quorune_rules_native import native_enduring_story_threshold, native_enduring_story_dwarf_multiplier
 from ..ability_fragments import StaticComponentSpec, canonical_ability_fragments
 from ..characteristic_read_frames import invalidate_characteristic_reads
+from ..initiative_model import ENDURING_STORY_KEY as KEY, has_story
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.context import SemanticNodeError
 from ..trigger_participation import TriggerMultiplierPredicate, TriggerMultiplierSpec, StaticTriggerParticipation
 
-KEY = 'enduring_story'
 STORIED_HANDLER = 'ability.static.storied.v1'
 MULTIPLIER_HANDLER = 'ability.static.story-dwarf-trigger-multiplier.v1'
 STORIED_CAPABILITY = 'player.designation.enduring_story'
@@ -57,10 +57,6 @@ class StoryDwarfMultiplierHandler(StoriedHandler):
         if not isinstance(value,Mapping) or type(value.get('schema_version')) is not int or FrozenMap(value)!=FrozenMap(multiplier_descriptor()):
             raise SemanticNodeError('Story multiplier requires its exact current subtype marker')
         return True
-
-
-def has_story(player):
-    return player.stats.get(KEY) is True
 
 
 def _source_handler_count(host, card, data, handler_id):

@@ -10,6 +10,22 @@ const retryAfter = new Map<string, number>();
 const concurrency = 4;
 const pendingLimit = 1024;
 const warmLifetime = 2 * 60_000;
+// Retain decoded ordinary faces briefly. Bound by decoded bytes, so a
+// large deck cannot keep hundreds of high resolution bitmaps alive.
+const recent = new Map<string, HTMLImageElement>();
+let retainedBytes = 0;
+function keepDecoded(url: string, image: HTMLImageElement) {
+  const bytes = (item: HTMLImageElement) => item.naturalWidth * item.naturalHeight * 4;
+  const previous = recent.get(url);
+  if (previous) { retainedBytes -= bytes(previous); recent.delete(url); }
+  recent.set(url, image);
+  retainedBytes += bytes(image);
+  while (recent.size && retainedBytes > 48 * 1024 * 1024) {
+    const [first, old] = recent.entries().next().value!;
+    retainedBytes -= bytes(old);
+    recent.delete(first);
+  }
+}
 let scheduled = false;
 
 function pump() {
@@ -32,6 +48,7 @@ function pump() {
     image.src = next;
     const url = next;
     void image.decode().then(() => {
+      keepDecoded(url, image);
       warmed.delete(url);
       warmed.set(url, Date.now() + warmLifetime);
       if (warmed.size > pendingLimit) warmed.delete(warmed.keys().next().value!);

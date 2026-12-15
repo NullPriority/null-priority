@@ -65,6 +65,16 @@ edited capability or evidence inputs use fresh invocations rather than that
 fixture snapshot. Production trust checks retain their existing validation
 scope.
 
+Repeated gameplay tests with fixed decks may pass a class-owned
+`prepared_rules_by_players` dictionary to `make_session`. Create it in
+`setUpClass` and clear it in `tearDownClass`. The normal session constructor
+checks the database, deck, profile, capability, evidence and pack identities
+before copying the prepared rules into a fresh registry. Keep tests that
+change those inputs or exercise deck compilation on the unprepared path.
+When measuring this optimization, include the first preparation for every
+seat count and compare identical initial identifiers, state hashes and
+command histories.
+
 An admission table that only registers cards and checks program binding may
 reuse one fixture game across its rows. Give each card a distinct object
 reference and retain every original's independent compilation, normal
@@ -138,6 +148,22 @@ applicable. Retain a minimized failing sequence as a readable regression. The
 [rules assurance model](../rules/assurance-model.md) owns the expected-behavior
 contract and semantic distinctions; the
 [interaction guide](interaction-coverage.md) owns composition selection.
+
+### Shared trigger checks
+
+The compiler census calls `validate_trigger_contracts` on each compiled card
+before dividing records into full and Commander views. This reuses the normal
+parse. The checks compare printed trigger clauses with the event, controller,
+combat condition, declaration grouping and turn limit. For the supported
+optional damage-counter clauses the census also starts from the printed line,
+so a disappearing node fails the check. A comparison against one branch of
+an alternative condition cannot establish a restriction on every branch.
+
+Add a shared check when the same printed condition has the same meaning on
+every matching card. Use a focused game to test timing, intervening choices,
+visibility or replay. The shared compiler checks cannot establish those
+runtime properties. Keep stable test names when consolidating repeated
+capability withdrawal and mutation assertions in the shared native fixture.
 
 ## Bounded match readiness
 

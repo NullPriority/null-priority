@@ -240,6 +240,18 @@ class PriorityWindowHolds:
                    value.get("concede_on_return", False), tuple((seat, tuple(steps)) for seat, steps in seat_steps.items()))
 
 
+def manual_main_priority(state: GameState, seat: str | None) -> bool:
+    """The active player's configured main-phase decision requires their input."""
+    return bool(
+        state.config.manual_active_main_phase
+        and seat is not None
+        and seat == state.active_player
+        and not state.stack
+        and state.phase in {"precombat_main", "postcombat_main"}
+        and state.step == "main"
+    )
+
+
 def priority_window_holds_from_record(value: Any, seats: Sequence[str]) -> dict[str, PriorityWindowHolds]:
     if not isinstance(value, Mapping) or any(seat not in seats for seat in value):
         raise ValueError("Recorded priority holds identify an unknown seat")

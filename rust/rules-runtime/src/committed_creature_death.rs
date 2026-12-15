@@ -161,6 +161,24 @@ fn condition_leaf<'py, T: IntoPyObject<'py>>(
     Ok(term)
 }
 
+#[pyfunction]
+fn native_departure_predicate<'py>(
+    py: Python<'py>,
+    text: &str,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let result = match text {
+        "it had a +1/+1 counter on it" => {
+            condition_leaf(py, "counter_names", "contains_any", vec!["+1/+1"])?
+        }
+        "it had a counter on it" | "it had one or more counters on it" => {
+            condition_leaf(py, "counter_names", "truthy", true)?
+        }
+        "its power was 3 or greater" => condition_leaf(py, "power", "gte", 3)?,
+        _ => return Ok(None),
+    };
+    Ok(Some(result))
+}
+
 fn branch_effect(py: Python<'_>, draw: i64, damage: i64) -> PyResult<Bound<'_, PyDict>> {
     let otherwise = PyDict::new(py);
     otherwise.set_item("op", "damage_each_opponent")?;
@@ -446,7 +464,38 @@ fn native_sealed_death_branch(
     attacking.expect("validated exact boolean").extract()
 }
 
+#[pyfunction]
+fn native_equipped_death_counter_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "Whenever a creature dies, put a +1/+1 counter on equipped creature. ",
+        "If equipped creature is a Vampire, put two +1/+1 counters on it instead."
+    ))
+}
+
+#[pyfunction]
+fn native_equipped_death_counter_count(subtypes: Vec<String>) -> u8 {
+    if subtypes.iter().any(|kind| kind == "vampire") {
+        2
+    } else {
+        1
+    }
+}
+
+#[pyfunction]
+fn is_equipped_death_shared_type_reveal_text(text: &str) -> bool {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").eq_ignore_ascii_case(concat!(
+        "Whenever equipped creature dies, you may reveal cards from the top of your library ",
+        "until you reveal a creature card that shares a creature type with it. ",
+        "Put that card into your hand and the rest on the bottom of your library in a random order."
+    ))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_departure_predicate, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        is_equipped_death_shared_type_reveal_text,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_attacking_death_result, module)?)?;
     module.add_function(wrap_pyfunction!(native_attacking_death_binding, module)?)?;
     module.add_function(wrap_pyfunction!(native_death_opponents_amounts, module)?)?;
@@ -457,5 +506,13 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_death_opponent_operation, module)?)?;
     module.add_function(wrap_pyfunction!(native_death_opponent_controller, module)?)?;
     module.add_function(wrap_pyfunction!(native_sealed_death_branch, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_equipped_death_counter_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_equipped_death_counter_count,
+        module
+    )?)?;
     Ok(())
 }

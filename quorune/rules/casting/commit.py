@@ -1097,10 +1097,11 @@ def _dispatch_cast_events(
     )
     if program is not None and any(needs_own_main_phase_cast_fact(effect) for effect in program.effects):
         item.context[MAIN_PHASE_CAST_CONTEXT] = MainPhaseCastFact.from_event(cast_event).to_dict()
-    from .mana_spend_entry import bind_paid_commander_entry
+    from .mana_spend_entry import bind_paid_commander_entry, bind_paid_creature_entry
     from .mana_spend_triggers import spent_mana_cast_triggers
 
     bind_paid_commander_entry(host.state, item, card, mana_allocations)
+    bind_paid_creature_entry(item, card, cast_event, mana_allocations)
     trigger_batch.extend(spent_mana_cast_triggers(host, cast_event, mana_allocations))
     context = cast_event.to_context()
     event_sources = _ordered_event_sources(host,None)
@@ -1243,9 +1244,8 @@ def _revalidate_cast_contracts(
     from .target_count_costs import validate_target_count_cost_commit
     try:validate_target_count_cost_commit(host,card,selected_option,proposal.targets)
     except ValueError as exc:raise CastProposalError(str(exc),reason='stale_target_count_cost') from exc
-    from .kicked_targets import validate_kicked_target_commit
-    try:validate_kicked_target_commit(program,selected_option)
-    except ValueError as exc:raise CastProposalError(str(exc),reason='stale_kicked_targets') from exc
+    from .kicked_targets import revalidate_kicked_target_contract
+    revalidate_kicked_target_contract(host, program, selected_option)
     from .target_cardinality import validate_multikicker_target_commit
     try:
         validate_multikicker_target_commit(program, selected_option, proposal.targets)
@@ -1397,8 +1397,10 @@ def _finish_cast_event_dispatch(
     prior_controller_spell_count, payment_triggers, mana_allocations, graveyard_departure,
 ):
     from .spell_context import capture_cast_locked_amount
+    from ...rules.snow_mana_search_life import capture as capture_snow_search_life
 
     capture_cast_locked_amount(host, program, item, card)
+    capture_snow_search_life(host, program, item, card, mana_allocations)
     _dispatch_cast_events(
         host, proposal, card, item, program, costs,
         prior_spell_count=prior_spell_count,
@@ -1498,10 +1500,11 @@ def _commit_cast_costs_and_stack(
         host, proposal, card, selected_option, details, TYPED_MANA_SPEND_TYPE_LINE_FIELD,
     )
     graveyard_departure = capture_graveyard_cast_departure(host, card)
+    payment_origin = card.zone
     prepared_item, grants = _prepare_cast_announcement(
         host, proposal, card, record, program, selected_option, details, response,
     )
-    spend_context = spell_payment_colors(host, proposal.seat, card, spend_context)
+    spend_context = spell_payment_colors(host, proposal.seat, card, spend_context, option=selected_option, origin=payment_origin)
     from .splice_costs import announce_splice_sources
     spliced_cards = announce_splice_sources(host, proposal, card, selected_option)
     excluded = {card.object_id, *(payment_card.object_id for payment_card in tap_cards)} | hand_credit_reserved_ids(selected_option)
@@ -1583,6 +1586,8 @@ def _commit_cast_costs_and_stack(
 
     commit_turn_cast_grant_use(host,selected_option,spell=card,caster=proposal.seat)
     commit_loyalty_graveyard_cast_use(selected_option, card, proposal)
+    from ..opponents_graveyards_exile_cast import commit_targeted_exile_rider
+    commit_targeted_exile_rider(selected_option, card, proposal)
     _finish_cast_event_dispatch(
         host, proposal, card, item, program, costs, prior_spell_count=prior_spell_count,
         prior_controller_spell_count=prior_controller_spell_count,

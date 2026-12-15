@@ -108,6 +108,19 @@ def public_quantity_mana_node_capabilities(*, effects, target_schema, mechanic_i
     if len(effects) != 1 or 'public-quantity-mana' not in markers:
         return ()
     effect = effects[0]
+    if effect.get("retain_until") == "end_of_turn":
+        from .turn_retained_resolution_mana import CAPABILITY, artifact_upkeep_mana
+        from ..resolution_mana_model import RESTRICTED_OUTPUT_CAPABILITY
+
+        if target_schema is not None or thaw_value(effect) != artifact_upkeep_mana():
+            return ()
+        base = {k: v for k, v in effect.items() if k not in ("spend_restriction", "retain_until")}
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        required = public_quantity_mana_node_capabilities(
+            effects=(base,), target_schema=None, mechanic_ids=markers - {CURRENT_ABILITY_FRAGMENT_COVERAGE},
+        )
+        return (*required, CAPABILITY, RESTRICTED_OUTPUT_CAPABILITY) if required else ()
     if _mentions_source_counter_mana(effect):
         return _SOURCE_COUNTER_MANA_REQUIREMENTS if target_schema is None and _closed_source_counter_mana(effect) else ()
     choice=effect.get('op')=='choose_mana' and effect.get('schema_version')==3

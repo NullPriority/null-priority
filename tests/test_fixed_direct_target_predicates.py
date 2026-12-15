@@ -331,9 +331,15 @@ class FixedDirectTargetCompilerTests(unittest.TestCase):
                 )
 
     def test_scoped_dynamic_and_ability_presence_predicates_fail_closed(self):
+        paired = direct_permanent_target_spec("target artifact creature or black creature")
+        self.assertIsNotNone(paired)
+        forms = paired.to_target_schema()["characteristic_forms_any"]
+        self.assertEqual([["artifact", "creature"], ["creature"]], [form["types_all"] for form in forms])
+        self.assertNotIn("black", forms[0])
+        self.assertIs(forms[1]["black"], True)
         unsupported = (
             "target artifact, enchantment, or creature with reach",
-            "target artifact creature or black creature",
+            "target artifact creature or black creature that attacked alone last turn",
             "target creature with power X or greater",
             "target creature that was dealt damage by a Goblin this turn",
             "target creature with a counter on it that entered last turn",

@@ -1,12 +1,20 @@
 """Complete source clauses for fixed and resolution-count life totals."""
 from . import regex_working_set as re
-from ..life_total_setting_model import CONTROLLED_TOUGHNESS_LIFE_KIND, LifeTotalValueSpec
+from ..life_total_setting_model import (
+    CONTROLLED_TOUGHNESS_LIFE_KIND, DOUBLE_TARGET_LIFE_KIND, DOUBLE_TARGET_LIFE_TEMPLATE, LifeTotalValueSpec,
+)
+from ..native_rules import native
 from .fixed_numbers import FIXED_COUNT_PATTERN,fixed_number
 
 
 def life_total_setting_template(text):
     from .life_templates import FixedLifeEffectTemplate,LIFE_MECHANIC,_player_target_schema
     text=' '.join(text.strip().split())
+    if native.is_double_target_player_life_total(text):
+        return FixedLifeEffectTemplate(DOUBLE_TARGET_LIFE_TEMPLATE,
+            {"op": "set_life_total", "schema_version": 1, "player": "$target.0",
+             "value": LifeTotalValueSpec(DOUBLE_TARGET_LIFE_KIND).to_dict()},
+            _player_target_schema("any"), (LIFE_MECHANIC, "cr-115-targets"))
     counted=re.fullmatch(r'Count the number of (?P<objects>cards in your library|permanents you control)\. Your life total becomes that number\.?',text,re.I)
     if counted is not None:
         value=LifeTotalValueSpec('library' if counted['objects'].casefold().startswith('cards') else 'permanents')

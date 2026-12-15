@@ -124,7 +124,15 @@ def typed_blocker_requirements(
     domains: Mapping[str, Sequence[str]] | None = None,
 ) -> list[DeclarationRequirement]:
     from .rules.opponent_block_control import required_blockers
+    from .rules.source_block_pairs import active_required_block_pairs
     result: list[DeclarationRequirement] = required_blockers(host,blockers_by_ref,domains or {})
+    for effect_id, attacker_ref, blocker_ref in active_required_block_pairs(host.state):
+        if blocker_ref in blockers_by_ref:
+            result.append(DeclarationRequirement(
+                requirement_id=f"block:{blocker_ref}:{attacker_ref}:pair:{effect_id}",
+                kind="choose_option", variable=blocker_ref, option=attacker_ref,
+                label="This creature blocks the designated attacker this turn if able.",
+            ))
     for requirement in host.state.combat.blocking_requirements:
         attacker=host.state.cards.get(requirement.attacker.object_id)
         if (attacker is None or attacker.zone != 'battlefield' or attacker.phased_out
@@ -161,8 +169,13 @@ def typed_blocker_requirements(
             error_type=error_type,
         )
         from .rules.bound_static_declarations import bound_declaration_requirements
+        from .continuous_effect_state import active_resolution_declaration_rule_effects
+        from .declaration_fragments import DeclarationRequirementTemplate
+        resolved = ((f"resolved:{rule.effect_id}", rule.restriction)
+                    for rule in active_resolution_declaration_rule_effects(host.state, blocker)
+                    if isinstance(rule.restriction, DeclarationRequirementTemplate))
         for index, requirement in (*enumerate(declaration_requirement_specs(fragments)),
-                *bound_declaration_requirements(host,blocker,error_type=error_type)):
+                *bound_declaration_requirements(host,blocker,error_type=error_type), *resolved):
             if requirement.kind == "block_each_combat":
                 result.append(
                     DeclarationRequirement(

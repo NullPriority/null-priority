@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Pinned Scryfall Oracle and rulings test subset",
+  "cards": [
+    {
+      "oracle_id": "5182de2d-aceb-450e-bd20-8bc7db124334",
+      "name": "Mary Read and Anne Bonny",
+      "mana_cost": "{1}{U}{R}",
+      "type_line": "Legendary Creature — Human Assassin Pirate",
+      "oracle_text": "Haste\n{T}: Draw a card, then discard a card.\nWhenever you discard an Island, Pirate, or Vehicle card, create a tapped Treasure token.",
+      "layout": "normal",
+      "cmc": 3.0,
+      "power": "3",
+      "toughness": "3",
+      "colors": [
+        "R",
+        "U"
+      ],
+      "color_identity": [
+        "R",
+        "U"
+      ],
+      "keywords": [
+        "Treasure",
+        "Haste"
+      ],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "fixture_card": "Island"
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "5182de2d-aceb-450e-bd20-8bc7db124334",
+      "published_at": "2024-07-05",
+      "source": "wotc",
+      "comment": "If you discard a card with one or more of the types  listed in Mary Read and Anne Bonny’s last ability, the ability will still trigger only once for that discarded card."
+    }
+  ]
+}

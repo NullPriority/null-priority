@@ -166,6 +166,20 @@ def experience_attack_effects():
     )
 
 
+def experience_attack_loot_effects():
+    return ({"op": "offer_optional_effect", "player": "$controller", "effects": [
+        {"op": "draw", "player": "$controller", "count": experience_amount(EXPERIENCE_AMOUNT), "private": True},
+        _one_controller_discard(),
+    ]},)
+
+
+def experience_attack_loot_dependencies():
+    return ("quantity_expression.controller_experience", "effect.choice.optional_fixed",
+            "zone.draw.library_to_hand", "choice.affected_player.fixed_discard",
+            "choice.affected_player.fixed_controller_discard", "trigger.event.normalized_self_attack",
+            "trigger.effect.fixed_event", "trigger.placement.apnap")
+
+
 def experience_draw_damage_effects(damage):
     return (
         {"op": "draw", "player": "$controller", "count": experience_amount(EXPERIENCE_AMOUNT), "private": True},
@@ -271,6 +285,12 @@ def experience_program_dependencies(program):
                 or program.trigger_limit is not None):
             raise ValueError("Experience draw and damage require the original untargeted tap activation")
         return draw_damage
+    from .source_counter_attacking_tokens import (
+        source_counter_attacking_tokens_program_dependencies, uses_experience_attacking_tokens,
+    )
+
+    if any(uses_experience_attacking_tokens(effect) for effect in program.effects):
+        return source_counter_attacking_tokens_program_dependencies(program)
     if not _contains_experience_value(program.effects):
         return ()
     from .source_power_firebending import is_experience_firebending_effect, source_power_firebending_dependencies
@@ -282,9 +302,12 @@ def experience_program_dependencies(program):
         raise ValueError("Experience quantities have no target binding")
     if (carrier == ("creature.attacks", "battlefield") and not program.handlers
             and program.cost_schema is None
-            and FrozenMap(program.event_condition or {}) == FrozenMap(experience_attack_condition())
-            and tuple(map(FrozenMap, program.effects)) == tuple(map(FrozenMap, experience_attack_effects()))):
-        return experience_attack_dependencies()
+            and FrozenMap(program.event_condition or {}) == FrozenMap(experience_attack_condition())):
+        if tuple(map(FrozenMap, program.effects)) == tuple(map(FrozenMap, experience_attack_effects())):
+            return experience_attack_dependencies()
+        if (program.trigger_limit is None and "intervening_condition" not in program.coverage
+                and tuple(map(FrozenMap, program.effects)) == tuple(map(FrozenMap, experience_attack_loot_effects()))):
+            return experience_attack_loot_dependencies()
     if (carrier == ("activate", "battlefield") and program.event_condition is None
             and program.cost_schema is not None
             and tuple(map(FrozenMap, program.effects)) == (FrozenMap(experience_pump_effect()),)):

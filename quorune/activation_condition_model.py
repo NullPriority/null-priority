@@ -83,9 +83,11 @@ class ActivationConditionKind(str, Enum):
     FIXED_PUBLIC_STATE='fixed_public_state'
     CONTROLLERS_TURN = "controllers_turn"
     CONTROLLERS_UPKEEP = "controllers_upkeep"
+    ANY_UPKEEP = "any_upkeep"
     END_OF_COMBAT_STEP = "end_of_combat_step"
     CONTROLLERS_TURN_BEFORE_ATTACKERS = "controllers_turn_before_attackers"
     NOT_CONTROLLERS_TURN = "not_controllers_turn"
+    RED_NONCOMBAT_FOUR = "red_noncombat_damage_four"
     TOKEN_CREATED_THIS_TURN = "token_created_this_turn"
     CONTROLS_TYPE = "controls_type"
     CONTROLS_THREE_SAME_NAMED_LANDS = "controls_three_same_named_lands"
@@ -486,6 +488,10 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
     """Parse one complete activation restriction without interpreting an effect."""
 
     normalized = " ".join(text.casefold().rstrip(".").split())
+    from .native_rules import native
+
+    if turn_kind := native.activation_turn_condition(normalized):
+        return ActivationRestrictionSpec(conditions=(ActivationCondition(ActivationConditionKind(turn_kind)),))
     if normalized == "during combat":
         from .continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec, FixedPublicStateFact
         return ActivationRestrictionSpec(conditions=(ActivationCondition(
@@ -509,6 +515,9 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
         "if you’ve cast an instant or sorcery spell this turn": ActivationRestrictionSpec(conditions=(ActivationCondition(ActivationConditionKind.CONTROLLER_CAST_INSTANT_SORCERY_THIS_TURN),)),
         "if you have the city's blessing": ActivationRestrictionSpec(conditions=(ActivationCondition(ActivationConditionKind.CONTROLLER_HAS_CITYS_BLESSING),)),
         "if you have the city’s blessing": ActivationRestrictionSpec(conditions=(ActivationCondition(ActivationConditionKind.CONTROLLER_HAS_CITYS_BLESSING),)),
+        "if red sources you controlled dealt 4 or more noncombat damage this turn": ActivationRestrictionSpec(
+            conditions=(ActivationCondition(ActivationConditionKind.RED_NONCOMBAT_FOUR),),
+        ),
         "as a sorcery": ActivationRestrictionSpec(sorcery_speed=True),
         "as a sorcery and only once each turn": ActivationRestrictionSpec(
             sorcery_speed=True,
@@ -517,20 +526,12 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
         "if there are no charge counters on this artifact": ActivationRestrictionSpec(
             conditions=(ActivationCondition(ActivationConditionKind.SOURCE_NO_CHARGE_COUNTERS),),
         ),
-        "during your turn": ActivationRestrictionSpec(
-            conditions=(ActivationCondition(ActivationConditionKind.CONTROLLERS_TURN),)
-        ),
         "during your turn and only once each turn": ActivationRestrictionSpec(
             activation_limit=ActivationLimit.ONCE_PER_TURN,
             conditions=(ActivationCondition(ActivationConditionKind.CONTROLLERS_TURN),),
         ),
         "during the end of combat step": ActivationRestrictionSpec(
             conditions=(ActivationCondition(ActivationConditionKind.END_OF_COMBAT_STEP),),
-        ),
-        "during your upkeep": ActivationRestrictionSpec(
-            conditions=(
-                ActivationCondition(ActivationConditionKind.CONTROLLERS_UPKEEP),
-            )
         ),
         "during your upkeep and only once each turn": ActivationRestrictionSpec(
             activation_limit=ActivationLimit.ONCE_PER_TURN,
@@ -547,11 +548,6 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
         ),
         "once each turn": ActivationRestrictionSpec(
             activation_limit=ActivationLimit.ONCE_PER_TURN,
-        ),
-        "if it's not your turn": ActivationRestrictionSpec(
-            conditions=(
-                ActivationCondition(ActivationConditionKind.NOT_CONTROLLERS_TURN),
-            )
         ),
         "if you created a token this turn": ActivationRestrictionSpec(
             conditions=(
@@ -593,7 +589,7 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
     query = _public_query_condition(normalized)
     if query is None and normalized.startswith('if '):
         from .compiler.public_state_queries import fixed_public_state_condition
-        clauses = normalized[3:].replace(" or if ", " or ")
+        clauses = native.activation_history_material(normalized[3:]).replace(" or if ", " or ")
         shared = fixed_public_state_condition(clauses, source_name=source_name or "Source")
         if shared is not None:return ActivationRestrictionSpec(conditions=(ActivationCondition(ActivationConditionKind.FIXED_PUBLIC_STATE,public_state=shared),))
     return (

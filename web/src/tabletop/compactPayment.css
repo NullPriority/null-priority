@@ -1,0 +1,155 @@
+.game-shell[data-tabletop] .impact-summary > summary {
+  cursor: pointer;
+  padding-block: .22em;
+  font-size: .86rem;
+  color: #e6f4f5;
+}
+.game-shell[data-tabletop] .impact-summary summary::marker { color: var(--accent); }
+.game-shell[data-tabletop] .impact-summary summary > span {
+  display: block;
+  color: var(--muted);
+  font-size: .95em;
+}
+.game-shell[data-tabletop] .impact-summary summary > .impact-tally {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .18em clamp(.45em, .85vw, 1em);
+  color: var(--ink);
+  margin-block-start: .23em;
+}
+.game-shell[data-tabletop] .impact-tally b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.game-shell[data-tabletop] .impact-summary[data-mass-move="gy"] summary strong {color: #ffcf96;}
+.game-shell[data-tabletop] .impact-summary[data-mass-move="ex"] summary strong {color: #dbbaff;}
+.game-shell[data-tabletop] .impact-destinations {
+  padding-top: .24rem;
+  border-block-start: 1px solid var(--line);
+}
+.game-shell[data-tabletop] .impact-destinations > span {
+  color: var(--muted);
+  font-size: .76rem;
+}
+.game-shell[data-tabletop] .impact-destinations .activity-description {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: auto minmax(0,1fr);
+  gap: .42rem;
+  padding-block: .15rem;
+}
+.game-shell[data-tabletop] .impact-destinations .activity-card-link {
+  white-space: normal;
+  text-align: start;
+  width: fit-content;
+  max-width: 100%;
+}
+.meridian-spell-styles { grid-column: 1 / -1; min-width: 0; }
+.meridian-spell-styles > summary { cursor: pointer; padding-block: .4rem; color: var(--accent); }
+.meridian-spell-styles > div { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(11rem,100%),1fr)); gap: .5rem; }
+.meridian-spell-styles > small { color: var(--muted); }
+.game-shell[data-tabletop]:has([data-compact-payment]) {
+  --meridian-actions: calc(237 * var(--meridian-unit, 1px));
+}
+.game-shell[data-tabletop] > .table-bottom-dock:not(.spectator):has([data-compact-payment]),
+.game-shell[data-tabletop] .decision-panel:has(> [data-compact-payment]) {
+  min-height: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: var(--surface);
+  box-shadow: none;
+}
+.game-shell[data-tabletop] .adaptive-decision-surface form[data-compact-payment] {
+  height: auto;
+  gap: .38rem;
+  border-block-start: 1px solid var(--line-strong);
+  padding-block-start: .35rem;
+}
+.game-shell[data-tabletop] form[data-compact-payment] > header {
+  padding: 0 .55rem;
+  border: none;
+  line-height: 1.12;
+}
+form[data-compact-payment] #choice-dialog-title { font-size: .96rem; margin: 0; }
+form[data-compact-payment] #choice-dialog-description,
+form[data-compact-payment] .choice-field > legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.game-shell[data-tabletop] form[data-compact-payment] .choice-field {
+  margin: 0; padding: 0 .5rem; border: 0; background: none;
+}
+.game-shell[data-tabletop] form[data-compact-payment] .choice-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .28rem;
+}
+.game-shell[data-tabletop] form[data-compact-payment] .choice-option {
+  min-width: 0; min-height: 2.2rem; padding: .25rem; gap: .36rem;
+  justify-content: center; font-size: .84rem;
+  color: #e2edf1; border-color: #355461; background: #0c1e27;
+}
+.game-shell[data-tabletop] form[data-compact-payment] .choice-option:has(:checked) {
+  border-color: #edc88b;
+  background: #2e3430;
+  color: #fff2d8;
+}
+form[data-compact-payment] .choice-option:has(:focus-visible) { outline: 2px solid #98edff; outline-offset: -3px; }
+.game-shell[data-tabletop] form[data-compact-payment] .choice-submit-row {
+  display: grid;
+  grid-template-columns: minmax(0,1.42fr) minmax(0,1fr);
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid #b2925a;
+  border-radius: 10px;
+  background: #927445;
+}
+.game-shell[data-tabletop] form[data-compact-payment] .choice-submit-row button {
+  width: 100%; min-width: 0; border: none; border-radius: 0;
+  font-size: .76rem; line-height: 1.2; letter-spacing: 0;
+  min-height: 2rem; padding: .24rem; background: #1a2e3b; color: #f0e8d7;
+}
+.game-shell[data-tabletop] form[data-compact-payment] .choice-submit-row button[type="submit"] {
+  min-height: 2.46rem;
+  grid-column: 1 / -1;
+  background: #edc88b;
+  color: #14202a;
+  font-size: .86rem;
+}
+.game-shell[data-tabletop] form[data-compact-payment] .choice-submit-row button:focus-visible {
+  outline: 2px solid #8ceafe; outline-offset: -3px;
+}
+@media (max-width: 600px) {
+  .game-shell[data-tabletop] form[data-compact-payment] :is(.choice-option,.choice-submit-row button) { min-height: 44px; }
+}
+
+/* A single secondary action occupies the entire first row. */
+.game-shell[data-tabletop] form[data-compact-payment] .choice-submit-row:has(> [data-testid="cancel-choice"]:first-child:nth-last-child(2)) {
+  grid-template-columns: minmax(0,1fr);
+}
+.game-shell[data-tabletop] form[data-compact-payment]:has(.quantity-field) #choice-dialog-title {
+  font: 700 clamp(16px, .82rem, 22px)/1.25 system-ui, sans-serif;
+  text-wrap: balance;
+}
+.game-shell[data-tabletop] form[data-compact-payment] .quantity-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .35em;
+  padding: .22em .55rem;
+  font-size: clamp(15px, .78rem, 20px);
+}
+.game-shell[data-tabletop] form[data-compact-payment] .quantity-stepper {
+  display: grid;
+  grid-template-columns: 2.2em 3.5em 2.2em;
+  gap: 4px;
+}
+.game-shell[data-tabletop] form[data-compact-payment] .quantity-stepper > * {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.2em;
+  font-size: inherit;
+  padding: .18em;
+}

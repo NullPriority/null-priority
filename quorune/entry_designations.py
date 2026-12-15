@@ -24,11 +24,14 @@ ENTRY_FACTION_CAPABILITY = "zone.entry.faction_designation"
 ENTRY_FACTIONS = ("Brotherhood", "Enclave")
 ENTRY_MARDU_JESKAI_CAPABILITY = "zone.entry.mardu_jeskai_designation"
 MARDU_JESKAI_FACTIONS = ("Mardu", "Jeskai")
+KHANS_DRAGONS_FACTIONS = ("Khans", "Dragons")
+MIRRAN_PHYREXIAN_FACTIONS = ("Mirran", "Phyrexian")
 ENTRY_JESKAI_TEMUR_CAPABILITY = "zone.entry.jeskai_temur_designation"
 ENTRY_OPPONENT_HANDLER_ID = "replacement.zone.linked-entry-opponent.v1"
 ENTRY_OPPONENT_FIELD = "entry_chosen_opponent"
 LINKED_ENTRY_OPPONENT_FIELD = "linked_entry_opponent"
 LINKED_ENTRY_OPPONENT_TEMPLATE = "linked-entry-opponent-v1"
+ENTRY_PAIR_HANDLER_ID = "replacement.zone.linked-entry-pair.v4"
 ENTRY_PLAYER_HANDLER_ID = "replacement.zone.linked-entry-player.v2"
 ENTRY_CONTROL_OPPONENT_HANDLER_ID = "replacement.zone.entry-control-opponent.v3"
 ENTRY_CONTROL_OPPONENT_TEMPLATE = "entry-control-opponent-v1"
@@ -104,6 +107,8 @@ class EntryDesignationKind(StrEnum):
     BASIC_LAND_TYPE = "basic_land_type"
     FACTION = "faction"
     MARDU_JESKAI_FACTION = "mardu_jeskai_faction"
+    KHANS_DRAGONS_FACTION = "khans_dragons_faction"
+    MIRRAN_PHYREXIAN_FACTION = "mirran_phyrexian_faction"
     JESKAI_TEMUR_FACTION = "jeskai_temur_faction"
     TEMUR_SULTAI_FACTION = "temur_sultai_faction"
 
@@ -119,6 +124,8 @@ class EntryDesignationKind(StrEnum):
             self.BASIC_LAND_TYPE: "chosen_basic_land_type",
             self.FACTION: "chosen_faction",
             self.MARDU_JESKAI_FACTION: "chosen_faction",
+            self.KHANS_DRAGONS_FACTION: "chosen_faction",
+            self.MIRRAN_PHYREXIAN_FACTION: "chosen_faction",
             self.JESKAI_TEMUR_FACTION: "chosen_jeskai_temur_faction",
             self.TEMUR_SULTAI_FACTION: "chosen_temur_sultai_faction",
         }[self]
@@ -137,6 +144,10 @@ class EntryDesignationKind(StrEnum):
             return ENTRY_FACTIONS
         if self is self.MARDU_JESKAI_FACTION:
             return MARDU_JESKAI_FACTIONS
+        if self is self.KHANS_DRAGONS_FACTION:
+            return KHANS_DRAGONS_FACTIONS
+        if self is self.MIRRAN_PHYREXIAN_FACTION:
+            return MIRRAN_PHYREXIAN_FACTIONS
         if self is self.JESKAI_TEMUR_FACTION:
             return ("Jeskai", "Temur")
         if self is self.TEMUR_SULTAI_FACTION:
@@ -239,12 +250,15 @@ def validate_designation(kind: EntryDesignationKind, value: object) -> str:
         if value not in tuple("WUBRG"):
             raise ValueError("A chosen color must be one WUBRG color")
     elif kind is EntryDesignationKind.FACTION:
-        # The shared stored field distinguishes both exact entry option sets by value.
-        if value not in (*ENTRY_FACTIONS, *MARDU_JESKAI_FACTIONS):
+        # The entry offer restricts its pair while their shared field retains the committed value.
+        if value not in (*ENTRY_FACTIONS, *MARDU_JESKAI_FACTIONS, *KHANS_DRAGONS_FACTIONS, *MIRRAN_PHYREXIAN_FACTIONS):
             raise ValueError("A stored faction must be in one of the supported entry option sets")
     elif kind is EntryDesignationKind.MARDU_JESKAI_FACTION:
         if value not in MARDU_JESKAI_FACTIONS:
             raise ValueError("This entry choice requires Mardu or Jeskai")
+    elif kind in {EntryDesignationKind.KHANS_DRAGONS_FACTION, EntryDesignationKind.MIRRAN_PHYREXIAN_FACTION}:
+        if value not in kind.values:
+            raise ValueError("A faction choice must use its printed pair")
     elif kind is EntryDesignationKind.JESKAI_TEMUR_FACTION:
         if value not in kind.values:
             raise ValueError("This faction choice must be Jeskai or Temur")
@@ -276,10 +290,14 @@ class EntryOpponentChoice:
     seat: str
     component_id: str
     schema_version: int = 1
+    second: str | None = None
 
     def __post_init__(self) -> None:
         if (
-            type(self.schema_version) is not int or self.schema_version not in (1, 2, 3)
+            type(self.schema_version) is not int or self.schema_version not in (1, 2, 3, 4)
+            or (self.schema_version == 4) != (self.second is not None)
+            or self.second is not None and (type(self.second) is not str or not self.second
+                or self.second.strip() != self.second or self.second == self.seat)
             or type(self.seat) is not str or not self.seat or self.seat != self.seat.strip()
             or type(self.component_id) is not str or not self.component_id
             or not self.component_id.endswith(":0")
@@ -288,7 +306,7 @@ class EntryOpponentChoice:
 
     @property
     def any_player(self) -> bool:
-        return self.schema_version == 2
+        return self.schema_version in (2, 4)
 
     @property
     def changes_entry_controller(self) -> bool:
@@ -299,20 +317,26 @@ class EntryOpponentChoice:
         return self.component_id.removesuffix(":0")
 
     def to_dict(self) -> dict[str, str | int]:
-        return {"schema_version": self.schema_version, "seat": self.seat, "component_id": self.component_id}
+        return {"schema_version": self.schema_version, "seat": self.seat, "component_id": self.component_id,
+                **({"second": self.second} if self.second is not None else {})}
 
     @classmethod
     def from_dict(cls, value: Mapping[str, object]) -> EntryOpponentChoice:
-        if not isinstance(value, Mapping) or set(value) != {"schema_version", "seat", "component_id"}:
+        fields = {"schema_version", "seat", "component_id"}
+        if isinstance(value, Mapping) and value.get("schema_version") == 4:
+            fields.add("second")
+        if not isinstance(value, Mapping) or set(value) != fields:
             raise ValueError("Entry opponent choices have a closed schema")
-        return cls(seat=value["seat"], component_id=value["component_id"], schema_version=value["schema_version"])
+        return cls(seat=value["seat"], component_id=value["component_id"], schema_version=value["schema_version"],
+                   second=value.get("second"))
 
 
 def entry_opponent_effect_id(object_ref: str, choice: EntryOpponentChoice) -> str:
     handler = {
-        1: ENTRY_OPPONENT_HANDLER_ID, 2: ENTRY_PLAYER_HANDLER_ID, 3: ENTRY_CONTROL_OPPONENT_HANDLER_ID,
+        4: ENTRY_PAIR_HANDLER_ID, 1: ENTRY_OPPONENT_HANDLER_ID, 2: ENTRY_PLAYER_HANDLER_ID, 3: ENTRY_CONTROL_OPPONENT_HANDLER_ID,
     }[choice.schema_version]
-    return f"{handler}:{object_ref}:{choice.component_id}:{choice.seat}"
+    seats = choice.seat if choice.second is None else stable_json([choice.seat, choice.second])
+    return f"{handler}:{object_ref}:{choice.component_id}:{seats}"
 
 
 

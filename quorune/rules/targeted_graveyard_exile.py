@@ -28,14 +28,19 @@ def targeted_graveyard_exile_candidates(host, actor, effect):
                 or effect['_choice_actor'] != actor):
             raise ValueError('Graveyard exile candidate continuation fields and affected player are closed')
         instruction = {key: effect[key] for key in ('op', 'player', 'selection')}
-    GraveyardExileChoiceSpec.from_effect(instruction, player=actor)
+    from .linked_play_damage import check_entry, is_entry
+    linked = is_entry(instruction)
+    if linked:
+        check_entry(instruction, actor)
+    else:
+        GraveyardExileChoiceSpec.from_effect(instruction, player=actor)
     if actor not in host.state.players:
         raise ValueError('Graveyard exile chooser must be a known player')
     if actor not in host.state.active_seats():
         return ()
     spec = PublicZoneMoveSetSpec(ObjectQuerySpec(zones=('graveyard',)), PublicZoneOrigin.GRAVEYARD,
         PublicZoneDestination.EXILE, relation_axis=PublicZoneRelationAxis.OWNER,
-        seat_relation=PublicZoneSeatRelation.ACTOR, schema_version=2)
+        seat_relation=PublicZoneSeatRelation.ANY if linked else PublicZoneSeatRelation.ACTOR, schema_version=2)
     snapshot = snapshot_public_zone_move_set(host, actor=actor, spec=spec)
     return tuple(sorted(value.ref for value in snapshot.objects if host.state.cards[value.object_id].is_card_object))
 
@@ -66,6 +71,10 @@ def targeted_graveyard_exile_node_capabilities(*, effects, target_schema, **kwar
 def targeted_graveyard_exile_payload_dependencies(value):
     if not isinstance(value, Mapping) or value.get('op') != OPERATION:
         return ()
+    from .linked_play_damage import PRODUCER, check_entry, is_entry
+    if is_entry(value):
+        check_entry(value)
+        return PRODUCER
     return _dependencies(GraveyardExileChoiceSpec.from_effect(value))
 
 
@@ -80,6 +89,9 @@ def targeted_graveyard_exile_runtime_dependencies(program):
     instructions = walk((program.effects, program.handlers))
     if not instructions:
         return ()
+    from .linked_play_damage import entry_dependencies, is_entry
+    if is_entry(instructions[0]):
+        return entry_dependencies(program)
     if (len(instructions) != 1 or not _target_is_closed(program.target_schema)
             or not program.effects or program.effects[0] is not instructions[0]):
         raise ValueError('Graveyard exile choice requires its direct first instruction and one player target')
@@ -88,6 +100,9 @@ def targeted_graveyard_exile_runtime_dependencies(program):
 
 def is_closed_targeted_graveyard_exile_program(program):
     try:
+        from .linked_play_damage import entry_dependencies, is_entry
+        if program.effects and is_entry(program.effects[0]):
+            return set(entry_dependencies(program)) <= set(program.capability_dependencies)
         required = targeted_graveyard_exile_node_capabilities(
             effects=program.effects, target_schema=program.target_schema)
         handlers = tuple(getattr(program, 'handlers', ()))

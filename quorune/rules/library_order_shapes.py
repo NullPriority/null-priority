@@ -73,7 +73,9 @@ def _graveyard_library_order_capabilities(effect, target_schema):
         return ()
     required = (GRAVEYARD_LIBRARY_ORDER_CAPABILITY, "target.revalidate_resolution")
     if effect["position"] == "shuffle":
-        if opponent or not any_number or target.kind is not PublicGraveyardCardTargetKind.CARD:
+        if opponent or not any_number or target.kind not in {
+            PublicGraveyardCardTargetKind.CARD, PublicGraveyardCardTargetKind.CREATURE_CARD,
+        }:
             return ()
         return (*required, ANY_NUMBER_TARGET_CAPABILITY, OWN_GRAVEYARD_SHUFFLE_CAPABILITY, SHUFFLE_CAPABILITY)
     return (*required, ANY_NUMBER_TARGET_CAPABILITY) if any_number else required

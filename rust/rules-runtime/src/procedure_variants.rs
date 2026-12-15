@@ -271,6 +271,39 @@ fn private_take_override<'py>(
     )?))
 }
 
+fn private_take_all_override<'py>(
+    host: &Host<'_, 'py>,
+    text: &Object<'py>,
+) -> PyResult<Option<Object<'py>>> {
+    let number = &host.count_pattern;
+    let pattern = format!(
+        concat!(
+            r"(?P<normal>(?P<head>Look at the top (?:{number}) cards of your library)\. ",
+            r"Put (?:{number}) of (?:them|those cards) into your hand ",
+            r"and the rest on the bottom of your library in any order\.) ",
+            r"If (?P<condition>there are (?:{number}) or more Lesson cards in your graveyard), ",
+            r"Put each of those cards into your hand instead\."
+        ),
+        number = number,
+    );
+    let normalized = normalize(text)?;
+    let Some(matched) = host.matched(&pattern, &normalized, false)? else {
+        return Ok(None);
+    };
+    let head: String = matched.get_item("head")?.extract()?;
+    let alternative = format!("{head}. Put each of those cards into your hand.");
+    Ok(Some(host.variant(
+        matched.get_item("normal")?,
+        alternative,
+        matched.get_item("condition")?,
+    )?))
+}
+
+#[pyfunction]
+fn native_private_library_take_all_result(text: &str) -> bool {
+    text.eq_ignore_ascii_case("Put each of those cards into your hand.")
+}
+
 #[pyfunction]
 fn compile_library_procedure_branches<'py>(
     variant: &Object<'py>,
@@ -323,7 +356,10 @@ fn public_library_procedure<'py>(
     let py = host.py();
     let variant = match private_take_override(&host, text)? {
         Some(variant) => variant,
-        None => host.get("literal_procedure_variant")?.call1((text,))?,
+        None => match private_take_all_override(&host, text)? {
+            Some(variant) => variant,
+            None => host.get("literal_procedure_variant")?.call1((text,))?,
+        },
     };
     if variant.is_none() {
         return Ok(None);
@@ -383,6 +419,21 @@ fn public_library_procedure<'py>(
     Ok(Some(PyTuple::new(py, values)?.into_any()))
 }
 
+#[pyfunction]
+fn native_private_creature_entry_counter_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "Look at the top seven cards of your library. ",
+        "You may put a creature card from among them onto the battlefield. ",
+        "If that card has mana value 3 or less, it enters with three additional +1/+1 counters on it. ",
+        "Put the rest on the bottom of your library in a random order."
+    ))
+}
+
+#[pyfunction]
+fn native_qualified_library_entry_counter_count(value: u64, limit: u64, counters: u64) -> u64 {
+    if value <= limit { counters } else { 0 }
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(literal_library_procedure, module)?)?;
     module.add_function(wrap_pyfunction!(
@@ -391,5 +442,17 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(expand_library_procedure, module)?)?;
     module.add_function(wrap_pyfunction!(public_library_procedure, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_private_library_take_all_result,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_private_creature_entry_counter_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_qualified_library_entry_counter_count,
+        module
+    )?)?;
     Ok(())
 }

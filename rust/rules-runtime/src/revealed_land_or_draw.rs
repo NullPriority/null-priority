@@ -952,7 +952,114 @@ fn revealed_entry_tapped(
     Ok(tapped)
 }
 
+// This reveal never draws. The original attack supplies the player, and
+// the resolving instruction reads exactly one current library object.
+const DEFENDER_LAND_VERSION: i64 = 62;
+const DEFENDER: &str = "$context.defending_player";
+const DEFENDER_LAND_TEXT: &str = concat!(
+    "defending player reveals the top card of their library. ",
+    "if it's a land card, that player puts it into their hand."
+);
+
+#[pyfunction]
+fn defending_land_template<'py>(
+    py: Python<'py>,
+    material: &str,
+) -> PyResult<Option<Namespace<'py>>> {
+    let normalized = material.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.replace('’', "'").to_ascii_lowercase() != DEFENDER_LAND_TEXT {
+        return Ok(None);
+    }
+    Ok(Some(wire!(py,
+        "op" => "fixed_library_selection",
+        "schema_version" => DEFENDER_LAND_VERSION,
+        "player" => DEFENDER
+    )))
+}
+
+#[pyfunction]
+fn validate_defending_land(effect: &Object<'_>, player: &str) -> PyResult<()> {
+    if !fields(effect, &["op", "schema_version", "player"])? {
+        return Err(invalid("Expected one defending-player land reveal"));
+    }
+    let version = effect.get_item("schema_version")?;
+    if !version.is_exact_instance_of::<PyInt>()
+        || !version.eq(DEFENDER_LAND_VERSION)?
+        || !effect.get_item("op")?.eq("fixed_library_selection")?
+        || !effect
+            .get_item("player")?
+            .is_exact_instance_of::<PyString>()
+        || !effect.get_item("player")?.eq(player)?
+        || (player != DEFENDER && (player.is_empty() || player.starts_with('$')))
+    {
+        return Err(invalid("The original attack must supply the library owner"));
+    }
+    Ok(())
+}
+
+#[pyfunction]
+fn defending_land_owner(
+    actor: &str,
+    controller: &str,
+    defender: &str,
+    player: &str,
+    event: &str,
+    resolving: bool,
+    targeted: bool,
+) -> PyResult<()> {
+    if actor != defender
+        || defender == controller
+        || defender != player
+        || player.starts_with('$')
+        || player.is_empty()
+        || event != "creature.attacks"
+        || !resolving
+        || targeted
+    {
+        return Err(invalid(
+            "Expected the single original defender of an untargeted attack",
+        ));
+    }
+    Ok(())
+}
+
+#[pyfunction]
+fn defending_land_intents<'py>(
+    row: &Object<'py>,
+    seat: &str,
+    label: &str,
+    stack: &str,
+    namespace: &Namespace<'py>,
+) -> PyResult<Bound<'py, PyTuple>> {
+    let host = Host(namespace);
+    let py = row.py();
+    if !row.getattr("owner")?.eq(seat)? {
+        return Err(invalid(
+            "Revealed card is not owned by the defending player",
+        ));
+    }
+    let options = wire!(py, "public" => true, "announce_public_top" => true);
+    let reveal = host.get("RevealLibraryCardsIntent")?.call(
+        (seat, seat, seat, (row.getattr("ref")?,), label),
+        Some(&options),
+    )?;
+    let mut intents = vec![reveal];
+    if row.getattr("types")?.contains("land")? {
+        let options = wire!(py, "reason" => label, "stack_ref" => stack, "take" => true);
+        intents.push(
+            host.get("_public_top_destination_intent")?
+                .call((seat, row), Some(&options))?,
+        );
+    }
+    PyTuple::new(py, intents)
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add("DEFENDER_LAND_VERSION", DEFENDER_LAND_VERSION)?;
+    module.add_function(wrap_pyfunction!(defending_land_template, module)?)?;
+    module.add_function(wrap_pyfunction!(validate_defending_land, module)?)?;
+    module.add_function(wrap_pyfunction!(defending_land_owner, module)?)?;
+    module.add_function(wrap_pyfunction!(defending_land_intents, module)?)?;
     let py = module.py();
     module.add("REVEAL_ONE_TOP_OPERATION", REVEAL_ONE)?;
     module.add("PLACE_REVEALED_TOP_OPERATION", PLACE_ONE)?;

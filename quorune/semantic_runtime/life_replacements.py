@@ -17,6 +17,7 @@ from .context import SemanticNodeError
 
 
 _LIFE_GAIN_HANDLER_ID = "replacement.life.gain.multiplier.v1"
+ALL_LIFE_GAIN_ZERO_HANDLER_ID = "replacement.life.gain.multiplier.all_to_zero.v1"
 LOW_LIFE_GAIN_MULTIPLIER_HANDLER_ID = "replacement.life.gain.multiplier.low_life.v1"
 LOW_LIFE_GAIN_MULTIPLIER_CAPABILITY = "life.gain.replacement.controller_at_five_or_less"
 _LOW_LIFE_GAIN_CEILING = 5
@@ -174,6 +175,11 @@ class LifeGainMultiplierHandler:
         )
         exact_fields(modification, {"multiplier"}, field="life-gain replacement modification")
         multiplier = modification["multiplier"]
+        if self.handler_id == ALL_LIFE_GAIN_ZERO_HANDLER_ID:
+            if (type(descriptor["schema_version"]) is not int or relation != "any"
+                    or type(multiplier) is not int or multiplier != 0):
+                raise SemanticNodeError("The all-player life-gain replacement requires an exact zero result")
+            return LifeGainMultiplierNode(affected_player_relation=relation, multiplier=multiplier)
         if type(multiplier) is not int or multiplier < 2:
             raise SemanticNodeError("Life-gain multiplier must be an integer of at least 2")
         if self.handler_id == LOW_LIFE_GAIN_MULTIPLIER_HANDLER_ID and (
@@ -191,7 +197,7 @@ class LifeGainMultiplierHandler:
         return _positive_life_amount_replacement(
             context, handler_id=self.handler_id, event=self.event, relation=node.affected_player_relation,
             quantity=node.multiplier, operation={"op": "multiply", "field": "amount", "factor": node.multiplier},
-            label="multiply life gained",
+            label="gain no life" if node.multiplier == 0 else "multiply life gained",
         )
 
     def lower(
@@ -324,6 +330,7 @@ def default_life_replacement_registry() -> LifeReplacementRegistry:
     from .life_prohibitions import LifeGainProhibitionHandler, LifeTotalProhibitionHandler
     registry = LifeReplacementRegistry((
         LifeGainMultiplierHandler(),
+        LifeGainMultiplierHandler(handler_id=ALL_LIFE_GAIN_ZERO_HANDLER_ID),
         LifeGainMultiplierHandler(
             handler_id=LOW_LIFE_GAIN_MULTIPLIER_HANDLER_ID,
             capability_dependencies=(LOW_LIFE_GAIN_MULTIPLIER_CAPABILITY,),
@@ -373,6 +380,11 @@ def collect_life_change_replacement_effects(
                              if scoped_handler is None or descriptor.get("handler_id") == scoped_handler)
             if not selected or not host.semantic_program_is_current_trusted(program):
                 continue
+            if any(descriptor.get("handler_id") == ALL_LIFE_GAIN_ZERO_HANDLER_ID for _index, descriptor in selected):
+                if CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage:
+                    raise SemanticNodeError("All-player life-gain replacement requires its current source ability")
+                if not program_has_current_ability_fragments(program, host._effective_card_data(source)):
+                    continue
             current_scope = {OPPONENT_LIFE_GAIN_TO_LOSS_HANDLER_ID, OPPONENT_LIFE_LOSS_MULTIPLIER_HANDLER_ID}
             if any(descriptor.get("handler_id") in current_scope for _index, descriptor in selected):
                 if CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage:

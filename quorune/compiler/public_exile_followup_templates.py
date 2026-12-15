@@ -108,6 +108,22 @@ def _exile_land_search_compensation(text):
 
 
 def public_exile_followup_template(text: str, *, compile_literal):
+    from _quorune_rules_native import DestructionCompiler
+
+    if DestructionCompiler.committed_creature_exile_incubate_text(text):
+        from ..public_zone_moves import PublicZoneDestination, PublicZoneOrigin
+        from ..rules.public_exile_result_model import CREATURE_EXILE_INCUBATE_MECHANIC, CREATURE_EXILE_INCUBATE_QUERY
+
+        spec = PublicZoneMoveSetSpec(
+            query=CREATURE_EXILE_INCUBATE_QUERY, origin=PublicZoneOrigin.BATTLEFIELD,
+            destination=PublicZoneDestination.EXILE,
+        )
+        followup = PublicExileFollowup.creature_exile_incubate()
+        followup.validate_move(spec)
+        effect = {"op": "move_public_zone_set", "source": "$source", "set": spec.to_dict(),
+                  "followup": followup.to_dict()}
+        return ("public-creature-exile-incubate-v1", (effect,), None,
+                ("fixed-public-zone-move", "fixed-public-zone-move-set", CREATURE_EXILE_INCUBATE_MECHANIC))
     if compensation := _exile_land_search_compensation(text):
         return compensation
     if attacking_search := attacking_creature_exile_search_template(text):

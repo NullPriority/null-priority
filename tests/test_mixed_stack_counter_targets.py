@@ -140,6 +140,23 @@ class MixedStackCounterTargetTests(unittest.TestCase):
                 effects=template.effects, target_schema=forged, mechanic_ids=template.mechanics,
             ))
 
+    def test_spell_unions_keep_qualifiers_on_one_axis(self):
+        for label, field, values in (
+            ("white", "colors_any", ["W"]),
+            ("black", "colors_any", ["B"]),
+            ("enchantment", "types_any", ["enchantment"]),
+            ("creature or sorcery", "types_any", ["creature", "sorcery"]),
+            ("white or black", "colors_any", ["W", "B"]),
+            ("Spirit or Arcane", "subtypes_any", ["spirit", "arcane"]),
+        ):
+            template = targeted_counter_effect_template(f"Counter target {label} spell.")
+            self.assertEqual({"zones": ["stack"], "categories": ["spell"], "count": 1,
+                              "source_exclusion": True, field: values}, template.target_schema)
+            forged = {**template.target_schema, field: values + ["unknown"]}
+            self.assertFalse(targeted_counter_node_capabilities(
+                effects=template.effects, target_schema=forged, mechanic_ids=template.mechanics))
+        self.assertIsNone(targeted_counter_effect_template("Counter target white and black spell."))
+
     def test_accepting_every_mixed_stack_predicate_is_detected(self):
         method='test_mixed_counter_predicates_keep_each_restriction_on_its_own_branch'
         with patch.object(predicates,'target_predicate_matches',return_value=True):
@@ -169,7 +186,9 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'mixed-stack-counters.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/mixed-stack-counter-cards.json'],path)
+            ROOT/'tests/fixtures/mixed-stack-counter-cards.json',
+            ROOT/'tests/fixtures/activated-stack-color-type.json',
+            ROOT/'tests/fixtures/spell-union-counters.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Mixed stack counter targets',[
             DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
@@ -210,6 +229,46 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
         if payment is not None:command.update(pay='manual',payment=payment)
         self.reject(s,command,seat='D')
         result=s.act('pilot:A',command);self.assertTrue(result.ok,result.summary)
+
+    def test_activated_color_and_type_counters_reject_an_unrelated_spell_before_payment(self):
+        # CR 602.2, 701.5. A spell lower on the stack remains targetable.
+        for index, (name, cost, target_name, payment, tap) in enumerate((
+            ("Lifeforce", {"G": 2}, "Putrid Goblin", {"B": 1, "C": 1}, False),
+            ("Order of the Sacred Torch", {}, "Putrid Goblin", {"B": 1, "C": 1}, True),
+            ("Stromgald Cabal", {}, "Isamaru, Hound of Konda", {"W": 1}, True),
+            ("Arenson's Aura", {"C": 3, "U": 2}, "Control Magic", {"C": 2, "U": 2}, False),
+            ("Teferi's Care", {"C": 3, "U": 2}, "Control Magic", {"C": 2, "U": 2}, False),
+        )):
+            with self.subTest(name=name):
+                s = self.session(115100650 + index)
+                source = self.add(s.engine, name)
+                self.add(s.engine, "Vedalken Orrery", seat="B")
+                victim = self.add(s.engine, "Grizzly Bears", seat="D")
+                spell = self.add(s.engine, target_name, seat="B", zone="hand")
+                other = self.add(s.engine, "Ornithopter", seat="B", zone="hand")
+                private = self.add(s.engine, "Generic Bound Growth", seat="C", zone="hand")
+                self.assertTrue(self.binding(s, source)["strict_capability_ready"])
+                self.prepare(s, mana=cost)
+                s.state.players["B"].mana_pool.update(payment)
+                self.checkpoint(s)
+                self.cast(s, spell, [victim.ref] if target_name == "Control Magic" else [], seat="B", payment=payment)
+                legal = s.state.stack[-1].ref
+                self.cast(s, other, seat="B", payment={})
+                illegal = s.state.stack[-1].ref
+                command = self.activation_command(s, source, targets=[legal])
+                self.reject(s, {**command, "targets": [illegal]})
+                self.reject(s, command, seat="D")
+                life = s.state.players["A"].life
+                accepted = s.act("pilot:A", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertEqual(life - int(tap), s.state.players["A"].life)
+                self.assertEqual(tap, s.state.cards[source.object_id].tapped)
+                s = self.resume(s)
+                self.assertIsNone(self.settle(s))
+                self.assertEqual("graveyard", s.state.cards[spell.object_id].zone)
+                self.assertEqual("battlefield", s.state.cards[other.object_id].zone)
+                self.assertEqual("D", s.state.cards[victim.object_id].controller)
+                self.private_replay(s, private)
 
     def test_psychic_strike_mills_after_ordinary_and_protected_counter_attempts(self):
         for i, (name, payment, zone) in enumerate((
@@ -389,6 +448,145 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
         self.assertIsNone(self.settle(s))
         self.assertEqual(39, s.state.players['C'].life)
         self.private_replay(s, private)
+
+    def test_nonartifact_payment_counter_checks_the_spell_before_offering_payment(self):
+        for index, (victim, pay) in enumerate((("Sol Ring", None), ("Grizzly Bears", False), ("Grizzly Bears", True))):
+            with self.subTest(victim=victim, pay=pay):
+                s, counter, private = self.fixture(115102080 + index, "Revolutionary Rebuff")
+                spell = self.add(s.engine, victim, seat="B", zone="hand")
+                cost = {"C": 1, "U": 1}
+                self.prepare(s, mana=dict(cost))
+                self.checkpoint(s)
+                self.cast(s, spell, [], seat="B", payment={"C": 1} if pay is None else {"C": 1, "G": 1})
+                target = s.state.stack[-1].ref
+                self.priority(s, "A")
+                if pay is None:
+                    self.reject(s, {"action_id": "cast:" + counter.ref, "targets": [target], "pay": "auto"})
+                else:
+                    self.counter(s, counter, target, payment=cost)
+                    self.assertEqual("semantic.choice", self.settle(s).kind)
+                    self.assertEqual(["pilot:B"], s.pending_principals())
+                    s = self.resume(s)
+                    choice = s.act("pilot:B", {"action_id": "choose", "pay": pay})
+                    self.assertTrue(choice.ok, choice.summary)
+                self.assertIsNone(self.settle(s))
+                self.assertEqual("graveyard" if pay is False else "battlefield", s.state.cards[spell.object_id].zone)
+                self.assertEqual("hand" if pay is None else "graveyard", s.state.cards[counter.object_id].zone)
+                self.private_replay(s, private)
+
+    def test_channel_payment_targets_a_spell_activation_or_trigger_and_binds_its_controller(self):
+        for index, (kind, name) in enumerate((("spell", "Fugitive Wizard"), ("activation", "Rod of Ruin"),
+                                              ("trigger", "Elvish Visionary"))):
+            for pay in (False, True):
+                with self.subTest(kind=kind, pay=pay):
+                    game, crab, private = self.fixture(115102130+index*2+pay, "Mirrorshell Crab")
+                    target = self.add(game.engine, name, seat="B", zone="battlefield" if index == 1 else "hand")
+                    self.assertTrue(self.binding(game, crab)["strict_capability_ready"])
+                    self.prepare(game, mana={"C": 2, "U": 1})
+                    self.checkpoint(game)
+                    if kind == "activation":
+                        self.activate(game, target, seat="B", targets=["A"])
+                    else:
+                        self.cast(game, target, seat="B", payment={"U": 1} if not index else {"C": 1, "G": 1})
+                        if kind == "trigger":
+                            while game.state.cards[target.object_id].zone != "battlefield":
+                                result = game.act(game.pending_principals()[0], {"action_id": "pass"})
+                                self.assertTrue(result.ok, result.summary)
+                    original = game.state.stack[-1]
+                    self.priority(game, "A")
+                    action = next(a for a in self.actions(game) if a["id"].startswith("activate:" + crab.ref + ":"))
+                    accepted = game.act("pilot:A", {"action_id": action["id"], "targets": [original.ref], "pay": "auto"})
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    self.assertEqual("graveyard", game.state.cards[crab.object_id].zone)
+                    self.assertEqual("semantic.choice", self.settle(game).kind)
+                    self.assertEqual(["pilot:B"], game.pending_principals())
+                    game = self.resume(game)
+                    before = sum(game.state.players["B"].mana_pool.values())
+                    hand = len(game.state.players["B"].zones["hand"])
+                    choice = game.act("pilot:B", {"action_id": "choose", "pay": pay})
+                    self.assertTrue(choice.ok, choice.summary)
+                    self.assertIsNone(self.settle(game))
+                    self.assertEqual(before-3*pay, sum(game.state.players["B"].mana_pool.values()))
+                    self.assertEqual("graveyard" if not index and not pay else "battlefield",
+                                     game.state.cards[target.object_id].zone)
+                    self.assertEqual(40-int(kind == "activation" and pay), game.state.players["A"].life)
+                    self.assertEqual(hand+int(kind == "trigger" and pay), len(game.state.players["B"].zones["hand"]))
+                    self.private_replay(game, private)
+
+    def test_actual_spell_unions_accept_either_branch_and_reject_unrelated_spells(self):
+        # CR 601.2c and 608.2b. Compare the spell on the stack, never its controller.
+        for i, (name, cost, first, second) in enumerate((
+            ("Mystic Denial", {"C": 1, "U": 2}, ("Grizzly Bears", {"C": 1, "G": 1}),
+             ("Divination", {"C": 2, "U": 1})),
+            ("Precise Redaction", {"C": 1, "U": 1}, ("Isamaru, Hound of Konda", {"W": 1}),
+             ("Generic Bound Draw Loss", {"B": 1})),
+            ("Hisoka's Defiance", {"C": 1, "U": 1}, ("Lantern Kami", {"W": 1}),
+             ("Reach Through Mists", {"U": 1})),
+        )):
+            for j, (target_name, payment) in enumerate((first, second, ("Shock", {"R": 1}))):
+                with self.subTest(counter=name, target=target_name):
+                    s, counter, private = self.fixture(115102100 + 3*i + j, name)
+                    s.state.players["B"].mana_pool.update({"W": 1, "B": 1})
+                    target = self.add(s.engine, target_name, seat="B", zone="hand")
+                    self.assertTrue(self.binding(s, target)["strict_capability_ready"])
+                    self.prepare(s, mana=dict(cost))
+                    self.checkpoint(s)
+                    targets = ["A"] if target_name in {"Generic Bound Draw Loss", "Shock"} else []
+                    self.cast(s, target, targets, seat="B", payment=payment)
+                    original = s.state.stack[-1].ref
+                    if target_name == "Shock":
+                        self.priority(s, "A")
+                        self.reject(s, {"action_id": "cast:" + counter.ref, "targets": [original],
+                                        "pay": "manual", "payment": cost})
+                    else:
+                        self.counter(s, counter, original, payment=cost)
+                    s = self.resume(s)
+                    self.assertIsNone(self.settle(s))
+                    self.assertEqual("graveyard", s.state.cards[target.object_id].zone)
+                    self.assertEqual("hand" if target_name == "Shock" else "graveyard",
+                                     s.state.cards[counter.object_id].zone)
+                    self.assertEqual(38 if target_name == "Shock" else 40, s.state.players["A"].life)
+                    self.private_replay(s, private)
+
+    def test_spell_type_or_subtype_and_color_with_type_constraints(self):
+        for index, (name, target_name, cost, legal) in enumerate((
+            ("Nullify", "Control Magic", {"U": 2, "C": 2}, True),
+            ("Nullify", "Grizzly Bears", {"G": 1, "C": 1}, True),
+            ("Nullify", "Sol Ring", {"C": 1}, False),
+            ("Unyaro Griffin", "Shock", {"R": 1}, True),
+            ("Unyaro Griffin", "Divination", {"U": 1, "C": 2}, False),
+        )):
+            with self.subTest(name=name, target=target_name):
+                s = self.session(115100675 + index)
+                activated = name == "Unyaro Griffin"
+                source = self.add(s.engine, name, zone="battlefield" if activated else "hand")
+                self.add(s.engine, "Vedalken Orrery", seat="B")
+                body = self.add(s.engine, "Grizzly Bears", seat="C", ref="witness-body")
+                target = self.add(s.engine, target_name, seat="B", zone="hand")
+                self.assertTrue(self.binding(s, source)["strict_capability_ready"])
+                self.prepare(s, mana={"U": 2})
+                s.state.players["B"].mana_pool.update(cost)
+                self.checkpoint(s)
+                refs = [body.ref] if target_name == "Control Magic" else ["A"] if target_name == "Shock" else []
+                self.cast(s, target, refs, seat="B", payment=cost)
+                spell_ref = s.state.stack[-1].ref
+                self.priority(s, "A")
+                if legal:
+                    if activated:
+                        self.activate(s, source, targets=[spell_ref])
+                    else:
+                        self.counter(s, source, spell_ref, payment={"U": 2})
+                else:
+                    action_id = "activate:" + source.ref + ":ab1" if activated else "cast:" + source.ref
+                    self.reject(s, {"action_id": action_id, "targets": [spell_ref], "pay": "auto"})
+                s = self.resume(s)
+                self.assertIsNone(self.settle(s))
+                self.assertEqual("graveyard" if legal else ("battlefield" if activated else "hand"),
+                                 s.state.cards[source.object_id].zone)
+                self.assertEqual("battlefield" if target_name == "Sol Ring" else "graveyard",
+                                 s.state.cards[target.object_id].zone)
+                self.assertEqual(40, s.state.players["A"].life)
+                self.replay(s)
 
     def test_actual_guttural_requires_blue_instant_and_pays_either_hybrid_color(self):
         for i,(target_name,allowed,color) in enumerate((('Opt',True,'R'),('Opt',True,'G'),

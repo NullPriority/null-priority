@@ -6,7 +6,10 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 
 from .reanimation_followup import BattlefieldEntryFollowup
-from .attacking_card_entry import ATTACKING_CARD_ENTRY_CAPABILITY, decode_hand_attacking_entry
+from .attacking_card_entry import (
+    ATTACKING_CARD_ENTRY_CAPABILITY, ATTACKING_HAND_RETURN_VERSION, DelayedAttackingHandReturn,
+    decode_hand_attacking_entry,
+)
 
 
 HAND_ENTRY_FOLLOWUP_CAPABILITY = "zone.move.fixed_private_hand_haste_and_sacrifice"
@@ -101,8 +104,10 @@ def _decode_subtype_life(effect: Mapping) -> HandEntrySubtypeLife:
 
 def decode_hand_entry_followup(
     effect: Mapping,
-) -> BattlefieldEntryFollowup | HandEntrySubtypeLife | HandEntryDrawRepeat | None:
+) -> BattlefieldEntryFollowup | HandEntrySubtypeLife | HandEntryDrawRepeat | DelayedAttackingHandReturn | None:
     if decode_hand_attacking_entry(effect):
+        if effect["schema_version"] == ATTACKING_HAND_RETURN_VERSION:
+            return DelayedAttackingHandReturn.from_dict(effect["followup"])
         return None
     fields = HAND_ENTRY_FOLLOWUP_FIELDS.intersection(effect)
     if not fields:

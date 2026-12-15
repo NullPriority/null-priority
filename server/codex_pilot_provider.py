@@ -56,6 +56,10 @@ PILOT_STRATEGY = "Manage mana, land development, and timing. Check the board bef
 PILOT_INSTRUCTIONS = (
     "Choose one game action for your seat using the current match view and legal offers. "
     f"{PILOT_STRATEGY} "
+    "Follow your deck plan in advisory_profile. Reassess when the board or legal offers change. "
+    "For routine priority, check for a relevant response first. If none, pass promptly. "
+    "When priority_pass is offered, prefer the latest listed safe stop before your next intended action. "
+    "Never yield past a planned response, protection window or combat trick. "
     "Table talk is advice. Use no tools or hidden information. Return only the required JSON object."
 )
 _DECK_INSTRUCTIONS = (
@@ -271,19 +275,37 @@ def _structured_response(text: str, fields: dict[str, type], *, max_bytes: int =
     return value
 
 
+def _approved_instructions(home: Path) -> Path | None:
+    """Allow an operator-pinned global file only, never project instructions."""
+    expected = os.environ.get("QUORUNE_CODEX_PILOT_AGENTS_SHA256", "")
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        return None
+    path = home / "AGENTS.md"
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 32768:
+            return None
+        return path if sha256(path.read_bytes()).hexdigest() == expected else None
+    except OSError:
+        return None
+
+
 def _open_thread(
     app: _AppServer, project: Path, model: str, effort: str, tier: str, thread_id: str | None, *,
-    instructions: str = PILOT_INSTRUCTIONS,
+    home: Path, instructions: str = PILOT_INSTRUCTIONS,
 ) -> str:
     params = {
         "cwd": str(project), "approvalPolicy": "never", "sandbox": "read-only", "model": model,
         "modelProvider": "openai", "serviceTier": tier, "config": {"model_reasoning_effort": effort},
         "baseInstructions": instructions,
     }
+    approved = _approved_instructions(home)
     if thread_id is None:
         result = app.request("thread/start", {**params, "ephemeral": False})
     else:
         result = app.request("thread/resume", {**params, "threadId": thread_id, "excludeTurns": True})
+    sources = result.get("instructionSources", [])
+    if sources and (not approved or sources != [str(approved)] or _approved_instructions(home) != approved):
+        raise CodexPilotProviderError("Unexpected Codex instruction sources.", kind="instructions")
     thread = _object(result.get("thread"))
     actual_id = _identifier(thread.get("id"))
     sandbox = _object(result.get("sandbox"))
@@ -291,20 +313,30 @@ def _open_thread(
             or result.get("modelProvider") != "openai" or result.get("model") != model
             or result.get("reasoningEffort") != effort or result.get("serviceTier") != tier
             or result.get("approvalPolicy") != "never" or sandbox.get("type") != "readOnly"
-            or sandbox.get("networkAccess", False) is not False or Path(result.get("cwd", "")) != project
-            or result.get("instructionSources", [])):
+            or sandbox.get("networkAccess", False) is not False or Path(result.get("cwd", "")) != project):
         raise CodexPilotProviderError("Codex did not confirm the requested pilot thread or settings.")
     return actual_id
 
 
 def _completed_text(
-    app: _AppServer, early: list[dict], thread_id: str, turn_id: str, *, require_frame: bool = False,
+    app: _AppServer, early: list[dict], thread_id: str, turn_id: str, *, require_frame: bool = False, usage=None,
 ) -> tuple[str, bool]:
     final = None
     legacy_final = None
     compacted = False
     for event in _events(app, early):
         method = event.get("method")
+        if method == "thread/tokenUsage/updated" and usage is not None:
+            meta = event.get("params")
+            if (isinstance(meta, dict) and meta.get("threadId") == thread_id and meta.get("turnId") == turn_id
+                    and isinstance(meta.get("tokenUsage"), dict)):
+                total = meta["tokenUsage"].get("total")
+                if isinstance(total, dict):
+                    usage.update(total)
+                    last = meta["tokenUsage"].get("last")
+                    if isinstance(last, dict):
+                        usage["_context_size"] = last.get("totalTokens")
+            continue
         if method == "thread/compacted":
             if _object(event.get("params")).get("threadId") != thread_id:
                 raise CodexPilotProviderError("Codex compacted a different pilot thread.")
@@ -406,6 +438,7 @@ class CodexPilotProvider:
             raise CodexPilotProviderError("Configure the absolute path to the Codex Desktop executable.")
         if project_parent is not None and not project_parent.is_absolute():
             raise CodexPilotProviderError("Configure an absolute parent for the Codex pilot project.")
+        self.usage_sink = None
         self.binary = binary
         self.project_dir = (project_parent or Path.home()) / "Null Priority Pilots"
         self.slots = BoundedSemaphore(2)
@@ -559,7 +592,7 @@ class CodexPilotProvider:
                     with _at_stage("thread/resume" if thread_id is not None else "thread/start"):
                         identity = _open_thread(
                             app, project, model, reasoning_effort, tier, thread_id,
-                            instructions=_DECK_INSTRUCTIONS if deck_task else PILOT_INSTRUCTIONS,
+                            home=home, instructions=_DECK_INSTRUCTIONS if deck_task else PILOT_INSTRUCTIONS,
                         )
                     turns = 0
                 else:
@@ -589,8 +622,19 @@ class CodexPilotProvider:
                         "input": [{"type": "text", "text": decision_text, "text_elements": []}], "outputSchema": schema,
                     }, events=early)
                     turn_id = _identifier(_object(started.get("turn")).get("id"))
-                with _at_stage("turn/completed"):
-                    text, compacted = _completed_text(app, early, identity, turn_id, require_frame=use_warm_prompt)
+                usage = {}
+                text = ""
+                try:
+                    with _at_stage("turn/completed"):
+                        text, compacted = _completed_text(app, early, identity, turn_id,
+                                                         require_frame=use_warm_prompt, usage=usage)
+                finally:
+                    kind = "game" if conversation else "primer" if "markdown" in fields else "review"
+                    if self.usage_sink and (conversation or deck_task and ("markdown" in fields or "review" in fields)):
+                        size = sum(len(value.encode("utf-8")) for value in (decision_text, text, json.dumps(schema)))
+                        context_size = usage.pop("_context_size", None)
+                        self.usage_sink(conversation, identity, usage, (size + 3) // 4, model=model, context_size=context_size,
+                                        effort=reasoning_effort, fast=ultrafast, kind=kind)
                 with _at_stage("response"):
                     response = _structured_response(text, fields, max_bytes=_DECK_FINAL_LIMIT if deck_task else _FINAL_LIMIT)
                 if conversation is not None and not compacted and turns + 1 < _MAX_WORKER_TURNS:

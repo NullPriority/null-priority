@@ -251,14 +251,28 @@ class PowerToughnessSwitchRuntimeTests(unittest.TestCase):
         self.assertIsNone(self.resolve(session))
         self.assertEqual((7, 3), self.stats(session, target))
         before = authoritative_state_hash(session.state)
-        with characteristic_read_frame(engine), patch.object(
-            engine, "_read_effective_card_data", wraps=engine._read_effective_card_data,
-        ) as read:
+        # Meridian inspection includes display effects and has its own cache entry.
+        # Observe misses without replacing the stock reader that collects them.
+        from quorune.characteristic_read_frames import memoized_characteristic_read
+        reads = []
+
+        def observe(host, key, read, **kwargs):
+            def measured():
+                if kwargs.get("identity") is target and key[0] == "card" and key[4] is None:
+                    reads.append("display" if key[-1] == "inspection" else "rules")
+                return read()
+
+            return memoized_characteristic_read(host, key, measured, **kwargs)
+
+        with characteristic_read_frame(engine), patch(
+            "quorune.characteristic_evaluation_host.memoized_characteristic_read", observe,
+        ):
             characteristics = engine._effective_card_data(target)
             projected = session.projector._obj(target, "spectator")
-        default_reads = [call for call in read.call_args_list
-            if call.args[0] is target and call.kwargs["maximum_layer"] is None]
-        self.assertEqual(1, len(default_reads))
+            self.assertEqual(characteristics, engine._effective_card_data(target))
+            self.assertEqual(projected, session.projector._obj(target, "spectator"))
+        self.assertEqual(["rules", "display"], reads)
+        self.assertNotIn("_display_effects", characteristics)
         self.assertNotIn("temporary_pt", characteristics)
         self.assertEqual((7, 3, {"p": 4, "q": -4}), (projected["p"], projected["q"], projected["temp_pt"]))
         self.assertEqual(before, authoritative_state_hash(session.state))

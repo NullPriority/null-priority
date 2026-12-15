@@ -140,6 +140,10 @@ def is_closed_counter_end_step_flip_program(program):
 
 
 def triggered_source_transform_runtime_dependencies(program) -> tuple[str, ...]:
+    from .graveyard_threshold_transform import program_dependencies as graveyard_transform_dependencies
+
+    if graveyard_transform := graveyard_transform_dependencies(program):
+        return graveyard_transform
     if COUNTER_END_STEP_FLIP_MECHANIC in program.coverage or any(
         isinstance(child, Mapping) and child.get("op") == FLIP_SOURCE_OPERATION
         for effect in program.effects if effect.get("op") == "offer_optional_effect"

@@ -174,6 +174,7 @@ def _validate_fixed_zone_cast_spec(spec: Any) -> None:
 GRANTED_ESCAPE_LIFECYCLE_VERSION = 6
 EXTERNAL_PLOT_LIFECYCLE_VERSION = 7
 HYBRID_WARP_LIFECYCLE_VERSION = 8
+LIFE_MADNESS_VERSION = 9
 GRANTED_ESCAPE_EXILE_COUNT = 3
 GRANTED_ESCAPE_CAPABILITY = "casting.lifecycle.source_granted_escape"
 GRANTED_ESCAPE_HANDLER_ID = "permission.cast.source-granted-escape.v1"
@@ -225,7 +226,7 @@ class FixedCastLifecycleSpec:
             3,
             4,
             5,
-            HYBRID_WARP_LIFECYCLE_VERSION,
+            HYBRID_WARP_LIFECYCLE_VERSION, LIFE_MADNESS_VERSION,
         }:
             raise FixedCastLifecycleError(
                 "Unsupported fixed cast-lifecycle schema version"
@@ -250,6 +251,15 @@ class FixedCastLifecycleSpec:
             raise FixedCastLifecycleError(
                 "Fixed cast lifecycle kind is unsupported"
             )
+        if self.schema_version == LIFE_MADNESS_VERSION:
+            from .madness import life_madness_cost
+            match = life_madness_cost(self.oracle_line)
+            if (not match or self.kind is not FixedCastLifecycleKind.MADNESS
+                    or self.counter_count is not None or self.exile_count is not None
+                    or self.additional_costs != (match[1],)):
+                raise FixedCastLifecycleError("Life Madness requires its exact printed mana and life price")
+            _validate_fixed_lifecycle_mana(self, match[0])
+            return
         if self.schema_version == 5:
             from .rules.nonmana_buyback_costs import validate_nonmana_buyback_spec
             try:validate_nonmana_buyback_spec(self)
@@ -381,7 +391,7 @@ class FixedCastLifecycleSpec:
             )
         raw_mana = value["mana_cost"]
         raw_additional = value.get('additional_costs', ())
-        if ('additional_costs' in value and (type(value['schema_version']) is not int or value['schema_version'] != 5)
+        if ('additional_costs' in value and (type(value['schema_version']) is not int or value['schema_version'] not in (5, LIFE_MADNESS_VERSION))
                 or not isinstance(raw_additional,(list,tuple)) or any(not isinstance(cost,Mapping) for cost in raw_additional)):
             raise FixedCastLifecycleError('Nonmana lifecycle price arrays require their closed typed schema')
         if raw_mana is not None and not isinstance(raw_mana, Mapping):
@@ -427,9 +437,9 @@ class FixedCastLifecycleSpec:
         }
         if self.schema_version >= 2:
             value["counter_count"] = self.counter_count
-        if self.schema_version in {3, 4, 5}:
+        if self.schema_version in {3, 4, 5, LIFE_MADNESS_VERSION}:
             value["exile_count"] = self.exile_count
-        if self.schema_version == 5:
+        if self.schema_version in (5, LIFE_MADNESS_VERSION):
             value['additional_costs'] = [thaw_value(cost) for cost in self.additional_costs]
         return value
 
@@ -521,7 +531,9 @@ class FixedCastLifecycleSpec:
         if self.kind is FixedCastLifecycleKind.MAYHEM:
             option["source_zone"] = "graveyard"
             option["x_value_policy"] = "zero"
-        if self.schema_version == 5:
+        if self.schema_version == LIFE_MADNESS_VERSION:
+            option["label"] += f", Pay {self.additional_costs[0]['amount']} life"
+        if self.schema_version in (5, LIFE_MADNESS_VERSION):
             option['_additional_option_costs'] = [thaw_value(cost) for cost in self.additional_costs]
         return option
 

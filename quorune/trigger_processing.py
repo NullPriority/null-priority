@@ -212,6 +212,11 @@ class TriggerProcessingOwner:
             return (current.extra and current.player == trigger.controller
                     and (context.get("phase"), context.get("step"), context.get("player"))
                     == ("ending", "end_step", trigger.controller))
+        if event_kind == "life.gained":
+            from .rules.same_turn_life_gain_loss import FIELD as LIFE_GAIN_LOSS_FIELD, life_gain_matches
+
+            if LIFE_GAIN_LOSS_FIELD in trigger.condition:
+                return life_gain_matches(trigger, context)
         if event_kind == "spell.cast":
             from .event_spell_copy_model import NEXT_CAST_COPY_FIELD, SAME_TURN_CAST_KEYWORD_FIELD
             from .rules.event_spell_copy import next_cast_copy_matches, same_turn_cast_keyword_matches
@@ -295,6 +300,10 @@ class TriggerProcessingOwner:
             else:
                 binder = bind_next_cast_copy_occurrence
             binder(self.host, trigger, item, event_context)
+        from .rules.same_turn_life_gain_loss import FIELD as LIFE_GAIN_LOSS_FIELD, life_gain_loss_context
+
+        if LIFE_GAIN_LOSS_FIELD in trigger.condition:
+            item.context.update(life_gain_loss_context(self.state, trigger, event_context))
         from .rules.watched_combat_draw import WATCHED_COMBAT_DRAW_FIELD, watched_combat_draw_amount
 
         if WATCHED_COMBAT_DRAW_FIELD in trigger.condition:
@@ -1335,7 +1344,10 @@ def expire_watched_combat_draw_triggers(host: TriggerProcessingHost) -> None:
 
 
 def collect_controlled_combat_token_triggers(host, events, trigger_batch):
+    from .rules.controlled_combat_monarch import collect_controlled_combat_monarch_triggers
     from .rules.controlled_combat_tokens import COMBAT_TOKEN_FIELD
+
+    collect_controlled_combat_monarch_triggers(host, events, trigger_batch)
 
     watches = tuple(trigger for trigger in host.state.delayed_triggers
                     if trigger.active and COMBAT_TOKEN_FIELD in trigger.condition)
@@ -1355,10 +1367,11 @@ def collect_controlled_combat_token_triggers(host, events, trigger_batch):
 
 
 def expire_controlled_combat_token_triggers(host: TriggerProcessingHost) -> None:
+    from .rules.controlled_combat_monarch import CONTROLLED_COMBAT_MONARCH_FIELD
     from .rules.controlled_combat_tokens import COMBAT_TOKEN_FIELD
 
     for trigger in host.state.delayed_triggers:
-        if (trigger.active and COMBAT_TOKEN_FIELD in trigger.condition
+        if (trigger.active and {COMBAT_TOKEN_FIELD, CONTROLLED_COMBAT_MONARCH_FIELD}.intersection(trigger.condition)
                 and trigger.expires_turn_sequence < host.state.turn_sequence):
             trigger.active = False
 
@@ -1366,9 +1379,12 @@ def expire_controlled_combat_token_triggers(host: TriggerProcessingHost) -> None
 def expire_same_turn_spell_cast_triggers(host: TriggerProcessingHost) -> None:
     from .event_spell_copy_model import NEXT_CAST_COPY_FIELD
     from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS
+    from .rules.same_turn_life_gain_loss import FIELD as LIFE_GAIN_LOSS_FIELD
 
+    fields = {NEXT_CAST_COPY_FIELD, NEXT_CAST_LIBRARY_ACCESS, TURN_CREATURE_CAST_DRAW_FIELD,
+              NEXT_CREATURE_CAST_ENTRY, LIFE_GAIN_LOSS_FIELD}
     for trigger in host.state.delayed_triggers:
-        if (trigger.active and ({NEXT_CAST_COPY_FIELD, NEXT_CAST_LIBRARY_ACCESS, TURN_CREATURE_CAST_DRAW_FIELD, NEXT_CREATURE_CAST_ENTRY} & trigger.condition.keys())
+        if (trigger.active and fields.intersection(trigger.condition)
                 and trigger.expires_turn_sequence < host.state.turn_sequence):
             trigger.active = False
 

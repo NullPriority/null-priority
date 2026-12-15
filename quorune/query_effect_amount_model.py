@@ -11,7 +11,8 @@ from .characteristic_fragments import (
 )
 from .object_predicate import ObjectQueryError, ObjectQuerySpec, PermanentStatePredicateSpec
 from .live_battlefield_quantity_model import (
-    LiveBattlefieldQuantitySpec, LIVE_BATTLEFIELD_QUANTITY_KIND, OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION,
+    HALF_CONTROLLED_SUBTYPE_COUNT_VERSION, LiveBattlefieldQuantitySpec, LIVE_BATTLEFIELD_QUANTITY_KIND,
+    OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION,
 )
 from .shared_type_doors import (
     RoomDoorQuantity, ROOM_DOOR_AMOUNT_KIND, ROOM_DOOR_AMOUNT_CAPABILITY, ROOM_UNLOCKED_COUNT_CAPABILITY,
@@ -21,6 +22,11 @@ from .shared_type_doors import (
 PUBLIC_QUERY_AMOUNT_KIND = "public_query_effect_amount"
 PUBLIC_QUERY_AMOUNT_CAPABILITY = "quantity_expression.public_query_effect_amount"
 SOURCE_RELATIVE_EFFECT_COUNT_CAPABILITY = "quantity_expression.source_relative_effect_count"
+SOURCE_EQUIPMENT_COUNT_CAPABILITY = "quantity_expression.source_equipment_attachment_count"
+SOURCE_EQUIPMENT_COUNT_QUANTITY = CharacteristicQuantitySpec(
+    scope=CharacteristicQuantityScope.ATTACHED_TO_SOURCE,
+    query=ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",), subtypes_all=("equipment",)),
+)
 CAST_X_AMOUNT_KIND = "cast_x_effect_amount"
 DECLARED_AMOUNT_CAPABILITY = "quantity_expression.declared_effect_amount"
 CAST_X_HALF_LIFE_DRAW_VERSION = 5
@@ -184,6 +190,9 @@ class PublicQueryAmountSpec:
         elif self.schema_version == ENTRY_SHARED_TYPE_AMOUNT_VERSION:
             if self.quantity != _ENTRY_SHARED_TYPE_QUANTITY or self.coefficient != 1:
                 raise PublicQueryAmountError("Shared entrant type amounts require one controlled creature count")
+        elif self.quantity == SOURCE_EQUIPMENT_COUNT_QUANTITY:
+            if self.schema_version != 1 or self.coefficient <= 0:
+                raise PublicQueryAmountError("Source Equipment counts require an independent positive amount")
         elif not _quantity_is_public_amount_closed(self.quantity):
             raise PublicQueryAmountError(
                 "Public query effect amount requires a cycle-safe public zone query"
@@ -266,12 +275,16 @@ def entry_shared_type_amount_spec() -> PublicQueryAmountSpec:
 
 def public_query_amount_runtime_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
     spec = PublicQueryAmountSpec.from_dict(value)
+    if spec.quantity == SOURCE_EQUIPMENT_COUNT_QUANTITY:
+        return (PUBLIC_QUERY_AMOUNT_CAPABILITY, SOURCE_EQUIPMENT_COUNT_CAPABILITY)
     if isinstance(spec.quantity, RoomDoorQuantity):
         declaration = (DECLARED_AMOUNT_CAPABILITY,) if spec.schema_version == 2 else ()
         return (PUBLIC_QUERY_AMOUNT_CAPABILITY, ROOM_DOOR_AMOUNT_CAPABILITY,
                 ROOM_UNLOCKED_COUNT_CAPABILITY, *declaration)
     if (isinstance(spec.quantity, LiveBattlefieldQuantitySpec)
-            and spec.quantity.schema_version == OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION):
+            and spec.quantity.schema_version in {
+                OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION, HALF_CONTROLLED_SUBTYPE_COUNT_VERSION,
+            }):
         declaration = (DECLARED_AMOUNT_CAPABILITY,) if spec.schema_version == 2 else ()
         return (PUBLIC_QUERY_AMOUNT_CAPABILITY, *spec.quantity.capability_dependencies, *declaration)
     if spec.schema_version == 2:
@@ -343,6 +356,10 @@ def cast_x_runtime_dependencies(value: Any) -> tuple[str,...]:
 
 def source_relative_count_capabilities(value: Mapping[str, Any]) -> tuple[str, ...]:
     quantity = value.get("quantity")
+    if isinstance(quantity, Mapping) and quantity.get("scope") == CharacteristicQuantityScope.ATTACHED_TO_SOURCE:
+        spec = PublicQueryAmountSpec.from_dict(value)
+        if spec.quantity == SOURCE_EQUIPMENT_COUNT_QUANTITY:
+            return (SOURCE_EQUIPMENT_COUNT_CAPABILITY,)
     named_source = (isinstance(quantity, Mapping) and quantity.get("schema_version") == 7
         and quantity.get("exclude_source") is True)
     if value.get("schema_version") != 3 and not named_source:
@@ -404,7 +421,18 @@ def query_bound_search_amount_from_dict(value):
     return PublicQueryAmountSpec.from_dict(value)
 
 
+SOURCE_DEATH_POWER_SEARCH_CAPABILITY = "library.search.basic_lands_source_death_power"
+
+
+def source_death_power_search_amount():
+    from .scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+
+    return ScalarEffectAmountSpec(ScalarAmountOrigin.SOURCE, "power")
+
+
 def validate_query_bound_search_amount(amount, *, tapped_battlefield):
+    if not tapped_battlefield and amount == source_death_power_search_amount():
+        return
     if tapped_battlefield and amount == controlled_creature_power_search_amount():
         return
     if (not isinstance(amount, PublicQueryAmountSpec) or amount.schema_version != 1
@@ -444,5 +472,6 @@ def query_bound_search_amount_capabilities(amount):
     from .scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY, ScalarEffectAmountSpec
 
     if isinstance(amount, ScalarEffectAmountSpec):
-        return (SCALAR_AMOUNT_CAPABILITY, *amount.referenced_quantity_capabilities)
+        source_death = (SOURCE_DEATH_POWER_SEARCH_CAPABILITY,) if amount == source_death_power_search_amount() else ()
+        return (SCALAR_AMOUNT_CAPABILITY, *amount.referenced_quantity_capabilities, *source_death)
     return (PUBLIC_QUERY_AMOUNT_CAPABILITY, *characteristic_quantity_capabilities(amount.to_dict()))

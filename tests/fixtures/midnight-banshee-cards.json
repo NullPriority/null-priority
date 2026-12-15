@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "pinned-counter-placement-set",
+  "source": "Pinned Oracle and rulings with canonical fixture aliases",
+  "cards": [
+    {
+      "oracle_id": "dd8b6067-a97f-402f-bba1-70ebc6ee1599",
+      "name": "Midnight Banshee",
+      "mana_cost": "{3}{B}{B}{B}",
+      "cmc": 6.0,
+      "type_line": "Creature — Spirit",
+      "oracle_text": "Wither (This deals damage to creatures in the form of -1/-1 counters.)\nAt the beginning of your upkeep, put a -1/-1 counter on each nonblack creature.",
+      "power": "5",
+      "toughness": "5",
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2026-01-23",
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [
+        "Wither"
+      ],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "fixture_card": "Grizzly Bears"
+    },
+    {
+      "fixture_card": "Yargle and Multani"
+    }
+  ],
+  "rulings": []
+}

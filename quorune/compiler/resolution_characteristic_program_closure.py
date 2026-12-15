@@ -6,7 +6,7 @@ from ..rules.fixed_resolution_characteristic_shapes import fixed_resolution_char
 from ..rules.temporary_ability_grant import temporary_quoted_grant_node_capabilities
 from ..rules.temporary_keyword_removal import temporary_keyword_removal_capabilities
 from ..rules.resolution_characteristic_shapes import fixed_resolution_characteristic_capabilities
-from ..resolution_characteristic_model import TARGET_CARD_TYPE_ADDITION_VERSION
+from ..resolution_characteristic_model import TARGET_CARD_TYPE_ADDITION_VERSIONS
 from ..target_land_type_model import FIXED_TARGET_LAND_TYPE_VERSION
 from ..rules.source_block_defender import (
     is_source_block_defender_instruction, source_block_defender_runtime_dependencies,
@@ -37,7 +37,7 @@ def is_closed_resolution_characteristic_program(program):
     if owned:=resolution_color_node_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=program.coverage):
         return set(owned)<=set(program.capability_dependencies)
     if len(program.effects) == 1 and program.effects[0].get("schema_version") in (
-        TARGET_CARD_TYPE_ADDITION_VERSION, FIXED_TARGET_LAND_TYPE_VERSION,
+        *TARGET_CARD_TYPE_ADDITION_VERSIONS, FIXED_TARGET_LAND_TYPE_VERSION,
     ):
         required = fixed_resolution_characteristic_capabilities(
             effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,

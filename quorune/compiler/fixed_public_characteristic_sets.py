@@ -39,9 +39,9 @@ def _public_query(subject):
     )
 
 
-def controller_subtype_stat_untap_template(oracle_line: str):
+def controller_subtype_stat_untap_template(oracle_line: str, *, spell=False):
     return native.compile_controller_stat_untap(
-        " ".join(oracle_line.split()), _public_query, ObjectQuerySpec, ControllerSubtypeStatUntapSpec, int,
+        " ".join(oracle_line.split()), _public_query, ObjectQuerySpec, ControllerSubtypeStatUntapSpec, int, spell,
     )
 
 

@@ -1,6 +1,53 @@
 {
   "cards": [
     {
+      "oracle_id": "f275039e-3dba-49b0-92aa-92721b1c7f95",
+      "name": "Pact of the Serpent",
+      "mana_cost": "{1}{B}{B}",
+      "cmc": 3.0,
+      "type_line": "Sorcery",
+      "oracle_text": "Choose a creature type. Target player draws X cards and loses X life, where X is the number of creatures they control of the chosen type.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2023-11-17",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
       "cmc": 4.0,
       "color_identity": [
         "B"
@@ -97,6 +144,24 @@
   ],
   "fixture_kind": "public_exact-list_card_data",
   "rulings": [
+    {
+      "oracle_id": "f275039e-3dba-49b0-92aa-92721b1c7f95",
+      "published_at": "2021-02-05",
+      "source": "wotc",
+      "comment": "You choose the target player as you cast Pact of the Serpent, but you don't choose the creature type until the spell resolves."
+    },
+    {
+      "oracle_id": "f275039e-3dba-49b0-92aa-92721b1c7f95",
+      "published_at": "2021-02-05",
+      "source": "wotc",
+      "comment": "You must choose an existing creature type, such as Squirrel or Knight. You can't choose card types (e.g., artifact) or supertypes (e.g., snow)."
+    },
+    {
+      "oracle_id": "f275039e-3dba-49b0-92aa-92721b1c7f95",
+      "published_at": "2021-02-05",
+      "source": "wotc",
+      "comment": "The value of X is based on the number of creatures the player controls of the chosen type as Pact of the Serpent resolves."
+    },
     {
       "comment": "You choose the creature type as Crippling Fear resolves, and then creatures not of that type get -3/-3. Once Crippling Fear starts to resolve, players can't respond to the choice or take any actions until Crippling Fear finishes resolving.",
       "oracle_id": "e7a7ba65-ad14-41d5-889b-9bbeae9ab3f7",

@@ -1,0 +1,26 @@
+.comparison {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 5px 10px;
+  border: 1px solid #658f92;
+  background: #0b2029;
+  color: #eef4f0;
+  font: 600 12px/1.2 system-ui, sans-serif;
+  pointer-events: none;
+}
+
+.comparison ul, .comparison li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.comparison li b {
+  color: #82e5d0;
+}

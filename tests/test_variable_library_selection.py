@@ -258,6 +258,7 @@ class VariableLibrarySelectionNativeTests(unittest.TestCase):
 
 class BlockedDamageLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
     name = "Duelist's Flame"
+    equipment_name = "The Key to the Vault"
 
     @classmethod
     def setUpClass(cls):
@@ -273,7 +274,7 @@ class BlockedDamageLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
             "bound-effect-program-cards.json": {"Generic Bound Commander", "Generic Bound Plains"},
             "event-spell-copy-cards.json": {"Grizzly Bears"},
             "exile-cast-opponent-damage-cards.json": {"Mountain", "Wastes"},
-            "variable-library-selection-cards.json": {cls.name},
+            "variable-library-selection-cards.json": {cls.name, cls.equipment_name},
         }
         paths = []
         for name, names in selected.items():
@@ -447,3 +448,77 @@ class BlockedDamageLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
             altered = replace(card, oracle_text=card.oracle_text.replace(*edit))
             ir = compile_oracle_card(altered, capability_registry=self.registry, capability_profile="commander_review")
             self.assertNotEqual("exact", ir.status)
+
+    def test_equipped_combat_damage_opens_only_its_controllers_private_window_and_replays(self):
+        game = self.session(5102001)
+        key = self.add(game.engine, self.equipment_name, zone="hand")
+        equipped = self.add(game.engine, "Grizzly Bears", ref="vault-key-equipped")
+        unequipped = self.add(game.engine, "Grizzly Bears", ref="vault-key-unequipped")
+        outside = self.add(game.engine, "Grizzly Bears", zone="library", ref="vault-key-outside")
+        reward = self.add(game.engine, "Grizzly Bears", zone="library", ref="vault-key-reward")
+        top_land = self.add(game.engine, "Generic Bound Plains", zone="library", ref="vault-key-land")
+        self.assert_closed(game, key)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 3, "U": 2})
+        self.checkpoint(game)
+        self.cast(game, "A", key)
+        self.assertIsNone(self.resolve(game))
+        equip, = (ability for ability in game.engine._activated_abilities(game.state.cards[key.object_id])
+                  if ability.builtin_semantic_key == "builtin:equip")
+        self.priority(game, "A")
+        legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = (row for row in legal if row["id"] == f"activate:{key.ref}:{equip.ability_id}")
+        self.send(game, "A", {"action_id": action["id"], "targets": [equipped.ref], "pay": "auto"})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(equipped.object_id, game.state.cards[key.object_id].attached_to)
+        self.attack(game, [(equipped, "B"), (unequipped, "C")])
+        self.until(game, lambda current: bool(self.trigger_count(current, key)))
+        self.assertEqual(1, self.trigger_count(game, key))
+        self.assertEqual(2, game.state.stack[-1].context["amount"])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        packet = game.packet("pilot:A", full=True)["decision"]
+        self.assertEqual([top_land.ref, reward.ref], [row["id"] for row in packet["ctx"]["objects"]])
+        for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            rendered = json.dumps(game.packet(viewer, full=True))
+            for hidden in (top_land, reward, outside):
+                self.assertNotIn(hidden.ref, rendered)
+        self.send(game, "B", {"action_id": "choose", "cards": [reward.ref]}, accepted=False)
+        for wrong in (top_land, outside):
+            self.send(game, "A", {"action_id": "choose", "cards": [wrong.ref]}, accepted=False)
+        game = self.replay(game, load=True)
+        self.send(game, "A", {"action_id": "choose", "cards": [reward.ref]})
+        self.assertEqual("exile", game.state.cards[reward.object_id].zone)
+        self.assertFalse(game.state.cards[reward.object_id].face_down)
+        self.assertEqual(top_land.object_id, game.state.players["A"].zones["library"][0])
+        self.assertEqual(outside.object_id, game.state.players["A"].zones["library"][-1])
+        game = self.replay(game, load=True)
+        option, = game.packet("pilot:A", full=True)["decision"]["ctx"]["cast_options"]
+        self.assertEqual(reward.ref, option["card"])
+        self.assertEqual(0, sum(option["requirements"].values()))
+        self.send(game, "A", {"action_id": "choose", "choice": "cast",
+                              "cast": {"cost_option": option["id"], "pay": "auto"}})
+        self.settle(game)
+        self.assertEqual("battlefield", game.state.cards[reward.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_equipped_damage_top_window_requires_its_exact_trigger_and_subset(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.blocked_damage_cast import damage_window
+
+        card = self.db.lookup(self.equipment_name, fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        window, = (node for face in ir.faces for node in face.nodes if node.event == "damage.dealt")
+        self.assertEqual((damage_window(),), tuple(window.effects))
+        for old, new in (("combat damage to a player", "damage to a player"),
+                         ("nonland card", "creature card"), ("a random order", "any order"),
+                         ("may cast the exiled card", "may play the exiled card")):
+            with self.subTest(new=new):
+                altered = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                self.assertNotEqual("exact", compile_oracle_card(altered, **profile).status)
+        with patch("quorune.compiler.event_outcome_templates._equipped_damage_window", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(card, **profile).status)

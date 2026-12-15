@@ -114,13 +114,13 @@ def _damaged_player_top_changes(host, owner):
     return ((card.object_id, "exile"),)
 
 
-def _controller_top_changes(host, owner):
+def _two_current_library_top_changes(host, owner):
     library = host.state.players[owner].zones["library"]
     changes = []
     for object_id in reversed(library[-2:]):
         card = host.state.cards.get(object_id)
         if card is None or card.zone != "library" or card.owner != owner or not card.is_card_object:
-            raise GameRuleError("The controller's library lost an original top card")
+            raise GameRuleError("The authorized library lost an original top card")
         changes.append((object_id, "exile"))
     return tuple(changes)
 
@@ -140,19 +140,48 @@ def _validate_controller_top_batch(host, source, viewer, spec):
         raise GameRuleError("Private controller-library exile requires its admitted instruction")
 
 
+def _validate_target_opponent_top_batch(host, source, viewer, owner):
+    from ..opponent_library_exile_model import TARGET_OPPONENT_PRIVATE_TOP_CAPABILITY
+    from ..semantic_runtime.context import semantic_source_context
+    from .opponent_library_exile_triggers import library_exile_trigger_runtime_dependencies
+
+    item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+    if (item is None or item.kind not in {"spell", "spell_copy"} or item.controller != viewer
+            or viewer not in host.active_seats or owner not in host.active_seats or owner == viewer
+            or item.context.get("currently_resolving") is not True or tuple(item.targets) != (owner,)
+            or semantic_source_context(item, host.state.cards).to_dict() != source.to_dict()):
+        raise GameRuleError("Private targeted exile requires its original resolving spell and opponent")
+    program = host.semantics.get(item.semantic_key)
+    try:
+        if (program is None or not host.semantic_program_is_current_trusted(program)
+                or TARGET_OPPONENT_PRIVATE_TOP_CAPABILITY not in library_exile_trigger_runtime_dependencies(program)):
+            raise ValueError("Private targeted exile requires its admitted original instruction")
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
 @dataclass(frozen=True, slots=True)
 class PrivateTopExileBatch:
     viewer: str
     source: ResolutionEffectSource
     damage_recipient: str | None = None
     controller_top: ControllerPrivateTopExile | None = None
+    target_opponent: str | None = None
 
     def validate(self, host, changes):
+        if self.target_opponent is not None:
+            if (type(self.target_opponent) is not str or not self.target_opponent
+                    or self.controller_top is not None or self.damage_recipient is not None):
+                raise GameRuleError("Private targeted exile requires only its original opponent")
+            _validate_target_opponent_top_batch(host, self.source, self.viewer, self.target_opponent)
+            if tuple(changes) != _two_current_library_top_changes(host, self.target_opponent):
+                raise GameRuleError("Private targeted exile requires the actual current top cards")
+            return
         if self.controller_top is not None:
             if not isinstance(self.controller_top, ControllerPrivateTopExile) or self.damage_recipient is not None:
                 raise GameRuleError("Private controller-library exile has more than one source")
             _validate_controller_top_batch(host, self.source, self.viewer, self.controller_top)
-            if tuple(changes) != _controller_top_changes(host, self.viewer):
+            if tuple(changes) != _two_current_library_top_changes(host, self.viewer):
                 raise GameRuleError("Private controller-library exile requires the actual current top cards")
             return
         from ..opponent_library_exile_model import (
@@ -212,12 +241,29 @@ def apply_controller_private_top_exile(host, effect, *, actor, operation, reason
     if actor not in host.active_seats:
         raise GameRuleError("Private controller-library exile requires its active controller")
     batch = PrivateTopExileBatch(actor, source, controller_top=spec)
-    changes = _controller_top_changes(host, actor)
+    changes = _two_current_library_top_changes(host, actor)
     batch.validate(host, changes)
     if not changes:
         return 0
     refs = tuple(host.state.cards[object_id].ref for object_id, _ in changes)
     host.reveal_library_cards_intent(RevealLibraryCardsIntent(actor, actor, actor, refs, reason))
+    return sum(card.zone == "exile" for card in
+               ZoneTransitionOwner(host).move_cards_simultaneously(changes, reason=reason, private_top_exile=batch))
+
+
+def apply_private_target_opponent_top_exile(host, effect, actor, reason):
+    from ..zone_transitions import ZoneTransitionOwner
+
+    owner = effect["library_owner"]
+    try:
+        source = ResolutionEffectSource.from_effect(effect)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    _validate_target_opponent_top_batch(host, source, actor, owner)
+    changes = _two_current_library_top_changes(host, owner)
+    if not changes:
+        return 0
+    batch = PrivateTopExileBatch(actor, source, target_opponent=owner)
     return sum(card.zone == "exile" for card in
                ZoneTransitionOwner(host).move_cards_simultaneously(changes, reason=reason, private_top_exile=batch))
 

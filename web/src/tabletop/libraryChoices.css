@@ -1,0 +1,1223 @@
+/* The dock has its own bounds. Lay out the controls first, then let the
+   actual result viewport drive the card grid, even after a resize. */
+.game-shell[data-tabletop]
+  .decision-dock[data-decision-presentation="wide-dock"]
+  .decision-panel:has([data-library-picker], .np-piles, [data-single-inspection]) {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  overflow: hidden;
+  box-shadow: none;
+  background: #0a1821;
+  color: #edf5f6;
+}
+.game-shell[data-tabletop]
+  .adaptive-decision-surface
+  .decision-panel
+  :is(
+    .search-decision:has([data-library-picker]),
+    .library-look-form:is(:has(.np-piles), [data-single-inspection])
+  ) {
+  padding: 0;
+  gap: 0;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  max-height: none;
+  overflow: hidden;
+}
+.game-shell[data-tabletop]
+  .adaptive-decision-surface:has([data-library-picker], .np-piles)
+  .meridian-choice-header {
+  padding: 0.22rem 0.76rem;
+  gap: 0.45rem;
+  background: #10242e;
+}
+.game-shell[data-tabletop]
+  .adaptive-decision-surface:has([data-library-picker], .np-piles)
+  .meridian-choice-header
+  button {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.77rem;
+  min-height: 1.8rem;
+}
+.game-shell[data-tabletop]
+  .decision-panel
+  :is(
+    .search-decision:has([data-library-picker]),
+    .library-look-form:is(:has(.np-piles), [data-single-inspection])
+  )
+  > header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.26rem 0.64rem;
+  align-items: baseline;
+  justify-content: flex-start;
+  border: none;
+  padding: 0.58rem 0.8rem 0.4rem;
+  text-align: start;
+  flex: none;
+}
+.game-shell[data-tabletop]
+  .decision-panel
+  :is(
+    .search-decision:has([data-library-picker]),
+    .library-look-form:is(:has(.np-piles), [data-single-inspection])
+  )
+  > header
+  :is(h2, p, .decision-context) {
+  margin: 0;
+  padding: 0;
+  color: #e2edef;
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.9rem;
+  line-height: 1.3;
+}
+.game-shell[data-tabletop]
+  .decision-panel
+  :is(
+    .search-decision:has([data-library-picker]),
+    .library-look-form:is(:has(.np-piles), [data-single-inspection])
+  )
+  > header
+  :is(.decision-context, p) {
+  color: #b5cdd1;
+  font-size: 0.82rem;
+}
+.game-shell[data-tabletop]
+  .adaptive-decision-surface
+  .decision-panel
+  .search-decision:has([data-library-picker])
+  :is(.contextual-fields, .choice-form-fields):has([data-library-picker]:only-child) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  height: auto;
+  max-height: none;
+  overflow: hidden;
+  gap: 0;
+}
+.game-shell[data-tabletop]
+  .adaptive-decision-surface
+  .decision-panel
+  :is(
+    .search-decision:has([data-library-picker]),
+    .library-look-form:is(:has(.np-piles), [data-single-inspection])
+  )
+  > footer {
+  flex: none;
+  display: flex;
+  gap: 0.45rem;
+  background: #11222d;
+  justify-content: flex-end;
+  padding: 0.46rem 0.78rem max(0.48rem, env(safe-area-inset-bottom));
+  border-top: 1px solid #395461;
+}
+.game-shell[data-tabletop]
+  .adaptive-decision-surface
+  .decision-panel
+  :is(
+    .search-decision:has([data-library-picker]),
+    .library-look-form:is(:has(.np-piles), [data-single-inspection])
+  )
+  > footer
+  button {
+  flex: 1;
+  min-height: max(42px, 2.6rem);
+  font-size: 0.9rem;
+  letter-spacing: 0.01em;
+  border-radius: 0.42rem;
+  text-transform: none;
+}
+.game-shell[data-tabletop]
+  .adaptive-decision-surface
+  .decision-panel
+  :is(
+    .search-decision:has([data-library-picker]),
+    .library-look-form:is(:has(.np-piles), [data-single-inspection])
+  )
+  > footer
+  [type="submit"] {
+  background: #edca8c;
+  color: #142535;
+  border: 1px solid #ffe2ac;
+}
+.game-shell[data-tabletop] .adaptive-decision-surface .decision-panel .search-decision:has([data-library-picker])
+  > footer button[type="submit"][data-empty-search] {
+  color: #e0e8e9;
+  background: #192f3d;
+  border-color: #758e98;
+}
+.game-shell[data-tabletop] .adaptive-decision-surface .decision-panel .search-decision:has([data-library-picker])
+  > footer button[data-empty-search]:enabled:is(:focus-visible,:hover) {
+  background: #28495c;
+  border-color: #a5d0d9;
+}
+.game-shell[data-tabletop] .np-library {
+  --ink: #e7f1f5;
+  --muted: #abc5ce;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 0.75rem;
+  background: #0a1821;
+  gap: 0.42rem;
+  overflow: hidden;
+}
+.game-shell[data-tabletop] .np-library :is(select, input, button) {
+  box-sizing: border-box;
+  text-transform: none;
+  letter-spacing: 0;
+  min-width: 0;
+  font-family: inherit;
+  border-radius: 0.35rem;
+}
+.game-shell[data-tabletop] .np-library :is(select, input) {
+  border: 1px solid #395967;
+  background: #102732;
+  color: #eef7f7;
+  font-size: 0.82rem;
+  min-height: 2.15rem;
+  padding: 0.35rem 0.45rem;
+  width: 100%;
+  height: auto;
+}
+.game-shell[data-tabletop] .np-library button {
+  padding: 0.32rem 0.56rem;
+  background: #142c38;
+  color: #dbebee;
+  font-size: 0.82rem;
+  line-height: 1.3;
+  font-weight: 625;
+  border: 1px solid #3b5966;
+}
+.game-shell[data-tabletop] .np-library .link-button {
+  padding-inline: 0.16rem;
+  color: #f4cf8a;
+  border: none;
+  background: transparent;
+}
+.game-shell[data-tabletop] .np-library :is(select, input, button):focus-visible,
+.game-shell[data-tabletop] .np-library .card-choice-preview:focus-visible {
+  outline: 2px solid #87eaf5;
+  outline-offset: -2px;
+}
+.np-library-tools,
+.np-result-status,
+.np-selection {
+  display: flex;
+  align-items: center;
+  gap: 0.48rem;
+  flex: none;
+  min-width: 0;
+}
+.np-library-query {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.np-library-query input {
+  flex: 1;
+}
+.np-library-query input::placeholder {
+  color: #98b6c4;
+}
+.np-library-tools button {
+  min-height: 2.15rem;
+}
+.np-layout-switch {
+  display: flex;
+  gap: 0.15rem;
+}
+.game-shell[data-tabletop] .np-layout-switch [aria-pressed="true"] {
+  color: #ffe1ac;
+  background: #403528;
+  border-color: #e8be79;
+}
+.np-library-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.25fr);
+  gap: 0.5rem;
+}
+.game-shell .np-library-filters label {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+  font-size: 0.71rem;
+  text-transform: none;
+  color: #a9c6cf;
+}
+.np-filter-toggle,
+.np-preview-switch {
+  display: none;
+}
+.np-result-status {
+  font-size: 0.77rem;
+  color: #bbd0d6;
+  min-height: 1.45rem;
+}
+.np-result-status span {
+  margin-right: auto;
+}
+.game-shell[data-tabletop] .np-library .np-result-status button {
+  padding-block: 0.15rem;
+}
+.np-library-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) minmax(190px, 28%);
+  gap: 0.62rem;
+  min-width: 0;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+.np-library-list {
+  min-width: 0;
+  min-height: 0;
+}
+.game-shell[data-tabletop] .adaptive-decision-surface .np-library .np-library-body .card-choice-options {
+  display: grid;
+  grid-template-columns: repeat(var(--result-columns, 3), minmax(0, 1fr));
+  grid-auto-rows: var(--result-height, 48px);
+  align-content: start;
+  overflow: hidden auto;
+  gap: 4px;
+  padding: 1px 4px 1px 1px;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  margin: 0;
+  max-height: none;
+  height: 100%;
+  scrollbar-gutter: stable;
+  scroll-padding: 2px;
+  font-size: clamp(12px, 0.75rem, 22px);
+}
+.game-shell[data-tabletop] .np-library .np-library-body .card-choice-button {
+  position: relative;
+  display: flex;
+  gap: 0.38em;
+  align-items: center;
+  justify-content: flex-start;
+  width: auto;
+  min-height: 0;
+  height: 100%;
+  max-width: none;
+  overflow: hidden;
+  padding: 3px;
+  background: #10242e;
+  color: #e1eef0;
+  border: 1px solid #28424c;
+  font: inherit;
+  text-align: start;
+  line-height: 1.14;
+}
+.game-shell[data-tabletop] .np-library .np-library-body .card-choice-button:hover:not(:disabled) {
+  transform: none;
+  color: white;
+  background: #184053;
+  border-color: #6baabd;
+}
+.game-shell[data-tabletop] .np-library .np-library-body .card-choice-button[aria-pressed="true"] {
+  background: #453621;
+  box-shadow: inset 0 0 0 1px #f2c87d;
+  border-color: #f2c87d;
+  color: #ffe5b5;
+}
+.np-result-label {
+  min-width: 0;
+  font-weight: 625;
+  line-height: 1.14;
+  overflow-wrap: anywhere;
+}
+.np-result-label small {
+  font-size: 0.88em;
+  color: #adbac4;
+  font-weight: 500;
+}
+.np-result-print {
+  display: block;
+  flex: none;
+  min-height: 0;
+  max-height: 100%;
+  height: 100%;
+  aspect-ratio: 63/88;
+  overflow: hidden;
+  border-radius: 3px;
+}
+.np-result-print img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.np-result-check {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  font-weight: 800;
+  background: #f8d38b;
+  color: #092232;
+  display: grid;
+  place-items: center;
+  width: 1.24em;
+  height: 1.24em;
+  border-radius: 50%;
+}
+[data-grid-mode="list"] .np-result-check {
+  right: auto;
+  left: 2px;
+  top: 2px;
+}
+.game-shell[data-tabletop] .np-library .np-library-body [data-grid-mode="cards"] .card-choice-button {
+  display: grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:minmax(45px,1fr) auto;
+  justify-items:stretch;
+  align-items:stretch;
+  gap: 3px;
+  text-align: center;
+}
+[data-grid-mode="cards"] .np-result-print {
+  flex: 1;
+  min-height: 0;
+  max-width: 100%;
+  width: 100%;
+  height: auto;
+}
+.game-shell[data-tabletop]
+  .adaptive-decision-surface
+  .np-library
+  .np-library-body
+  .card-choice-options[data-grid-mode="cards"] {
+  grid-auto-rows: minmax(var(--result-height, 110px), max-content);
+}
+.game-shell[data-tabletop] .np-library .np-library-body [data-grid-mode="cards"] .card-choice-button {
+  min-height: max-content;
+  height: auto;
+}
+.game-shell[data-tabletop] .np-library .np-library-body [data-grid-mode="cards"] .np-result-print {
+  position:relative;
+  aspect-ratio:auto;
+  height:auto;
+  max-height:none;
+}
+[data-grid-mode="cards"] .np-result-print img {
+  position:absolute;
+  inset:0;
+}
+.game-shell[data-tabletop] .np-library .np-library-body .np-full-rules {
+  text-align: left;
+  justify-self: start;
+}
+.game-shell[data-tabletop] .np-library .np-library-body .card-choice-preview .card-inspector-panel > header {
+  display: block;
+}
+.game-shell[data-tabletop] .np-library .np-library-body .card-choice-preview .inspector-heading {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+[data-grid-mode="cards"] .np-result-label {
+  width: 100%;
+  flex: none;
+  min-height: 2.28em;
+  height:auto;
+  max-height:none;
+  font-size: 0.96em;
+}
+.game-shell[data-tabletop] .np-library .np-library-body .card-choice-preview {
+  display: block;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  min-height: 0;
+  height: 100%;
+  max-height: none;
+  min-width: 0;
+  background: #0d202b;
+  border-radius: 0.5rem;
+  border: 1px solid #324c5d;
+}
+.game-shell[data-tabletop] .np-library .card-choice-preview .card-inspector-panel {
+  height: auto;
+  max-height: none;
+  overflow: visible;
+  padding: 0.45rem;
+  gap: 0.5rem;
+  border: 0;
+  background: none;
+}
+.game-shell[data-tabletop] .np-library .card-choice-preview .card-inspector-panel .inspector-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: auto;
+  max-height: none;
+  min-height: 0;
+}
+.game-shell[data-tabletop] .np-library .card-choice-preview .inspector-art img {
+  height: auto;
+  max-height: 38dvh;
+  max-width: 100%;
+  width: auto;
+  object-fit: contain;
+}
+.np-selection {
+  min-height: 2.6rem;
+  gap: 0.5rem;
+  padding: 0.26rem 0;
+  border-block-start: 1px solid #2f4852;
+  font-size: 0.78rem;
+  color: #b7cdd5;
+  align-items: center;
+}
+.np-selection-count {
+  white-space: nowrap;
+}
+.np-picked-list {
+  flex: 1;
+  display: flex;
+  gap: 0.3rem;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.game-shell[data-tabletop] .np-library .np-picked {
+  flex-shrink: 0;
+  max-width: 100%;
+  border-color: #bea266;
+  color: #ffe2b1;
+  background: #3a3328;
+}
+.np-no-cards {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  color: #d9e5e8;
+  font-size: 0.85rem;
+}
+@container meridian-choice (max-width:610px) {
+  .np-library-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .np-filter-toggle,
+  .np-preview-switch {
+    display: block;
+  }
+  .np-preview-switch:disabled {
+    display: none;
+  }
+  .np-library-filters:not([data-open]) {
+    display: none;
+  }
+  .np-library-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .game-shell[data-tabletop] .np-library .np-library-body:not([data-inspecting]) .card-choice-preview,
+  .np-library-body[data-inspecting] .np-library-list {
+    display: none;
+  }
+  .game-shell[data-tabletop] .np-library {
+    padding: 0 0.58rem;
+    gap: 0.35rem;
+  }
+  .game-shell[data-tabletop] .np-library .np-library-tools input {
+    font-size: 16px;
+  }
+  .game-shell[data-tabletop] .np-library .np-library-tools :is(button, input) {
+    min-height: 42px;
+    padding-inline: 0.45rem;
+  }
+  .game-shell[data-tabletop] .np-library .np-result-status button {
+    min-height: 36px;
+  }
+  .game-shell[data-tabletop] .np-selection .np-clear-selection {
+    max-width: 5.6rem;
+  }
+  .np-result-print:empty {
+    display: none;
+  }
+  .game-shell[data-tabletop] .np-library .np-library-body .card-choice-options {
+    font-size: 13px;
+  }
+}
+@media (max-width: 379px) {
+  .game-shell[data-tabletop] .np-library .np-library-tools {
+    gap: 0.27rem;
+  }
+  .game-shell[data-tabletop] .np-library .np-library-tools button {
+    padding-inline: 0.3rem;
+    font-size: 0.74rem;
+  }
+}
+@media (forced-colors: active) {
+  .game-shell[data-tabletop] .np-library .card-choice-button[aria-pressed="true"] {
+    outline: 3px solid Highlight;
+    outline-offset: -4px;
+  }
+}
+
+.game-shell[data-tabletop]
+  .adaptive-decision-surface
+  .decision-panel
+  :is(
+    .search-decision:has([data-library-picker]),
+    .library-look-form:is(:has(.np-piles), [data-single-inspection])
+  )
+  > footer {
+  width: 100%;
+  max-width: none;
+  align-self: stretch;
+  margin: 0;
+  box-sizing: border-box;
+}
+.game-shell[data-tabletop]
+  .adaptive-decision-surface
+  .decision-panel
+  .library-look-form:is(:has(.np-piles), [data-single-inspection])
+  .library-look-body {
+  padding: 0 0.8rem 0.7rem;
+  background: #0a1821;
+  scrollbar-width: thin;
+}
+.np-piles {
+  color: #edf5fa;
+  position: relative;
+}
+.np-pile {
+  display: grid;
+  gap: 0.38rem;
+  padding-block: 0.24rem;
+  min-width: 0;
+}
+.np-pile-title {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 1.86rem;
+  flex-wrap: wrap;
+  font-size: 0.93rem;
+  color: #e7cf9c;
+}
+.np-pile-title span {
+  font-size: 0.8em;
+  font-weight: 700;
+  color: #d5e5e8;
+  padding: 0.12rem 0.42rem;
+  border: 1px solid #52737e;
+  border-radius: 5px;
+  background: #19313e;
+}
+.np-pile-title small {
+  color: #97b7c1;
+  font-size: 0.8em;
+  margin-inline-start: auto;
+}
+.np-pile ol {
+  display: grid;
+  gap: 0.48rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  min-width: 0;
+}
+.np-pile li {
+  display: grid;
+  grid-template-columns: clamp(80px, min(16dvh, 9vw), 236px) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.88rem;
+  min-width: 0;
+  padding: 0.48rem 0.65rem 0.48rem 0.48rem;
+  border: 1px solid #344f5c;
+  border-radius: 0.48rem;
+  background: linear-gradient(103deg, #193645, #10232e);
+}
+.np-pile li:has(.np-pile-kicker b) {
+  border-color: #967f53;
+}
+.np-pile li[draggable="true"] {
+  cursor: grab;
+}
+.np-pile li:focus-within {
+  box-shadow: inset 0 0 0 1px #88d6d3;
+}
+.game-shell[data-tabletop] .np-pile .np-pile-print {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 63/88;
+  padding: 0;
+  border: 0;
+  background: #0a1821;
+  overflow: hidden;
+  border-radius: 0.31rem;
+  color: #bed4d7;
+  transform: none;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.np-pile-print img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.np-pile-meta {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.23rem;
+  align-self: stretch;
+  justify-content: center;
+  text-align: left;
+}
+.np-pile-meta > strong {
+  font: 650 1.05rem/1.2 system-ui;
+  overflow-wrap: anywhere;
+}
+.np-pile-type {
+  font-size: 0.81rem;
+  color: #b4d1d6;
+}
+.np-pile-kicker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  color: #b2c8d5;
+  font-size: 0.8rem;
+}
+.np-pile-kicker b {
+  color: #8fe6c0;
+}
+.np-pile-kicker .mana-text {
+  font-size: 1rem;
+}
+.np-pile-rules {
+  font-size: 0.845rem;
+  line-height: 1.32;
+  overflow-wrap: anywhere;
+  color: #d2e5e6;
+  white-space: pre-line;
+}
+.np-pile-rules:not([data-expanded]) {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.np-pile-actions {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  margin-top: auto;
+  padding-top: 0.5rem;
+}
+.game-shell[data-tabletop] .np-pile-actions select {
+  flex: 1;
+  min-width: 0;
+  background: #0e2029;
+  border-color: #507281;
+  color: #f0f8fa;
+  font-size: 0.89rem;
+  padding: 0.3rem 0.52rem;
+  height: max(40px, 2.4rem);
+  text-overflow: ellipsis;
+}
+.game-shell[data-tabletop] .np-pile-actions button {
+  padding: 0;
+  width: max(40px, 2.4rem);
+  height: max(40px, 2.4rem);
+  background: #203f50;
+  color: #ffe5b7;
+  border-color: #58727e;
+  font-size: 1.15rem;
+}
+.game-shell[data-tabletop] .np-pile-actions button:disabled {
+  opacity: 0.38;
+}
+.np-pile-empty {
+  border: 1px dashed #456674;
+  border-radius: 0.4rem;
+  padding: 1.1rem 0.45rem;
+  color: #abc6ce;
+  text-align: center;
+  font-size: 0.85rem;
+}
+.np-order-readout {
+  clip-path: inset(50%);
+  white-space: nowrap;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+@container meridian-choice (max-width:520px) {
+  .game-shell[data-tabletop]
+    .adaptive-decision-surface
+    .decision-panel
+    .library-look-form:is(:has(.np-piles), [data-single-inspection])
+    .library-look-body {
+    padding-inline: 0.54rem;
+  }
+  .np-pile li {
+    grid-template-columns: minmax(68px, 25%) minmax(0, 1fr);
+    gap: 0.52rem;
+    padding: 0.45rem;
+  }
+  .np-pile-meta > strong {
+    font-size: 0.92rem;
+  }
+  .np-pile-meta {
+    gap: 0.14rem;
+  }
+  .np-pile-rules:not([data-expanded]) {
+    -webkit-line-clamp: 2;
+  }
+  .np-pile-actions {
+    gap: 4px;
+  }
+  .game-shell[data-tabletop] .np-pile-actions select {
+    padding-inline: 0.3rem;
+    font-size: 0.815rem;
+    height: 44px;
+  }
+  .game-shell[data-tabletop] .np-pile-actions button {
+    width: 44px;
+    height: 44px;
+    flex: none;
+  }
+}
+@container meridian-choice (max-width:354px) {
+  .np-pile-actions {
+    flex-wrap: wrap;
+  }
+  .game-shell[data-tabletop] .np-pile-actions select {
+    flex-basis: 100%;
+  }
+  .game-shell[data-tabletop] .np-pile-actions button {
+    flex: 1;
+  }
+}
+@media (forced-colors: active) {
+  .np-pile li:focus-within {
+    outline: 2px solid Highlight;
+  }
+  .np-pile-empty {
+    border-color: CanvasText;
+  }
+}
+
+.game-shell[data-tabletop] .np-library .np-library-body [data-grid-mode="list"] {
+  grid-auto-rows: minmax(var(--result-height), auto);
+}
+.game-shell[data-tabletop] .np-library .np-library-body [data-grid-mode="list"] .card-choice-button {
+  padding: 2px;
+  height: auto;
+  gap: 0.34em;
+}
+[data-grid-mode="list"] .np-result-print {
+  height: calc(var(--result-height) - 6px);
+}
+[data-grid-mode="list"] .np-result-label {
+  padding-inline-end: 0.16em;
+  width:100%;
+  font-size: 0.97em;
+}
+[data-grid-mode="list"] .np-result-label small {
+  margin-left: 0.35em;
+  display: inline-block;
+}
+.game-shell[data-tabletop] .np-library-body .np-library-list:only-child {
+  grid-column: 1/-1;
+}
+.game-shell[data-tabletop] .np-library .np-result-status button.np-fit-toggle {
+  margin-inline-start: 0.24rem;
+}
+.game-shell[data-tabletop] .np-library .np-library-body[data-full-width] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.game-shell[data-tabletop] .np-library .np-library-body[data-full-width] .card-choice-preview {
+  display: none;
+}
+.np-pile li:has(.np-pile-print[aria-expanded="true"]) {
+  grid-template-columns: minmax(0, 41%) minmax(0, 1fr);
+}
+@container meridian-choice (max-width:800px) {
+  .np-filter-toggle {
+    display: block;
+  }
+  .np-library-filters:not([data-open]) {
+    display: none;
+  }
+}
+@container meridian-choice (max-width:610px) {
+  .np-fit-toggle {
+    display: none;
+  }
+  .game-shell[data-tabletop] .np-library .np-library-body[data-inspecting] .card-choice-preview {
+    display: block;
+  }
+  .np-library-body[data-few]:not([data-inspecting]):has(.card-choice-preview) {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .game-shell[data-tabletop] .np-library .np-library-body[data-few]:not([data-inspecting]) .np-library-list {
+    height: var(--few-height, 56px);
+    max-height: 7rem;
+  }
+  .game-shell[data-tabletop] .np-library .np-library-body[data-few]:not([data-inspecting]) .card-choice-preview {
+    display: block;
+  }
+  .game-shell[data-tabletop] .np-library .np-library-body[data-few]:not([data-inspecting]) .card-inspector-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 45%) minmax(0, 1fr);
+    height: auto;
+    gap: 0.4rem;
+    align-content: start;
+  }
+  .game-shell[data-tabletop] .np-library-body[data-few]:not([data-inspecting]) .card-inspector-panel > header {
+    grid-column: 1/-1;
+  }
+  .game-shell[data-tabletop] .np-library .np-library-body[data-few]:not([data-inspecting]) .inspector-art img {
+    max-height: 25dvh;
+  }
+  .np-pile li:has(.np-pile-print[aria-expanded="true"]) {
+    grid-template-columns: 1fr;
+  }
+  .game-shell[data-tabletop] .np-pile-print[aria-expanded="true"] {
+    max-width: 195px;
+    justify-self: center;
+  }
+}
+@media (max-height: 600px) {
+  .game-shell[data-tabletop] .np-library {
+    gap: 0.18rem;
+  }
+  .game-shell[data-tabletop] .np-library-filters {
+    max-height: 12dvh;
+    overflow: auto;
+  }
+}
+
+/* Wrapped face names and per-printing labels get a taller track when
+   necessary. A fixed row crops a long reverse-face title. */
+.game-shell[data-tabletop]
+  .adaptive-decision-surface
+  .np-library
+  .np-library-body
+  .card-choice-options[data-grid-mode="list"] {
+  grid-auto-rows: minmax(var(--result-height, 44px), auto);
+}
+.game-shell[data-tabletop]
+  .adaptive-decision-surface
+  .np-library
+  .np-library-body
+  [data-grid-mode="list"]
+  button.card-choice-button {
+  display:grid;
+  grid-template-columns:max-content minmax(0,1fr);
+  align-items:center;
+  align-content:center;
+  justify-items:start;
+  min-height:var(--result-height,44px);
+  overflow:visible;
+}
+.game-shell[data-tabletop] .np-library .np-library-body .np-result-label small {
+  color: #b5cbd4;
+  line-height: 1.13;
+  font-weight: 500;
+}
+.game-shell[data-tabletop]
+  .np-library
+  .np-library-body
+  [data-grid-mode="cards"]
+  .card-choice-button
+  .np-result-label {
+  line-height: 1.12;
+  text-wrap: balance;
+  font-size: 0.9em;
+  overflow-wrap:anywhere;
+  hyphens: auto;
+}
+.game-shell[data-tabletop] .np-library .np-library-body .card-choice-button img {
+  max-width: 100%;
+  max-height: 100%;
+}
+.game-shell[data-tabletop] .np-library .np-library-body .np-result-print:empty {
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at top right, #345666, #122637);
+  border: 1px solid #567580;
+}
+.np-result-print:empty::before {
+  content: "Ø";
+  color: #ddb77a;
+  font:
+    italic 1.05em/1 Georgia,
+    serif;
+}
+@media (min-height: 760px) {
+  .game-shell[data-tabletop] .np-piles .np-pile-rules:not([data-expanded]) {
+    -webkit-line-clamp: 5;
+  }
+}
+@container meridian-choice (min-width:680px) {
+  .np-pile li {
+    grid-template-columns: clamp(100px, min(17dvh, 21cqw), 380px) minmax(0, 1fr);
+  }
+}
+@container meridian-choice (min-width:1000px) {
+  .game-shell[data-tabletop] .np-pile-actions select {
+    font-size: 0.86rem;
+  }
+  .np-pile-rules {
+    font-size: 0.83rem;
+  }
+}
+@container meridian-choice (max-width:610px) {
+  .np-library-body[data-few]:not([data-inspecting]) .card-choice-preview .inspector-text {
+    display: block;
+  }
+  .np-library-body[data-few]:not([data-inspecting]) .card-choice-preview .inspector-text > * {
+    margin: 0 0 0.35rem;
+  }
+  .game-shell[data-tabletop] .np-library .np-library-body[data-few]:not([data-inspecting]) .card-inspector-panel {
+    align-items: start;
+  }
+}
+/* Measure the space left after the instructions and both destination
+   buttons. Keep the print, its badges and any alternate artwork together. */
+.game-shell[data-tabletop] .library-look-form[data-single-inspection] .library-look-single {
+  container: look-card / size;
+  height: 100%;
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  padding: 0;
+}
+.game-shell[data-tabletop] [data-single-inspection] .library-look-single .card-inspector-panel {
+  width: 100%;
+  margin: auto;
+  max-height: 100%;
+  padding: .72rem .2rem;
+  box-sizing: border-box;
+  overflow: auto;
+  scrollbar-width: thin;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  align-content: start;
+  align-items: start;
+  gap: .65rem;
+}
+.game-shell[data-tabletop] [data-single-inspection] .card-inspector-panel .inspector-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  width: 100%;
+  gap: .4rem;
+}
+.game-shell[data-tabletop] [data-single-inspection] .inspector-heading strong {
+  color: #ffe0a5;
+  white-space: normal;
+  font: 700 1.14rem/1.16 Georgia, serif;
+  overflow-wrap: anywhere;
+}
+.game-shell[data-tabletop] [data-single-inspection] .card-inspector-panel .inspector-art {
+  display: grid;
+  justify-self: center;
+  min-height: 0;
+  width: min(68cqw, 32cqh);
+  aspect-ratio: 63 / 88;
+  background: none;
+  border: 0;
+  border-radius: 4.3% / 3.1%;
+  box-shadow: 0 .35rem .86rem #03080d75;
+}
+.game-shell[data-tabletop] [data-single-inspection] .inspector-art > :is(img,.artwork-card-face,.inspector-art-fallback) {
+  width: 100%;
+  height: 100%;
+  max-inline-size: none;
+  max-height: none;
+  min-height: 0;
+  object-fit: contain;
+}
+.game-shell[data-tabletop] [data-single-inspection] .inspector-text {
+  background: none;
+  border: 0;
+  padding: .15rem;
+  gap: .46rem;
+  min-width: 0;
+}
+.game-shell[data-tabletop] [data-single-inspection] .inspector-text small {
+  color: #acced2;
+  font-size: .86rem;
+}
+.game-shell[data-tabletop] [data-single-inspection] .inspector-text p {
+  font-size: .96rem;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+}
+@container look-card (min-width: 500px) {
+  .game-shell[data-tabletop] [data-single-inspection] .library-look-single .card-inspector-panel {
+    padding-inline: .68rem;
+  }
+  /* Only the illustrated form needs a second column. Keep :has() on
+     the panel itself so changes elsewhere don't invalidate every child. */
+  .game-shell[data-tabletop] [data-single-inspection] .library-look-single .card-inspector-panel:has(> .inspector-art) {
+    grid-template-columns: minmax(0, min(46%, 63cqh)) minmax(0,1fr);
+    grid-template-rows: auto auto 1fr;
+    column-gap: 1rem;
+    --inspection-column: 2;
+  }
+  .game-shell[data-tabletop] [data-single-inspection] .card-inspector-panel .inspector-art {
+    grid-column: 1;
+    grid-row: 1 / 4;
+    width: 100%;
+  }
+  .game-shell[data-tabletop] [data-single-inspection] .card-inspector-panel > :is(header,.face-switcher,.inspector-text) {
+    grid-column: var(--inspection-column, 1);
+  }
+}
+
+/* Side-by-side search keeps the result track independent of the header
+   and submit controls at phone landscape heights. Only single-field
+   library searches have this structure. */
+@media (min-width: 540px) and (max-height: 520px) {
+  .game-shell[data-tabletop] .decision-dock[data-decision-presentation="wide-dock"]
+    > .adaptive-decision-surface[open]:has([data-library-picker]) {
+    width: min(100vw, 960px);
+    max-width: 100%;
+  }
+  .game-shell[data-tabletop] .adaptive-decision-surface .decision-panel
+    .search-decision:has([data-library-picker]:only-child) {
+    display: grid;
+    grid-template-columns: clamp(206px, 32%, 252px) minmax(0, 1fr);
+    grid-template-rows: 44px minmax(0, 1fr) auto auto 51px;
+    gap: 0;
+    isolation: isolate;
+    padding-inline: 5px;
+  }
+  .game-shell[data-tabletop] .decision-panel .search-decision:has([data-library-picker]:only-child) > header {
+    grid-area: 1 / 1 / 3 / 2;
+    align-self: stretch;
+    align-content: center;
+    min-height: 0;
+    padding: 3px 7px;
+    gap: 3px;
+    overflow: auto;
+    z-index: 1;
+  }
+  .game-shell[data-tabletop] .decision-panel .search-decision:has([data-library-picker]:only-child) > header :is(p, h2, .decision-context) {
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  .game-shell[data-tabletop] .decision-panel .search-decision:has([data-library-picker]:only-child) > footer {
+    grid-area: 5 / 1 / 6 / 2;
+    padding: 4px 6px;
+    z-index: 1;
+  }
+  .game-shell[data-tabletop] .adaptive-decision-surface .decision-panel .search-decision:has([data-library-picker])
+    :is(.contextual-fields, .choice-form-fields):has([data-library-picker]:only-child) {
+    display: contents;
+  }
+  .game-shell[data-tabletop] .search-decision [data-library-picker]:only-child {
+    grid-area: 1 / 1 / -1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-template-rows: subgrid;
+    gap: 0;
+    padding: 0;
+    overflow: visible;
+    background: none;
+  }
+  .game-shell[data-tabletop] .search-decision .np-library-tools {
+    grid-area: 1 / 2 / 2 / 3;
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding: 3px 4px;
+  }
+  .game-shell[data-tabletop] .search-decision .np-library-tools :is(button, input) {
+    font-size: 12px;
+    height: 36px;
+    min-height: 36px;
+    padding-inline: 6px;
+  }
+  .game-shell[data-tabletop] .search-decision .np-library :is(.np-fit-toggle, .np-library-filters:not([data-open])) { display: none; }
+  .game-shell[data-tabletop] .search-decision .np-library :is(.np-filter-toggle, .np-preview-switch) { display: block; }
+  .game-shell[data-tabletop] .search-decision .np-library-filters,
+  .game-shell[data-tabletop] .search-decision .np-library-body {
+    grid-area: 2 / 2 / -1 / 3;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 2px 3px 4px;
+  }
+  .game-shell[data-tabletop] .search-decision .np-library-filters[data-open] {
+    max-height: none;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    grid-auto-rows: max-content;
+    overflow: auto;
+    padding: 6px;
+  }
+  .game-shell[data-tabletop] .search-decision .np-library-filters[data-open] ~ .np-library-body,
+  .game-shell[data-tabletop] .search-decision .np-library .np-library-body:not([data-inspecting]) .card-choice-preview,
+  .game-shell[data-tabletop] .search-decision .np-library .np-library-body[data-inspecting] .np-library-list {
+    display: none;
+  }
+  .game-shell[data-tabletop] .search-decision .np-library .np-library-body[data-inspecting] .card-choice-preview {
+    display: block;
+  }
+  .game-shell[data-tabletop] .search-decision .np-library .np-library-body[data-few]:not([data-inspecting]) {
+    grid-template-rows: minmax(0,1fr);
+  }
+  .game-shell[data-tabletop] .search-decision .np-library .np-library-body[data-few]:not([data-inspecting]) .np-library-list {
+    height: auto;
+    max-height: none;
+  }
+  .game-shell[data-tabletop] .search-decision .np-result-status {
+    grid-area: 3 / 1 / 4 / 2;
+    gap: 3px;
+    padding-inline: 5px;
+    flex-wrap: wrap;
+  }
+  .game-shell[data-tabletop] .search-decision .np-result-status :is(span,button) {
+    font-size: 11px;
+    padding-inline: 2px;
+  }
+  .game-shell[data-tabletop] .search-decision .np-selection:has(.np-picked-list) .np-selection-count {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .game-shell[data-tabletop] .search-decision .np-selection .np-clear-selection {
+    flex: none;
+    width: 5.4em;
+    font-size: 12px;
+    padding: 2px;
+  }
+  .game-shell[data-tabletop] .search-decision .np-selection {
+    grid-area: 4 / 1 / 5 / 2;
+    min-height: 32px;
+    padding-inline: 5px;
+    max-height: 56px;
+    gap: 3px;
+    overflow: auto;
+  }
+}

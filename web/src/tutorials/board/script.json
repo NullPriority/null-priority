@@ -1,0 +1,206 @@
+{
+  "K1": [
+    "A new table",
+    "This is Kenrith’s five-color deck. We’re on turn eight. Let’s read the battlefield before we play."
+  ],
+  "K2": [
+    "Lands and creatures",
+    "Your lands help pay for spells. Creatures can attack and block. A creature’s power tells you how much damage it deals. Its toughness tells you how much damage is usually lethal. Which of these permanents can block an attacker?"
+  ],
+  "K3": [
+    "Artifacts and Equipment",
+    "An artifact is a permanent. Some, like Sol Ring, make mana. Equipment is an artifact you can attach to a creature."
+  ],
+  "K4": [
+    "Enchantments, Auras and Sagas",
+    "Enchantments can change the rules of the board. An Aura attaches to something. A Saga tells its story one chapter at a time."
+  ],
+  "K5": [
+    "Planeswalkers",
+    "Your opponent can attack a planeswalker just like they can attack you. You can block to protect it. Damage to a planeswalker removes loyalty counters. A plus ability adds loyalty. A minus ability spends it."
+  ],
+  "K6": [
+    "Battles",
+    "A Siege has defense counters. You choose an opponent to protect it. Attack the Siege to remove those counters."
+  ],
+  "K7": [
+    "Open the menu",
+    "Select Jace Beleren on the battlefield. His abilities open beside him. The number on the left tells you how much loyalty each ability adds or spends."
+  ],
+  "K8": [
+    "Choose a target",
+    "Choose minus one. It says “target player”, so you can choose yourself. Select your portrait."
+  ],
+  "K9": [
+    "Pay and respond",
+    "Check the target in the lower right. Confirm the ability. Watch Jace’s loyalty drop from three to two."
+  ],
+  "K10": [
+    "Resolve",
+    "Now the ability resolves. There’s Gigantic Big Bear again. You drew it with Jace. You can normally use just one of his loyalty abilities each turn, during your main phase with an empty stack. That timing is commonly referred to as sorcery speed."
+  ],
+  "wheel": [
+    "Five colors of mana",
+    "These are the five colors of mana. Select a symbol to hear what that color often does. Then look at a card that uses two of them."
+  ],
+  "white": [
+    "White",
+    "Protect a team. Set limits."
+  ],
+  "blue": [
+    "Blue",
+    "Draw cards. Counter spells."
+  ],
+  "black": [
+    "Black",
+    "Spend life. Reuse the graveyard."
+  ],
+  "red": [
+    "Red",
+    "Strike quickly. Deal direct damage."
+  ],
+  "green": [
+    "Green",
+    "Make extra mana. Grow creatures."
+  ],
+  "E1": [
+    "Zhur-Taa Druid",
+    "A permanent can have more than one color. Zhur-Taa Druid costs one red and one green. It taps for green mana. When you tap it for mana, it deals one damage to each opponent."
+  ],
+  "E1b": [
+    "Build a plan",
+    "Green helps you cast bigger creatures sooner. Red puts pressure on your opponent while you build up. Together, they can make a deck that grows quickly and hits hard."
+  ],
+  "E2": [
+    "Flying and reach",
+    "Wind Drake has flying. Which of your creatures can block it? Look for flying or reach."
+  ],
+  "E3": [
+    "Haste and vigilance",
+    "Raging Goblin has haste. It can attack right away. Serra Angel has vigilance. It can attack without tapping. Watch which creature turns sideways."
+  ],
+  "E3b": [
+    "Save it or spend it",
+    "Tapped creatures can’t block. Serra Angel is still untapped, so it can block on your opponent’s turn. Or you could use a tap ability first."
+  ],
+  "E3c": [
+    "Trample and lifelink",
+    "Your equipped Bear has five power. Two damage is lethal to the blocking Bear. Send the other three through to your opponent. How much life will you gain?"
+  ],
+  "E4": [
+    "Deathtouch",
+    "Typhoid Rats is only a one-one. But it has deathtouch. Even one damage from it is enough to destroy a creature like your Druid."
+  ],
+  "E5": [
+    "First strike",
+    "Knight of Meadowgrain deals its damage first. If the Rats block it, the Knight deals two damage before the Rats can deal any."
+  ],
+  "E6": [
+    "Double strike",
+    "Fencing Ace has double strike. It deals damage in both combat damage steps. How much will it deal if nothing blocks it?"
+  ],
+  "E7": [
+    "Commit",
+    "Send the Knight and the Ace together. Watch for the two separate hits."
+  ],
+  "F1": [
+    "Set up",
+    "Cast Hardened Scales for one green mana. It adds one extra counter whenever one or more plus-one, plus-one counters would be put on a creature you control."
+  ],
+  "F2": [
+    "Read the two X symbols",
+    "Hangarback Walker starts as a zero-zero. You choose X, and it enters with that many counters. There are two X symbols, so you pay your chosen number twice."
+  ],
+  "F3": [
+    "A helpful correction",
+    "You could choose less in a real game. For this example, use all six mana. Set X to three."
+  ],
+  "F4": [
+    "Read the result",
+    "Watch the counters as Hangarback Walker enters. Hardened Scales adds one more, so it arrives as a four-four. How many counters would the Walker have without Hardened Scales?"
+  ],
+  "G1": [
+    "Equipment",
+    "Select Bonesplitter. Choose Equip, then choose Runeclaw Bear. Look at its power."
+  ],
+  "G2": [
+    "Aura",
+    "Cast Holy Strength on Runeclaw Bear. This Aura gives it one extra power and two extra toughness."
+  ],
+  "G3": [
+    "A response",
+    "Your opponent casts Unsummon. It will return the Bear to your hand. What do you think will happen to the two attachments?"
+  ],
+  "G4": [
+    "Why they separate",
+    "Equipment can stay on the battlefield without a creature. An Aura needs something legal to enchant. The Bear is gone, so Holy Strength goes to the graveyard. Which of those two cards can you equip again?"
+  ],
+  "H1": [
+    "Assess the threat",
+    "Read your life total and the flyer’s power. What will happen if the attack gets through? Which creature threatens to deal lethal damage?"
+  ],
+  "H2": [
+    "Find the line",
+    "Lightning Bolt deals three. That won’t be enough on its own. Can you use the same spell twice? You can cast an instant whenever you have priority, even on your opponent’s turn or in response to a spell. That’s called instant speed."
+  ],
+  "H3": [
+    "Execute",
+    "Hold priority. Cast Lightning Bolt at the flyer. While it’s still on the stack, cast Reverberate and target Lightning Bolt."
+  ],
+  "H4": [
+    "Feedback and retry",
+    "You kept your spell on the stack long enough to copy it. Now the way is clear."
+  ],
+  "H5": [
+    "Play out the win",
+    "The flyer is gone. Your opponent has six life and no blockers. Untap, move to combat and attack with Colossal Dreadmaw."
+  ],
+  "J1": [
+    "Defend",
+    "Two creatures are attacking. Your Dreadmaw can block only one. Block Goblin Piker and keep the Plains untapped."
+  ],
+  "J2": [
+    "Reassess",
+    "Your opponent paid thirty-four life to cast Hatred on the unblocked Lions. If that spell resolves, they’ll hit you for thirty-six. What can you do before that happens? Which attacker is about to deal lethal damage?"
+  ],
+  "J3": [
+    "Respond",
+    "Cast Path to Exile on Savannah Lions. You can remove the creature while the spell is still waiting."
+  ],
+  "J4": [
+    "Finish it",
+    "Your Dreadmaw survives the block. Your opponent has six life and no creatures left. Take your turn and attack for the win."
+  ],
+  "K11": [
+    "The first chapter",
+    "Cast The Birth of Meletis. Its first chapter lets you search for a basic Plains. Put it into your hand."
+  ],
+  "K12": [
+    "Choose a protector",
+    "Now cast Invasion of Zendikar. Seat B protects this Siege. Find two basic lands and put them onto the battlefield tapped."
+  ],
+  "K13": [
+    "Who can attack?",
+    "The Siege is on your opponent’s side because they protect it. You still control it. In this duel, whose creatures can attack the Siege?"
+  ],
+  "E2a": [
+    "Haste",
+    "Cast Raging Goblin. Haste lets it attack this turn."
+  ],
+  "E2b": [
+    "Tap for mana",
+    "Now cast Cryptolith Rite. It gives each of your creatures the ability to tap for mana."
+  ],
+  "E3d": [
+    "Attack together",
+    "Attack with Raging Goblin, Serra Angel and the equipped Bear."
+  ],
+  "K11find": [
+    "Find a Plains",
+    "Choose a basic Plains, then confirm. That gives you a land in hand for a future turn."
+  ],
+  "K12find": [
+    "Find two lands",
+    "Select two basic lands, then confirm. They enter tapped, ready to give you more mana next turn."
+  ]
+}

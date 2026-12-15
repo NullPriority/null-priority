@@ -43,14 +43,22 @@ class PublicArtwork:
 
 def match_artwork_decks(store: ServerStore, game: str) -> dict[str, ArtworkDeck]:
     """Find the approved-artwork source for each frozen seat without exposing a deck list."""
+    return _artwork_decks(store, game=game)
+
+
+def room_artwork_decks(store: ServerStore, room: str) -> dict[str, ArtworkDeck]:
+    """Use the same saved source while seats are still in the lobby."""
+    return _artwork_decks(store, room=room)
+
+
+def _artwork_decks(store: ServerStore, *, game: str | None = None, room: str | None = None) -> dict[str, ArtworkDeck]:
     with store._connection() as db:
         rows = db.execute("""
             SELECT seat.seat,
                    COALESCE(source.owner_guest_id, submitted.owner_guest_id) AS owner,
                    COALESCE(source.deck_id, submitted.deck_id) AS deck_id,
                    COALESCE(source.definition_json, submitted.definition_json) AS definition_json
-            FROM games game
-            JOIN rooms room ON room.room_id = game.room_id
+            FROM rooms room
             JOIN room_seats seat ON seat.room_id = room.room_id
             JOIN decks submitted ON submitted.deck_id = seat.deck_id
                 AND submitted.owner_guest_id = seat.guest_id
@@ -66,9 +74,9 @@ def match_artwork_decks(store: ServerStore, game: str) -> dict[str, ArtworkDeck]
                 THEN room.owner_guest_id ELSE seat.guest_id END
                 AND source.deck_list_fingerprint = submitted.deck_list_fingerprint
                 AND source.library_removed_at IS NULL
-            WHERE game.game_id = ?
+            WHERE room.room_id = COALESCE(?, (SELECT room_id FROM games WHERE game_id = ?))
             ORDER BY seat.seat
-        """, (game,)).fetchall()
+        """, (room, game)).fetchall()
     return {
         row["seat"]: ArtworkDeck.from_deck(
             row["owner"], row["deck_id"], DeckDefinition.from_dict(json.loads(row["definition_json"])),

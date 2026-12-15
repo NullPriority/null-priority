@@ -10,7 +10,9 @@ from ..per_player_query_life_model import (
     PerPlayerQueryLifeLossSpec, PlayerLifeLossRelation, PER_PLAYER_QUERY_LIFE_MECHANIC,
     OPPONENT_SUBTYPE_ABSENCE_LIFE_VERSION, OPPONENT_POISON_THRESHOLD_LIFE_VERSION,
     PoisonCounterThresholdLifeLoss, OPPONENT_ACTUAL_TURN_LOSS_VERSION, TurnLifeLossHistory,
+    OPPONENT_DIRECT_ATTACKER_COUNT_VERSION,
 )
+from ..per_player_query_life_spec import direct_player_attack_quantity
 
 
 _OPPONENT_SUBTYPE_ABSENCE = re.compile(
@@ -84,6 +86,25 @@ def each_end_step_opponent_turn_life_loss_result(binding, body):
     )
     effect = {'op': 'lose_life_each_opponent', 'amount': spec.to_dict()}
     return ('each-end-step-opponent-actual-life-loss-v1', (effect,), None,
+            (PER_PLAYER_QUERY_LIFE_MECHANIC, 'cr-119-life', 'cr-101-the-magic-golden-rules'))
+
+
+def controller_attack_opponent_live_attacker_life_result(binding, body):
+    from ..native_rules import native
+    from ..rules.per_player_query_life import CONTROLLER_ATTACK_CONDITION
+
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            != ('creature.attacks', 'controller_attack_batch', 'battlefield')
+            or binding.event_condition != CONTROLLER_ATTACK_CONDITION
+            or body != binding.body
+            or not native.native_opponents_lose_life_per_direct_attacker(body)):
+        return None
+    spec = PerPlayerQueryLifeLossSpec(
+        direct_player_attack_quantity(), PlayerLifeLossRelation.OPPONENTS,
+        schema_version=OPPONENT_DIRECT_ATTACKER_COUNT_VERSION,
+    )
+    return ('controller-attack-opponents-live-attacker-loss-v1',
+            ({'op': 'lose_life_each_opponent', 'amount': spec.to_dict()},), None,
             (PER_PLAYER_QUERY_LIFE_MECHANIC, 'cr-119-life', 'cr-101-the-magic-golden-rules'))
 
 

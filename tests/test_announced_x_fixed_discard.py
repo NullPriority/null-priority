@@ -216,7 +216,18 @@ class AnnouncedXDiscardNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.finish(s,private)
 
     def test_unrepresented_original_results_do_not_expose_a_new_paid_x_action(self):
-        for name in ('Greel, Mind Raker','Knollspine Invocation',"Vivien's Arkbow",'Deepwood Elder'):
+        # The paid random-discard instruction now binds its own announced X.
+        game = self.session(20210170)
+        greel = self.add(game.engine, "Greel, Mind Raker")
+        greel.acquired_control_turn_count = -1
+        self.prepare(game, mana={"C": 3, "B": 1})
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = [row for row in actions if row["id"].startswith("activate:" + greel.ref + ":")
+                   and row.get("choice_schema", {}).get("x")]
+        self.assertEqual(2, action["cost_summary"]["choose_cost"][0]["n"])
+        self.reject(game, "A", {"action_id": action["id"], "x": 3, "targets": ["B"], "pay": "auto"})
+        for name in ('Knollspine Invocation',"Vivien's Arkbow",'Deepwood Elder'):
             with self.subTest(name=name):
                 s=self.session(20210130+len(name));source=self.add(s.engine,name);source.acquired_control_turn_count=-1
                 self.prepare(s,mana={'C':8,**{c:2 for c in 'WUBRG'}});self.checkpoint(s)

@@ -40,11 +40,12 @@ class DamageToControllerOptionalSourceCountersTests(InheritedNativeFixture, unit
         binding, semantics = register_card(self.db, self.registry, name)
         self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
         programs = semantics.programs_for_oracle(card.oracle_id)
-        trigger, = [item for item in programs if item.event == "damage.dealt"]
+        trigger, = [item for item in programs if item.event in {"damage.dealt", "damage.received"}]
         return card, trigger, programs
 
     def test_original_uses_one_any_source_player_damage_occurrence_and_preserves_cleanup(self):
         card, program, programs = self.program(ORIGINAL)
+        self.assertEqual("damage.received", program.event)
         self.assertIn("step.begin", {item.event for item in programs})
         self.assertIsNone(program.target_schema)
         self.assertEqual({"all": [
@@ -69,7 +70,8 @@ class DamageToControllerOptionalSourceCountersTests(InheritedNativeFixture, unit
     def test_raw_roles_cannot_switch_counter_scopes_or_drop_the_current_ability(self):
         _, hound, _ = self.program(ORIGINAL)
         _, griffin, _ = self.program(ADJACENT)
-        for altered in (replace(hound, event_condition=griffin.event_condition),
+        for altered in (replace(hound, event="damage.dealt"), replace(griffin, event="damage.received"),
+                        replace(hound, event_condition=griffin.event_condition),
                         replace(griffin, event_condition=hound.event_condition),
                         replace(hound, event_condition=None),
                         replace(hound, coverage=tuple(tag for tag in hound.coverage
@@ -83,6 +85,28 @@ class DamageToControllerOptionalSourceCountersTests(InheritedNativeFixture, unit
         self.assertEqual(("semantic.choice", [actor]), (pending.kind, pending.actors))
         applied = game.act("pilot:" + actor, {"action_id": "choose", "choice": "put"})
         self.assertTrue(applied.ok, applied.summary)
+
+    def test_simultaneous_dealers_offer_one_choice_for_the_total_received(self):
+        for index, (name, counter) in enumerate(((ORIGINAL, "+1/+1"), ("Angelheart Vial", "charge"))):
+            with self.subTest(card=name):
+                game = self.session(12040390 + index)
+                source = self.add(game.engine, name, seat="B")
+                attackers = [self.add(game.engine, "Grizzly Bears", ref=f"BEAR{i}") for i in range(2)]
+                for attacker in attackers:
+                    attacker.acquired_control_turn_count = -1
+                self.assert_closed(game, source)
+                self.prepare(game)
+                source.tapped = True
+                self.checkpoint(game)
+                self.attack(game, [(attacker, "B") for attacker in attackers])
+                self.until(game, lambda current: self.trigger_count(current, source) > 0)
+                self.assertEqual(36, game.state.players["B"].life)
+                self.assertEqual(1, self.trigger_count(game, source))
+                game = self.replay(game, load=True)
+                self.put_counters(game, actor="B")
+                self.assertEqual(4, game.state.cards[source.object_id].counters.get(counter))
+                self.assertEqual(0, self.trigger_count(game, source))
+                self.replay(game, load=True)
 
     def test_actual_own_dealer_puts_committed_counters_then_the_real_end_step_removes_them(self):
         game = self.session(12040360)

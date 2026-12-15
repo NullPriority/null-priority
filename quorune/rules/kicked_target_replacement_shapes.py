@@ -5,6 +5,7 @@ from __future__ import annotations
 from ..kicked_target_replacement_model import (KICKED_TARGET_REPLACEMENT_CAPABILITY,
     validate_kicked_target_replacement_instruction)
 from ..replacement.immutable import thaw_value
+from ..target_cardinality import bind_any_number_target_schema
 from ..targets import TargetGroup
 
 
@@ -15,7 +16,9 @@ def kicked_target_replacement_capabilities(*,effects,target_schema,mechanic_ids,
     try:
         validate_kicked_target_replacement_instruction(wrapper)
         binding=wrapper['target_binding']
-        for name in ('normal','kicked'):TargetGroup.from_mapping(binding[name],default_id='target_0')
+        for name in ('normal','kicked'):
+            schema = bind_any_number_target_schema(binding[name], 2)
+            TargetGroup.from_mapping(schema, default_id='target_0')
     except (TypeError,ValueError,KeyError):return ()
     if (wrapper['player']!='$controller' or wrapper['cast_fact']!='$context.kicked'
             or thaw_value(target_schema)!=thaw_value(binding['kicked'])):return ()

@@ -21,7 +21,7 @@ from .source_references import CYCLED_SOURCE_DAMAGE_COVERAGE
 
 
 SOURCE_DAMAGE_CONTEXT = 'source_damage_snapshot'
-_OPERATIONS = {'damage', 'damage_each_opponent', 'damage_fixed_set'}
+_OPERATIONS = {'first_cast_random_opponent_damage', 'damage', 'damage_each_opponent', 'damage_fixed_set'}
 
 
 def _public_source_snapshot(host, source, *, characteristics=None):
@@ -33,7 +33,10 @@ def _public_source_snapshot(host, source, *, characteristics=None):
     return replace(snapshot, oracle_id=None) if getattr(source, 'face_down', False) else snapshot
 
 
-def linked_receiving_player_context(host, source, program, event):
+def linked_receiving_player_context(host, source, program, event, context=None):
+    from .paired_damage_loss import TEMPLATE, other_player
+    if event == "damage.dealt" and program.provenance.get("template_id") == TEMPLATE:
+        return {"other_designated_player": other_player(host, source, context)}
     from ..entry_designations import LINKED_PLAYER_RECEIVED_DAMAGE_PROGRAM_TEMPLATE, LINKED_RECEIVED_DAMAGE_PLAYER_FIELD
 
     if event != "damage.received" or program.provenance.get("template_id") != LINKED_PLAYER_RECEIVED_DAMAGE_PROGRAM_TEMPLATE:
@@ -168,6 +171,9 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_ou
         from .event_damage_sources import event_damage_departure_updates
         from ..event_damage_source_model import EVENT_DAMAGE_SOURCE_CONTEXT
         dealer_updates = event_damage_departure_updates(host, frames, departing, phase_out=phase_out)
+        from .declared_attacks_damage import RECIPIENT_LKI, departure_updates as attack_recipient_departure_updates
+
+        attack_recipient_updates = attack_recipient_departure_updates(host, frames, departing)
         from .sorcerer_class_cast_damage import departure_updates as cast_damage_departure_updates,SNAPSHOT as CAST_DAMAGE_SNAPSHOT
         cast_updates=cast_damage_departure_updates(host,frames,departing)
         ordinary_frames = () if phase_out else frames
@@ -202,6 +208,9 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_ou
                         item.setdefault('context', {})[SOURCE_DAMAGE_CONTEXT] = deepcopy(updates[item['ref']]); changed = True
                     if item['ref'] in dealer_updates:
                         item.setdefault('context', {})[EVENT_DAMAGE_SOURCE_CONTEXT] = deepcopy(dealer_updates[item['ref']]); changed = True
+                    if item['ref'] in attack_recipient_updates:
+                        item.setdefault('context', {})[RECIPIENT_LKI] = deepcopy(attack_recipient_updates[item['ref']])
+                        changed = True
             if changed:
                 pending.append((index, PendingTriggerBatch.from_dict(data)))
         for item in host.state.stack:
@@ -211,6 +220,8 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_ou
                 item.context[SOURCE_DAMAGE_CONTEXT] = deepcopy(updates[item.ref])
             if item.ref in dealer_updates:
                 item.context[EVENT_DAMAGE_SOURCE_CONTEXT] = deepcopy(dealer_updates[item.ref])
+            if item.ref in attack_recipient_updates:
+                item.context[RECIPIENT_LKI] = deepcopy(attack_recipient_updates[item.ref])
         from ..trigger_processing import replace_pending_trigger_batch, replace_waiting_delayed_trigger
         for index, batch in pending:
             replace_pending_trigger_batch(host, index, batch)

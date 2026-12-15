@@ -51,6 +51,23 @@ def validate_setting_condition(condition: Mapping[str, Any], *, allow_devotion=F
     return parsed
 
 
+def slime_counter_creature_settings_descriptor():
+    from ..compiler.continuous_templates import _attached_modifier
+
+    modifier = _attached_modifier()
+    modifier.update(remove_all_abilities=True, base_power=2, base_toughness=2)
+    predicate = ObjectQuerySpec(
+        zones=("battlefield",), types_all=("creature",), excluded_subtypes=("horror",),
+        state_predicate=PermanentStatePredicateSpec(counter_name="slime", minimum_counter_count=1),
+    )
+    return {
+        "handler_id": FIXED_SETTING_HANDLER_ID, "schema_version": 1, "event": "characteristics.evaluate",
+        "target": {"kind": "fixed_query", "controller": "any", "predicate": predicate.to_dict(),
+                   "exclude_source": False},
+        "modifier": modifier,
+    }
+
+
 def fixed_setting_modifier_node(modifier):
     """Validate the shared closed modifier independently of its receiver scope."""
     from ..creature_subtypes import canonical_creature_subtype,CREATURE_SUBTYPES
@@ -136,7 +153,10 @@ class FixedCharacteristicSettingsHandler:
         if not set(predicate.supertypes_all)<={'legendary','snow','basic'}:
             raise SemanticNodeError("Fixed setting supertypes are outside the reviewed grammar")
         if predicate.state_predicate is not None and predicate.state_predicate != PermanentStatePredicateSpec(counter_name='+1/+1',minimum_counter_count=1):
-            raise SemanticNodeError("Fixed settings support only the named positive counter qualification")
+            from ..replacement.immutable import FrozenMap
+
+            if FrozenMap(descriptor) != FrozenMap(slime_counter_creature_settings_descriptor()):
+                raise SemanticNodeError("Fixed settings support only the named positive counter qualification")
         if target['kind'] == 'source':
             if target['controller'] is not None or target['exclude_source'] or predicate != ObjectQuerySpec(zones=('battlefield',)):
                 raise SemanticNodeError('Source settings cannot widen the logical source predicate')

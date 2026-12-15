@@ -108,6 +108,10 @@ def finish_contextual_face(context, leveler, oracle_id, face_id, face_name, orac
         capability_profile=capability_profile)
     nodes = paired_linked_graveyard_play(nodes, residuals, source_name=face_name or oracle_id, oracle_id=oracle_id,
         face_id=face_id, capability_registry=capability_registry, capability_profile=capability_profile)
+    from .linked_play_damage import pair_play_damage
+
+    nodes = pair_play_damage(nodes, residuals, source_name=face_name or oracle_id, oracle_id=oracle_id,
+                             face_id=face_id, capability_registry=capability_registry, capability_profile=capability_profile)
     nodes = paired_linked_graveyard_mana(nodes, residuals, oracle_id=oracle_id, face_id=face_id,
         source_types=context.single_face_types, capability_registry=capability_registry, capability_profile=capability_profile)
     face = leveler_face_ir(leveler, oracle_id, face_id, face_name, oracle_text, material_rows,

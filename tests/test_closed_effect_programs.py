@@ -8,7 +8,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import DB_PATH, keep_all, load_assets, make_session
+from common import DB_PATH, ROOT, keep_all, load_assets, make_session
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.deck import DeckDefinition, DeckEntry
+from scripts.build_test_database import build_fixture_database
 from quorune.card_programs.adapters import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.closed_effect_programs import (
@@ -487,6 +490,260 @@ class ClosedEffectProgramCompilerTests(unittest.TestCase):
         self.assertEqual(ORACLE_COMPILER_VERSION, mutated.compiler_version)
         self.assertNotEqual(current.semantic_hash, mutated.semantic_hash)
         self.assertNotEqual(current.fingerprint, mutated.fingerprint)
+
+
+class TypedActivationResultTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "activated.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                                ROOT / "tests/fixtures/typed-activation-results.json"], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Activation results", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def activation(self, game, source):
+        self.assert_closed(game, source)
+        self.priority(game, "A")
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = [a for a in rows if a["id"].startswith("activate:" + source.ref + ":")]
+        return action
+
+    def pay(self, game, source, **fields):
+        action = self.activation(game, source)
+        command = {"action_id": action["id"], "pay": "auto", **fields}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:C", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def test_incubation_follows_the_paid_zone_change(self):
+        for index, name in enumerate(("Ichor Drinker", "Compleated Huntmaster")):
+            with self.subTest(name=name):
+                game = self.session(701710 + index)
+                source = self.add(game.engine, name, zone="battlefield" if index else "graveyard")
+                source.acquired_control_turn_count = -1
+                other = self.add(game.engine, "Ornithopter")
+                self.prepare(game, mana={"C": 1} if index else {"B": 1})
+                self.checkpoint(game)
+                self.pay(game, source, **({"cost_objects": [other.ref]} if index else {}))
+                self.assertEqual("battlefield" if index else "exile", game.state.cards[source.object_id].zone)
+                self.assertEqual("graveyard" if index else "battlefield", game.state.cards[other.object_id].zone)
+                self.assertFalse(any(c.is_token for c in game.state.cards.values()))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                token, = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                self.assertEqual(("Incubator Token", {"+1/+1": 2 + index}), (token.active_face, token.counters))
+                self.replay(game)
+
+    def test_paid_counter_removal_draws_for_the_countered_spells_controller(self):
+        game = self.session(701712)
+        source = self.add(game.engine, "Glen Elendra Guardian")
+        source.counters["-1/-1"] = 1
+        spell = self.add(game.engine, "Sol Ring", seat="B", zone="hand")
+        self.add(game.engine, "Vedalken Orrery", seat="B")
+        game.state.players["B"].mana_pool.update({"C": 1})
+        self.prepare(game, mana={"U": 1, "C": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "B", spell)
+        count = len(game.state.players["B"].zones["hand"])
+        choice, = self.activation(game, source)["choice_schema"]["source_counter_payment"]["legal_values"]
+        self.pay(game, source, source_counter_payment=choice, targets=[game.state.stack[-1].ref])
+        self.assertFalse(game.state.cards[source.object_id].counters.get("-1/-1"))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertEqual(count + 1, len(game.state.players["B"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_random_discard_commits_one_card_and_replays_the_same_selection(self):
+        for index, name in enumerate(("Urborg Mindsucker", "Gwendlyn Di Corci")):
+            with self.subTest(name=name):
+                game = self.session(701714 + index)
+                source = self.add(game.engine, name)
+                source.acquired_control_turn_count = -1
+                self.prepare(game, mana={"B": 1})
+                self.checkpoint(game)
+                hand = set(game.state.players["B"].zones["hand"])
+                self.pay(game, source, targets=["B"])
+                self.assertEqual("battlefield" if index else "graveyard", game.state.cards[source.object_id].zone)
+                self.assertEqual(hand, set(game.state.players["B"].zones["hand"]))
+                self.assertIsNone(self.resolve(game))
+                discarded, = hand - set(game.state.players["B"].zones["hand"])
+                self.assertEqual("graveyard", game.state.cards[discarded].zone)
+                self.replay(game, load=True)
+
+    def test_tapped_merfolk_pay_before_source_untaps_and_gains_shroud(self):
+        game = self.session(701716)
+        source = self.add(game.engine, "Benthicore")
+        source.tapped = True
+        pair = [self.add(game.engine, "Merfolk of the Pearl Trident", ref=f"payer-{i}") for i in range(2)]
+        self.prepare(game)
+        self.checkpoint(game)
+        self.pay(game, source, cost_cards=[c.ref for c in pair])
+        self.assertTrue(all(game.state.cards[c.object_id].tapped for c in [source, *pair]))
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        self.assertIn("shroud", game.engine._combat_keywords(game.state.cards[source.object_id]))
+        self.replay(game, load=True)
+
+    def test_exile_cost_precedes_bearer_selection(self):
+        from quorune.ring_state import current_ring_state
+
+        game = self.session(701717)
+        source = self.add(game.engine, "Gollum's Bite", zone="graveyard")
+        bearer = self.add(game.engine, "Grizzly Bears")
+        self.prepare(game, mana={"C": 3, "B": 1})
+        self.checkpoint(game)
+        self.pay(game, source)
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        result = game.act("pilot:A", {"action_id": "choose", "objects": [bearer.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(bearer.object_id, current_ring_state(game.engine, "A").bearer.identity.object_id)
+        self.replay(game, load=True)
+
+class ActivatedSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "source-damage.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                                ROOT / "tests/fixtures/activated-source-damage-pairs.json"], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Source damage", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_stats_and_damage_have_separate_recipients_and_one_price(self):
+        for index, (name, stats, life) in enumerate((
+            ("Electric Eel", (3, 1), [39, 40, 40, 40]),
+            ("Firedrinker Satyr", (3, 1), [39, 40, 40, 40]),
+            ("Stormcloud Djinn", (5, 3), [39, 40, 40, 40]),
+            ("Penregon Strongbull", (3, 4), [40, 39, 39, 39]),
+        )):
+            with self.subTest(name=name):
+                game = self.session(608202010 + index)
+                source = self.add(game.engine, name)
+                self.assert_closed(game, source)
+                payment = self.add(game.engine, "Sol Ring")
+                self.prepare(game, mana={"R": 2})
+                self.checkpoint(game)
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                ability, = [a for a in actions if a["id"].startswith("activate:" + source.ref + ":")]
+                command = {"action_id": ability["id"], "pay": "auto"}
+                if name == "Penregon Strongbull":
+                    command["cost_objects"] = [payment.ref]
+                accepted = game.act("pilot:A", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertEqual("graveyard" if "cost_objects" in command else "battlefield",
+                                 game.state.cards[payment.object_id].zone)
+                self.assertEqual([40] * 4, [game.state.players[s].life for s in "ABCD"])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(stats, tuple(game.engine._numeric_stat(source.object_id, key)
+                                              for key in ("power", "toughness")))
+                self.assertEqual(life, [game.state.players[s].life for s in "ABCD"])
+                self.replay(game)
+
+    def test_activated_damage_requires_a_current_ground_attacker(self):
+        game = self.session(608202015)
+        for number in range(2):
+            self.add(game.engine, "Island", ref=f"island-{number}")
+        source = self.add(game.engine, "Marjhan")
+        bear = self.add(game.engine, "Grizzly Bears")
+        flyer = self.add(game.engine, "Stormcloud Djinn")
+        bear.acquired_control_turn_count = flyer.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(bear, "B"), (flyer, "B")])
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        ability, = [a for a in actions if a["id"].startswith("activate:" + source.ref + ":")]
+        command = {"action_id": ability["id"], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {**command, "targets": [flyer.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {**command, "targets": [bear.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(7, game.engine._numeric_stat(source.object_id, "power"))
+        self.assertEqual(1, game.state.cards[bear.object_id].marked_damage)
+        self.replay(game, load=True)
+
+
+class OrderedControllerDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "ordered-draw-discard.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                                ROOT / "tests/fixtures/spell-draw-discard-life.json"], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Ordered draw and discard", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_closed_draw_discard_life_sequence_has_three_independent_scopes(self):
+        text = "You draw two cards and each opponent discards two cards. Each player loses 2 life."
+        program = closed_effect_program_template(text, compile_component=partial(
+            _reviewed_atomic_effect_template, card_name="Witness"))
+        self.assertEqual((1, 1, 1), program.component_effect_counts)
+        draw, discard, life = program.effects
+        self.assertEqual(("$controller", 2), (draw["player"], draw["count"]))
+        self.assertEqual(("opponents", 2, True), (discard["players"], discard["count"], discard["hidden"]))
+        self.assertEqual(("lose_life", "all_active_players", 2), (life["op"], life["scope"], life["amount"]))
+        for changed in (text.replace("two cards.", "two cards at random."),
+                        text.replace("Each player", "If you do, each player")):
+            self.assertIsNone(closed_effect_program_template(changed, compile_component=partial(
+                _reviewed_atomic_effect_template, card_name="Witness")))
+
+    def test_actual_private_choices_follow_draw_and_precede_simultaneous_discard_then_life_loss(self):
+        # Pinned Bad Deal rulings and CR 101.4, 608.2c. Earlier choices stay sealed.
+        game = self.session(608201000)
+        source = self.add(game.engine, "Bad Deal", zone="hand")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 4, "B": 2})
+        self.checkpoint(game)
+        self.cast_for(game, "A", source)
+        hands = {seat: list(game.state.players[seat].zones["hand"]) for seat in "ABCD"}
+        self.assertEqual("choice.apnap", self.resolve(game).kind)
+        self.assertEqual(len(hands["A"]) + 2, len(game.state.players["A"].zones["hand"]))
+        for seat in "BCD":
+            pending = game.state.pending_decision
+            self.assertEqual([seat], pending.actors)
+            self.assertEqual(2, pending.payload_by_actor[seat]["count"])
+            self.assertEqual([40] * 4, [game.state.players[p].life for p in "ABCD"])
+            for opponent in "BCD":
+                self.assertEqual(hands[opponent], game.state.players[opponent].zones["hand"])
+            refs = [game.state.cards[oid].ref for oid in hands[seat][:2]]
+            command = {"action_id": "choose", "cards": refs}
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:A", command).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            if seat == "C":
+                packet = json.dumps(game.packet("pilot:C", full=True))
+                for oid in hands["B"][:2]:
+                    self.assertNotIn(game.state.cards[oid].ref, packet)
+                game = self.replay(game, load=True)
+            result = game.act("pilot:" + seat, command)
+            self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        for seat in "BCD":
+            self.assertCountEqual(hands[seat][2:], game.state.players[seat].zones["hand"])
+            self.assertTrue(set(hands[seat][:2]) <= set(game.state.players[seat].zones["graveyard"]))
+        self.assertEqual([38] * 4, [game.state.players[p].life for p in "ABCD"])
+        self.replay(game, load=True)
 
 
 class ClosedEffectProgramRuntimeTests(unittest.TestCase):

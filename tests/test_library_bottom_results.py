@@ -20,7 +20,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.library_bottom_results import library_bottom_result_node_capabilities
-from scripts.build_test_database import build_fixture_database
+from scripts.build_test_database import build_fixture_database, read_card_fixture
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -48,7 +48,7 @@ class LibraryBottomResultTests(InheritedNativeFixture, unittest.TestCase):
         }
         paths = [FIXTURES / "library-bottom-result-cards.json"]
         for source, names in support.items():
-            doc = json.loads((FIXTURES / source).read_bytes())
+            doc = read_card_fixture(FIXTURES / source)
             doc["cards"] = [row for row in doc["cards"] if row["name"] in names]
             assert {row["name"] for row in doc["cards"]} == names, source
             ids = {row["oracle_id"] for row in doc["cards"]}

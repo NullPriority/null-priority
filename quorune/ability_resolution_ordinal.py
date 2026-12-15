@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from .counter_names import existing_counter_amount_descriptor
 from .object_predicate import ObjectQuerySpec
 from .replacement.immutable import FrozenMap, thaw_value
 
@@ -18,6 +19,7 @@ THIRD_ABILITY_RESULT_VERSION = 21
 THIRD_ABILITY_RESULT_CONDITION = {"kind": "ability_resolution_ordinal", "schema_version": 1, "ordinal": 3}
 SECOND_ABILITY_REVEAL_VERSION = 31
 SECOND_ABILITY_SCRY_REPLACEMENT_VERSION = 42
+SECOND_ABILITY_COUNTER_REPLACEMENT_VERSION = 81
 SECOND_LAND_ENTRY_REVEAL_CAPABILITY = "resolution.effect.second_land_entry_reveal_until_subtype"
 _FIELDS = frozenset({
     "op", "schema_version", "player", "condition", "resolution_ordinal",
@@ -51,6 +53,51 @@ def is_second_ability_scry_replacement(effect) -> bool:
         isinstance(effect, Mapping) and effect.get("op") == "apply_if_public_condition"
         and effect.get("schema_version") == SECOND_ABILITY_SCRY_REPLACEMENT_VERSION
     )
+
+
+def is_second_ability_counter_replacement(effect) -> bool:
+    return (isinstance(effect, Mapping) and effect.get("op") == "apply_if_public_condition"
+            and type(effect.get("schema_version")) is int and effect["schema_version"] == SECOND_ABILITY_COUNTER_REPLACEMENT_VERSION)
+
+
+def second_ability_counter_replacement():
+    placement = {"op": "place_counters", "card": "$target.0", "counter": "+1/+1", "amount": 1, "source": "$source"}
+    return {
+        "op": "apply_if_public_condition", "schema_version": SECOND_ABILITY_COUNTER_REPLACEMENT_VERSION,
+        "player": "$controller", "condition": dict(SECOND_ABILITY_DRAW_CONDITION), "resolution_ordinal": None,
+        "effects": [{**placement, "amount": existing_counter_amount_descriptor()}], "otherwise_effects": [placement],
+        "mechanic_ids": ["named-counter-doubling", "cr-122-counters", "cr-115-targets"],
+        "otherwise_mechanic_ids": ["cr-122-counters", "cr-115-targets"], "prefix_mechanic_ids": [],
+    }
+
+
+def validate_second_ability_counter_replacement(effect, *, bound=False):
+    _validate_triggered_ordinal_frame(
+        effect, expected=is_second_ability_counter_replacement(effect), condition_spec=SECOND_ABILITY_DRAW_CONDITION,
+        ordinal_name="second", result="counter replacement", bound=bound,
+        fields=_FIELDS | {"otherwise_effects", "otherwise_mechanic_ids"},
+    )
+    expected = second_ability_counter_replacement()
+    for field in ("mechanic_ids", "otherwise_mechanic_ids", "prefix_mechanic_ids"):
+        if not isinstance(effect[field], (list, tuple)) or tuple(effect[field]) != tuple(expected[field]):
+            raise ValueError("The second-ordinal counter replacement requires both fixed placement mechanics")
+    for field in ("effects", "otherwise_effects"):
+        children = effect[field]
+        if not isinstance(children, (list, tuple)) or len(children) != 1 or not isinstance(children[0], Mapping):
+            raise ValueError("Each counter ordinal branch needs one placement on the original target")
+        actual, = children
+        anticipated, = expected[field]
+        if bound:
+            for key in ("source", "card"):
+                reference = actual.get(key)
+                if type(reference) is not str or not reference or reference.startswith("$"):
+                    raise ValueError("The counter ordinal needs its original current or last-known reference")
+                anticipated[key] = reference
+        if FrozenMap(actual) != FrozenMap(anticipated) or (field == "otherwise_effects" and type(actual["amount"]) is not int):
+            raise ValueError("The counter ordinal changed its single placement instruction")
+    if any(effect["effects"][0][key] != effect["otherwise_effects"][0][key] for key in ("source", "card")):
+        raise ValueError("Both counter ordinal branches bind the same original source and target")
+    return tuple(effect["effects"])
 
 
 def _validate_triggered_ordinal_frame(effect, *, expected, condition_spec, ordinal_name, result, bound, fields=_FIELDS):
@@ -183,7 +230,7 @@ def is_third_ability_result(effect) -> bool:
 def is_triggered_ability_resolution_ordinal(effect) -> bool:
     return (
         is_first_ability_counter(effect) or is_second_ability_draw(effect) or is_second_ability_reveal(effect)
-        or is_second_ability_scry_replacement(effect)
+        or is_second_ability_scry_replacement(effect) or is_second_ability_counter_replacement(effect)
     )
 
 
@@ -269,4 +316,6 @@ def validate_ability_resolution_ordinal(effect, *, bound=False):
         return validate_second_ability_reveal(effect, bound=bound)
     if is_second_ability_scry_replacement(effect):
         return validate_second_ability_scry_replacement(effect, bound=bound)
+    if is_second_ability_counter_replacement(effect):
+        return validate_second_ability_counter_replacement(effect, bound=bound)
     return validate_third_ability_result(effect, bound=bound)

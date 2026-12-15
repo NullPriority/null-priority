@@ -90,6 +90,11 @@ Compare them with a fresh pinned-source compile and audit when working on change
    dependency. A narrow [reviewed card override](card-override.md) can bridge a
    genuinely card-specific gap using the same CardProgram format.
 
+A fixed creature token's single protection-from-a-color clause belongs in its
+copiable typed ability fragments. For a targeted token producer, use the
+existing player-target template so the selected player owns the tokens and
+supplies any applicable creation replacements.
+
 ## Verify whole-card coverage
 
 - Add a focused card fixture and compiler tests for the exact clause and a

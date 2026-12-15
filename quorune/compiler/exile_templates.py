@@ -39,7 +39,11 @@ def stack_spell_exile_template(text, *, source_is_permanent):
 
 
 def triggered_source_exile_template(binding, body):
-    if binding.variant != "creature_graveyard_owner" or body != binding.body:
+    from ..rules.stack_controller_payment_shapes import source_opponent_target_announcement_condition_is_closed
+
+    targeted = (binding.variant == "source_target_announcement" and binding.active_zone == "battlefield"
+                and source_opponent_target_announcement_condition_is_closed(binding.public_condition))
+    if (binding.variant != "creature_graveyard_owner" and not targeted) or body != binding.body:
         return None
     subject = {"battlefield": "this creature", "graveyard": "this card"}.get(binding.active_zone)
     if subject is None or re.fullmatch(rf"exile {subject}\.?", body, re.IGNORECASE) is None:

@@ -125,6 +125,7 @@ export type ZoneBrowserCardsProps = {
   selection: TableObjectSelection | null;
   selectedCardRef: string;
   actionDisabled: boolean;
+  allowVisibleOffers?: boolean;
   actionsForCard: (cardRef: string) => LegalAction[];
   onIntent: (actions: LegalAction[], card: JsonValue) => void;
 };
@@ -142,10 +143,12 @@ export function ZoneBrowser({ dialogRef, onClose, ...content }: ZoneBrowserCards
     if (event.target === event.currentTarget) onClose();
   }}>
     <section ref={dialogRef} className="choice-dialog zone-browser" data-seat={seat} data-zone={zone} role="dialog"
+      data-few-known={zone === "known_hand" && cards.length <= 3 || undefined}
       aria-modal="true" aria-labelledby="zone-browser-title" data-testid="zone-browser">
       <header>
         <div>
           <SeatLabel seat={seat} /><h2 id="zone-browser-title">{title} · {count}</h2>
+          {zone === "known_hand" && typeof player.hand_n === "number" && <p>{count} known of {player.hand_n} cards</p>}
           {zone === "known_top" && cards.length > 0 && <p>Visible top cards</p>}
         </div>
         <button type="button" className="secondary-button" onClick={onClose}>{canChoose ? "Back to table" : "Close"}</button>
@@ -162,7 +165,7 @@ const ZoneCardTile = memo(function ZoneCardTile({ card, view, onIntent, onPrevie
   card: JsonValue; ownZone: boolean; onPreview: (reference: string) => void;
 }) {
   const ref = String(asRecord(card).id ?? "");
-  const actions = !selection && ownZone ? actionsForCard(ref) : [];
+  const actions = !selection && ownZone && !actionDisabled ? actionsForCard(ref) : [];
   return <CardTile value={card} view={view} actions={actions} showFaceStatus showPrintedCost={false}
     previewOnHover={false} onInspect={() => onPreview(ref)} onIntent={onIntent}
     selected={selectedCardRef === ref || selection?.selected.includes(ref)}
@@ -171,7 +174,7 @@ const ZoneCardTile = memo(function ZoneCardTile({ card, view, onIntent, onPrevie
     } : undefined} />;
 });
 
-export function ZoneBrowserCards({ opened: { seat, zone }, player, view, selection, selectedCardRef, actionDisabled,
+export function ZoneBrowserCards({ opened: { seat, zone }, player, view, selection, selectedCardRef, actionDisabled, allowVisibleOffers,
   actionsForCard, onIntent }: ZoneBrowserCardsProps) {
   const projected = player[zone];
   const cards = useMemo(() => zoneCards({ [zone]: projected }, zone), [projected, zone]);
@@ -182,7 +185,7 @@ export function ZoneBrowserCards({ opened: { seat, zone }, player, view, selecti
     <CardPages items={cards} className={`zone-card-pages ${zone === "gy" ? "graveyard" : zone === "ex" ? "exile" : "library"}-pages`}
       label={labels[zone]} trackClassName="zone-card-grid" layout="grid" portraitGrid
       artwork={(card) => warmArtwork(card, "normal")} render={(card, index) => <ZoneCardTile key={String(asRecord(card).id ?? index)}
-        card={card} view={view} ownZone={view.principal === `pilot:${seat}`} onPreview={setPreviewRef}
+        card={card} view={view} ownZone={Boolean(allowVisibleOffers || view.principal === `pilot:${seat}`)} onPreview={setPreviewRef}
         selection={selection} selectedCardRef={selectedCardRef} actionDisabled={actionDisabled} actionsForCard={actionsForCard}
         onIntent={onIntent} />} />
     <CardInspector value={currentPreview} view={view} imageSize="normal" expanded />

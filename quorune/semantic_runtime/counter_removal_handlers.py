@@ -6,8 +6,9 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..counter_removal import (
-    ALL_PERMANENT_COUNTERS_THEN_TOKEN_EXILE_FIELD, AllPermanentCountersThenTokenExileIntent,
-    validate_all_permanent_counters_then_token_exile,
+    ALL_OPPONENT_COUNTERS_FIELD, ALL_PERMANENT_COUNTERS_THEN_TOKEN_EXILE_FIELD,
+    AllPermanentCountersThenTokenExileIntent, RemoveAllOpponentCountersIntent,
+    validate_all_opponent_counter_removal, validate_all_permanent_counters_then_token_exile,
 )
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .direct_target_fields import validate_direct_target_effect
@@ -24,6 +25,10 @@ def execute_counter_removal(sink, intent: RemoveCountersIntent):
         from ..rules.upkeep_power_counter_balance import life_after_upkeep_counter_removal
 
         return life_after_upkeep_counter_removal(result)
+    if intent.mana_from_removed_charge:
+        from ..rules.first_main_charge_removal_mana import mana_after_charge_removal
+
+        return mana_after_charge_removal(result)
     return result
 
 
@@ -51,15 +56,21 @@ class FixedCounterRemovalHandler:
         effect: Mapping[str, Any],
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
+        from ..rules.first_main_charge_removal_mana import FOLLOWUP as CHARGE_MANA_FOLLOWUP
         from ..rules.upkeep_power_counter_balance import REMOVAL_FOLLOWUP
 
         unavailable = effect.get('card', '') is None
         gain_life = REMOVAL_FOLLOWUP in effect
+        make_mana = CHARGE_MANA_FOLLOWUP in effect
+        if make_mana and (gain_life or unavailable or type(effect[CHARGE_MANA_FOLLOWUP]) is not int
+                          or effect[CHARGE_MANA_FOLLOWUP] != 1 or context.source is None
+                          or context.source.card_ref != effect.get("card") or context.source.card_ref != effect.get("source")):
+            raise SemanticNodeError("Mana from counter removal requires the original resolving artifact")
         if gain_life and (unavailable or type(effect[REMOVAL_FOLLOWUP]) is not int or effect[REMOVAL_FOLLOWUP] != 1
                           or context.source is None or context.source.card_ref != effect.get("card")
                           or context.source.card_ref != effect.get("source")):
             raise SemanticNodeError("Life from counter removal requires the original resolving source")
-        direct = {key: value for key, value in effect.items() if key != REMOVAL_FOLLOWUP} if gain_life else effect
+        direct = {key: value for key, value in effect.items() if key not in {REMOVAL_FOLLOWUP, CHARGE_MANA_FOLLOWUP}}
         fields = validate_direct_target_effect(
             {**direct, 'card': '$source.zone_object'} if unavailable else direct,
             context,
@@ -96,6 +107,7 @@ class FixedCounterRemovalHandler:
                 reason=fields.reason,
                 source_ref=source_ref,
                 gain_life_from_removed=gain_life,
+                mana_from_removed_charge=make_mana,
             )
         except ValueError as exc:
             raise SemanticNodeError(str(exc)) from exc
@@ -130,6 +142,15 @@ class AllCounterRemovalHandler:
         effect: Mapping[str, Any],
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
+        if ALL_OPPONENT_COUNTERS_FIELD in effect:
+            try:
+                source = validate_all_opponent_counter_removal(effect, resolved=True)
+                if context.source is None or source != (context.source.card_ref or context.source.stack_ref):
+                    raise ValueError("Opponent counter removal requires the original resolving source")
+                intent = RemoveAllOpponentCountersIntent(context.actor, source, context.default_reason)
+            except ValueError as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(intent,))
         if ALL_PERMANENT_COUNTERS_THEN_TOKEN_EXILE_FIELD in effect:
             try:
                 source = validate_all_permanent_counters_then_token_exile(effect, resolved=True)

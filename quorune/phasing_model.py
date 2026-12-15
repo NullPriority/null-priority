@@ -141,6 +141,8 @@ TARGET_PLAYER_NONLAND_PHASE_OUT_VERSION = 12
 TARGET_PLAYER_CREATURE_PHASE_OUT_VERSION = 13
 TARGET_PLAYER_CREATURE_PHASE_OUT_SUBJECT = "target_player_creature_set"
 TARGET_PLAYER_CREATURE_PHASE_OUT_CAPABILITY = "permanent.phasing.target_player_creatures"
+EQUIPPED_CREATURE_PHASE_OUT_SUBJECT = "equipped_creature"
+EQUIPPED_CREATURE_PHASE_OUT_VERSION = 14
 
 
 def target_player_creature_phase_out_schema():
@@ -349,11 +351,40 @@ def validate_battlefield_phase_out(effect, *, runtime=False):
         raise ValueError("A battlefield phase hold requires its exact closed instruction")
 
 
+def equipped_creature_phase_out_effect():
+    return {
+        "op": PHASE_OUT_OPERATION, "schema_version": EQUIPPED_CREATURE_PHASE_OUT_VERSION,
+        "subject": EQUIPPED_CREATURE_PHASE_OUT_SUBJECT,
+        "card": {
+            "kind": "source_attachment", "relation": "equipped_object",
+            "required_card_type": "creature", "schema_version": 2,
+        },
+    }
+
+
+def _validate_equipped_creature_phase_out(effect, *, runtime):
+    fields = dict(effect)
+    expected = equipped_creature_phase_out_effect()
+    if runtime:
+        fields.pop("_runtime_source", None)
+        recipient = fields.get("card")
+        if type(recipient) is not str or not recipient or recipient.startswith("$"):
+            raise ValueError("The equipped creature must resolve to a current permanent")
+        expected["card"] = recipient
+    if type(fields.get("schema_version")) is not int or FrozenMap(fields) != FrozenMap(expected):
+        raise ValueError("Equipped phasing requires its exact untargeted attachment reference")
+    if not runtime and type(fields["card"].get("schema_version")) is not int:
+        raise ValueError("Equipped phasing requires an integer attachment reference version")
+    return EQUIPPED_CREATURE_PHASE_OUT_SUBJECT
+
+
 def validate_phase_out_effect(effect, *, runtime=False):
     if not isinstance(effect, Mapping) or effect.get("op") != PHASE_OUT_OPERATION:
         raise ValueError("Phase out requires its typed operation")
     subject = effect.get("subject")
     version = effect.get("schema_version")
+    if subject == EQUIPPED_CREATURE_PHASE_OUT_SUBJECT or version == EQUIPPED_CREATURE_PHASE_OUT_VERSION:
+        return _validate_equipped_creature_phase_out(effect, runtime=runtime)
     if subject == CREATURE_SET_PHASE_HOLD_SUBJECT or version == CREATURE_SET_PHASE_HOLD_VERSION:
         values = {key: value for key, value in effect.items() if not runtime or key != "_runtime_source"}
         if type(version) is not int or values != creature_set_phase_hold_effect():

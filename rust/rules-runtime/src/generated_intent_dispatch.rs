@@ -1,4 +1,4 @@
-// Generated from 7206f8e779066af931cb713d7fca07ce0b7924b9 quorune/semantic_runtime/executor.py:_execute_single_intent by batch_object_functions.py.
+// Generated from 9eb9e49010bffeb869ff3c4707f5c82604e78166 quorune/semantic_runtime/executor.py:_execute_single_intent by batch_object_functions.py.
 
 #![allow(
     dead_code,
@@ -1554,7 +1554,7 @@ fn dispatch_semantic_intent<'py>(
 pub fn install(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add(
         "SEMANTIC_INTENT_SOURCE_SHA256",
-        "19a7270e0cc4e8f81c25774fe8f4157fd6c66ea35bffabb463694fda5a4294aa",
+        "9b9e9b41b1cdb84967c66012151c311f8f5c366500529eabcd068a4e42368959",
     )?;
     module.add("SEMANTIC_INTENT_ABI", 1)?;
     module.add(
@@ -1597,6 +1597,7 @@ pub fn install(module: &Bound<'_, PyModule>) -> PyResult<()> {
             vec![
                 "RemoveAllCountersIntent",
                 "AllPermanentCountersThenTokenExileIntent",
+                "RemoveAllOpponentCountersIntent",
             ],
             vec!["EliminatePlayersIntent", "WinGameIntent"],
             vec!["CreateTokenIntent"],

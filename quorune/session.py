@@ -105,7 +105,11 @@ def _state_projector(
     card_db: CardDatabase,
     engine: CommanderEngine,
 ) -> StateProjector:
-    from .stack_trace_projection import offered_counterable_spells
+    from .stack_trace_projection import offered_counterable_stack
+    from .haste import summoning_sickness_prohibits_attack
+    from .adventure import present_exile_cast_areas
+    from .rules.activation.mana_group import annotate_mana_offers
+    from .rules.action_explanations import projected_activation_rows
 
     def stack_effects(key: str):
         program = engine.semantics.get(key)
@@ -116,10 +120,21 @@ def _state_projector(
         with pinned_engine_program_reads(engine), characteristic_read_frame(engine):
             yield
 
+    def present_damage_offers(seat, offers):
+        from .combat_damage_engine_adapter import current_combat_damage_proposal
+        from .combat_damage_projection import present_damage_assignments
+        present_damage_assignments(current_combat_damage_proposal(engine, seat), offers)
+
+    def present_priority_offers(seat, offers):
+        annotate_mana_offers(engine, seat, offers)
+        present_exile_cast_areas(engine, seat, offers)
+
     return StateProjector(
         card_db,
         engine.state,
-        characteristic_resolver=engine._effective_card_evaluation,
+        characteristic_resolver=lambda card: engine._effective_card_evaluation(
+            card, _include_display=card.zone == "battlefield" and not card.face_down and not card.phased_out,
+        ),
         read_scope=read_scope,
         action_explanation_resolver=lambda seat: (
             projected_action_explanations(engine, seat)
@@ -130,13 +145,17 @@ def _state_projector(
         hand_visibility_resolver=lambda owner: hand_is_public(engine, owner),
         stack_effects_resolver=stack_effects,
         stack_program_resolver=engine.semantics.get,
-        counterable_spells_resolver=lambda actions: offered_counterable_spells(engine, actions),
+        counterable_stack_resolver=lambda actions: offered_counterable_stack(engine, actions),
         goading_players_resolver=lambda card: active_goading_players(engine, card),
+        activation_inspector=lambda card: projected_activation_rows(engine, card),
+        summoning_sickness_resolver=lambda card: summoning_sickness_prohibits_attack(engine, card),
         land_play_count_resolver=lambda seat: len(
             land_play_permission_options(engine, seat)
         ),
         land_entry_life_resolver=engine._land_entry_life_amount,
         unblockable_attackers_resolver=lambda refs: projected_unblockable_attackers(engine, refs),
+        priority_offer_presenter=present_priority_offers,
+        damage_offer_presenter=present_damage_offers,
     )
 
 

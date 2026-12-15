@@ -9,6 +9,9 @@ from ..resolution_characteristic_model import FIXED_TARGET_COLOR_CAPABILITY,fixe
 
 
 def resolution_color_node_capabilities(*,effects,target_schema,mechanic_ids):
+    if (len(effects) == 1 and effects[0].get("op") == "choose_option"
+            and effects[0].get("prompt") == "Choose a color for the target."):
+        return target_color_choice_capabilities(effects[0], target_schema, mechanic_ids)
     chosen=[e for e in effects if e.get('op')=='apply_source_characteristics_until_end_of_turn' and e.get('schema_version') in TARGET_COLOR_VERSIONS]
     if not chosen or TARGET_COLOR_SCOPE_MECHANIC not in mechanic_ids:return ()
     from ..targets import target_plan
@@ -46,7 +49,41 @@ def resolution_color_node_capabilities(*,effects,target_schema,mechanic_ids):
     return tuple(sorted(required))
 
 
+def target_color_choice_capabilities(choice, schema, mechanics):
+    from ..resolution_color_model import targeted_color_choice
+    from ..replacement.immutable import thaw_value
+
+    if (not isinstance(schema, Mapping) or type(schema.get("count")) is not int
+            or not {TARGET_COLOR_SCOPE_MECHANIC, "cr-611-continuous-effects", "cr-115-targets"} <= set(mechanics)):
+        return ()
+    base = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1}
+    if schema == {**base, "controller_relation": "you"}:
+        duration = "zone_object"
+    elif schema in (base, {**base, "types_any": ["creature"]}, fixed_target_color_schema()):
+        duration = "until_end_of_turn"
+    else:
+        return ()
+    if thaw_value(choice) != targeted_color_choice(duration):
+        return ()
+    required = set()
+    for branch in choice["then_by_choice"].values():
+        owned = resolution_color_node_capabilities(effects=branch, target_schema=schema, mechanic_ids=mechanics)
+        if not owned:
+            return ()
+        required.update(owned)
+    return tuple(sorted(required))
+
+
 def resolution_color_runtime_dependencies(program):
+    if (getattr(program, "provenance", {}).get("template_id") == "target-color-choice-v1"
+            or any(e.get("op") == "choose_option" and e.get("prompt") == "Choose a color for the target."
+                   for e in program.effects)):
+        if len(program.effects) != 1:
+            raise ValueError("A chosen color requires one complete result")
+        required = target_color_choice_capabilities(program.effects[0], program.target_schema, program.coverage)
+        if not required:
+            raise ValueError("A chosen color lost its original target, duration or branch")
+        return required
     required=set()
     def visit(value):
         if isinstance(value,Mapping):

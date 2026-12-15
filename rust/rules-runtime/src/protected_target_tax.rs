@@ -37,6 +37,29 @@ fn get<'py>(mapping: &Object<'py>, key: &str) -> PyResult<Object<'py>> {
 }
 
 #[pyfunction]
+fn native_target_occurrence_text<'py>(text: &str, regex: &Object<'py>) -> PyResult<Object<'py>> {
+    const OCCURRENCE: &str = concat!(
+        r"^(?:When|Whenever) (?P<subject>.+?) becomes the target of a ",
+        r"(?P<kind>spell or ability|spell|ability)(?:(?P<opponent> an opponent controls)|(?P<own> you control))?, ",
+        r"(?P<body>.+)$",
+    );
+    let matched = regex.call_method1("fullmatch", (OCCURRENCE, text, regex.getattr("I")?))?;
+    if matched.is_none() {
+        return Ok(matched);
+    }
+    let kind = matched.get_item("kind")?.extract::<String>()?;
+    let subject = matched.get_item("subject")?.extract::<String>()?;
+    if (!matched.get_item("own")?.is_none() && !kind.eq_ignore_ascii_case("spell"))
+        || (subject.eq_ignore_ascii_case("a permanent you control")
+            && (matched.get_item("opponent")?.is_none()
+                || !kind.eq_ignore_ascii_case("spell or ability")))
+    {
+        return Ok(regex.py().None().into_bound(regex.py()));
+    }
+    matched.call_method0("groupdict")
+}
+
+#[pyfunction]
 fn native_target_tax_text(body: &Object<'_>, regex: &Object<'_>) -> PyResult<Option<i64>> {
     let matched = regex.call_method1("fullmatch", (PRESSURE, body, regex.getattr("I")?))?;
     if matched.is_none() {
@@ -231,8 +254,21 @@ fn native_protected_target_stack(
     Ok(stack_id)
 }
 
+#[pyfunction]
+fn native_target_announcing_player_damage_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "Whenever a Dragon you control becomes the target of a spell or ability an opponent controls, ",
+        "this creature deals 3 damage to that player."
+    ))
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        native_target_announcing_player_damage_text,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(native_target_tax_text, module)?)?;
+    module.add_function(wrap_pyfunction!(native_target_occurrence_text, module)?)?;
     module.add_function(wrap_pyfunction!(native_protected_target_condition, module)?)?;
     module.add_function(wrap_pyfunction!(native_event_target_price, module)?)?;
     module.add_function(wrap_pyfunction!(

@@ -12,6 +12,66 @@ from .effect_shape_walkers import nested_effects
 TARGET_DESTRUCTION_MANA_TOKEN_CAPABILITY = "resolution.effect_program.destroy_target_mana_value_tokens"
 TARGET_EXILE_MANA_TOKEN_CAPABILITY = "resolution.effect_program.exile_target_mana_value_tokens"
 TARGET_DESTRUCTION_MANA_TOKEN_AMOUNT = ScalarEffectAmountSpec(ScalarAmountOrigin.TARGET, characteristic="mana_value")
+REMOVAL_THRESHOLD_VERSION = 45
+
+
+def is_removal_threshold(effect):
+    return (isinstance(effect, Mapping) and effect.get("op") == "apply_if_public_condition"
+            and effect.get("schema_version") == REMOVAL_THRESHOLD_VERSION)
+
+
+def _threshold_result(effect, *, actor):
+    if (not is_removal_threshold(effect) or type(effect["schema_version"]) is not int
+            or set(effect) != {"op", "schema_version", "player", "condition", "effects", "mechanic_ids", "prefix_mechanic_ids"}
+            or effect["player"] != actor or len(effect["effects"]) != 1
+            or not isinstance(effect["condition"], Mapping)
+            or set(effect["condition"]) != {"maximum", "amount"}
+            or type(effect["condition"]["maximum"]) is not int or not 1 <= effect["condition"]["maximum"] <= 4):
+        raise ValueError("A target mana-value result requires its complete removal and threshold")
+    result, = effect["effects"]
+    if not isinstance(result, Mapping) or result.get("op") not in {
+        "draw", "scry", "surveil", "create_token", "life", "proliferate",
+    }:
+        raise ValueError("Unsupported removal threshold result")
+    return result
+
+
+def removal_threshold_dependencies(effects, schema, mechanics):
+    from .fixed_effect_clause_shapes import closed_effect_component_capabilities
+    from ..resolution_conditions import RESOLUTION_CONDITION_CAPABILITY, RESOLUTION_CONDITION_MECHANIC
+
+    if (len(effects) != 2 or not isinstance(schema, Mapping) or schema.get("zones") != ["battlefield"]
+            or type(schema.get("count")) is not int or schema["count"] != 1 or "up_to" in schema
+            or effects[0].get("op") not in {"destroy", "bounce", "exile_permanent"}
+            or effects[0].get("card") != "$target.0"):
+        return ()
+    prefix, branch = effects
+    try:
+        result = _threshold_result(branch, actor="$controller")
+        if ScalarEffectAmountSpec.from_dict(branch["condition"]["amount"]) != TARGET_DESTRUCTION_MANA_TOKEN_AMOUNT:
+            return ()
+        before = set(branch["prefix_mechanic_ids"])
+        after = set(branch["mechanic_ids"])
+        if not (before | after | {RESOLUTION_CONDITION_MECHANIC}) <= set(mechanics):
+            return ()
+        move = closed_effect_component_capabilities((prefix,), target_schema=schema, mechanics=before)
+        child = closed_effect_component_capabilities((result,), target_schema=None, mechanics=after)
+        if not child and result["op"] == "create_token":
+            child = fixed_followup_capabilities(result, allow_typed_token_ability=True)
+    except (ValueError, TypeError, KeyError):
+        return ()
+    if not move or not child:
+        return ()
+    return tuple(sorted({*move, *child, "target.revalidate_resolution", RESOLUTION_CONDITION_CAPABILITY,
+                         SCALAR_AMOUNT_CAPABILITY}))
+
+
+def materialized_threshold_result(effect, actor):
+    child = _threshold_result(effect, actor=actor)
+    amount = effect["condition"]["amount"]
+    if type(amount) is not int or amount < 0:
+        raise ValueError("The original target's mana value was not captured")
+    return (child,) if amount <= effect["condition"]["maximum"] else ()
 
 
 def uses_target_destruction_mana_tokens(effect):

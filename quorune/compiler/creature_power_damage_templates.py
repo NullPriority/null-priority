@@ -21,8 +21,8 @@ from .effect_template_result import EffectTemplate
 
 _QUALITY = r"(?:green |[A-Z][A-Za-z'’-]* )?creature"
 _DIRECT_FIGHT = re.compile(
-    rf"^(?P<first>Target {_QUALITY}(?: you control)?"
-    r"(?: with a \+1/\+1 counter on it)?) fights "
+    rf"^(?P<first>Target (?:(?P<attacking>attacking creature you control)|"
+    rf"{_QUALITY}(?: you control)?(?: with a \+1/\+1 counter on it)?)) fights "
     rf"(?P<article>another target|up to one target|target) (?P<second>{_QUALITY})"
     r"(?P<relation> you don't control| an opponent controls)?\.?$",
     re.IGNORECASE,
@@ -254,7 +254,7 @@ def _direct_fight(
     ).strip()
     first = _creature_group(
         group_id="fighter",
-        quality=first_quality,
+        quality="creature" if match["attacking"] else first_quality,
         relation="you" if controlled else "any",
         state_counter="+1/+1 counter" in first_text.casefold(),
     )
@@ -266,6 +266,8 @@ def _direct_fight(
     )
     if first is None or second is None:
         return None
+    if match["attacking"]:
+        first["combat_state"] = "attacking"
     template = FixedCreaturePowerDamageTemplate(
         template_id="fixed-target-creature-fight-v1",
         effects=(
@@ -634,6 +636,20 @@ def _creature_self_damage_set_template(text: str) -> FixedCreaturePowerDamageTem
     )
 
 
+def flying_bite_template():
+    from .direct_target import DirectPermanentTargetSpec
+
+    fighter = _creature_group(group_id="fighter", quality="creature", relation="you")
+    recipient = DirectPermanentTargetSpec(types_all=("creature",), keywords_all=("flying",))
+    return FixedCreaturePowerDamageTemplate(
+        "fixed-target-flying-creature-power-damage-v1",
+        ({"op": CREATURE_POWER_DAMAGE_OPERATION, "kind": "bite", "source": "$target.0",
+          "target": "$target.1", "target_must_be_creature": True, "source_lki": None},),
+        {"groups": [fighter, {"id": "recipient", **recipient.to_target_schema()}]},
+        (CREATURE_POWER_DAMAGE_MECHANIC, "cr-115-targets", "cr-120-damage"),
+    )
+
+
 def fixed_creature_power_damage_effect_template(
     text: str,
     *,
@@ -655,6 +671,25 @@ def fixed_creature_power_damage_effect_template(
     if reciprocal is not None:
         return reciprocal
     normalized = " ".join(_REMINDER.sub("", text).split())
+    from _quorune_rules_native import native_bite_excess_elf_warrior_text
+
+    if normalized.casefold().endswith("to target creature with flying."):
+        from _quorune_rules_native import native_flying_bite_text
+
+        if native_flying_bite_text(normalized):
+            return flying_bite_template()
+
+    if native_bite_excess_elf_warrior_text(normalized):
+        from ..excess_damage import BITE_EXCESS_ELF_FIELD, BITE_EXCESS_ELF_TEMPLATE
+
+        first, _, _ = normalized.partition(". ")
+        match = _DIRECT_BITE.fullmatch(first.replace("’", "'"))
+        if match is None or (bite := _direct_bite(match)) is None:
+            return None
+        return FixedCreaturePowerDamageTemplate(
+            BITE_EXCESS_ELF_TEMPLATE, ({**bite.effects[0], BITE_EXCESS_ELF_FIELD: 1},),
+            bite.target_schema, (*bite.mechanics, "cr-111-tokens"),
+        )
     if normalized.casefold().replace("’", "'") == (
         "target creature you control deals damage equal to its power to target creature you don't control. "
         "if the creature you control has trample, excess damage is dealt to that creature's controller instead."

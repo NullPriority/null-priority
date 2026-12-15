@@ -111,6 +111,13 @@ def list_library_decks(connection: sqlite3.Connection, guest_id: str) -> list[di
                   OR (
                       json_extract(d.preflight_json, '$.primer_followed_deck_id') IS NULL
                       AND NOT EXISTS (
+                          SELECT 1 FROM decks successor JOIN decks original
+                            ON original.deck_id = json_extract(successor.preflight_json, '$.library_draft.previous_id')
+                          WHERE successor.owner_guest_id = d.owner_guest_id
+                            AND original.owner_guest_id = d.owner_guest_id
+                            AND original.definition_json = d.definition_json
+                      )
+                      AND NOT EXISTS (
                           SELECT 1 FROM decks source
                           WHERE source.deck_id = json_extract(d.preflight_json, '$.primer_source_deck_id')
                             AND source.owner_guest_id = d.owner_guest_id

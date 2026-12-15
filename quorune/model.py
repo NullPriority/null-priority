@@ -840,6 +840,10 @@ class DelayedTrigger:
         if isinstance(self.condition, dict) and NEXT_CREATURE_CAST_ENTRY in self.condition:
             validate_next_creature_cast_entry_trigger(self)
 
+        from .life_gain_watcher_model import validate_optional_watcher
+
+        validate_optional_watcher(self)
+
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
         if self.source_logical_object_id is None:
@@ -1075,6 +1079,15 @@ _TRANSACTION_JOURNAL_TYPES = (
 )
 
 
+_CONFIG_VERSION_ERRORS = {
+    "priority_special_actions_version": "Unsupported priority special actions version",
+    "identical_trigger_order_version": "Unsupported identical trigger order version",
+    "token_attack_history_version": "Unsupported token attack history version",
+    "connive_occurrence_type_version": "Unsupported Connive occurrence type version",
+    "mulligan_bottom_on_keep_version": "Unsupported mulligan timing version",
+}
+
+
 @dataclass(slots=True)
 class GameConfig:
     format_name: str = "commander"
@@ -1104,6 +1117,7 @@ class GameConfig:
     identical_trigger_order_version: int | None = 2
     token_attack_history_version: int | None = 1
     connive_occurrence_type_version: int | None = 1
+    mulligan_bottom_on_keep_version: int | None = None
 
     def effective_profile(self, player_count: int) -> str:
         if self.profile != "auto":
@@ -1127,26 +1141,16 @@ class GameConfig:
         return False
 
     def to_dict(self) -> dict[str, Any]:
-        result = asdict(self)
-        for field_name in ("priority_special_actions_version", "identical_trigger_order_version",
-                           "token_attack_history_version", "connive_occurrence_type_version"):
-            if result[field_name] is None:
-                result.pop(field_name)
-        return result
+        return {name: value for name, value in asdict(self).items()
+                if value is not None or name not in _CONFIG_VERSION_ERRORS}
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "GameConfig":
-        version_errors = {
-            "priority_special_actions_version": "Unsupported priority special actions version",
-            "identical_trigger_order_version": "Unsupported identical trigger order version",
-            "token_attack_history_version": "Unsupported token attack history version",
-            "connive_occurrence_type_version": "Unsupported Connive occurrence type version",
-        }
-        for field_name, error in version_errors.items():
+        for field_name, error in _CONFIG_VERSION_ERRORS.items():
             supported = (1, 2) if field_name == "identical_trigger_order_version" else (1,)
             if field_name in data and (type(data[field_name]) is not int or data[field_name] not in supported):
                 raise ValueError(error)
-        return cls(**({field_name: None for field_name in version_errors} | data))
+        return cls(**({field_name: None for field_name in _CONFIG_VERSION_ERRORS} | data))
 
 
 def unearth_leave_replacement_version(value: Any) -> int | None:

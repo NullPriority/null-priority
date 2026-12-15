@@ -5,8 +5,9 @@ from typing import Any, Callable, Mapping, Protocol, Sequence, TypeAlias
 
 from .damage import damage_proposal, DamageError, resolve_damage_batch
 from .errors import GameRuleError
-from .fixed_mana_results import GAIN_CONTROLLER_LIFE, PLACE_MANA_NEST_COUNTER, PLACE_MANA_POINT_COUNTER
+from .fixed_mana_results import GAIN_CONTROLLER_LIFE, LOSE_LIFE_ALL, SOURCE_COUNTER_MANA_OPERATIONS
 from .life_state import LifeStateError, pay_life_cost
+from .native_rules import native
 from .rules.activation_counter_cost import SourceCounterRemovalCost
 from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS
 
@@ -37,9 +38,15 @@ class PayLife:
 
 
 @dataclass(frozen=True, slots=True)
+class EachPlayerLosesLife:
+    effect_index: int
+
+
+@dataclass(frozen=True, slots=True)
 class GainControllerLife:
     effect_index: int
     amount: int
+    condition: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,7 +92,7 @@ class PlaceManaSourceCounter:
     counter_name: str
 
 
-ManaModeEffect: TypeAlias = (DealDamageToController | PayLife | GainControllerLife | SacrificeManaSource
+ManaModeEffect: TypeAlias = (DealDamageToController | PayLife | EachPlayerLosesLife | GainControllerLife | SacrificeManaSource
                              | ExileHandManaSource | ExertManaSource | SkipActorUntap | RemoveManaSourceCounters | SacrificeDepletedManaSource
                              | PlaceManaSourceCounter | ArmNextCastLibraryAccess)
 
@@ -118,7 +125,25 @@ def _decode_damage(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
     return DealDamageToController(index, _amount(effect, operation="Damage"))
 
 
+def _decode_each_loses(effect, index):
+    if _amount(effect, operation="All-player life loss") != 1:
+        raise GameRuleError("Expected exactly one life loss")
+    return EachPlayerLosesLife(index)
+
+
 def _decode_life_gain(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
+    if "condition" in effect:
+        from .fixed_mana_results import CONDITIONAL_MANA_LIFE_VERSIONS, FixedManaResultSpec
+
+        _exact_fields(effect, {"op", "amount", "condition"}, message="Unsupported mana life predicate")
+        version = effect["condition"]
+        if type(version) is not int or version not in CONDITIONAL_MANA_LIFE_VERSIONS:
+            raise GameRuleError("Unknown mana life predicate")
+        try:
+            result = FixedManaResultSpec(GAIN_CONTROLLER_LIFE, effect["amount"], schema_version=version)
+        except ValueError as exc:
+            raise GameRuleError(str(exc)) from exc
+        return GainControllerLife(index, result.amount, version)
     amount = _amount(effect, operation="Life gain")
     if not 1 <= amount <= 20:
         raise GameRuleError("Mana life gain requires a fixed positive amount")
@@ -177,23 +202,21 @@ def _decode_counter_depletion(effect: Mapping[str, Any], index: int) -> ManaMode
     return SacrificeDepletedManaSource(index,result.counter_name)
 
 
-def _decode_point_counter(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
-    _exact_fields(effect, {"op"}, message="Mana point placement requires only its operation")
-    return PlaceManaSourceCounter(index, "point")
-
-
-def _decode_nest_counter(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
-    _exact_fields(effect, {"op"}, message="Mana nest placement requires only its operation")
-    return PlaceManaSourceCounter(index, "nest")
+def _decode_source_counter_placement(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
+    _exact_fields(effect, {"op"}, message="Mana source counter placement requires only its operation")
+    counter_name = native.native_mana_counter_operation_name(effect["op"])
+    if counter_name is None:
+        raise GameRuleError("Mana source counter placement requires a represented counter")
+    return PlaceManaSourceCounter(index, counter_name)
 
 
 _MODE_EFFECT_DECODERS: Mapping[
     str, Callable[[Mapping[str, Any], int], ManaModeEffect]
 ] = {
     "damage_self": _decode_damage,
+    LOSE_LIFE_ALL: _decode_each_loses,
     GAIN_CONTROLLER_LIFE: _decode_life_gain,
-    PLACE_MANA_POINT_COUNTER: _decode_point_counter,
-    PLACE_MANA_NEST_COUNTER: _decode_nest_counter,
+    **dict.fromkeys(SOURCE_COUNTER_MANA_OPERATIONS, _decode_source_counter_placement),
     "pay_life": _decode_life_payment,
     "sacrifice_source": _decode_sacrifice,
     "exile_hand_source": _decode_hand_exile,
@@ -408,9 +431,28 @@ def apply_mana_mode_effects(
             )
         elif isinstance(effect, PayLife):
             _apply_life_payment(host, effect, seat=seat, source=source)
+        elif isinstance(effect, EachPlayerLosesLife):
+            if source is None:
+                raise GameRuleError("Mana life loss requires its source")
+            host.apply_effect({"op": "lose_life", "scope": "all_active_players", "amount": 1,
+                               "source": source.ref, "reason": "mana ability result"}, actor=seat)
         elif isinstance(effect, GainControllerLife):
             from .rules.mana_life_result import apply_mana_life_gain
 
+            if effect.condition is not None:
+                from .native_rules import native
+
+                if source is None:
+                    raise GameRuleError("Conditional mana gain requires a live source")
+                if not any(
+                    native.conditional_mana_life_member(
+                        effect.condition, card.object_id == source.object_id,
+                        *(sorted(values) for values in host._effective_type_parts(card)),
+                    )
+                    for card in host.state.cards.values()
+                    if card.zone == "battlefield" and not card.phased_out and card.controller == seat
+                ):
+                    continue
             apply_mana_life_gain(host, seat, effect.amount, effect.effect_index, source=source,
                                  payment_id=payment_id, selections_by_event=replacement_selections_by_event)
         elif isinstance(effect, PlaceManaSourceCounter):

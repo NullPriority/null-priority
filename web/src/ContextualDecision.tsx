@@ -1,15 +1,28 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DecisionPresentation } from "./AdaptiveDecisionSurface";
 import { asList, asRecord, cardName, CardTile } from "./CardSurface";
 import { projectedChoiceCards } from "./CardChoiceGrid";
 import { ChoiceFormView } from "./ChoiceForm";
 import { LibraryLookDecision, libraryLookOperation } from "./LibraryLookDecision";
-import { choiceCompatibilityErrors, executableChoices, forcedModalChoices, initialModalChoices, validateChoices, type ChoiceValues } from "./choices";
+import { choiceCompatibilityErrors, executableChoices, fixedDamageSource, forcedModalChoices, initialModalChoices, validateChoices, type ChoiceValues } from "./choices";
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import { decisionDetail, decisionHeading, visibleObjectLabel } from "./tablePresentation";
 import { SeatLabel } from "./SeatLabel";
 import { ManaText } from "./ManaText";
+import { retainAvailableCardChoices } from "./table/inspection/choicePresentation";
+
+// The server's filter is authoritative. A result set with only artifacts
+// does not establish that the spell can search only for artifacts.
+function searchNoun(selector: Record<string, JsonValue>) {
+  const keys = Object.keys(selector);
+  if (keys.length !== 1 || !["types", "types_any"].includes(keys[0])) return "card";
+  const types = asList(selector[keys[0]]);
+  if (types.length === 0 || types.length > 2 || (keys[0] === "types" && types.length > 1)) return "card";
+  const names = types.map(type => typeof type === "string" ? type.toLowerCase() : "");
+  return names.every(name => /^(artifact|battle|creature|enchantment|instant|land|planeswalker|sorcery)$/.test(name))
+    ? names.join(" or ") + " card" : "card";
+}
 
 const TRIGGER_RESPONSE_PREFIX = "quorune:trigger-response:";
 const forcedModalAttempts = new Set<string>();
@@ -54,6 +67,32 @@ export function contextualDecisionAction(view: ProjectedView): LegalAction | und
   return action.form ? action : undefined;
 }
 
+// Keep the original command (and its replay) intact even when every
+// assignment is fixed. A rejected request falls back to manual confirmation.
+export function useFixedDamage(view: ProjectedView | null, enabled: boolean,
+  submit: (action: LegalAction, choices: ChoiceValues, automatic: boolean) => boolean) {
+  const decision = view?.decision;
+  const action = view && decision?.kind === "combat.damage" && decision.cap
+    && view.principal === "pilot:" + decision.actor && decision.allow.includes("assign_damage")
+    ? contextualDecisionAction(view) : undefined;
+  const form = action?.action === "assign_damage" ? action.form : undefined;
+  const field = form?.v === 1 && form.fields.length === 1 ? form.fields[0] : undefined;
+  const sources = Object.keys(asRecord(asRecord(field?.combat).damage_sources));
+  const fixed = field?.control === "damage_assignments" && field.name === "assignments"
+    && sources.length > 0 && sources.every(ref => fixedDamageSource(field, ref));
+  const values = fixed && form ? initialModalChoices(form) : undefined;
+  const key = values && form && !validateChoices(form, values).length && !choiceCompatibilityErrors(form, values).length
+    ? JSON.stringify([asRecord(view?.state.game).id, view?.principal, view?.timeline, decision?.id, view?.viewRevision])
+    : undefined;
+  const [attempt, setAttempt] = useState<string>();
+  useEffect(() => {
+    if (!enabled || !key || key === attempt || !action || !form || !values) return;
+    setAttempt(key);
+    submit(action, executableChoices(form, values), true);
+  }, [enabled, key, attempt, action, form, values, submit]);
+  return !!key && (!enabled || key !== attempt);
+}
+
 function triggerOrderPreference(view: ProjectedView, action: LegalAction, gameId: JsonValue | undefined) {
   const decision = view.decision;
   const field = action.form?.fields[0];
@@ -88,6 +127,7 @@ function triggerOrderPreference(view: ProjectedView, action: LegalAction, gameId
 }
 
 type ContextualDecisionProps = {
+  tutorialSearch?: 1 | 2;
   action: LegalAction;
   view: ProjectedView;
   disabled: boolean;
@@ -97,6 +137,7 @@ type ContextualDecisionProps = {
   onInspect?: (card: JsonValue, anchor?: HTMLElement) => void;
   onEndInspection?: () => void;
   presentation?: DecisionPresentation;
+  hidden?: boolean;
   onSubmit: (action: LegalAction, choices: ChoiceValues, automatic?: boolean) => void;
   onBlockDraft?: (decision: string, blocks: JsonValue | undefined) => void;
 };
@@ -106,20 +147,29 @@ export function ContextualDecision(props: ContextualDecisionProps) {
   const form = action.form!;
   const operation = libraryLookOperation(view.decision?.ctx.operation, form);
   if (operation) return <LibraryLookDecision operation={operation} form={form} view={view} disabled={disabled}
-    submitting={submitting} labelFor={labelFor} onInspect={onInspect} onSubmit={(values) => onSubmit(action, values)} />;
+    submitting={submitting} labelFor={labelFor} onInspect={onInspect} onSubmit={(values) => onSubmit(action, values)}
+    docked={props.presentation?.docked} hidden={props.hidden} />;
   return <StandardDecision {...props} />;
 }
 
 function StandardDecision({
-  action, view, disabled, submitting, autoPass, labelFor, onSubmit, onInspect, onEndInspection, onBlockDraft, presentation,
+  tutorialSearch, action, view, disabled, submitting, autoPass, labelFor, onSubmit, onInspect, onEndInspection, onBlockDraft, presentation, hidden,
 }: ContextualDecisionProps) {
   const decision = view.decision!;
   const form = action.form!;
-  const [values, setValues] = useState(() => {
+  const [draft, setValues] = useState(() => {
     const defaults = initialModalChoices(form);
     if (decision.ctx.entry_creature_types) delete defaults.replacement;
     return defaults;
   });
+  const [selectionChanged, setSelectionChanged] = useState(false);
+  const values = presentation?.docked ? retainAvailableCardChoices(form, decision, draft) : draft;
+  const lostSelection = values !== draft;
+  useLayoutEffect(() => {
+    if (!lostSelection) return;
+    setValues(values);
+    setSelectionChanged(true);
+  }, [lostSelection, values]);
   const [errors, setErrors] = useState<string[]>([]);
   const [minimized, setMinimized] = useState(false);
   const [remember, setRemember] = useState(false);
@@ -152,7 +202,13 @@ function StandardDecision({
   const visibleInspectedCards = inspectedCards.length ? projectedChoiceCards(view) : undefined;
   const inspectionAcknowledgment = inspectedCards.length > 0 && form.fields.length === 1 && field.name === "choice"
     && asList(field.options).length === 1 && asRecord(asList(field.options)[0]).value === "continue";
-  const isOptional = (operation === "offer_optional_effect" || operation === "offer_draw")
+  const choices = asList(field?.options).map(asRecord);
+  const optionalPair = (accept: string) => form.fields.length === 1 && field?.name === "choice"
+    && choices.length === 2 && choices.every(o => o.available !== false && o.disabled !== true)
+    && choices.some(o => o.value === accept) && choices.some(o => o.value === "decline");
+  const optionalCounter = operation === "offer_optional_counter_placement" && optionalPair("put");
+  const optionalEffect = operation === "offer_optional_effect" && optionalPair("apply");
+  const isOptional = (operation === "offer_optional_effect" || operation === "offer_draw" || optionalCounter)
     && field?.name === "choice" && Array.isArray(field.options) && field.options.length > 0;
   const exactBoolean = asList(field?.legal_values).filter((value): value is boolean => typeof value === "boolean");
   const binary = form.fields.length === 1 && field?.control === "boolean";
@@ -164,17 +220,30 @@ function StandardDecision({
   const trigger = asRecord(asList(view.state.stack).find((item) => asRecord(item).id === decision.ctx.stack));
   const unableToPay = optionalPayment && trigger.kind === "triggered_ability"
     && view.principal === `pilot:${decision.actor}` && decision.ctx.payable === false
-    && decision.ctx.allow_automatic_decline === true
+    && (decision.ctx.allow_automatic_decline === true || (trigger.ctl === decision.actor
+      && operation === "offer_optional_mana_payment" && decision.ctx.allow_automatic_decline !== false
+      && decision.legal_actions.length === 1 && decision.legal_actions[0] === action
+      && Array.isArray(field.legal_values) && field.legal_values.length === 1))
     && exactBoolean.length === 1 && exactBoolean[0] === false;
   const gameId = asRecord(view.state.game).id;
   const triggerOrder = triggerOrderPreference(view, action, gameId);
-  const preferenceKey = (optionalPayment || optionalDraw) && gameId && trigger.cid && trigger.kind === "triggered_ability"
+  const rememberAbility = (optionalCounter || optionalEffect) && view.principal === "pilot:" + decision.actor
+    && trigger.ctl === decision.actor && typeof trigger.label === "string" && !!trigger.label;
+  const preferenceKey = (optionalPayment || optionalDraw || rememberAbility) && gameId && trigger.cid && trigger.kind === "triggered_ability"
     ? `${TRIGGER_RESPONSE_PREFIX}${gameId}:${JSON.stringify([view.principal, decision.actor, trigger.cid, trigger.ctl, trigger.label, operation, decision.ctx.cost])}`
     : "";
   const namedDecision = ["state.legend", "battle.enter_protector", "state.battle_protector"].includes(decision.kind);
   const source = visibleObjectLabel(typeof context.source === "string" ? context.source
     : namedDecision && typeof decision.ctx.name === "string" ? decision.ctx.name : "", labelFor);
-  const title = checkingLandEntry && land ? `How should ${cardName(land)} enter?`
+  const searchSpec=asRecord(decision.ctx.search_spec);
+  const topSearch=presentation?.docked && isSearch &&
+    (searchSpec.destination==="library_top"||searchSpec.destination==="top_of_library");
+  const topAccept=searchSpec.reveal===true?"Reveal and put on top":"Put on top";
+  const simpleSearch=presentation?.docked && isSearch && field?.name==="search_cards"
+    && context.title==="Choose cards from the search" && field.maximum===1;
+  const thoctar = optionalCounter && String(trigger.label ?? "").split(" — ")[0] === "Deathbringer Thoctar";
+  const title = thoctar ? "Put a +1/+1 counter on Deathbringer Thoctar?" : checkingLandEntry && land ? `How should ${cardName(land)} enter?`
+    : simpleSearch ? (field.minimum===0?"Choose up to one ":"Choose one ") + searchNoun(asRecord(searchSpec.selector))
     : isCombat ? isAttack ? "Declare attackers" : "Select blockers"
       : visibleObjectLabel(String(context.title ?? decisionHeading(decision)), labelFor);
   const traceSource = asRecord(asRecord(trigger.trace).source);
@@ -182,13 +251,21 @@ function StandardDecision({
     ? projectedChoiceCards(view).get(traceSource.ref) ?? trigger : trigger;
   const sourceName = typeof asRecord(sourceCard).cid === "string" ? cardName(sourceCard) : "";
   const sourceOffset = sourceName ? title.indexOf(sourceName) : -1;
-  const detail = isCombat
+  const detail = thoctar ? "" : isCombat
     ? isAttack ? "Choose a creature, then its defender." : `Defending seat ${decision.actor}. Assign each blocker to an incoming attacker.`
-    : checkingLandEntry ? "" : decision.kind === "trigger.order"
-      ? "Your top trigger resolves first within your group. Drag or use the arrows to reorder. Players add their groups in turn order, starting with the active player."
+    : checkingLandEntry ? "" : simpleSearch && topSearch && !context.detail
+      ? searchSpec.reveal === true ? "Reveal it and put it on top of your library." : "Put it on top of your library."
+      : decision.kind === "trigger.order"
+      ? "Your top trigger resolves first within your group. Drag or use the arrows to reorder."
       : visibleObjectLabel(String(context.detail ?? decisionDetail(decision)), labelFor);
   function commit(next: ChoiceValues) {
     if (minimized) return;
+    if (tutorialSearch && asList(next.search_cards).length !== tutorialSearch) {
+      setErrors([tutorialSearch === 1
+        ? "Select a basic Plains. It goes to your hand so you can play it on a future turn."
+        : "Select two basic lands. Both enter tapped and give you more mana next turn."]);
+      return;
+    }
     const problems = validateChoices(form, next);
     setErrors(problems);
     if (!disabled && problems.length === 0) {
@@ -205,15 +282,15 @@ function StandardDecision({
     }
   }
   useEffect(() => {
-    if (disabled || submitting || minimized) return;
+    if (disabled || submitting || minimized || selectionChanged || lostSelection) return;
     const modal = forcedModalKey(view, action);
     if (!modal) return;
     const next = forcedModalChoices(form);
     if (!next || !recordAutomaticAttempt(modal)) return;
     onSubmit(action, next, true);
-  }, [action, disabled, form, minimized, onSubmit, submitting, view]);
+  }, [action, disabled, form, lostSelection, minimized, onSubmit, selectionChanged, submitting, view]);
   useEffect(() => {
-    if (!autoPass || disabled || submitting || minimized || automated.current) return;
+    if (!autoPass || disabled || submitting || minimized || automated.current || selectionChanged || lostSelection) return;
     let next: ChoiceValues;
     if (triggerOrder) {
       const saved = sessionStorage.getItem(triggerOrder.key);
@@ -225,7 +302,7 @@ function StandardDecision({
       if (refs.some((ref) => ref === undefined) || new Set(refs).size !== refs.length) return;
       next = { triggers: refs as string[] };
     } else {
-      if (!optionalPayment && !optionalDraw) return;
+      if (!optionalPayment && !optionalDraw && !rememberAbility) return;
       const saved = preferenceKey ? sessionStorage.getItem(preferenceKey) : null;
       const answer = unableToPay ? false : optionalValues.find((value) => JSON.stringify(value) === saved);
       if (answer === undefined) return;
@@ -235,13 +312,17 @@ function StandardDecision({
     if (triggerOrder && !recordAutomaticAttempt(JSON.stringify([gameId, view.principal, decision.id]))) return;
     automated.current = true;
     onSubmit(action, executableChoices(form, next), true);
-  }, [action, autoPass, decision.id, disabled, field, form, gameId, minimized, onSubmit, optionalDraw, optionalPayment,
-    optionalValues, preferenceKey, submitting, triggerOrder, unableToPay, view.principal]);
+  }, [action, autoPass, decision.id, disabled, field, form, gameId, minimized, onSubmit, optionalDraw, optionalPayment, rememberAbility,
+    optionalValues, preferenceKey, submitting, triggerOrder, unableToPay, view.principal, selectionChanged, lostSelection]);
   const save = (next: ChoiceValues) => {
     setValues(next);
+    setSelectionChanged(false);
     setErrors([]);
     if (decision.kind === "combat.blockers") onBlockDraft?.(decision.id, next.blocks);
   };
+  const missingRequiredSearch=Boolean(presentation?.docked&&isSearch&&field&&(
+    field.name==="search_cards"&&Number(field.minimum)>asList(values.search_cards).length
+    || field.name==="search_card"&&field.required&&!values.search_card));
   const isSearchWithoutSelection = decision.kind === "semantic.search"
     && Number(field?.minimum) === 0 && Array.isArray(values.search_cards) && values.search_cards.length === 0;
   function submitCurrentChoice() {
@@ -257,7 +338,11 @@ function StandardDecision({
   }
 
   return <form className={`contextual-decision${isCombat ? " combat-decision" : ""}${binary || isOptional ? " compact-decision" : ""}${checkingLandEntry && !minimized ? " land-entry-decision" : ""}${decision.kind === "trigger.order" ? " trigger-order-decision" : ""}${isSearch ? " search-decision" : ""}`}
-    data-testid="contextual-decision" aria-label={title}
+    data-rail-choice={!isSearch && !isFetch && !isCombat && !inspectedCards.length && !exileCard
+      && (binary || isOptional || (form.fields.length === 1 && ["integer", "select"].includes(String(field.control))
+        && asList(field.options).length <= 6)) || undefined}
+    data-testid="contextual-decision" data-optional-counter={optionalCounter || undefined} aria-label={title}
+    hidden={hidden || undefined} inert={hidden || undefined} style={hidden ? { display: "none" } : undefined}
     onSubmit={(event) => { event.preventDefault(); if (!checkingLandEntry) submitCurrentChoice(); }}>
     <header>
       <div className="decision-context">
@@ -295,7 +380,12 @@ function StandardDecision({
       {!inspectionAcknowledgment && !repeatedExile && <ChoiceFormView form={displayedForm} values={values} onChange={save} labelFor={labelFor} view={view}
         onInspect={onInspect} onEndInspection={onEndInspection} />}
     </div>}
+    {tutorialSearch && !displayedErrors.length && <p className="tutorial-search-count" role="status">
+      {asList(values.search_cards).length} of {tutorialSearch} selected · {tutorialSearch===1
+        ? "Choose a basic Plains for your hand." : "Choose two basic lands to enter tapped."}
+    </p>}
     {displayedErrors.length > 0 && <p className="choice-warning" role="alert">{displayedErrors.join(" ")}</p>}
+    {(selectionChanged || lostSelection) && <p className="choice-warning" role="status">Some selected cards are unavailable. Review your choices.</p>}
     <footer>
       {!minimized && binary && <>
         <div className="binary-choice" role="radiogroup" aria-label={String(field.label ?? field.name)}>
@@ -313,7 +403,7 @@ function StandardDecision({
         <button key={String(option.value)} data-testid={`decision-${option.value}`} type="button"
           className={option.value === "decline" ? "secondary-button" : ""}
           disabled={commitDisabled} onClick={() => commit({ choice: option.value as JsonValue })}>
-          {option.value === "decline" ? "Decline" : String(context.accept ?? (operation === "offer_draw" ? "Draw" : "Apply"))}
+          {option.value === "decline" ? "Decline" : optionalCounter ? (thoctar ? "Add +1/+1" : "Add counters") : String(context.accept ?? (operation === "offer_draw" ? "Draw" : "Apply"))}
         </button>)}
       {!minimized && checkingLandEntry && <>
         <button type="button" disabled={commitDisabled || Number(payer.life) < landEntryLife}
@@ -327,19 +417,23 @@ function StandardDecision({
         <button type="button" className="secondary-button" disabled={commitDisabled || submitting}
           onClick={() => commit({ objects: [repeatedExile] })}>Take {exileName} and stop</button>
       </>}
-      {!minimized && !checkingLandEntry && !isOptional && !binary && !repeatedExile && <button type="submit" data-testid="submit-choice" disabled={commitDisabled}>
+      {!minimized && !checkingLandEntry && !isOptional && !binary && !repeatedExile && <button type="submit" data-testid="submit-choice"
+        data-empty-search={presentation?.docked && (isSearchWithoutSelection || isFetch && !values.search_card) || undefined}
+        disabled={commitDisabled||missingRequiredSearch}>
         {submitting ? "Submitting…" : isCombat ? (isAttack ? "Confirm attackers" : Object.keys(asRecord(values.blocks)).length ? "Confirm blockers" : "Confirm no blockers")
           : inspectionAcknowledgment ? "Continue"
             : isFetch && !values.search_card ? "Find no land"
+            : tutorialSearch ? "Confirm selection"
             : isSearchWithoutSelection ? "Find no card"
+              : topSearch?topAccept
               : decision.kind === "trigger.order" ? "Confirm order" : String(context.accept ?? form.submit_label ?? "Confirm selection")}
       </button>}
       {presentation && !minimized
-        && (presentation.expanded || (!checkingLandEntry && !isOptional && !binary))
+        && !presentation.docked && (presentation.expanded || (!checkingLandEntry && !isOptional && !binary))
         && <button type="button" className="secondary-button expand-decision" onClick={presentation.toggle}>
           {presentation.expanded ? "Return to table" : "Expand choice"}
         </button>}
-      {!isCombat && <button type="button" className="secondary-button minimize-decision" aria-expanded={!minimized}
+      {!isCombat && !presentation?.docked && <button type="button" className="secondary-button minimize-decision" aria-expanded={!minimized}
         disabled={submitting} onClick={() => {
           if (presentation?.expanded) presentation.toggle();
           setMinimized(!minimized);
@@ -349,11 +443,11 @@ function StandardDecision({
       {submitting && isOptional && <small role="status">Submitting…</small>}
       {!minimized && preferenceKey && optionalValues.length > 1 && <label className="remember-choice">
         <input type="checkbox" checked={remember} disabled={submitting} onChange={(event) => setRemember(event.target.checked)} />
-        Remember for this trigger this game{!autoPass && " · Applies with Auto-pass"}
+        <span>{rememberAbility ? "Remember for this ability" : "Remember for this trigger this game"}{!autoPass && <small>Applies with Auto-pass</small>}</span>
       </label>}
       {!minimized && triggerOrder && <label className="remember-choice">
         <input type="checkbox" checked={remember} disabled={commitDisabled || submitting} onChange={(event) => setRemember(event.target.checked)} />
-        Remember this order for these triggers{!autoPass && " · Applies with Auto-pass"}
+        <span>Remember this order for these triggers{!autoPass && <small>Applies with Auto-pass</small>}</span>
       </label>}
     </footer>
   </form>;

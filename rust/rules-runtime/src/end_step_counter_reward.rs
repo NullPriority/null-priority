@@ -103,7 +103,33 @@ fn end_step_reward_threshold_holds(
         .ge(3)
 }
 
+#[pyfunction]
+fn is_end_step_draw_then_opponent_hand_damage_text(text: &str) -> bool {
+    text.replace('’', "'").eq_ignore_ascii_case(concat!(
+        "At the beginning of each player's end step, that player draws a card. ",
+        "If the player is your opponent and has four or more cards in hand, ",
+        "this enchantment deals 2 damage to that player."
+    ))
+}
+
+#[pyfunction]
+fn end_step_draw_opponent_hand_damage_applies(
+    controller: &str,
+    player: &str,
+    hand_count: usize,
+) -> bool {
+    controller != player && hand_count >= 4
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        is_end_step_draw_then_opponent_hand_damage_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        end_step_draw_opponent_hand_damage_applies,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(is_end_step_counter_reward, module)?)?;
     module.add_function(wrap_pyfunction!(end_step_counter_reward_effects, module)?)?;
     module.add_function(wrap_pyfunction!(end_step_reward_threshold_holds, module)?)?;

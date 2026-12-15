@@ -71,6 +71,87 @@ class PaidColorEntryTests(unittest.TestCase):
         if targets:command['targets']=list(targets)
         result=session.act('pilot:A',command);self.assertTrue(result.ok,result.summary)
 
+    def test_color_condition_checks_the_spell_payment_before_offering_any_targets(self):
+        for index, (name, base, color, generic, result) in enumerate((
+            ("Shrieking Grotesque", "W", "B", 2, "discard"),
+            ("Ogre Savant", "R", "U", 4, "bounce"),
+            ("Gruul Scrapper", "G", "R", 3, "haste"),
+            ("Revenant Patriarch", "B", "W", 4, "skip"),
+            ("Tin Street Hooligan", "R", "G", 1, "destroy"),
+            ("Steamcore Weird", "U", "R", 3, "damage"),
+        )):
+            for paid in (False, True):
+                with self.subTest(name=name, paid=paid):
+                    game = self.session(747300+index*2+paid)
+                    source = self.add(game.engine, name, zone="hand")
+                    target = self.add(game.engine, "Skyreach Manta" if result == "destroy" else "Grizzly Bears", seat="B")
+                    if result == "destroy":
+                        target.counters["+1/+1"] = 2
+                    self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+                    payment = {base: 1, color if paid else "C": generic}
+                    self.prepare(game, mana=payment)
+                    self.checkpoint(game)
+                    self.cast_paid(game, source, payment)
+                    decision = self.resolve(game)
+                    if paid and result != "haste":
+                        self.assertEqual(("semantic.target", ["A"]), (decision.kind, decision.actors))
+                        ref = target.ref if result in ("destroy", "bounce") else "B"
+                        command = {"action_id": "choose", "targets": [ref]}
+                        before = authoritative_state_hash(game.state)
+                        self.assertFalse(game.act("pilot:C", command).ok)
+                        self.assertEqual(before, authoritative_state_hash(game.state))
+                        game = self.replay(game, load=True)
+                        accepted = game.act("pilot:A", command)
+                        self.assertTrue(accepted.ok, accepted.summary)
+                        decision = self.resolve(game)
+                    if paid and result == "discard":
+                        self.assertEqual(["B"], decision.actors)
+                        hand = game.state.players["B"].zones["hand"]
+                        card = game.state.cards[hand[0]]
+                        chosen = game.act("pilot:B", {"action_id": "choose", "cards": [card.ref]})
+                        self.assertTrue(chosen.ok, chosen.summary)
+                        decision = self.resolve(game)
+                        self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+                    self.assertIsNone(decision)
+                    self.assertEqual(38 if paid and result == "damage" else 40, game.state.players["B"].life)
+                    self.assertEqual(int(paid and result == "skip"), len(game.state.scheduled_turn_skips))
+                    self.assertEqual(paid and result == "haste", "haste" in game.engine._combat_keywords(
+                        game.state.cards[source.object_id]))
+                    zone = {"destroy": "graveyard", "bounce": "hand"}.get(result, "battlefield")
+                    self.assertEqual(zone if paid else "battlefield", game.state.cards[target.object_id].zone)
+                    self.replay(game, load=True)
+
+    def test_unless_payment_always_stacks_both_entry_triggers_and_preserves_siblings(self):
+        for index, (name, base, color, generic) in enumerate((
+            ("Plaxmanta", "U", "G", 1), ("Azorius Herald", "W", "U", 2), ("Patagia Viper", "G", "U", 3),
+        )):
+            for paid in (False, True):
+                with self.subTest(name=name, paid=paid):
+                    game = self.session(747330+index*2+paid)
+                    source = self.add(game.engine, name, zone="hand")
+                    body = self.add(game.engine, "Grizzly Bears")
+                    self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+                    payment = {base: 1, color if paid else "C": generic}
+                    self.prepare(game, mana=payment)
+                    self.checkpoint(game)
+                    self.cast_paid(game, source, payment)
+                    decision = self.resolve(game)
+                    self.assertEqual("trigger.order", decision.kind)
+                    rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]
+                    self.assertEqual(2, len(rows))
+                    game = self.replay(game, load=True)
+                    command = {"action_id": "order", "triggers": [row["id"] for row in rows]}
+                    accepted = game.act("pilot:A", command)
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("battlefield" if paid else "graveyard", game.state.cards[source.object_id].zone)
+                    self.assertEqual(44 if index == 1 else 40, game.state.players["A"].life)
+                    self.assertEqual(2 if index == 2 else 0, sum(
+                        c.zone == "battlefield" and c.is_token for c in game.state.cards.values()))
+                    if index == 0:
+                        self.assertIn("shroud", game.engine._combat_keywords(game.state.cards[body.object_id]))
+                    self.replay(game, load=True)
+
     def test_five_originals_bind_completely_and_count_actual_units_for_each_color(self):
         for index,(name,color,total,keyword) in enumerate((('Ardenvale Paladin','W',4,None),
             ('Embereth Paladin','R',4,'haste'),('Garenbrig Paladin','G',5,None),

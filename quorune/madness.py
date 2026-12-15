@@ -34,6 +34,21 @@ _FIXED_MADNESS = re.compile(
 )
 
 
+_LIFE_MADNESS = re.compile(
+    rf"Madness\u2014(?P<cost>{_ORDINARY_COST}), Pay (?P<life>[1-9][0-9]?) life\.(?: \({_REMINDER}\))?",
+    re.IGNORECASE,
+)
+
+
+def life_madness_cost(text):
+    from .replacement.immutable import FrozenMap
+    from .rules.casting_additional_cost_groups import FixedLifePaymentAdditionalCost
+    match = _LIFE_MADNESS.fullmatch(" ".join(text.split()))
+    if match:
+        return match, FrozenMap(FixedLifePaymentAdditionalCost(int(match["life"])).to_descriptor())
+    return None
+
+
 def fixed_madness_spec(
     *,
     material_line: str,
@@ -42,6 +57,18 @@ def fixed_madness_spec(
 ) -> FixedCastLifecycleSpec | None:
     """Compile only ordinary fixed-mana Madness and its exact reminder."""
 
+    if price := life_madness_cost(oracle_line):
+        from .cast_lifecycles import LIFE_MADNESS_VERSION, mana_cost_to_vector
+        from .replacement.immutable import FrozenMap
+
+        match, life = price
+        cost = match["cost"].upper()
+        mana, symbols = mana_cost_to_vector(cost)
+        if symbols:
+            return None
+        return FixedCastLifecycleSpec(f"ab{line_index + 1}", line_index, oracle_line, FixedCastLifecycleKind.MADNESS,
+                                      cost, FrozenMap(mana), schema_version=LIFE_MADNESS_VERSION,
+                                      additional_costs=(life,))
     if _FIXED_MADNESS.fullmatch(" ".join(oracle_line.strip().split())) is None:
         return None
     spec = compile_fixed_cast_lifecycle(

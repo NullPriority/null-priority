@@ -826,14 +826,19 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
         cls.temporary.cleanup()
 
     def session(self, seed: int, *, players: int = 2):
-        return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
+        return make_rules_fixture_session(
+            self.db, self.mishra, self.zimone, seed=seed, players=players,
+            prepared_rules_by_players=self.prepared_rules_by_players,
+        )
 
     def add_card(
         self,
@@ -2335,6 +2340,13 @@ class MinimumSpellPowerCostTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.attack(game, [(goreclaw, "B")])
         self.assertIsNone(self.resolve(game))
+        public_rows = game.packet("spectator", full=True)["state"]["players"]["A"]["bf"]
+        display = next(row["display_v1"] for row in public_rows if row["id"] == giant.ref)
+        self.assertEqual([{"operation": "add_ability", "value": "Trample", "duration": "until_end_of_turn",
+                           "origin": "resolution", "source": goreclaw.printed_name, "source_ref": goreclaw.ref}],
+                         display["changes"])
+        bonus, = [row for row in display["stats"]["reasons"] if row.get("source_ref") == goreclaw.ref]
+        self.assertEqual((1, 1), (bonus["p"], bonus["q"]))
         for card, expected in ((goreclaw, 6), (giant, 5), (bears, 3)):
             current = game.state.cards[card.object_id]
             self.assertEqual(expected, game.engine._numeric_stat(current.object_id, "power"))

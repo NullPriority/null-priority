@@ -86,11 +86,88 @@ fn original_cast_spell_color_item(
     )
 }
 
+#[pyfunction]
+fn native_first_multicolored_other_draw_text(text: &str) -> bool {
+    text.eq_ignore_ascii_case(concat!(
+        "whenever a player casts their first multicolored spell each turn, ",
+        "each other player draws a card."
+    ))
+}
+
+#[pyfunction]
+fn native_multicolored_cast_ordinal(
+    identity: &str,
+    expected_colors: Vec<String>,
+    casts: Vec<(String, Option<Vec<String>>)>,
+) -> Option<usize> {
+    let mut occurrences = casts
+        .iter()
+        .enumerate()
+        .filter(|(_, (reference, _))| reference == identity);
+    let (index, (_, colors)) = occurrences.next()?;
+    let colors = colors.as_ref()?;
+    if occurrences.next().is_some() || *colors != expected_colors {
+        return None;
+    }
+    if colors.len() < 2 {
+        return Some(0);
+    }
+    casts[..=index]
+        .iter()
+        .try_fold(0usize, |count, (_, colors)| {
+            Some(count + if colors.as_ref()?.len() >= 2 { 1 } else { 0 })
+        })
+}
+
+#[pyfunction]
+fn native_noncreature_cast_count_damage(body: &str) -> bool {
+    body.trim()
+        .replace('\u{2019}', "'")
+        .eq_ignore_ascii_case(concat!(
+            "this creature deals damage to that player equal to the number of ",
+            "noncreature spells they've cast this turn."
+        ))
+}
+
+#[pyfunction]
+fn native_excluded_color_cast_loss(text: &str) -> Option<&'static str> {
+    let lower = text.trim().to_ascii_lowercase();
+    match lower
+        .strip_prefix("whenever a player casts a non")?
+        .strip_suffix(" spell, that player loses 1 life.")?
+    {
+        "white" => Some("W"),
+        "blue" => Some("U"),
+        "black" => Some("B"),
+        "red" => Some("R"),
+        "green" => Some("G"),
+        _ => None,
+    }
+}
+
+#[pyfunction]
+fn native_opponent_spell_action_loss(text: &str) -> bool {
+    text.trim().eq_ignore_ascii_case(
+        "Whenever an opponent casts or copies an instant or sorcery spell, they lose 1 life.",
+    )
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(parse_cast_color_counter_subject, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_noncreature_cast_count_damage,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(native_excluded_color_cast_loss, module)?)?;
+    module.add_function(wrap_pyfunction!(native_opponent_spell_action_loss, module)?)?;
     module.add_function(wrap_pyfunction!(canonical_cast_spell_colors, module)?)?;
     module.add_function(wrap_pyfunction!(original_cast_spell_color_program, module)?)?;
     module.add_function(wrap_pyfunction!(original_cast_spell_color_shape, module)?)?;
     module.add_function(wrap_pyfunction!(original_cast_spell_color_item, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        native_first_multicolored_other_draw_text,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(native_multicolored_cast_ordinal, module)?)?;
     Ok(())
 }

@@ -14,6 +14,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..untap_step import (
     CONDITIONAL_UNTAP_CAPABILITY, CONDITIONAL_UNTAP_HANDLER_ID, UntapInstruction,
     SOURCE_QUEST_UNTAP_SCOPE, UntapSubjectRelation, UntapTurnRelation, source_quest_untap_condition,
+    WITHOUT_STORY_SCOPE, enduring_story_condition,
 )
 from .context import SemanticNodeError
 from .untap_steps import StaticUntapStepParticipationHandler
@@ -28,7 +29,10 @@ def _public_condition(descriptor):
         condition = FixedPublicStateConditionSpec.from_dict(payload["condition"])
     except (TypeError, ValueError) as exc:
         raise SemanticNodeError(str(exc)) from exc
-    if scope == SOURCE_QUEST_UNTAP_SCOPE:
+    if scope == WITHOUT_STORY_SCOPE:
+        if condition != enduring_story_condition():
+            raise SemanticNodeError("The source untap exception requires its controller's enduring story")
+    elif scope == SOURCE_QUEST_UNTAP_SCOPE:
         if condition != source_quest_untap_condition():
             raise SemanticNodeError("Additional creature untaps require the exact source quest counter threshold")
     elif scope == "subject_controller_not_monarch":
@@ -50,6 +54,10 @@ def conditional_untap_applies(host, source, descriptor):
     if descriptor.get("handler_id") != CONDITIONAL_UNTAP_HANDLER_ID:
         return None
     scope, condition = _public_condition(descriptor)
+    if scope == WITHOUT_STORY_SCOPE:
+        return not fixed_public_state_condition_matches(
+            host.state, source, condition, public_object_resolver=None, quantity_resolver=None, require_available=True,
+        )
     if scope == SOURCE_QUEST_UNTAP_SCOPE:
         return fixed_public_state_condition_matches(
             host.state, source, condition, public_object_resolver=None,
@@ -98,6 +106,7 @@ class ConditionalUntapStepParticipationHandler(StaticUntapStepParticipationHandl
         if (node.instruction is not UntapInstruction.PROHIBIT
                 or node.turn_relation is not UntapTurnRelation.SUBJECT_CONTROLLER or node.source_state != "any"
                 or node.subject_relation not in (UntapSubjectRelation.SOURCE, UntapSubjectRelation.ATTACHED_OBJECT)
+                or scope == WITHOUT_STORY_SCOPE and node.subject_relation is not UntapSubjectRelation.SOURCE
                 or scope == "subject_controller_not_monarch"
                     and node.subject_relation is not UntapSubjectRelation.ATTACHED_OBJECT):
             raise SemanticNodeError("Conditional untap must prohibit its current source or attachment during that object's step")

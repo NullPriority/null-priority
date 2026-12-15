@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 from urllib.request import HTTPHandler, HTTPSHandler, ProxyHandler, build_opener
 from urllib.response import addinfourl
 
-from quorune.carddb import CardDatabase
+from quorune.carddb import CardDatabase, build_card_database
 from quorune.deck import (
     DeckDefinition,
     DeckEntry,
@@ -365,6 +365,62 @@ class CardAliasResolutionTests(unittest.TestCase):
                 loader.resolve_names(explicit_art)
                 issue, = loader.commander_legality_issues(explicit_art)
                 self.assertEqual("commander_illegal", issue["code"])
+
+    def test_exact_alias_prefers_deck_identity_before_format_validation(self):
+        name = "Boundary Crow"
+        split = "Boundary Split // Boundary Other"
+        banned = "Boundary Artifact"
+        art_uri = "https://cards.example/crow.png"
+        rows = [
+            (name, "normal", "2020-01-01", {"commander": "legal"}),
+            (name, "token", "2024-01-01", {}),
+            (name, "front_card", "2023-01-01", {}),
+            (name, "planar", "2022-01-01", {}),
+            (split, "split", "2020-01-01", {"modern": "restricted"}),
+            (split, "split", "2024-01-01", {"commander": "not_legal"}),
+            (banned, "normal", "2024-01-01", {"commander": "banned"}),
+            (banned, "normal", "2022-01-01", {"commander": "legal"}),
+            (banned, "emblem", "2025-01-01", {}),
+            ("Boundary Tie", "normal", "2024-01-01", {}),
+            ("Boundary Tie", "normal", "2024-01-01", {}),
+        ]
+        oracle_ids = [f"00000000-0000-4891-8060-{index:012d}" for index in range(len(rows))]
+        cards = [
+            {"oracle_id": oracle_id, "name": name, "layout": layout,
+             "released_at": released_at, "legalities": legalities}
+            for oracle_id, (name, layout, released_at, legalities) in zip(oracle_ids, rows, strict=True)
+        ]
+        cards[1]["image_uris"] = {"normal": art_uri}
+
+        with tempfile.TemporaryDirectory() as directory:
+            cards_path = Path(directory) / "aliases.jsonl"
+            cards_path.write_text("".join(json.dumps(card) + "\n" for card in cards), encoding="utf-8")
+            rulings_path = Path(directory) / "rulings.jsonl"
+            rulings_path.write_text("", encoding="utf-8")
+            db_path = Path(directory) / "cards.sqlite3"
+            build_card_database(cards_path, rulings_path, db_path)
+            db = CardDatabase(db_path)
+            with db:
+                for submitted, expected in (
+                    (name.casefold(), oracle_ids[0]),
+                    (split, oracle_ids[4]),
+                    ("Boundary Other", oracle_ids[4]),
+                    (banned, oracle_ids[6]),
+                    ("Boundary Tie", oracle_ids[9]),
+                ):
+                    with self.subTest(submitted=submitted):
+                        self.assertEqual(expected, db.lookup(submitted, fuzzy=False).oracle_id)
+
+                loader = DeckLoader(db)
+                deck = DeckDefinition("Identity test", [DeckEntry(name), DeckEntry(banned)], [])
+                loader.resolve_names(deck)
+                issue, = loader.commander_legality_issues(deck)
+                self.assertEqual(("commander_illegal", "banned"), (issue["code"], issue["legality"]))
+                self.assertEqual(oracle_ids[1], db.lookup(name, prefer_deck_cards=False).oracle_id)
+                self.assertEqual(oracle_ids[2], db.lookup(name, nameable_only=True).oracle_id)
+                self.assertEqual("token", db.by_oracle_id(oracle_ids[1]).layout)
+                self.assertEqual(oracle_ids[1], db.default_token_image(name, "normal")["oracle_id"])
+                self.assertEqual(art_uri, db.image_uris(oracle_ids[1])[0]["normal"])
 
 
 class DeckLoaderTests(unittest.TestCase):

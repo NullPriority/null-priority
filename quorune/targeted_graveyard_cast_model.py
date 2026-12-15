@@ -14,6 +14,41 @@ GRAVEYARD_CAST_CAPABILITY = "casting.resolution.targeted_graveyard"
 GRAVEYARD_CAST_MECHANIC = "targeted-resolving-graveyard-cast"
 GRAVEYARD_CAST_FIELDS = frozenset({"op", "player", "card", "owner_relation", "exile_on_graveyard"})
 GRAVEYARD_CAST_MAXIMUM = "mana_value_maximum"
+OWNED_ENTRY_INSTANT_CAST_FIELD = "owned_entry_instant_cast_version"
+OWNED_TRIGGER_CAST_FIELD = "owned_trigger_cast_scope"
+EXILE_INSTANT_SORCERY_ONLY = "artifact_instant_sorcery_exile_nonpermanent"
+_OWNED_TRIGGER_FILTERS = {
+    EXILE_INSTANT_SORCERY_ONLY: (("artifact", "instant", "sorcery"), None),
+    "instant_sorcery": (("instant", "sorcery"), None),
+    "instant_sorcery_mv3": (("instant", "sorcery"), 3),
+    "instant_sorcery_mv4": (("instant", "sorcery"), 4),
+    "artifact_instant_sorcery_mv4": (("artifact", "instant", "sorcery"), 4),
+}
+
+
+def owned_trigger_cast_schema(scope):
+    if type(scope) is not str or scope not in _OWNED_TRIGGER_FILTERS:
+        raise ValueError("Unknown owned graveyard target filter")
+    types, maximum = _OWNED_TRIGGER_FILTERS[scope]
+    return {"zones": ["graveyard"], "categories": ["card"], "owner_relation": "you",
+            "types_any": list(types), "count": 1, **({"mana_value_max": maximum} if maximum else {})}
+
+
+def owned_cast_occurrence(event, condition):
+    if event == "permanent.enter.self":
+        return condition is None
+    if event == "creature.attacks":
+        return condition == {"field": "card", "op": "eq", "value": "$source.ref"}
+    return event == "damage.dealt.self" and FrozenMap(condition or {}) == FrozenMap({"all": [
+        {"field": "target_kind", "op": "eq", "value": "player"},
+        {"field": "combat", "op": "truthy", "value": True},
+        {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
+    ]})
+
+
+def owned_entry_instant_cast_effect():
+    return {"op": GRAVEYARD_CAST_OPERATION, "player": "$controller", "card": "$target.0",
+            "owner_relation": "you", "exile_on_graveyard": True, OWNED_ENTRY_INSTANT_CAST_FIELD: 1}
 EQUIPPED_PLAYER_COMBAT_DAMAGE = FrozenMap({"all": [
     {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.source"},
     {"field": "target_kind", "op": "eq", "value": "player"},
@@ -87,7 +122,20 @@ def validate_graveyard_cast_effect(effect, *, resolved=False):
     any_type = any_type_paid_graveyard_cast(effect)
     if paid and any_type:
         raise ValueError("Graveyard cast payment authorities cannot be combined")
+    owned_instant = OWNED_ENTRY_INSTANT_CAST_FIELD in effect
     fields = GRAVEYARD_CAST_FIELDS
+    if OWNED_TRIGGER_CAST_FIELD in effect:
+        owned_trigger_cast_schema(effect[OWNED_TRIGGER_CAST_FIELD])
+        if (owned_instant or paid or any_type or effect.get("owner_relation") != "you"
+                or effect.get("exile_on_graveyard") is not True):
+            raise ValueError("An owned trigger requires its original free cast and exile destination")
+        fields |= {OWNED_TRIGGER_CAST_FIELD}
+    if owned_instant:
+        fields |= {OWNED_ENTRY_INSTANT_CAST_FIELD}
+        marker = effect[OWNED_ENTRY_INSTANT_CAST_FIELD]
+        if (type(marker) is not int or marker != 1 or paid or any_type
+                or effect.get("owner_relation") != "you" or effect.get("exile_on_graveyard") is not True):
+            raise ValueError("The owned instant cast requires the original free cast and exile binding")
     if paid:
         fields |= {FIRST_PAID_GRAVEYARD_CAST_FIELD}
     if any_type:

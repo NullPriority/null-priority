@@ -238,6 +238,14 @@ pub struct EventPlayerChoiceCompiler;
 #[pymethods]
 impl EventPlayerChoiceCompiler {
     #[staticmethod]
+    fn sacrifice_poison(body: &str) -> bool {
+        body.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .eq_ignore_ascii_case("that player gets two poison counters.")
+    }
+
+    #[staticmethod]
     fn land_return<'py>(requirements: &Value<'py>) -> PyResult<Value<'py>> {
         let py = requirements.py();
         let result = dict_copy(&requirements.getattr("effects")?.get_item(0)?)?;
@@ -325,6 +333,38 @@ impl EventPlayerChoiceCompiler {
         } else {
             conditional(&result, false)
         }
+    }
+
+    #[staticmethod]
+    fn attacking_sacrifice_qualifier(text: &str) -> bool {
+        text == "attacking creature of their choice"
+    }
+
+    #[staticmethod]
+    fn fixed_creature_sacrifice_limit(text: &str) -> Option<u8> {
+        let amount = text
+            .strip_prefix("creature of their choice with mana value ")?
+            .strip_suffix(" or less")?;
+        match amount.as_bytes() {
+            [digit @ b'0'..=b'9'] => {
+                let value = *digit - b'0';
+                Self::valid_sacrifice_limit(value).then_some(value)
+            }
+            _ => None,
+        }
+    }
+
+    #[staticmethod]
+    fn valid_sacrifice_limit(value: u8) -> bool {
+        (1..=5).contains(&value)
+    }
+
+    #[staticmethod]
+    fn fixed_artifact_creature_land_sacrifice_qualifier(text: &str) -> bool {
+        matches!(
+            text,
+            "creature, artifact, or land" | "artifact, creature, or land"
+        )
     }
 
     #[staticmethod]

@@ -12,6 +12,12 @@ ARTIFACT_GRAVEYARD_CAST_MECHANIC = "activation-owned-artifact-graveyard-cast"
 _ARTIFACT_GRAVEYARD_CAST_VERSION_FIELD = "artifact_graveyard_cast_version"
 
 
+def zombie_graveyard_cast_target():
+    from .graveyard_card_targets import OwnGraveyardCardTargetSpec
+
+    return OwnGraveyardCardTargetSpec(None, types_any=("creature",), subtypes_any=("zombie",)).to_target_schema()
+
+
 def artifact_graveyard_cast_target():
     return {
         "zones": ["graveyard"], "categories": ["card"], "owner": "you",
@@ -30,6 +36,11 @@ def artifact_graveyard_cast_effect():
     return {**_legacy_artifact_graveyard_cast_effect(), _ARTIFACT_GRAVEYARD_CAST_VERSION_FIELD: 1}
 
 
+def zombie_graveyard_cast_effect():
+    return {**_legacy_artifact_graveyard_cast_effect(), _ARTIFACT_GRAVEYARD_CAST_VERSION_FIELD: 2,
+            "types_any": ["Creature"]}
+
+
 def _is_exact_artifact_target(schema):
     return (
         isinstance(schema, Mapping) and thaw_value(schema) == artifact_graveyard_cast_target()
@@ -38,10 +49,17 @@ def _is_exact_artifact_target(schema):
 
 
 def artifact_graveyard_cast_dependencies(effects, target_schema, active_zone, cost_schema):
+    if not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int:
+        return ()
+    if _is_exact_artifact_target(target_schema):
+        expected = artifact_graveyard_cast_effect()
+    elif thaw_value(target_schema) == zombie_graveyard_cast_target():
+        expected = zombie_graveyard_cast_effect()
+    else:
+        return ()
     if (
         active_zone != "battlefield" or not has_exact_tap_price(cost_schema)
-        or not _is_exact_artifact_target(target_schema)
-        or thaw_value(effects) != [artifact_graveyard_cast_effect()]
+        or thaw_value(effects) != [expected]
         or type(effects[0][_ARTIFACT_GRAVEYARD_CAST_VERSION_FIELD]) is not int
         or effects[0]["owned_only"] is not True
     ):
@@ -68,7 +86,7 @@ def artifact_graveyard_cast_runtime_dependencies(program):
         or program.trigger_limit is not None or program.provenance.get("granted_only")
         or len(program.handlers) != 1
     ):
-        raise ValueError("Artifact graveyard casting requires one original tap ability and owned artifact target")
+        raise ValueError("Graveyard casting requires one original tap ability and its exact owned card target")
     abilities = activated_abilities_from_descriptors(program.handlers)
     if len(abilities) != 1:
         raise ValueError("Artifact graveyard casting requires the ordinary activation catalog")
@@ -76,10 +94,13 @@ def artifact_graveyard_cast_runtime_dependencies(program):
     if (
         ability.builtin_semantic_key != program.key or ability.zones != ("battlefield",)
         or ability.mana_ability or ability.sorcery_speed or ability.activation_conditions
-        or not _is_exact_artifact_target(ability.target_schema)
+        or not artifact_graveyard_cast_dependencies(program.effects, ability.target_schema,
+                                                   program.active_zone, program.cost_schema)
+        or (program.provenance.get("template_id") == "owned-zombie-creature-graveyard-cast-v1") != (
+            program.effects[0][_ARTIFACT_GRAVEYARD_CAST_VERSION_FIELD] == 2)
         or not has_exact_tap_price(activated_ability_cost(ability))
     ):
-        raise ValueError("Artifact graveyard casting lost its exact activation price or target")
+        raise ValueError("Graveyard casting lost its exact activation price or target")
     return required
 
 
@@ -111,7 +132,7 @@ def require_first_paid_graveyard_activation(program):
 def reviewed_artifact_graveyard_cast_result_matches(current, old):
     """Compare the complete current result with the exact old grant instruction."""
     if (
-        not _is_exact_artifact_target(old.target_schema)
+        not _is_exact_artifact_target(old.target_schema) or not _is_exact_artifact_target(current.target_schema)
         or thaw_value(old.effects) != [_legacy_artifact_graveyard_cast_effect()]
         or old.effects[0]["owned_only"] is not True
     ):

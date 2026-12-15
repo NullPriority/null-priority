@@ -41,6 +41,9 @@ def fixed_dual_damage_runtime_dependencies(program):
     from .fixed_damage_roles import fixed_damage_role_runtime_dependencies
     required=set(fixed_damage_role_runtime_dependencies(program))
     from .per_player_query_damage import per_player_query_damage_program_dependencies
+    from .redraw_history_damage import redraw_damage_program_dependencies
+
+    required.update(redraw_damage_program_dependencies(program))
     required.update(per_player_query_damage_program_dependencies(program))
     from .per_player_life_damage import per_player_life_damage_program_dependencies
     required.update(per_player_life_damage_program_dependencies(program))

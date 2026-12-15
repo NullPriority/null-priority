@@ -400,13 +400,31 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
     schema = getattr(program, "target_schema", None)
     parameter = schema.get('count_parameter') if isinstance(schema,Mapping) else None
     if isinstance(parameter,Mapping) and parameter.get('parameter')=='any_number':
+        if any(effect.get("op") == "apply_if_public_condition" and effect.get("schema_version") == 11
+               for effect in program.effects):
+            from .kicked_target_replacement_shapes import kicked_target_replacement_capabilities
+
+            # The program exposes the paid schema, while the wrapper owns both target contracts.
+            owned = kicked_target_replacement_capabilities(
+                effects=program.effects, target_schema=schema, mechanic_ids=program.coverage,
+            )
+            if not owned:
+                raise ValueError("Any-number Kicker needs complete normal and paid target branches")
+            return owned
         from .any_number_target_shapes import any_number_target_node_capabilities
         from .monarch_selected_player_mill import monarch_selected_player_mill_runtime_dependencies
+        from .linked_exile_return_shapes import saga_budgeted_graveyard_return_capabilities
+
+        if budgeted_saga := saga_budgeted_graveyard_return_capabilities(program.effects, schema):
+            return budgeted_saga
 
         from .graveyard_attached_return import attached_graveyard_return_program_dependencies
+        from .public_zone_move_capability_shapes import selected_graveyards_draw_runtime_dependencies
 
         if attached_return := attached_graveyard_return_program_dependencies(program):
             return attached_return
+        if graveyard_draw := selected_graveyards_draw_runtime_dependencies(program):
+            return graveyard_draw
         if monarch_mill := monarch_selected_player_mill_runtime_dependencies(program):
             return monarch_mill
         owned=any_number_target_node_capabilities(effects=program.effects,target_schema=schema,mechanic_ids=program.coverage)

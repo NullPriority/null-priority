@@ -13,8 +13,11 @@ OPTIONAL_RESULT_LIMIT_CAPABILITY = 'trigger.usage.once_per_turn_optional_result'
 ENCHANTMENT_COPY_LIMIT_VERSION = 6
 SACRIFICE_RETURN_LIMIT_VERSION = 7
 COMBAT_ENCHANTMENT_COPY_LIMIT_VERSION = 8
+LIFE_GAIN_COUNTER_SET_LIMIT_VERSION = 9
+MILL_OPTIONAL_TOKEN_LIMIT_VERSION = 10
 _OPTIONAL_RESULT_LIMIT_VERSIONS = {
     3, 4, 5, ENCHANTMENT_COPY_LIMIT_VERSION, SACRIFICE_RETURN_LIMIT_VERSION, COMBAT_ENCHANTMENT_COPY_LIMIT_VERSION,
+    LIFE_GAIN_COUNTER_SET_LIMIT_VERSION, MILL_OPTIONAL_TOKEN_LIMIT_VERSION,
 }
 _CONTROLLER_OPTIONAL_RESULT_LIMIT_VERSIONS = {4, 5, ENCHANTMENT_COPY_LIMIT_VERSION, COMBAT_ENCHANTMENT_COPY_LIMIT_VERSION}
 OPTIONAL_RESULT_LIMIT_KIND = 'optional_result_once_per_turn'
@@ -80,8 +83,16 @@ def departure_trigger_limit_event(event: str, condition: Mapping[str,Any] | None
 
 def trigger_limit_capabilities(value: Mapping[str,Any]) -> tuple[str,...]:
     spec=TriggerLimitSpec.from_dict(value)
+    if spec.schema_version == LIFE_GAIN_COUNTER_SET_LIMIT_VERSION:
+        from .optional_life_counters import DEPENDENCIES
+
+        return (OPTIONAL_RESULT_LIMIT_CAPABILITY, *DEPENDENCIES)
     if spec.schema_version in {3, ENCHANTMENT_COPY_LIMIT_VERSION, SACRIFICE_RETURN_LIMIT_VERSION, COMBAT_ENCHANTMENT_COPY_LIMIT_VERSION}:
         return (OPTIONAL_RESULT_LIMIT_CAPABILITY,)
+    if spec.schema_version == MILL_OPTIONAL_TOKEN_LIMIT_VERSION:
+        from .committed_nonland_mill import MILL_OPTIONAL_TOKEN_REQUIREMENTS
+
+        return (OPTIONAL_RESULT_LIMIT_CAPABILITY, *MILL_OPTIONAL_TOKEN_REQUIREMENTS)
     if spec.schema_version == 5:
         from .target_player_query_amounts import MAIN_PHASE_OPPONENT_MANA_CAPABILITY
 
@@ -167,6 +178,16 @@ def validate_program_trigger_limit(program: Any) -> None:
 
         if not combat_copy_dependencies(program):
             raise ValueError("Combat copy limit requires its original exact ability")
+    if spec.schema_version == LIFE_GAIN_COUNTER_SET_LIMIT_VERSION:
+        from .optional_life_counters import exact_life_counter_limit_program
+
+        if not exact_life_counter_limit_program(program):
+            raise ValueError("Life-gain counter usage requires its exact original optional set result")
+    if spec.schema_version == MILL_OPTIONAL_TOKEN_LIMIT_VERSION:
+        from .committed_nonland_mill import is_optional_mill_token_program
+
+        if not is_optional_mill_token_program(program):
+            raise ValueError("Mill token usage requires its exact original optional result")
     if spec.schema_version == SACRIFICE_RETURN_LIMIT_VERSION:
         from .sacrifice_lesser_return import program_dependencies
 
@@ -200,7 +221,10 @@ def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str
 
     from .modal_selection import has_distinct_turn_trigger_modes
     from .combat_enchantment_copy import CAPABILITY as COMBAT_ENCHANTMENT_COPY_CAPABILITY
-    if COMBAT_ENCHANTMENT_COPY_CAPABILITY in program.capability_dependencies:
+    from .token_entry_resolution_ordinal import TEMPLATE as TOKEN_ENTRY_ORDINAL_TEMPLATE
+
+    if (COMBAT_ENCHANTMENT_COPY_CAPABILITY in program.capability_dependencies
+            or program.provenance.get("template_id") == TOKEN_ENTRY_ORDINAL_TEMPLATE):
         return {'source_logical_object_id':source.logical_object_id}
 
     if (has_distinct_turn_trigger_modes(program.target_schema)

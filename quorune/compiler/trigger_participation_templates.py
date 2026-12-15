@@ -100,6 +100,8 @@ def _typed_participation(text,source_name):
             "power_at_most_two_creature_source",
         "If an ability of a creature you control with power 2 or less triggers, that ability triggers an additional time":
             "power_at_most_two_creature_source",
+        "If a triggered ability of a permanent you control triggers, that ability triggers an additional time":
+            "controlled_permanent_source",
         "If a triggered ability of a permanent you control but don't own triggers, that ability triggers an additional time": "borrowed_permanent_source",
         "If a triggered ability of a Ninja creature you control triggers, that ability triggers an additional time":'ninja_creature_source',
         "If a triggered ability of a Shaman or another Wizard you control triggers, that ability triggers an additional time":'shaman_or_another_wizard',

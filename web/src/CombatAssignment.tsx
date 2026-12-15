@@ -2,11 +2,11 @@ import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { asList, asRecord, cardName, CombatCardFace } from "./CardSurface";
 import { projectedChoiceCards } from "./CardChoiceGrid";
 import { CardPageControls } from "./CardPages";
-import { list, record, type ChoiceField } from "./choices";
+import { record, type ChoiceField } from "./choices";
 import type { JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import "./combat-assignment.css";
-import { combatKeywords } from "./combatPresentation";
+import { combatAssignmentRows, combatKeywords, toggleCombatAssignment } from "./combatPresentation";
 
 const dragType = "application/x-quorune-combat-source";
 
@@ -54,11 +54,7 @@ export function CombatAssignment({
   const isBlock = field.name === "blocks";
   const unblockable = new Set(asList(view.decision?.ctx.unblockable_attackers).map(String));
   const declaredBlocks = asRecord(asRecord(view.state.combat).blk);
-  const rows = useMemo(() => list(field.rows).map(record).map((row) => ({
-    ref: String(row.value),
-    options: list(row.options).map((option) => String(record(option).value)),
-    capacity: Number(row.maximum ?? 1),
-  })), [field.rows]);
+  const rows = useMemo(() => combatAssignmentRows(field.rows), [field.rows]);
   const rowsByRef = useMemo(() => new Map(rows.map((row) => [row.ref, row])), [rows]);
   const destinations = useMemo(() => isBlock
     ? asList(view.decision?.ctx.attackers).map(String)
@@ -90,21 +86,8 @@ export function CombatAssignment({
     ? `Seat ${ref}, ${asRecord(players[ref]).life} life` : cardLabel(ref);
 
   function assign(ref: string, target: string) {
-    const row = rowsByRef.get(ref);
-    if (!row?.options.includes(target)) return;
-    const existing = targetsBySource.get(ref) ?? [];
-    const next = { ...selected };
-    if (existing.includes(target)) {
-      const retained = existing.filter((entry) => entry !== target);
-      if (retained.length > 0) next[ref] = retained;
-      else delete next[ref];
-    } else if (row.capacity === 1) {
-      next[ref] = target;
-    } else if (existing.length < row.capacity) {
-      next[ref] = [...existing, target];
-    } else {
-      return;
-    }
+    const next = toggleCombatAssignment(rowsByRef.get(ref), selected, target);
+    if (!next) return;
     onValue(next);
     setSource("");
   }

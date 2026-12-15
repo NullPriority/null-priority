@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import ExitStack, asynccontextmanager
 from dataclasses import dataclass, field
+from functools import partial
 import json
 import logging
 import os
@@ -47,7 +48,7 @@ from quorune.record import database_fingerprint, verify_record_integrity
 from quorune.record_trust import RecordRulesMismatch
 from quorune.rules.evidence import _capability_validation_snapshot
 from quorune.turn_priority_model import (
-    PRIORITY_STOP_IDS, PRIORITY_WINDOW_HOLDS_FIELD, PriorityWindowHolds, priority_window_holds_from_record,
+    PRIORITY_WINDOW_HOLDS_FIELD, PriorityWindowHolds, priority_window_holds_from_record,
 )
 from quorune.runtime import (
     BROWSER_RESUMABLE_PAUSE_KINDS,
@@ -68,6 +69,8 @@ from .codex_lobby import CodexLobby, CodexLobbySettings, register_codex_lobby_ro
 from .community_games import describe_game_open_status, warm_game_list_availability
 from .community_routes import register_community_routes
 from .decision_bookmark_routes import register_decision_bookmark_routes
+from .priority_hold_routes import register_priority_hold_routes
+from .table_settings import MatchPrioritySettings
 from .deck_library_routes import editor_card_summary, register_deck_library_routes
 from .game_deck_routes import register_game_deck_routes
 from .game_event_routes import register_game_event_routes
@@ -79,7 +82,7 @@ from .game_performance_routes import register_game_performance_routes
 from .game_response_time_routes import register_game_response_time_routes
 from .game_rewinds import GameRewinds, register_rewind_routes
 from .game_response_times import GameResponseTimes, initialize_game_response_times
-from .game_stream_routes import GameRulesBuildRequired, register_game_stream_routes
+from .game_stream_routes import GameRulesBuildRequired, register_game_stream_routes, scoped_game_packet
 from .match_profile_metrics import PROFILE_METRIC_KEYS
 from .profile_metrics import ProfileMetrics
 from .profile_social import initialize_profile_social, register_profile_social_routes
@@ -94,9 +97,12 @@ from .deck_artwork_routes import (
 )
 from .artwork_template_management import register_artwork_template_management
 from .match_artwork_routes import register_match_artwork_routes
+from .room_artwork_warmup import RoomArtworkWarmup
 from .openai_artwork_provider import OpenAIArtworkProvider, OpenAIArtworkSettings
-from .practice import practice_game_view
-from .practice_routes import register_practice_routes
+from .guided_practice import GuidedPracticeService
+from .lesson_checkpoints import fork_lesson
+from .practice import lesson_for_room, practice_game_view
+from .practice_routes import prepare_first_duel, register_practice_routes
 from .practice_seat import attach_practice_runner
 from .discord_auth import DiscordOAuthSettings
 from .replay_clip_routes import register_replay_clip_routes
@@ -296,14 +302,6 @@ class RoomStartRequest(StrictModel):
     starting_life: int | None = Field(default=None, strict=True, ge=1, le=2**53 - 1)
 
 
-class PriorityWindowRequest(StrictModel):
-    steps: list[str] = Field(max_length=len(PRIORITY_STOP_IDS))
-    seat_steps: dict[Literal["A", "B", "C", "D"], list[str]] = Field(default_factory=dict, max_length=4)
-    preserve_empty: bool = Field(strict=True)
-    resume_turn_after: int | None = Field(default=None, strict=True, ge=1, le=2**53 - 1)
-    concede_on_return: bool = Field(default=False, strict=True)
-
-
 class JoinRoomRequest(StrictModel):
     invite_code: str = Field(min_length=20, max_length=64)
     seat: str = Field(pattern=r"^[A-Da-d]$")
@@ -377,7 +375,7 @@ def _pause_browser_rules_boundary(service: GameService) -> bool:
     return True
 
 
-class _BrowserGameService(GameService):
+class _BrowserGameService(GuidedPracticeService):
     """Game service that enforces the browser's no-arbiter boundary."""
 
     def command(
@@ -483,6 +481,7 @@ class ServerRuntime:
             initialize_replay_playlists(connection)
             initialize_game_response_times(connection)
         self.rewinds = GameRewinds(self.store)
+        self.priority_policies = MatchPrioritySettings(self.store)
         self.profile_metrics = ProfileMetrics(settings.database, settings.game_root)
         self.game_response_times = GameResponseTimes(self.store)
         self.game_performance = GamePerformance(self.store)
@@ -515,13 +514,20 @@ class ServerRuntime:
         self._recovering_games: dict[str, dict[str, PriorityWindowHolds]] = {}
         self._invalid_recovery: set[str] = set()
         self._background: set[asyncio.Task[Any]] = set()
+        self.room_artwork: RoomArtworkWarmup | None = None
         self._warming_spectator_games: set[str] = set()
+        from .lesson_warmup import LessonPool
+        self.lesson_pool = LessonPool()
         self._starting_games: set[asyncio.Task[tuple[GameService, BinaryIO]]] = set()
 
     def spawn(self, coroutine: Any, *, name: str) -> None:
         task = asyncio.create_task(coroutine, name=name)
         self._background.add(task)
         task.add_done_callback(self._background.discard)
+
+    def warm_room_artwork(self, room_id: str) -> None:
+        if self.room_artwork is not None:
+            self.spawn(self.room_artwork.warm(room_id), name="room-artwork-warmup")
 
     async def recover_shortcut_reviews(self) -> None:
         for game_id in await asyncio.to_thread(self.records.pending_terminal_review_game_ids):
@@ -554,13 +560,15 @@ class ServerRuntime:
         first_player: str,
         use_reviewed_card_data: bool,
         token: str | None = None,
+        lesson_session: CommanderSession | None = None,
     ) -> CommanderSession:
+        self.warm_room_artwork(room_id)
         prepared = (
-            None if use_reviewed_card_data else await self.room_rules.for_start(room_id, spec)
+            None if use_reviewed_card_data or lesson_session is not None else await self.room_rules.for_start(room_id, spec)
         )
         task = asyncio.create_task(asyncio.to_thread(
             self._create_and_commit_game, room_id, spec, config, first_player,
-            use_reviewed_card_data, prepared, token,
+            use_reviewed_card_data, prepared, token, lesson_session,
         ))
         self._starting_games.add(task)
         task.add_done_callback(self._starting_games.discard)
@@ -600,6 +608,7 @@ class ServerRuntime:
         use_reviewed_card_data: bool,
         prepared: PreparedSessionRules | None,
         token: str | None,
+        lesson_session: CommanderSession | None = None,
     ) -> tuple[GameService, BinaryIO]:
         card_db = self.card_db
         if use_reviewed_card_data:
@@ -613,13 +622,15 @@ class ServerRuntime:
                 )
             card_db = reviewed
         with _capability_validation_snapshot():
-            session = CommanderSession.create(
-                card_db, spec.decks, first_player=first_player, config=config,
-                prepared_rules=prepared,
-            )
-            # Assemble rule groups before the SQLite write transaction.
+            lesson = lesson_for_room(self.store, room_id=room_id)
+            session = lesson_session
+            if session is None:
+                session = CommanderSession.create(card_db, spec.decks, first_player=first_player,
+                                                  config=config, prepared_rules=prepared)
+                session = fork_lesson(session, lesson, self.settings.game_root)
             session.engine.semantics.card_programs()
             service = _BrowserGameService(session, idempotency=self.idempotency)
+            service.lesson = lesson
             game_id = session.state.game_id
             with ExitStack() as opening:
                 lease = opening.enter_context(self._acquire_game_writer(game_id))
@@ -678,6 +689,8 @@ class ServerRuntime:
             database, game_id, idempotency=self.idempotency, verify_rules=True,
             service_type=_BrowserGameService,
         )
+        if isinstance(service, _BrowserGameService):
+            service.lesson = lesson_for_room(self.store, game_id=game_id)
         if _pause_browser_rules_boundary(service):
             self.records.save(service)
         self.store.update_game_state(
@@ -742,6 +755,12 @@ class ServerRuntime:
                 holds = previous_holds if previous_holds is not None else priority_window_holds_from_record(
                     latest.get(PRIORITY_WINDOW_HOLDS_FIELD, {}), service.session.state.turn_order,
                 )
+                timeline = (self.rewinds.public_state(game_id) or {}).get("timeline_id")
+                try:
+                    match_holds = await asyncio.to_thread(self.priority_policies.restore, game_id, timeline)
+                except (sqlite3.DatabaseError, ValueError) as exc:
+                    raise GameActorUnavailable("Saved priority settings could not be recovered") from exc
+                holds = {**holds, **match_holds}
                 codex_seats = await asyncio.to_thread(self.store.game_codex_seats, game_id)
                 actor = await self.manager.add(
                     service, persistence=self.persistence, publish_command_change=self.hub.notify,
@@ -979,12 +998,9 @@ class ServerRuntime:
         }
 
     def can_restart(self) -> bool:
-        if self._starting_games:
-            return False
-        with self.store._connection() as connection:
-            return connection.execute(
-                "SELECT 1 FROM games WHERE status NOT IN ('paused', 'complete', 'aborted') LIMIT 1"
-            ).fetchone() is None
+        # Running matches have durable checkpoints. Only a room still
+        # constructing its first checkpoint needs to finish before draining.
+        return not self._starting_games
 
     async def close(self) -> None:
         self.game_reconnects.close()
@@ -993,6 +1009,7 @@ class ServerRuntime:
             task.cancel()
         if self._background:
             await asyncio.gather(*self._background, return_exceptions=True)
+        await self.lesson_pool.close()
         await self.room_rules.close()
         if self._starting_games:
             await asyncio.gather(*self._starting_games, return_exceptions=True)
@@ -1153,6 +1170,7 @@ def _register_catalog_routes(app: FastAPI, resolved: ServerSettings) -> None:
         token_art: str | None = Query(default=None, pattern=r"^[0-9a-f]{24}$"),
         fallback: bool = False,
         preview: bool = False,
+        preview_width: Literal["488", "976"] = "488",
     ) -> FileResponse:
         if not re.fullmatch(r"[0-9a-fA-F-]{8,36}", oracle_prefix) and not (oracle_prefix == "token" and token_name):
             raise HTTPException(status_code=404, detail="Unknown card image")
@@ -1160,6 +1178,8 @@ def _register_catalog_routes(app: FastAPI, resolved: ServerSettings) -> None:
             raise HTTPException(status_code=422, detail="Unsupported card image variant")
         images: CardImageCache = request.app.state.images
         load_image = images.get_preview if preview else images.get
+        if preview and preview_width == "976":
+            load_image = partial(images.get_preview, width=976)
         used_default = False
         try:
             printed = CardPrinting.from_dict({
@@ -1261,8 +1281,13 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
             async with runtime_lock:
                 if app.state.runtime is None:
                     runtime = ServerRuntime(resolved)
+                    runtime.room_artwork = RoomArtworkWarmup(runtime.store, app.state.match_artwork)
                     app.state.runtime = runtime
                     runtime.profile_metrics.start()
+                    # A fresh, anonymous session is consumed once. Never delay health
+                    # checks or store a practice game until the player clicks.
+                    if (resolved.static_dir / "index.html").is_file():
+                        runtime.spawn(prepare_first_duel(runtime), name="prepare-first-duel")
                     runtime.spawn(maintain_lobby_leases(runtime.store), name="room-lobby-leases")
                     runtime.spawn(publish_pending_bug_reports(runtime.store), name="player-bug-reports")
                     runtime.spawn(maintain_unused_artwork(artwork_store), name="artwork-retention")
@@ -1406,7 +1431,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
         runtime: ServerRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
         try:
-            room = runtime.store.room(room_id, guest["guest_id"])
+            room = await asyncio.to_thread(runtime.store.room, room_id, guest["guest_id"])
             runtime.room_rules.schedule(room)
             return {"room": runtime.spectator_room_status(room, guest["guest_id"])}
         except (StoreForbidden, StoreNotFound) as exc:
@@ -1499,9 +1524,8 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
     ) -> dict[str, Any]:
         try:
             options = body or RoomStartRequest()
-            start_spec = runtime.store.start_spec(
-                room_id,
-                guest["guest_id"],
+            start_spec = await asyncio.to_thread(
+                runtime.store.start_spec, room_id, guest["guest_id"],
                 use_reviewed_card_data=options.use_reviewed_card_data,
             )
             if start_spec.codex_seats:
@@ -1521,6 +1545,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
                 review_profile=BROWSER_REVIEW_PROFILE,
                 semantic_policy="trusted_only",
                 auto_pass_empty_priority=resolved.auto_pass_empty_priority,
+                realistic_mulligan_guard=False, mulligan_bottom_on_keep_version=1,
                 manual_active_main_phase=True,
                 # Retain every event for the browser's filtered public log.
                 trace_level="debug",
@@ -1556,27 +1581,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
     ) -> dict[str, Any]:
         try:
             guest_id = guest["guest_id"]
-            membership = runtime.store.game_membership(game_id, guest_id)
-            if runtime.delayed_delivery(game_id, guest_id, membership):
-                runtime.warm_delayed_game(game_id)
-                return runtime.spectator_delay.state(game_id)
-            principal = "spectator" if membership["spectator"] else f"pilot:{membership['seat']}"
-            cursor_key = f"network:http:{principal}"
-            if game_id in runtime.resident_commands:
-                capture = await runtime.observe_resident_game(
-                    game_id, _bearer(request) or "", guest_id, membership, cursor_key, full=full,
-                )
-            else:
-                actor = await runtime.actor(game_id)
-                capture = await actor.observe(
-                    principal, full=full, cursor_key=cursor_key,
-                    include_lifecycle=True, include_token_art=True,
-                )
-            game = runtime.describe_game(game_id, guest_id, capture["lifecycle"])
-            if game["spectator"] != membership["spectator"] or game["seat"] != membership["seat"]:
-                raise StoreForbidden("Game membership changed during the observation")
-            art = capture.get("token_art")
-            return {"packet": capture["packet"], "game": game, **({"token_art": art} if art else {})}
+            return await scoped_game_packet(runtime, game_id, guest_id, _bearer(request) or "", full=full)
         except (StoreForbidden, StoreNotFound) as exc:
             raise _translate_store_error(exc) from exc
         except (KeyError, ValueError) as exc:
@@ -1690,37 +1695,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
         except GameLifecycleConflict as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    @app.put("/api/v1/games/{game_id}/priority-holds", dependencies=[Depends(_csrf)])
-    async def update_priority_holds(
-        game_id: str,
-        body: PriorityWindowRequest,
-        request: Request,
-        guest: dict[str, Any] = Depends(_guest),
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        guest_id, token = guest["guest_id"], _bearer(request) or ""
-        try:
-            _, seat = runtime.store.game_access(game_id, guest_id)
-            holds = PriorityWindowHolds(
-                tuple(body.steps), body.preserve_empty, body.resume_turn_after,
-                concede_on_return=body.concede_on_return,
-                seat_steps=tuple((active, tuple(steps)) for active, steps in body.seat_steps.items()),
-            )
-
-            def admit() -> None:
-                if (runtime.store.authenticate(token)["guest_id"] != guest_id
-                        or runtime.store.game_access(game_id, guest_id)[1] != seat):
-                    raise StoreForbidden("The game seat changed")
-
-            actor = await runtime.actor(game_id)
-            await actor.configure_priority_window_holds(seat, holds, admit=admit)
-        except (StoreForbidden, StoreNotFound) as exc:
-            raise _translate_store_error(exc) from exc
-        except GameLifecycleConflict as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        return {"holds": holds.to_dict()}
+    register_priority_hold_routes(app)
 
     @app.post(
         "/api/v1/games/{game_id}/commands",
@@ -1788,8 +1763,10 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
                 raise HTTPException(status_code=404, detail="Unknown API route")
             root = resolved.static_dir.resolve()
             candidate = (root / browser_path).resolve()
-            if candidate != root and root in candidate.parents and candidate.is_file():
+            if candidate != root and root in candidate.parents and candidate.is_file() and candidate != index_path.resolve():
                 return FileResponse(candidate)
-            return FileResponse(index_path)
+            # The static shell contains no user data. Keep the signed browser
+            # payload intact through proxies, including the /tabletop fallback.
+            return FileResponse(index_path, headers={"Cache-Control": "public, no-cache, no-transform"})
 
     return app

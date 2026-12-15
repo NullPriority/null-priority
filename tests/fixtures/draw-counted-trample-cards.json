@@ -3,6 +3,53 @@
   "source": "Pinned Scryfall Oracle and ruling subset",
   "cards": [
     {
+      "oracle_id": "97bb1589-2941-4a75-a5f6-916871e51e9e",
+      "name": "Alandra, Sky Dreamer",
+      "mana_cost": "{2}{U}{U}",
+      "cmc": 4.0,
+      "type_line": "Legendary Creature \u2014 Merfolk Wizard",
+      "oracle_text": "Whenever you draw your second card each turn, create a 2/2 blue Drake creature token with flying.\nWhenever you draw your fifth card each turn, Alandra and Drakes you control each get +X/+X until end of turn, where X is the number of cards in your hand.",
+      "power": "2",
+      "toughness": "4",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-02-09",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {
       "name": "Fists of Flame",
       "oracle_id": "e05abb6b-e9f4-4d9e-ad1e-7805ebc09914",
       "mana_cost": "{1}{R}",
@@ -51,6 +98,24 @@
     }
   ],
   "rulings": [
+    {
+      "oracle_id": "97bb1589-2941-4a75-a5f6-916871e51e9e",
+      "published_at": "2022-12-02",
+      "source": "wotc",
+      "comment": "The same is true for the last ability and the fifth card drawn."
+    },
+    {
+      "oracle_id": "97bb1589-2941-4a75-a5f6-916871e51e9e",
+      "published_at": "2022-12-02",
+      "source": "wotc",
+      "comment": "The first triggered ability can trigger only once each turn. It doesn't matter whether Alandra, Sky Dreamer was on the battlefield when the first card was drawn. If it's not on the battlefield when the second card is drawn, the ability can't trigger at all that turn. It won't trigger when the third or fourth card is drawn."
+    },
+    {
+      "oracle_id": "97bb1589-2941-4a75-a5f6-916871e51e9e",
+      "published_at": "2022-12-02",
+      "source": "wotc",
+      "comment": "The value of X is locked in as the last ability resolves. The bonus it grants won't change after that point, even if the number of cards in your hand does."
+    },
     {
       "oracle_id": "e05abb6b-e9f4-4d9e-ad1e-7805ebc09914",
       "published_at": "2019-06-14",

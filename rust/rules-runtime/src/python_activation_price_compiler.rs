@@ -387,6 +387,115 @@ pub(crate) struct ActivationPriceCompiler;
 #[pymethods]
 impl ActivationPriceCompiler {
     #[staticmethod]
+    fn equip_permission_text(line: &str) -> Option<&'static str> {
+        let normalized = line
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .replace('’', "'")
+            .to_lowercase();
+        match normalized.strip_suffix('.').unwrap_or(&normalized) {
+            "you may activate equip abilities any time you could cast an instant" => {
+                Some("activate_equip_at_instant_any_turn")
+            }
+            "during your turn, you may activate equip abilities any time you could cast an instant"
+            | "as long as it's your turn, you may activate equip abilities any time you could cast an instant" => {
+                Some("activate_equip_at_instant")
+            }
+            "you may pay {0} rather than pay the equip cost of the first equip ability you activate during each of your turns" => {
+                Some("first_equip_zero")
+            }
+            _ => None,
+        }
+    }
+
+    /// CR 117.1b and 702.6a. Timing permissions leave the other Equip restrictions in force.
+    #[staticmethod]
+    fn equip_instant_timing<'py>(
+        host: &Value<'py>,
+        seat: &Value<'py>,
+        source: &Value<'py>,
+        ability: &Value<'py>,
+    ) -> PyResult<bool> {
+        if truth(&ability.getattr("reconfigure")?)?
+            || !Self::activation_matches_cost_scope(host, source, ability, "equip")?
+        {
+            return Ok(false);
+        }
+
+        let permissions = host
+            .py()
+            .import("quorune.semantic_runtime.action_permissions")?;
+        let kind = permissions.getattr("ActionPermissionKind")?;
+        let check = permissions.getattr("controller_has_action_permission")?;
+        let own_turn = seat.eq(host.getattr("state")?.getattr("active_player")?)?;
+        Ok((own_turn
+            && truth(&check.call1((host, seat, kind.getattr("ACTIVATE_EQUIP_AT_INSTANT")?))?)?)
+            || truth(&check.call1((
+                host,
+                seat,
+                kind.getattr("ACTIVATE_EQUIP_AT_INSTANT_ANY_TURN")?,
+            ))?)?)
+    }
+
+    /// CR 119.4 and 702.29a. A fixed life price never offers a mana alternative.
+    #[staticmethod]
+    fn fixed_life_cycling_price(line: &str) -> Option<u8> {
+        match line {
+            "Cycling—Pay 2 life."
+            | "Cycling—Pay 2 life. (Pay 2 life, Discard this card: Draw a card.)" => Some(2),
+            _ => None,
+        }
+    }
+
+    /// CR 107.4e and 702.29a. One colored hybrid symbol, with optional
+    /// matching reminder. The ordinary activation owner expands its two arms.
+    #[staticmethod]
+    fn hybrid_cycling_price(line: &str) -> Option<String> {
+        let body = line.strip_prefix("Cycling ")?;
+        let price = body.split_once(' ').map_or(body, |(price, _)| price);
+        let [b'{', first, b'/', second, b'}'] = price.as_bytes() else {
+            return None;
+        };
+        if first == second || !b"WUBRG".contains(first) || !b"WUBRG".contains(second) {
+            return None;
+        }
+        if body != price && body != format!("{price} ({price}, Discard this card: Draw a card.)") {
+            return None;
+        }
+        Some(price.to_owned())
+    }
+
+    #[staticmethod]
+    fn selected_any_counter_payer(clause: &str) -> Option<&'static str> {
+        let normalized = clause
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_ascii_lowercase();
+        let clause = normalized.strip_prefix("{t}, ").unwrap_or(&normalized);
+        match clause {
+            "remove a counter from a permanent you control" => Some("permanent"),
+            "remove a counter from a nonland permanent you control" => Some("nonland permanent"),
+            "remove a counter from a creature you control" => Some("creature"),
+            _ => None,
+        }
+    }
+
+    #[staticmethod]
+    fn distributed_plus_counter_payer(clause: &str) -> Option<&'static str> {
+        let normalized = clause.to_ascii_lowercase();
+        let payer = normalized
+            .strip_prefix("remove two +1/+1 counters from among ")
+            .or_else(|| normalized.strip_prefix("remove 2 +1/+1 counters from among "))?;
+        match payer {
+            "creatures you control" => Some("creature"),
+            "artifacts you control" => Some("artifact"),
+            _ => None,
+        }
+    }
+
+    #[staticmethod]
     fn modifier_subject<'py>(py: Python<'py>, head: &str) -> Optional<'py> {
         modifier_subject(py, head)
     }

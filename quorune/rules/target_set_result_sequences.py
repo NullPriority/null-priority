@@ -141,6 +141,11 @@ def target_set_result_sequence_runtime_dependencies(program):
     shared_set = len(target_leaves) >= 2 or characteristic_tail or (
         len(effects)>1 and effects[0].get(TAP_TARGET_SET_UNTAP_FIELD) is True)
     if not shared_set and TARGET_SET_SEQUENCE_MECHANIC not in program.coverage:return ()
+    if not effects:
+        from .modal_node_capabilities import entry_mode_result_dependencies
+
+        if branch := entry_mode_result_dependencies(program, TARGET_SET_SEQUENCE_CAPABILITY):
+            return branch
     from ..compiler.program_composition import composed_spell_family_runtime_dependencies
     scoped=composed_spell_family_runtime_dependencies(program,capability=TARGET_SET_SEQUENCE_CAPABILITY,
         mechanic=TARGET_SET_SEQUENCE_MECHANIC)

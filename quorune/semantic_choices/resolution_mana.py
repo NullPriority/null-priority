@@ -77,5 +77,6 @@ def complete_resolution_mana(continuation,response,query):
             raise SemanticChoiceError('Mana allocation must contain exactly the printed amount in colors')
         bundle=value
     return SemanticChoiceCompletion(intents=tuple(AddManaIntent(player=actor,color=color,amount=bundle[color],
-        actor=actor,reason='Fixed resolution mana choice',source_ref=effect['source'])
+        actor=actor,reason='Fixed resolution mana choice',source_ref=effect['source'],
+        spend_restriction=spec.spend_restriction if isinstance(spec, ResolutionManaChoiceSpec) else None)
         for color in colors if bundle.get(color,0)))

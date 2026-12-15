@@ -733,6 +733,14 @@ class CardProgramTrustTests(unittest.TestCase):
             ("modification.cast-cost.untapped-mana-floor.v1", "casting.cost.minimum_mana.untapped_source"),
             component_families,
         )
+        self.assertIn(
+            ("participation.untap-step.choose-type.v1", "participation.untap_step.choose_type"),
+            component_families,
+        )
+        self.assertIn(
+            ("replacement.zone.linked-entry-pair.v4", "replacement.zone.linked_entry_player_pair"),
+            component_families,
+        )
         self.assertIn(("prevention.damage.half_rounded_up.v1", "prevention.damage.fixed"), component_families)
         self.assertIn(
             ("participation.draw-step.command-emblem.v1", "participation.draw_step.command_emblem"),
@@ -966,6 +974,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "continuous.ability.battlefield_cascade_grant",
                 "continuous.ability.battlefield_ripple_grant",
                 "continuous.ability.nontoken_riot_grant",
+                "continuous.ability.other_spider_riot_grant",
                 "continuous.ability.conditional_stack_cascade",
                 "continuous.command_spell_storm",
                 "continuous.ability.conditional_flash",
@@ -999,6 +1008,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "casting.miracle.trigger",
                 "modification.activation.loyalty-cost",
                 "prevention.damage.all",
+                "prevention.damage.controller-twice-mill",
                 "prevention.damage.static-self-triggered-reflection",
                 "prevention.damage.static-source-incarnation-counter",
                 "prevention.damage.other-controlled-creature-counters",
@@ -1009,6 +1019,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "participation.untap_step.static",
                 "participation.turn_step.skip",
                 "untap.phasing.keyword",
+                "participation.untap_step.choose_type",
                 "participation.untap_step.fixed_selection_limit",
                 "permission.action.static",
                 "permission.action.library-search-control",
@@ -1055,6 +1066,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "replacement.zone.entry_control_opponent",
                 "replacement.zone.linked_entry_opponent",
                 "replacement.zone.linked_entry_player",
+                "replacement.zone.linked_entry_player_pair",
                 "replacement.zone.counted_entry_opponent",
                 "replacement.zone.entry_color_exclusion",
                 "replacement.zone.entry_copy",
@@ -1080,6 +1092,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "replacement.zone.sunburst",
                 "rule.cast.static",
                 "rule.zone.battlefield-entry-prohibition",
+                "rule.attachment.face-up-prohibition",
                 "rule.player.static_match_outcome_restriction",
                 "rule.stack.split_second",
                 "rule.cleanup.no_maximum_hand_size",

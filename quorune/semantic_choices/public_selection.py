@@ -6,7 +6,9 @@ from typing import Any, Mapping
 from ..replacement.immutable import FrozenMap
 from ..counter_placement_targets import (
     CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD, CONTROLLED_CREATURE_COUNTER_SNAPSHOTS,
-    CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION, CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
+    CONTROLLED_CREATURE_SHIELD_COUNTER_CHOICE_VERSION, CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION,
+    CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
+    OPTIONAL_TWO_COUNTERS_VERSION,
     OPPONENT_CREATURE_COUNTER_CHOICE_VERSION,
     controlled_creature_counter_choice_dependencies,
 )
@@ -121,6 +123,9 @@ def _check_controlled_creature_choice(effect, rows, actor):
             and CONTROLLED_CREATURE_PROTECTION_FIELD not in effect):
         return
     snapshots = effect.get(CONTROLLED_CREATURE_COUNTER_SNAPSHOTS)
+    if (not rows and effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == OPTIONAL_TWO_COUNTERS_VERSION
+            and isinstance(snapshots, Mapping)):
+        return
     if len(rows) != 1 or not isinstance(snapshots, Mapping):
         raise SemanticChoiceError("The selected creature's original incarnation is unavailable")
     row = rows[0]
@@ -479,10 +484,9 @@ def _eligible_public_choice_refs(effect, context):
         if effect.get("player") != context.actor:
             raise SemanticChoiceError("The opponent counter choice actor changed")
         refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "deathtouch", 1))
-    if effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION:
-        refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "vigilance", 1))
-    if effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION:
-        refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "+1/+1", 2))
+    fixed_counter = _controlled_creature_fixed_counter(effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD))
+    if fixed_counter is not None:
+        refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, *fixed_counter))
     resolved_player = context.actor if opponent else None
     return refs, redirection_incarnations, resolved_player
 
@@ -627,7 +631,8 @@ def _complete_selected_public_objects(query, continuation, response, effect) -> 
     followup = (_owned_public_object_followup(continuation, query, actor, selected, rows)
                 or die_damage_spare_followup(continuation, query, actor, selected, rows))
     intents: list[Any] = []
-    for raw in (() if followup else effect.get("then", ())):
+    declined = not selected and effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == OPTIONAL_TWO_COUNTERS_VERSION
+    for raw in (() if followup or declined else effect.get("then", ())):
         if not isinstance(raw, Mapping):
             raise SemanticChoiceError("Object-choice continuation is malformed")
         next_effect = dict(raw)
@@ -755,17 +760,27 @@ def _damage_redirection_followup(continuation, query, actor, rows):
     },)
 
 
+def _controlled_creature_fixed_counter(version):
+    if version not in (OPTIONAL_TWO_COUNTERS_VERSION, CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
+                       CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION, CONTROLLED_CREATURE_SHIELD_COUNTER_CHOICE_VERSION):
+        return None
+    from _quorune_rules_native import native_controlled_creature_fixed_counter
+
+    return native_controlled_creature_fixed_counter(version)
+
+
 def _owned_public_object_followup(continuation, query, actor, selected, rows):
     effect = continuation.effect
     if DAMAGE_REDIRECTION_CHOICE in effect:
         return _damage_redirection_followup(continuation, query, actor, rows)
     version = effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD)
     protection = CONTROLLED_CREATURE_PROTECTION_FIELD in effect
-    if not protection and version not in {COUNTER_KEYWORDS_VERSION, CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
-                       CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION}:
+    fixed_counter = _controlled_creature_fixed_counter(version)
+    if not protection and version != COUNTER_KEYWORDS_VERSION and fixed_counter is None:
         return ()
     stack = query.stack_object(continuation.stack_ref)
-    if stack is None or stack.controller != actor or actor not in query.active_seats or len(selected) != 1:
+    declined = not selected and version == OPTIONAL_TWO_COUNTERS_VERSION
+    if stack is None or stack.controller != actor or actor not in query.active_seats or (not declined and len(selected) != 1):
         raise SemanticChoiceError("The resolving controller must choose one controlled creature")
     transient = {"_choice_actor", "_legal_refs", "_minimum", "_maximum", "_stack_label",
                  CONTROLLED_CREATURE_COUNTER_SNAPSHOTS}
@@ -777,14 +792,14 @@ def _owned_public_object_followup(continuation, query, actor, selected, rows):
         controlled_creature_counter_choice_dependencies(instruction)
     except (ValueError, TypeError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    if version == CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION:
-        if not query.counter_placement_allowed(selected[0], "vigilance", 1):
-            raise SemanticChoiceError("The selected creature can no longer receive its vigilance counter")
-        return ({"op": "place_counters", "card": selected[0], "counter": "vigilance", "amount": 1, "source": "$source"},)
-    if version == CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION:
-        if not query.counter_placement_allowed(selected[0], "+1/+1", 2):
-            raise SemanticChoiceError("The selected creature can no longer receive its +1/+1 counters")
-        return ({"op": "place_counters", "card": selected[0], "counter": "+1/+1", "amount": 2, "source": "$source"},)
+    if declined:
+        return ()
+    if fixed_counter is not None:
+        counter, amount = fixed_counter
+        if not query.counter_placement_allowed(selected[0], counter, amount):
+            suffix = "" if amount == 1 else "s"
+            raise SemanticChoiceError(f"The selected creature can no longer receive its {counter} counter{suffix}")
+        return ({"op": "place_counters", "card": selected[0], "counter": counter, "amount": amount, "source": "$source"},)
     return controlled_counter_keywords_results(selected[0])
 
 

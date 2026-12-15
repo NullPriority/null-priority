@@ -408,12 +408,14 @@ class FixedCounterPlacementCompilerTests(unittest.TestCase):
 
     def test_unrepresented_activation_restriction_tails_remain_residual(self):
         promoted = {
+            "Activate only during any upkeep step.",
             "Activate only if this creature entered this turn.",
             "Activate only as a sorcery and only if you've cast a spell this turn.",
             "Activate only if an opponent gained life this turn and only once each turn.",
         }
         variants = (
             "Activate only during any upkeep step.",
+            "Activate only during the first upkeep step of your turn.",
             "Activate only once per game.",
             "Activate only during the declare blockers step.",
             "Activate only if this creature entered this turn.",

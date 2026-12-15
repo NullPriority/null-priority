@@ -92,6 +92,70 @@ class TargetedOpponentLibraryTopExileTests(InheritedNativeFixture, unittest.Test
         self.assertNotIn(f"play-land:{current.ref}", self.offers(game))
         self.replay(game, load=True)
 
+    def test_bloodsoaked_insight_grants_only_its_three_committed_exiles_to_the_caster(self):
+        from quorune.opponent_library_exile import PLAY_PERMISSIONS_FIELD, current_opponent_library_exile_play_permission
+
+        game = self.session(763372218)
+        source = self.add(game.engine, "Bloodsoaked Insight // Sanguine Morass", zone="hand")
+        outside = self.add(game.engine, "Lightning Bolt", seat="B", zone="library", ref="outside-bloodsoaked-prefix")
+        creature = self.add(game.engine, "Grizzly Bears", seat="B", zone="library", ref="bloodsoaked-creature")
+        land = self.add(game.engine, "Forest", seat="B", zone="library", ref="bloodsoaked-land")
+        bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="library", ref="bloodsoaked-bolt")
+        for card in (outside, creature, land, bolt):
+            card.revealed_to = []
+            card.known_to = []
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 6, "B": 2})
+        self.checkpoint(game)
+        action = self.action(game, "A", source)
+        self.reject(game, "A", {"action_id": action["id"], "targets": ["A"], "pay": "auto"})
+        self.cast(game, "A", source, ["B"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(outside.object_id, game.state.players["B"].zones["library"][-1])
+        for card in (creature, land, bolt):
+            current = game.state.cards[card.object_id]
+            self.assertEqual(("exile", "B", False), (current.zone, current.owner, current.face_down))
+            self.assertEqual({"A": {"schema_version": 1, "logical_object_id": current.logical_object_id,
+                                     "expires_at_turns_begun": game.state.players["A"].turns_begun + 1}},
+                             current.annotations[PLAY_PERMISSIONS_FIELD])
+            for unauthorized in "BCD":
+                self.assertIsNone(current_opponent_library_exile_play_permission(game.state, unauthorized, current))
+        for viewer in "ABCD":
+            rendered = json.dumps(game.packet("pilot:" + viewer, full=True))
+            self.assertNotIn(outside.ref, rendered)
+            for card in (creature, land, bolt):
+                self.assertIn(card.ref, rendered)
+        game = self.replay(game, load=True)
+        self.assertEqual(0, game.state.players["A"].mana_pool["R"])
+        self.assertGreaterEqual(game.state.players["A"].mana_pool["C"], 1)
+        self.cast(game, "A", bolt, ["D"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(37, game.state.players["D"].life)
+        played = game.act("pilot:A", {"action_id": "play-land:" + land.ref})
+        self.assertTrue(played.ok, played.summary)
+        self.assertEqual(("B", "A", "battlefield"), (game.state.cards[land.object_id].owner,
+                         game.state.cards[land.object_id].controller, game.state.cards[land.object_id].zone))
+        self.replay(game, load=True)
+
+    def test_bloodsoaked_insight_preserves_both_faces_and_the_closed_any_type_permission(self):
+        from quorune.opponent_library_top_model import OPPONENT_NEXT_TURN_TOP_EXILE_CAPABILITY, opponent_next_turn_top_exile_effect
+
+        card = self.db.lookup("Bloodsoaked Insight // Sanguine Morass", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        front, back = ir.faces
+        self.assertEqual("Sanguine Morass", back.face_id)
+        spell, = (node for node in front.nodes if node.kind == "spell_ability")
+        self.assertEqual((opponent_next_turn_top_exile_effect(),), tuple(spell.effects))
+        self.assertIn(OPPONENT_NEXT_TURN_TOP_EXILE_CAPABILITY, spell.capability_dependencies)
+        for old, nearby in (("top three", "top four"), ("next turn", "turn"), ("of any type", "of any color")):
+            text = card.faces[0]["oracle_text"].replace(old, nearby)
+            changed = replace(card, faces=({**card.faces[0], "oracle_text": text}, card.faces[1]),
+                              oracle_text=card.oracle_text.replace(old, nearby))
+            self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
+
     def test_actual_kanzashi_grants_only_the_controller_the_normal_land_play(self):
         game = self.session(76337002)
         source = self.add(game.engine, "Ornate Kanzashi")
