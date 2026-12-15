@@ -21716,7 +21716,7 @@
           "module": "quorune.compiler.activated_mana_nodes"
         }
       ],
-      "internal_edges": 32383,
+      "internal_edges": 32385,
       "modules": [
         {
           "fan_in": 19,
@@ -22145,7 +22145,7 @@
         },
         {
           "fan_in": 1,
-          "fan_out": 9,
+          "fan_out": 10,
           "module": "quorune.card_inspection_projection"
         },
         {
@@ -29179,7 +29179,7 @@
           "module": "quorune.linked_ability_exile_model"
         },
         {
-          "fan_in": 32,
+          "fan_in": 33,
           "fan_out": 15,
           "module": "quorune.linked_ability_exile_state"
         },
@@ -41315,7 +41315,7 @@
         },
         {
           "fan_in": 8,
-          "fan_out": 7,
+          "fan_out": 8,
           "module": "server.community_games"
         },
         {
@@ -41574,7 +41574,7 @@
           "module": "server.permissions"
         },
         {
-          "fan_in": 5,
+          "fan_in": 6,
           "fan_out": 5,
           "module": "server.practice"
         },
@@ -42156,7 +42156,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 729934,
+      "logical_lines": 729975,
       "methods": {
         "dunder": 1597,
         "private": 1505,
@@ -43071,8 +43071,8 @@
           "file": "quorune/mana.py",
           "functions_and_methods": 40,
           "language": "python",
-          "logical_lines": 878,
-          "physical_lines": 1010
+          "logical_lines": 887,
+          "physical_lines": 1022
         },
         {
           "file": "quorune/compiler/typed_token_ability_nodes.py",
@@ -44314,6 +44314,13 @@
           "physical_lines": 551
         },
         {
+          "file": "web/src/tabletop/scene/boardLayout.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 493,
+          "physical_lines": 566
+        },
+        {
           "file": "quorune/cost_payments.py",
           "functions_and_methods": 27,
           "language": "python",
@@ -44461,11 +44468,11 @@
           "physical_lines": 518
         },
         {
-          "file": "web/src/tabletop/scene/boardLayout.ts",
+          "file": "web/src/tabletop/scene/BoardCanvas.tsx",
           "functions_and_methods": null,
           "language": "web",
-          "logical_lines": 478,
-          "physical_lines": 549
+          "logical_lines": 477,
+          "physical_lines": 508
         },
         {
           "file": "quorune/semantic_runtime/fixed_characteristic_settings.py",
@@ -44473,13 +44480,6 @@
           "language": "python",
           "logical_lines": 474,
           "physical_lines": 539
-        },
-        {
-          "file": "web/src/tabletop/scene/BoardCanvas.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 474,
-          "physical_lines": 505
         },
         {
           "file": "quorune/aura/decisions.py",
@@ -45700,6 +45700,13 @@
           "physical_lines": 353
         },
         {
+          "file": "quorune/card_inspection_projection.py",
+          "functions_and_methods": 12,
+          "language": "python",
+          "logical_lines": 317,
+          "physical_lines": 355
+        },
+        {
           "file": "quorune/rules/airbend.py",
           "functions_and_methods": 28,
           "language": "python",
@@ -45726,13 +45733,6 @@
           "language": "web",
           "logical_lines": 315,
           "physical_lines": 329
-        },
-        {
-          "file": "quorune/card_inspection_projection.py",
-          "functions_and_methods": 12,
-          "language": "python",
-          "logical_lines": 314,
-          "physical_lines": 351
         },
         {
           "file": "quorune/entry_copy.py",
@@ -46659,13 +46659,6 @@
           "physical_lines": 280
         },
         {
-          "file": "quorune/mana_source_discovery.py",
-          "functions_and_methods": 17,
-          "language": "python",
-          "logical_lines": 259,
-          "physical_lines": 306
-        },
-        {
           "file": "quorune/reusable_pieces/interactions.py",
           "functions_and_methods": 3,
           "language": "python",
@@ -46734,6 +46727,13 @@
           "language": "python",
           "logical_lines": 256,
           "physical_lines": 295
+        },
+        {
+          "file": "quorune/mana_source_discovery.py",
+          "functions_and_methods": 17,
+          "language": "python",
+          "logical_lines": 256,
+          "physical_lines": 305
         },
         {
           "file": "quorune/rules/counter_target_set_shapes.py",
@@ -46818,6 +46818,13 @@
           "language": "python",
           "logical_lines": 253,
           "physical_lines": 280
+        },
+        {
+          "file": "quorune/linked_ability_exile_state.py",
+          "functions_and_methods": 16,
+          "language": "python",
+          "logical_lines": 253,
+          "physical_lines": 297
         },
         {
           "file": "quorune/rules/library_result_capability_shapes.py",
@@ -47000,13 +47007,6 @@
           "language": "python",
           "logical_lines": 243,
           "physical_lines": 276
-        },
-        {
-          "file": "quorune/linked_ability_exile_state.py",
-          "functions_and_methods": 15,
-          "language": "python",
-          "logical_lines": 243,
-          "physical_lines": 285
         },
         {
           "file": "quorune/semantic_choices/damage_prevention.py",
@@ -48304,6 +48304,13 @@
           "physical_lines": 238
         },
         {
+          "file": "server/community_games.py",
+          "functions_and_methods": 17,
+          "language": "python",
+          "logical_lines": 198,
+          "physical_lines": 332
+        },
+        {
           "file": "quorune/ability_fragment_primitives.py",
           "functions_and_methods": 18,
           "language": "python",
@@ -48344,13 +48351,6 @@
           "language": "python",
           "logical_lines": 197,
           "physical_lines": 228
-        },
-        {
-          "file": "server/community_games.py",
-          "functions_and_methods": 17,
-          "language": "python",
-          "logical_lines": 197,
-          "physical_lines": 326
         },
         {
           "file": "web/src/table/inspection/MergedRules.tsx",
@@ -48430,6 +48430,13 @@
           "physical_lines": 231
         },
         {
+          "file": "server/practice.py",
+          "functions_and_methods": 14,
+          "language": "python",
+          "logical_lines": 195,
+          "physical_lines": 326
+        },
+        {
           "file": "web/src/tabletop/scene/FigureStudio.tsx",
           "functions_and_methods": null,
           "language": "web",
@@ -48463,13 +48470,6 @@
           "language": "python",
           "logical_lines": 194,
           "physical_lines": 235
-        },
-        {
-          "file": "server/practice.py",
-          "functions_and_methods": 14,
-          "language": "python",
-          "logical_lines": 194,
-          "physical_lines": 323
         },
         {
           "file": "web/src/tabletop/LibraryResults.tsx",
@@ -51370,6 +51370,13 @@
           "physical_lines": 159
         },
         {
+          "file": "web/src/tabletop/battlefieldLayout.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 138,
+          "physical_lines": 151
+        },
+        {
           "file": "quorune/compiler/optional_source_damage_templates.py",
           "functions_and_methods": 3,
           "language": "python",
@@ -51550,13 +51557,6 @@
           "language": "web",
           "logical_lines": 136,
           "physical_lines": 143
-        },
-        {
-          "file": "web/src/tabletop/battlefieldLayout.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 136,
-          "physical_lines": 149
         },
         {
           "file": "web/src/useLoopPlayback.ts",
@@ -74670,7 +74670,7 @@
           "physical_lines": 1894
         }
       ],
-      "physical_lines": 829712,
+      "physical_lines": 829770,
       "python_file_count": 4008,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -74688,7 +74688,7 @@
           "web/src"
         ]
       },
-      "top_level_functions": 22594,
+      "top_level_functions": 22595,
       "web_file_count": 579
     },
     "runtime_oracle_text_access": {
@@ -132404,7 +132404,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "2094484aa6d4412956510e0e308479b4e125ccafee5bb6eacac74a6636cd2553",
+      "fingerprint": "c6c497c48094bff88bd30d23b030bb59c06e8091531c9e8ea6812d2bbdf57d3c",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -133231,7 +133231,7 @@
   },
   "tests": {
     "browser": {
-      "node_unit_cases": 255,
+      "node_unit_cases": 256,
       "playwright_e2e_journeys": 468
     },
     "mutation_testing": {
@@ -133263,8 +133263,8 @@
       "named_deterministic_fuzz_cases": 1
     },
     "python": {
-      "conventional_ast_cases": 25553,
-      "discovered_total": 28862,
+      "conventional_ast_cases": 25554,
+      "discovered_total": 28863,
       "generated_rule_conformance_cases": 3309,
       "named_cross_cutting_counts": {
         "compiler_named": 532,
