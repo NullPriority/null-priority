@@ -5485,6 +5485,51 @@ class ServerApplicationTests(unittest.TestCase):
                 for other, player in packet["state"]["players"].items():
                     self.assertEqual(other == seat, "hand" in player)
 
+    def test_admin_dashboard_scopes_activity_and_deduplicates_token_totals(self):
+        from server.admin_dashboard import note_presence, record_usage
+
+        owner, _ = self.guest("Dashboard reader")
+        headers = self.auth(owner)
+        store = self.client.app.state.runtime.store
+        actor = store.authenticate(owner)["guest_id"]
+        path = "/api/v1/admin/dashboard"
+        self.assertEqual(403, self.client.get(path, headers=headers).status_code)
+        with store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?,?,?)",
+                       ("operations", "Operations", '["admin.manage_roles"]'))
+            db.execute("INSERT INTO access_grants(guest_id,role_id) VALUES (?,?)", (actor, "operations"))
+        self.assertEqual(403, self.client.get(path, headers=headers).status_code)
+        with store._connection(write=True) as db:
+            db.execute("UPDATE access_roles SET permissions_json=? WHERE role_id='operations'",
+                       ('["admin.manage_roles","account.read"]',))
+        settings = dict(kind="review", model="fixture-model", effort="high", fast=False)
+        for total in (40, 40, 60):
+            record_usage(store, None, "private-thread", {"totalTokens": total, "cachedInputTokens": 30,
+                         "outputTokens": 5}, 14, **settings)
+        self.assertFalse(record_usage(store, None, "private-thread", {"totalTokens": 60}, 0,
+                                      historical=True, **settings))
+        record_usage(store, None, "private-primer", {"totalTokens": 123}, 0, historical=True,
+                     reports=None, kind="primer", model="other", effort="low", fast=None)
+        response = self.client.get(path, headers=headers)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("private, no-store", response.headers["cache-control"])
+        data = response.json()
+        self.assertNotIn("private-thread", response.text)
+        self.assertNotIn(actor, response.text)
+        rows = {r["kind"]: r for r in data["ai_activity"]}
+        self.assertEqual((60, 30, 2, "high"), tuple(rows["review"][k] for k in
+                         ("measured_tokens", "uncached_tokens", "measured_calls", "reasoning_effort")))
+        self.assertIsNone(rows["primer"]["uncached_tokens"])
+        self.assertIsNone(rows["primer"]["ultrafast"])
+        user = next(r for r in data["users"] if r["name"] == "Dashboard reader")
+        self.assertTrue(user["online"])
+        self.assertTrue(user["last_login"])
+        with store._connection(write=True) as db:
+            db.execute("UPDATE dashboard_activity SET last_seen=? WHERE guest_id=?", ("2001-01-01", actor))
+        self.assertEqual(0, self.client.get(path, headers=headers).json()["totals"]["online"])
+        note_presence(store, actor)
+        self.assertEqual(1, self.client.get(path, headers=headers).json()["totals"]["online"])
+
     def test_performance_profiles_capture_real_commands_and_require_administration(self):
         import time
 

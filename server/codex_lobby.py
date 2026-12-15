@@ -89,7 +89,10 @@ class CodexLobby:
         if settings and settings.pairing_key:
             from .codex_pilot_provider import CodexPilotProvider
 
+            from functools import partial
+            from .admin_dashboard import meter
             self.provider = CodexPilotProvider(settings.binary, project_parent=settings.project_parent)
+            self.provider.usage_sink = partial(meter, store)
         self._catalog: list[dict[str, Any]] = []
         self._catalog_until = 0.0
         self._catalog_lock = asyncio.Lock()

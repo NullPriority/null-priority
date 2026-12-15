@@ -715,6 +715,8 @@ def register_room_presence_routes(app: FastAPI) -> None:
 
     @router.post("/me/presence", dependencies=write)
     async def presence(body: _Presence, guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
+        from .admin_dashboard import note_presence
+        await asyncio.to_thread(note_presence, runtime.store, guest["guest_id"])
         return _private(await asyncio.to_thread(_presence, runtime.store, guest["guest_id"], body))
 
     @router.get("/rooms/{room_id}/online-players")

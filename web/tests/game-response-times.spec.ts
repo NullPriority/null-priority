@@ -152,3 +152,74 @@ test("@browser-lifecycle only administrators can open game performance and drill
   await perf.getByRole("combobox", { name: "Game", exact: true }).selectOption(historical);
   await expect(perf.getByText("This game has no captured performance data.")).toBeVisible();
 });
+
+test("@browser-lifecycle dashboard restricts access and compares measured and estimated usage", async ({ page }) => {
+  const guest = { guest_id: "f".repeat(32), display_name: "Site operator", expires_at: "2099-01-01" };
+  const at = "2026-12-10T11:45:00Z";
+  let granted = false, requests = 0;
+  const measured = { estimated_tokens: 0, measured_tokens: 600, uncached_tokens: 200,
+    cached_input_tokens: 400, output_tokens: 30, measured_calls: 4, tokens_per_turn: 60 };
+  await page.route("**/api/v1/**", route => {
+    const send = (json: object) => route.fulfill({json});
+    switch (new URL(route.request().url()).pathname) {
+      case "/api/v1/system": return send({card_data:{ready:true}});
+      case "/api/v1/me": return send({guest});
+      case "/api/v1/me/permissions": return send({permissions: granted ? ["account.read","admin.manage_roles"] : ["account.read"], has_match_roles:false});
+      case "/api/v1/admin/dashboard":
+        requests++;
+        if (requests === 2) return route.fulfill({status:403,json:{}});
+        return send({as_of:at,online_window_seconds:90,
+          totals:{accounts:2,online:1,active:1,paused:0,lobbies:1,completed_24h:2,aborted_24h:0},
+          users:[{name:"Ellis",last_login:at,last_seen:at,online:true},{name:"Jordan",last_login:null,last_seen:null,online:false}],
+          games:[{id:"livegame",format:"Commander",seats:4,status:"active",revision:30,updated_at:at,ai_seats:3}],
+          lobbies:[{id:"lobby",host:"Friends",format:"Duel",visibility:"invite",occupied:1,seats:2,created_at:at}],
+          benchmark:"Sample benchmark",
+          ai_activity:[
+            {...measured,kind:"game",game_id:"ready",seat:"D",label:"Pilot D",at,model:"Astra",reasoning_effort:"high",ultrafast:true,matched:true,uncached_tokens:null,cached_input_tokens:null,output_tokens:null,measured_calls:null},
+            {...measured,kind:"primer",game_id:null,seat:null,label:"Old primer",at:"2026-11-05T12:00:00Z",model:"",reasoning_effort:"",ultrafast:null,matched:false,measured_tokens:null,uncached_tokens:null,estimated_tokens:700},
+            {...measured,kind:"review",game_id:null,seat:null,label:"Deck check",at,model:"Sol",reasoning_effort:"low",ultrafast:false,matched:true},
+          ],
+          usage:[{...measured, game_id:"ready",ended_at:at,turns:10,seats:[{...measured,seat:"D",calls:5,threads:2,model:"Codex model",reasoning_effort:"high",ultrafast:true}]},
+            {...measured,game_id:"older",ended_at:at,turns:10,measured_tokens:null,uncached_tokens:null,estimated_tokens:700,tokens_per_turn:70,seats:[]}]});
+      default: return send({decks:[],preferences:{}});
+    }
+  });
+  await page.goto("/#/admin/dashboard");
+  await expect(page.getByText("You don’t have access to dashboard.")).toBeVisible();
+  expect(requests).toBe(0);
+  granted = true;
+  await page.reload();
+  const monitor = page.getByRole("region",{name:"Dashboard",exact:true});
+  await expect(monitor.getByText("Ellis")).toBeVisible();
+  await monitor.getByLabel("Online only").check();
+  await expect(monitor.getByText("Jordan")).toHaveCount(0);
+  await expect(monitor.getByText("Estimated 700",{exact:false})).toHaveCount(0);
+  await page.getByRole("link",{name:"Token usage",exact:true}).click();
+  const usage = page.getByRole("region",{name:"Token usage",exact:true});
+  await expect(usage.getByRole("region",{name:"Player presence"})).toHaveCount(0);
+  for (const category of ["Game pilots","Primers","Deck reviews"]) {
+    await expect(usage.getByRole("figure",{name:category+" by active day"})).toBeVisible();
+  }
+  await expect(usage.getByRole("figure",{name:"Tokens per review"})).toBeVisible();
+  await expect(usage.getByRole("figure",{name:"Tokens per primer"})).toBeVisible();
+  await expect(usage.getByText("Estimated 700",{exact:false})).toBeVisible();
+  await usage.locator("summary").filter({hasText:"Measured 600"}).press("Enter");
+  await expect(usage.getByText("Codex model")).toBeVisible();
+  await expect(usage.getByRole("cell",{name:"200",exact:true})).toHaveCount(2);
+  await usage.getByLabel("Activity type").selectOption("primer");
+  await expect(usage.locator(".monitor-activity")).toHaveCount(1);
+  await usage.locator(".monitor-activity summary").press("Enter");
+  await expect(usage.getByText("Unmatched", {exact:true})).toBeVisible();
+  await expect(usage.locator(".monitor-activity").getByText("Unknown",{exact:true})).toHaveCount(3);
+  await usage.getByLabel("Activity period").selectOption("7");
+  await expect(usage.getByText("No matching activity.")).toBeVisible();
+  await usage.getByLabel("Activity type").selectOption("game");
+  await usage.locator(".monitor-activity summary").click();
+  await expect(usage.locator(".monitor-activity").getByText("On",{exact:true})).toBeVisible();
+  await expect(usage.locator(".monitor-activity").getByText("Unknown",{exact:true})).toHaveCount(4);
+  await page.setViewportSize({width:390,height:790});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await usage.getByRole("button",{name:"Refresh"}).click();
+  await expect(usage.getByRole("alert")).toBeVisible();
+  await expect(usage.getByText("Codex model")).toHaveCount(0);
+});

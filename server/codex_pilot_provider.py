@@ -315,13 +315,21 @@ def _open_thread(
 
 
 def _completed_text(
-    app: _AppServer, early: list[dict], thread_id: str, turn_id: str, *, require_frame: bool = False,
+    app: _AppServer, early: list[dict], thread_id: str, turn_id: str, *, require_frame: bool = False, usage=None,
 ) -> tuple[str, bool]:
     final = None
     legacy_final = None
     compacted = False
     for event in _events(app, early):
         method = event.get("method")
+        if method == "thread/tokenUsage/updated" and usage is not None:
+            meta = event.get("params")
+            if (isinstance(meta, dict) and meta.get("threadId") == thread_id and meta.get("turnId") == turn_id
+                    and isinstance(meta.get("tokenUsage"), dict)):
+                total = meta["tokenUsage"].get("total")
+                if isinstance(total, dict):
+                    usage.update(total)
+            continue
         if method == "thread/compacted":
             if _object(event.get("params")).get("threadId") != thread_id:
                 raise CodexPilotProviderError("Codex compacted a different pilot thread.")
@@ -423,6 +431,7 @@ class CodexPilotProvider:
             raise CodexPilotProviderError("Configure the absolute path to the Codex Desktop executable.")
         if project_parent is not None and not project_parent.is_absolute():
             raise CodexPilotProviderError("Configure an absolute parent for the Codex pilot project.")
+        self.usage_sink = None
         self.binary = binary
         self.project_dir = (project_parent or Path.home()) / "Null Priority Pilots"
         self.slots = BoundedSemaphore(2)
@@ -606,8 +615,18 @@ class CodexPilotProvider:
                         "input": [{"type": "text", "text": decision_text, "text_elements": []}], "outputSchema": schema,
                     }, events=early)
                     turn_id = _identifier(_object(started.get("turn")).get("id"))
-                with _at_stage("turn/completed"):
-                    text, compacted = _completed_text(app, early, identity, turn_id, require_frame=use_warm_prompt)
+                usage = {}
+                text = ""
+                try:
+                    with _at_stage("turn/completed"):
+                        text, compacted = _completed_text(app, early, identity, turn_id,
+                                                         require_frame=use_warm_prompt, usage=usage)
+                finally:
+                    kind = "game" if conversation else "primer" if "markdown" in fields else "review"
+                    if self.usage_sink and (conversation or deck_task and ("markdown" in fields or "review" in fields)):
+                        size = sum(len(value.encode("utf-8")) for value in (decision_text, text, json.dumps(schema)))
+                        self.usage_sink(conversation, identity, usage, (size + 3) // 4, model=model,
+                                        effort=reasoning_effort, fast=ultrafast, kind=kind)
                 with _at_stage("response"):
                     response = _structured_response(text, fields, max_bytes=_DECK_FINAL_LIMIT if deck_task else _FINAL_LIMIT)
                 if conversation is not None and not compacted and turns + 1 < _MAX_WORKER_TURNS:

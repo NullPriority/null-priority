@@ -78,6 +78,35 @@ class CodexPilotProviderTests(unittest.TestCase):
         return self.provider.choose(**{"prompt": "fixture", "schema": _SCHEMA, "model": "test-model",
                                        "reasoning_effort": "high", "ultrafast": False, "thread_id": None, **kwargs})
 
+    def test_pilot_import_requires_unique_card_evidence_and_counts_repeated_reports_once(self):
+        from scripts.import_pilot_usage import identify, match_game, totals
+
+        when = "2026-01-01T01:00:00+00:00"
+        row = dict(id=_THREAD, model="test", tokens_used=10)
+        path = self.work / "game"
+        game = dict(path=path, model="test", seat="D", thread_id=None,
+                    created_at="2026-01-01T00:00:00", updated_at="2026-01-01T02:00:00")
+        data = {"seat": "D", "game": {"players": {"D": {"cmd": [
+            {"id": "D01", "cid": "12345678"}, {"id": "D02", "cid": "87654321"}]}}}}
+        cache = {path: {"D01": "12345678-extra", "D02": "87654321-extra"}}
+        self.assertIsNone(match_game(row, [game, game], when, data, cache))
+        self.assertEqual(game, match_game(row, [game], when, data, cache))
+        self.assertIsNone(identify("Some unrelated review"))
+        file = self.work / "sessions" / ("rollout-test-" + _THREAD + ".jsonl")
+        file.parent.mkdir()
+        event = '{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":10}}}}'
+        file.write_text((event + "\n") * 2, encoding="utf-8")
+        self.assertEqual(1, totals(dict(row, rollout_path=str(file)), self.work)[1])
+
+    def test_usage_sink_receives_only_matched_turn_totals_and_settings(self):
+        sink = self.provider.usage_sink = Mock()
+        self.use(extra_event={"method": "thread/tokenUsage/updated", "params": {
+            "threadId": _THREAD, "turnId": _TURN, "tokenUsage": {"total": {"totalTokens": 71}}}})
+        self.choose(conversation=("game", "B", 0))
+        self.assertEqual({"totalTokens": 71}, sink.call_args.args[2])
+        self.assertEqual("high", sink.call_args.kwargs["effort"])
+        self.assertEqual("game", sink.call_args.kwargs["kind"])
+
     def test_legacy_constructor_uses_one_stable_project_under_the_operator_home(self):
         with patch.object(owner.Path, "home", return_value=self.work):
             first = owner.CodexPilotProvider(self.provider.binary)
