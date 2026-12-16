@@ -5515,49 +5515,61 @@
         {
           "classification": "compiler_binding",
           "file": "quorune/compiler/unlock_frontier.py",
-          "flow_id": "card-identity-flow:b2810fc07ca29329f5ea",
-          "line": 908,
+          "flow_id": "card-identity-flow:3986a25300111b956522",
+          "line": 919,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "attribute",
-          "source_line": 908,
-          "symbol": "build_card_unlock_frontier"
+          "source_line": 919,
+          "symbol": "CardUnlockFrontierCollector.observe"
+        },
+        {
+          "classification": "compiler_binding",
+          "file": "quorune/compiler/unlock_frontier.py",
+          "flow_id": "card-identity-flow:875219fc278b2132d0c6",
+          "line": 920,
+          "selector": null,
+          "sink_kind": "identity_as_data",
+          "source_field": "name",
+          "source_kind": "attribute",
+          "source_line": 920,
+          "symbol": "CardUnlockFrontierCollector.observe"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/compiler/unlock_frontier.py",
           "flow_id": "card-identity-flow:97fd48c702c1565dc82d",
-          "line": 1012,
+          "line": 1038,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_get",
-          "source_line": 1012,
+          "source_line": 1038,
           "symbol": "validate_card_unlock_frontier"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/compiler/unlock_frontier.py",
           "flow_id": "card-identity-flow:2e7f482eba4b508fa0b3",
-          "line": 1165,
+          "line": 1191,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "oracle_id",
           "source_kind": "mapping_subscript",
-          "source_line": 1165,
+          "source_line": 1191,
           "symbol": "render_card_unlock_frontier_markdown"
         },
         {
           "classification": "compiler_binding",
           "file": "quorune/compiler/unlock_frontier.py",
           "flow_id": "card-identity-flow:956c05a5a9cacd817caf",
-          "line": 1165,
+          "line": 1191,
           "selector": null,
           "sink_kind": "identity_as_data",
           "source_field": "card_name",
           "source_kind": "mapping_subscript",
-          "source_line": 1165,
+          "source_line": 1191,
           "symbol": "render_card_unlock_frontier_markdown"
         },
         {
@@ -19255,14 +19267,14 @@
       ],
       "counts": {
         "by_classification": {
-          "compiler_binding": 430,
+          "compiler_binding": 431,
           "display_metadata": 120,
           "generated_provenance": 15,
           "reviewed_historical_compatibility": 1,
           "reviewed_override": 7,
           "rules_value": 1023
         },
-        "classified_flow_count": 1596,
+        "classified_flow_count": 1597,
         "prohibited_identity_dispatch_count": 0
       },
       "external_dependencies": {
@@ -42355,7 +42367,7 @@
       "covered_high_risk_pairs": 621,
       "covered_piece_pairs": 1956,
       "source": "coverage/reusable-piece-interactions.json.gz",
-      "source_fingerprint": "dd9f9760b078d612849e3975f48bfea0c03ea797cafc903c61350b05b5d183b1",
+      "source_fingerprint": "93c5468669e27f74d8b370fdf6e76c7541be4b37e876246b828a7a2b5d5ab505",
       "uncovered_high_risk_pairs": 480
     },
     "migration_queue": [],
@@ -42744,12 +42756,12 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 753248,
+      "logical_lines": 753281,
       "methods": {
-        "dunder": 1606,
+        "dunder": 1607,
         "private": 1509,
-        "public": 6598,
-        "total": 9713
+        "public": 6600,
+        "total": 9716
       },
       "modules": [
         {
@@ -43078,8 +43090,8 @@
           "file": "quorune/semantic_runtime/executor.py",
           "functions_and_methods": 80,
           "language": "python",
-          "logical_lines": 1418,
-          "physical_lines": 1596
+          "logical_lines": 1421,
+          "physical_lines": 1601
         },
         {
           "file": "quorune/semantic_choices/engine_coordination.py",
@@ -43327,6 +43339,13 @@
           "physical_lines": 1214
         },
         {
+          "file": "quorune/compiler/unlock_frontier.py",
+          "functions_and_methods": 29,
+          "language": "python",
+          "logical_lines": 1137,
+          "physical_lines": 1217
+        },
+        {
           "file": "quorune/effect_runtime/damage_life_and_turns.py",
           "functions_and_methods": 25,
           "language": "python",
@@ -43339,13 +43358,6 @@
           "language": "python",
           "logical_lines": 1124,
           "physical_lines": 1284
-        },
-        {
-          "file": "quorune/compiler/unlock_frontier.py",
-          "functions_and_methods": 26,
-          "language": "python",
-          "logical_lines": 1116,
-          "physical_lines": 1191
         },
         {
           "file": "web/src/tabletop/scene/atlas/WaterRelics.ts",
@@ -43901,6 +43913,13 @@
           "physical_lines": 833
         },
         {
+          "file": "quorune/semantic_choices/optional_effect.py",
+          "functions_and_methods": 19,
+          "language": "python",
+          "logical_lines": 773,
+          "physical_lines": 846
+        },
+        {
           "file": "quorune/semantic_runtime/__init__.py",
           "functions_and_methods": 2,
           "language": "python",
@@ -43920,13 +43939,6 @@
           "language": "python",
           "logical_lines": 769,
           "physical_lines": 913
-        },
-        {
-          "file": "quorune/semantic_choices/optional_effect.py",
-          "functions_and_methods": 19,
-          "language": "python",
-          "logical_lines": 766,
-          "physical_lines": 838
         },
         {
           "file": "quorune/compiler/draw_templates.py",
@@ -44989,8 +45001,8 @@
           "file": "web/src/tabletop/scene/BoardCanvas.tsx",
           "functions_and_methods": null,
           "language": "web",
-          "logical_lines": 486,
-          "physical_lines": 517
+          "logical_lines": 487,
+          "physical_lines": 518
         },
         {
           "file": "quorune/card_programs/commands.py",
@@ -49102,6 +49114,13 @@
           "physical_lines": 219
         },
         {
+          "file": "web/src/tabletop/scene/useIdleVisit.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 199,
+          "physical_lines": 218
+        },
+        {
           "file": "web/src/tutorials/gameplay/course.ts",
           "functions_and_methods": null,
           "language": "web",
@@ -49128,13 +49147,6 @@
           "language": "python",
           "logical_lines": 198,
           "physical_lines": 332
-        },
-        {
-          "file": "web/src/tabletop/scene/useIdleVisit.ts",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 198,
-          "physical_lines": 216
         },
         {
           "file": "quorune/ability_fragment_primitives.py",
@@ -76473,7 +76485,7 @@
           "physical_lines": 1588
         }
       ],
-      "physical_lines": 855721,
+      "physical_lines": 855763,
       "python_file_count": 4092,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -121443,32 +121455,29 @@
           "symbol": "_validate_search_or_replacement_option"
         },
         {
-          "condition": "len(effect.get(\"effects\") or ()) == 1 and isinstance(effect[\"effects\"][0], Mapping) and effect[\"effects\"][0].get(\"entry_face\") == \"choose\" and set(effect) == {\"op\", \"player\", \"effects\"} and effect[\"player\"] == actor and effect[\"op\"] == \"off",
-          "file": "quorune/semantic_choices/optional_effect.py",
-          "line": 333,
-          "string_literals": [
-            "choose",
-            "effects",
-            "entry_face",
-            "offer_optional_effect",
-            "op",
-            "player"
-          ],
-          "symbol": "_validated_effects"
-        },
-        {
           "condition": "effect.get(\"op\") != OPTIONAL_EFFECT_OPERATION",
           "file": "quorune/semantic_choices/optional_effect.py",
-          "line": 369,
+          "line": 367,
           "string_literals": [
             "op"
           ],
           "symbol": "_validated_effects"
         },
         {
+          "condition": "set(effect) != {\"op\", \"player\", \"effects\"} or dict(values[0]) != face_return()",
+          "file": "quorune/semantic_choices/optional_effect.py",
+          "line": 453,
+          "string_literals": [
+            "effects",
+            "op",
+            "player"
+          ],
+          "symbol": "_validated_effects"
+        },
+        {
           "condition": "len(effects)!=1 or effects[0].get('op')!='search'",
           "file": "quorune/semantic_choices/optional_effect.py",
-          "line": 820,
+          "line": 828,
           "string_literals": [
             "op",
             "search"
@@ -123251,7 +123260,7 @@
         {
           "condition": "raw_effect.get(\"op\") == DESTROY_CHOSEN_NONATTACKERS",
           "file": "quorune/semantic_runtime/executor.py",
-          "line": 1254,
+          "line": 1264,
           "string_literals": [
             "op"
           ],
@@ -123260,7 +123269,7 @@
         {
           "condition": "raw_effect.get(\"op\") == \"choose_option\"",
           "file": "quorune/semantic_runtime/executor.py",
-          "line": 1354,
+          "line": 1364,
           "string_literals": [
             "choose_option",
             "op"
@@ -123270,7 +123279,7 @@
         {
           "condition": "effect.get(\"op\") == TEMPORARY_OCCURRENCE_COPY_OPERATION",
           "file": "quorune/semantic_runtime/executor.py",
-          "line": 1393,
+          "line": 1403,
           "string_literals": [
             "op"
           ],
@@ -123279,7 +123288,7 @@
         {
           "condition": "effect.get(\"op\") == \"tap\" and raw_effect.get(SOURCE_CONTROL_UNTAP_FIELD) == OPTIONAL_SOURCE_CONTROL_UNTAP_VERSION and effect.get(\"card\") is None",
           "file": "quorune/semantic_runtime/executor.py",
-          "line": 1400,
+          "line": 1410,
           "string_literals": [
             "card",
             "op",
@@ -125691,7 +125700,7 @@
         "choice_id": 1,
         "choice_made": 1,
         "choice_schema": 3,
-        "choose": 8,
+        "choose": 7,
         "choose_attacking_token_destinations": 1,
         "choose_card_name": 1,
         "choose_cards_apnap": 43,
@@ -125890,7 +125899,6 @@
         "entry_chosen_temur_sultai_faction": 1,
         "entry_counter": 1,
         "entry_counters": 1,
-        "entry_face": 1,
         "entry_form": 1,
         "entry_linked_card_type": 1,
         "entry_optional": 1,
@@ -126130,7 +126138,7 @@
         "offer_graft_counter_movement": 1,
         "offer_modular_counter_transfer": 2,
         "offer_optional_counter_placement": 6,
-        "offer_optional_effect": 50,
+        "offer_optional_effect": 49,
         "offer_optional_mana_payment": 45,
         "offer_soulbond_pair": 1,
         "offered": 1,
@@ -126609,12 +126617,13 @@
             "visibility": "public"
           }
         ],
-        "primary_test_count": 125,
+        "primary_test_count": 126,
         "primary_tests": [
           "test_activated_companion",
           "test_aftermath_rules",
           "test_ante_rules",
           "test_backup_rules",
+          "test_beginning_phase_rules",
           "test_bound_effect_programs",
           "test_cast_creature_targets",
           "test_class_lifecycle",
@@ -126709,8 +126718,7 @@
           "test_query_bounded_library_search",
           "test_query_power_toughness_definitions",
           "test_reflexive_payments",
-          "test_saga_counter_progression",
-          "test_seed_20260730_regression"
+          "test_saga_counter_progression"
         ],
         "privacy_sensitivity": "not explicitly declared",
         "prohibited_runtime_oracle_text_accesses": 0,
@@ -133961,7 +133969,7 @@
         ],
         "oversized_symbol_count": 0,
         "oversized_symbols": [],
-        "primary_test_count": 603,
+        "primary_test_count": 604,
         "primary_tests": [
           "test_ability_source_counter_targets",
           "test_ability_word_event_triggers",
@@ -134013,6 +134021,7 @@
           "test_basic_land_type_mana",
           "test_batch_b_room_unlock_discount",
           "test_batch_b_single_graveyard_after_mill",
+          "test_beginning_phase_rules",
           "test_bestow_rules",
           "test_block_capacity",
           "test_block_keyword_triggers",
@@ -134061,8 +134070,7 @@
           "test_commander_pairing",
           "test_commander_permanent_keyword_grants",
           "test_committed_destruction_followups",
-          "test_committed_occurrence_history",
-          "test_compiled_emblems"
+          "test_committed_occurrence_history"
         ],
         "privacy_sensitivity": "Hand and library destinations require owner-scoped projection while public references preserve only legal continuity.",
         "prohibited_runtime_oracle_text_accesses": 0,
@@ -135089,8 +135097,8 @@
           "rollback": 1123
         },
         "declaration_count": 67334,
-        "declaration_source_fingerprint": "e69bdb415567dceccda2c235d5b8490d97ccdc2d0d1d6ceb5f1029f6514be6a2",
-        "fingerprint": "b55680aa8a826acc6424ffd5e9917ed9c57774883361b8d3560729aef002797a",
+        "declaration_source_fingerprint": "27f0985e562847b986c3fa3dcd900fac0d6a396e2bf2c421852e198c8fc22499",
+        "fingerprint": "f7f1420312a0e7f56244e3f55c0634bf7847a039f538c0c42e085f6bcd29290d",
         "registry_fingerprint": "0f61b094179913792e1e9cdbd3b27575c35a5c866e7788892c10d3d2e806beb7"
       },
       "fingerprint": "0f61b094179913792e1e9cdbd3b27575c35a5c866e7788892c10d3d2e806beb7",
@@ -135626,7 +135634,7 @@
         "contract_fingerprint": "c2236556b5e78c8bb3d8cadadc64138b6e677798b619cfb20ad49abbe70d670d",
         "exact_cards_with_template": 963,
         "exact_nodes": 1052,
-        "fingerprint": "960155ff7c4503b5fd663e34b25e191b99712c7875b7c62957298fc900379317",
+        "fingerprint": "4a8b3ce79ce64479a4c963010a6bfeda4e3c353d19d9630593257aa065809709",
         "grammar_source_fingerprint": "1aa1a3e651ba5fca0b9adfb63cbf244a2a3c432a06d4d6489c50308ff11a6886",
         "identity_fingerprint": "fdd9e8e88323fdfb244cf6071f643c8315f189ad50b50517053aeb3afff476f7",
         "present": true,
@@ -135638,7 +135646,7 @@
         "contract_fingerprint": "c2236556b5e78c8bb3d8cadadc64138b6e677798b619cfb20ad49abbe70d670d",
         "exact_cards_with_template": 978,
         "exact_nodes": 1079,
-        "fingerprint": "01c30b5bbf4397caee855689f5a9b6b25015846d35579c9fc9509649004dedea",
+        "fingerprint": "2ffd9f3268823941140ab102a9e39e1053fda4f94c26594aed1fe8dc3c122f1b",
         "grammar_source_fingerprint": "1aa1a3e651ba5fca0b9adfb63cbf244a2a3c432a06d4d6489c50308ff11a6886",
         "identity_fingerprint": "b54014fc0a74974ecbfa940ab4cefe8be4540cbf19c1bb4330d25eae75786d43",
         "present": true,
@@ -135657,7 +135665,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "ba2c40ecc9d3b4c3553c4a18bf9495e6a8037dd60cabd7974b7c5d9e718a8bac",
+      "fingerprint": "5f32a23f5e8ba9930aa4367cbf8aea774f407c492bbfa7ef755cd152f823cb7d",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -136516,17 +136524,17 @@
       "named_deterministic_fuzz_cases": 1
     },
     "python": {
-      "conventional_ast_cases": 26140,
-      "discovered_total": 29463,
+      "conventional_ast_cases": 26148,
+      "discovered_total": 29479,
       "generated_rule_conformance_cases": 3331,
       "named_cross_cutting_counts": {
         "compiler_named": 534,
         "fuzz_named": 1,
         "privacy_or_projection_named": 264,
-        "replay_named": 1669,
+        "replay_named": 1670,
         "server_named": 197
       },
-      "reconciles": false,
+      "reconciles": true,
       "test_files": 2560
     }
   }

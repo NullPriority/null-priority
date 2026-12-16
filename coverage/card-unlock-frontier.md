@@ -2,7 +2,7 @@
 title: "Commander card-unlock frontier"
 status: "generated"
 authoritative_source: "coverage/card-unlock-frontier.json.gz"
-verified: "99d843ef254601d33f233f06835ac1ee571059af9838da24c7a8e651b46abb75"
+verified: "74b489bd66c04ef8cd7b8af3939fd14519500a55517c19edf7ea7816afeb368e"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -17,7 +17,7 @@ This generated report ranks minimum known compiler and rules blockers for the pi
 - Oracle states: `{"exact":23342,"partial":5032,"unresolved":4280}`
 - CardProgram states: `{"residual":9312,"trusted":23341,"untrusted":1}`
 - Hard construction failures: 0
-- Frontier fingerprint: `99d843ef254601d33f233f06835ac1ee571059af9838da24c7a8e651b46abb75`
+- Frontier fingerprint: `74b489bd66c04ef8cd7b8af3939fd14519500a55517c19edf7ea7816afeb368e`
 
 ## Highest-leverage single families
 
