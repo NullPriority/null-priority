@@ -32,11 +32,11 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
   deckId: string; followedId?: string;
   onCopy: (deck: SavedDeck) => void;
   onFollow: () => void;
-  onPlay: (entry: FollowedDeck) => Promise<void>;
+  onPlay: (entry: FollowedDeck, fromLikes?: boolean) => Promise<void>;
 }) {
   const [detail, setDetail] = useState<PublicDeckDetailResponse>();
   const [problem, setProblem] = useState("");
-  const [busy, setBusy] = useState<"copy" | "follow" | "export" | "play">();
+  const [busy, setBusy] = useState<"copy" | "follow" | "like" | "export" | "play">();
   const [notice, setNotice] = useState("");
   const [revisionId, setRevisionId] = useState("");
   const [historical, setHistorical] = useState<PublicDeckSnapshot>();
@@ -46,8 +46,9 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
   const deck = detail?.deck;
   const available = detail?.deck ? detail : undefined;
   const following = detail?.following ?? false;
+  const liked = available?.liked ?? false;
   const canSave = Boolean(available?.can_follow && !available.is_owner);
-  const lineageId = available?.followed_id ?? followedId;
+  const lineageId = available?.followed_id ?? followedId ?? available?.liked_id;
   const historicalPath = following && lineageId && revisionId && revisionId !== deck?.id
     ? "/api/v1/me/deck-follows/" + encodeURIComponent(lineageId) + "/revisions/" + encodeURIComponent(revisionId)
     : undefined;
@@ -123,15 +124,15 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
     }
   }
 
-  async function updateFollow() {
-    if (pending.current || (!canSave && !following)) return;
+  async function updateReaction(kind: "follow" | "like") {
+    if (pending.current || (!canSave && !(kind === "follow" && following))) return;
     pending.current = true;
-    setBusy("follow");
+    setBusy(kind);
     setProblem("");
     const currentId = deck?.id ?? deckId;
-    const shouldFollow = !following;
     try {
-      await api.setPublicDeckFollow(currentId, shouldFollow);
+      if (kind === "like") await api.setPublicDeckLike(currentId, !liked);
+      else await api.setPublicDeckFollow(currentId, !following);
       setRevisionId("");
       setDetail(await api.publicDeck(currentId));
       onFollow();
@@ -140,7 +141,7 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
         setDetail(undefined);
         setProblem("This deck is no longer public.");
       } else {
-        setProblem("Couldn’t update this follow. Try again.");
+        setProblem("Couldn’t update this " + kind + ". Try again.");
       }
     } finally {
       pending.current = false;
@@ -154,7 +155,7 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
     setBusy("play");
     setProblem("");
     try {
-      await onPlay({ id: lineageId, deck });
+      await onPlay({ id: lineageId, deck }, !following && liked);
     } catch (error) {
       setProblem(error instanceof Error ? error.message : "Couldn’t create the table.");
     } finally {
@@ -217,6 +218,7 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
         {savedAt && selected && <span>Revision saved <time dateTime={selected.saved_at} title={selected.saved_at}>{savedAt} UTC</time></span>}
         {available && <span>
           {available.follower_count} {available.follower_count === 1 ? "follower" : "followers"}
+          {" · "}{available.like_count ?? 0} {available.like_count === 1 ? "like" : "likes"}
           {available.viewer_count !== undefined && <>
             {" · "}{available.viewer_count} unique {available.viewer_count === 1 ? "viewer" : "viewers"}
           </>}
@@ -227,11 +229,15 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
           aria-describedby="public-deck-copy-help" onClick={() => void addCopy()}>
           {busy === "copy" ? "Adding deck…" : "Add to Saved decks"}
         </button>}
+        {canSave && <button type="button" className="secondary-button deck-like-button" aria-pressed={liked}
+          disabled={busy !== undefined} onClick={() => void updateReaction("like")}>
+          <span aria-hidden="true">{liked ? "♥" : "♡"}</span> {liked ? "Unlike" : "Like"}
+        </button>}
         {(canSave || following) && <button type="button" className="secondary-button" disabled={busy !== undefined}
-          onClick={() => void updateFollow()}>{following ? "Unfollow" : "Follow"}</button>}
-        {following && lineageId && deck && (!deck.format || deck.format === "commander") && !historicalPath && <button type="button" className="secondary-button"
+          onClick={() => void updateReaction("follow")}>{following ? "Unfollow" : "Follow"}</button>}
+        {(following || liked) && lineageId && deck && (!deck.format || deck.format === "commander") && !historicalPath && <button type="button" className="secondary-button"
           disabled={busy !== undefined} onClick={() => void playFollowed()}>
-          {busy === "play" ? "Opening table…" : "Play followed deck"}
+          {busy === "play" ? "Opening table…" : following ? "Play followed deck" : "Play liked deck"}
         </button>}
         {selected && entries.length > 0 && <DeckExport title={selected.name} entries={entries} details={details}
           key={selected.id} includeJson={false} artwork={artworkDeckId ? { deckId: artworkDeckId, kind: "public" } : undefined}
@@ -242,7 +248,7 @@ export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay 
           </>} />}
       </div>}
       {canSave && <p className="deck-public-help" id="public-deck-copy-help">
-        Add to Saved decks to edit your own private copy. {!following && "Follow to play the latest public list."}
+        Add to Saved decks to edit your own private copy. {!following && "Following also likes this deck. You can change either later."}
       </p>}
       {following && deck && (available?.revisions?.length ?? 0) > 1 && <label className="deck-public-revisions">
         Deck revision

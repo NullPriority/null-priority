@@ -24,7 +24,7 @@ def room_deck_editor_source(
     if row is None:
         return None
     preflight = json.loads(row["preflight_json"] or "{}")
-    if preflight.get("followed_deck"):
+    if preflight.get("followed_deck") or preflight.get("liked_deck"):
         return None
     return (
         preflight.get("primer_source_deck_id") or row["deck_id"],
@@ -127,6 +127,8 @@ def project_room(
                 deck_payload["preflight"] = compact_deck_preflight(preflight)
             if mine and preflight.get("followed_deck") is True:
                 deck_payload["followed"] = True
+            if mine and preflight.get("liked_deck") is True:
+                deck_payload["liked"] = True
         seat_payloads.append(
             {
                 "seat": str(row["seat"]),

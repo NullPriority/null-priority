@@ -540,7 +540,7 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
             "is_owner": False,
             "can_follow": False,
             "following": False,
-            "follower_count": 0,
+            "follower_count": 0, "like_count": 0, "liked": False,
         }, detail.json())
         self.assertEqual(404, self.client.get(self.owner_url(draft["id"]), headers=viewer_auth).status_code)
         self.assertEqual(403, self.client.post(f"{path}/copy").status_code)
@@ -671,7 +671,7 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
         successor = self.save(owner, {**body, "name": "Updated challenge", "previous_id": draft["id"]})
         newest = self.row(successor["id"])[2]
         self.assertEqual(
-            {"decks": [{**summary, "id": successor["id"], "name": successor["name"]}], "has_more": False},
+            {"decks": [{**summary, "id": successor["id"], "name": successor["name"], "like_count": 1}], "has_more": False},
             self.client.get(self.discovery).json(),
         )
         self.assertEqual(404, self.client.get(path + "/export", headers=viewer).status_code)
@@ -789,6 +789,65 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
             with self.assertRaises(StoreNotFound):
                 copying.result(timeout=4)
         self.assertEqual([], self.store.saved_decks(viewer))
+
+    def test_likes_migration_seeds_existing_follows_once(self):
+        _, owner = self.guest("Author")
+        viewer_id, viewer = self.guest("Reader")
+        deck = self.save(owner, {"name": "Existing deck", "entries": [], "public": True})
+        path = self.public_url(deck["id"])
+        self.assertEqual(200, self.client.put(path + "/follow", headers=viewer).status_code)
+        with closing(sqlite3.connect(self.database)) as db:
+            db.execute("DROP TRIGGER like_new_deck_follow")
+            db.execute("DROP TABLE public_deck_likes")
+            db.execute("DELETE FROM server_schema_migrations WHERE version=16")
+            db.commit()
+        migrated = ServerStore(self.database)
+        self.assertEqual([deck["id"]], [row["id"] for row in migrated.followed_decks(viewer_id, liked=True)])
+        migrated.set_public_deck_like(viewer_id, deck["id"], liked=False)
+        self.assertEqual([], ServerStore(self.database).followed_decks(viewer_id, liked=True))
+
+    def test_likes_survive_revisions_and_stay_independent_of_follows(self):
+        owner_id, owner = self.guest("Publisher")
+        player_id, player = self.guest("Player")
+        deck = self.save(owner, {"name": "First", "public": True, "entries": []})
+        other = self.save(owner, {"name": "Newest", "public": True, "entries": []})
+        path = self.public_url(deck["id"])
+        likes = "/api/v1/me/deck-likes"
+        self.assertEqual(403, self.client.put(path + "/like", headers=owner).status_code)
+        self.assertEqual(403, self.client.put(path + "/like").status_code)
+        self.assertEqual(200, self.client.put(path + "/follow", headers=player).status_code)
+        self.assertTrue(self.client.get(path, headers=player).json()["liked"])
+        self.assertEqual(200, self.client.delete(path + "/like", headers=player).status_code)
+        self.client.put(path + "/follow", headers=player)
+        self.assertEqual([], self.client.get(likes, headers=player).json()["decks"])
+        self.assertTrue(self.client.get(path, headers=player).json()["following"])
+        self.client.delete(path + "/follow", headers=player)
+        for _ in range(2):
+            self.assertEqual({"liked": True}, self.client.put(path + "/like", headers=player).json())
+        self.assertEqual([], self.store.followed_decks(player_id))
+        self.assertEqual(other["id"], self.client.get(self.discovery).json()["decks"][0]["id"])
+        ranked = self.client.get(self.discovery + "?most_liked=true").json()["decks"]
+        self.assertEqual([(deck["id"], 1), (other["id"], 0)], [(r["id"], r["like_count"]) for r in ranked])
+        self.assertNotIn(player_id, json.dumps(ranked))
+        self.assertNotIn("viewer_count", ranked[0])
+        revised = self.save(owner, {"name": "Revised", "previous_id": deck["id"], "entries": []})
+        head = self.client.get(likes, headers=player).json()["decks"][0]
+        self.assertEqual((deck["id"], revised["id"]), (head["id"], head["deck"]["id"]))
+        self.assertEqual(1, revised["like_count"])
+        self.assertEqual(1, self.store.saved_decks(owner_id)[0]["like_count"])
+        current = self.store.followed_deck_for_play(player_id, deck["id"], liked=True)
+        self.assertEqual(revised["id"], current.revision_id)
+        self.assertTrue(current.liked)
+        with self.assertRaises(StoreNotFound):
+            self.store.followed_deck_for_play(player_id, deck["id"])
+        summary = self.store.saved_deck_workspace(owner_id, revised["id"])[0]
+        self.assertEqual((1, 0, 1), (summary["like_count"], summary["follower_count"], summary["viewer_count"]))
+        private = self.save(owner, {"name": "Hidden", "entries": [], "public": False, "previous_id": revised["id"]})
+        self.assertEqual([{"id": deck["id"], "deck": None}], self.client.get(likes, headers=player).json()["decks"])
+        with self.assertRaises(StoreNotFound):
+            self.store.followed_deck_for_play(player_id, deck["id"], liked=True)
+        self.assertEqual(404, self.client.put(self.public_url(private["id"]) + "/like", headers=player).status_code)
+        self.assertEqual({"liked": False}, self.client.delete(path + "/like", headers=player).json())
 
     def test_follow_and_view_counts_belong_to_public_lineage(self):
         _, owner = self.guest("Deck author")
@@ -951,6 +1010,7 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
             deck = DeckDefinition(f"Page deck {number:02}", [], [])
             self.store.save_library_deck(owner, deck, fingerprint=deck_list_fingerprint(deck),
                                          previous_id=None, public=True)
+        self.assertEqual(25, len(self.store.saved_decks(owner)))
         first = self.client.get(self.discovery, params={"query": "page deck"}).json()
         second = self.client.get(self.discovery, params={"query": "page deck", "page": 2}).json()
         self.assertTrue(first["has_more"])

@@ -55,9 +55,9 @@ function printTokenOptions(entries: EditableDeckEntry[], found: DeckToken[]) {
   return options;
 }
 
-export function DeckExport({ title, entries, details, artwork, origin, extraActions, includeJson = true }: {
+export function DeckExport({ title, entries, details, artwork, origin, extraActions, includeJson = true, expanded = false }: {
   title: string; entries: EditableDeckEntry[]; details: Record<string, DeckCardSummary>; artwork?: PrintArtworkScope;
-  origin?: WorkspaceDeckOrigin; extraActions?: ReactNode; includeJson?: boolean;
+  origin?: WorkspaceDeckOrigin; extraActions?: ReactNode; includeJson?: boolean; expanded?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const active = useRef<AbortController>(undefined);
@@ -178,9 +178,10 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
     saveFile(new Blob([JSON.stringify(payload, null, 2) + "\n"], { type: "application/json" }), title, ".json");
   }
 
+  const Container = expanded ? "section" : "details";
   return <>
-    <details className="deck-export">
-      <summary>Export</summary>
+    <Container className="deck-export">
+      {expanded ? <h3>Export</h3> : <summary>Export</summary>}
       <div className="deck-export-actions">
         <button type="button" disabled={!entries.length} onClick={() => {
           setStatus("");
@@ -203,7 +204,7 @@ export function DeckExport({ title, entries, details, artwork, origin, extraActi
         {extraActions}
       </div>
       {status && !dialog.current?.open && <p role="status">{status}</p>}
-    </details>
+    </Container>
     <dialog className="deck-print-dialog" ref={dialog} aria-labelledby={heading} onClose={close}>
       <h3 id={heading}>Export print PDF</h3>
       <p>US Letter · 63 × 88 mm cards · 2 mm gaps · Actual Size</p>

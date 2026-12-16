@@ -1,7 +1,7 @@
 export const PUBLIC_GALLERY_PATH = "/artwork/templates/";
 export const ARTWORK_GALLERY_PATH = "#/artwork/templates";
 
-export type AdministrationSection = "accounts" | "roles" | "permissions" | "matches" | "artwork" | "performance" | "dashboard" | "tokens";
+export type AdministrationSection = "accounts" | "roles" | "permissions" | "matches" | "artwork" | "performance" | "dashboard" | "analytics" | "tokens";
 
 export type LobbyRoute =
   | { kind: "lobby" }
@@ -11,7 +11,7 @@ export type LobbyRoute =
   | { kind: "ai-games" }
   | { kind: "practice" }
   | { kind: "tutorials"; course?: "gameplay" | "board" | "editor" | "match" }
-  | { kind: "administration"; section?: AdministrationSection }
+  | { kind: "administration"; section?: AdministrationSection; profile?: string }
   | { kind: "replay-chapter"; gameId: string; chapterId: string }
   | { kind: "replay-playlists"; chapterLink?: string }
   | { kind: "shared-replay-playlist"; token: string }
@@ -21,7 +21,7 @@ export type LobbyRoute =
   | { kind: "discover-decks" }
   | { kind: "owned-decks" }
   | { kind: "new-deck" }
-  | { kind: "deck"; deckId: string }
+  | { kind: "deck"; deckId: string; share?: true }
   | { kind: "deck-artwork"; deckId: string; oracle?: string }
   | { kind: "profile" }
   | { kind: "profiles" }
@@ -36,6 +36,7 @@ export function isDeckRoute(route: LobbyRoute): route is DeckRoute {
 }
 
 export const savedDeckPath = (id: string) => "#/decks/" + id;
+export const shareDeckPath = (id: string) => savedDeckPath(id) + "/share";
 export const artworkPath = (id: string, oracle?: string) =>
   savedDeckPath(id) + "/artwork" + (oracle ? "/" + oracle : "");
 
@@ -56,8 +57,10 @@ export function parseLobbyRoute(hash: string): LobbyRoute {
   for (const course of ["gameplay", "board", "editor", "match"] as const) {
     if (hash === "#/tutorials/" + course) return { kind: "tutorials", course };
   }
+  const account = /^#\/admin\/accounts\/([0-9a-f]{32})$/.exec(hash);
+  if (account) return { kind: "administration", section: "accounts", profile: account[1] };
   if (hash === "#/admin") return { kind: "administration" };
-  const administration = /^#\/admin\/(accounts|roles|permissions|matches|artwork|performance|dashboard|tokens)$/.exec(hash);
+  const administration = /^#\/admin\/(accounts|roles|permissions|matches|artwork|performance|dashboard|analytics|tokens)$/.exec(hash);
   if (administration) return { kind: "administration", section: administration[1] as AdministrationSection };
   const replay = /^#\/replay\/([0-9a-f]{32})\/((?:(?:turn|stack)-[0-9]{1,12}|bookmark-[0-9a-f]{32}))$/.exec(hash);
   if (replay) return { kind: "replay-chapter", gameId: replay[1], chapterId: replay[2] };
@@ -71,6 +74,8 @@ export function parseLobbyRoute(hash: string): LobbyRoute {
   if (hash === "#/decks/discover") return { kind: "discover-decks" };
   if (hash === "#/decks/owned") return { kind: "owned-decks" };
   if (hash === "#/decks/new") return { kind: "new-deck" };
+  const share = /^#\/decks\/(?:owned\/)?([0-9a-f]{32})\/share$/.exec(hash);
+  if (share) return { kind: "deck", deckId: share[1], share: true };
   const artwork = /^#\/decks\/(?:owned\/)?([0-9a-f]{32})\/artwork(?:\/([0-9a-f-]{36}))?$/.exec(hash);
   if (artwork) return { kind: "deck-artwork", deckId: artwork[1], oracle: artwork[2] };
   const deck = /^#\/decks\/(?:owned\/)?([0-9a-f]{32})$/.exec(hash);

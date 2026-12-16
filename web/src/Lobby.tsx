@@ -105,11 +105,19 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
       else window.history.pushState(state, "", url);
       update(next);
     }
+    // The editor and Share & export keep one mounted draft. Artwork and other
+    // decks still navigate away from it and must honor the leave guard.
+    function sameDraft(next: string) {
+      const current = parseLobbyRoute(fragment);
+      const destination = parseLobbyRoute(next);
+      return current.kind === "deck" && destination.kind === "deck" && current.deckId === destination.deckId;
+    }
     function open(next: string, replace = false) {
       if (next === fragment) return;
-      if (replace || !deckGuard.current) write(next, replace);
+      if (replace || !deckGuard.current || sameDraft(next)) write(next, replace);
       else deckGuard.current((saved) => {
-        const artworkSuffix = next.startsWith(fragment + "/artwork") ? next.slice(fragment.length) : "";
+        const base = fragment.replace(/\/share$/, "");
+        const artworkSuffix = next.startsWith(base + "/artwork") ? next.slice(base.length) : "";
         if (saved) write(saved, true);
         write(saved && artworkSuffix ? saved + artworkSuffix : next, false);
       });
@@ -129,7 +137,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
       const nextPosition: unknown = window.history.state?.[positionKey];
       if (typeof nextPosition === "number") {
         const delta = nextPosition - position;
-        if (accepting || !deckGuard.current || !delta) {
+        if (accepting || !deckGuard.current || !delta || sameDraft(next)) {
           accepting = false;
           position = nextPosition;
           update(next);
@@ -146,7 +154,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
           else resume();
         };
         window.history.go(-delta);
-      } else if (deckGuard.current) {
+      } else if (deckGuard.current && !sameDraft(next)) {
         // Direct fragment edits create an unmarked entry. Restore the editor
         // in that entry until the user settles its pending changes.
         write(fragment, true);
@@ -234,7 +242,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
   }
 
   if (route.kind === "administration") {
-    const page = <AdministrationPage guest={guest} access={access} section={route.section} refreshAccess={refreshAccess} />;
+    const page = <AdministrationPage guest={guest} access={access} section={route.section} profile={route.profile} refreshAccess={refreshAccess} />;
     return meridian ? <div data-meridian-lobby>{page}</div> : page;
   }
 

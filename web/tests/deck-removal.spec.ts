@@ -24,7 +24,7 @@ test("@browser-lifecycle removes the current saved deck from its editor", async 
   const save = workspace.getByRole("button", { name: "Save draft", exact: true });
   await save.click();
   await expect(workspace.getByText("Saved draft · revision 1")).toBeVisible();
-  await workspace.locator(".deck-properties summary").click();
+  await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
   await name.fill("Current saved revision");
   const saved = page.waitForResponse((response) =>
     response.url().endsWith("/api/v1/me/decks/draft") && response.request().method() === "POST",
@@ -39,7 +39,7 @@ test("@browser-lifecycle removes the current saved deck from its editor", async 
   page.on("request", (request) => {
     if (request.method() === "DELETE") deletions.push(new URL(request.url()).pathname);
   });
-  if (!await name.isVisible()) await workspace.locator(".deck-properties summary").click();
+  await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
   await name.fill("A local edit");
   await remove.focus();
   await remove.press("Enter");

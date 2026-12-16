@@ -96,11 +96,75 @@ def update_library_publication(
     return summary
 
 
+# Follow the indexed successor links once. Public search reads only likes.
+# Private summaries use the owner index and never aggregate other players' views.
+_REVISION_CHAIN = """
+    WITH RECURSIVE lineages(deck_id, owner, revision, root, likes) AS (
+        {roots}
+        UNION ALL
+        SELECT child.deck_id, parent.owner, parent.revision + 1, parent.root, parent.likes
+        FROM lineages parent JOIN decks child
+          ON child.owner_guest_id = parent.owner
+         AND json_extract(child.preflight_json, '$.library_draft.previous_id') = parent.deck_id
+         AND json_extract(child.preflight_json, '$.library_draft.revision') = parent.revision + 1
+    )
+"""
+_LIKED_LINEAGES = _REVISION_CHAIN.format(roots="""
+    SELECT d.deck_id, d.owner_guest_id, 1, d.deck_id, COUNT(*)
+    FROM public_deck_likes l JOIN guest_sessions g USING (guest_id)
+    JOIN decks d ON d.deck_id = l.lineage_id
+    WHERE g.revoked_at IS NULL AND g.is_system_account = 0
+    GROUP BY d.deck_id
+""")
+
+
+def owner_deck_counts(connection: sqlite3.Connection, guest_id: str) -> dict[str, dict[str, int]]:
+    roots = """
+        SELECT d.deck_id, d.owner_guest_id, 1, d.deck_id, 0
+        FROM decks d WHERE d.owner_guest_id = ?
+          AND json_extract(d.preflight_json, '$.library_draft.revision') = 1
+    """
+    return {row["deck_id"]: {"like_count": row["likes"], "viewer_count": row["views"], "follower_count": row["follows"]}
+            for row in connection.execute(_REVISION_CHAIN.format(roots=roots) + """
+                SELECT l.deck_id,
+                  (SELECT COUNT(*) FROM public_deck_likes JOIN guest_sessions g USING (guest_id)
+                   WHERE lineage_id=l.root AND g.revoked_at IS NULL AND g.is_system_account=0) AS likes,
+                  (SELECT COUNT(*) FROM public_deck_follows JOIN guest_sessions g USING (guest_id)
+                   WHERE lineage_id=l.root AND g.revoked_at IS NULL AND g.is_system_account=0) AS follows,
+                  (SELECT COUNT(*) FROM public_deck_views JOIN guest_sessions g USING (guest_id)
+                   WHERE lineage_id=l.root AND g.revoked_at IS NULL AND g.is_system_account=0) AS views
+                FROM lineages l JOIN decks d ON d.deck_id=l.deck_id WHERE d.library_removed_at IS NULL
+            """, (guest_id,)) if row["likes"] or row["views"] or row["follows"]}
+
+
+LIBRARY_MEMBERSHIP_SQL = """
+d.library_removed_at IS NULL
+AND (
+    json_type(d.preflight_json, '$.library_draft') = 'object'
+    OR (
+        json_extract(d.preflight_json, '$.primer_followed_deck_id') IS NULL
+        AND NOT EXISTS (
+            SELECT 1 FROM decks successor JOIN decks original
+              ON original.deck_id = json_extract(successor.preflight_json, '$.library_draft.previous_id')
+            WHERE successor.owner_guest_id = d.owner_guest_id
+              AND original.owner_guest_id = d.owner_guest_id
+              AND original.definition_json = d.definition_json
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM decks source
+            WHERE source.deck_id = json_extract(d.preflight_json, '$.primer_source_deck_id')
+              AND source.owner_guest_id = d.owner_guest_id
+        )
+    )
+)
+"""
+
+
 def list_library_decks(connection: sqlite3.Connection, guest_id: str) -> list[dict[str, Any]]:
     # A submitted revision belongs to its existing library deck or follow.
     # Keep unlinked table imports available as library fallback entries.
     rows = connection.execute(
-        """
+        f"""
         WITH library AS (
             SELECT deck_id, name, definition_json, preflight_json, library_public,
                    MAX(created_at) OVER (PARTITION BY definition_json) AS latest,
@@ -109,49 +173,36 @@ def list_library_decks(connection: sqlite3.Connection, guest_id: str) -> list[di
                        ORDER BY (json_type(preflight_json, '$.library_draft') = 'object') DESC,
                                 created_at DESC, deck_id DESC
                    ) AS position
-            FROM decks d WHERE d.owner_guest_id = ? AND d.library_removed_at IS NULL
-              AND (
-                  json_type(d.preflight_json, '$.library_draft') = 'object'
-                  OR (
-                      json_extract(d.preflight_json, '$.primer_followed_deck_id') IS NULL
-                      AND NOT EXISTS (
-                          SELECT 1 FROM decks successor JOIN decks original
-                            ON original.deck_id = json_extract(successor.preflight_json, '$.library_draft.previous_id')
-                          WHERE successor.owner_guest_id = d.owner_guest_id
-                            AND original.owner_guest_id = d.owner_guest_id
-                            AND original.definition_json = d.definition_json
-                      )
-                      AND NOT EXISTS (
-                          SELECT 1 FROM decks source
-                          WHERE source.deck_id = json_extract(d.preflight_json, '$.primer_source_deck_id')
-                            AND source.owner_guest_id = d.owner_guest_id
-                      )
-                  )
-              )
+            FROM decks d WHERE d.owner_guest_id = ? AND {LIBRARY_MEMBERSHIP_SQL}
         )
         SELECT deck_id, name, definition_json, preflight_json, library_public
-        FROM library WHERE position = 1 ORDER BY latest DESC, deck_id DESC LIMIT 16
+        FROM library WHERE position = 1 ORDER BY latest DESC, deck_id DESC
         """,
         (guest_id,),
     )
-    return [library_deck_summary(row, owner_list=True) for row in rows]
+    counts = owner_deck_counts(connection, guest_id)
+    return [{**library_deck_summary(row, owner_list=True), **counts.get(row["deck_id"], {})} for row in rows]
 
 
 def list_public_decks(
     connection: sqlite3.Connection, query: str, page: int, *,
     bracket: int | None = None, creator: str = "", facets: bool = False,
-    commander: str = "", alphabetical: bool = False,
+    commander: str = "", alphabetical: bool = False, most_liked: bool = False,
 ) -> dict[str, Any]:
     connection.create_function("unicode_casefold", 1, str.casefold, deterministic=True)
     query = query.strip().casefold()
     rows = connection.execute(
         f"""
-        SELECT deck_id, name, json_extract(definition_json, '$.commanders') AS commanders,
+        {_LIKED_LINEAGES}
+        SELECT decks.deck_id, name, COALESCE(r.likes, 0) AS like_count,
+               json_extract(definition_json, '$.commanders') AS commanders,
                json_extract(definition_json, '$.metadata.format') AS format,
                json_extract(preflight_json, '$.library_publication.kind') AS publication_kind,
                json_extract(preflight_json, '$.library_bracket') AS bracket,
                g.display_name AS creator
-        FROM decks JOIN guest_sessions g ON g.guest_id = decks.owner_guest_id WHERE {_ACTIVE_PUBLIC_DRAFT} AND g.is_system_account = 0
+        FROM decks JOIN guest_sessions g ON g.guest_id = decks.owner_guest_id
+        LEFT JOIN lineages r ON r.deck_id = decks.deck_id
+        WHERE {_ACTIVE_PUBLIC_DRAFT} AND g.is_system_account = 0 AND g.revoked_at IS NULL
         AND (? IS NULL OR json_extract(preflight_json, '$.library_bracket') = ?)
         AND (? = '' OR g.display_name = ?)
         AND (? = '' OR EXISTS (
@@ -164,9 +215,10 @@ def list_public_decks(
                 WHERE instr(unicode_casefold(commander.value), ?) > 0
             )
         )
-        ORDER BY CASE WHEN ? THEN unicode_casefold(name) END, decks.created_at DESC, deck_id DESC LIMIT ? OFFSET ?
+        ORDER BY CASE WHEN ? THEN COALESCE(r.likes, 0) END DESC,
+                 CASE WHEN ? THEN unicode_casefold(name) END, decks.created_at DESC, decks.deck_id DESC LIMIT ? OFFSET ?
         """,
-        (bracket, bracket, creator, creator, commander, commander.strip().casefold(), query, query, query, alphabetical,
+        (bracket, bracket, creator, creator, commander, commander.strip().casefold(), query, query, query, most_liked, alphabetical,
          PUBLIC_DECK_PAGE_SIZE + 1, (page - 1) * PUBLIC_DECK_PAGE_SIZE),
     ).fetchall()
     result = {
@@ -174,6 +226,7 @@ def list_public_decks(
             {
                 "id": row["deck_id"], "name": row["name"], "commanders": json.loads(row["commanders"])[:4],
                 "creator": row["creator"], "bracket": row["bracket"],
+                **({"like_count": row["like_count"]} if row["like_count"] or most_liked else {}),
                 **({"format": row["format"]} if isinstance(row["format"], str) else {}),
                 **({"publication_kind": row["publication_kind"]}
                    if row["publication_kind"] in ("curated", "challenge") else {}),
@@ -186,7 +239,7 @@ def list_public_decks(
         directory = connection.execute(f"""
             SELECT DISTINCT g.display_name AS creator, json_extract(preflight_json, '$.library_bracket') AS bracket,
                             json_extract(definition_json, '$.commanders') AS commanders
-            FROM decks JOIN guest_sessions g ON g.guest_id = decks.owner_guest_id WHERE {_ACTIVE_PUBLIC_DRAFT} AND g.is_system_account = 0
+            FROM decks JOIN guest_sessions g ON g.guest_id = decks.owner_guest_id WHERE {_ACTIVE_PUBLIC_DRAFT} AND g.is_system_account = 0 AND g.revoked_at IS NULL
         """)
         creators, brackets, commanders = set(), set(), set()
         for row in directory:
@@ -219,7 +272,9 @@ def add_commander_art(decks: list[dict[str, Any]], card_db) -> None:
 def public_deck_row(connection: sqlite3.Connection, deck_id: str) -> sqlite3.Row | None:
     return connection.execute(
         f"""SELECT deck_id, owner_guest_id, definition_json, preflight_json, created_at
-            FROM decks WHERE deck_id = ? AND {_ACTIVE_PUBLIC_DRAFT}""",
+            FROM decks WHERE deck_id = ? AND {_ACTIVE_PUBLIC_DRAFT}
+            AND EXISTS (SELECT 1 FROM guest_sessions g WHERE g.guest_id = decks.owner_guest_id
+                        AND g.is_system_account = 0 AND g.revoked_at IS NULL)""",
         (deck_id,),
     ).fetchone()
 

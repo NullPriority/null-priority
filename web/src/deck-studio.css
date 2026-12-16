@@ -1,5 +1,5 @@
 .studio-sr { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
-.deck-tabs, .studio-heading, .studio-exchange { display: flex; align-items: center; flex-wrap: wrap; gap: .8rem; min-width: 0; }
+.deck-tabs, .studio-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .8rem; min-width: 0; }
 .deck-tabs a { font-size: 1.25rem; font-weight: 750; letter-spacing: -.03em; color: var(--muted); text-decoration: none; padding: .35rem .12rem; border-bottom: 3px solid transparent; overflow-wrap: anywhere; }
 .deck-tabs a[aria-current], .deck-tabs a:hover { color: var(--accent); border-color: currentColor; }
 .studio-heading { justify-content: space-between; margin-bottom: .7rem; }
@@ -8,11 +8,6 @@
   min-height: 2.15rem; font-size: .84rem; text-transform: none; letter-spacing: 0; padding: .42rem .75rem;
 }
 .studio-heading .artwork-workbench-nav button[aria-pressed=true] { background: var(--accent); color: #081307; }
-.deck-properties summary { cursor: pointer; font-weight: 650; }
-.deck-properties summary span { margin-left: .55rem; font-size: .8rem; color: var(--muted); font-weight: 400; }
-.deck-properties[open] summary { margin-bottom: .5rem; }
-.deck-workspace .studio-exchange :is(.deck-workspace-sharing, .deck-export) { margin: 0; padding: 0; background: none; border: none; }
-.studio-exchange .deck-export[open] { flex-basis: 100%; }
 .deck-artwork-page .artwork-rail-workbench { grid-template-columns: minmax(0, 1fr); align-items: start; margin-top: .6rem; }
 .deck-artwork-page .artwork-rail-workbench > :not(.studio-design, .studio-cards) { grid-column: 1/-1; }
 .deck-artwork-page .workbench-card-rail { display: block; max-height: max(26rem, 64dvh); overflow: auto; }
@@ -40,7 +35,6 @@
 .deck-artwork-page .art-upload-row button { background: var(--panel); border: 1px solid var(--line); color: inherit; }
 @media (min-width: 1050px) {
   .deck-artwork-page .artwork-rail-workbench:has(.studio-design) { grid-template-columns: clamp(22rem,30%,30rem) minmax(0,1fr); }
-  .deck-workspace .deck-workspace-header:has(.deck-properties:not([open])) { grid-template-columns: auto 1fr; align-items: center; }
   .deck-workspace .deck-workspace-header > :not(.deck-properties,.workspace-actions) { grid-column: 1/-1; }
   .deck-workspace .deck-workspace-header .workspace-actions { justify-content: flex-end; }
 }

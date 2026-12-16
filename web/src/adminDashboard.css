@@ -87,3 +87,17 @@
   .usage-ranking .usage-item { grid-template-columns: 1fr 1fr; }
   .usage-ranking .usage-track { grid-column: 1/-1; grid-row: 2; }
 }
+
+.admin-players h3 small { margin-inline-start: .4rem; color: var(--muted); font: 500 .85rem system-ui; }
+.admin-players .monitor-scroll th { padding: 0; }
+.admin-players .monitor-scroll th button {
+  padding: .6rem .7rem; min-height: 2.65rem; color: inherit; background: transparent; border: 0;
+  font: inherit; text-transform: none; letter-spacing: normal; white-space: nowrap;
+}
+.admin-players .monitor-scroll th[aria-sort] button, .admin-players .monitor-scroll th button:hover { color: var(--accent); }
+.admin-players .monitor-scroll th button:focus-visible { outline-offset: -3px; }
+.admin-players .monitor-scroll :is(th,td):nth-child(n+3):nth-child(-n+7) { text-align: right; font-variant-numeric: tabular-nums; }
+.admin-players tbody tr:has(a) { cursor: pointer; }
+.admin-players tbody tr:has(a):is(:hover,:focus-within) { background: var(--surface-raised, #21362e); }
+.admin-players tbody a { color: var(--ink); text-decoration-color: var(--accent); text-underline-offset: .25rem; }
+.admin-page .admin-players .monitor-scroll td:first-child { min-width: 9rem; }

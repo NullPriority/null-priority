@@ -240,7 +240,7 @@ test("@browser-lifecycle restores local drafts and keeps the focused grid select
   page.on("request", (request) => {
     if (request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/me/decks/draft") deckWrites++;
   });
-  if (!await workspace.getByLabel("Deck name", { exact: true }).isVisible()) await workspace.locator(".deck-properties summary").click();
+  await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
   await name.fill("Working name");
   await page.getByRole("link", { name: "Games", exact: true }).click();
   const guard = page.getByRole("dialog", { name: "Unsaved changes" });
@@ -254,7 +254,7 @@ test("@browser-lifecycle restores local drafts and keeps the focused grid select
   await expect(page).toHaveURL(ownedUrl);
   await expect(name).toHaveValue("Focused deck");
   expect(deckWrites).toBe(0);
-  if (!await workspace.getByLabel("Deck name", { exact: true }).isVisible()) await workspace.locator(".deck-properties summary").click();
+  await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
   await name.fill("Committed name");
   await page.getByRole("link", { name: "Games", exact: true }).click();
   await guard.getByRole("button", { name: "Save and leave" }).click();
@@ -262,7 +262,7 @@ test("@browser-lifecycle restores local drafts and keeps the focused grid select
   expect(deckWrites).toBe(1);
   await page.goBack();
   await expect(name).toHaveValue("Committed name");
-  if (!await workspace.getByLabel("Deck name", { exact: true }).isVisible()) await workspace.locator(".deck-properties summary").click();
+  await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
   await expect(visibility).not.toBeChecked();
 });
 
@@ -278,7 +278,7 @@ test("Commander bracket advice explains a mismatch and respects an override", as
   await editor.getByRole("button", {name: "Review import", exact: true}).click();
   await editor.getByRole("button", {name: "Replace draft contents", exact: true}).click();
   const bracket = editor.getByLabel("Commander bracket");
-  if (!await bracket.isVisible()) await editor.locator(".deck-properties > summary").click();
+  await expect(editor.getByRole("region", {name: "Deck settings"})).toBeVisible();
   await bracket.selectOption("3");
   await editor.getByRole("button", {name: "Explain this deck’s bracket"}).click();
   const advice = editor.getByRole("region", {name: "Bracket guidance"});

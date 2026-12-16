@@ -29,3 +29,17 @@
 .admin-monitor .monitor-heading label:has(input[type="checkbox"]) { white-space: nowrap; }
 .admin-monitor .monitor-heading input[type="checkbox"] { flex: none; width: 1.1rem; height: 1.1rem; margin: 0; }
 [data-meridian-lobby] .admin-monitor .monitor-scroll th { background: var(--surface-raised); }
+
+.admin-activity { padding: 0 var(--admin-inset) .95rem; }
+.admin-activity p { color: var(--muted); margin: .45rem 0 0; font-size: .85rem; }
+.admin-panel-heading a { color: var(--accent); font-size: .88rem; }
+.admin-player-numbers {
+  display: grid; gap: .5rem; grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 0 .4rem; font-variant-numeric: tabular-nums;
+}
+.admin-player-numbers > div { padding: .6rem; border: 1px solid var(--admin-border); border-radius: var(--radius-sm); }
+.admin-player-numbers dt { font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 65rem) {
+  .admin-player-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.admin-player-numbers dd { margin: .15rem 0 0; font-size: 1.3rem; font-weight: 700; }

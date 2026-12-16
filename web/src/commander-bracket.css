@@ -7,7 +7,7 @@
   overflow-wrap: anywhere;
 }
 .bracket-advice[data-flag] { border-color: var(--accent); }
-.bracket-advice[data-flag] .bracket-verdict strong, .bracket-advice a, .deck-properties summary .bracket-warning { color: var(--accent); }
+.bracket-advice[data-flag] .bracket-verdict strong, .bracket-advice a, .deck-properties .bracket-warning { color: var(--accent); }
 .bracket-verdict { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
 .bracket-advice :is(p, ul) { margin: .35rem 0; }
 .bracket-advice ul { padding-inline-start: 1.2rem; }

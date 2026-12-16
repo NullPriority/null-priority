@@ -408,7 +408,7 @@ test("@browser-lifecycle toggles quick tags without changing custom groups", asy
 
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
   const downloaded = page.waitForEvent("download");
-  await workspace.locator(".deck-export > summary").click();
+  await workspace.getByRole("link", { name: "Share & export" }).click();
   await workspace.getByRole("button", { name: "Download Null Priority JSON" }).click();
   const exported = JSON.parse(await readFile(await (await downloaded).path(), "utf-8"));
   expect(exported.deck.entries.map((entry: { name: string; tags: string[] }) => [entry.name, entry.tags])).toEqual([
@@ -714,8 +714,9 @@ test("@browser-lifecycle creates and revokes a read-only share of the settled re
   await workspace.getByRole("button", { name: "Add Mountain to Mainboard", exact: true }).click();
   await workspace.getByRole("checkbox", { name: "List in Public decks" }).uncheck();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await workspace.getByRole("link", { name: "Share & export" }).click();
   const share = workspace.locator(".deck-workspace-sharing");
-  await share.getByRole("button", { name: "Share saved revision" }).click();
+  await expect(share.getByRole("heading", { name: "Share saved revision" })).toBeVisible();
   await expect(share.getByRole("button", { name: "Copy public URL" })).toHaveCount(0);
   await share.getByRole("button", { name: "Create share link", exact: true }).click();
   await expect(share).toContainText("Read-only link created.");
@@ -820,7 +821,7 @@ test("@browser-lifecycle explicitly shares and revokes selected artwork on one p
     await share.click();
     await expect(revoke).toBeVisible();
     await page.goBack();
-    await workspace.locator(".deck-properties:not([open]) summary").click();
+    await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
     await listed.uncheck();
     await saveButton.click();
     await expect(workspace).toHaveAttribute("aria-busy", "false");
@@ -829,7 +830,7 @@ test("@browser-lifecycle explicitly shares and revokes selected artwork on one p
     await expect(sharing).toContainText("Make this saved revision public to share the selected artwork.");
     expect((await visitor.request.get(publicPath)).status()).toBe(404);
     await page.goBack();
-    await workspace.locator(".deck-properties:not([open]) summary").click();
+    await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
     await listed.check();
     await saveButton.click();
     await expect(workspace).toHaveAttribute("aria-busy", "false");
@@ -956,7 +957,7 @@ test("@browser-lifecycle reviews and saves a complete portrait artwork card", as
   await artwork.getByRole("button", { name: "Preview selected artwork", exact: true }).click();
   await expect(frame.getByTestId("artwork-card-rules")).toContainText("Whenever Krenko");
   await page.goBack();
-  await workspace.locator(".deck-properties:not([open]) summary").click();
+  await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
   await workspace.getByLabel("Deck name", { exact: true }).fill("Different saved deck revision");
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(workspace.getByText("Saved draft · revision 2", { exact: true })).toBeVisible();

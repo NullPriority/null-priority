@@ -57,18 +57,6 @@
 }
 [data-meridian-lobby] .deck-rail-filters :is(input, select) { font-size: .9rem; min-height: 2.4rem; }
 [data-meridian-lobby] .deck-workspace[data-starting] { width: min(100%, 47rem); justify-self: center; }
-[data-meridian-lobby] .deck-workspace .deck-new-name { display: grid; gap: .3rem; }
-[data-meridian-lobby] .deck-workspace .deck-new-name + .deck-properties .deck-workspace-name-settings {
-  grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr));
-}
-[data-meridian-lobby] .deck-workspace .deck-new-name + .deck-properties .deck-workspace-name-settings > * {
-  grid-column: auto;
-  grid-row: auto;
-}
-[data-meridian-lobby] .deck-workspace .deck-new-name + .deck-properties .deck-workspace-name-settings > :is(.deck-workspace-creator-note, .deck-workspace-visibility-desc) {
-  grid-column: 1 / -1;
-}
-[data-meridian-lobby] .deck-properties summary { min-height: 2.3rem; padding-block: .45rem; }
 [data-meridian-lobby] .deck-workspace .workspace-actions { justify-content: start; }
 [data-meridian-lobby] .deck-workspace[data-starting] .deck-workspace-transfer { padding: 0; background: none; border: 0; gap: .8rem; }
 [data-meridian-lobby] .deck-workspace .deck-workspace-sharing small { color: var(--muted); }
@@ -99,14 +87,6 @@
   .deck-inspector-tabs { margin-inline-start: 0; }
 }
 
-.deck-distribution > summary {
-  cursor: pointer;
-  color: var(--accent);
-  font-size: .9rem;
-  font-weight: 600;
-  padding-block: .45rem;
-}
-.deck-distribution[open] > summary { margin-bottom: .4rem; }
 @media (max-width: 68rem) {
   [data-meridian-lobby] .deck-workspace-library-link { display: none; }
 }
@@ -197,7 +177,7 @@
   align-items: center;
   gap: .55rem 1rem;
 }
-[data-meridian-lobby] .deck-library-workspace .deck-workspace-header > :is(.deck-workspace-heading, details[open]) { flex-basis: 100%; min-inline-size: 0; }
+[data-meridian-lobby] .deck-library-workspace .deck-workspace-header > :is(.deck-workspace-heading, .deck-properties, details[open]) { flex-basis: 100%; min-inline-size: 0; }
 [data-meridian-lobby] .deck-library-workspace .deck-workspace-header .workspace-actions { margin-inline-start: auto; }
 @media (max-width: 68rem) {
   [data-meridian-lobby] .deck-breadcrumb button { display: none; }

@@ -288,6 +288,9 @@ export type DeckTileData = {
 };
 
 export interface SavedDeck extends DeckTileData {
+  viewer_count?: number;
+  follower_count?: number;
+  like_count?: number;
   game_changers?: { name: string; quantity: number }[];
   publication?: DeckPublication;
   archived?: boolean;
@@ -305,7 +308,7 @@ export type EditableDeckEntry = {
   name: string; quantity: number; board: DeckBoard; tags: string[]; printing?: DeckPrinting; token_oracle_id?: string;
 };
 
-export type PublicDeckSummary = DeckTileData & { publication_kind?: DeckPublication["kind"] };
+export type PublicDeckSummary = DeckTileData & { like_count?: number; publication_kind?: DeckPublication["kind"] };
 export type DeckDirectoryFilters = { commanders?: string[]; brackets: DeckBracket[]; creators: string[] };
 export type PublicDeckEntry = Omit<EditableDeckEntry, "tags" | "printing"> & {
   printing?: Pick<DeckPrinting, "scryfall_id" | "set_code" | "collector_number" | "language" | "finish">;
@@ -322,6 +325,9 @@ export type PublicDeckDetailResponse = PublicDeckSnapshot & {
   is_owner: boolean;
   can_follow: boolean;
   following: boolean;
+  liked?: boolean;
+  liked_id?: string;
+  like_count?: number;
   follower_count: number;
   viewer_count?: number;
 } | { deck: null; following: true };
@@ -498,6 +504,7 @@ export interface Seat {
     name: string;
     deck_list_fingerprint?: string;
     followed?: boolean;
+    liked?: boolean;
     preflight?: DeckPreflight;
     coverage_complete?: boolean;
     format_legality: {
@@ -849,6 +856,11 @@ export const api = {
     request<{ following: boolean }>("/api/v1/public/decks/" + encodeURIComponent(deckId) + "/follow", {
       method: following ? "PUT" : "DELETE",
     }),
+  setPublicDeckLike: (deckId: string, liked: boolean) =>
+    request<{ liked: boolean }>("/api/v1/public/decks/" + encodeURIComponent(deckId) + "/like", {
+      method: liked ? "PUT" : "DELETE",
+    }),
+  likedDecks: (signal?: AbortSignal) => request<{ decks: FollowedDeck[] }>("/api/v1/me/deck-likes", { cache: "no-store", signal }),
   followedDecks: (signal?: AbortSignal) => request<{ decks: FollowedDeck[] }>("/api/v1/me/deck-follows", { cache: "no-store", signal }),
   copyPublicDeck: (deckId: string) =>
     request<{ deck: SavedDeck }>("/api/v1/public/decks/" + encodeURIComponent(deckId) + "/copy", { method: "POST" }),
@@ -1047,6 +1059,7 @@ export const api = {
     edited?: { entries: EditableDeckEntry[]; edited_deck_id?: string },
     followed_deck_id?: string,
     reviewImport = false,
+    liked_deck_id?: string,
   ) =>
     requestJson<DeckSubmission>(
       `/api/v1/rooms/${roomId}/deck`, "PUT", {
@@ -1058,6 +1071,7 @@ export const api = {
           legality_confirmation: legality_confirmation || null,
           saved_deck_id: saved_deck_id || null,
           ...(followed_deck_id ? { followed_deck_id } : {}),
+          ...(liked_deck_id ? { liked_deck_id } : {}),
           ...(edited ?? {}),
         }
     ),

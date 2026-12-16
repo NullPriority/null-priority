@@ -90,7 +90,7 @@ def _erase_account(connection: sqlite3.Connection, target: str, now: str) -> Non
         ("profile_social", "guest_id"), ("profile_follows", "follower_guest_id"),
         ("profile_follows", "followed_guest_id"), ("profile_friendships", "first_guest_id"),
         ("profile_friendships", "second_guest_id"), ("game_response_times", "guest_id"),
-        ("public_deck_follows", "guest_id"), ("public_deck_views", "guest_id"),
+        ("public_deck_follows", "guest_id"), ("public_deck_views", "guest_id"), ("public_deck_likes", "guest_id"),
         ("room_player_presence", "guest_id"), ("room_guest_admission", "guest_id"),
         ("room_player_invites", "target_guest_id"), ("room_player_invites", "inviter_guest_id"),
         ("saved_playgroup_members", "guest_id"), ("saved_playgroups", "owner_guest_id"),
@@ -169,6 +169,26 @@ def admin_dashboard(request: Request, guest: dict = Depends(_guest), runtime: Re
     return JSONResponse(data, headers={"Cache-Control": "private, no-store"})
 
 
+def admin_analytics(
+    request: Request, player: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
+    guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
+):
+    from .admin_analytics import analytics, player_statistics
+    from fastapi.responses import JSONResponse
+
+    with runtime.store._connection() as db:
+        db.execute("BEGIN")
+        for permission in ("admin.manage_roles", "account.read"):
+            _require(db, runtime.store, guest["guest_id"], permission, request)
+        if player is None:
+            data = analytics(db)
+        else:
+            data = player_statistics(db, player).get(player)
+            if data is None:
+                raise HTTPException(404, "Player not found")
+    return JSONResponse(data, headers={"Cache-Control": "private, no-store"})
+
+
 async def site_controls(
     body: SiteControlEdit, request: Request, guest: dict = Depends(_guest),
 ) -> dict:
@@ -204,12 +224,14 @@ def register_user_admin_routes(app: FastAPI) -> None:
 
     app.get("/api/v1/me/permissions")(my_permissions)
     router.get("/dashboard")(admin_dashboard)
+    router.get("/analytics")(admin_analytics)
 
     router.put("/site-controls", dependencies=[Depends(_csrf)])(site_controls)
 
     @router.get("")
     def administration(
         query: Annotated[str, Query(max_length=80)] = "",
+        profile: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
         guest: dict = Depends(_guest), runtime: RequestRuntime = Depends(_runtime),
     ) -> dict:
         store = runtime.store
@@ -218,6 +240,8 @@ def register_user_admin_routes(app: FastAPI) -> None:
             keys = effective_permissions(connection, store, actor)
             if not keys.intersection(ACCOUNT_CONTROLS | MATCH_CONTROLS):
                 raise HTTPException(403, "Administration access required")
+            if profile is not None and not {"account.read", "admin.manage_roles"} <= keys:
+                raise HTTPException(403, "Dashboard access required")
             accounts = []
             if keys.intersection(ACCOUNT_CONTROLS):
                 accounts = [dict(row) for row in connection.execute("""
@@ -225,9 +249,10 @@ def register_user_admin_routes(app: FastAPI) -> None:
                            EXISTS(SELECT 1 FROM guest_discord_identities d WHERE d.guest_id = g.guest_id) AS discord_linked
                     FROM guest_sessions g
                     WHERE revoked_at IS NULL AND is_system_account = 0
+                      AND (? IS NULL OR guest_id = (SELECT guest_id FROM profile_social WHERE public_id = ?))
                       AND (instr(lower(display_name), lower(?)) > 0 OR guest_id = ?)
                     ORDER BY display_name COLLATE NOCASE, guest_id LIMIT 60
-                """, (query.strip(), query.strip()))]
+                """, (profile, profile, query.strip(), query.strip()))]
                 for account in accounts:
                     account["discord_linked"] = bool(account["discord_linked"])
                     account["bootstrap"] = bootstrap_admin(connection, store, account["guest_id"])

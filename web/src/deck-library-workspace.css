@@ -169,3 +169,13 @@
   }
   .deck-revision-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+[data-meridian-lobby] .deck-library-rail .deck-rail-library-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-meridian-lobby] .deck-directory .deck-rail-library-tabs {
+  grid-template-columns: repeat(4, minmax(0, 1fr)); max-inline-size: 42rem;
+}
+@media (max-width: 38rem) {
+  [data-meridian-lobby] .deck-directory .deck-rail-library-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.deck-like-button[aria-pressed=true] span { color: #ff9eab; }
+.deck-like-count { font-size: .8rem; color: var(--accent); }

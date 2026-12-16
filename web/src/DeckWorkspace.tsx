@@ -88,9 +88,22 @@ function InlineDeckStyle({ deck, guest, name }: { deck: string; guest: string; n
   </details>;
 }
 
-export function DeckWorkspace({ meridian = false, initial, guestId, navigate, focused, navigationGuard, initialArtwork, restoreArtworkOracle, initialStatus, onRemove, onSaved,
+function DeckActivity({ deck }: { deck: SavedDeck }) {
+  const counters = [
+    [deck.like_count ?? 0, "like"],
+    [deck.follower_count ?? 0, "follower"],
+    [deck.viewer_count ?? 0, "unique viewer"],
+  ] as const;
+  return <ul className="deck-activity" aria-label="Deck activity">
+    {counters.map(([count, label]) => <li key={label}><strong>{count.toLocaleString()}</strong> {label}{count === 1 ? "" : "s"}</li>)}
+  </ul>;
+}
+
+export function DeckWorkspace({ meridian = false, sharing = false, activity, initial, guestId, navigate, focused, navigationGuard, initialArtwork, restoreArtworkOracle, initialStatus, onRemove, onSaved,
   onPrimerSaved, onSubmit, onPlay }: {
   meridian?: boolean;
+  sharing?: boolean;
+  activity?: SavedDeck;
   initial?: SavedDeckWorkspace;
   guestId: string;
   focused: boolean;
@@ -472,102 +485,102 @@ export function DeckWorkspace({ meridian = false, initial, guestId, navigate, fo
 
   const creating = meridian && !revision && !entries.length;
   const overview = (revision || entries.length > 0) && <DeckWorkspaceOverview entries={entries} details={details} />;
-  const exchange = <div className="studio-exchange">
+  const exchange = <section className="studio-exchange" aria-label="Share and export">
+    {revision && contentDirty && <p className="deck-export-notice">
+      Links open the saved revision. Downloads include your current edits.
+    </p>}
     {revision && <DeckWorkspaceShare key={"share:" + revision.id} deckId={revision.id}
-      archived={archived} publicDeck={Boolean(revision.public)} revision={meridian ? revision.draft?.revision : undefined} />}
-    <DeckExport key={revision?.id ?? "new-deck"} title={name} entries={entries} details={details} origin={origin}
+      archived={archived} publicDeck={Boolean(revision.public)} revision={revision.draft?.revision} visible={sharing} />}
+    <DeckExport expanded={Boolean(revision)} key={revision?.id ?? "new-deck"} title={name} entries={entries} details={details} origin={origin}
       artwork={artworkDeckId ? { deckId: artworkDeckId, kind: "owned", exactEntries: !contentDirty } : undefined} />
-    </div>;
+  </section>;
   return <section ref={panel} className="panel deck-workspace" data-starting={creating || undefined} aria-label="Deck workspace" aria-busy={Boolean(busy) || primerSaving}>
     <header className="deck-workspace-header">
       <div className="deck-workspace-heading">
         <div>
-          {artworkDeckId && <DeckTabs id={artworkDeckId} name={revision?.name ?? name} />}
-          <h2 className={artworkDeckId ? "studio-sr" : undefined}>{revision?.name ?? "Create a deck"}</h2>
+          {revision && <DeckTabs id={revision.id} name={revision.name} archived={archived} sharing={sharing} />}
+          <h2 className={revision ? "studio-sr" : undefined}>{revision?.name ?? "Create a deck"}</h2>
           {(revision || dirty) && <span className="deck-workspace-revision">
             {revision?.draft ? (archived ? "Archived revision " : "Draft · revision ") + revision.draft.revision : revision ? "Saved list" : ""}
             {archived && " · Read only"}
             {dirty && (revision ? " · Unsaved changes" : "Unsaved changes")}
           </span>}
         </div>
+        {revision && !archived && <DeckActivity deck={activity?.id === revision.id ? activity : revision} />}
         {!meridian && <div className="deck-workspace-heading-actions">
           {artworkDeckId && <DeckAppearance key={artworkDeckId} deck={artworkDeckId} name={name} guest={guestId} />}
           {revision && !focused && <a className="deck-workspace-library-link" href="#/decks/owned">Back to Your decks</a>}
         </div>}
       </div>
-      {meridian && !revision && <label className="deck-new-name">Deck name
-        <input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} disabled={locked} />
-      </label>}
-      <details className="deck-properties" key={revision?.id ?? "new"} open={!revision && !meridian}>
-        <summary>Deck settings <span>{deckFormats[format as keyof typeof deckFormats] ?? format}
-          {meridian && commanderFormat && bracket ? " · " + bracketLabel(bracket) : ""} · {publicDraft ? "Public" : "Private"}</span>
-          {commanderFormat && bracket && bracket < Math.max(guidance.minimum, guidance.review) &&
-            <span className="bracket-warning">{bracket < guidance.minimum ? "Outside bracket limits" : "Review bracket fit"}</span>}
-        </summary>
-        <div className="deck-workspace-name-settings">
-        {(!meridian || revision) && <label>Deck name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={100}
-          disabled={locked} /></label>}
-        <label>MTG format
-          <select value={format} disabled={locked} onChange={(event) => {
-            const next = event.target.value;
-            setOrigin({ source_url: origin?.source_url ?? null, format: next });
-            if (next !== "commander") setBracket(null);
-          }}>
-            {!Object.hasOwn(deckFormats, format) && <option value={format}>{format}</option>}
-            {Object.entries(deckFormats).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </label>
-        {commanderFormat && <div className="bracket-field"><label>Commander bracket
-          <select value={bracket ?? ""} disabled={locked}
-            onChange={(event) => setBracket(event.target.value ? Number(event.target.value) as DeckBracket : null)}>
-            <option value="">Unset</option>
-            {([1, 2, 3, 4, 5] as const).map((value) => <option key={value} value={value}>{bracketLabel(value)}</option>)}
-          </select>
-        </label>
-          <CommanderBracketAdvice report={guidance} selected={bracket} disabled={locked} onSelect={setBracket} />
+      {!sharing && <>
+        <section className="deck-properties" aria-label="Deck settings">
+          <div className="deck-workspace-name-settings">
+            <label>Deck name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={100}
+              disabled={locked} /></label>
+            <label>MTG format
+              <select value={format} disabled={locked} onChange={(event) => {
+                const next = event.target.value;
+                setOrigin({ source_url: origin?.source_url ?? null, format: next });
+                if (next !== "commander") setBracket(null);
+              }}>
+                {!Object.hasOwn(deckFormats, format) && <option value={format}>{format}</option>}
+                {Object.entries(deckFormats).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            {commanderFormat && <div className="bracket-field"><label>Commander bracket
+              <select value={bracket ?? ""} disabled={locked}
+                onChange={(event) => setBracket(event.target.value ? Number(event.target.value) as DeckBracket : null)}>
+                <option value="">Unset</option>
+                {([1, 2, 3, 4, 5] as const).map((value) => <option key={value} value={value}>{bracketLabel(value)}</option>)}
+              </select>
+            </label>
+              <CommanderBracketAdvice report={guidance} selected={bracket} disabled={locked} onSelect={setBracket} />
+              {bracket && bracket < Math.max(guidance.minimum, guidance.review) &&
+                <small className="bracket-warning">{bracket < guidance.minimum ? "Outside bracket limits" : "Review bracket fit"}</small>}
+            </div>}
+            <label className="deck-workspace-visibility">
+              <input type="checkbox" checked={publicDraft} disabled={locked} aria-describedby={visibilityDescription}
+                onChange={(event) => setPublicDraft(event.target.checked)} />
+              {meridian ? "List publicly in Discover" : "List in Public decks"}
+            </label>
+            <span id={visibilityDescription} className="deck-workspace-visibility-desc">
+              {meridian && !publicDraft ? "Only you can browse this deck. Read-only links stay active until revoked." : "Listed decks can be viewed and copied in Discover."}
+            </span>
+            {(!meridian || publicDraft) && <label className="deck-workspace-listing">Discover label
+              <select value={publicationDraft.kind ?? ""} disabled={locked} onChange={(event) => {
+                const value = event.target.value;
+                const kind = value === "curated" || value === "challenge" ? value : null;
+                setPublicationDraft((current) => ({ ...current, kind }));
+              }}>
+                <option value="">No special label</option>
+                <option value="curated">Curated list</option>
+                <option value="challenge">Challenge list</option>
+              </select>
+            </label>}
+            {!commanderFormat && <small>Format is saved with the list. Null Priority tables currently run Commander.</small>}
+            {publicationDraft.kind && (!meridian || publicDraft) && <>
+              <label className="deck-workspace-creator-note">Creator note
+                <textarea value={publicationDraft.note} rows={2} maxLength={500} disabled={locked}
+                  aria-describedby={publicationDescription}
+                  placeholder={publicationDraft.kind === "challenge" ? "Describe the challenge or deck-building rules." : "Describe what this list is built to do."}
+                  onChange={(event) => setPublicationDraft((current) => ({ ...current, note: event.target.value }))} />
+              </label>
+              <small id={publicationDescription}>This note is visible when the deck is listed publicly.</small>
+            </>}
+          </div>
+        </section>
+        {meridian && artworkDeckId && <InlineDeckStyle key={"style-" + artworkDeckId} deck={artworkDeckId} name={name} guest={guestId} />}
+        {!archived && !creating && <div className="deck-workspace-tools workspace-actions">
+          <button type="button" className="secondary-button" disabled={locked || !valid || transferDirty || Boolean(revision && !editsDirty)}
+            onClick={() => void perform("save")}>{busy === "save" ? "Saving…" : meridian ? publicDraft ? "Save publicly" : "Save privately" : "Save draft"}</button>
+          <button type="button" className="secondary-button" disabled={locked || !commanderFormat || !valid || !entries.length || checkingImport}
+            onClick={() => void perform("check")}>{busy === "check" ? "Checking…" : meridian ? "Check deck" : "Check legality and card coverage"}</button>
+          <button type="button" disabled={locked || !commanderFormat || !valid || !entries.length || transferDirty}
+            onClick={() => void perform("submit")}>{busy === "submit" ? "Opening lobby…" : meridian ? "Start invite-only table" : "Check and start a lobby"}</button>
         </div>}
-        <label className="deck-workspace-visibility">
-          <input type="checkbox" checked={publicDraft} disabled={locked} aria-describedby={visibilityDescription}
-            onChange={(event) => setPublicDraft(event.target.checked)} />
-          {meridian ? "List publicly in Discover" : "List in Public decks"}
-        </label>
-        <span id={visibilityDescription} className="deck-workspace-visibility-desc">
-          {meridian && !publicDraft ? "Only you can browse this deck. Read-only links stay active until revoked." : "Listed decks can be viewed and copied in Discover."}
-        </span>
-        {(!meridian || publicDraft) && <label className="deck-workspace-listing">Discover label
-          <select value={publicationDraft.kind ?? ""} disabled={locked} onChange={(event) => {
-            const value = event.target.value;
-            const kind = value === "curated" || value === "challenge" ? value : null;
-            setPublicationDraft((current) => ({ ...current, kind }));
-          }}>
-            <option value="">No special label</option>
-            <option value="curated">Curated list</option>
-            <option value="challenge">Challenge list</option>
-          </select>
-        </label>}
-        {!commanderFormat && <small>Format is saved with the list. Null Priority tables currently run Commander.</small>}
-        {publicationDraft.kind && (!meridian || publicDraft) && <>
-          <label className="deck-workspace-creator-note">Creator note
-            <textarea value={publicationDraft.note} rows={2} maxLength={500} disabled={locked}
-              aria-describedby={publicationDescription}
-              placeholder={publicationDraft.kind === "challenge" ? "Describe the challenge or deck-building rules." : "Describe what this list is built to do."}
-              onChange={(event) => setPublicationDraft((current) => ({ ...current, note: event.target.value }))} />
-          </label>
-          <small id={publicationDescription}>This note is visible when the deck is listed publicly.</small>
-        </>}
-      </div>
-      </details>
-      {meridian && artworkDeckId && <InlineDeckStyle key={"style-" + artworkDeckId} deck={artworkDeckId} name={name} guest={guestId} />}
-      {!archived && !creating && <div className="deck-workspace-tools workspace-actions">
-        <button type="button" className="secondary-button" disabled={locked || !valid || transferDirty || Boolean(revision && !editsDirty)}
-          onClick={() => void perform("save")}>{busy === "save" ? "Saving…" : meridian ? publicDraft ? "Save publicly" : "Save privately" : "Save draft"}</button>
-        <button type="button" className="secondary-button" disabled={locked || !commanderFormat || !valid || !entries.length || checkingImport}
-          onClick={() => void perform("check")}>{busy === "check" ? "Checking…" : meridian ? "Check deck" : "Check legality and card coverage"}</button>
-        <button type="button" disabled={locked || !commanderFormat || !valid || !entries.length || transferDirty}
-          onClick={() => void perform("submit")}>{busy === "submit" ? "Opening lobby…" : meridian ? "Start invite-only table" : "Check and start a lobby"}</button>
-      </div>}
+      </>}
     </header>
-    {commanderFormat && Boolean(check || checkingImport || importCheckError?.snapshot === snapshot) && <DeckCheckResults entries={entries} check={check} checking={checkingImport}
+    {!sharing && commanderFormat && Boolean(check || checkingImport || importCheckError?.snapshot === snapshot) && <DeckCheckResults entries={entries} check={check} checking={checkingImport}
           checkProblem={importCheckError?.snapshot === snapshot ? importCheckError.message : undefined} onReviewRow={(index) => {
           setRulesFocus({ index, snapshot });
           setView("visual");
@@ -587,7 +600,7 @@ export function DeckWorkspace({ meridian = false, initial, guestId, navigate, fo
           onClick={() => removalDialog.current?.close()}>Cancel</button>
       </div>
     </dialog>
-    {carryChoice && <label className="deck-artwork-check deck-artwork-carry">
+    {!sharing && carryChoice && <label className="deck-artwork-check deck-artwork-carry">
       <input type="checkbox" checked={carryEnabled} disabled={locked} onChange={(event) => {
         setCarry(event.target.checked ? carryChoice.artwork_revision : undefined);
       }} />
@@ -615,10 +628,8 @@ export function DeckWorkspace({ meridian = false, initial, guestId, navigate, fo
     {localFailure && !leave && <p role="alert" className="deck-workspace-error">This browser couldn’t retain your local draft.</p>}
     {problem && !leave && <p role="alert" className="deck-workspace-error">{problem}</p>}
     {status && <p role="status" className="deck-workspace-status">{status}</p>}
-    {!creating && (meridian && revision ? <details className="deck-distribution">
-      <summary>Share &amp; export</summary>
-      {exchange}
-    </details> : exchange)}
+    {!creating && <div className="deck-workspace-pane" hidden={Boolean(revision) && !sharing}>{exchange}</div>}
+    <div className="deck-workspace-pane" hidden={sharing}>
     <fieldset disabled={locked} className="deck-workspace-editing">
       {creating ? <div className="deck-start-options" role="group" aria-label="Start a deck">
         <button type="button" className="secondary-button" aria-pressed={view === "transfer" && transfer.mode === "url"}
@@ -717,5 +728,6 @@ export function DeckWorkspace({ meridian = false, initial, guestId, navigate, fo
         disabled={locked} onClick={askToRemove}>Remove saved deck</button>
     </div>}
     {revision?.draft && <DeckRevisionSummary key={revision.id + ":" + primerVersion} current={revision} showPrimer={showPrimer} />}
+    </div>
   </section>;
 }

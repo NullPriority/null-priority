@@ -82,9 +82,9 @@ def register_room_deck_routes(app: FastAPI) -> None:
                 cache_dir=runtime.settings.game_root.parent / "deck-cache",
             )
             followed_source = None
-            if body.followed_deck_id is not None:
+            if library_id := body.followed_deck_id or body.liked_deck_id:
                 followed_source = await asyncio.to_thread(
-                    runtime.store.followed_deck_for_play, guest["guest_id"], body.followed_deck_id,
+                    runtime.store.followed_deck_for_play, guest["guest_id"], library_id, liked=bool(body.liked_deck_id),
                 )
             review = body.review_import and not body.legality_confirmation
             matches = []

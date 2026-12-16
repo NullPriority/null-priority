@@ -760,11 +760,12 @@ def _register_public_deck_routes(app: FastAPI, catalog_card_details) -> None:
         facets: bool = Query(default=False),
         commander: str = Query(default="", max_length=200),
         alphabetical: bool = Query(default=False),
+        most_liked: bool = Query(default=False),
         runtime=Depends(_runtime),
     ):
         result = runtime.store.public_decks(
             query, page, bracket=bracket, creator=creator, facets=facets, commander=commander,
-            alphabetical=alphabetical,
+            alphabetical=alphabetical, most_liked=most_liked,
         )
         add_commander_art(result["decks"], runtime.card_db)
         return result
@@ -815,6 +816,27 @@ def _register_public_deck_routes(app: FastAPI, catalog_card_details) -> None:
         deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         return {"following": runtime.store.set_public_deck_follow(guest["guest_id"], deck_id, following=False)}
+
+    @app.put("/api/v1/public/decks/{deck_id}/like", dependencies=[Depends(_csrf)])
+    def like_public_deck(
+        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
+    ):
+        try:
+            return {"liked": runtime.store.set_public_deck_like(guest["guest_id"], deck_id, liked=True)}
+        except (StoreNotFound, StoreForbidden) as exc:
+            raise _translate_store_error(exc) from exc
+
+    @app.delete("/api/v1/public/decks/{deck_id}/like", dependencies=[Depends(_csrf)])
+    def unlike_public_deck(
+        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
+    ):
+        return {"liked": runtime.store.set_public_deck_like(guest["guest_id"], deck_id, liked=False)}
+
+    @app.get("/api/v1/me/deck-likes", dependencies=[Depends(_uncached_public_deck_response)])
+    def liked_decks(guest=Depends(_guest), runtime=Depends(_runtime)):
+        decks = runtime.store.followed_decks(guest["guest_id"], liked=True)
+        add_commander_art([entry["deck"] for entry in decks if entry["deck"] is not None], runtime.card_db)
+        return {"decks": decks}
 
     @app.get("/api/v1/me/deck-follows")
     def followed_decks(guest=Depends(_guest), runtime=Depends(_runtime)):

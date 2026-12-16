@@ -33,7 +33,7 @@ test("saved bracket warnings explain card limits and the guide preserves the own
   await page.keyboard.press("Escape");
   await expect(page.getByRole("region", {name:"Bracket guidance"})).toBeHidden();
   await page.getByRole("link", { name: /Nightfall Archive/ }).click();
-  await page.getByText("Outside bracket limits").click();
+  await expect(page.getByText("Outside bracket limits")).toBeVisible();
   const explain = page.getByRole("button", {name:"Explain this deck’s bracket"});
   await explain.click();
   const panel = page.getByRole("region", {name:"Bracket guidance"});

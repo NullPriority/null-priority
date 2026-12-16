@@ -8,7 +8,7 @@ import { queueArtwork } from "./cardArtworkPreload";
 import type { DeckArtworkRows } from "./deckArtworkWorkspace";
 import { PublicDeckDetail } from "./DeckDiscovery";
 import { bracketLabel, deckFormatLabel, DeckWorkspace } from "./DeckWorkspace";
-import { ARTWORK_GALLERY_PATH, artworkPath, savedDeckPath, type DeckRoute, type LobbyNavigationGuard } from "./lobbyRoutes";
+import { ARTWORK_GALLERY_PATH, artworkPath, savedDeckPath, shareDeckPath, type DeckRoute, type LobbyNavigationGuard } from "./lobbyRoutes";
 import type { SavedDeckSelection } from "./PlayLibrary";
 import "./deck-library-workspace.css";
 import "./deck-flow.css";
@@ -16,9 +16,9 @@ import { CommanderBracketGuide } from "./CommanderBracketGuide";
 import { assessBracket } from "./commanderBracket";
 
 const emptyFilters: DeckDirectoryFilters = { brackets: [], creators: [] };
-type Filters = { commander?: string; alphabetical?: boolean; query: string; bracket: string; creator: string };
+type Filters = { commander?: string; alphabetical?: boolean; mostLiked?: boolean; query: string; bracket: string; creator: string };
 const blankFilters: Filters = { query: "", bracket: "", creator: "" };
-type LibrarySection = "Saved" | "Followed" | "Discover";
+type LibrarySection = "Saved" | "Followed" | "Liked" | "Discover";
 type Pane = "discover" | "workspace" | "library";
 const DeckArtwork = lazy(() => import("./DeckArtwork").then(({ DeckArtwork }) => ({ default: DeckArtwork })));
 
@@ -30,7 +30,7 @@ function narrowPane(route: DeckRoute): Pane {
 
 function DeckTile({ deck, path, selected, prepare, showWorkspace, saved }: {
   saved?: SavedDeck;
-  deck: DeckTileData & { publication_kind?: PublicDeckSummary["publication_kind"] };
+  deck: DeckTileData & { like_count?: number; publication_kind?: PublicDeckSummary["publication_kind"] };
   path: string;
   selected: boolean;
   prepare?: () => void;
@@ -61,6 +61,9 @@ function DeckTile({ deck, path, selected, prepare, showWorkspace, saved }: {
           ? check.fastCount + " fast mana" : check.total + " Game Changer" + (check.total === 1 ? "" : "s")}
       </span>}
       <strong>{deck.name}</strong>
+      {!saved && deck.like_count !== undefined && <span className="deck-like-count">
+        ♥ {deck.like_count} {deck.like_count === 1 ? "like" : "likes"}
+      </span>}
       {deck.commanders.length > 0 && <span className="deck-rail-commander">{deck.commanders.join(" · ")}</span>}
       {deck.creator && <span className="deck-rail-creator">{deck.creator}</span>}
       {deck.publication_kind && <span className="deck-rail-publication">
@@ -106,11 +109,12 @@ function DeckFilters({ label, options, value, onChange, onSearch }: {
       </select>
     </label>}
     {onSearch && <label>Sort by
-      <select value={value.alphabetical ? "az" : "recent"} onChange={event => onChange({...value, alphabetical:event.target.value === "az"})}>
-        <option value="recent">Newest first</option><option value="az">Deck name A–Z</option>
+      <select value={value.mostLiked ? "likes" : value.alphabetical ? "az" : "recent"} onChange={event =>
+        onChange({...value, alphabetical:event.target.value === "az", mostLiked:event.target.value === "likes"})}>
+        <option value="recent">Newest first</option><option value="likes">Most liked</option><option value="az">Deck name A–Z</option>
       </select>
     </label>}
-    {(value.query || value.commander || value.creator || value.bracket || value.alphabetical) &&
+    {(value.query || value.commander || value.creator || value.bracket || value.alphabetical || value.mostLiked) &&
       <button type="button" className="link-button" onClick={()=>onChange(blankFilters)}>Clear filters</button>}
   </form>;
 }
@@ -125,7 +129,7 @@ function PublicRail({ selected, refresh, showWorkspace }: { selected?: string; r
   const [hasMore, setHasMore] = useState(false);
   const [problem, setProblem] = useState("");
   const list = useRef<HTMLDivElement>(null);
-  const { bracket, creator, commander, alphabetical } = filters;
+  const { bracket, creator, commander, alphabetical, mostLiked } = filters;
 
   function applySearch() {
     setQuery(filters.query.trim());
@@ -150,6 +154,7 @@ function PublicRail({ selected, refresh, showWorkspace }: { selected?: string; r
     if (bracket) params.set("bracket", bracket);
     if (creator) params.set("creator", creator);
     if (commander) params.set("commander", commander);
+    if (mostLiked) params.set("most_liked", "true");
     if (alphabetical) params.set("alphabetical", "true");
     setProblem("");
     void api.publicDecks(params, controller.signal).then((result) => {
@@ -167,13 +172,13 @@ function PublicRail({ selected, refresh, showWorkspace }: { selected?: string; r
     return () => controller.abort();
     // Facets are refreshed with the directory after a mutation, not after their own response.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, bracket, creator, commander, alphabetical, page, refresh]);
+  }, [query, bracket, creator, commander, alphabetical, mostLiked, page, refresh]);
 
   return <aside className="deck-rail deck-discover-rail" aria-labelledby="deck-discover-heading">
     <header><h2 id="deck-discover-heading">Discover</h2><p>Public decks</p></header>
     <DeckFilters label="Discover decks" options={options} value={filters} onSearch={applySearch}
       onChange={(value) => {
-        if (value.bracket !== bracket || value.creator !== creator || value.commander !== commander || value.alphabetical !== alphabetical) setPage(1);
+        if (value.bracket !== bracket || value.creator !== creator || value.commander !== commander || value.alphabetical !== alphabetical || value.mostLiked !== mostLiked) setPage(1);
         setFilters(value);
       }} />
     <div ref={list} className="deck-rail-scroll">
@@ -201,26 +206,30 @@ function matchesDeck(deck: DeckTileData, filters: Filters) {
     && [deck.name, ...deck.commanders].some((name) => name.toLocaleLowerCase().includes(filters.query.trim().toLocaleLowerCase()));
 }
 
-function LibraryRail({ discover, browsing, section, onSection, decks, followed, deckProblem, followedProblem, selected, heading, preload, showWorkspace, showFollowedDecks, unfollow }: {
+function LibraryRail({ discover, browsing, section, onSection, decks, followed, liked, likedProblem, deckProblem, followedProblem, selected, heading, preload, showWorkspace, showFollowedDecks, unfollow }: {
   browsing?: boolean; discover?: ReactNode;
   section: LibrarySection;
   onSection: (value: LibrarySection) => void;
-  decks?: SavedDeck[]; followed?: FollowedDeck[]; deckProblem: string; followedProblem: string;
+  decks?: SavedDeck[]; followed?: FollowedDeck[]; liked?: FollowedDeck[]; likedProblem: string; deckProblem: string; followedProblem: string;
   selected?: string; heading: RefObject<HTMLHeadingElement | null>; preload: (id: string) => void; showWorkspace: () => void;
   showFollowedDecks: () => void;
   unfollow: (id: string) => Promise<void>;
 }) {
-  const showFollowed = section === "Followed";
+  const showLiked = section === "Liked";
+  const shared = showLiked ? liked : followed;
+  const lists = { Saved: decks, Followed: followed, Liked: liked };
+  const showShared = showLiked || section === "Followed";
+  const [limit, setLimit] = useState(36);
   const [filters, setFilters] = useState(blankFilters);
   const [removing, setRemoving] = useState("");
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
-  const candidates = showFollowed
-    ? (followed ?? []).flatMap((row) => row.deck ? [row.deck] : [])
+  const candidates = showShared
+    ? (shared ?? []).flatMap((row) => row.deck ? [row.deck] : [])
     : (decks ?? []);
   const options = {
     brackets: [...new Set(candidates.flatMap((deck) => deck.bracket ? [deck.bracket] : []))].sort(),
-    creators: showFollowed ? [...new Set(candidates.flatMap((deck) => deck.creator ? [deck.creator] : []))].sort() : [],
+    creators: showShared ? [...new Set(candidates.flatMap((deck) => deck.creator ? [deck.creator] : []))].sort() : [],
   };
   const currentFilters = {
     ...filters,
@@ -228,10 +237,10 @@ function LibraryRail({ discover, browsing, section, onSection, decks, followed, 
     bracket: options.brackets.some((bracket) => String(bracket) === filters.bracket) ? filters.bracket : "",
   };
   const rows = candidates.filter((deck) => matchesDeck(deck, currentFilters));
-  const unavailable = showFollowed && !Object.values(currentFilters).some(Boolean)
-    ? followed?.filter((entry) => !entry.deck) : undefined;
-  const loadProblem = showFollowed ? followedProblem : deckProblem;
-  const loaded = showFollowed ? Boolean(followed) : Boolean(decks);
+  const unavailable = showShared && !Object.values(currentFilters).some(Boolean)
+    ? shared?.filter((entry) => !entry.deck) : undefined;
+  const loadProblem = showLiked ? likedProblem : showShared ? followedProblem : deckProblem;
+  const loaded = showShared ? Boolean(shared) : Boolean(decks);
 
   async function removeFollow(id: string) {
     setRemoving(id);
@@ -239,9 +248,9 @@ function LibraryRail({ discover, browsing, section, onSection, decks, followed, 
     setNotice("");
     try {
       await unfollow(id);
-      setNotice("Deck unfollowed.");
+      setNotice(showLiked ? "Like removed." : "Deck unfollowed.");
     } catch {
-      setProblem("Couldn’t unfollow the deck.");
+      setProblem("Couldn’t remove the deck from this list.");
     } finally {
       setRemoving("");
     }
@@ -257,43 +266,47 @@ function LibraryRail({ discover, browsing, section, onSection, decks, followed, 
       <a className="deck-create" href="#/decks/new" onClick={showWorkspace}>New deck</a>
     </header>
     <div className="deck-rail-library-tabs" role="group" aria-label="Your deck lists">
-      {(["Saved", "Followed", "Discover"] as const).map((value) => (discover || value !== "Discover") &&
+      {(["Saved", "Followed", "Liked", "Discover"] as const).map((value) => (discover || value !== "Discover") &&
         <button key={value} className="secondary-button" type="button"
         aria-pressed={section === value} onClick={() => {
           if (section !== value) {
             setFilters(blankFilters);
+            setLimit(36);
             setNotice("");
             onSection(value);
-            if (value === "Followed") showFollowedDecks();
+            if (value === "Followed" || value === "Liked") showFollowedDecks();
           }
-        }}>{value}{browsing && value !== "Discover" && (value === "Saved" ? decks : followed) &&
-          <span aria-hidden="true">{value === "Saved" ? decks?.length : followed?.length}</span>}</button>)}
+        }}>{value}{browsing && value !== "Discover" && lists[value] &&
+          <span aria-hidden="true">{lists[value]?.length}</span>}</button>)}
     </div>
     {section === "Discover" ? discover : <>
-    <DeckFilters label={showFollowed ? "Followed decks" : "Saved decks"} options={options} value={currentFilters} onChange={setFilters} />
+    <DeckFilters label={section + " decks"} options={options} value={currentFilters} onChange={next => { setLimit(36); setFilters(next); }} />
     <div className="deck-rail-scroll">
       {loadProblem && <p role="alert">{loadProblem}</p>}
       {problem && <p role="alert">{problem}</p>}
       {notice && <p role="status">{notice}</p>}
       {!loaded && !loadProblem && <p role="status">Loading your decks…</p>}
       {loaded && !rows.length && !unavailable?.length && <p role="status">
-        {candidates.length ? "No decks match your filters." : showFollowed ? "You aren’t following any decks yet." : "No saved decks yet."}
+        {candidates.length ? "No decks match your filters." : showLiked ? "No liked decks yet." : showShared ? "You aren’t following any decks yet." : "No saved decks yet."}
       </p>}
       {browsing && loaded && !candidates.length && !unavailable?.length && !loadProblem &&
         <div className="deck-empty-actions">
-          {!showFollowed && <a className="deck-create" href="#/decks/new">Import or build a deck</a>}
+          {!showShared && <a className="deck-create" href="#/decks/new">Import or build a deck</a>}
           <button type="button" className="secondary-button" onClick={() => onSection("Discover")}>Browse public decks</button>
         </div>}
-      <ul className="deck-rail-list" aria-label={showFollowed ? "Followed decks" : "Saved decks"}>
-        {rows.map((deck) => <li key={deck.id}>
-          <DeckTile saved={browsing && !showFollowed ? deck : undefined} deck={showFollowed ? deck : { ...deck, creator: undefined }} path={savedDeckPath(deck.id)}
-            selected={selected === deck.id} showWorkspace={showWorkspace} prepare={showFollowed ? undefined : () => preload(deck.id)} />
+      <ul className="deck-rail-list" aria-label={section + " decks"}>
+        {rows.slice(0, limit).map((deck) => <li key={deck.id}>
+          <DeckTile saved={browsing && !showShared ? deck : undefined} deck={showShared ? deck : { ...deck, creator: undefined }} path={savedDeckPath(deck.id)}
+            selected={selected === deck.id} showWorkspace={showWorkspace} prepare={showShared ? undefined : () => preload(deck.id)} />
         </li>)}
         {unavailable?.map((entry) => <li key={entry.id} className="deck-rail-unavailable">
-          <span>This followed deck is no longer public.</span>
-          <button type="button" className="secondary-button" disabled={Boolean(removing)} onClick={() => void removeFollow(entry.id)}>Unfollow</button>
+          <span>This {section.toLowerCase()} deck is no longer public.</span>
+          <button type="button" className="secondary-button" disabled={Boolean(removing)} onClick={() => void removeFollow(entry.id)}>{showLiked ? "Unlike" : "Unfollow"}</button>
         </li>)}
       </ul>
+      {rows.length > limit && <button type="button" className="secondary-button" onClick={() => setLimit(n => n + 36)}>
+        Show more decks ({limit} of {rows.length})
+      </button>}
     </div>
     </>}
     {discover && !browsing && gallery}
@@ -309,6 +322,8 @@ export function DeckLibraryWorkspace({ meridian = false, guest, route, tableSize
   onRoom: (room: Room, inviteCode?: string, selection?: SavedDeckSelection) => void;
 }) {
   const [decks, setDecks] = useState<SavedDeck[]>();
+  const [liked, setLiked] = useState<FollowedDeck[]>();
+  const [likedProblem, setLikedProblem] = useState("");
   const [followed, setFollowed] = useState<FollowedDeck[]>();
   const [deckProblem, setDeckProblem] = useState("");
   const [followedProblem, setFollowedProblem] = useState("");
@@ -360,6 +375,14 @@ export function DeckLibraryWorkspace({ meridian = false, guest, route, tableSize
 
   useEffect(() => {
     const controller = new AbortController();
+    void api.likedDecks(controller.signal).then(({ decks: entries }) => {
+      if (!controller.signal.aborted) {
+        setLiked(entries);
+        setLikedProblem("");
+      }
+    }).catch(() => {
+      if (!controller.signal.aborted) setLikedProblem("Couldn’t load liked decks.");
+    });
     void api.followedDecks(controller.signal).then(({ decks: entries }) => {
       if (!controller.signal.aborted) {
         setFollowed(entries);
@@ -391,7 +414,8 @@ export function DeckLibraryWorkspace({ meridian = false, guest, route, tableSize
 
   useEffect(() => {
     if (!activeOwned || !window.location.hash.startsWith("#/decks/owned/")) return;
-    navigate(route.kind === "deck-artwork" ? artworkPath(activeOwned, route.oracle) : savedDeckPath(activeOwned), true);
+    navigate(route.kind === "deck-artwork" ? artworkPath(activeOwned, route.oracle)
+      : route.kind === "deck" && route.share ? shareDeckPath(activeOwned) : savedDeckPath(activeOwned), true);
   }, [activeOwned, navigate, route]);
 
   useEffect(() => {
@@ -461,13 +485,19 @@ export function DeckLibraryWorkspace({ meridian = false, guest, route, tableSize
   }
 
   const isArtwork = route.kind === "deck-artwork";
+  const sharing = route.kind === "deck" && route.share === true;
   const browsing = meridian && (openingLibrary || route.kind === "decks" || route.kind === "discover-decks");
   const discovery = <PublicRail selected={activeOwned} refresh={refresh} showWorkspace={showWorkspace} />;
-  const library = <LibraryRail browsing={browsing} section={section} onSection={setSection} discover={meridian ? discovery : undefined} decks={decks} followed={followed} deckProblem={deckProblem} followedProblem={followedProblem}
+  const library = <LibraryRail browsing={browsing} section={section} onSection={setSection} discover={meridian ? discovery : undefined} decks={decks} followed={followed} liked={liked} likedProblem={likedProblem} deckProblem={deckProblem} followedProblem={followedProblem}
       selected={activeOwned ?? activePublic} heading={libraryTitle} showWorkspace={showWorkspace}
       showFollowedDecks={() => setFollowRefresh((value) => value + 1)}
       preload={(id) => { void loadWorkspace(id).catch(() => {}); }}
       unfollow={async (id) => {
+        if (section === "Liked") {
+          await api.setPublicDeckLike(id, false);
+          setLiked(rows => rows?.filter(entry => entry.id !== id));
+          return;
+        }
         await api.setPublicDeckFollow(id, false);
         setFollowed((rows) => rows?.filter((entry) => entry.id !== id));
       }} />;
@@ -494,7 +524,7 @@ export function DeckLibraryWorkspace({ meridian = false, guest, route, tableSize
         </button>}
         <a href="#/decks">All decks</a>
         <span aria-hidden="true">/</span>
-        <span>{isArtwork ? "Artwork" : activePublic ? "Public deck" : selected ? "Editor" : activeOwned ? "Deck" : "New deck"}</span>
+        <span>{isArtwork ? "Artwork" : activePublic ? "Public deck" : sharing ? "Share & export" : selected ? "Editor" : activeOwned ? "Deck" : "New deck"}</span>
       </div> : !isArtwork && <div className="deck-focus-control">
         <button type="button" className="secondary-button" aria-pressed={focused}
           onClick={() => setFocused(!focused)}>{focused ? "Exit focus" : "Focus mode"}</button>
@@ -506,8 +536,8 @@ export function DeckLibraryWorkspace({ meridian = false, guest, route, tableSize
           if (meridian) setSection("Saved");
           navigate(savedDeckPath(deck.id));
         }} onFollow={() => setFollowRefresh((value) => value + 1)}
-        onPlay={async (entry) => {
-          if (entry.deck) await openTable({ id: entry.id, name: entry.deck.name, followed: true });
+        onPlay={async (entry, fromLikes) => {
+          if (entry.deck) await openTable({ id: entry.id, name: entry.deck.name, ...(fromLikes ? {liked:true} : {followed:true}) });
         }} />
         : activeOwned && !selected ? <section className="panel deck-workspace-pending" aria-label="Deck workspace">
           <h2>{decks?.find((deck) => deck.id === activeOwned)?.name ?? "Deck workspace"}</h2>
@@ -522,7 +552,8 @@ export function DeckLibraryWorkspace({ meridian = false, guest, route, tableSize
                 onRows={setArtworkRows} navigationGuard={navigationGuard} />
             </Suspense>
           </section>
-          : <DeckWorkspace meridian={meridian} key={activeOwned ?? "new"} initial={selected} guestId={guest.guest_id} navigate={navigate} focused={focused}
+          : <DeckWorkspace meridian={meridian} key={activeOwned ?? "new"} initial={selected}
+            sharing={sharing} activity={activeOwned ? decks?.find(deck => deck.id === activeOwned) : undefined} guestId={guest.guest_id} navigate={navigate} focused={focused}
             initialStatus={savedStatus?.id === activeOwned ? savedStatus?.message : undefined}
             restoreArtworkOracle={lastArtworkRow.current?.deckId === activeOwned ? lastArtworkRow.current?.oracle : undefined}
             navigationGuard={navigationGuard} initialArtwork={artworkRows?.deckId === activeOwned ? artworkRows : undefined}

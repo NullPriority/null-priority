@@ -15,6 +15,7 @@ class FollowedDeckSource:
     lineage_id: str
     revision_id: str
     deck: DeckDefinition
+    liked: bool = False
 
 
 _DRAFT_ANCESTORS = """
@@ -62,20 +63,21 @@ def followed_revision_row(
     connection: sqlite3.Connection, guest_id: str, lineage_id: str, revision_id: str,
 ) -> sqlite3.Row | None:
     active = followed_deck_rows(connection, guest_id, lineage_id)
-    if not active or active[0]["deck_id"] is None:
+    if not active or active[0]["deck_id"] is None or active[0]["creator"] is None:
         return None
     rows = published_revision_rows(connection, active[0]["deck_id"], revision_id=revision_id)
     return rows[0] if rows else None
 
 
 def followed_deck_rows(
-    connection: sqlite3.Connection, guest_id: str, lineage_id: str | None = None,
+    connection: sqlite3.Connection, guest_id: str, lineage_id: str | None = None, *, liked: bool = False,
 ) -> list[sqlite3.Row]:
+    table, timestamp = ("public_deck_likes", "liked_at") if liked else ("public_deck_follows", "followed_at")
     return connection.execute(
-        """
+        f"""
         WITH RECURSIVE followed AS (
-            SELECT f.lineage_id, f.followed_at, root.owner_guest_id, root.library_removed_at
-            FROM public_deck_follows f JOIN decks root ON root.deck_id = f.lineage_id
+            SELECT f.lineage_id, f.{timestamp} AS followed_at, root.owner_guest_id, root.library_removed_at
+            FROM {table} f JOIN decks root ON root.deck_id = f.lineage_id
             WHERE f.guest_id = :guest_id AND root.owner_guest_id != :guest_id
               AND (:lineage_id IS NULL OR f.lineage_id = :lineage_id)
               AND json_type(root.preflight_json, '$.library_draft.revision') = 'integer'
@@ -95,11 +97,14 @@ def followed_deck_rows(
             SELECT lineage_id, MIN(deck_id) AS deck_id FROM revisions
             WHERE removed_at IS NULL GROUP BY lineage_id HAVING COUNT(*) = 1
         )
-        SELECT f.lineage_id, d.deck_id, d.owner_guest_id, d.name, d.definition_json,
+        SELECT f.lineage_id, d.deck_id, d.owner_guest_id, d.name,
+               CASE WHEN :lineage_id IS NOT NULL THEN d.definition_json END AS definition_json,
+               json_extract(d.definition_json, '$.commanders') AS commanders,
+               json_extract(d.definition_json, '$.metadata.format') AS format,
                json_extract(d.preflight_json, '$.library_bracket') AS bracket, g.display_name AS creator
         FROM followed f LEFT JOIN heads h ON h.lineage_id = f.lineage_id
         LEFT JOIN decks d ON d.deck_id = h.deck_id AND d.library_public = 1
-        LEFT JOIN guest_sessions g ON g.guest_id = d.owner_guest_id AND g.is_system_account = 0
+        LEFT JOIN guest_sessions g ON g.guest_id = d.owner_guest_id AND g.is_system_account = 0 AND g.revoked_at IS NULL
         ORDER BY f.followed_at DESC, f.lineage_id
         """,
         {"guest_id": guest_id, "lineage_id": lineage_id},
@@ -109,14 +114,27 @@ def followed_deck_rows(
 def followed_deck_summary(row: sqlite3.Row) -> dict[str, Any]:
     deck = None
     if row["deck_id"] is not None and row["creator"] is not None:
-        definition = json.loads(row["definition_json"])
         deck = {
             "id": row["deck_id"],
             "name": row["name"], "bracket": row["bracket"], "creator": row["creator"],
-            "commanders": definition.get("commanders", [])[:4],
-            **({"format": value} if isinstance(value := (definition.get("metadata") or {}).get("format"), str) else {}),
+            "commanders": json.loads(row["commanders"] or "[]")[:4],
+            **({"format": row["format"]} if isinstance(row["format"], str) else {}),
         }
     return {"id": row["lineage_id"], "deck": deck}
+
+
+def revision_counts(connection: sqlite3.Connection, deck_id: str) -> dict[str, int]:
+    """Read counts for one already-authorized revision, including archived drafts."""
+    lineage = draft_lineage_id(connection, deck_id)
+    if not lineage:
+        return {}
+    counts = {}
+    for key, table in (("like_count", "likes"), ("follower_count", "follows"), ("viewer_count", "views")):
+        counts[key] = connection.execute(f"""
+            SELECT COUNT(*) FROM public_deck_{table} JOIN guest_sessions g USING (guest_id)
+            WHERE lineage_id = ? AND g.revoked_at IS NULL AND g.is_system_account = 0
+        """, (lineage,)).fetchone()[0]
+    return counts if any(counts.values()) else {}
 
 
 def public_deck_view(
@@ -149,12 +167,20 @@ def public_deck_view(
         SELECT COUNT(*) AS follower_count,
                COALESCE(MAX(f.guest_id = ?), 0) AS following
         FROM public_deck_follows f JOIN guest_sessions g ON g.guest_id = f.guest_id
-        WHERE f.lineage_id = ? AND g.revoked_at IS NULL
+        WHERE f.lineage_id = ? AND g.revoked_at IS NULL AND g.is_system_account = 0
         """,
         (viewer_id, lineage_id),
     ).fetchone()
+    likes = connection.execute("""
+        SELECT COUNT(*) AS total, COALESCE(MAX(l.guest_id = ?), 0) AS liked
+        FROM public_deck_likes l JOIN guest_sessions g ON g.guest_id = l.guest_id
+        WHERE l.lineage_id = ? AND g.revoked_at IS NULL AND g.is_system_account = 0
+    """, (viewer_id, lineage_id)).fetchone()
     result = {
         "deck": public_deck_details(row),
+        "like_count": likes["total"],
+        "liked": bool(likes["liked"]),
+        **({"liked_id": lineage_id} if likes["liked"] else {}),
         "is_owner": owner,
         "can_follow": viewer_id is not None and not owner,
         "following": bool(counts["following"]),
@@ -162,6 +188,7 @@ def public_deck_view(
     }
     if owner:
         result["viewer_count"] = connection.execute(
-            "SELECT COUNT(*) FROM public_deck_views WHERE lineage_id = ?", (lineage_id,),
+            """SELECT COUNT(*) FROM public_deck_views JOIN guest_sessions g USING (guest_id)
+               WHERE lineage_id = ? AND g.revoked_at IS NULL AND g.is_system_account = 0""", (lineage_id,),
         ).fetchone()[0]
     return result

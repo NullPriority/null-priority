@@ -23,7 +23,7 @@ from .deck_artwork_publication import initialize_deck_artwork_publications
 from .deck_discovery import (
     DeckPublicationEdit, library_draft_metadata, list_library_decks, public_deck_row, update_library_publication,
 )
-from .deck_follows import FollowedDeckSource, draft_lineage_id, followed_deck_rows
+from .deck_follows import FollowedDeckSource, draft_lineage_id, followed_deck_rows, revision_counts
 from .deck_library_store import DeckLibraryStore, initialize_saved_deck_reviews, share_revision_definition
 from .deck_primers import (
     DeckPrimer, carry_legacy_primer, initialize_deck_primers, opponent_primer, own_submitted_primer, read_primer,
@@ -882,7 +882,8 @@ class ServerStore(DeckLibraryStore):
             if prior_revision is not None or (not visible and listing is None):
                 if primer is not None:
                     write_primer(connection, previous_id, primer)
-                return update_library_publication(connection, previous, visible, listing, bracket)
+                summary = update_library_publication(connection, previous, visible, listing, bracket)
+                return {**summary, **revision_counts(connection, previous["deck_id"])}
 
         draft = {"revision": prior_revision["revision"] + 1 if prior_revision else 1,
                  "previous_id": previous_id}
@@ -917,10 +918,29 @@ class ServerStore(DeckLibraryStore):
             snapshot_primer(connection, deck_id, read_primer(connection, deck_id))
         return {"id": deck_id, "name": deck.name, "commanders": list(deck.commanders),
                 "draft": draft, "public": visible,
+                **(revision_counts(connection, deck_id) if prior_revision else {}),
                 **({"format": deck.metadata["format"]} if isinstance(deck.metadata.get("format"), str) else {}),
                 **({"bracket": bracket} if bracket is not None else {}),
                 **({"publication": listing} if listing is not None else {}),
                 **({"artwork_carry": outcome} if outcome is not None else {})}
+
+    def set_public_deck_like(self, guest_id: str, deck_id: str, *, liked: bool) -> bool:
+        with self._connection(write=True) as connection:
+            lineage_id = draft_lineage_id(connection, deck_id)
+            if not liked:
+                connection.execute("DELETE FROM public_deck_likes WHERE guest_id = ? AND lineage_id = ?",
+                                   (guest_id, lineage_id))
+                return False
+            row = public_deck_row(connection, deck_id)
+            if row is None or lineage_id is None:
+                raise StoreNotFound("Public deck not found")
+            if row["owner_guest_id"] == guest_id:
+                raise StoreForbidden("You already own this deck")
+            connection.execute("""
+                INSERT INTO public_deck_likes(guest_id, lineage_id, liked_at) VALUES (?, ?, ?)
+                ON CONFLICT(guest_id, lineage_id) DO NOTHING
+            """, (guest_id, lineage_id, utc_now()))
+            return True
 
     def set_public_deck_follow(self, guest_id: str, deck_id: str, *, following: bool) -> bool:
         with self._connection(write=True) as connection:
@@ -1263,7 +1283,8 @@ class ServerStore(DeckLibraryStore):
         deck_id = uuid.uuid4().hex
         now = utc_now()
         if followed_source is not None:
-            preflight = {**preflight, "followed_deck": True, "primer_followed_deck_id": followed_source.revision_id}
+            preflight = {**preflight, "liked_deck" if followed_source.liked else "followed_deck": True,
+                         "primer_followed_deck_id": followed_source.revision_id}
         if saved_source_id is not None:
             preflight = {**preflight, "primer_source_deck_id": saved_source_id}
         with self._connection(write=True) as connection:
@@ -1281,8 +1302,8 @@ class ServerStore(DeckLibraryStore):
             if seat is None:
                 raise StoreForbidden("Guest does not occupy a room seat")
             if followed_source is not None:
-                followed = followed_deck_rows(connection, guest_id, followed_source.lineage_id)
-                if not followed or followed[0]["deck_id"] is None:
+                followed = followed_deck_rows(connection, guest_id, followed_source.lineage_id, liked=followed_source.liked)
+                if not followed or followed[0]["deck_id"] is None or followed[0]["creator"] is None:
                     raise StoreNotFound("Followed deck is no longer public or in your library")
                 if followed[0]["deck_id"] != followed_source.revision_id:
                     raise StoreConflict("The followed deck changed. Try selecting it again.")

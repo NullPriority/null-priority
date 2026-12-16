@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test("Meridian keeps one library, one details panel and starts private drafts", async ({ page }) => {
   page.setDefaultTimeout(9000);
   const id = "e".repeat(32);
-  const deck = { id, name: "Vivi’s Spellbook", commanders: ["Vivi Ornitier"], public: false, draft: { revision: 2 } };
+  const deck = { id, name: "Vivi’s Spellbook", commanders: ["Vivi Ornitier"], public: false, follower_count: 3, viewer_count: 16, like_count: 1, draft: { revision: 2 } };
   const entries = ["Vivi Ornitier", "Sol Ring", "Brainstorm", "Island"].map((name, index) => ({
     name, board: index ? "mainboard" : "commander", tags: [], quantity: index === 3 ? 22 : 1,
   }));
@@ -15,9 +15,11 @@ test("Meridian keeps one library, one details panel and starts private drafts", 
       case "/api/v1/me/presence": return success({ invites: [], available: true });
       case "/api/v1/me/table-preferences": return success({ preferences: {} });
       case "/api/v1/me/decks": return success({ decks: [deck] });
+      case "/api/v1/me/deck-editor/share/" + id: return success({ active: false });
+      case "/api/v1/me/deck-likes": return success({ decks: [] });
       case "/api/v1/me/decks/" + id: return success({ summary: deck, deck: { ...deck, entries }, card_details: {}, primer: null });
       case "/api/v1/me/decks/" + id + "/artwork": return success({
-        deck_revision: id, cards: entries.map((entry, index) => ({
+        deck_revision: id, theme: "", reference: "", generation_available: false, cards: entries.map((entry, index) => ({
           name: entry.name, faces: [entry.name], oracle: String(index + 1).repeat(32), entry_indices: [index],
         })), revisions: [], candidates: [], selected_revision: null,
       });
@@ -42,7 +44,7 @@ test("Meridian keeps one library, one details panel and starts private drafts", 
   await shot("new-deck-mobile");
   await editor.getByRole("button", { name: "Paste list or file" }).click();
   await expect(editor.getByLabel("Deck text or Null Priority JSON")).toBeVisible();
-  await editor.locator(".deck-properties summary").click();
+  await expect(editor.getByRole("region", {name: "Deck settings"})).toBeVisible();
   await expect(editor.getByRole("checkbox", { name: "List publicly in Discover" })).not.toBeChecked();
   await fit();
   await editor.getByRole("button", { name: "Build from scratch" }).click();
@@ -59,11 +61,46 @@ test("Meridian keeps one library, one details panel and starts private drafts", 
   await library.getByRole("link", { name: /Vivi’s Spellbook/ }).click();
   await expect(editor.getByRole("button", { name: "Save privately" })).toBeVisible();
   await expect(editor.getByRole("button", { name: "Start invite-only table" })).toBeVisible();
-  const sharing = editor.locator(".deck-distribution > summary");
+  const deckTabs = editor.getByRole("navigation", { name: "Deck views" });
+  const sharing = deckTabs.getByRole("link", {name: "Share & export"});
+  const activity = editor.getByRole("list", {name: "Deck activity"});
+  await expect(activity).toContainText("3 followers");
+  await expect(activity).toContainText("16 unique viewers");
+  await expect(activity).toContainText("1 like");
+  const title = editor.getByLabel("Deck name", {exact:true});
+  await title.fill("Unsaved revision");
   await sharing.click();
+  await expect(page).toHaveURL(new RegExp(id + "/share$"));
+  await expect(sharing).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(editor.getByRole("button", { name: "Export PDF" })).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Check deck" })).toBeHidden();
+  await expect(editor.getByText(/Downloads include your current edits/)).toBeVisible();
+  await expect(activity).toBeVisible();
+  await expect(editor.getByRole("button", {name:"Create share link"})).toBeEnabled();
+  await shot("share-mobile");
+  await fit();
+  await page.setViewportSize({width:320,height:680});
+  await fit();
+  await page.setViewportSize({width:1440,height:900});
+  await shot("share-desktop");
+  await fit();
+  await page.setViewportSize({width:390,height:844});
   await expect(editor.getByText("Saved revision 2 · Private")).toBeVisible();
   await expect(editor.getByRole("button", { name: "Copy owner URL" })).toBeVisible();
-  await sharing.click();
+  await page.goBack();
+  await expect(title).toHaveValue("Unsaved revision");
+  await page.goForward();
+  await expect(sharing).toHaveAttribute("aria-current", "page");
+  await deckTabs.getByRole("link", {name: deck.name}).click();
+  await expect(title).toHaveValue("Unsaved revision");
+  await title.fill(deck.name);
+  const listed = editor.getByRole("checkbox", { name: "List publicly in Discover" });
+  await listed.check();
+  await expect(editor.getByLabel("Discover label")).toBeVisible();
+  await fit();
+  await shot("listed-mobile");
+  await listed.uncheck();
   await expect(editor.getByRole("list", { name: "Deck entries" }).getByRole("button", { name: /^Artwork for/ })).toHaveCount(0);
   await expect(editor.getByRole("region", { name: "Selected card" }).getByRole("button", { name: /^Artwork for/ })).toHaveCount(1);
   const appearance = editor.locator(".deck-inline-style > summary");
@@ -89,4 +126,21 @@ test("Meridian keeps one library, one details panel and starts private drafts", 
   await expect(library).toBeHidden();
   await page.getByRole("button", { name: "Show library" }).click();
   await expect(library).toBeVisible();
+  await listed.check();
+  await page.setViewportSize({width: 3840, height: 2160});
+  await fit();
+  await shot("listed-desktop");
+  await sharing.click();
+  await deckTabs.getByRole("link", { name: "Artwork" }).click();
+  const leave = page.getByRole("dialog", {name:"Unsaved changes"});
+  await expect(leave).toBeVisible();
+  await leave.getByRole("button", {name:"Keep editing"}).click();
+  await deckTabs.getByRole("link", {name: deck.name}).click();
+  await expect(listed).toBeChecked();
+  await listed.uncheck();
+  await deckTabs.getByRole("link", { name: "Artwork" }).click();
+  await page.getByRole("navigation", {name:"Deck views"}).getByRole("link", {name:"Share & export"}).click();
+  await expect(editor.getByRole("button", {name:"Create share link"})).toBeEnabled();
+  await page.reload();
+  await expect(editor.getByRole("button", {name:"Create share link"})).toBeEnabled();
 });

@@ -238,3 +238,95 @@ test("@browser-lifecycle dashboard restricts access and compares measured and es
   await expect(usage.getByRole("alert")).toBeVisible();
   await expect(usage.getByText("Codex model")).toHaveCount(0);
 });
+
+test("@browser-lifecycle admin activity opens exact accounts and persists analytics widgets", async ({ page }) => {
+  const guest = { guest_id:"a".repeat(32), display_name:"Operator", expires_at:"2099-01-01" };
+  const profile = "b".repeat(32), account = "c".repeat(32);
+  const now = "2026-12-16T18:00:00Z";
+  const stats = {games:11, completed:8, abandoned:2, hosted:5, decks:6, published:2, following:2, liked:7, last_game:now};
+  const users = [
+    {name:"Alex", online:true, profile, stats, last_seen:now, last_login:now, discord_linked:true},
+    {name:"Alex", online:false, profile:"e".repeat(32), stats:{...stats, decks:8}, last_seen:null, last_login:null},
+    {name:"Cedar", online:false, profile:"f".repeat(32), stats:{...stats, decks:1, published:0}, last_seen:null, last_login:null},
+  ];
+  let reads = 0, granted = true;
+  const days = Array.from({ length:90 }, (_,i) => ({
+    date:new Date(Date.parse(now) - (89-i)*86400000).toISOString().slice(0,10),
+    games:i%9+1, completed:i%8, abandoned:i%3, lobbies:i%11, decks:i%14, revisions:i%4, players:i%6, accounts:i%10,
+  }));
+  await page.route("**/api/v1/**", route => {
+    const url = new URL(route.request().url());
+    const send = (json: object) => route.fulfill({json});
+    switch (url.pathname) {
+      case "/api/v1/system": return send({card_data:{ready:true}});
+      case "/api/v1/me": return send({guest});
+      case "/api/v1/me/permissions": return send({permissions:["admin.manage_roles","account.read"],has_match_roles:false});
+      case "/api/v1/admin/dashboard": return send({as_of:now,users,online_window_seconds:90,games:[],lobbies:[],
+        totals:{accounts:3,online:1,lobbies:0,active:0,paused:0,completed_24h:8,aborted_24h:2}});
+      case "/api/v1/admin": return send({
+        accounts:url.searchParams.get("profile") === profile ? [{guest_id:account, display_name:"Alex", discord_linked:true}] : [],
+        roles:[], permissions:[],
+      });
+      case "/api/v1/admin/accounts/" + account + "/grants": return send({grants:[]});
+      case "/api/v1/admin/analytics":
+        if (url.searchParams.get("player") === account) return send(stats);
+        reads++;
+        return granted ? send({as_of:now,days}) : route.fulfill({status:403,json:{}});
+      default: return send({decks:[], preferences:{}});
+    }
+  });
+  await page.clock.install();
+  await page.goto("/tabletop#/admin/dashboard");
+  const table = page.getByRole("region", {name:"Player presence"});
+  const output = process.env.MTG_ADMIN_EVIDENCE;
+  await expect(table.getByRole("link")).toHaveCount(3);
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({width:1280,height:920});
+  if (output) await page.screenshot({path:output + "/admin-players.png",fullPage:true});
+  await table.getByRole("button", {name:"Decks"}).click();
+  await expect(table.getByRole("link").first()).toHaveAttribute("href", "#/admin/accounts/" + "e".repeat(32));
+  await page.getByLabel("Find player").fill("Al");
+  await page.getByLabel("Account type").selectOption("linked");
+  await page.getByLabel("Activity filter").selectOption("public");
+  await expect(table.getByRole("link")).toHaveCount(1);
+  await table.getByRole("cell", {name:"11", exact:true}).click();
+  await expect(page).toHaveURL(new RegExp("/admin/accounts/" + profile + "$"));
+  await expect(page.getByRole("region", {name:"Account details"})).toContainText(account);
+  await expect(page.getByRole("region", {name:"Player statistics"})).toContainText("Games played11");
+  if (output) await page.screenshot({path:output + "/admin-account.png",fullPage:true});
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({width:1280,height:920});
+  await page.goBack();
+  await expect(page.getByLabel("Find player")).toHaveValue("Al");
+  await expect(page.getByLabel("Account type")).toHaveValue("linked");
+  await expect(table.getByRole("columnheader", {name:"Decks"})).toHaveAttribute("aria-sort","descending");
+  await expect(table.getByRole("link")).toHaveCount(1);
+  await page.getByRole("link", {name:"Analytics",exact:true}).click();
+  const analytics = page.getByRole("region", {name:"Site analytics"});
+  await expect(analytics.getByRole("article")).toHaveCount(2);
+  await expect(analytics.getByRole("slider", {name:"Inspect Games started"})).toBeVisible();
+  if (output) await page.screenshot({path:output + "/analytics-default.png",fullPage:true});
+  await analytics.getByRole("combobox", {name:"Period", exact:true}).selectOption("7");
+  await analytics.getByRole("combobox", {name:"Add chart", exact:true}).selectOption("players");
+  await analytics.getByRole("button", {name:"Move Decks created earlier"}).click();
+  await analytics.getByRole("button", {name:"Remove Games started"}).click();
+  await analytics.getByRole("article", {name:"Decks created"}).getByRole("button", {name:"Line"}).click();
+  await page.reload();
+  await expect(analytics.getByRole("article").first()).toHaveAccessibleName("Decks created");
+  await expect(analytics.getByRole("article").first().getByRole("button", {name:"Line"})).toHaveAttribute("aria-pressed","true");
+  await expect(analytics.getByRole("slider").first()).toHaveAttribute("max","6");
+  const before = reads;
+  await page.clock.fastForward(30_100);
+  await expect.poll(() => reads).toBeGreaterThan(before);
+  if (output) await page.screenshot({path:output + "/analytics.png",fullPage:true});
+  await page.setViewportSize({width:390,height:844});
+  await expect(analytics.getByRole("slider").first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  if (output) await page.screenshot({path:output + "/analytics-mobile.png",fullPage:true});
+  granted = false;
+  await analytics.getByRole("button",{name:"Refresh"}).click();
+  await expect(analytics.getByRole("alert")).toBeVisible();
+  await expect(analytics.getByRole("slider")).toHaveCount(0);
+});

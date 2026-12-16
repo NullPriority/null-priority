@@ -5730,6 +5730,65 @@ class ServerApplicationTests(unittest.TestCase):
                 for other, player in packet["state"]["players"].items():
                     self.assertEqual(other == seat, "hand" in player)
 
+    def test_admin_analytics_counts_real_games_and_first_saves_only(self):
+        store = self.client.app.state.runtime.store
+        owner, _ = self.guest("Activity owner")
+        headers = self.auth(owner)
+        player = store.authenticate(owner)["guest_id"]
+        base = "/api/v1/admin"
+        path = base + "/analytics"
+        self.assertEqual(403, self.client.get(path, headers=headers).status_code)
+        with store._connection(write=True) as db:
+            profile = db.execute("SELECT public_id FROM profile_social WHERE guest_id=?", (player,)).fetchone()[0]
+            db.execute("INSERT INTO access_roles VALUES (?,?,?)", ("stats", "Stats", '["account.read"]'))
+            db.execute("INSERT INTO access_grants(guest_id,role_id) VALUES (?,?)", (player, "stats"))
+        self.assertEqual(403, self.client.get(path + "?player=" + player, headers=headers).status_code)
+        self.assertEqual(403, self.client.get(base + "?profile=" + profile, headers=headers).status_code)
+        now, bot = utc_now(), "b" * 32
+        with store._connection(write=True) as db:
+            db.execute("UPDATE access_roles SET permissions_json=? WHERE role_id='stats'",
+                       ('["admin.manage_roles","account.read"]',))
+            db.execute("""INSERT INTO guest_sessions(guest_id,token_hash,display_name,created_at,expires_at,is_system_account)
+                       VALUES (?,?,?,?,?,1)""", (bot, "placeholder", "fixture bot", now, now))
+            for index, owner_id in enumerate((player, player, bot)):
+                preflight = {"library_draft": {"revision": 2, "previous_id": "d0"} if index == 1 else {"revision": 1}}
+                db.execute("""INSERT INTO decks(deck_id,owner_guest_id,name,deck_list_fingerprint,definition_json,
+                    preflight_json,created_at,library_removed_at,library_public) VALUES(?,?,?,?,?,?,?,?,?)""",
+                    ("d" + str(index), owner_id, "private notes", "deck", "{}", json.dumps(preflight),
+                     now, now if not index else None, int(index == 1)))
+            for game, host in (("finished", player), ("tutorial", player), ("auto", bot)):
+                room, _ = store._insert_room(db, host, seed=42, player_count=2)
+                db.execute("UPDATE room_seats SET guest_id=? WHERE room_id=? AND seat='A'", (host, room))
+                if game == "tutorial":
+                    db.execute("""INSERT INTO practice_setups(setup_id,owner_guest_id,name,source_deck_id,definition_json,
+                               catalog_hash,seed,first_player,opponent_recipe,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                               ("setup", player, "tutorial", "d1", "{}", "stub", 1, "A", "lesson", now))
+                    db.execute("INSERT INTO practice_rooms(room_id,setup_id,owner_guest_id,opponent_guest_id) VALUES(?,?,?,?)",
+                               (room, "setup", player, bot))
+                db.execute("""INSERT INTO games(game_id,room_id,status,record_path,state_revision,created_at,updated_at)
+                           VALUES(?,?,?,?,?,?,?)""", (game, room, "complete", "fixture", 1, now, now))
+
+        response = self.client.get(path, headers=headers)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("private, no-store", response.headers["cache-control"])
+        self.assertNotIn(player, response.text)
+        self.assertNotIn("private notes", response.text)
+        days = response.json()["days"]
+        self.assertEqual(90, len(days))
+        self.assertEqual(90, len({row["date"] for row in days}))
+        for key in ("accounts", "games", "players", "completed", "lobbies", "decks", "revisions"):
+            self.assertEqual(1, sum(row[key] for row in days), key)
+        accounts = self.client.get(base + "?profile=" + profile, headers=headers).json()["accounts"]
+        self.assertEqual([player], [user["guest_id"] for user in accounts])
+        self.assertEqual(404, self.client.get(path + "?player=" + bot, headers=headers).status_code)
+        metrics = self.client.get(path + "?player=" + player, headers=headers).json()
+        self.assertEqual([1, 1, 1, 1, 1, 0], [metrics[k] for k in
+                         ("games", "completed", "hosted", "decks", "published", "abandoned")])
+        dashboard = self.client.get(base + "/dashboard", headers=headers).json()
+        account = next(row for row in dashboard["users"] if row["profile"] == profile)
+        self.assertEqual(metrics, account["stats"])
+        self.assertNotIn("fixture bot", str(dashboard["users"]))
+
     def test_admin_dashboard_scopes_activity_and_deduplicates_token_totals(self):
         from server.admin_dashboard import note_presence, record_usage
 
