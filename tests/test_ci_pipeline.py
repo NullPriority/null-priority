@@ -1657,10 +1657,13 @@ class NativeReuseTests(unittest.TestCase):
         with TemporaryDirectory() as raw, patch.object(os, "environ", {**os.environ,
             "NATIVE_MANIFEST_SHA256": "", "RUNNER_TEMP": raw,
             "GITHUB_ENV": str(Path(raw) / "env"),
-        }), patch.object(native, "digest", return_value="local"), patch.object(
+        }), patch.object(native.sysconfig, "get_path", return_value=raw), patch.object(
+            native, "digest", return_value="local"
+        ), patch.object(
             native.subprocess, "run"
         ) as run:
             native.install(Path(raw))
+            self.assertEqual((Path(raw) / "quorune-ci.pth").read_text(encoding="utf-8").strip(), str(native.ROOT))
             install, probe, cli = run.call_args_list
             self.assertEqual(cli.args[0][-3:], ["-m", "quorune", "--help"])
             self.assertEqual(install.args[0][-2:], ["-e", "."])
@@ -1668,6 +1671,16 @@ class NativeReuseTests(unittest.TestCase):
             self.assertEqual(probe.kwargs["cwd"], raw)
             self.assertIn("QUORUNE_CI_NATIVE_SHA256=local",
                           (Path(raw) / "env").read_text(encoding="utf-8"))
+
+    def test_generation_shares_one_verified_native_build_per_source(self):
+        cloud = (ROOT / ".github/workflows/generated-artifacts.yml").read_text(encoding="utf-8")
+        plan, others = cloud.split("\n  database:", 1)
+        self.assertIn("ci_native.py publish", plan)
+        self.assertNotIn("pip install -e", others)
+        for job in re.split(r"(?m)^  [a-z_]+:$", "  database:\n" + others)[1:]:
+            self.assertIn("uses: ./.github/actions/install-generation", job)
+            self.assertIn("needs.plan.outputs.native_artifact_id", job)
+            self.assertIn("needs.plan.outputs.native_manifest_sha256", job)
 
     def test_plan_native_reuse_is_high_risk_only_and_bound_to_plan(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

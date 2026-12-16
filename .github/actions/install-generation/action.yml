@@ -1,0 +1,24 @@
+name: Install generation dependencies
+description: Verify and reuse the source plan's Linux extension for this checkout
+inputs:
+  artifact-id:
+    description: Artifact uploaded by this run's generation plan
+    required: true
+  manifest-sha256:
+    description: Digest of the native build manifest
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: download
+      if: inputs.artifact-id != ''
+      continue-on-error: true
+      uses: actions/download-artifact@v4
+      with:
+        artifact-ids: ${{ inputs.artifact-id }}
+        path: ${{ runner.temp }}/generation-native
+        merge-multiple: true
+    - shell: bash
+      env:
+        NATIVE_MANIFEST_SHA256: ${{ steps.download.outcome == 'success' && inputs.manifest-sha256 || '' }}
+      run: python scripts/ci_native.py install "$RUNNER_TEMP/generation-native"

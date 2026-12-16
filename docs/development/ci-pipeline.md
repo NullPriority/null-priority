@@ -621,6 +621,14 @@ ABI, toolchain and binary before running. Incompatible or unavailable
 artifacts trigger an editable build. Integrity failures stop the job.
 Windows and clean-package checks keep independent builds.
 
+The generation workflow builds once in Resolve source. It publishes a
+separate extension because PR Plan checks the merge tree while generation
+checks the submitted head. Generation jobs use the same digest, checkout
+and environment checks before downloading any generated overlays. Both the
+fallback build and reuse path must load the exact extension and CLI from
+outside the checkout under isolated Python. Missing artifacts trigger a
+rebuild. Mismatched digests fail the job.
+
 Generate a source-only checkpoint on its reserved remote ref before
 updating the pull request branch. The generation dispatch binds owner
 planning to the full comparison with the planned PR base.

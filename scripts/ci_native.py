@@ -1,4 +1,4 @@
-"""Share only Plan's editable CPython extension within one high-risk Ubuntu run."""
+"""Share a verified editable CPython extension within one Ubuntu source plan."""
 from __future__ import annotations
 
 import hashlib
@@ -114,15 +114,16 @@ def install(directory: Path) -> None:
         subprocess.run([*pip, *project["project"]["dependencies"]], check=True)
         with (ROOT / EXTENSION).open("xb") as target, (directory / EXTENSION).open("rb") as source:
             shutil.copyfileobj(source, target)
-        # Keep checkout imports available to isolated CLI subprocesses as in editable mode.
-        pth = Path(sysconfig.get_path("purelib")) / "quorune-ci.pth"
-        pth.write_text(f"{ROOT}\n", encoding="utf-8")
     else:
         print("Building local editable extension", flush=True)
         subprocess.run([*pip, "-e", "."], check=True)
         checksum = digest(ROOT / EXTENSION)
     if digest(ROOT / EXTENSION) != checksum:
         raise RuntimeError("Installed native extension hash mismatch")
+    # Editable finders may only map packages, leaving the top-level PyO3
+    # extension unavailable with -I. Both paths need the same import contract.
+    pth = Path(sysconfig.get_path("purelib")) / "quorune-ci.pth"
+    pth.write_text(f"{ROOT}\n", encoding="utf-8")
     subprocess.run([sys.executable, "-I", str(Path(__file__).resolve()), "probe", checksum],
                    cwd=os.environ["RUNNER_TEMP"], check=True)
     subprocess.run([sys.executable, "-I", "-m", "quorune", "--help"],

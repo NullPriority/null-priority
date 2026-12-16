@@ -58370,6 +58370,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/review_brackets.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/room_artwork_warmup.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -58778,5 +58795,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "cec6d6cd9c035e8e7ea136e3d92419b234acb40957ec2f65a48033cb9661adb9"
+  "fingerprint": "f1673ee806fb19c26b8f1040e011f87762203dc5f70e8fc640c389d6a10f13d0"
 }
