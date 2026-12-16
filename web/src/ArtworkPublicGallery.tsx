@@ -10,7 +10,7 @@ import { tableRendererMode } from "./tabletop/tabletopRoute";
 
 const meridian = tableRendererMode(import.meta.env.VITE_TABLETOP_ENABLED, import.meta.env.VITE_TABLETOP_DUAL_RENDERER) !== "classic";
 
-export default function ArtworkPublicGallery({ onChoose, onClose }: { onChoose?: (id: string) => void; onClose?: () => void }) {
+export default function ArtworkPublicGallery({ onChoose, onClose, embedded }: { embedded?: boolean; onChoose?: (id: string) => void; onClose?: () => void }) {
   const [query, setQuery] = useState(() => onChoose ? "" : new URLSearchParams(window.location.search).get("q") ?? "");
   const filters = useRef<HTMLDivElement>(null);
   const [family, setFamily] = useState<TemplateCollection>(() => {
@@ -26,7 +26,10 @@ export default function ArtworkPublicGallery({ onChoose, onClose }: { onChoose?:
   const activeExample = active && (rows.get(active.id)?.published_card ?? active.card);
 
   useEffect(() => {
-    if (!onChoose) document.title = "Artwork template gallery · Null Priority";
+    if (onChoose) return;
+    const original = document.title;
+    document.title = "Artwork template gallery · Null Priority";
+    return () => { document.title = original; };
   }, [onChoose]);
   useEffect(() => {
     if (onChoose) return;
@@ -52,13 +55,13 @@ export default function ArtworkPublicGallery({ onChoose, onClose }: { onChoose?:
     if (next) setActiveId(next.id);
   }
 
-  const Container = onChoose ? "div" : "main";
+  const Container = embedded || onChoose ? "div" : "main";
   return <Container className="public-artwork-gallery" data-meridian-lobby={meridian || undefined}>
     <header>
-      {!onChoose && <a className={meridian ? "lobby-brand" : undefined} href={meridian ? "/tabletop" : "/"}>
+      {!embedded && !onChoose && <a className={meridian ? "lobby-brand" : undefined} href={meridian ? "/tabletop" : "/"}>
         {meridian && <img className="meridian-lobby-mark" src={nullMark} alt="" />}Null Priority
       </a>}
-      <h1>{onChoose ? "Choose a template" : "Artwork template gallery"}</h1>
+      {!embedded && <h1>{onChoose ? "Choose a template" : "Artwork template gallery"}</h1>}
       <p>Browse {presets.length} card treatments. Open a card to see the artwork and its recipe.</p>
     </header>
     <div className="public-artwork-filters" ref={filters}>
@@ -109,6 +112,6 @@ export default function ArtworkPublicGallery({ onChoose, onClose }: { onChoose?:
         </div>
       </>}
     </dialog>
-    {!onChoose && <ServiceNotices />}
+    {!embedded && !onChoose && <ServiceNotices />}
   </Container>;
 }

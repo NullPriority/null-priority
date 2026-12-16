@@ -1,9 +1,11 @@
-export const ARTWORK_GALLERY_PATH = "/artwork/templates/";
+export const PUBLIC_GALLERY_PATH = "/artwork/templates/";
+export const ARTWORK_GALLERY_PATH = "#/artwork/templates";
 
 export type AdministrationSection = "accounts" | "roles" | "permissions" | "matches" | "artwork" | "performance" | "dashboard" | "tokens";
 
 export type LobbyRoute =
   | { kind: "lobby" }
+  | { kind: "gallery" }
   | { kind: "invite"; code: string }
   | { kind: "public" }
   | { kind: "ai-games" }
@@ -46,6 +48,7 @@ export function parseLobbyRoute(hash: string): LobbyRoute {
   if (INVITE_CODE.test(code)) return { kind: "invite", code };
   const watch = /^#\/watch\/([0-9a-f]{32})$/.exec(hash);
   if (watch) return { kind: "watch", gameId: watch[1] };
+  if (hash === ARTWORK_GALLERY_PATH) return { kind: "gallery" };
   if (hash === "#/public") return { kind: "public" };
   if (hash === "#/games/ai") return { kind: "ai-games" };
   if (hash === "#/practice") return { kind: "practice" };

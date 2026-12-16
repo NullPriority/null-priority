@@ -96,3 +96,10 @@
   .public-artwork-gallery .artwork-template-tile { scroll-margin-top: 10rem; }
   .public-artwork-gallery .public-artwork-detail { gap: .5rem; }
 }
+
+.lobby-shell > .public-artwork-gallery {
+  padding: 0;
+  min-height: 0;
+  background: transparent;
+}
+.lobby-shell > .public-artwork-gallery > * { max-width: none; }

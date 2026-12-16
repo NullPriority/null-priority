@@ -12,7 +12,7 @@ import { ProfileDirectory, PublicPlayerProfile } from "./ProfileCommunity";
 import { InvitationInbox } from "./RoomSocial";
 import { PublicRooms } from "./RoomSocialViews";
 import { BuildIdentity } from "./GameMenu";
-import { ARTWORK_GALLERY_PATH, isDeckRoute, parseLobbyRoute, readInviteCode, type LobbyNavigationGuard, type LobbyRoute } from "./lobbyRoutes";
+import { ARTWORK_GALLERY_PATH, PUBLIC_GALLERY_PATH, isDeckRoute, parseLobbyRoute, readInviteCode, type LobbyNavigationGuard, type LobbyRoute } from "./lobbyRoutes";
 import { RecentGames, type SavedDeckSelection } from "./PlayLibrary";
 import { ReplayChapterPage } from "./ReplayClipPanel";
 import { ReplayPlaylists, SharedReplayPlaylist } from "./ReplayPlaylists";
@@ -26,6 +26,7 @@ import nullMark from "../../docs/design/tabletop-ui-v2/null-mark.svg";
 
 const loadDeckLibrary = () => import("./DeckLibraryWorkspace").then(({ DeckLibraryWorkspace }) => ({ default: DeckLibraryWorkspace }));
 const DeckLibraryWorkspace = lazy(loadDeckLibrary);
+const ArtworkPublicGallery = lazy(() => import("./ArtworkPublicGallery"));
 const TutorialHub = lazy(() => import("./tutorials/TutorialHub"));
 const TutorialCourse = lazy(() => import("./tutorials/TutorialCourse"));
 const warmDeckLibrary = () => { void loadDeckLibrary().catch(() => {}); };
@@ -94,7 +95,12 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
     function write(next: string, replace: boolean) {
       if (!replace) position += 1;
       const state = { ...window.history.state, [positionKey]: position };
-      const url = window.location.pathname + window.location.search + next;
+      const url = new URL(window.location.href);
+      if (fragment === ARTWORK_GALLERY_PATH) {
+        url.searchParams.delete("q");
+        url.searchParams.delete("collection");
+      }
+      url.hash = next;
       if (replace) window.history.replaceState(state, "", url);
       else window.history.pushState(state, "", url);
       update(next);
@@ -310,7 +316,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
     {hostPanel}
   </div>);
 
-  const title = invited ? "You’re invited" : browsingDecks ? "Decks"
+  const title = route.kind === "gallery" ? "Artwork template gallery" : invited ? "You’re invited" : browsingDecks ? "Decks"
             : meridian ? meridianPageNames[route.kind] ?? "Find your table" : "Find your table";
   const tools = <>
           <FullscreenToggle />
@@ -344,7 +350,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
         </a>
         <a href="#/decks" aria-current={browsingDecks ? "page" : undefined}
           onPointerEnter={warmDeckLibrary} onFocus={warmDeckLibrary}>Decks</a>
-        <a href={ARTWORK_GALLERY_PATH} target="_blank" rel="noreferrer">Artwork gallery</a>
+        <a href={ARTWORK_GALLERY_PATH} aria-current={route.kind === "gallery" ? "page" : undefined}>Artwork gallery</a>
         <a href="#/practice" aria-current={route.kind === "practice" ? "page" : undefined}>Practice</a>
         <a href="#/profile" aria-current={route.kind === "profile" ? "page" : undefined}>Your profile</a>
         <a href="#/profiles" aria-current={route.kind === "profiles" || route.kind === "player" ? "page" : undefined}>Find players</a>
@@ -352,6 +358,9 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
       </nav>
       </>}
       {meridian && signOutProblem && <p className="error-banner" role="alert">{signOutProblem}</p>}
+      {route.kind === "gallery" && <Suspense fallback={<p role="status">Loading artwork gallery…</p>}>
+        <ArtworkPublicGallery embedded />
+      </Suspense>}
       {browsingDecks && <Suspense fallback={<p role="status">Opening decks…</p>}>
         <DeckLibraryWorkspace meridian={meridian} key={guest.guest_id} guest={guest} route={route} tableSize={playerCount}
           onRoom={onRoom} navigate={(fragment, replace) => navigate.current(fragment, replace)} navigationGuard={deckGuard} />
@@ -366,8 +375,6 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, accountTable, 
       {!meridian && games && !invited && <nav className="lobby-tabs" aria-label="Game lists">
         <a href="#" aria-current={tables ? "page" : undefined}>Play</a>
         <a href="#/public" aria-current={browsing ? "page" : undefined}>Public tables</a>
-        <a href="#/games/ai" aria-current={showingAi ? "page" : undefined}>AI games</a>
-        <a href="#/replay-playlists" aria-current={route.kind === "replay-playlists" ? "page" : undefined}>Replay playlists</a>
       </nav>}
       {!meridian && route.kind === "public" && <PublicRooms onRoom={onRoom} />}
       {showingAi && <AiMatchHistory compact={meridian} onGame={onGame} />}
@@ -437,7 +444,7 @@ export function Welcome({ onReady, meridian = false }: { onReady: (guest: Guest)
             : recap ? "Sign in to read the shared match recap."
             : playlist ? "Sign in to open the shared replay playlist."
             : "Play a Commander duel or invite three friends to a table."}</p>
-          {!meridian && <a href={ARTWORK_GALLERY_PATH}>Artwork gallery</a>}
+          {!meridian && <a href={PUBLIC_GALLERY_PATH}>Artwork gallery</a>}
         </div>
         <div className="stack-form entry-form">
           <DiscordSignIn disabled={joining} onOpeningChange={setOpeningDiscord} />
@@ -463,7 +470,7 @@ export function Welcome({ onReady, meridian = false }: { onReady: (guest: Guest)
             </button>
             {error && <div className="error-banner" role="alert">{error}</div>}
           </form>
-          {meridian && <a className="np-gallery-link" href={ARTWORK_GALLERY_PATH}>Artwork gallery</a>}
+          {meridian && <a className="np-gallery-link" href={PUBLIC_GALLERY_PATH}>Artwork gallery</a>}
           <ServiceNotices entry />
         </div>
       </section>

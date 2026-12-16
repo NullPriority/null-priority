@@ -24,7 +24,6 @@ export function ProfilePreferences({ guest, account, meridian }: Props) {
     <div className="profile-shortcuts">
       <a href="#/decks/owned">My decks</a>
       <a href="#/practice">Practice</a>
-      <a href="#/replay-playlists">Replay playlists</a>
     </div>
     {meridian && <details className="profile-deck-defaults" onToggle={event => setEditing(event.currentTarget.open)}>
       <summary>Default deck style

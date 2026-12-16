@@ -20,7 +20,6 @@ export function LobbyNavigation({ guest, route, admin, title, onWarmDecks, child
   const previous = useRef(route.kind);
   const account = useRef<HTMLDetailsElement>(null);
   const playing = ["lobby", "invite", "public", "watch"].includes(route.kind);
-  const history = ["ai-games", "replay-playlists", "shared-replay-playlist", "replay-chapter", "recap"].includes(route.kind);
   const people = ["profiles", "player"].includes(route.kind);
   const learn = route.kind === "practice" || route.kind === "tutorials";
 
@@ -72,16 +71,13 @@ export function LobbyNavigation({ guest, route, admin, title, onWarmDecks, child
         <a href="#/decks" onPointerEnter={onWarmDecks} onFocus={onWarmDecks}
           aria-current={isDeckRoute(route) ? "page" : undefined}>Decks</a>
         <a href="#/tutorials" aria-current={learn ? "page" : undefined}>Tutorials</a>
-        <details className="np-menu np-more" data-current={history || people || undefined}>
+        <details className="np-menu np-more" data-current={people || route.kind === "gallery" || undefined}>
           <summary>More <span aria-hidden="true">▾</span></summary>
           <div className="np-popover">
             <strong>Play</strong>
             <a href="#/practice" aria-current={route.kind === "practice" ? "page" : undefined}>Practice</a>
             <a href="#/profiles" aria-current={people ? "page" : undefined}>Find players</a>
-            <a href={ARTWORK_GALLERY_PATH} target="_blank" rel="noreferrer" title="Open gallery in a new tab">Artwork gallery <span aria-hidden="true">↗</span></a>
-            <strong>History</strong>
-            <a href="#/replay-playlists" aria-current={route.kind === "replay-playlists" ? "page" : undefined}>Replay playlists</a>
-            <a href="#/games/ai" aria-current={route.kind === "ai-games" ? "page" : undefined}>AI games</a>
+            <a href={ARTWORK_GALLERY_PATH} aria-current={route.kind === "gallery" ? "page" : undefined}>Artwork gallery</a>
             {admin && <><strong>Manage</strong><a href="#/admin">Administration</a></>}
           </div>
         </details>
@@ -104,8 +100,6 @@ export function LobbyNavigation({ guest, route, admin, title, onWarmDecks, child
       <h1 id="lobby-content" tabIndex={-1} ref={heading}>{title}</h1>
       {learn && <a href={route.kind === "practice" ? "#/tutorials" : "#/practice"}>
         {route.kind === "practice" ? "Back to tutorials" : "Practice with a deck"} →</a>}
-      {history && <a href={route.kind === "ai-games" ? "#/replay-playlists" : "#/games/ai"}>
-        {route.kind === "ai-games" ? "Replay playlists" : "AI games"} →</a>}
       {(people || route.kind === "profile") && <a href={people ? "#/profile" : "#/profiles"}>
         {people ? "My profile" : "Find players"} →</a>}
     </div>

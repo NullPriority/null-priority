@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { lazy, Suspense, type ReactNode, useEffect, useState } from "react";
 import { api, ApiError, beginGuestSession, type Guest, type Room, type SystemStatus } from "./api";
 import { inviteStorageKey, RoomView } from "./RoomView";
 import { SetupScreen } from "./SetupScreen";
@@ -6,7 +6,7 @@ import { Lobby, Welcome } from "./Lobby";
 import type { SavedDeckSelection } from "./PlayLibrary";
 import { useAccountTableSettings } from "./useAccountTableSettings";
 import { RoomSocialScope } from "./RoomSocial";
-import { clearLobbyRoute, parseLobbyRoute } from "./lobbyRoutes";
+import { ARTWORK_GALLERY_PATH, PUBLIC_GALLERY_PATH, clearLobbyRoute, parseLobbyRoute } from "./lobbyRoutes";
 import { applyDiscordReturn, clearDiscordReturn } from "./tabletop/discordReturn";
 
 import { GameSessionHost } from "./GameSessionHost";
@@ -24,6 +24,9 @@ function AccountTableScope({ guestId, roomScope, roomEntryGeneration, children }
 }) {
   return children(useAccountTableSettings(guestId, roomScope, roomEntryGeneration));
 }
+
+const ArtworkPublicGallery = lazy(() => import("./ArtworkPublicGallery"));
+const publicGallery = window.location.pathname.replace(/\/+$/, "") === PUBLIC_GALLERY_PATH.slice(0, -1);
 
 export default function App({ rendererMode = "meridian" }: { rendererMode?: TableRendererMode }) {
   const tabletopEnabled = rendererMode !== "classic";
@@ -64,7 +67,11 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
         try {
           const result = await api.me();
           if (stopped) return;
-          applyDiscordReturn(result.guest.discord_linked === true, tabletopEnabled);
+          if (publicGallery && window.location.pathname.startsWith("/artwork/")) {
+            window.history.replaceState(window.history.state, "", (tabletopEnabled ? "/tabletop" : "/") + window.location.search + ARTWORK_GALLERY_PATH);
+          } else {
+            applyDiscordReturn(result.guest.discord_linked === true, tabletopEnabled);
+          }
           setRenderer(rendererForPath(window.location.pathname, rendererMode));
           setGuest(result.guest);
           // Room restoration is tab-scoped for the same reason authentication
@@ -101,7 +108,7 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
         } catch (caught) {
           if (!(caught instanceof ApiError) || ![401, 403].includes(caught.status)) throw caught;
           if (stopped) return;
-          applyDiscordReturn(false, tabletopEnabled);
+          if (!publicGallery) applyDiscordReturn(false, tabletopEnabled);
           setRenderer(rendererForPath(window.location.pathname, rendererMode));
           setScreen("welcome");
         }
@@ -156,6 +163,10 @@ export default function App({ rendererMode = "meridian" }: { rendererMode?: Tabl
   }
 
   const meridian = renderer === "tabletop";
+  if ((publicGallery && window.location.pathname.startsWith("/artwork/") || window.location.hash === ARTWORK_GALLERY_PATH)
+      && (screen === "welcome" || screen === "setup" || bootProblem)) {
+    return <Suspense fallback={<main>Loading artwork gallery…</main>}><ArtworkPublicGallery /></Suspense>;
+  }
   if (screen === "loading") return <main className="loading-screen" data-meridian-lobby={meridian || undefined}>
     {bootProblem ? <section className="setup-card">
       <h1>Couldn’t open Null Priority</h1>

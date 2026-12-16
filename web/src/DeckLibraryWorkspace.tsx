@@ -238,8 +238,8 @@ function LibraryRail({ discover, browsing, section, onSection, decks, followed, 
     }
   }
 
-  const gallery = <a className="deck-gallery-shortcut" href={ARTWORK_GALLERY_PATH} target="_blank" rel="noreferrer">
-    Artwork gallery <span aria-hidden="true">↗</span><span className="studio-sr"> (opens a new tab)</span>
+  const gallery = <a className="deck-gallery-shortcut" href={ARTWORK_GALLERY_PATH}>
+    Artwork gallery
   </a>;
   return <aside className="deck-rail deck-library-rail" id="deck-library-panel" aria-labelledby="deck-library-heading">
     <header>
