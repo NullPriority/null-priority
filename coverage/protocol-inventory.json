@@ -262,6 +262,17 @@
       "summary": "Edit Role"
     },
     {
+      "method": "PUT",
+      "operation_id": "site_controls_api_v1_admin_site_controls_put",
+      "path": "/api/v1/admin/site-controls",
+      "request_schema": "#/components/schemas/SiteControlEdit",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Site Controls"
+    },
+    {
       "method": "GET",
       "operation_id": "ai_games_api_v1_ai_games_get",
       "path": "/api/v1/ai-games",
@@ -1001,6 +1012,17 @@
         "200"
       ],
       "summary": "Me"
+    },
+    {
+      "method": "POST",
+      "operation_id": "suggest_card_names_api_v1_me_card_names_post",
+      "path": "/api/v1/me/card-names",
+      "request_schema": "#/components/schemas/CardNameQuery",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Suggest Card Names"
     },
     {
       "method": "GET",
@@ -2652,6 +2674,17 @@
       "summary": "Start Game"
     },
     {
+      "method": "PUT",
+      "operation_id": "set_table_map_api_v1_rooms__room_id__table_map_put",
+      "path": "/api/v1/rooms/{room_id}/table-map",
+      "request_schema": "#/components/schemas/TableMapRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Set Table Map"
+    },
+    {
       "method": "GET",
       "operation_id": "system_status_api_v1_system_get",
       "path": "/api/v1/system",
@@ -3322,7 +3355,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "374168b02c481cfbd1dadab07761889000ee6784ab46fa0d649f8c4c6bf75a63",
+  "source_fingerprint": "310979b9f7b33f40ec7cf05b2e34b79cdec4b9216cb9a49876d0bc44b680cd0d",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"
