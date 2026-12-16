@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Scryfall Oracle subset for Commander land identity tests",
+  "cards": [
+    {
+      "oracle_id": "4924b3a4-a218-4783-8a4d-82361fdecc78",
+      "name": "Riverglide Pathway // Lavaglide Pathway",
+      "mana_cost": " // ",
+      "cmc": 0.0,
+      "type_line": "Land // Land",
+      "oracle_text": "Riverglide Pathway: {T}: Add {U}.\n//\nLavaglide Pathway: {T}: Add {R}.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [],
+      "color_identity": [
+        "R",
+        "U"
+      ],
+      "keywords": [],
+      "produced_mana": [
+        "R",
+        "U"
+      ],
+      "layout": "modal_dfc",
+      "released_at": "2021-03-05",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "card_faces": [
+        {
+          "colors": [],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "",
+          "name": "Riverglide Pathway",
+          "oracle_text": "{T}: Add {U}.",
+          "power": null,
+          "toughness": null,
+          "type_line": "Land"
+        },
+        {
+          "colors": [],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "",
+          "name": "Lavaglide Pathway",
+          "oracle_text": "{T}: Add {R}.",
+          "power": null,
+          "toughness": null,
+          "type_line": "Land"
+        }
+      ]
+    }
+  ]
+}

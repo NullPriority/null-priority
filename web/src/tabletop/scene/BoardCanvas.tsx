@@ -492,10 +492,10 @@ export default function BoardCanvas(props: BoardCanvasProps) {
   const pixels = Math.max(1, props.size.width * props.size.height);
   // CPU WebGL can spend seconds rasterising a full extra shadow pass per
   // frame. Restrict extra sampling to small surfaces on software WebGL.
-  // Never scale a card below the CSS size, even on a 4K desktop.
+  // Software WebGL can also exceed the budget at 1x. Keep DOM controls at native resolution.
   const [software, setSoftware] = useState(false);
-  const pixelBudget = software ? 850_000 : 4_000_000;
-  const dpr = Math.max(1, Math.min(1.5, Math.sqrt(pixelBudget / pixels)));
+  const pixelBudget = software ? 640_000 : 4_000_000;
+  const dpr = Math.max(software ? .625 : 1, Math.min(1.5, Math.sqrt(pixelBudget / pixels)));
   // Use the same whole CSS pixels as the field layout, even with a fractional rail.
   return <Canvas orthographic={!props.perspective} shadows={software ? false : { type: isFirefox() ? BasicShadowMap : PCFShadowMap }} frameloop="demand" dpr={dpr}
     onCreated={({gl}) => {
@@ -504,6 +504,7 @@ export default function BoardCanvas(props: BoardCanvasProps) {
       const info = isFirefox() ? null : context.getExtension("WEBGL_debug_renderer_info");
       const renderer = context.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? context.RENDERER);
       if (/swiftshader|llvmpipe|softpipe|software rasterizer/i.test(renderer)) {
+        gl.domElement.dataset.softwareRasterizer="true";
         setSoftware(true);
       }
     }}

@@ -111,7 +111,8 @@ export async function startPlaytestPod(
     }
     return { contexts, pages };
   } catch (error) {
-    await Promise.all(contexts.map((context) => context.close()));
+    // Preserve the original setup failure even when teardown has already closed a context.
+    await Promise.allSettled(contexts.map((context) => context.close()));
     throw error;
   }
 }

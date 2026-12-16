@@ -34,6 +34,32 @@ class SemanticIntentDispatchTests(unittest.TestCase):
         self.assertEqual([("A", 1), ("B", 2), ("A", 3), ("observed",)], calls)
         self.assertEqual(2, dispatch.call_count)
 
+    def test_counter_batch_routes_preserve_typed_owners_and_result_keys(self):
+        cleanup = executor.FateCleanup("A", "stone", "sweep")
+        travel = executor.TimeTravelIntent("B", "clock", (("card", "card@1", 2),), ("add",))
+        calls = []
+
+        class Sink:
+            def remove_all_counters_intent(self, intent):
+                calls.append(("cleanup", intent))
+                return "removed"
+
+            def time_travel_intent(self, intent):
+                calls.append(("travel", intent))
+                return "added"
+
+        plan = IntentPlan("counters", "synthetic", (cleanup, travel), result_shape="by_player")
+        expected = {"counters": "removed", "B": "added"}
+        with patch.object(executor, "_synchronize_instruction_observers"):
+            self.assertEqual(expected, executor.execute_intent_plan(Sink(), plan))
+        self.assertEqual([("cleanup", cleanup), ("travel", travel)], calls)
+        calls.clear()
+        with patch.object(executor, "_PREPARED_INTENT_ROUTES", {}), patch.object(
+            executor, "_synchronize_instruction_observers"
+        ):
+            self.assertEqual(expected, executor.execute_intent_plan(Sink(), plan))
+        self.assertEqual([("cleanup", cleanup), ("travel", travel)], calls)
+
     def test_draw_rejection_precedes_every_intent_commit(self):
         from quorune.semantic_runtime.intents import DrawCardsIntent
 

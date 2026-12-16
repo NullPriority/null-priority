@@ -114,7 +114,8 @@ class OpeningHandBattlefieldRuntimeTests(unittest.TestCase):
         for seat in 'ABCD':
             names=names_by_seat.get(seat,[])
             decks[seat]=DeckDefinition('Opening-hand control '+seat,
-                [DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',7-len(names))]
+                [DeckEntry('Generic Bound Commander',1,'commander')]
+                +([DeckEntry('Generic Bound Plains',7-len(names))] if len(names)<7 else [])
                 +[DeckEntry(n,1) for n in names],['Generic Bound Commander'])
         session=CommanderSession.create(self.db,decks,first_player=first,seed=seed,
             config=GameConfig(seed=seed,auto_pass_empty_priority=False))

@@ -653,7 +653,7 @@ def semantic_event_matches(
         return False
     if event == "damage.dealt" and self_event:
         from .rules.combat_return_search import FIELD, qualifies
-        if any(FIELD in effect for effect in program.effects) and not qualifies(host, context, trigger_controller):
+        if any(FIELD in effect for effect in getattr(program, "effects", ())) and not qualifies(host, context, trigger_controller):
             return False
     if event_condition is not None:
         return semantic_event_condition_matches(

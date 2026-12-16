@@ -836,8 +836,12 @@ def _execute_library_intent(
     return intent.player, sink.reorder_library_top_intent(intent)
 
 
+# The generated dispatcher calls this group for single and batch counter
+# instructions. Keep the concrete sink and result key specific to each intent.
 CounterPlacementIntent = (
-    OpponentBlightBatchIntent
+    FateCleanup
+    | TimeTravelIntent
+    | OpponentBlightBatchIntent
     | PlaceCounterBatchIntent
     | PlaceCountersIntent
     | PlaceCountersOnSetIntent
@@ -845,6 +849,8 @@ CounterPlacementIntent = (
     | PlacePlayerCountersIntent
 )
 COUNTER_PLACEMENT_INTENT_TYPES = (
+    FateCleanup,
+    TimeTravelIntent,
     OpponentBlightBatchIntent,
     PlaceCounterBatchIntent,
     PlaceCountersIntent,
@@ -859,6 +865,10 @@ def _execute_counter_placement_intent(
     sink: SemanticIntentSink,
     intent: CounterPlacementIntent,
 ) -> tuple[str, object]:
+    if isinstance(intent, FateCleanup):
+        return _COUNTER_RESULT_KEY, sink.remove_all_counters_intent(intent)
+    if isinstance(intent, TimeTravelIntent):
+        return intent.actor, sink.time_travel_intent(intent)
     if isinstance(intent, OpponentBlightBatchIntent):
         return _COUNTER_RESULT_KEY, sink.place_opponent_blight_batch_intent(intent)
     if isinstance(intent, PlaceCounterBatchIntent):
@@ -1507,8 +1517,6 @@ def _execute_single_intent(sink: SemanticIntentSink, intent: object) -> tuple[st
     if isinstance(intent, COUNTER_MOVEMENT_INTENT_TYPES):
         from ..rules.counter_movement import execute_counter_movement
         return (_COUNTER_RESULT_KEY, execute_counter_movement(sink, intent))
-    if isinstance(intent, FateCleanup):
-        return (_COUNTER_RESULT_KEY, sink.remove_all_counters_intent(intent))
     if isinstance(intent, (RemoveAllCountersIntent, AllPermanentCountersThenTokenExileIntent, RemoveAllOpponentCountersIntent)):
         result = sink.remove_all_counters_intent(intent)
         return (_COUNTER_RESULT_KEY, result)
@@ -1527,9 +1535,6 @@ def _execute_single_intent(sink: SemanticIntentSink, intent: object) -> tuple[st
     if isinstance(intent, GrantZoneObjectKeywordIntent):
         result = sink.grant_zone_object_keyword_intent(intent)
         return (intent.object_ref or intent.actor, result)
-    if isinstance(intent, TimeTravelIntent):
-        result = sink.time_travel_intent(intent)
-        return (intent.actor, result)
     if isinstance(intent, ProliferateIntent):
         result = sink.proliferate_intent(intent)
         return (intent.actor, result)

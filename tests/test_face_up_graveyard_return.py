@@ -1,3 +1,5 @@
+import unittest
+
 from quorune.compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
 from quorune.compiler.graveyard_self_return import graveyard_self_return_result
 from quorune.manifest import face_down_entry_source_zone
@@ -11,34 +13,31 @@ def bind(text):
     return fixed_counter_trigger_binding(text, card_name="Deathmist Raptor")
 
 
-def test_face_up_graveyard_source():
-    binding = bind(HEAD + BODY)
-    assert binding.active_zone == "graveyard"
-    assert binding.event.value == "permanent.turned_face_up"
-    assert binding.event_condition == {
-        "field": "controller", "op": "eq", "value": "$source.owner",
-    }
-    assert binding.body == BODY
+class FaceUpGraveyardReturnTests(unittest.TestCase):
+    def test_face_up_graveyard_source(self):
+        binding = bind(HEAD + BODY)
+        self.assertEqual(binding.active_zone, "graveyard")
+        self.assertEqual(binding.event.value, "permanent.turned_face_up")
+        self.assertEqual(binding.event_condition, {
+            "field": "controller", "op": "eq", "value": "$source.owner",
+        })
+        self.assertEqual(binding.body, BODY)
 
+    def test_face_up_other_card_stays_battlefield(self):
+        binding = bind(HEAD + BODY.replace("this card", "a creature card"))
+        self.assertTrue(binding is None or binding.active_zone == "battlefield")
 
-def test_face_up_other_card_stays_battlefield():
-    binding = bind(HEAD + BODY.replace("this card", "a creature card"))
-    assert binding is None or binding.active_zone == "battlefield"
+    def test_return_cannot_use_manifest_or_cloak(self):
+        for cloaked in (True, False):
+            self.assertFalse(face_down_entry_source_zone("graveyard", cloaked=cloaked))
 
-
-def test_return_cannot_use_manifest_or_cloak():
-    for cloaked in (True, False):
-        assert not face_down_entry_source_zone("graveyard", cloaked=cloaked)
-
-
-def test_face_up_graveyard_choice_required():
-    binding = bind(HEAD + BODY)
-    result = graveyard_self_return_result(binding, BODY.removeprefix("you may "), card_name="Deathmist Raptor")
-    assert result is not None
+    def test_face_up_graveyard_choice_required(self):
+        binding = bind(HEAD + BODY)
+        result = graveyard_self_return_result(binding, BODY.removeprefix("you may "), card_name="Deathmist Raptor")
+        self.assertIsNotNone(result)
 
 
 import tempfile
-import unittest
 from pathlib import Path
 from unittest.mock import patch
 from common import ROOT

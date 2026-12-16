@@ -117,7 +117,10 @@ class TaggedPartnerTests(unittest.TestCase):
                             with self.assertRaisesRegex(CommanderPairingError, "matching typed Partner"):
                                 validate_commander_pair(self.db, registry, ordered)
                             continue
-                        result = validate_commander_pair(self.db, registry, ordered)
+                        try:
+                            result = validate_commander_pair(self.db, registry, ordered)
+                        except CommanderPairingError as exc:
+                            self.fail(f"Matching {first} commanders were rejected: {exc}")
                         expected = "partner—" + first.casefold()
                         self.assertEqual((expected, expected), tuple(d.kind.value for d in result))
         first,second=(self.db.lookup(n) for n in names[:2])

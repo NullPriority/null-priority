@@ -34,7 +34,9 @@ function shared(canvas:HTMLCanvasElement,draw:()=>void):Clock {
   };
   const advance=(time:number)=>{
     if(time+.5<deadline){frame=owner.requestAnimationFrame(advance);return;}
-    deadline=time+ambientInterval-((time-deadline)%ambientInterval);
+    // Allow CPU rasterizers to service input between decorative frames.
+    const interval=canvas.dataset.softwareRasterizer ? 100 : ambientInterval;
+    deadline=time+interval-((time-deadline)%interval);
     wake();
   };
   const wake=()=>{

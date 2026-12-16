@@ -13496,7 +13496,7 @@
     "tests.test_entry_aura_reattachment.EntryAuraReattachmentTests.test_native_exact_untargeted_creature_entry_attachment",
     "tests.test_fixed_attachment_actions.PrintedSourceAttachmentNativeTests.test_equipment_set_group_replay",
     "tests.test_fixed_attachment_actions.PrintedSourceAttachmentNativeTests.test_equipment_set_mutation_withdrawal",
-    "tests.test_optional_equipment_set.test_optional_equipment_set_schema",
+    "tests.test_optional_equipment_set.OptionalEquipmentSetTests.test_optional_equipment_set_schema",
     "tests.test_second_cast_created_equipment_choice.SecondCastCreatedEquipmentChoiceTests.test_actual_second_spell_creates_one_prowess_token_before_attach_or_decline",
     "tests.test_second_cast_created_equipment_choice.SecondCastCreatedEquipmentChoiceTests.test_printed_flurry_needs_exact_second_cast_and_optional_created_token_attachment",
     "tests.test_batch_b_attachment_reassignment.AttachmentReassignmentWitnesses.test_distinct_destinations_optional_order_and_replay",

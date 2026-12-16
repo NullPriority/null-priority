@@ -1,7 +1,7 @@
 {
   "document": {
-    "declaration_source_fingerprint": "e69bdb415567dceccda2c235d5b8490d97ccdc2d0d1d6ceb5f1029f6514be6a2",
-    "fingerprint": "b55680aa8a826acc6424ffd5e9917ed9c57774883361b8d3560729aef002797a",
+    "declaration_source_fingerprint": "27f0985e562847b986c3fa3dcd900fac0d6a396e2bf2c421852e198c8fc22499",
+    "fingerprint": "f7f1420312a0e7f56244e3f55c0634bf7847a039f538c0c42e085f6bcd29290d",
     "registry_fingerprint": "0f61b094179913792e1e9cdbd3b27575c35a5c866e7788892c10d3d2e806beb7",
     "schema_version": 1
   },
@@ -13499,7 +13499,7 @@
     "tests.test_entry_aura_reattachment.EntryAuraReattachmentTests.test_native_exact_untargeted_creature_entry_attachment",
     "tests.test_fixed_attachment_actions.PrintedSourceAttachmentNativeTests.test_equipment_set_group_replay",
     "tests.test_fixed_attachment_actions.PrintedSourceAttachmentNativeTests.test_equipment_set_mutation_withdrawal",
-    "tests.test_optional_equipment_set.test_optional_equipment_set_schema",
+    "tests.test_optional_equipment_set.OptionalEquipmentSetTests.test_optional_equipment_set_schema",
     "tests.test_second_cast_created_equipment_choice.SecondCastCreatedEquipmentChoiceTests.test_actual_second_spell_creates_one_prowess_token_before_attach_or_decline",
     "tests.test_second_cast_created_equipment_choice.SecondCastCreatedEquipmentChoiceTests.test_printed_flurry_needs_exact_second_cast_and_optional_created_token_attachment",
     "tests.test_batch_b_attachment_reassignment.AttachmentReassignmentWitnesses.test_distinct_destinations_optional_order_and_replay",

@@ -11,7 +11,8 @@ async function signIn(page: Page, entry: string, name: string) {
 }
 
 test("@browser-production-root the Meridian-only build uses Meridian from the root and the existing table URL", async ({ browser }) => {
-  test.setTimeout(120_000);
+  // Two independent software WebGL contexts plus a cold reload.
+  test.setTimeout(300_000);
   const { contexts, pages } = await startPlaytestPod(browser, [
     { commander: "Yargle and Multani", cards: "99 Swamp" },
     { commander: "Mishra, Eminent One", cards: "99 Island" },

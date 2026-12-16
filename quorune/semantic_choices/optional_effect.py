@@ -328,10 +328,8 @@ def _validated_effects(
 
     from ..rules.combat_opponent_count_draw_discard import uses_result, validate_bound_effect
 
-    from ..rules.graveyard_self_return import face_return
-    from ..rules.graveyard_self_return import graveyard_self_return_dependencies
-    if (len(effect.get("effects") or ()) == 1 and isinstance(effect["effects"][0], Mapping) and effect["effects"][0].get("entry_face") == "choose" and set(effect) == {"op", "player", "effects"} and effect["player"] == actor and effect["op"] == "offer_optional_effect" and dict(effect["effects"][0]) == face_return() and actor in query.active_seats):
-        return actor, (FrozenMap(face_return()),)
+    if not isinstance(effect, Mapping):
+        raise SemanticChoiceError("Optional effect fields are malformed")
     if uses_result(effect):
         try:
             return actor, tuple(FrozenMap(child) for child in validate_bound_effect(effect, actor))
@@ -364,7 +362,7 @@ def _validated_effects(
     if (shared_source or graveyard_return or targeted_control or shared_entrant_mana or entry_exempt
             or uses_opponent_creature_entry_loss(effect)):
         expected.add("schema_version")
-    if not isinstance(effect, Mapping) or set(effect) != expected:
+    if set(effect) != expected:
         raise SemanticChoiceError("Optional effect fields are malformed")
     if effect.get("op") != OPTIONAL_EFFECT_OPERATION:
         raise SemanticChoiceError("Optional effect operation is invalid")
@@ -449,6 +447,16 @@ def _validated_effects(
         )
     from ..rules.linked_death_token_copy import LinkedDeathCopy
 
+    if len(values) == 1 and values[0].get("entry_face") == "choose":
+        from ..rules.graveyard_self_return import face_return, graveyard_self_return_dependencies
+
+        if set(effect) != {"op", "player", "effects"} or dict(values[0]) != face_return():
+            raise SemanticChoiceError("Invalid optional graveyard entry")
+        try:
+            graveyard_self_return_dependencies(values[0])
+        except ValueError as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        return player, (FrozenMap(values[0]),)
     if len(values) == 1 and LinkedDeathCopy.is_stat_copy(values[0]):
         return player, (FrozenMap(values[0]),)
 

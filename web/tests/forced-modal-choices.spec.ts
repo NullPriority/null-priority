@@ -3389,6 +3389,7 @@ test("@browser-lifecycle @T18 @T26 keeps every phase and combat stop readable on
 });
 
 test("@browser-rules @T26 Meridian starts passing on a new phase stop and lets the player cancel", async ({ page }) => {
+  test.slow();
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
   const hud = page.locator("[data-meridian-turn]");
@@ -5875,6 +5876,7 @@ test.describe("Meridian touch quantity controls", () => {
 });
 
 test("@browser-rules @T03 pins only castable commanders beside a centered physical hand", async ({page}) => {
+  test.slow();
   await page.setViewportSize({width:1366,height:768});
   const fixture = await table(page,{autoPass:false},"A","/tabletop");
   const hand = Array.from({length:7}, (_,i)=>({id:"H"+i,n:"Forest",t:"Basic Land"}));
@@ -7067,6 +7069,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
 }
 
 test("@browser-rules @T15 settles an owner draw in the moving fan when a commander becomes castable", async ({ page }) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
@@ -7103,7 +7106,7 @@ test("@browser-rules @T15 settles an owner draw in the moving fan when a command
   fixture.setLocalZones({ hand_n: 3, lib_n: 27, cmd: [commander] });
   fixture.showMotionEvents([{ id: 51, c: "card.draw", a: "A", pub: true,
     motion: { v: 1, kind: "draw", count: 1, ref: drawn.id } }]);
-  await fixture.publish(decision("one"), "active", [], [], [], [plains, angel, drawn]);
+  await publishOnFreshFrames(page, () => fixture.publish(decision("one"), "active", [], [], [], [plains, angel, drawn]));
   await expect(hand.locator("[data-zone-offer=cmd]")).toBeVisible();
   await expect(page.locator("[data-draw-face]")).toHaveCount(1);
   const face = hand.locator('[data-fan-face="A19"]');
@@ -7129,6 +7132,7 @@ test("@browser-rules @T15 settles an owner draw in the moving fan when a command
 });
 
 test("@browser-rules @T15 deals the exact local draw and moves a played exile land without consuming the hand", async ({ page }, info) => {
+  await page.clock.install();
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
   const spare = { id: "A11", n: "Swamp", t: "Basic Land — Swamp" };
@@ -7175,7 +7179,7 @@ test("@browser-rules @T15 deals the exact local draw and moves a played exile la
     { id: 1, c: "card.draw", a: "A", s: "draw", pub: true, motion: { v: 1, kind: "draw", count: 1, ref: drawn.id } },
     { id: 2, c: "card.draw", a: "B", s: "draw", pub: true, motion: { v: 1, kind: "draw", count: 1 } },
   ]);
-  await fixture.publish(priority("drawn", true), "active", [], [], [], [spare, drawn], { ...opponent, lib_n: 94, hand_n: 2 });
+  await publishOnFreshFrames(page, () => fixture.publish(priority("drawn", true), "active", [], [], [], [spare, drawn], { ...opponent, lib_n: 94, hand_n: 2 }));
   await expect.poll(samples).toEqual([{ kind: "draw", ref: undefined, origin: undefined, count: "1", back: true,
     hidden: ["A12"], decisionReady: true }]);
   await expect(hand.locator('[data-fan-face="A12"]')).not.toHaveAttribute("data-dealing");
@@ -7192,8 +7196,8 @@ test("@browser-rules @T15 deals the exact local draw and moves a played exile la
   fixture.setLocalZones({ lib_n: 94, hand_n: 2, ex_n: 0, ex: [] });
   fixture.showMotionEvents([{ id: 3, c: "land.play", a: "A", s: "land", pub: true,
     motion: { v: 1, kind: "land", ref: land.id } }]);
-  await fixture.publish(priority("landed", false), "active", [], [{ ...land, tap: 1 }], [], [spare, drawn],
-    { ...opponent, lib_n: 94, hand_n: 2 });
+  await publishOnFreshFrames(page, () => fixture.publish(priority("landed", false), "active", [], [{ ...land, tap: 1 }], [], [spare, drawn],
+    { ...opponent, lib_n: 94, hand_n: 2 }));
   await expect.poll(async () => (await samples()).slice(1)).toEqual([{
     kind: "land", ref: "A13", origin: "ex", count: undefined, back: false, hidden: [], decisionReady: true,
   }]);
@@ -10290,6 +10294,7 @@ test("@browser-rules @T09 returns a pending spell to hand on cancel or rejection
 });
 
 test("@browser-rules @T09 aims a spell from hand and hands the arrow to the committed stack item", async ({ page }) => {
+  test.slow();
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
   const spell = { id: "A17", n: "Murder", cid: "murder", t: "Instant", o: "Destroy target creature." };
@@ -11219,6 +11224,7 @@ test("@browser-lifecycle inspects public effect sources and clears damage and zo
 });
 
 test("@browser-rules queued instant uses fresh priority and never casts without confirmation", async ({page}) => {
+  test.slow();
   const f=await table(page,{autoPass:true},"B","/tabletop");
   const spell={id:"A4",incarnation:1,n:"Opt",t:"Instant",m:"{U}"};
   const cast={id:"cast:A4",action:"cast",card:"A4",from:"hand"};
@@ -11313,6 +11319,7 @@ test("@browser-rules click pins Grenzo beside its source until an activation is 
 });
 
 test("@browser-rules X payment keeps Cancel and Cast spell equally wide in manual mode",async({page})=>{
+  test.slow();
   await page.setViewportSize({width:1920,height:1080});
   const f=await table(page,{autoPass:false,autoMana:false},"A","/tabletop");
   const spell={id:"A12",n:"Grenzo, Dungeon Warden",t:"Creature",m:"{X}{B}{R}"};

@@ -202,8 +202,13 @@ class AnnouncedHandDiscardCostTests(unittest.TestCase):
             with self.assertRaises(ValueError):cost.required_count(value)
         text='As an additional cost to cast this spell, discard X creature cards.'
         self.assertIsNotNone(announced_x_additional_cost_template(text));self.assertIsNone(fixed_zone_change_additional_cost_template(text))
+        sacrifice = announced_x_additional_cost_template(text.replace('discard X creature cards', 'sacrifice X creatures'))
+        self.assertEqual('sacrifice_one', sacrifice.specification.operation)
+        self.assertEqual(('battlefield',), sacrifice.specification.predicate.zones)
+        self.assertEqual(('creature',), sacrifice.specification.predicate.types_all)
+        self.assertEqual('x', sacrifice.specification.count_parameter)
         for bad in (text.replace('X creature cards','X cards at random'),text.replace('X creature cards','X cards with different names'),
-                    text.replace('discard','you may discard'),text.replace('discard X creature cards','sacrifice X creatures')):
+                    text.replace('discard','you may discard'),text.replace('discard X creature cards','sacrifice X tapped creatures')):
             self.assertIsNone(announced_x_additional_cost_template(bad))
         old=FixedZoneChangeAdditionalCost(operation='exile_one_from_graveyard',choice_field='exile_cards',
             predicate=ObjectQuerySpec(zones=('graveyard',),owner='$actor',known_to_actor=True),schema_version=3,count=None,count_parameter='x')

@@ -823,6 +823,8 @@ class CardProgramTrustTests(unittest.TestCase):
                 "ability.activated.mana.whole-hand-sacrifice",
                 "ability.activated.mana.commander-entry-counters",
                 "ability.activated.mana.commander-identity",
+                "ability.activated.mana.commander-spend-scry",
+                "mana.activated.storage_split",
                 "ability.activated.mana.commander-type-scry",
                 "ability.activated.mana.fixed-output",
                 "ability.activated.mana.land-potential",

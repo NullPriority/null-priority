@@ -730,7 +730,7 @@ def _composed_query_shape_context(effects, mechanics):
 
 def public_query_amount_program_is_closed(program: Any, *, required_dependencies) -> bool:
     """Keep scalar admission with its existing fixed shape and target owners."""
-    if program.event == "activate" and SCALAR_AMOUNT_MECHANIC in program.coverage:
+    if getattr(program, "event", None) == "activate" and SCALAR_AMOUNT_MECHANIC in program.coverage:
         from ..rules.removal_power import removal_power_dependencies
         deps = removal_power_dependencies(program.effects, program.target_schema, program.cost_schema)
         if deps:

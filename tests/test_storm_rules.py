@@ -197,6 +197,7 @@ class StormCompilerTests(unittest.TestCase):
         self.assertEqual(33, program_count)
         self.assertEqual(
             {
+                "All of History, All at Once",
                 "Amphibian Downpour",
                 "Astral Steel",
                 "Brain Freeze",

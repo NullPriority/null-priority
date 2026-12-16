@@ -88,7 +88,7 @@
     {
       "mechanic_id": "cr-501-beginning-phase",
       "path": "mechanics/contracts/beginning-phase.json",
-      "sha256": "4b9cea7f12bc30553f2bf3399f06f736cdb71e0561d27ead7a91631369150707",
+      "sha256": "04c6ae9c49d903ec023ef21d97db1bb106f4f1d424133af19824df5dee123b09",
       "version": 1
     },
     {
@@ -9321,7 +9321,7 @@
     {
       "category": "turn_structure",
       "contract_path": "mechanics/contracts/beginning-phase.json",
-      "contract_sha256": "4b9cea7f12bc30553f2bf3399f06f736cdb71e0561d27ead7a91631369150707",
+      "contract_sha256": "04c6ae9c49d903ec023ef21d97db1bb106f4f1d424133af19824df5dee123b09",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9343,6 +9343,7 @@
       "test_ids": [
         "test_contract_traces_every_cr_501_rule",
         "test_beginning_phase_has_exactly_untap_upkeep_then_draw",
+        "test_duel_skips_the_first_draw_step_and_replays_phase_order",
         "test_turn_one_skips_only_the_draw_action_and_replays_phase_order"
       ],
       "trust_level": "untrusted"

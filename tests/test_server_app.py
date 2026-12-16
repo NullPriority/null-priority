@@ -5309,7 +5309,7 @@ class ServerApplicationTests(unittest.TestCase):
         submit(auth_b, "pass")
         submit(auth_a, "pass")
         state = observe(auth_b)["state"]
-        self.assertEqual(("B", "draw"), (state["turn"]["active"], state["turn"]["step"]))
+        self.assertEqual(("B", "main"), (state["turn"]["active"], state["turn"]["step"]))
         self.assertEqual(7, state["players"]["B"]["hand_n"])
 
         record_dir = self.settings.game_root / game_id
