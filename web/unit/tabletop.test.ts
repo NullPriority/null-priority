@@ -1367,6 +1367,21 @@ test("public transfers match the exact two visible zones and reject ambiguous tr
   const previous = frame(10, { A: { gy: [exact, chief], ex: [cover] }, B: {} });
   const players = { A: { cmd: [chief] }, B: { bf: [exact, decoy, { ...cover, n: "Revealed", fd: 0 }] } };
   const admitted = [move(1, exact.id, grave, field), move(2, chief.id, grave, command, "state.commander_zone")];
+  const ballista = { id: "A79", n: "Walking Ballista", cid: "4b515bb0" };
+  const journal = { id: 44, c: "zone.move", pub: true, cards: [ballista] };
+  for (const [source, destination] of [[grave, field], [exile, field], [grave, exile]] as const) {
+    const start = frame(10, { A: { [source.zone]: [ballista] }, B: {} });
+    const end = { [destination.seat]: { [destination.zone]: [ballista] } };
+    assert.deepEqual(planOutcomeCues(start, frame(11, end, [journal])), [
+      { kind: "transfer", ref: ballista.id, from: source, to: destination },
+    ]);
+    for (const invalid of [{ ...journal, pub: false }, { ...journal, motion: { v: 2 } },
+      { ...journal, cards: [{ ...ballista, cid: "other" }] }, { ...journal, cards: [ballista, chief] }]) {
+      assert.deepEqual(planOutcomeCues(start, frame(11, end, [invalid])), []);
+    }
+    assert.deepEqual(planOutcomeCues(start, frame(11, end, [journal, {...journal, id: 45}])), []);
+    assert.deepEqual(planOutcomeCues(start, frame(11, { B: { bf: [{...ballista, fd: 1}] } }, [journal])), []);
+  }
   const refused = [move(3, cover.id, exile, field), move(4, decoy.id, grave, field),
     move(5, chief.id, grave, { seat: "A", zone: "hand" }), move(6, "unknown", exile, grave)];
   const next = frame(11, players, [...admitted, ...refused.filter(row => row.motion.ref !== chief.id)]);

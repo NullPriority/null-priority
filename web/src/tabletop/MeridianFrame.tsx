@@ -227,7 +227,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
   const [hovered, setHovered] = useState<string>();
   const [open, setOpen] = useState<OpenGallery>();
 
-  const [bottomFlight, setBottomFlight] = useState<string>();
+  const [zoneFlights, setZoneFlights] = useState<ReadonlySet<string>>(() => new Set());
   const [traveling, setTraveling] = useState<ReadonlySet<string>>(() => new Set());
   const flatOnly = !sceneEnabled || failed || display.forcedColors;
   const scenePending = !flatOnly && !sceneReady;
@@ -657,7 +657,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
               activate={(row, detail) => choose(row, undefined, false, detail)} perspective={perspective} unavailable={unsupported} ready={ready}
               onArtworkFallbacks={setMissingArtwork}
               contactDriver={combatMotion === "amount" ? undefined : contactDriver} seatObservation={motionEnabled ? seatObservation : seatObservation && { ...seatObservation, online: false, emotes: [] }}
-              boardMotion={animatedMotion} bottomFlight={motionEnabled ? bottomFlight : undefined} traveling={motionEnabled ? traveling : undefined}
+              boardMotion={animatedMotion} zoneFlights={motionEnabled ? zoneFlights : undefined} traveling={motionEnabled ? traveling : undefined}
               arrivals={arrivals} arrivalStyle={import.meta.env.VITE_TABLETOP_ARRIVALS_ENABLED === "0" ? "neutral" : arrivalStyle} />
           </Suspense>
         </SceneBoundary>}
@@ -838,7 +838,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
       {!preview && motionEnabled && <ZoneMotionLayer followed={followed}
         viewpoint={[size.width,size.height,compact && opponent?.id].join("/")} inspectSpell={(selectingOnBoard && !spellTargets?.some(ref=>stackRefs.includes(ref))) || combatSelection || captured ? undefined : inspectSpell} edition={selectedPrints.edition} matched={prints} motion={animatedMotion} sleeves={sleeves} ownSeat={ownSeat}
         renderer={renderer} prints={publicPrints} onLands={setTraveling} arrivalStyle={arrivalStyle} />}
-      {!preview && <OutcomeMotionLayer onBottomFlight={setBottomFlight} sleeves={sleeves} prints={publicPrints} edition={selectedPrints.edition} motion={boardMotion} renderer={renderer} layout={layout} motionEnabled={motionEnabled} />}
+      {!preview && <OutcomeMotionLayer onZoneFlights={setZoneFlights} sleeves={sleeves} prints={publicPrints} edition={selectedPrints.edition} motion={boardMotion} renderer={renderer} layout={layout} motionEnabled={motionEnabled} />}
       {opened && members && <div ref={gallery} data-zone-gallery="" className={styles.gallery} data-fan-occluder
         popover="auto" role="dialog" aria-label={galleryTitle}
         data-command-gallery={commandGallery || undefined}

@@ -67,7 +67,7 @@ type BoardCanvasProps = {
   seatObservation?: SeatAvatarObservation;
   boardMotion?: BoardMotion;
   traveling?: ReadonlySet<string>;
-  bottomFlight?: string;
+  zoneFlights?: ReadonlySet<string>;
   arrivals: readonly ActiveArrival[];
   arrivalStyle: ArrivalStyle;
   ready?: () => void;
@@ -154,7 +154,7 @@ function commandHalf(side: 0 | 1) {
   return geometry;
 }
 
-function Field({ size, candidates, payment, volley, sleeves, world, effects, matches, exploring, wake, layout, highlighted, cardTargets, stackSource, sourceSeat, combatSelection, inspect, activate, seatObservation, boardMotion, traveling, bottomFlight, arrivals, arrivalStyle, ready, unavailable, onArtworkFallbacks, perspective, contactDriver }: BoardCanvasProps & { wake: LifeRef }) {
+function Field({ size, candidates, payment, volley, sleeves, world, effects, matches, exploring, wake, layout, highlighted, cardTargets, stackSource, sourceSeat, combatSelection, inspect, activate, seatObservation, boardMotion, traveling, zoneFlights, arrivals, arrivalStyle, ready, unavailable, onArtworkFallbacks, perspective, contactDriver }: BoardCanvasProps & { wake: LifeRef }) {
   const camera = useThree(state => state.camera) as OrthographicCamera | PerspectiveCamera;
   const gl = useThree(state => state.gl);
   const invalidate = useThree(state => state.invalidate);
@@ -410,7 +410,7 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
       return <group key={row.key} position={[center[0], 0, center[2]]}>
         {/* The motion rig controls visibility inside this guard. Cancelling
             an old drop must never unmask a replacement before its texture. */}
-        <group visible={(!bottomFlight || bottomFlight !== ref) && !awaitingPrint && !(row.card?.artKey === "withheld-print" && !split)}>
+        <group visible={(!ref || !zoneFlights?.has(ref)) && !awaitingPrint && !(row.card?.artKey === "withheld-print" && !split)}>
         <group visible={!(row.zone && !row.count) && (!ref || row.zone !== undefined || !traveling?.has(ref) || Boolean(face&&drops.current.has(ref)))} ref={ref && !row.zone && !row.relation ? node => {
           if (node) tapNodes.set(row.key, node); else tapNodes.delete(row.key);
         } : undefined}>
