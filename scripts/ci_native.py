@@ -73,7 +73,15 @@ def publish(directory: Path) -> None:
     binary = directory / EXTENSION
     shutil.copyfile(ROOT / EXTENSION, binary)
     checksum = digest(binary)
-    verify_loaded(checksum)
+    # The editable install can map packages without putting the checkout
+    # (and its top-level PyO3 binary) on sys.path for a scripts/ entrypoint.
+    # Limit the extra path to producer verification. Consumers still run
+    # their isolated -I probe against the actual installed environment.
+    sys.path.insert(0, str(ROOT))
+    try:
+        verify_loaded(checksum)
+    finally:
+        sys.path.pop(0)
     manifest = directory / "manifest.json"
     manifest.write_text(json.dumps({"identity": identity(), "sha256": checksum},
                                    sort_keys=True), encoding="utf-8")

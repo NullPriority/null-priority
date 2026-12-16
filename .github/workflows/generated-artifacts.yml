@@ -1,9 +1,7 @@
 name: Cloud generated artifacts
 
 on:
-  pull_request:
-    branches: ["main"]
-    types: [opened, synchronize, reopened]
+  workflow_call:
   push:
     branches: ["main"]
   workflow_dispatch:
@@ -157,7 +155,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: 5
+      max-parallel: ${{ github.event_name == 'pull_request' && 1 || 5 }}
       matrix:
         owner:
           - capability-evidence

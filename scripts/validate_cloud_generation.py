@@ -33,7 +33,11 @@ def _literals(raw: str) -> tuple[str, ...]:
     return values
 
 
-def _job_schedule(text: str):
+_FOUNDATION_BOUND = "max-parallel: ${{ github.event_name == 'pull_request' && 1 || 5 }}"
+
+
+def _job_schedule(text: str, *, pull_request: bool = False):
+    text = text.replace(_FOUNDATION_BOUND, "max-parallel: 1" if pull_request else "max-parallel: 5")
     if "\njobs:\n" not in text:
         raise ValueError("Cloud workflow has no jobs section")
     source = text.split("\njobs:\n", 1)[1]
@@ -109,10 +113,17 @@ def validate_cloud_schedule(*, root: Path = ROOT, workflow_text: str | None = No
             producer, position = producers[dependency]
             if (producer == job and position >= ordinal) or (producer != job and producer not in ancestors[job]):
                 raise ValueError(f"Cloud generated owner dependency is unordered: {dependency} before {owner}")
-    peak = max(sum(weights[name] for name in group)
-        for count in range(1, len(jobs) + 1) for group in combinations(jobs, count)
-        if all(left not in ancestors[right] and right not in ancestors[left]
-            for left, right in combinations(group, 2)))
+    _, _, pr_weights = _job_schedule(text, pull_request=True)
+    peak = pr_peak = 0
+    for count in range(1, len(jobs) + 1):
+        for group in combinations(jobs, count):
+            if any(left in ancestors[right] or right in ancestors[left]
+                   for left, right in combinations(group, 2)):
+                continue
+            peak = max(peak, sum(weights[name] for name in group))
+            pr_peak = max(pr_peak, sum(pr_weights[name] for name in group))
+    if pr_peak > 2:
+        raise ValueError("PR artifact verification exceeds the two reserved package slots")
     if peak > CLOUD_RUNNER_BUDGET:
         raise ValueError(f"Cloud runner concurrency exceeds its checked budget: {peak} > {CLOUD_RUNNER_BUDGET}")
     return {"ok": True, "owners": sorted(producers), "owner_jobs": {

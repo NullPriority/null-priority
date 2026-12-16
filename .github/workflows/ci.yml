@@ -382,7 +382,7 @@ jobs:
   windows_certification:
     name: PR / Windows Certification
     if: >-
-      always() &&
+      always() && needs.plan.result == 'success' &&
       needs.plan.outputs.windows_required == 'true'
     needs: [plan, windows_compatibility, windows_package]
     runs-on: ubuntu-latest
@@ -492,12 +492,32 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  artifact_verification:
+    name: PR / Artifact verification
+    # Reuse the two runner slots vacated by package verification.
+    needs: [plan, package, windows_package]
+    if: >-
+      always() && !cancelled() && github.event_name == 'pull_request' &&
+      needs.plan.result == 'success' &&
+      needs.package.result != 'failure' && needs.windows_package.result != 'failure'
+    uses: ./.github/workflows/generated-artifacts.yml
+
   certification:
     name: PR / Certification
     if: always()
-    needs: [plan, python, generated, package, windows_certification, browser]
+    needs: [plan, python, generated, package, windows_certification, browser, artifact_verification]
     runs-on: ubuntu-latest
     steps:
+      - name: Stop certification on an invalid plan
+        if: needs.plan.result != 'success'
+        run: |
+          echo "::error::PR / Plan did not succeed. No downstream certification is valid."
+          exit 1
+      - name: Require the exact PR artifact verification
+        if: github.event_name == 'pull_request' && needs.artifact_verification.result != 'success'
+        run: |
+          echo "::error::PR artifact verification did not succeed."
+          exit 1
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}

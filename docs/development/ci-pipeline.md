@@ -484,8 +484,15 @@ database census in the same finalization run:
 ### Cloud-generated artifact bundles
 
 `.github/workflows/generated-artifacts.yml` offloads the same governed writers
-to GitHub-hosted runners. Source-changing pull-request events and every `main`
-push first derive an affected-owner plan from schema-5 input declarations. A
+to GitHub-hosted runners. The PR workflow calls it only after PR / Plan
+succeeds and the package jobs have released their two runner slots. PR calls
+limit foundation concurrency so verification fits those slots. Standalone runs
+retain five concurrent foundation jobs. A failed plan skips all matrices, the Windows rollup and the
+artifact workflow. PR / Certification still runs and fails explicitly before
+checkout, so branch protection cannot interpret a skipped job as approval.
+A failed or skipped PR artifact verification also prevents certification.
+The manual source-checkpoint and main-push triggers remain independent.
+Each generation run derives an affected-owner plan from schema-5 input declarations. A
 pre-corpus quick-gate phase records the affected tests for the ordinary PR
 matrix, and runs runtime/compile validation, the generated manifest plan,
 compiler-identity and semantic-transition sentinels, and bounded owner
