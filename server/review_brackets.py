@@ -18,6 +18,21 @@ _STYLE = {
 }
 
 
+_FRONTS = {name.split("//")[0].strip().casefold(): name for name in _CHANGERS}
+
+
+def saved_game_changers(entries: list[dict]) -> list[dict]:
+    """Compact, owner-only evidence from rows already loaded for the saved library."""
+    matches = []
+    for entry in entries:
+        if entry.get("board", "mainboard") not in ("mainboard", "commander"):
+            continue
+        front = entry["name"].split("//")[0].strip().replace("’", "'").casefold()
+        if front in _FRONTS and entry.get("quantity", 1) > 0:
+            matches.append({"name": _FRONTS[front], "quantity": entry.get("quantity", 1)})
+    return matches
+
+
 def review_target(explicit: int | None, brief: str, saved: int | None) -> int | None:
     """A leading directive overrides the saved label. Ignore incidental mentions."""
     requested = re.match(r"\s*bracket\s*([1-5])\b", brief, re.I)

@@ -12,6 +12,8 @@ import { ARTWORK_GALLERY_PATH, artworkPath, savedDeckPath, type DeckRoute, type 
 import type { SavedDeckSelection } from "./PlayLibrary";
 import "./deck-library-workspace.css";
 import "./deck-flow.css";
+import { CommanderBracketGuide } from "./CommanderBracketGuide";
+import { assessBracket } from "./commanderBracket";
 
 const emptyFilters: DeckDirectoryFilters = { brackets: [], creators: [] };
 type Filters = { commander?: string; alphabetical?: boolean; query: string; bracket: string; creator: string };
@@ -34,6 +36,9 @@ function DeckTile({ deck, path, selected, prepare, showWorkspace, saved }: {
   prepare?: () => void;
   showWorkspace: () => void;
 }) {
+  const check = saved?.game_changers?.length && (!deck.format || deck.format === "commander")
+    ? assessBracket(saved.game_changers.map(card => ({ ...card, board: "mainboard" }))) : undefined;
+  const warn = check && (!deck.bracket || deck.bracket < check.minimum);
   function warm() {
     queueArtwork((deck.commander_art ?? []).map(({ cid, name }) => cardImageUrl({ n: name, cid }, "art_crop")), "intent");
     prepare?.();
@@ -51,6 +56,10 @@ function DeckTile({ deck, path, selected, prepare, showWorkspace, saved }: {
     <div className="deck-rail-tile-copy">
       <span className="deck-rail-bracket">{deckFormatLabel(deck.format)}{deck.bracket && (!deck.format || deck.format === "commander")
         ? " · " + bracketLabel(deck.bracket) : ""}</span>
+      {warn && <span className="saved-bracket-flag">
+        {deck.bracket ? "Review" : "Consider"} {check.minimum}{check.minimum < 5 ? "+" : ""} · {check.fastCount && (check.total <= 3 || check.fastCount > 3)
+          ? check.fastCount + " fast mana" : check.total + " Game Changer" + (check.total === 1 ? "" : "s")}
+      </span>}
       <strong>{deck.name}</strong>
       {deck.commanders.length > 0 && <span className="deck-rail-commander">{deck.commanders.join(" · ")}</span>}
       {deck.creator && <span className="deck-rail-creator">{deck.creator}</span>}
@@ -260,6 +269,11 @@ function LibraryRail({ discover, browsing, section, onSection, decks, followed, 
         }}>{value}{browsing && value !== "Discover" && (value === "Saved" ? decks : followed) &&
           <span aria-hidden="true">{value === "Saved" ? decks?.length : followed?.length}</span>}</button>)}
     </div>
+    {browsing && <details className="library-bracket-guide">
+      <summary>Compare Commander brackets</summary>
+      <CommanderBracketGuide selected={Number(currentFilters.bracket)} />
+      <p>Saved deck alerts check Game Changer limits, including commanders. Open Deck settings for named cards and playstyle checks. Your chosen bracket stays in place.</p>
+    </details>}
     {section === "Discover" ? discover : <>
     <DeckFilters label={showFollowed ? "Followed decks" : "Saved decks"} options={options} value={currentFilters} onChange={setFilters} />
     <div className="deck-rail-scroll">
@@ -418,7 +432,8 @@ export function DeckLibraryWorkspace({ meridian = false, guest, route, tableSize
       setLoaded((current) => current?.id === previous.id ? undefined : current);
     }
     cache.current.set(deck.id, result);
-    addSaved(deck, previous);
+    const { hits } = assessBracket(result.deck.entries);
+    addSaved({ ...deck, game_changers: hits }, previous);
     if (meridian) setSection("Saved");
     setSavedStatus({ id: deck.id, message });
     setRefresh((value) => value + 1);

@@ -1,11 +1,28 @@
 """Commander bracket constraints for the Codex review and proposal templates."""
 
+import json
 import unittest
+
+from server.deck_discovery import library_deck_summary
 
 from server.review_brackets import bracket_guidance, bracket_issues, review_target
 
 
 class ReviewBracketTests(unittest.TestCase):
+    def test_only_owner_library_receives_compact_bracket_evidence(self):
+        entries = [
+            {"name": "Griselbrand", "board": "commander", "quantity": 1},
+            {"name": "Gaea’s Cradle", "board": "mainboard", "quantity": 2},
+            {"name": "Ancient Tomb", "board": "maybeboard", "quantity": 1},
+            {"name": "Plains", "board": "mainboard", "quantity": 60},
+        ]
+        row = {"definition_json": json.dumps({"entries": entries}), "preflight_json": "{}",
+               "deck_id": "one", "name": "Test", "library_public": True}
+        self.assertNotIn("game_changers", library_deck_summary(row))
+        self.assertEqual(library_deck_summary(row, owner_list=True)["game_changers"], [
+            {"name": "Griselbrand", "quantity": 1}, {"name": "Gaea's Cradle", "quantity": 2},
+        ])
+
     def test_target_precedence(self):
         self.assertEqual(review_target(4, "Bracket 3 tokens", 2), 4)
         self.assertEqual(review_target(None, "  bracket 3 tokens", 2), 3)

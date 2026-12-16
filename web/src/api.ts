@@ -288,6 +288,7 @@ export type DeckTileData = {
 };
 
 export interface SavedDeck extends DeckTileData {
+  game_changers?: { name: string; quantity: number }[];
   publication?: DeckPublication;
   archived?: boolean;
   draft?: { revision: number; previous_id: string | null };

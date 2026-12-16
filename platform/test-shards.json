@@ -2018,6 +2018,7 @@
       "test_renowned_event_native",
       "test_reveal_until_library_selection",
       "test_revealed_creature_statistics",
+      "test_review_brackets",
       "test_revival_return",
       "test_saga_controlled_keyword_counter",
       "test_saga_linked_library",

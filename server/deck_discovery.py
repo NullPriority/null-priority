@@ -8,6 +8,8 @@ from quorune import DeckDefinition
 from quorune.card_printing import CardPrinting
 from quorune.deck import DeckEntry
 
+from .review_brackets import saved_game_changers
+
 
 PUBLIC_DECK_PAGE_SIZE = 24
 PUBLIC_DECK_MAX_PAGE = 10_000
@@ -35,9 +37,10 @@ def library_publication(preflight: dict[str, Any]) -> DeckPublicationEdit | None
     return {"kind": publication["kind"], "note": note[:PUBLICATION_NOTE_LIMIT] if isinstance(note, str) else ""}
 
 
-def library_deck_summary(row: sqlite3.Row) -> dict[str, Any]:
+def library_deck_summary(row: sqlite3.Row, *, owner_list: bool = False) -> dict[str, Any]:
     preflight = json.loads(row["preflight_json"])
     definition = json.loads(row["definition_json"])
+    changes = saved_game_changers(definition.get("entries", [])) if owner_list else []
     draft = preflight.get("library_draft")
     publication = library_publication(preflight) if draft is not None else None
     return {
@@ -45,6 +48,7 @@ def library_deck_summary(row: sqlite3.Row) -> dict[str, Any]:
         "commanders": definition.get("commanders", []),
         **({"format": value} if isinstance(value := (definition.get("metadata") or {}).get("format"), str) else {}),
         "public": bool(row["library_public"]),
+        **({"game_changers": changes} if changes else {}),
         **({"bracket": preflight["library_bracket"]} if "library_bracket" in preflight else {}),
         **({"draft": draft} if draft is not None else {}),
         **({"publication": publication} if publication is not None else {}),
@@ -130,7 +134,7 @@ def list_library_decks(connection: sqlite3.Connection, guest_id: str) -> list[di
         """,
         (guest_id,),
     )
-    return [library_deck_summary(row) for row in rows]
+    return [library_deck_summary(row, owner_list=True) for row in rows]
 
 
 def list_public_decks(

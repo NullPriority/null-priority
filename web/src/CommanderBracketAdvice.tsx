@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { DeckBracket } from "./api";
-import { type assessBracket, bracketNames, bracketSource } from "./commanderBracket";
-import "./commander-bracket.css";
+import { type assessBracket, bracketNames } from "./commanderBracket";
+import { CommanderBracketGuide } from "./CommanderBracketGuide";
 
 type Report = ReturnType<typeof assessBracket>;
 const pace = [
@@ -17,7 +17,7 @@ export function CommanderBracketAdvice({ report, selected, disabled, onSelect }:
   const [combo, setCombo] = useState(false);
   const [turns, setTurns] = useState(false);
   const [denial, setDenial] = useState(false);
-  if (!report.size) return null;
+  if (!report.size) return <CommanderBracketGuide selected={selected} />;
   const { total, fastCount, minimum, review } = report;
   const suggestion = Math.max(minimum, style, combo || turns ? 4 : 1, denial ? 5 : 1) as DeckBracket;
   const mismatch = selected && selected < suggestion;
@@ -33,8 +33,9 @@ export function CommanderBracketAdvice({ report, selected, disabled, onSelect }:
       {!broad && selected !== suggestion && <button className="secondary-button" type="button" disabled={disabled}
         onClick={() => onSelect(suggestion)}>Use bracket {suggestion}</button>}
     </div>
-    <p>{report.partial ? "Partial list · " : ""}{report.size} cards · {total} Game Changers · {fastCount} of them permanent fast mana</p>
+    <p>{report.partial ? "Partial list · " : ""}{report.size} cards · {total} Game Changers · {fastCount} permanent fast mana</p>
     {total > 0 && <>
+      {selected && selected < minimum && selected <= 2 && minimum > 3 && <p>Brackets 1 and 2 allow no Game Changers.</p>}
       <p>{total > 6 || fastCount > 3 ? "Bracket 4 allows six Game Changers, including up to three permanent fast mana cards."
         : minimum === 4 ? "Bracket 3 allows three Game Changers and none from Permanent Fast Mana."
         : "Brackets 1 and 2 allow no Game Changers."}</p>
@@ -63,6 +64,7 @@ export function CommanderBracketAdvice({ report, selected, disabled, onSelect }:
       <p>Only your chosen bracket is saved. A higher bracket can fit a fast deck even without Game Changers.</p>
     </details>
     <p>Checks commander and mainboard names. Combo, turn and land checks cover examples only.
-      Choose any bracket above to override. <a href={bracketSource} target="_blank" rel="noreferrer">Wizards guidance · Dec 14, 2026</a></p>
+      Choose any bracket above to override.</p>
+    <CommanderBracketGuide selected={selected ?? suggestion} />
   </section>;
 }
