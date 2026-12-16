@@ -770,15 +770,15 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
             copy_started.set()
             return self.store.copy_public_deck(viewer, deck_id)
 
-        from server.store import public_deck_row
+        from server.deck_discovery import public_deck_row
 
         def verify_transaction(connection, candidate_id):
             self.assertTrue(connection.in_transaction)
             return public_deck_row(connection, candidate_id)
 
         with ThreadPoolExecutor(max_workers=1) as executor, patch(
-            "server.store.public_deck_row", side_effect=verify_transaction,
-        ):
+            "server.deck_library_store.public_deck_row", side_effect=verify_transaction,
+        ) as checked:
             with self.store._connection(write=True) as connection:
                 self.store._save_library_deck(
                     connection, owner, definition, fingerprint=deck_list_fingerprint(definition),
@@ -788,6 +788,7 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
                 self.assertTrue(copy_started.wait(2))
             with self.assertRaises(StoreNotFound):
                 copying.result(timeout=4)
+            checked.assert_called_once()
         self.assertEqual([], self.store.saved_decks(viewer))
 
     def test_likes_migration_seeds_existing_follows_once(self):

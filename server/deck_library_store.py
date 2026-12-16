@@ -120,6 +120,31 @@ class DeckLibraryStore:
         with self._connection() as connection:
             return export_public_deck(connection, deck_id)
 
+    def set_public_deck_like(self, guest_id: str, deck_id: str, *, liked: bool) -> bool:
+        return self._set_deck_relationship(guest_id, deck_id, enabled=liked, like=True)
+
+    def set_public_deck_follow(self, guest_id: str, deck_id: str, *, following: bool) -> bool:
+        return self._set_deck_relationship(guest_id, deck_id, enabled=following, like=False)
+
+    def _set_deck_relationship(self, guest_id: str, deck_id: str, *, enabled: bool, like: bool) -> bool:
+        table, timestamp = ("public_deck_likes", "liked_at") if like else ("public_deck_follows", "followed_at")
+        with self._connection(write=True) as connection:
+            lineage_id = draft_lineage_id(connection, deck_id)
+            if not enabled:
+                connection.execute(f"DELETE FROM {table} WHERE guest_id = ? AND lineage_id = ?",
+                                   (guest_id, lineage_id))
+                return False
+            row = public_deck_row(connection, deck_id)
+            if row is None or lineage_id is None:
+                raise StoreNotFound("Public deck not found")
+            if row["owner_guest_id"] == guest_id:
+                raise StoreForbidden("You already own this deck")
+            connection.execute(f"""
+                INSERT INTO {table}(guest_id, lineage_id, {timestamp}) VALUES (?, ?, ?)
+                ON CONFLICT(guest_id, lineage_id) DO NOTHING
+            """, (guest_id, lineage_id, datetime.now(timezone.utc).isoformat()))
+            return True
+
     def followed_decks(self, guest_id: str, *, liked: bool = False) -> list[dict[str, Any]]:
         with self._connection() as connection:
             return [followed_deck_summary(row) for row in followed_deck_rows(connection, guest_id, liked=liked)]

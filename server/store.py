@@ -21,9 +21,9 @@ from .decision_bookmarks import initialize_decision_bookmarks
 from .deck_artwork import ArtworkCarry, ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStore
 from .deck_artwork_publication import initialize_deck_artwork_publications
 from .deck_discovery import (
-    DeckPublicationEdit, library_draft_metadata, list_library_decks, public_deck_row, update_library_publication,
+    DeckPublicationEdit, library_draft_metadata, list_library_decks, update_library_publication,
 )
-from .deck_follows import FollowedDeckSource, draft_lineage_id, followed_deck_rows, revision_counts
+from .deck_follows import FollowedDeckSource, followed_deck_rows, revision_counts
 from .deck_library_store import DeckLibraryStore, initialize_saved_deck_reviews, share_revision_definition
 from .deck_primers import (
     DeckPrimer, carry_legacy_primer, initialize_deck_primers, opponent_primer, own_submitted_primer, read_primer,
@@ -923,47 +923,6 @@ class ServerStore(DeckLibraryStore):
                 **({"bracket": bracket} if bracket is not None else {}),
                 **({"publication": listing} if listing is not None else {}),
                 **({"artwork_carry": outcome} if outcome is not None else {})}
-
-    def set_public_deck_like(self, guest_id: str, deck_id: str, *, liked: bool) -> bool:
-        with self._connection(write=True) as connection:
-            lineage_id = draft_lineage_id(connection, deck_id)
-            if not liked:
-                connection.execute("DELETE FROM public_deck_likes WHERE guest_id = ? AND lineage_id = ?",
-                                   (guest_id, lineage_id))
-                return False
-            row = public_deck_row(connection, deck_id)
-            if row is None or lineage_id is None:
-                raise StoreNotFound("Public deck not found")
-            if row["owner_guest_id"] == guest_id:
-                raise StoreForbidden("You already own this deck")
-            connection.execute("""
-                INSERT INTO public_deck_likes(guest_id, lineage_id, liked_at) VALUES (?, ?, ?)
-                ON CONFLICT(guest_id, lineage_id) DO NOTHING
-            """, (guest_id, lineage_id, utc_now()))
-            return True
-
-    def set_public_deck_follow(self, guest_id: str, deck_id: str, *, following: bool) -> bool:
-        with self._connection(write=True) as connection:
-            lineage_id = draft_lineage_id(connection, deck_id)
-            if not following:
-                connection.execute(
-                    "DELETE FROM public_deck_follows WHERE guest_id = ? AND lineage_id = ?",
-                    (guest_id, lineage_id),
-                )
-                return False
-            row = public_deck_row(connection, deck_id)
-            if row is None or lineage_id is None:
-                raise StoreNotFound("Public deck not found")
-            if row["owner_guest_id"] == guest_id:
-                raise StoreForbidden("You already own this deck")
-            connection.execute(
-                """
-                INSERT INTO public_deck_follows(guest_id, lineage_id, followed_at) VALUES (?, ?, ?)
-                ON CONFLICT(guest_id, lineage_id) DO NOTHING
-                """,
-                (guest_id, lineage_id, utc_now()),
-            )
-            return True
 
     def saved_deck_primer(self, guest_id: str, deck_id: str, update: DeckPrimer | None = None) -> DeckPrimer:
         with self._connection(write=update is not None) as connection:
