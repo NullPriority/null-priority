@@ -227,6 +227,30 @@ def _write_github_outputs(values: Mapping[str, object]) -> None:
                 handle.write(f"{key}={str(value).lower() if isinstance(value, bool) else value}\n")
 
 
+def _install_shared_frontier(owner: str, outputs: Sequence[str]) -> bool:
+    # This is a same-workflow transfer, never a general-purpose cache.
+    # The producer emits only after validating against its own coverage reports.
+    if owner != "card-unlock-frontier" or os.environ.get("GITHUB_ACTIONS") != "true":
+        return False
+    expected = os.environ.get("QUORUNE_FRONTIER_EXPECTED", "")
+    if not expected:
+        return False
+    received = os.environ.get("QUORUNE_FRONTIER_RECEIVED", "")
+    if not re.fullmatch(r"[a-f0-9]{64}", expected) or expected != received:
+        raise CloudGeneratedArtifactError("Shared frontier digest mismatch")
+    source = ROOT / "local/shared-frontier"
+    required = {Path(path).name for path in outputs}
+    if not source.is_dir() or {f.name for f in source.iterdir()} != required:
+        raise CloudGeneratedArtifactError("Incomplete shared frontier output set")
+    for path in outputs:
+        candidate = source / Path(path).name
+        if candidate.is_symlink() or not candidate.is_file():
+            raise CloudGeneratedArtifactError("Invalid shared frontier file")
+    for path in outputs:
+        shutil.copyfile(source / Path(path).name, ROOT / path)
+    return True
+
+
 def run_owner(
     owner: str,
     stage_dir: str,
@@ -288,7 +312,8 @@ def run_owner(
             if force_reason is not None:
                 inherited = False
             if not inherited:
-                _run(owner, command)
+                if force_reason is not None or not _install_shared_frontier(owner, selected.outputs):
+                    _run(owner, command)
                 _run(f"check:{owner}", check_command(selected))
             else:
                 try:

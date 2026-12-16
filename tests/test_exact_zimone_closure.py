@@ -24,18 +24,21 @@ class ExactZimoneClosureTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
 
-    def make_session(self, seed: int):
+    def make_session(self, seed: int, *, reuse_rules: bool = True):
         session = make_session(
             self.db,
             self.mishra,
             self.zimone,
             players=2,
             seed=seed,
+            prepared_rules_by_players=self.prepared_rules_by_players if reuse_rules else None,
         )
         keep_all(session)
         engine = session.engine
@@ -197,6 +200,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
         self.assertEqual("battlefield", gravecrawler.zone)
 
     def test_promoted_exact_cards_preflight_fully(self):
+        semantics = self.make_session(1004).engine.semantics
         for name in (
             "Animate Dead",
             "Diabolic Intent",
@@ -228,7 +232,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
             with self.subTest(card=name):
                 row = card_semantic_status(
                     self.db.lookup(name),
-                    self.make_session(1004).engine.semantics,
+                    semantics,
                     db=self.db,
                 )
                 self.assertEqual("fully_playable", row["status"], row)
@@ -1546,7 +1550,8 @@ class ExactZimoneClosureTests(unittest.TestCase):
 
     @patch("quorune.compiler.temporary_player_rule_templates._next_cast_protection_template", new=lambda text: None)
     def test_mistrise_marks_only_the_next_spell_uncounterable(self):
-        session = self.make_session(1010)
+        # Compile under the patched template without reading or populating the fixture cache.
+        session = self.make_session(1010, reuse_rules=False)
         engine = session.engine
         village = self.card(engine, "B", "Mistrise Village")
         legacy = engine.semantics.get(f"{village.oracle_id}:ability:ab3")

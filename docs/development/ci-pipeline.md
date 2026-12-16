@@ -596,6 +596,24 @@ receipts replace duplicate automatic-owner checks in this tail; assembly never
 reruns an owner. A main run then requires the assembled bytes to match the
 commit.
 
+### Shared work in generation and certification
+
+When the compiler census runs, it feeds Commander-legal results to the
+frontier collector before releasing each card. The producer checks counts
+and failures against the Commander reports. The frontier job verifies the
+same-run artifact digest, performs its own canonical checks, and issues its
+own receipt. On a warm corpus cache with no shared output, the frontier
+can still restore its own cache or rebuild from the pinned database.
+The work-selection measurements run alongside reusable pieces. The
+scheduler waits for both, while architecture can proceed independently of
+the measurements.
+
+On high-risk PRs, Plan publishes the Linux native extension that it already
+built. Functional shards compare the manifest digest, build inputs, Python
+ABI, toolchain and binary before running. Incompatible or unavailable
+artifacts trigger an editable build. Integrity failures stop the job.
+Windows and clean-package checks keep independent builds.
+
 Generate a source-only checkpoint on its reserved remote ref before
 updating the pull request branch. The generation dispatch binds owner
 planning to the full comparison with the planned PR base.
@@ -616,7 +634,7 @@ The pre-push hook accepts checkpoint mode for one outgoing ref whose name
 and object ID both match the checked-out non-main commit. This leaves the
 pull request head available for protected certification after its outputs
 are installed. The source push requires a clean tracked worktree and runs
-the repository, dependency and compiler sentinels. Commit policies such as
+the tracked-file safety check. CI runs the full pre-corpus gate before generation. Commit policies such as
 module classifications before dispatching generation.
 
 After verifying and committing the bundle, push to the PR branch with
@@ -816,16 +834,12 @@ each missing historical blob separately while the scan runs.
 The default repository validator still performs all generated, architecture,
 documentation, and safety checks.
 
-Both ordinary receipt-based pushes and source checkpoints run one pre-corpus
-quick gate against the branch's main base. The gate runs repository safety,
-UTF-8 text-I/O and test shard ownership checks before compilation and
-the remaining source checks. It also validates test selection references.
-Generated receipts apply after this gate.
-Source checkpoints still require a clean tracked worktree before the sentinels.
-The ordinary push reuses compact dependency closure from a verified finalization
-receipt. The receipt binds that report to the tracked source and generated
-outputs. A source checkpoint or an ordinary push without a usable receipt runs
-the compact dependency audit before any generated writers. Public PR planning
+The local hook verifies the outgoing ref, clean worktree and repository safety.
+Ordinary pushes require a current generated receipt and the architecture source
+readiness check. Missing receipts stop publication without writing local files.
+Use the checkpoint workflow above to refresh them. The workflow runs the full
+pre-corpus gate against the chosen base, then verifies compact fixture closure.
+Public PR planning
 checks compact dependency closure independently. It publishes the exact report
 for the generated-output and Windows compatibility jobs. Both consumers verify
 the same source, owner inputs, and output bytes before using it. Windows still
@@ -851,8 +865,7 @@ This is deliberately a pre-push hook, not a pre-commit generator. Derived
 changes must be reviewed and committed with their authoritative source, while
 database-backed corpus generation is too expensive for every checkpoint
 commit. Maintainers and coding agents run the finalizer before the final commit;
-the hook accepts an exact receipt or falls back to `--write --fail-on-change`
-and rejects publication if any writer still changes the tree. The receipt is
+the hook requires an exact receipt and never invokes a generated writer. The receipt is
 bound to tracked source blobs, every registered output, manifest completeness,
 and the selected database file identity. A commit containing the already
 finalized bytes preserves the receipt; any later relevant edit invalidates it.
@@ -979,7 +992,7 @@ shard closure checks.
 
 Pull-request planning runs this validation before functional matrices are
 released, and Windows, main-smoke, nightly, quick-gate, local-gate, and
-pre-push paths enforce the same closure. A missing fixture therefore fails at
+generation paths enforce the same closure. A missing fixture therefore fails at
 the dependency boundary instead of surfacing much later as unrelated runtime
 test errors.
 
@@ -987,7 +1000,7 @@ The Ubuntu pull-request matrix, focused Windows compatibility suite, and
 nightly functional suites use the same declared compact fixture closure.
 After installing a verified cloud bundle, pre-push can reuse its
 compact dependency artifact when the source, owner inputs, and installed report
-bytes match. A missing or invalid proof triggers the full closure check.
+bytes match. A missing or invalid proof blocks ordinary publication until a fresh receipt is installed.
 
 During local generated finalization, a later stabilization pass can reuse
 its compact dependency write after checking the source tree, upstream owner

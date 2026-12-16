@@ -11,6 +11,13 @@ import pytest
 EXPECTED_COLLECTION_ENV = "QUORUNE_EXPECTED_UNITTEST_COLLECTION"
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    if checksum := os.environ.get("QUORUNE_CI_NATIVE_SHA256"):
+        from scripts.ci_native import verify_loaded
+
+        verify_loaded(checksum)
+
+
 def canonical_unittest_item_id(item: Any) -> str:
     """Return the unittest identity that owns one pytest collection item."""
 

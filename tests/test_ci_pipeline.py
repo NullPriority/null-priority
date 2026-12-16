@@ -1495,6 +1495,7 @@ runpy.run_path(path, run_name='__main__')
                 "corpus",
                 "fanout",
                 "architecture",
+                "measurements",
                 "reusable",
                 "compact",
                 "scheduler",
@@ -1545,6 +1546,7 @@ runpy.run_path(path, run_name='__main__')
             "corpus",
             "fanout",
             "architecture",
+            "measurements",
             "reusable",
             "compact",
             "scheduler",
@@ -1566,6 +1568,7 @@ runpy.run_path(path, run_name='__main__')
             "corpus",
             "fanout",
             "architecture",
+            "measurements",
             "reusable",
             "compact",
         ):
@@ -1580,7 +1583,7 @@ runpy.run_path(path, run_name='__main__')
         self.assertIn("filter: blob:none", sections["scheduler"])
         self.assertIn("fetch-depth: 0", sections["bundle"])
         self.assertNotIn("filter: blob:none", sections["bundle"])
-        reusable = sections["reusable"]
+        reusable = sections["measurements"]
         for marker in (
             "id: cohort-key",
             "id: cohort-cache",
@@ -1597,6 +1600,60 @@ runpy.run_path(path, run_name='__main__')
                 "Generate current work-selection cohort measurements"
             ),
         )
+
+
+class NativeReuseTests(unittest.TestCase):
+    def test_plan_artifact_binds_exact_binary_and_runner(self):
+        from scripts import ci_native as native
+
+        with TemporaryDirectory() as raw, patch.object(native, "identity") as identity:
+            folder = Path(raw)
+            identity.return_value = {"tree": "source", "soabi": "cp312", "attempt": 1}
+            binary = folder / native.EXTENSION
+            binary.write_bytes(b"native")
+            manifest = folder / "manifest.json"
+            manifest.write_text(json.dumps({
+                "identity": identity.return_value, "sha256": native.digest(binary)
+            }), encoding="utf-8")
+            checksum = native.digest(manifest)
+            self.assertEqual(native.validate(folder, checksum), native.digest(binary))
+            for key in identity.return_value:
+                with patch.dict(identity.return_value, {key: "different"}):
+                    self.assertIsNone(native.validate(folder, checksum))
+            binary.write_bytes(b"corrupt")
+            with self.assertRaisesRegex(ValueError, "binary hash mismatch"):
+                native.validate(folder, checksum)
+            manifest.write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "manifest hash mismatch"):
+                native.validate(folder, checksum)
+
+    def test_missing_download_rebuilds_and_probes_in_isolation(self):
+        from scripts import ci_native as native
+
+        with TemporaryDirectory() as raw, patch.object(os, "environ", {**os.environ,
+            "NATIVE_MANIFEST_SHA256": "", "RUNNER_TEMP": raw,
+            "GITHUB_ENV": str(Path(raw) / "env"),
+        }), patch.object(native, "digest", return_value="local"), patch.object(
+            native.subprocess, "run"
+        ) as run:
+            native.install(Path(raw))
+            install, probe, cli = run.call_args_list
+            self.assertEqual(cli.args[0][-3:], ["-m", "quorune", "--help"])
+            self.assertEqual(install.args[0][-2:], ["-e", "."])
+            self.assertIn("-I", probe.args[0])
+            self.assertEqual(probe.kwargs["cwd"], raw)
+            self.assertIn("QUORUNE_CI_NATIVE_SHA256=local",
+                          (Path(raw) / "env").read_text(encoding="utf-8"))
+
+    def test_plan_native_reuse_is_high_risk_only_and_bound_to_plan(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        plan, shards = workflow.split("\n  python:\n", 1)
+        shards = shards.split("\n  generated:\n", 1)[0]
+        producer = plan.split("- id: native_publish", 1)[1]
+        self.assertIn("if: steps.impact.outputs.risk_class == 'high_risk_source'", producer)
+        self.assertIn("artifact-ids: ${{ needs.plan.outputs.native_artifact_id }}", shards)
+        self.assertIn("needs.plan.outputs.native_manifest_sha256", shards)
+        self.assertLess(shards.index("ci_native.py install"), shards.index("build-ci"))
 
 
 if __name__ == "__main__":
