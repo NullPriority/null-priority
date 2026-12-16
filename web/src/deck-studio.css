@@ -104,3 +104,46 @@
   .studio-cards > .workbench-toolbar:first-child > span { display: none; }
   .deck-artwork-page .workbench-deck-toolbar .studio-draft-options summary { min-height: 44px; padding-block: .7rem; }
 }
+
+/* Keep the working recipe and its actions in view as the deck scrolls. */
+.studio-actions, .studio-scope, .studio-progress {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .6rem; min-width: 0;
+}
+.studio-actions {
+  border-block: 1px solid var(--line); padding-block: .6rem; margin: .55rem 0 .75rem;
+}
+.studio-scope { margin-inline-end: auto; font-size: .86rem; }
+.studio-scope strong { color: var(--accent); }
+.studio-progress { justify-content: space-between; font-size: .86rem; color: var(--muted); margin-bottom: .5rem; }
+.deck-artwork-page :is(.studio-actions,.studio-progress) button {
+  min-height: 2.15rem; padding: .38rem .6rem; font-size: .85rem; text-transform: none; letter-spacing: 0;
+}
+.studio-actions button span { margin-inline-start: .32em; font-variant-numeric: tabular-nums; }
+.studio-actions .studio-discard { color: #ffbaa6; }
+.studio-actions .studio-draft-options { order: 5; }
+.studio-design .studio-test-recipe { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.studio-test-recipe h3 { margin-inline-end: auto; }
+.deck-artwork-page .workbench-card-tile { position: relative; }
+.workbench-card-tile[data-picked=true] { box-shadow: inset 0 0 0 2px #81e6d9; background: #163336; }
+.studio-card-options {
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: .2rem .5rem;
+}
+.deck-artwork-page .workbench-card-tile .studio-pick {
+  display: inline-flex; align-items: center; gap: .28rem; cursor: pointer; color: var(--muted);
+  font-size: .8rem; font-weight: 600; min-height: 2rem; text-transform: none; letter-spacing: normal;
+}
+.studio-card-options .studio-printing { padding: .3rem; font-size: .8rem; }
+@media (min-width: 76rem) {
+  .deck-artwork-page .workbench-deck-toolbar {
+    display: grid; grid-template-columns: 1.35fr 1fr 1fr 1.25fr .8fr; gap: .55rem;
+  }
+  .deck-artwork-page .workbench-deck-toolbar .studio-toggle-filters { display: none; }
+}
+.deck-artwork-page .studio-pick input[type=checkbox] {
+  margin: 0; width: 1.05rem; height: 1.05rem; min-height: 0; accent-color: #81e6d9; cursor: pointer;
+}
+.studio-pick:focus-within { outline: 2px solid var(--accent); }
+@media (max-width: 48rem) {
+  .deck-artwork-page .studio-actions button { min-height: 44px; }
+  .studio-scope { width: 100%; }
+}

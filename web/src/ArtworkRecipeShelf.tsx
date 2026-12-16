@@ -18,8 +18,8 @@ type Scope = keyof typeof scopes;
 export type RecipeSourcePrinting = { oracle: string; face: number; source_printing: ArtworkInputPrinting };
 type Assignment = { scope: Scope; name: string; brief: string };
 type LibraryState = { ingredients: RecipeIngredient[]; recipes: SavedRecipe[]; assignments: Assignment[] };
-type RunFace = { oracle: string; face: number; state: "waiting" | "working" | "ready" | "failed" | "skipped"; candidate?: string };
-type Run = { id: string; scope: Scope; counts: Record<string, number>; active: boolean; stopping?: boolean; faces?: RunFace[] };
+export type RunFace = { oracle: string; face: number; state: "waiting" | "working" | "ready" | "failed" | "skipped"; candidate?: string };
+export type Run = { id: string; scope: Scope; counts: Record<string, number>; active: boolean; stopping?: boolean; faces?: RunFace[] };
 const empty: LibraryState = { ingredients: [], recipes: [], assignments: [] };
 
 export function useArtworkRecipeLibrary(path: string, revision: string | undefined) {
@@ -107,9 +107,9 @@ export function useArtworkRecipeLibrary(path: string, revision: string | undefin
         deck_revision: revision, scope,
       })).run), "Draft batch started.");
     },
-    queueMissing(brief: string, sourcePrintings: RecipeSourcePrinting[]) {
+    queueMissing(brief: string, sourcePrintings: RecipeSourcePrinting[], faces: {oracle: string; face: number}[]) {
       return perform(async () => setRun((await send<{ run: Run | null }>("/queue", "POST", {
-        deck_revision: revision, scope: "all", selected_recipe: brief, source_printings: sourcePrintings,
+        deck_revision: revision, scope: "all", selected_recipe: brief, source_printings: sourcePrintings, faces,
       })).run), "Deck draft queue updated.");
     },
     async startDeckRun(scope: Scope, name: string, brief: string) {

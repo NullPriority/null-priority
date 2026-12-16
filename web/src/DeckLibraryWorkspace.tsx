@@ -5,6 +5,7 @@ import {
 } from "./api";
 import { cardImageUrl } from "./CardSurface";
 import { queueArtwork } from "./cardArtworkPreload";
+import { ArtworkSession, useArtworkSession } from "./ArtworkSession";
 import type { DeckArtworkRows } from "./deckArtworkWorkspace";
 import { PublicDeckDetail } from "./DeckDiscovery";
 import { bracketLabel, deckFormatLabel, DeckWorkspace } from "./DeckWorkspace";
@@ -315,7 +316,11 @@ function LibraryRail({ discover, browsing, section, onSection, decks, followed, 
 
 type WorkspaceCache = Map<string, SavedDeckWorkspace | Promise<SavedDeckWorkspace>>;
 
-export function DeckLibraryWorkspace({ meridian = false, guest, route, tableSize, navigate, navigationGuard, onRoom }: {
+export function DeckLibraryWorkspace(props: Parameters<typeof DeckLibraryContent>[0]) {
+  return <ArtworkSession key={props.guest.guest_id}><DeckLibraryContent {...props} /></ArtworkSession>;
+}
+
+function DeckLibraryContent({ meridian = false, guest, route, tableSize, navigate, navigationGuard, onRoom }: {
   meridian?: boolean; guest: Guest; route: DeckRoute; tableSize: 2 | 4;
   navigate: (fragment: string, replace?: boolean) => void;
   navigationGuard: RefObject<LobbyNavigationGuard | null>;
@@ -341,6 +346,12 @@ export function DeckLibraryWorkspace({ meridian = false, guest, route, tableSize
   const lastArtworkRow = useRef<{ deckId: string; oracle: string } | undefined>(undefined);
   const cache = useRef<WorkspaceCache>(new Map());
   const activeOwned = route.kind === "deck" || route.kind === "deck-artwork" ? route.deckId : undefined;
+  const artSession = useArtworkSession();
+  useEffect(() => {
+    if (route.kind !== "deck" || !activeOwned || !decks?.some(deck => deck.id === activeOwned && !deck.archived)) return;
+    void import("./DeckArtwork").catch(() => {});
+    void artSession.preload(activeOwned).catch(() => {});
+  }, [activeOwned, decks, artSession, route.kind]);
   const activePublic = loaded?.id === activeOwned && loaded?.publicOnly ? activeOwned : undefined;
   const openingLibrary = route.kind === "owned-decks";
   const defaultPane = narrowPane(route);

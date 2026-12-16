@@ -160,6 +160,44 @@ class ArtworkRecipeLibrary:
             return {"id": run["id"], "scope": run["scope"], "counts": counts, "faces": faces,
                     "active": leased and not bool(run["stopped"]), "stopping": leased and bool(run["stopped"])}
 
+    def preview(self, deck: ArtworkDeck, faces: list[tuple[str, int]], brief: str,
+                sources: dict[tuple[str, int], CardPrinting], shared: set[str]) -> dict:
+        """Use the queue planner without acquiring a lease or dispatching a render."""
+        with self.store.connection() as db:
+            rows = self._plan(db, deck, faces, brief, sources, shared, "", brief)
+        return {"faces": [{"oracle": oracle, "face": face, "state": state,
+                           **({"candidate": candidate} if candidate else {})}
+                          for _, oracle, face, candidate, state in rows]}
+
+    def _plan(self, db, deck, faces, brief, source_printings, shared_prints, run, selected_recipe):
+        matching = set()
+        drafts = {}
+        shared = shared_prints or set()
+        if selected_recipe is not None:
+            drafts, changed = self.store.ready_recipe_drafts(db, deck, brief, source_printings or {})
+            matching = self.store.matching_recipe_faces(db, deck, brief) - changed
+            changed_prints = {oracle for oracle, _ in changed if oracle in shared}
+            matching = {key for key in matching if key[0] not in changed_prints}
+        applied_prints = {oracle for oracle, _ in matching if oracle in shared}
+        alternate_drafts = {oracle: (face, candidate) for (oracle, face), candidate in drafts.items() if oracle in shared}
+        pending = {(row["oracle"], row["face"]) for row in db.execute("""
+            SELECT oracle, face FROM art_candidates
+            WHERE (owner,deck,digest)=(?,?,?) AND status='pending'
+        """, deck.key)} if selected_recipe else set()
+        busy_shared = {oracle for oracle, _ in pending if oracle in shared}
+        planned = []
+        for oracle, face in faces:
+            key = (oracle, face)
+            candidate = drafts.get(key)
+            if key in matching or oracle in applied_prints or key in pending or oracle in busy_shared:
+                planned.append((run, oracle, face, None, "skipped"))
+                continue
+            if not candidate and key not in (source_printings or {}) and oracle in alternate_drafts:
+                # Keep the exact face ID of drafts created before the rail grouped shared prints.
+                face, candidate = alternate_drafts[oracle]
+            planned.append((run, oracle, face, candidate, "ready" if candidate else "waiting"))
+        return planned
+
     def queue(self, deck: ArtworkDeck, scope: RecipeScope, faces: list[tuple[str, int]], *,
               selected_recipe: str | None = None,
               source_printings: dict[tuple[str, int], CardPrinting] | None = None,
@@ -192,27 +230,7 @@ class ArtworkRecipeLibrary:
             if not faces or len(faces) > 512:
                 raise ArtworkConflict("Choose a group with 1 to 512 available card faces.")
             run = uuid4().hex
-            matching = set()
-            drafts = {}
-            shared = shared_prints or set()
-            if selected_recipe is not None:
-                drafts, changed = self.store.ready_recipe_drafts(db, deck, brief, source_printings or {})
-                matching = self.store.matching_recipe_faces(db, deck, brief) - changed
-                changed_prints = {oracle for oracle, _ in changed if oracle in shared}
-                matching = {key for key in matching if key[0] not in changed_prints}
-            applied_prints = {oracle for oracle, _ in matching if oracle in shared}
-            alternate_drafts = {oracle: (face, candidate) for (oracle, face), candidate in drafts.items() if oracle in shared}
-            planned = []
-            for oracle, face in faces:
-                key = (oracle, face)
-                candidate = drafts.get(key)
-                if key in matching or oracle in applied_prints:
-                    planned.append((run, oracle, face, None, "skipped"))
-                    continue
-                if not candidate and key not in (source_printings or {}) and oracle in alternate_drafts:
-                    # Keep the exact face ID of drafts created before the rail grouped shared prints.
-                    face, candidate = alternate_drafts[oracle]
-                planned.append((run, oracle, face, candidate, "ready" if candidate else "waiting"))
+            planned = self._plan(db, deck, faces, brief, source_printings, shared_prints, run, selected_recipe)
             if all(row[-1] != "waiting" for row in planned):
                 lease = None
             db.execute("INSERT INTO art_recipe_runs VALUES(?,?,?,?,?,?,?,?,0)",

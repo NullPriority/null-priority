@@ -430,7 +430,6 @@ class ArtworkStore:
     ) -> tuple[dict[tuple[str, int], str], set[tuple[str, int]]]:
         drafts = {}
         changed = set()
-        seen = set()
         for row in db.execute(
             """SELECT c.oracle, c.face, c.id, c.origin, c.theme, c.approved, source.specification FROM art_candidates c
                JOIN art_candidate_presentations p ON p.candidate=c.id AND p.kind='full_card'
@@ -442,18 +441,15 @@ class ArtworkStore:
             deck.key,
         ):
             key = (row["oracle"], row["face"])
-            if key in seen:
-                continue
-            seen.add(key)
-            if row["approved"]:
+            if key in drafts or row["approved"] or row["origin"] not in {"generation", "feedback"}:
                 continue
             printing = source_printings.get(key)
-            if row["theme"] != brief or (printing is not None and (
+            if printing is not None and (
                 not row["specification"] or CardPrinting.from_dict(json.loads(row["specification"])) != printing
-            )):
+            ):
                 changed.add(key)
                 continue
-            if row["origin"] in {"generation", "feedback"}:
+            if row["theme"] == brief:
                 drafts[key] = row["id"]
         return drafts, changed
 
@@ -1182,7 +1178,7 @@ class ArtworkStore:
                 raise ArtworkConflict("This candidate belongs to the current themed deck batch.")
             self._remove_candidate(db, candidate, row["asset"])
 
-    def discard_card_drafts(self, deck: ArtworkDeck) -> list[str]:
+    def discard_card_drafts(self, deck: ArtworkDeck, candidates: set[str] | None = None) -> list[str]:
         """Remove finished card-workspace drafts for the saved deck in one transaction."""
         with self.connection(write=True) as db:
             rows = db.execute("""
@@ -1201,6 +1197,8 @@ class ArtworkStore:
                   )
                 ORDER BY c.id
             """, deck.key).fetchall()
+            if candidates is not None:
+                rows = [row for row in rows if row["id"] in candidates]
             for row in rows:
                 db.execute("UPDATE art_recipe_run_faces SET candidate=NULL,state='cancelled' "
                            "WHERE candidate=? AND state='ready'", (row["id"],))

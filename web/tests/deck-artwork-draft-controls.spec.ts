@@ -56,7 +56,7 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
           selected_revision: revisionId, publication: { deck_public: false, shared_revision: null },
         } });
       case bulkPath:
-        expect(request.postDataJSON()).toEqual({ deck_revision: deckId });
+        expect(request.postDataJSON()).toEqual({ deck_revision: deckId, candidates: drafts.map(draft => draft.id) });
         candidates = [];
         return route.fulfill({ json: { discarded: drafts.map(draft => draft.id) } });
       case selectedImage:
@@ -101,6 +101,13 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   await expect(page).toHaveURL(new RegExp("/decks/" + deckId + "$"));
   await expect(artwork).toBeVisible();
   await expect(artworkLink).toHaveAttribute("href", savedUrl.slice(1) + "/artwork");
+  // Warm the saved face before switching. Opening Design cards should reuse
+  // the same metadata and private preview, even when the size differs.
+  await expect.poll(() => mediaReads.length).toBeGreaterThan(0);
+  const warmed = { reads: artworkReads, images: mediaReads.length };
+  await artworkLink.click();
+  await expect(page.getByTestId("deck-artwork").locator(".workbench-card-image img").first()).toBeVisible();
+  expect({ reads: artworkReads, images: mediaReads.length }).toEqual(warmed);
 
   await page.goto("/");
   await page.reload();
@@ -135,8 +142,7 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
 
   candidates = drafts;
   await page.reload();
-  await panel.getByText("More draft actions").click();
-  const discardAll = panel.getByRole("button", { name: "Discard all drafts", exact: true });
+  const discardAll = panel.getByRole("button", { name: "Discard all", exact: true });
   await expect(discardAll).toBeEnabled();
   page.once("dialog", dialog => dialog.dismiss());
   await discardAll.click();

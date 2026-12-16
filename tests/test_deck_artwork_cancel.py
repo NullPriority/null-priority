@@ -161,6 +161,11 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual(printing, library.source_printing(resumed, "different", 0))
         library.release(resumed, second_lease)
         generate("commander", "A newer draft with a different recipe", _RETAINED)
+        generate("new-draft", "Second experiment", _GENERATED)
+        plan = library.preview(deck, [("commander", 0), ("new-draft", 0)], recipe, {}, set())
+        self.assertEqual(["skipped", "ready"], [face["state"] for face in plan["faces"]])
+        store.begin_generation(deck, "busy", 0, "", art_direction=recipe, presentation=presentation)
+        self.assertEqual("skipped", library.preview(deck, [("busy", 0)], recipe, {}, set())["faces"][0]["state"])
         run, needed = library.queue(deck, "all", [("commander", 0)], selected_recipe=recipe,
                                   source_printings={("commander", 0): printing})
         self.assertIsNotNone(needed)
@@ -280,6 +285,21 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         run = client.get(route, headers=auth).json()["run"]
         self.assertEqual({"ready": 3}, run["counts"])
         self.assertFalse(run["active"])
+        subset = {"deck_revision": key.digest, "scope": "all", "selected_recipe": "Blue geometric test fixture",
+                  "faces": [{"oracle": catalog.lookup("Sol Ring", fuzzy=False).oracle_id, "face": 0}]}
+        preview = client.post(route, headers=auth, json={**subset, "preview_only": True})
+        self.assertEqual(200, preview.status_code, preview.text)
+        planned, = preview.json()["faces"]
+        original = next(row for row in run["faces"] if row["oracle"] == planned["oracle"])
+        self.assertEqual({**subset["faces"][0], "state": "ready", "candidate": original["candidate"]}, planned)
+        self.assertEqual(run, client.get(route, headers=auth).json()["run"])
+        self.assertEqual(3, provider.edit_full_card.call_count)
+        for bad in ([], subset["faces"] * 2, [{"oracle": "0" * 32, "face": 0}]):
+            self.assertIn(client.post(route, headers=auth, json={**subset, "faces": bad}).status_code, (409, 422))
+        queued = client.post(route, headers=auth, json=subset)
+        self.assertEqual(202, queued.status_code, queued.text)
+        self.assertEqual({"ready": 1}, queued.json()["run"]["counts"])
+        self.assertEqual(3, provider.edit_full_card.call_count)
 
         # New scenes start with each original printing. An explicitly chosen printing takes priority.
         app.state.images.get.reset_mock()
@@ -704,9 +724,13 @@ class DeckArtworkCancellationTests(unittest.TestCase):
                            ("finished-run", request["oracle"], 0, drafts[0], "ready"))
             stale = client.post(discard_path, headers=auth, json={"deck_revision": "0" * 64})
             self.assertEqual(409, stale.status_code, stale.text)
+            scoped = client.post(discard_path, headers=auth, json={"deck_revision": key.digest, "candidates": drafts[:1]})
+            self.assertEqual({"discarded": drafts[:1]}, scoped.json())
+            for draft in drafts[1:]:
+                self.assertEqual(200, client.get(route + f"/candidates/{draft}/image", headers=auth).status_code)
             discarded = client.post(discard_path, headers=auth, json={"deck_revision": key.digest})
             self.assertEqual(200, discarded.status_code, discarded.text)
-            self.assertCountEqual(drafts, discarded.json()["discarded"])
+            self.assertCountEqual(drafts[1:], discarded.json()["discarded"])
             for draft in drafts:
                 self.assertEqual(404, client.get(route + f"/candidates/{draft}/image", headers=auth).status_code)
             repeated = client.post(discard_path, headers=auth, json={"deck_revision": key.digest})

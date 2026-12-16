@@ -173,7 +173,18 @@ class RecipeSourcePrinting(StrictModel):
     source_printing: SourcePrinting
 
 
+class RecipeFace(StrictModel):
+    oracle: _ORACLE
+    face: int = Field(ge=0, le=15, strict=True)
+
+
+class DiscardDrafts(RevisionCheck):
+    candidates: list[_ID] | None = Field(default=None, min_length=1, max_length=2048)
+
+
 class QueueRecipeRequest(RevisionCheck):
+    faces: list[RecipeFace] | None = Field(default=None, min_length=1, max_length=512)
+    preview_only: bool = Field(default=False, strict=True)
     scope: RecipeScope
     selected_recipe: _THEME_BRIEF | None = None
     source_printings: list[RecipeSourcePrinting] = Field(default_factory=list, max_length=512)
@@ -743,6 +754,11 @@ def _register_recipe_generation_routes(
         brief = _theme_brief(body.selected_recipe) if body.selected_recipe is not None else None
         if brief == "":
             raise ArtworkConflict("Choose a recipe before generating drafts.")
+        if body.faces is not None:
+            selected = {(entry.oracle, entry.face) for entry in body.faces}
+            if not brief or len(selected) != len(body.faces) or not selected.issubset(faces):
+                raise ArtworkConflict("Select distinct card faces in this deck and choose a recipe.")
+            faces = [key for key in faces if key in selected]
         included = set(faces)
         sources = {}
         for source in body.source_printings:
@@ -750,6 +766,10 @@ def _register_recipe_generation_routes(
             if key not in included or key in sources:
                 raise ArtworkConflict("Choose one base printing for each face in this run.")
             sources[key] = _source_printing(source.source_printing)
+        if body.preview_only:
+            if not brief:
+                raise ArtworkConflict("Select a recipe to preview the missing cards.")
+            return _private(library.preview(owned.key, faces, brief, sources, shared_prints))
         run, lease = library.queue(owned.key, body.scope, faces, selected_recipe=brief,
                                    source_printings=sources, shared_prints=shared_prints)
         if lease is None:
@@ -1411,9 +1431,9 @@ def _register_candidate_routes(
         return _private({"ok": True})
 
     @router.post("/candidates/discard-drafts", dependencies=write)
-    def discard_card_drafts(body: RevisionCheck, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+    def discard_card_drafts(body: DiscardDrafts, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
         owned.check_revision(body)
-        return _private({"discarded": store.discard_card_drafts(owned.key)})
+        return _private({"discarded": store.discard_card_drafts(owned.key, set(body.candidates) if body.candidates else None)})
 
     @router.get("/candidates/{candidate}/image")
     def candidate_image(candidate: _ID, include_recipe: bool = False, preview: bool = False,

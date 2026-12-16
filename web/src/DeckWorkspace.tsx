@@ -6,7 +6,8 @@ import {
   type WorkspaceDeckCheck, type WorkspaceDeckOrigin, type WorkspaceDeckSave,
 } from "./api";
 import { deckEditorText, DeckEditor } from "./DeckEditor";
-import { readDeckArtworkRows, selectDeckArtworkFace, type DeckArtworkRow, type DeckArtworkRows } from "./deckArtworkWorkspace";
+import { useArtworkSession } from "./ArtworkSession";
+import { rowArtwork as artworkRowsFrom, readDeckArtworkRows, selectDeckArtworkFace, type DeckArtworkRow, type DeckArtworkRows } from "./deckArtworkWorkspace";
 import { blankDeckImport, DeckWorkspaceImport, workspaceDeckOrigin, type DeckImportInput } from "./DeckWorkspaceImport";
 import { DeckExport } from "./DeckExport";
 import { DeckAppearance } from "./tabletop/DeckStyleStudio";
@@ -126,6 +127,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
   const [restored] = useState(() => archived ? undefined : readLocalDraft(localKey));
   const defaultPublic = !initial && !meridian;
   const [publicDraft, setPublicDraft] = useState(restored?.public ?? initial?.summary.public ?? defaultPublic);
+  const artSession = useArtworkSession();
   const [bracket, setBracket] = useState<DeckBracket | null>(() => restored ? restored.bracket : initial?.summary.bracket ?? null);
   const [publicationDraft, setPublicationDraft] = useState<NonNullable<WorkspaceDeckSave["publication"]>>(
     () => restored?.publication ?? initial?.summary.publication ?? { kind: null, note: "" },
@@ -246,14 +248,14 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
   useEffect(() => {
     if (!artworkDeckId) return;
     const controller = new AbortController();
-    void readDeckArtworkRows(artworkDeckId, controller.signal).then((rows) => {
+    void artSession.read(artworkDeckId).then(data => artworkRowsFrom(artworkDeckId, data)).then((rows) => {
       if (!controller.signal.aborted) setArtwork(rows);
     }).catch(() => {
       if (!controller.signal.aborted) setArtwork((current) => current?.deckId === artworkDeckId
         ? current : { deckId: artworkDeckId, cards: [] });
     });
     return () => controller.abort();
-  }, [artworkDeckId]);
+  }, [artworkDeckId, artSession]);
 
   useEffect(() => {
     if (!carryChoice || carryChoice.artwork_revision !== excludedArtwork) setExcludedArtwork(undefined);
@@ -658,6 +660,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
           onSuggestReplacement={commanderFormat && access?.review && !archived ? (row, name) => setReplacement({ row, name, snapshot }) : undefined}
           onSelectArtwork={!contentDirty && artwork?.deckRevision ? async (oracle, face, candidate) => {
             setArtwork(await selectDeckArtworkFace(artwork, oracle, face, candidate));
+            artSession.invalidate(artwork.deckId);
           } : undefined}
           artworkPending={Boolean(artworkDeckId && artwork?.deckId !== artworkDeckId)}
           onDiscover={(card) => setDetails((old) => ({ ...old, [card.name]: card }))} /> :

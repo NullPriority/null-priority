@@ -1,7 +1,8 @@
+import { useArtworkSession } from "./ArtworkSession";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
 import type { ArtworkFrameSpec } from "./artwork-frame";
-import { artworkPreviewSource, readArtworkPreview, type ArtworkPixels } from "./artworkPreview";
+import { artworkPreviewSource, type ArtworkPixels } from "./artworkPreview";
 import { useArtworkHover } from "./ArtworkHover";
 import "./deck-card-artwork.css";
 
@@ -30,7 +31,7 @@ function readImage(response: Response): Promise<string> {
   }));
 }
 
-function makeArtworkCache() {
+function makeArtworkCache(readArtworkPreview: ReturnType<typeof useArtworkSession>["preview"]) {
   const maxBytes = 32 * 1024 * 1024;
   const assets = new Map<string, { art: LoadedArtwork; expires: number }>();
   const pending = new Map<string, Promise<LoadedArtwork>>();
@@ -87,7 +88,8 @@ function makeArtworkCache() {
 }
 
 export function useDeckArtworkCache() {
-  const [cache] = useState(makeArtworkCache);
+  const { preview } = useArtworkSession();
+  const [cache] = useState(() => makeArtworkCache(preview));
   return cache;
 }
 export type DeckArtworkCache = ReturnType<typeof makeArtworkCache>;

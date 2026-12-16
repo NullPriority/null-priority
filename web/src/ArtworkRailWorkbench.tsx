@@ -7,7 +7,8 @@ import { ArtworkBaseControls, artworkInputPrinting, studioPrintingSource } from 
 import type { RecipeSourcePrinting, SaveArtworkIngredient } from "./ArtworkRecipeShelf";
 import { ArtworkTemplateLab } from "./ArtworkTemplateLab";
 import { useArtworkHover } from "./ArtworkHover";
-import { artworkPreviewSource, readArtworkPreview, type ArtworkPixels, type ArtworkPreviewWidth } from "./artworkPreview";
+import { useArtworkSession } from "./ArtworkSession";
+import { artworkPreviewSource, type ArtworkPixels, type ArtworkPreviewWidth } from "./artworkPreview";
 import { findArtworkPreset } from "./artworkCuratedRecipes";
 import { ManaText } from "./ManaText";
 import { request, type DeckBoard, type DeckPrinting } from "./api";
@@ -54,12 +55,16 @@ type AppliedPreview = { key: string; revision: string; url: string; portrait: Po
 type Correction = { tile: string; oracle: string; face: number; url: string; candidate?: string; revision?: string; text: string };
 type AppliedDraft = { candidate: string; oracle: string; face: number };
 type BulkArtworkResult = { revision: string | null; applied: AppliedDraft[]; manual_review: number; overridden_review: number };
+type QueueFace = { oracle: string; face: number };
+type Preview = { brief: string; name: string; waiting: QueueFace[]; names: string[]; sources: RecipeSourcePrinting[]; skipped: number };
 type Props = {
   path: string; workspace: ArtworkWorkspace; focusedOracle?: string; ingredients: RecipeIngredient[];
   saveIngredient: SaveArtworkIngredient;
   refresh: () => Promise<void>; onUnsaved: (count: number) => void; onRecipe: (brief: string, name: string, oracle?: string) => void;
   onAdvanced: (oracle: string, face: number, candidate?: string, recipe?: ArtworkRecipe) => void;
-  onGenerateAll: (brief: string, name: string, sourcePrintings: RecipeSourcePrinting[]) => Promise<void>;
+  onGenerateAll: (brief: string, name: string, sourcePrintings: RecipeSourcePrinting[], faces: QueueFace[]) => Promise<void>;
+  queue: import("./ArtworkRecipeShelf").Run | null;
+  onStop: () => void;
   deckRunUnavailable?: boolean;
   deckRunProblem?: string;
   deckRunDraft?: { oracle: string; face: number; candidate: string };
@@ -107,6 +112,7 @@ function copyArtwork(revision: ArtworkRevision | undefined, face: WorkFace | und
 
 function usePortrait(url: string | undefined, known?: Portrait, previousSource?: string, imageKey?: string,
     width: ArtworkPreviewWidth = 976) {
+  const { preview: readArtworkPreview } = useArtworkSession();
   const identity = url ? imageKey ?? url : undefined;
   const [record, setRecord] = useState<{ identity: string; url: string; portrait?: Portrait }>();
   useEffect(() => {
@@ -134,6 +140,7 @@ const PortraitImage = memo(function PortraitImage({ portrait }: { portrait: Port
 function RailFaceImage({ face, source, printing, known, previousSource, imageKey }: {
   face: WorkFace; source?: string; printing?: DeckPrinting; known?: Portrait; previousSource?: string; imageKey?: string;
 }) {
+  const { preview: readArtworkPreview } = useArtworkSession();
   const tile = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [detail, setDetail] = useState<{ key: string; src: string }>();
@@ -196,7 +203,7 @@ function RenderList({ jobs, review }: { jobs: { face: WorkFace; job: Job }[]; re
 
 export function ArtworkRailWorkbench({
   path, workspace, focusedOracle, ingredients, saveIngredient, refresh, onUnsaved, onRecipe, onAdvanced, onGenerateAll,
-  deckRunUnavailable, deckRunProblem, deckRunDraft, onDeckRunDraftOpened,
+  queue, onStop, deckRunUnavailable, deckRunProblem, deckRunDraft, onDeckRunDraftOpened,
 }: Props) {
   const faces: WorkFace[] = workspace.cards.flatMap(card => {
     const boards = boardOrder.filter(board => card.boards?.includes(board) || board === "commander" && card.commander);
@@ -218,6 +225,10 @@ export function ArtworkRailWorkbench({
   const [appliedPreview, setAppliedPreview] = useState<AppliedPreview>();
   const [bulkPreview, setBulkPreview] = useState<{ revision: string; candidates: Map<string, string>; refreshing: boolean }>();
   const [bulkAction, setBulkAction] = useState<"generate" | "apply" | "override">();
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [pickedOnly, setPickedOnly] = useState(false);
+  const [plan, setPlan] = useState<Preview>();
+  const [reused, setReused] = useState<{brief: string; ids: Set<string>}>();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [bulkNotice, setBulkNotice] = useState("");
@@ -260,6 +271,15 @@ export function ArtworkRailWorkbench({
       latestCompleteFaces.add(key);
       if (!candidate.approved && !candidate.is_selected && bulkPreview?.candidates.get(key) !== candidate.id) {
         savedDrafts.set(key, { id: candidate.id, status: "ready", started: 0, warning: candidate.text_check_warning });
+      }
+    }
+  }
+  if (reused?.brief === selectedBrief) {
+    for (const row of candidateRows) {
+      const key = row.oracle + "/" + row.face;
+      if (reused.ids.has(row.id) && row.status === "ready" && !row.approved && !row.is_selected
+        && bulkPreview?.candidates.get(key) !== row.id) {
+        savedDrafts.set(key, {id:row.id, status:"ready", started:0, warning:row.text_check_warning});
       }
     }
   }
@@ -407,12 +427,14 @@ export function ArtworkRailWorkbench({
         // A lost status response must not discard jobs that may still be running.
       } finally { polling = false; }
     }
-    void tick();
+    // A fresh editor snapshot already holds all idle drafts. Poll immediately
+    // only while reconciling live submissions or finishing a run.
+    if (activeJobs || queue?.active) void tick();
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible" || activeJobs) void tick();
-    }, activeJobs ? 2000 : 12000);
+    }, activeJobs || queue?.active ? 2000 : 12000);
     return () => { controller.abort(); window.clearInterval(timer); };
-  }, [path, activeJobs, discardingAll]);
+  }, [path, activeJobs, discardingAll, queue?.active]);
 
   function choose(key: string) {
     update(old => {
@@ -444,6 +466,7 @@ export function ArtworkRailWorkbench({
     }
     setProblem("");
     const identifier = artworkSubmissionId();
+    setReused(undefined);
     const sourcePrinting = artworkInputPrinting(prior?.basePrinting);
     const source = canChooseInput
       ? sourcePrinting ? { source_printing: sourcePrinting } : { use_original_printing: true }
@@ -531,13 +554,15 @@ export function ArtworkRailWorkbench({
   }
 
   async function discardAllDrafts() {
-    if (saving || !window.confirm("Discard all completed card drafts for this deck? Applied artwork and active renders are kept.")) return;
+    if (saving || !discardIds.length || !window.confirm("Discard " + discardIds.length +
+      " unapplied drafts for " + (subset ? "the selected cards" : "the current list") +
+      "? Applied artwork and active renders are kept.")) return;
     setSaving("discard-all");
     setProblem("");
     setBulkNotice("");
     try {
       const result = await request<{ discarded: string[] }>(path + "/candidates/discard-drafts", {
-        method: "POST", body: JSON.stringify({ deck_revision: workspace.deck_revision }),
+        method: "POST", body: JSON.stringify({ deck_revision: workspace.deck_revision, candidates: discardIds }),
       });
       const discarded = new Set(result.discarded);
       setCandidateRows(rows => rows.filter(row => !discarded.has(row.id)));
@@ -557,12 +582,39 @@ export function ArtworkRailWorkbench({
     }
   }
 
-  function generateAll() {
-    const input = railFaces.flatMap(face => {
+  async function planGeneration() {
+    if (saving || !selectedBrief || !scope.length) return;
+    setProblem("");
+    setBulkNotice("");
+    setSaving("plan");
+    const available = scope.filter(face => !isPending(cardJob(face.key)));
+    const input = available.flatMap(face => {
       const source = artworkInputPrinting(cache.current.cards[face.key]?.basePrinting);
       return source ? [{ oracle: face.oracle, face: face.card.shared_print ? 0 : face.index, source_printing: source }] : [];
     });
-    void onGenerateAll(selectedBrief, findArtworkPreset(settings?.preset)?.name ?? settings?.preset ?? "Studio recipe", input);
+    try {
+      if (!available.length) { setBulkNotice("All cards in this selection are already rendering."); return; }
+      const faces = available.map(f => ({oracle:f.oracle, face:f.card.shared_print ? 0 : f.index}));
+      const result = await request<{faces: import("./ArtworkRecipeShelf").RunFace[]}>(path + "/recipes/queue", {
+        method:"POST", body:JSON.stringify({deck_revision:workspace.deck_revision, selected_recipe:selectedBrief,
+          scope:"all", faces, source_printings:input, preview_only:true}),
+      });
+      const reusable = result.faces.flatMap(row => row.state === "ready" && row.candidate ? [row.candidate] : []);
+      setReused({ brief:selectedBrief, ids:new Set(reusable) });
+      const waiting = faces.filter(f => result.faces.some(row => row.state === "waiting" && row.oracle === f.oracle && row.face === f.face));
+      if (!waiting.length) {
+        setBulkNotice("Nothing to generate. " + reusable.length + " matching drafts available. Other cards already use this recipe or are rendering.");
+        return;
+      }
+      const names = waiting.map(f => {
+        const row = facesByKey.get(f.oracle + "/" + f.face)!;
+        return row.card.shared_print ? row.card.name : row.name;
+      });
+      setPlan({ brief:selectedBrief, name:templateName, waiting, names, skipped:scope.length - waiting.length,
+        sources:input.filter(p => waiting.some(f => f.oracle === p.oracle && f.face === p.face)) });
+      setBulkAction("generate");
+    } catch (e) { setProblem(e instanceof Error ? e.message : "Couldn’t check which cards need rendering."); }
+    finally { setSaving(""); }
   }
 
   function review(key: string, job = cardJob(key)) {
@@ -634,16 +686,27 @@ export function ArtworkRailWorkbench({
     } finally { setSaving(""); }
   }
 
-  const readyDrafts = railFaces.flatMap(face => {
+  const tag = (face: WorkFace) => face.card.shared_print ? face.oracle + "/0" : face.key;
+  const query = search.trim().toLocaleLowerCase();
+  const shown = railFaces.filter(face => (!pickedOnly || picked.has(tag(face))) && (!boardFilter || face.boards.includes(boardFilter))
+    && (!typeFilter || face.types.includes(typeFilter))
+    && ((face.card.shared_print ? face.card.name : face.name) + " " + (face.card.type_lines?.[face.index] ?? "")).toLocaleLowerCase().includes(query))
+    .sort((a, b) => orderFaces(a, b, cardOrder));
+  const scope = picked.size ? railFaces.filter(face => picked.has(tag(face))) : shown;
+  const scopedKeys = new Set(scope.map(tag));
+  const subset = picked.size > 0;
+  const discardIds = candidateRows.filter(row => {
+    const face = facesByKey.get(row.oracle + "/" + row.face);
+    return face && scopedKeys.has(tag(face)) && row.status === "ready" && row.kind === "full_card"
+      && !row.approved && !row.is_selected && !row.overart_blank && !row.overart_source && row.origin !== "batch";
+  }).map(row => row.id);
+  const readyDrafts = scope.flatMap(face => {
     const job = cardJob(face.key);
     if (job?.status !== "ready" || job.applied || bulkPreview?.candidates.get(face.key) === job.id) return [];
     const candidate = candidateRows.find(row => row.id === job.id && row.status === "ready" &&
       row.kind === "full_card" && !row.is_selected && !row.overart_blank && !row.overart_source);
     return candidate ? [{ candidate: candidate.id, attempt: candidate.attempt }] : [];
   });
-  const hasDiscardableDrafts = candidateRows.some(row => row.status === "ready" && row.kind === "full_card"
-    && !row.approved && !row.is_selected && !row.overart_blank && !row.overart_source && row.origin !== "batch");
-
   async function applyAll(overrideManualReview = false) {
     if (!readyDrafts.length || saving) return;
     setSaving("all");
@@ -682,11 +745,6 @@ export function ArtworkRailWorkbench({
     } finally { setSaving(""); }
   }
 
-  const query = search.trim().toLocaleLowerCase();
-  const shown = railFaces.filter(face => (!boardFilter || face.boards.includes(boardFilter))
-    && (!typeFilter || face.types.includes(typeFilter))
-    && ((face.card.shared_print ? face.card.name : face.name) + " " + (face.card.type_lines?.[face.index] ?? "")).toLocaleLowerCase().includes(query))
-    .sort((a, b) => orderFaces(a, b, cardOrder));
   const availableTypes = deckCardTypes.filter(type => faces.some(face => face.types.includes(type)));
   const groups = [
     { name: "Cards", items: shown.filter(face => !face.boards.includes("tokens")) },
@@ -703,10 +761,10 @@ export function ArtworkRailWorkbench({
   return <div className="artwork-rail-workbench" data-tools={toolsOpen}>
     {bulkAction && <ArtworkBatchReview key={bulkAction + JSON.stringify(readyDrafts)}
       title={bulkAction === "generate" ? "Generate missing drafts?" : bulkAction === "override" ? "Override manual review?" : "Apply verified drafts?"}
-      scope={bulkAction === "generate" ? templateName + " · Deck faces" : "Ready drafts"}
-      items={bulkAction === "generate" ? railFaces.map(face => face.card.shared_print ? face.card.name : face.name) : draftNames}
-      detail={(filtered ? "This includes cards outside your filters. " : "") + (bulkAction === "generate"
-        ? "The server skips matching artwork. Each missing face can use a render. Review the results before applying."
+      scope={bulkAction === "generate" ? plan!.name + " · Missing cards" : "Ready drafts"}
+      items={bulkAction === "generate" ? plan!.names : draftNames}
+      detail={(subset ? "Only checked cards, including any hidden by filters. " : filtered ? "Only cards matching your filters. " : "") + (bulkAction === "generate"
+        ? plan!.skipped + " already covered or rendering. Each listed face may use one render. Applied art stays in place until approval."
         : bulkAction === "override" ? "All listed drafts will replace the current artwork, including any with unverified text."
         : "Drafts needing manual review will be skipped. Other listed drafts will replace the current artwork.")}
       action={bulkAction === "generate" ? "Generate missing drafts" : bulkAction === "override" ? "Override and apply" : "Apply verified drafts"}
@@ -714,7 +772,7 @@ export function ArtworkRailWorkbench({
       disabled={Boolean(saving || (bulkAction === "generate" && (deckRunUnavailable || !selectedBrief || !readyToRender)))}
       onCancel={() => setBulkAction(undefined)} onConfirm={() => {
         setBulkAction(undefined);
-        if (bulkAction === "generate") generateAll();
+        if (bulkAction === "generate" && plan) void onGenerateAll(plan.brief, plan.name, plan.sources, plan.waiting);
         else void applyAll(bulkAction === "override");
       }} />}
     {focused && <button type="button" className="studio-toggle-tools secondary-button"
@@ -722,8 +780,11 @@ export function ArtworkRailWorkbench({
       <span>{focused.name}</span><strong>{toolsOpen ? "Back to cards" : selectedBrief ? templateName + " ▾" : "Choose template ▾"}</strong>
     </button>}
     {focused && <section id="studio-selected-tools" className="workbench-box studio-design" aria-label="Recipe for selected card">
-      <div className="workbench-toolbar">
+      <div className="workbench-toolbar studio-test-recipe">
         <h3>{focused.name}</h3>
+        {readyToRender && <button type="button" className="secondary-button"
+          disabled={!selectedBrief || !!saving || isPending(focusedJob) || !!queue?.active || !!queue?.stopping || (limit !== null && activeJobs >= limit)}
+          onClick={() => generate(focused)} title={"Generate one draft for " + focused.name}>Test recipe</button>}
         <button type="button" className="quiet-button" onClick={() => onAdvanced(focused.oracle, focused.index, focusedJob?.status === "ready" ? focusedJob.id : undefined, settings?.recipe)}>Edit card</button>
       </div>
       <ArtworkTemplateLab compact recipe={selectedRecipe} presetName={settings?.preset ?? ""} disabled={false} canSave={false}
@@ -757,28 +818,50 @@ export function ArtworkRailWorkbench({
           {availableTypes.map(type => <option key={type}>{type}</option>)}
         </select></label>
         <label className="workbench-card-order studio-filter">Order cards<select value={cardOrder} onChange={event => setCardOrder(event.currentTarget.value as CardOrder)}>
-          <option value="default">Commander, type, mana</option>
+          <option value="default">Commander first</option>
           <option value="list">List order</option><option value="board">Board</option><option value="type">Card type</option>
           <option value="mana">Mana value low to high</option><option value="mana-desc">Mana value high to low</option>
           <option value="name">Name A–Z</option><option value="name-desc">Name Z–A</option>
         </select></label>
         <label className="studio-filter">Card size<input type="range" min="145" max="310" value={work.height}
           onChange={event => { const height = Number(event.currentTarget.value); update(old => ({ ...old, height })); }} /></label>
-        <div className="workbench-card-actions" role="group" aria-label="Deck artwork actions">
-          <button type="button" className="secondary-button"
-            disabled={!canChooseInput || !readyToRender || !selectedBrief || deckRunUnavailable}
-            onClick={() => setBulkAction("generate")}>Review deck batch</button>
-          {readyDrafts.length > 0 && <button type="button" className="secondary-button" disabled={Boolean(saving)}
-            onClick={() => setBulkAction("apply")}>Apply all</button>}
-          {(readyDrafts.length > 0 || hasDiscardableDrafts) && <details className="studio-draft-options">
-            <summary>More draft actions</summary>
-            {readyDrafts.length > 0 && <button type="button" className="secondary-button" disabled={Boolean(saving)}
-              onClick={() => setBulkAction("override")}>Review override</button>}
-            {hasDiscardableDrafts && <button type="button" className="secondary-button" disabled={Boolean(saving)}
-              onClick={() => void discardAllDrafts()}>{discardingAll ? "Discarding drafts…" : "Discard all drafts"}</button>}
-          </details>}
-        </div>
       </div>
+      <div className="studio-actions" role="group" aria-label="Deck artwork actions">
+        <div className="studio-scope">
+          <strong>{subset ? scope.length + " selected" : shown.length + (filtered ? " matching" : " in list")}</strong>
+          <button type="button" className="quiet-button" disabled={!shown.length || shown.every(f => picked.has(tag(f)))}
+            onClick={() => setPicked(new Set([...picked, ...shown.map(tag)]))}>Select shown</button>
+          {subset && <>
+            <button type="button" className="quiet-button" aria-pressed={pickedOnly} onClick={() => {
+              setSearch(""); setTypeFilter(""); setBoardFilter(""); setPickedOnly(!pickedOnly);
+            }}>{pickedOnly ? "Show deck" : "Show selected"}</button>
+            <button type="button" className="quiet-button" onClick={() => { setPickedOnly(false); setPicked(new Set()); }}>Clear selection</button>
+          </>}
+        </div>
+        {readyToRender && <button type="button" disabled={!scope.length || !canChooseInput || !selectedBrief || deckRunUnavailable || !!saving}
+          onClick={() => void planGeneration()}>{saving === "plan" ? "Checking…" : subset ? "Generate selected" : "Generate all"}</button>}
+        {readyDrafts.length > 0 && <>
+          <button type="button" className="secondary-button" disabled={!!saving} onClick={() => setBulkAction("apply")}>
+            {subset ? "Approve selected" : "Approve all"} <span aria-hidden="true">{readyDrafts.length}</span>
+          </button>
+          <details className="studio-draft-options">
+            <summary>More draft actions</summary>
+            <button type="button" className="secondary-button" disabled={!!saving}
+              onClick={() => setBulkAction("override")}>Review override</button>
+          </details>
+        </>}
+        {discardIds.length > 0 && <button type="button" className="quiet-button studio-discard" disabled={!!saving}
+          onClick={() => void discardAllDrafts()}>{discardingAll ? "Discarding…" : subset ? "Discard selected" : "Discard all"}
+          <span aria-hidden="true"> {discardIds.length}</span></button>}
+      </div>
+      {queue && (queue.active || queue.stopping || queue.counts.ready || queue.counts.failed || queue.counts.skipped) ?
+        <div className="studio-progress">
+          <span role="status">{queue.stopping ? "Finishing the current render. " : ""}
+            {queue.counts.ready ?? 0} ready · {queue.counts.skipped ?? 0} skipped · {queue.counts.failed ?? 0} failed
+            {queue.active && " · " + ((queue.counts.waiting ?? 0) + (queue.counts.working ?? 0)) + " left"}
+          </span>
+          {queue.active && <button type="button" className="quiet-button" onClick={onStop}>Stop after current card</button>}
+        </div> : null}
       {bulkNotice && <p role="status">{bulkNotice}</p>}
       {deckRunProblem && <p role="alert">{deckRunProblem}</p>}
       {Boolean(workspace.unresolved_tokens?.length) && <p role="status">
@@ -812,7 +895,10 @@ export function ArtworkRailWorkbench({
           const canCorrect = canEditArtwork && Boolean(draft || appliedSource) && !isPending(job);
           const canGenerate = readyToRender && Boolean(settings?.recipe)
             && !isPending(job) && (limit === null || activeJobs < limit);
-          return <article key={face.key} className="workbench-card-tile" data-selected={focused?.key === face.key}>
+          const marked = picked.has(tag(face));
+          const progress = queue?.active && queue.faces?.find(f => f.oracle === face.oracle && (face.card.shared_print || f.face === face.index));
+          const queued = progress && (progress.state === "waiting" || progress.state === "working");
+          return <article key={face.key} className="workbench-card-tile" data-selected={focused?.key === face.key} data-picked={marked || undefined}>
             <button type="button" className="workbench-card-select"
               onClick={() => choose(face.key)} aria-label={"Select " + title} aria-pressed={focused?.key === face.key}>
               <RailFaceImage face={face} source={source} printing={basePrinting} previousSource={copySource ? undefined : previousSource}
@@ -820,9 +906,20 @@ export function ArtworkRailWorkbench({
                 known={copySource || draft || bulkSource ? undefined : confirmed?.portrait} />
               <strong>{title}</strong>
             </button>
+            <div className="studio-card-options">
+            <label className="studio-pick">
+              <input type="checkbox" aria-label={"Include " + title} checked={marked} onChange={() => {
+                const next = new Set(picked);
+                if (marked) next.delete(tag(face)); else next.add(tag(face));
+                setPicked(next);
+                if (!next.size) setPickedOnly(false);
+              }} />
+              <span>{marked ? "Selected" : "Select"}</span>
+            </label>
             {canChooseInput && <button type="button" className="quiet-button studio-printing"
               onClick={event => openPrinting(face, event.currentTarget)} aria-label={"Choose base printing for " + title}
               aria-haspopup="dialog">Printing</button>}
+            </div>
             {appliedCopies.length > 0 && <select aria-label={"Artwork copy for " + title}
               value={displayedCopy?.copy_number ?? 0} onChange={event => setShownCopies(old => ({ ...old, [face.key]: Number(event.target.value) }))}>
               <option value={0}>Default artwork</option>
@@ -835,13 +932,13 @@ export function ArtworkRailWorkbench({
                 disabled={Boolean(saving)} aria-label={"Discard draft for " + title} onClick={() => setDiscarding(job.id)}>
                 Discard draft
               </button>}
-              {canCorrect ? <button type="button" className="secondary-button" disabled={Boolean(saving)}
-                aria-label={"Generate again for " + title} aria-expanded={correctionOpen}
-                onClick={() => openCorrection(face, draft, job)}>Generate again</button> : null}
+              {canCorrect ? <button type="button" className="secondary-button" disabled={Boolean(saving || queued)}
+                aria-label={"Refine artwork for " + title} aria-expanded={correctionOpen}
+                onClick={() => openCorrection(face, draft, job)}>Refine</button> : null}
               {job?.status === "pending" && job.phase !== "queued"
                 ? <ArtworkRenderTime key={job.id} name={title} started={job.renderStarted} />
-                : (!canCorrect || !draft) && <button type="button" className="secondary-button" disabled={!canGenerate} onClick={() => generate(face)}
-                  aria-label={"Generate " + title}>{isPending(job) ? job?.status === "submitting" ? "Submitting…" : "Queued…" :
+                : (!canCorrect || (!draft && canGenerate)) && <button type="button" className="secondary-button" disabled={!canGenerate || !!queued} onClick={() => generate(face)}
+                  aria-label={"Generate " + title}>{queued ? "Queued…" : isPending(job) ? job?.status === "submitting" ? "Submitting…" : "Queued…" :
                     job?.status === "failed" ? "Try again" : "Generate"}</button>}
               <span>{displayedCopy ? "Applied to copy " + displayedCopy.copy_number : draft ? "Draft" : bulkSource || appliedSource || confirmed ? "Applied"
                 : findArtworkPreset(work.cards[face.key]?.preset)?.name ?? work.cards[face.key]?.preset ?? ""}</span>

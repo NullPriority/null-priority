@@ -9,6 +9,7 @@ import { ArtworkDirectionEditor, ThemeBriefFields, themeWithinLimit } from "./Ar
 import { ArtworkThemeGuide } from "./ArtworkThemeGuide";
 import { ArtworkTemplateLab } from "./ArtworkTemplateLab";
 import { ArtworkBaseControls, ArtworkSourceImage, useStudioBaseSource } from "./ArtworkBaseSource";
+import { useArtworkSession } from "./ArtworkSession";
 import { ArtworkRailWorkbench } from "./ArtworkRailWorkbench";
 import { type ArtworkGenerationStatus, artworkSubmissionId, submitArtworkGeneration, transientArtworkError } from "./artworkGeneration";
 import { ArtworkDeckRun, ArtworkRecipeShelf, useArtworkRecipeLibrary } from "./ArtworkRecipeShelf";
@@ -163,6 +164,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
   onRows: (rows: DeckArtworkRows) => void;
 }) {
   const path = artworkPath(deckId);
+  const artSession = useArtworkSession();
   const [data, setData] = useState<ArtworkWorkspace>();
   const library = useArtworkRecipeLibrary(path, data?.deck_revision);
   const [unimportedCrop, setUnimportedCrop] = useState(false);
@@ -277,7 +279,12 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
     const controller = new AbortController();
     async function load() {
       try {
-        const result = await request<ArtworkWorkspace>(path, { signal: controller.signal });
+        // A direct per-face editor needs fresh grants and revision authority
+        // before requesting full-resolution pixels. The gallery reuses the
+        // editor snapshot and its thumbnail requests.
+        const result = focusedOracle
+          ? await request<ArtworkWorkspace>(path, {signal: controller.signal, cache: "no-store"})
+          : await artSession.read(deckId);
         if (controller.signal.aborted) return;
         const target = focusedOracle
           ? result.cards.find((row) => row.oracle === focusedOracle)
@@ -309,19 +316,21 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
     }
     void load();
     return () => controller.abort();
-  }, [path, focusedOracle, savedPublic]);
+  }, [path, deckId, artSession, focusedOracle, savedPublic]);
 
   useEffect(() => {
+    if (data) artSession.remember(deckId, data);
+    else if (unavailable) artSession.invalidate(deckId);
     if (data || unavailable) onRows(data ? rowArtwork(deckId, data) : { deckId, cards: [] });
-  }, [data, unavailable, deckId, onRows]);
+  }, [data, unavailable, deckId, onRows, artSession]);
 
   useEffect(() => {
-    if (focusedOracle) return;
+    if (focusedOracle || studioPage !== "advanced") return;
     const controller = new AbortController();
     void request<BatchWorkspace>(path + "/batch", { signal: controller.signal }).then(setBatchWorkspace)
       .catch((caught) => { if (!controller.signal.aborted) reportError(caught, "Couldn’t load the themed batch."); });
     return () => controller.abort();
-  }, [path, focusedOracle]);
+  }, [path, focusedOracle, studioPage]);
 
   useEffect(() => {
     if (focusedOracle || !batch?.active) return;
@@ -447,7 +456,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
       await operation();
       if (refresh) {
         updateWorkspace(await request<ArtworkWorkspace>(path));
-        if (!focusedOracle) setBatchWorkspace(await request<BatchWorkspace>(path + "/batch"));
+        if (!focusedOracle && studioPage === "advanced") setBatchWorkspace(await request<BatchWorkspace>(path + "/batch"));
       }
     } catch (caught) {
       if (codexProvider && caught instanceof ApiError && caught.status === 403) {
@@ -1076,7 +1085,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
     <div className="studio-heading">
       <DeckTabs id={deckId} name={deckName} artwork />
       <nav aria-label="Artwork workspace" className="artwork-workbench-nav">
-        {([["cards", "Design cards"], ["upload", "Upload art"], ["runs", "Batch generation"], ["advanced", "Edit & publish"]] as const)
+        {([["cards", "Design cards"], ["upload", "Upload art"], ["runs", "Queue"], ["advanced", "Edit & publish"]] as const)
           .map(([key, title]) => <button key={key} type="button" className="secondary-button" aria-pressed={studioPage === key}
             onClick={() => {
               if (key !== studioPage && (!unimportedCrop || window.confirm("Discard your unimported crop?"))) setStudioPage(key);
@@ -1119,9 +1128,10 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
           onDeckRunDraftOpened={() => setDeckRunDraft(undefined)}
           refresh={async () => updateWorkspace(await request<ArtworkWorkspace>(path, { cache: "no-store" }))}
           onRecipe={(brief, name, id) => { setDesignOracle(id); setRunRecipe({ brief, name }); }}
-          onGenerateAll={async (brief, name, sources) => {
+          queue={library.run} onStop={() => void library.stop()}
+          onGenerateAll={async (brief, name, sources, faces) => {
             setRunRecipe({ brief, name });
-            if (await library.queueMissing(brief, sources)) setStudioPage("runs");
+            await library.queueMissing(brief, sources, faces);
           }}
           deckRunUnavailable={library.pending || Boolean(library.run?.active || library.run?.stopping)} deckRunProblem={library.problem}
           onAdvanced={(nextOracle, nextFace, candidate, nextRecipe) => {

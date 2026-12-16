@@ -298,6 +298,13 @@ The ordinary deck definition and match commands keep their original card and
 printing data. When a generation adapter is configured, a generation or retry
 sends the saved theme and the illustration direction to that adapter.
 
+The owner can preview a recipe with `POST /artwork/recipes/queue` and
+`preview_only: true` without starting generation. Optional `faces` restricts
+the run to distinct oracle and face pairs in the deck. Submission rechecks
+the recipe and source printings to skip existing work. Passing a nonempty
+`candidates` list to `POST /artwork/candidates/discard-drafts` limits discard
+to those draft IDs. Omitting it retains the deck-wide operation.
+
 Creating a private ingredient with `POST /artwork/recipes/ingredients`
 returns the refreshed library and `created_ingredient`, the ID of the
 saved ingredient. The editor can apply that exact ingredient to its open recipe.

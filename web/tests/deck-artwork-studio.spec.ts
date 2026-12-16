@@ -586,6 +586,8 @@ test("deck rail keeps independent renders across navigation and applies the revi
       case artworkPath + "/recipes/queue":
         if (req.method() === "POST") {
           const body = req.postDataJSON();
+          if (body.preview_only) return reply({faces: body.faces.map((face: {oracle: string; face: number}) =>
+            ({...face, state:face.oracle === extra[3].oracle ? "skipped" : "waiting"}))});
           if (body.selected_recipe) bulkRecipe = body;
           else expect(assigned).toBeTruthy();
           batch = { id: "a", scope: "all", active: true, counts: { working: 1, waiting: 1, skipped: 1 }, faces: [
@@ -755,12 +757,26 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await expect(approveWarned).toBeEnabled();
   await warned.getByRole("button", { name: "Keep as draft" }).click();
   await rail.getByLabel("Filter by type").selectOption("Land");
-  await studio.getByRole("button", { name: "Review deck batch", exact: true }).click();
+  const all = studio.getByRole("button", {name:"Generate all", exact:true});
+  await all.click();
   const batchReview = page.getByRole("dialog", { name: "Generate missing drafts?" });
-  await expect(batchReview).toContainText("outside your filters");
-  await expect(batchReview.getByRole("listitem")).toHaveCount(6);
+  await expect(batchReview).toContainText("Only cards matching your filters");
+  await expect(batchReview.getByRole("listitem")).toHaveText(["Forest", "Swamp"]);
   expect(bulkRecipe).toBeUndefined();
+  await batchReview.getByRole("button", { name:"Cancel" }).click();
+  await rail.getByLabel("Filter by type").selectOption("");
+  await rail.getByRole("checkbox",{name:"Include " + thalia.name}).check();
+  await rail.getByRole("checkbox",{name:"Include " + vivi.name}).check();
+  await rail.getByLabel("Filter by type").selectOption("Land");
+  await studio.getByRole("button",{ name:"Generate selected" }).click();
+  await expect(batchReview.getByRole("listitem")).toHaveCount(2);
   await batchReview.getByRole("button", { name: "Generate missing drafts" }).click();
+  await expect(rail).toBeVisible();
+  await expect(rail.getByRole("button",{name:"Stop after current card"})).toBeVisible();
+  await expect.poll(() => bulkRecipe).toBeDefined();
+  expect(bulkRecipe).toMatchObject({faces:expect.arrayContaining([
+    {oracle:thalia.oracle,face:0},{oracle:vivi.oracle,face:0}])});
+  await studio.getByRole("button", {name:/^Queue/}).click();
   const run = studio.getByRole("region", { name: "Deck-wide artwork run" });
   await expect(run.getByText(vivi.name)).toBeVisible();
   await expect(run.getByRole("listitem").filter({ hasText: vivi.name }).getByRole("timer")).toHaveText("0:00");
@@ -892,7 +908,7 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   const sharedDraft = rail.getByRole("button", { name: "Review and apply " + split.name, exact: true });
   await expect(sharedDraft).toBeVisible();
   const bulk = rail.getByRole("group", { name: "Deck artwork actions" });
-  await expect(bulk.getByRole("button", { name: "Review deck batch", exact: true })).toBeVisible();
+  await expect(bulk.getByRole("button", { name: "Generate all", exact: true })).toHaveCount(0);
   const actionRect = await bulk.boundingBox();
   const boardRect = await rail.getByRole("combobox", { name: "Show board" }).boundingBox();
   const railRect = await rail.boundingBox();
@@ -907,7 +923,7 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   await expect.poll(() => unchangedImageRequests).toEqual(["488", "976"]);
   await page.keyboard.press("Escape");
   await expect(artworkHover).toHaveCount(0);
-  await bulk.getByRole("button", { name: "Apply all", exact: true }).click();
+  await bulk.getByRole("button", { name: "Approve all", exact: true }).click();
   await page.getByRole("dialog", { name: "Apply verified drafts?" }).getByRole("button", { name: "Apply verified drafts" }).click();
   await expect(panel.getByText("Applied 1 draft. 1 still needs manual review.", { exact: true })).toBeVisible();
   await expect(sharedDraft).toBeVisible();
@@ -920,7 +936,7 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   await expect(applyAnyway).toBeDisabled();
   await override.getByRole("checkbox").check();
   await applyAnyway.click();
-  await expect(bulk.getByRole("button", { name: "Apply all", exact: true })).toHaveCount(0);
+  await expect(bulk.getByRole("button", { name: "Approve all", exact: true })).toHaveCount(0);
   await expect(rail.getByText("Manual review overridden for 1 draft.", { exact: false })).toBeVisible();
   await expect(sharedDraft).toHaveCount(0);
   await expect(unaffected.locator("img")).toBeVisible();
@@ -933,7 +949,7 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   await expect(sharedDraft).toHaveCount(0);
   await board.selectOption("");
   await page.reload();
-  await expect(bulk.getByRole("button", { name: "Apply all", exact: true })).toHaveCount(0);
+  await expect(bulk.getByRole("button", { name: "Approve all", exact: true })).toHaveCount(0);
   await expect(sharedDraft).toHaveCount(0);
 });
 
@@ -993,7 +1009,7 @@ test("@browser-lifecycle Generate again sends a correction for the exact draft",
   });
   await page.goto("/#/decks/" + deckId + "/artwork");
   const rail = page.getByRole("region", { name: "Deck cards", exact: true });
-  const again = rail.getByRole("button", { name: "Generate again for " + thalia.name });
+  const again = rail.getByRole("button", { name: "Refine artwork for " + thalia.name });
   await again.click();
   const correction = rail.getByRole("textbox", { name: "What should change?" });
   await expect(correction).toBeFocused();
