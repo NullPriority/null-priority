@@ -1110,7 +1110,7 @@ class HighRiskPromotionSentinelTests(unittest.TestCase):
         build_fixture_database(
             [
                 fixtures / 'interaction-promotion-sentinel-cards.json',
-                fixtures / 'precons-wave5-cards.json',
+                fixtures / 'precons-wave5-kirtar-cards.json',
                 *cohort_paths,
                 fixtures / 'untargeted-untap-cards.json',
                 fixtures / 'combat-prevention-source-scopes-cards.json',

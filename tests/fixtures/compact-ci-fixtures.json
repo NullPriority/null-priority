@@ -9289,6 +9289,7 @@
     "tests/fixtures/power-up-and-exile-costs-cards.json",
     "tests/fixtures/power-up-cards.json",
     "tests/fixtures/precons-wave3-cards.json",
+    "tests/fixtures/precons-wave5-kirtar-cards.json",
     "tests/fixtures/predefined-artifact-token-set-cards.json",
     "tests/fixtures/predefined-role-cards.json",
     "tests/fixtures/predefined-token-view-cards.json",
