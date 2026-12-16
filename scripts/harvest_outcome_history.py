@@ -2234,9 +2234,11 @@ def build_harvest_outcome_history(
             raise HarvestOutcomeHistoryError(
                 "Semantic transition compiler version does not match its receipt"
             )
-        _require_unused_transition_id(validated_declaration["transition_id"], (*entries, *non_harvest_transitions))
+        # Authenticate and remove only the superseded, unlanded proposal
+        # before checking uniqueness. The same PR retains its transition ID.
         base = _non_harvest_transition_base(repository, latest=latest,
             durable=receipt(_durable_main_tip(repository)), rows=non_harvest_transitions)
+        _require_unused_transition_id(validated_declaration["transition_id"], (*entries, *non_harvest_transitions))
         non_harvest_transitions.append(
             _non_harvest_content_entry(
                 validated_declaration,
