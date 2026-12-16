@@ -23,20 +23,28 @@ def scaled_announced_target_damage_effect():
             "amount": CastXAmountSpec(coefficient=5, schema_version=4).to_dict()}
 
 
-def scaled_announced_target_damage_schema():
+def exact_four_effect():
+    return {"op": "damage_fixed_set", "source": "$source", SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD: 2, "amount": 4}
+
+
+def scaled_announced_target_damage_schema(*, exact=False):
     from ..target_cardinality import AnnouncedTargetCardinality
 
     return {
         "zones": ["player", "battlefield"], "categories": ["player", "permanent"], "predicate": "damageable",
-        "count_parameter": AnnouncedTargetCardinality(selection="up_to").to_dict(),
+        "count_parameter": AnnouncedTargetCardinality(selection="exact" if exact else "up_to").to_dict(),
     }
 
 
 def _validate_scaled_announced_target_damage(effect):
+    if (isinstance(effect, Mapping) and type(effect.get(SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD)) is int
+            and type(effect.get("amount")) is int and effect == exact_four_effect()):
+        return _SCALED_TARGET_CAPABILITIES[2:]
     if (not isinstance(effect, Mapping) or type(effect.get(SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD)) is not int
             or effect != scaled_announced_target_damage_effect()
             or CastXAmountSpec.from_dict(effect["amount"]).schema_version != 4):
-        raise ValueError("Equal damage for each target requires its closed fivefold announced X")
+        raise ValueError("Unrecognized equal damage per announced target")
+    return _SCALED_TARGET_CAPABILITIES
 
 
 def scaled_announced_target_damage_node_capabilities(effects, target_schema, mechanics):
@@ -44,16 +52,18 @@ def scaled_announced_target_damage_node_capabilities(effects, target_schema, mec
 
     if (len(effects) != 1 or not {"cr-115-targets", "cr-120-damage", "mana-announced-target-set"} <= set(mechanics)
             or not isinstance(target_schema, Mapping)
-            or FrozenMap(target_schema) != FrozenMap(scaled_announced_target_damage_schema())):
+            or not isinstance(effects[0], Mapping)
+            or FrozenMap(target_schema) != FrozenMap(scaled_announced_target_damage_schema(
+                exact=effects[0].get(SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD) == 2))):
         return ()
     from ..target_cardinality import AnnouncedTargetCardinality
 
     try:
-        _validate_scaled_announced_target_damage(effects[0])
+        required = _validate_scaled_announced_target_damage(effects[0])
         AnnouncedTargetCardinality.from_dict(target_schema["count_parameter"])
     except (TypeError, ValueError):
         return ()
-    return _SCALED_TARGET_CAPABILITIES
+    return required
 
 
 def scaled_announced_target_damage_program_dependencies(program):
@@ -77,7 +87,8 @@ def bind_scaled_announced_target_damage(host, effect, item, *, amount):
     _validate_scaled_announced_target_damage(effect)
     x = item.x_value
     if (item.kind not in {"spell", "spell_copy"} or type(x) is not int or x < 0 or type(amount) is not int
-            or amount != x * 5 or item.context.get("currently_resolving") is not True
+            or amount != (4 if effect[SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD] == 2 else x * 5)
+            or item.context.get("currently_resolving") is not True
             or item.context.get("targets_revalidated") is not True or len(item.targets) > x):
         raise ValueError("Equal announced-X damage needs the original locked X and revalidated targets")
     refs = tuple(ref for ref in item.targets if ref is not None)
@@ -92,9 +103,12 @@ def bind_scaled_announced_target_damage(host, effect, item, *, amount):
 
 def announced_x_damage_set_dependencies(value):
     """Decode stored result and recipient owners without trusting annotations."""
+    from . import controlled_creature_damage
+
+    if controlled_creature_damage.FIELD in value:
+        return controlled_creature_damage.validate(value)
     if SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD in value:
-        _validate_scaled_announced_target_damage(value)
-        return _SCALED_TARGET_CAPABILITIES
+        return _validate_scaled_announced_target_damage(value)
     amount = value.get('amount')
     if (value.get('op') != 'damage_fixed_set' or not isinstance(amount, Mapping)
             or amount.get('kind') != CAST_X_AMOUNT_KIND):

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 903.9 — Commander zone movement",
   "cases": [
     {
@@ -16,6 +16,7 @@
         "quorune.commander_zones.pending_commander_zone_state_choices"
       ],
       "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_commander_section_heading_and_parent_traces",
         "tests.test_fixed_public_zone_moves.CommanderZoneMoveModelTests.test_commander_zone_choice_model_mutations_fail_closed"
       ],
       "required_scenarios": [],
@@ -36,6 +37,7 @@
         "quorune.commander_zones.pending_commander_zone_state_choices",
         "quorune.selection.public_choice.PublicChoiceOwnerMixin._begin_commander_zone_choice",
         "quorune.selection.public_choice.PublicChoiceOwnerMixin._complete_commander_zone_choice",
+        "quorune.commander_zones.commit_commander_zone_choice_decline",
         "CommanderEngine._stabilize",
         "quorune.zone_transitions.ZoneTransitionOwner.move_cards_simultaneously"
       ],

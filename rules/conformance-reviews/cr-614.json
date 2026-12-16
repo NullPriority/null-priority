@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 614 — Replacement Effects",
   "cases": [
     {
@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/unconditional-enters-tapped.json"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"],
+      "implementation_components": [
+        "mechanics/contracts/unconditional-enters-tapped.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Section heading; all 38 CR 614 records are pinned by the Replacement Effects contract."]
+      "notes": [
+        "Section heading; all 38 CR 614 records are pinned by the Replacement Effects contract."
+      ]
     },
     {
       "rule_id": "614.1",
@@ -25,12 +31,45 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.ReplaceableEvent", "replacement_effects.ReplacementEventBatch", "token_creation.create_tokens", "counter_placement.prepare_counter_placements", "semantic_runtime.zone_replacements.prepare_zone_change_replacement", "damage.prepare_damage_batch", "semantic_runtime.damage_replacements"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_applicability_is_recomputed_after_each_replacement", "tests.test_token_creation_replacements.TokenCreationReplacementTests.test_registered_additional_token_components_replace_without_name_dispatch", "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_counter_quantity_component_changes_effect_generated_placement", "tests.test_graveyard_rules.GraveyardRuleTests.test_graveyard_replacement_is_decided_before_the_move", "tests.test_graveyard_rules.GraveyardRuleTests.test_zone_replacement_descriptor_rejects_unknown_destinations", "tests.test_damage_replacement_model.DamageReplacementModelTests.test_furnace_and_daunting_order_changes_final_damage", "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_four_player_damage_replacement_choices_follow_apnap", "tests.test_damage_replacement_integration.DamageReplacementIntegrationTests.test_combat_replacement_choice_is_seat_scoped_and_precommit", "tests.test_damage_replacement_integration.DamageReplacementIntegrationTests.test_semantic_damage_replacement_choice_replays_exactly"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
-      "blockers": ["replaceable engine events are not yet emitted by every event producer", "continuous replacement effects are registered only for reviewed runtime descriptor families"],
-      "notes": ["Token creation, represented effect-generated permanent-counter placement, represented card-destination changes, and all represented damage producers now resolve through the shared event boundary, which continuously rediscovers applicable effects and records exact choices. Universal producer and Oracle-compiler coverage remain incomplete."]
+      "implementation_components": [
+        "replacement_effects.ReplaceableEvent",
+        "replacement_effects.ReplacementEventBatch",
+        "token_creation.create_tokens",
+        "counter_placement.prepare_counter_placements",
+        "semantic_runtime.zone_replacements.prepare_zone_change_replacement",
+        "damage.prepare_damage_batch",
+        "semantic_runtime.damage_replacements"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_applicability_is_recomputed_after_each_replacement",
+        "tests.test_token_creation_replacements.TokenCreationReplacementTests.test_registered_additional_token_components_replace_without_name_dispatch",
+        "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_counter_quantity_component_changes_effect_generated_placement",
+        "tests.test_graveyard_rules.GraveyardRuleTests.test_graveyard_replacement_is_decided_before_the_move",
+        "tests.test_graveyard_rules.GraveyardRuleTests.test_zone_replacement_descriptor_rejects_unknown_destinations",
+        "tests.test_damage_replacement_model.DamageReplacementModelTests.test_furnace_and_daunting_order_changes_final_damage",
+        "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_four_player_damage_replacement_choices_follow_apnap",
+        "tests.test_damage_replacement_integration.DamageReplacementIntegrationTests.test_combat_replacement_choice_is_seat_scoped_and_precommit",
+        "tests.test_damage_replacement_integration.DamageReplacementIntegrationTests.test_semantic_damage_replacement_choice_replays_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [
+        "replaceable engine events are not yet emitted by every event producer",
+        "continuous replacement effects are registered only for reviewed runtime descriptor families"
+      ],
+      "notes": [
+        "Token creation, represented effect-generated permanent-counter placement, represented card-destination changes, and all represented damage producers now resolve through the shared event boundary, which continuously rediscovers applicable effects and records exact choices. Universal producer and Oracle-compiler coverage remain incomplete."
+      ]
     },
     {
       "rule_id": "614.1a",
@@ -39,12 +78,19 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["oracle_ir.OracleIRCompiler", "mechanics/contracts/unconditional-enters-tapped.json"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"],
+      "implementation_components": [
+        "quorune.oracle_ir.compile_oracle_card",
+        "mechanics/contracts/unconditional-enters-tapped.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Definition of the common instead wording; broad Oracle compiler coverage is measured separately."]
+      "notes": [
+        "Definition of the common instead wording; broad Oracle compiler coverage is measured separately."
+      ]
     },
     {
       "rule_id": "614.1b",
@@ -53,12 +99,19 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/unconditional-enters-tapped.json"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule", "tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"],
+      "implementation_components": [
+        "mechanics/contracts/unconditional-enters-tapped.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule",
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Definition of skip wording; the behavioral skip family remains fail-closed under CR 614.10."]
+      "notes": [
+        "Definition of skip wording; the behavioral skip family remains fail-closed under CR 614.10."
+      ]
     },
     {
       "rule_id": "614.1c",
@@ -67,12 +120,20 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._initialize_intrinsic_entry_counters", "mechanics/contracts/unconditional-enters-tapped.json"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"],
+      "implementation_components": [
+        "quorune.entry_counters.intrinsic_entry_counter_effects",
+        "quorune.entry_counters.mark_intrinsic_entry_counters_initialized",
+        "mechanics/contracts/unconditional-enters-tapped.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Definition of self enters-with, as-enters, and enters-as wording; individual entry behaviors remain separately classified."]
+      "notes": [
+        "Definition of self enters-with, as-enters, and enters-as wording; individual entry behaviors remain separately classified."
+      ]
     },
     {
       "rule_id": "614.1d",
@@ -81,12 +142,21 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["compiler.entry_state_templates.static_entry_state_handler", "semantic_runtime.entry_state.EntryStateReplacementHandler", "zone_transitions.move_card"],
-      "executable_test_ids": ["tests.test_typed_land_entry_participation.TypedLandEntryCompilerTests.test_closed_entry_state_family_lowers_to_capability_closed_programs", "tests.test_typed_land_entry_participation.TypedLandEntryRuntimeTests.test_land_entry_families_use_typed_snapshot_and_canonical_owners"],
+      "implementation_components": [
+        "compiler.entry_state_templates.static_entry_state_handler",
+        "semantic_runtime.entry_state.EntryStateReplacementHandler",
+        "quorune.zone_transitions.ZoneTransitionOwner.move_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_typed_land_entry_participation.TypedLandEntryCompilerTests.test_closed_entry_state_family_lowers_to_capability_closed_programs",
+        "tests.test_typed_land_entry_participation.TypedLandEntryRuntimeTests.test_land_entry_families_use_typed_snapshot_and_canonical_owners"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Definition of enters wording; the exact unconditional self-enters-tapped template is executable."]
+      "notes": [
+        "Definition of enters wording; the exact unconditional self-enters-tapped template is executable."
+      ]
     },
     {
       "rule_id": "614.1e",
@@ -95,12 +165,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/unconditional-enters-tapped.json"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"],
+      "implementation_components": [
+        "mechanics/contracts/unconditional-enters-tapped.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Definition of as-turned-face-up wording; face-up replacement behavior is not otherwise promoted."]
+      "notes": [
+        "Definition of as-turned-face-up wording; face-up replacement behavior is not otherwise promoted."
+      ]
     },
     {
       "rule_id": "614.2",
@@ -109,12 +185,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["replacement_effects._condition_matches"],
-      "executable_test_ids": ["tests.test_rules_primitives.PreventionEffectTests.test_prevention_applies_only_to_matching_damage_events"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative"],
-      "blockers": ["complete CR 609.7 source selection and last-known source-property evaluation are not implemented"],
-      "notes": ["Supplied source properties may constrain an effect, but authoritative source selection remains incomplete."]
+      "implementation_components": [
+        "replacement_effects._condition_matches"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.PreventionEffectTests.test_prevention_applies_only_to_matching_damage_events"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "complete CR 609.7 source selection and last-known source-property evaluation are not implemented"
+      ],
+      "notes": [
+        "Supplied source properties may constrain an effect, but authoritative source selection remains incomplete."
+      ]
     },
     {
       "rule_id": "614.3",
@@ -123,12 +214,25 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.ReplacementEffect"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"],
-      "required_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "replacement_effects.ReplacementEffect"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "covered_scenarios": [],
-      "blockers": ["generated replacement effects lack generic duration, expiration, and used-up state", "casting and activation paths do not generically register generated replacements"],
-      "notes": ["The primitive represents an already-existing immutable effect only."]
+      "blockers": [
+        "generated replacement effects lack generic duration, expiration, and used-up state",
+        "casting and activation paths do not generically register generated replacements"
+      ],
+      "notes": [
+        "The primitive represents an already-existing immutable effect only."
+      ]
     },
     {
       "rule_id": "614.4",
@@ -137,12 +241,26 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.replacement_choice"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["the active-effect registry does not record effect creation moments relative to proposed events"],
-      "notes": ["Only effects supplied before choice computation can apply; engine-wide temporal registration remains absent."]
+      "implementation_components": [
+        "replacement_effects.replacement_choice"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "the active-effect registry does not record effect creation moments relative to proposed events"
+      ],
+      "notes": [
+        "Only effects supplied before choice computation can apply; engine-wide temporal registration remains absent."
+      ]
     },
     {
       "rule_id": "614.5",
@@ -151,12 +269,27 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.ReplaceableEvent.applied_effects", "replacement_effects.resolve_replacements"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_each_effect_applies_at_most_once_to_one_event"],
-      "required_scenarios": ["positive", "interaction", "replay"],
-      "covered_scenarios": ["positive", "interaction", "replay"],
+      "implementation_components": [
+        "replacement_effects.ReplaceableEvent.applied_effects",
+        "replacement_effects.resolve_replacements"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_each_effect_applies_at_most_once_to_one_event"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["Each applied or declined effect is journaled and cannot be offered again for the same event."]
+      "notes": [
+        "Each applied or declined effect is journaled and cannot be offered again for the same event."
+      ]
     },
     {
       "rule_id": "614.6",
@@ -165,12 +298,30 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.apply_replacement", "replacement_effects.resolve_replacements"],
-      "executable_test_ids": ["tests.test_rules_primitives.PreventionEffectTests.test_prevention_produces_a_modified_damage_event"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "replay"],
-      "blockers": ["modified generic events are not universally dispatched into the triggered-ability pipeline", "impossible instructions and nested modified events lack typed engine integration"],
-      "notes": ["The primitive produces a deterministic modified event, but downstream event/trigger semantics are incomplete."]
+      "implementation_components": [
+        "replacement_effects.apply_replacement",
+        "replacement_effects.resolve_replacements"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.PreventionEffectTests.test_prevention_produces_a_modified_damage_event"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "blockers": [
+        "modified generic events are not universally dispatched into the triggered-ability pipeline",
+        "impossible instructions and nested modified events lack typed engine integration"
+      ],
+      "notes": [
+        "The primitive produces a deterministic modified event, but downstream event/trigger semantics are incomplete."
+      ]
     },
     {
       "rule_id": "614.7",
@@ -179,12 +330,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._apply_effect", "replacement_effects.replacement_choice"],
-      "executable_test_ids": ["tests.test_state_based_actions.StateBasedActionEngineTests.test_zero_damage_creates_no_results_or_damage_event"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["there is no universal proposed-event boundary preventing every replacement family from observing an event that never occurs"],
-      "notes": ["The reviewed zero-damage producer suppresses its absent event; universal producer coverage remains incomplete."]
+      "implementation_components": [
+        "CommanderEngine._apply_effect",
+        "replacement_effects.replacement_choice"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_zero_damage_creates_no_results_or_damage_event"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "there is no universal proposed-event boundary preventing every replacement family from observing an event that never occurs"
+      ],
+      "notes": [
+        "The reviewed zero-damage producer suppresses its absent event; universal producer coverage remains incomplete."
+      ]
     },
     {
       "rule_id": "614.7a",
@@ -193,12 +359,30 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["damage.prepare_damage_batch", "semantic_runtime.damage_replacements._event_conditions", "CommanderEngine._apply_combat_assignments", "CommanderEngine.apply_effect"],
-      "executable_test_ids": ["tests.test_damage_replacement_model.DamageReplacementModelTests.test_prevention_to_zero_ends_the_damage_replacement_event", "tests.test_state_based_actions.StateBasedActionEngineTests.test_zero_damage_creates_no_results_or_damage_event"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "damage.prepare_damage_batch",
+        "semantic_runtime.damage_replacements._event_conditions",
+        "CommanderEngine._apply_combat_assignments",
+        "CommanderEngine.apply_effect"
+      ],
+      "executable_test_ids": [
+        "tests.test_damage_replacement_model.DamageReplacementModelTests.test_prevention_to_zero_ends_the_damage_replacement_event",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_zero_damage_creates_no_results_or_damage_event"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["Zero is suppressed before a damage event, result, attribution, or replacement opportunity can exist, including when prevention reduces a represented event to zero."]
+      "notes": [
+        "Zero is suppressed before a damage event, result, attribution, or replacement opportunity can exist, including when prevention reduces a represented event to zero."
+      ]
     },
     {
       "rule_id": "614.8",
@@ -207,12 +391,33 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.regeneration.create_regeneration_shield", "quorune.destruction.prepare_destructions", "quorune.destruction.commit_destruction_plan", "CommanderEngine._remove_object_from_combat"],
-      "executable_test_ids": ["tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_replaces_effect_and_state_based_destruction", "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_taps_clears_damage_and_removes_from_combat", "tests.test_regeneration_rules.RegenerationRuntimeTests.test_stale_and_competing_replacements_fail_before_mutation"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "quorune.regeneration.create_regeneration_shield",
+        "quorune.destruction.prepare_destructions",
+        "quorune.destruction.commit_destruction_plan",
+        "CommanderEngine._remove_object_from_combat"
+      ],
+      "executable_test_ids": [
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_replaces_effect_and_state_based_destruction",
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_taps_clears_damage_and_removes_from_combat",
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_stale_and_competing_replacements_fail_before_mutation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["One represented regeneration shield replaces a destruction event and applies tapping, damage removal, and canonical combat removal as the alternate event."]
+      "notes": [
+        "One represented regeneration shield replaces a destruction event and applies tapping, damage removal, and canonical combat removal as the alternate event."
+      ]
     },
     {
       "rule_id": "614.9",
@@ -221,12 +426,37 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["replacement.operations.RedirectDamage", "damage_prevention.DamageRedirectionEffect", "semantic_runtime.damage_replacements.StaticDamageRedirectionHandler", "damage.prepare_damage_batch", "damage.commit_prepared_damage_batch"],
-      "executable_test_ids": ["tests.test_damage_redirection.DamageRedirectionTests.test_redirection_replaces_complete_recipient_and_is_consumed", "tests.test_damage_redirection.DamageRedirectionTests.test_departed_destination_makes_redirection_do_nothing", "tests.test_damage_redirection.DamageRedirectionTests.test_static_redirection_uses_complete_recipient_snapshot", "tests.test_damage_redirection.DamageRedirectionTests.test_static_redirection_stops_when_source_leaves", "tests.test_damage_redirection.DamageRedirectionTests.test_static_redirection_redirects_simultaneous_multiplayer_damage", "tests.test_damage_redirection.DamageRedirectionTests.test_static_redirection_command_replays_exactly"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer"],
+      "implementation_components": [
+        "replacement.operations.RedirectDamage",
+        "damage_prevention.DamageRedirectionEffect",
+        "semantic_runtime.damage_replacements.StaticDamageRedirectionHandler",
+        "damage.prepare_damage_batch",
+        "damage.commit_prepared_damage_batch"
+      ],
+      "executable_test_ids": [
+        "tests.test_damage_redirection.DamageRedirectionTests.test_redirection_replaces_complete_recipient_and_is_consumed",
+        "tests.test_damage_redirection.DamageRedirectionTests.test_departed_destination_makes_redirection_do_nothing",
+        "tests.test_damage_redirection.DamageRedirectionTests.test_static_redirection_uses_complete_recipient_snapshot",
+        "tests.test_damage_redirection.DamageRedirectionTests.test_static_redirection_stops_when_source_leaves",
+        "tests.test_damage_redirection.DamageRedirectionTests.test_static_redirection_redirects_simultaneous_multiplayer_damage",
+        "tests.test_damage_redirection.DamageRedirectionTests.test_static_redirection_command_replays_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
       "blockers": [],
-      "notes": ["Typed redirection replaces the complete recipient snapshot, recomputes affected-subject ordering, participates in the ordinary damage replacement loop, and does nothing without consumption when its destination is no longer damageable."]
+      "notes": [
+        "Typed redirection replaces the complete recipient snapshot, recomputes affected-subject ordering, participates in the ordinary damage replacement loop, and does nothing without consumption when its destination is no longer damageable."
+      ]
     },
     {
       "rule_id": "614.10",
@@ -235,12 +465,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.apply_replacement"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["skip-event, step, phase, and turn schedules are not represented as consumable replacements", "already-started occurrence handling is not implemented"],
-      "notes": ["Skip operations fail closed."]
+      "implementation_components": [
+        "replacement_effects.apply_replacement"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "skip-event, step, phase, and turn schedules are not represented as consumable replacements",
+        "already-started occurrence handling is not implemented"
+      ],
+      "notes": [
+        "Skip operations fail closed."
+      ]
     },
     {
       "rule_id": "614.10a",
@@ -249,12 +494,26 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.apply_replacement"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["scheduled next-occurrence work and multiple independent skip shields are not persisted"],
-      "notes": ["No skipped-occurrence scheduler exists."]
+      "implementation_components": [
+        "replacement_effects.apply_replacement"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "scheduled next-occurrence work and multiple independent skip shields are not persisted"
+      ],
+      "notes": [
+        "No skipped-occurrence scheduler exists."
+      ]
     },
     {
       "rule_id": "614.10b",
@@ -263,12 +522,26 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.apply_replacement"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["post-skip actions cannot be scheduled as the first event of the next actual occurrence"],
-      "notes": ["Compound skip-then-act grammar is unsupported."]
+      "implementation_components": [
+        "replacement_effects.apply_replacement"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "post-skip actions cannot be scheduled as the first event of the next actual occurrence"
+      ],
+      "notes": [
+        "Compound skip-then-act grammar is unsupported."
+      ]
     },
     {
       "rule_id": "614.11",
@@ -277,12 +550,30 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._begin_draw_sequence", "CommanderEngine._complete_draw_replacement"],
-      "executable_test_ids": ["tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_life_from_the_loam_returns_lands_and_dredge_replaces_draw"],
-      "required_scenarios": ["positive", "negative", "interaction", "hidden_information"],
-      "covered_scenarios": ["positive", "hidden_information"],
-      "blockers": ["empty-library replacement applicability is not covered by the dedicated Dredge path", "arbitrary draw replacements are not compiled into the generic registry"],
-      "notes": ["Dredge produces a private replacement choice, but this does not establish the full draw-replacement family."]
+      "implementation_components": [
+        "CommanderEngine._begin_draw_sequence",
+        "CommanderEngine._complete_draw_replacement"
+      ],
+      "executable_test_ids": [
+        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_life_from_the_loam_returns_lands_and_dredge_replaces_draw"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "hidden_information"
+      ],
+      "blockers": [
+        "empty-library replacement applicability is not covered by the dedicated Dredge path",
+        "arbitrary draw replacements are not compiled into the generic registry"
+      ],
+      "notes": [
+        "Dredge produces a private replacement choice, but this does not establish the full draw-replacement family."
+      ]
     },
     {
       "rule_id": "614.11a",
@@ -291,12 +582,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._begin_draw_sequence", "CommanderEngine._complete_draw_replacement"],
-      "executable_test_ids": ["tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_life_from_the_loam_returns_lands_and_dredge_replaces_draw"],
-      "required_scenarios": ["positive", "interaction", "replay"],
-      "covered_scenarios": ["positive"],
-      "blockers": ["a multi-draw sequence resuming after every possible replacement action is not semantically covered"],
-      "notes": ["The exact Dredge action completes before its one-draw sequence ends."]
+      "implementation_components": [
+        "CommanderEngine._begin_draw_sequence",
+        "CommanderEngine._complete_draw_replacement"
+      ],
+      "executable_test_ids": [
+        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_life_from_the_loam_returns_lands_and_dredge_replaces_draw"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [
+        "a multi-draw sequence resuming after every possible replacement action is not semantically covered"
+      ],
+      "notes": [
+        "The exact Dredge action completes before its one-draw sequence ends."
+      ]
     },
     {
       "rule_id": "614.11b",
@@ -305,12 +611,24 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._begin_draw_sequence"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"],
-      "required_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "CommanderEngine._begin_draw_sequence"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "covered_scenarios": [],
-      "blockers": ["draw-plus-additional-action grammar does not bind the additional action to the original draw result"],
-      "notes": ["No generic test can yet prove suppression of the additional action after a replaced draw."]
+      "blockers": [
+        "draw-plus-additional-action grammar does not bind the additional action to the original draw result"
+      ],
+      "notes": [
+        "No generic test can yet prove suppression of the additional action after a replaced draw."
+      ]
     },
     {
       "rule_id": "614.12",
@@ -319,12 +637,40 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["semantic_runtime.zone_replacements.capture_zone_change_replacement_snapshot", "semantic_runtime.entry_state.EntryStateReplacementHandler", "semantic_runtime.entry_state.FixedEntryConditionReplacementHandler", "entry_state_conditions.FixedEntryCondition", "card_program_faces.program_matches_face"],
-      "executable_test_ids": ["tests.test_typed_land_entry_participation.TypedLandEntryRuntimeTests.test_land_entry_families_use_typed_snapshot_and_canonical_owners", "tests.test_typed_land_entry_participation.TypedLandEntryRuntimeTests.test_selected_mdfc_face_isolates_entry_program", "tests.test_typed_land_entry_participation.TypedLandEntryRuntimeTests.test_entry_preparation_rejects_stale_face_and_rolls_back", "tests.test_fixed_entry_conditions.FixedEntryConditionRuntimeTests.test_land_count_and_basic_count_conditions_use_preentry_snapshot", "tests.test_fixed_entry_conditions.FixedEntryConditionRuntimeTests.test_player_life_opponent_land_and_permanent_queries_compose", "tests.test_fixed_entry_conditions.FixedEntryConditionRuntimeTests.test_simultaneous_entries_exclude_each_other", "tests.test_fixed_entry_conditions.FixedEntryConditionRuntimeTests.test_effective_basic_subtypes_feed_entry_condition_without_cycle"],
-      "required_scenarios": ["positive", "negative", "interaction", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": ["entry applicability is not generically recomputed from would-exist battlefield characteristics after every replacement", "external static effects and full copy/layer interactions are incomplete"],
-      "notes": ["The reviewed unconditional, bond, check, shock, controlled-land untapped, and fixed public-condition families use exact selected-face programs and immutable pre-entry facts. Fixed condition counts query only already-present effective battlefield characteristics and exclude every simultaneously entering object; the full would-exist evaluator remains incomplete."]
+      "implementation_components": [
+        "semantic_runtime.zone_replacements.capture_zone_change_replacement_snapshot",
+        "semantic_runtime.entry_state.EntryStateReplacementHandler",
+        "semantic_runtime.entry_state.FixedEntryConditionReplacementHandler",
+        "entry_state_conditions.FixedEntryCondition",
+        "card_program_faces.program_matches_face"
+      ],
+      "executable_test_ids": [
+        "tests.test_typed_land_entry_participation.TypedLandEntryRuntimeTests.test_land_entry_families_use_typed_snapshot_and_canonical_owners",
+        "tests.test_typed_land_entry_participation.TypedLandEntryRuntimeTests.test_selected_mdfc_face_isolates_entry_program",
+        "tests.test_typed_land_entry_participation.TypedLandEntryRuntimeTests.test_entry_preparation_rejects_stale_face_and_rolls_back",
+        "tests.test_fixed_entry_conditions.FixedEntryConditionRuntimeTests.test_land_count_and_basic_count_conditions_use_preentry_snapshot",
+        "tests.test_fixed_entry_conditions.FixedEntryConditionRuntimeTests.test_player_life_opponent_land_and_permanent_queries_compose",
+        "tests.test_fixed_entry_conditions.FixedEntryConditionRuntimeTests.test_simultaneous_entries_exclude_each_other",
+        "tests.test_fixed_entry_conditions.FixedEntryConditionRuntimeTests.test_effective_basic_subtypes_feed_entry_condition_without_cycle"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [
+        "entry applicability is not generically recomputed from would-exist battlefield characteristics after every replacement",
+        "external static effects and full copy/layer interactions are incomplete"
+      ],
+      "notes": [
+        "The reviewed unconditional, bond, check, shock, controlled-land untapped, and fixed public-condition families use exact selected-face programs and immutable pre-entry facts. Fixed condition counts query only already-present effective battlefield characteristics and exclude every simultaneously entering object; the full would-exist evaluator remains incomplete."
+      ]
     },
     {
       "rule_id": "614.12a",
@@ -333,12 +679,33 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["land_entry_coordination.execute_land_entry_priority_action", "replacement_decisions.resume_replacement_order_choice", "replacement.replay.ReplacementContinuation"],
-      "executable_test_ids": ["tests.test_typed_land_entry_participation.TypedLandEntryRuntimeTests.test_competing_land_entry_choice_is_private_and_replayable"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
-      "blockers": ["all entry-replacement choices are not uniformly collected before the permanent enters", "choice replay is implemented only for dedicated entry families"],
-      "notes": ["Competing typed land-entry state replacements suspend before mutation, expose a private seat-scoped choice, and replay exactly; broader choice-bearing entry semantics remain incomplete."]
+      "implementation_components": [
+        "land_entry_coordination.execute_land_entry_priority_action",
+        "replacement_decisions.resume_replacement_order_choice",
+        "replacement.replay.ReplacementContinuation"
+      ],
+      "executable_test_ids": [
+        "tests.test_typed_land_entry_participation.TypedLandEntryRuntimeTests.test_competing_land_entry_choice_is_private_and_replayable"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [
+        "all entry-replacement choices are not uniformly collected before the permanent enters",
+        "choice replay is implemented only for dedicated entry families"
+      ],
+      "notes": [
+        "Competing typed land-entry state replacements suspend before mutation, expose a private seat-scoped choice, and replay exactly; broader choice-bearing entry semantics remain incomplete."
+      ]
     },
     {
       "rule_id": "614.12b",
@@ -347,12 +714,25 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.move_card"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
+      "implementation_components": [
+        "CommanderEngine.move_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
       "covered_scenarios": [],
-      "blockers": ["simultaneous multi-permanent entry choices do not reserve and validate combined payable costs"],
-      "notes": ["No aggregate entry-choice cost planner exists."]
+      "blockers": [
+        "simultaneous multi-permanent entry choices do not reserve and validate combined payable costs"
+      ],
+      "notes": [
+        "No aggregate entry-choice cost planner exists."
+      ]
     },
     {
       "rule_id": "614.12c",
@@ -361,12 +741,25 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.move_card"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "CommanderEngine.move_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "covered_scenarios": [],
-      "blockers": ["anchor-word entry choices and linked granted abilities are not compiled generically"],
-      "notes": ["Anchor-word choice identity is not represented."]
+      "blockers": [
+        "anchor-word entry choices and linked granted abilities are not compiled generically"
+      ],
+      "notes": [
+        "Anchor-word choice identity is not represented."
+      ]
     },
     {
       "rule_id": "614.13",
@@ -375,54 +768,64 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.EntryReplacementScope", "replacement_effects.apply_replacement", "replacement_effects.replacement_tree_choice"],
-      "executable_test_ids": ["tests.test_replacement_event_tree.ReplacementEntryScopeTests.test_entering_objects_and_reserved_objects_cannot_change_zones", "tests.test_replacement_event_tree.ReplacementNestedEventTests.test_nested_event_operation_creates_replayable_child"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": ["entry replacement descriptors do not yet bind the scope to an executable as-enters choice transaction", "nested zone-change events are represented and ordered but are not yet universally committed by battlefield-entry producers"],
-      "notes": ["The immutable entry scope and nested event tree enforce candidate exclusions, reservations, and containing-event order. This is reusable substrate, not complete as-enters producer integration."]
-    },
-    {
-      "rule_id": "614.13a",
-      "rule_text_sha256": "742ea0b5e83a0d3c550fc8dad882bf61d81de19f707cfe6001102971e1f0ac5b",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": ["replacement_effects.EntryReplacementScope.eligible_zone_choices"],
-      "executable_test_ids": ["tests.test_replacement_event_tree.ReplacementEntryScopeTests.test_entering_objects_and_reserved_objects_cannot_change_zones"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": ["the scope is not yet populated by every simultaneous battlefield-entry producer or exposed through a generic entry-choice schema"],
-      "notes": ["Entering objects are excluded from the candidate set by stable object ID before any reservation is accepted."]
+      "implementation_components": [
+        "replacement_effects.EntryReplacementScope",
+        "replacement_effects.apply_replacement",
+        "replacement_effects.replacement_tree_choice"
+      ],
+      "executable_test_ids": [
+        "tests.test_replacement_event_tree.ReplacementEntryScopeTests.test_entering_objects_and_reserved_objects_cannot_change_zones",
+        "tests.test_replacement_event_tree.ReplacementNestedEventTests.test_nested_event_operation_creates_replayable_child"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [
+        "entry replacement descriptors do not yet bind the scope to an executable as-enters choice transaction",
+        "nested zone-change events are represented and ordered but are not yet universally committed by battlefield-entry producers"
+      ],
+      "notes": [
+        "The immutable entry scope and nested event tree enforce candidate exclusions, reservations, and containing-event order. This is reusable substrate, not complete as-enters producer integration."
+      ]
     },
     {
       "rule_id": "614.13b",
-      "rule_text_sha256": "85e5a15e815768d7a6aa9e45edb6b0546fb9808fd285318c1610f936ed260397",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": ["replacement_effects.EntryReplacementScope.reserve_zone_changes", "replacement_effects.apply_replacement"],
-      "executable_test_ids": ["tests.test_replacement_event_tree.ReplacementEntryScopeTests.test_entering_objects_and_reserved_objects_cannot_change_zones"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": ["the immutable reservation journal is not yet connected to every as-enters cost and zone-choice producer"],
-      "notes": ["Once reserved, an object is rejected from later zone-changing choices in the same entry replacement scope."]
-    },
-    {
-      "rule_id": "614.13c",
       "rule_text_sha256": "c4f485c8bf412a0b6bebf2a235f41b68d570c6d9d841b4b7e661848d8791188a",
       "classification": "behavioral",
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.EntryReplacementScope.library_order_for_replacement"],
-      "executable_test_ids": ["tests.test_replacement_event_tree.ReplacementEntryScopeTests.test_library_top_ignores_cards_entering_from_library", "tests.test_replacement_event_tree.ReplacementBatchTests.test_choice_payload_does_not_expose_authoritative_event_payload"],
-      "required_scenarios": ["positive", "negative", "interaction", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": ["private mill and top-library exile choices do not yet consume the filtered scope through a seat-projected transaction"],
-      "notes": ["The filtered library view omits every card simultaneously entering from that library without revealing the underlying order. Hidden-information integration remains blocked."]
+      "implementation_components": [
+        "replacement_effects.EntryReplacementScope.library_order_for_replacement"
+      ],
+      "executable_test_ids": [
+        "tests.test_replacement_event_tree.ReplacementEntryScopeTests.test_library_top_ignores_cards_entering_from_library",
+        "tests.test_replacement_event_tree.ReplacementBatchTests.test_choice_payload_does_not_expose_authoritative_event_payload"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [
+        "private mill and top-library exile choices do not yet consume the filtered scope through a seat-projected transaction"
+      ],
+      "notes": [
+        "The filtered library view omits every card simultaneously entering from that library without revealing the underlying order. Hidden-information integration remains blocked."
+      ]
     },
     {
       "rule_id": "614.14",
@@ -431,12 +834,33 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["compiler.zone_templates.static_zone_destination_replacement_handler", "semantic_runtime.zone_replacements.ZoneDestinationReplacementHandler", "CommanderEngine._activate"],
-      "executable_test_ids": ["tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_dauthi_replaces_graveyard_moves_and_casts_opponent_card_for_free", "tests.test_zone_replacement_compiler.ZoneReplacementCompilerTests.test_closed_family_lowers_to_capability_closed_card_program", "tests.test_zone_replacement_compiler.ZoneReplacementCompilerTests.test_unrepresented_destination_variants_remain_residual"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative"],
-      "blockers": ["the paired exiled-card permission remains source-pinned rather than a generic linked-ability production", "gained paired abilities and old/new object incarnations are not fully modeled"],
-      "notes": ["The closed opponent-card graveyard-to-exile-with-counter wording family compiles generically to the typed destination handler. Dauthi's separate permission for cards marked by that replacement is still source-pinned, so this is not broad linked-ability coverage."]
+      "implementation_components": [
+        "compiler.zone_templates.static_zone_destination_replacement_handler",
+        "semantic_runtime.zone_replacements.ZoneDestinationReplacementHandler",
+        "CommanderEngine._activate"
+      ],
+      "executable_test_ids": [
+        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_dauthi_replaces_graveyard_moves_and_casts_opponent_card_for_free",
+        "tests.test_zone_replacement_compiler.ZoneReplacementCompilerTests.test_closed_family_lowers_to_capability_closed_card_program",
+        "tests.test_zone_replacement_compiler.ZoneReplacementCompilerTests.test_unrepresented_destination_variants_remain_residual"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "the paired exiled-card permission remains source-pinned rather than a generic linked-ability production",
+        "gained paired abilities and old/new object incarnations are not fully modeled"
+      ],
+      "notes": [
+        "The closed opponent-card graveyard-to-exile-with-counter wording family compiles generically to the typed destination handler. Dauthi's separate permission for cards marked by that replacement is still source-pinned, so this is not broad linked-ability coverage."
+      ]
     },
     {
       "rule_id": "614.15",
@@ -445,12 +869,27 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.ReplacementClass.SELF_REPLACEMENT", "replacement_effects.replacement_choice"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_self_replacement_must_be_chosen_before_other_effects"],
-      "required_scenarios": ["positive", "interaction", "replay"],
-      "covered_scenarios": ["positive", "interaction", "replay"],
+      "implementation_components": [
+        "replacement_effects.ReplacementClass.SELF_REPLACEMENT",
+        "replacement_effects.replacement_choice"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_self_replacement_must_be_chosen_before_other_effects"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["Represented self-replacements are the mandatory first priority class before all other replacements."]
+      "notes": [
+        "Represented self-replacements are the mandatory first priority class before all other replacements."
+      ]
     },
     {
       "rule_id": "614.16",
@@ -459,12 +898,83 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.replacement_tree_choice", "compiler.token_templates.static_additional_token_replacement_handler", "compiler.counter_replacement_templates.static_counter_quantity_replacement_handler", "compiler.counter_placement_group_templates.fixed_counter_placement_group_effect_template", "compiler.fixed_counter_controller_effect_sequences.fixed_counter_controller_effect_sequence_template", "rules.fixed_controller_effect_shapes.fixed_counter_controller_effect_sequence_node_capabilities", "semantic_runtime.token_replacements.resolve_token_creation_replacements", "replacement.operations.CreateAdditionalToken", "semantic_runtime.counter_replacements.CounterQuantityReplacementV2Handler", "semantic_runtime.counter_replacements.resolve_counter_placement_replacements", "semantic_runtime.counter_placement_handlers.FixedCounterPlacementHandler", "semantic_runtime.zone_replacements.prepare_zone_change_replacement", "semantic_choices.preparation_coordination.continue_semantic_preparation", "semantic_choices.counter_coordination.continue_semantic_completion", "semantic_runtime.explore.ExploreChoiceHandler", "rules.activation.commit._commit_resource_costs", "rules.casting.commit._commit_counter_placement_additional_cost", "mana_payment_continuations.execute_mana_choice_capable_priority_action", "replacement.replay.ReplacementContinuation", "token_creation.create_tokens", "token_creation.PreparedTokenObject", "token_creation._token_entry_counter_specs", "counter_placement.prepare_counter_placements", "counter_placement.prepare_counter_placement_specs"],
-      "executable_test_ids": ["tests.test_replacement_event_tree.ReplacementNestedEventTests.test_replacement_created_token_and_counter_events_remain_replaceable", "tests.test_additional_token_compiler.AdditionalTokenCompilerTests.test_pinned_family_emits_exact_source_spanned_runtime_nodes", "tests.test_token_creation_replacements.TokenCreationReplacementTests.test_replacement_created_token_rediscovery_uses_same_event", "tests.test_token_creation_replacements.TokenCreationReplacementTests.test_four_player_replacement_choice_is_affected_seat_scoped", "tests.test_token_creation_replacements.TokenCreationReplacementTests.test_resolution_suspends_for_seat_scoped_replacement_order", "tests.test_token_creation_replacements.TokenCreationReplacementTests.test_additional_token_component_replays_exactly", "tests.test_token_creation_replacements.TokenCreationReplacementTests.test_generic_additional_token_program_replays_exactly", "tests.test_intrinsic_entry_counters.IntrinsicEntryCounterTests.test_token_planeswalker_entry_uses_counter_replacement_owner", "tests.test_intrinsic_entry_counters.IntrinsicEntryCounterTests.test_token_battle_entry_doubles_defense_and_pins_protector", "tests.test_intrinsic_entry_counters.IntrinsicEntryCounterTests.test_token_and_counter_replacements_resume_sequentially_and_replay", "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_zone_replacement_counter_is_a_nested_precommit_event", "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_counter_replacement_choice_replays_exactly", "tests.test_semantic_counter_replacement_continuations.SemanticCounterReplacementContinuationTests.test_fabricate_suspends_before_mutation_and_projection_is_seat_scoped", "tests.test_semantic_counter_replacement_continuations.SemanticCounterReplacementContinuationTests.test_fabricate_counter_replacement_replays_exactly", "tests.test_explore_rules.ExploreEngineTests.test_counter_and_zone_replacements_suspend_before_explore_mutation", "tests.test_explore_rules.ExploreEngineTests.test_explore_preparation_replacement_resume_replays_exactly", "tests.test_explore_rules.ExploreEngineTests.test_explore_graveyard_zone_replacement_suspends_and_replays", "tests.test_explore_rules.ExploreEngineTests.test_tampered_explore_preparation_identity_rolls_back", "tests.test_loyalty_counter_cost_replacements.CounterQuantityReplacementV2Tests.test_closed_descriptor_distinguishes_effects_costs_players_and_types", "tests.test_loyalty_counter_cost_replacements.CounterQuantityReplacementV2Tests.test_generic_compiler_accepts_closed_family_and_rejects_near_misses", "tests.test_loyalty_counter_cost_replacements.LoyaltyCounterCostReplacementTests.test_competing_cost_replacements_suspend_before_mutation_and_replay", "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostRuntimeTests.test_counter_additional_cost_replacement_suspends_before_mutation_and_replays", "tests.test_fixed_counter_placement_groups.FixedCounterPlacementGroupRuntimeTests.test_four_player_group_replacement_is_seat_scoped_and_replays", "tests.test_fixed_counter_controller_effect_sequences.FixedCounterControllerEffectSequenceCompilerTests.test_spell_trigger_and_activated_contexts_share_fixed_counter_controller_lowering", "tests.test_fixed_counter_controller_effect_sequences.FixedCounterControllerEffectSequenceCompilerTests.test_unsupported_fixed_counter_controller_variants_remain_material_residuals", "tests.test_fixed_counter_controller_effect_sequences.FixedCounterControllerEffectSequenceRuntimeTests.test_sphinx_draws_before_counter_replacement_and_replays", "tests.test_fixed_counter_controller_effect_sequences.FixedCounterControllerEffectSequenceRuntimeTests.test_stale_source_replacement_resume_rolls_back_choice"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
-      "blockers": ["remaining rule-generated, optional, movement, prevention, and legacy counter producers are not universally routed through the resumable shared producer boundary", "optional, multiplying, state-derived, and modified-entry token replacements are not represented", "not every replacement or prevention operation that creates counters lowers to a typed nested event", "simultaneous multi-permanent and repeated Explore instructions are not represented", "fractional, halving, dynamic, Class-level-gated, and can't-place counter families remain unsupported"],
-      "notes": ["The closed mandatory fixed additional-token wording family compiles to an immutable typed operation on the same token event. Added token types and subtypes participate in replacement rediscovery, each source applies at most once, and the token owner commits one timestamped batch after ordering completes. Prospective Planeswalker and Battle tokens now exhaust those token replacements before resolving one simultaneous intrinsic-counter batch against reserved identity; sequential affected-controller choices suspend without mutation and replay exactly. Represented effect-generated and all-placement fixed quantity wording compiles to a typed v2 counter component over bounded permanent/player predicates. Fixed same-kind and same-amount instructions over two or three printed-order permanent subjects, fixed source or direct-target counter instructions sequenced with one fixed controller result, positive loyalty-symbol costs, and bounded fixed creature-counter casting costs enter that same transaction, suspend before mutation, and replay exactly. Remaining producer and replacement families keep this aggregate rule blocked."]
+      "implementation_components": [
+        "replacement_effects.replacement_tree_choice",
+        "compiler.token_templates.static_additional_token_replacement_handler",
+        "compiler.counter_replacement_templates.static_counter_quantity_replacement_handler",
+        "compiler.counter_placement_group_templates.fixed_counter_placement_group_effect_template",
+        "compiler.fixed_counter_controller_effect_sequences.fixed_counter_controller_effect_sequence_template",
+        "rules.fixed_controller_effect_shapes.fixed_counter_controller_effect_sequence_node_capabilities",
+        "semantic_runtime.token_replacements.resolve_token_creation_replacements",
+        "replacement.operations.CreateAdditionalToken",
+        "semantic_runtime.counter_replacements.CounterQuantityReplacementV2Handler",
+        "semantic_runtime.counter_replacements.resolve_counter_placement_replacements",
+        "semantic_runtime.counter_placement_handlers.FixedCounterPlacementHandler",
+        "semantic_runtime.zone_replacements.prepare_zone_change_replacement",
+        "semantic_choices.preparation_coordination.continue_semantic_preparation",
+        "semantic_choices.counter_coordination.continue_semantic_completion",
+        "semantic_runtime.explore.ExploreChoiceHandler",
+        "rules.activation.commit._commit_resource_costs",
+        "rules.casting.commit._commit_counter_placement_additional_cost",
+        "mana_payment_continuations.execute_mana_choice_capable_priority_action",
+        "replacement.replay.ReplacementContinuation",
+        "token_creation.create_tokens",
+        "token_creation.PreparedTokenObject",
+        "token_creation._token_entry_counter_specs",
+        "counter_placement.prepare_counter_placements",
+        "counter_placement.prepare_counter_placement_specs"
+      ],
+      "executable_test_ids": [
+        "tests.test_replacement_event_tree.ReplacementNestedEventTests.test_replacement_created_token_and_counter_events_remain_replaceable",
+        "tests.test_additional_token_compiler.AdditionalTokenCompilerTests.test_pinned_family_emits_exact_source_spanned_runtime_nodes",
+        "tests.test_token_creation_replacements.TokenCreationReplacementTests.test_replacement_created_token_rediscovery_uses_same_event",
+        "tests.test_token_creation_replacements.TokenCreationReplacementTests.test_four_player_replacement_choice_is_affected_seat_scoped",
+        "tests.test_token_creation_replacements.TokenCreationReplacementTests.test_resolution_suspends_for_seat_scoped_replacement_order",
+        "tests.test_token_creation_replacements.TokenCreationReplacementTests.test_additional_token_component_replays_exactly",
+        "tests.test_token_creation_replacements.TokenCreationReplacementTests.test_generic_additional_token_program_replays_exactly",
+        "tests.test_intrinsic_entry_counters.IntrinsicEntryCounterTests.test_token_planeswalker_entry_uses_counter_replacement_owner",
+        "tests.test_intrinsic_entry_counters.IntrinsicEntryCounterTests.test_token_battle_entry_doubles_defense_and_pins_protector",
+        "tests.test_intrinsic_entry_counters.IntrinsicEntryCounterTests.test_token_and_counter_replacements_resume_sequentially_and_replay",
+        "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_zone_replacement_counter_is_a_nested_precommit_event",
+        "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_counter_replacement_choice_replays_exactly",
+        "tests.test_semantic_counter_replacement_continuations.SemanticCounterReplacementContinuationTests.test_fabricate_suspends_before_mutation_and_projection_is_seat_scoped",
+        "tests.test_semantic_counter_replacement_continuations.SemanticCounterReplacementContinuationTests.test_fabricate_counter_replacement_replays_exactly",
+        "tests.test_explore_rules.ExploreEngineTests.test_counter_and_zone_replacements_suspend_before_explore_mutation",
+        "tests.test_explore_rules.ExploreEngineTests.test_explore_preparation_replacement_resume_replays_exactly",
+        "tests.test_explore_rules.ExploreEngineTests.test_explore_graveyard_zone_replacement_suspends_and_replays",
+        "tests.test_explore_rules.ExploreEngineTests.test_tampered_explore_preparation_identity_rolls_back",
+        "tests.test_loyalty_counter_cost_replacements.CounterQuantityReplacementV2Tests.test_closed_descriptor_distinguishes_effects_costs_players_and_types",
+        "tests.test_loyalty_counter_cost_replacements.CounterQuantityReplacementV2Tests.test_generic_compiler_accepts_closed_family_and_rejects_near_misses",
+        "tests.test_loyalty_counter_cost_replacements.LoyaltyCounterCostReplacementTests.test_competing_cost_replacements_suspend_before_mutation_and_replay",
+        "tests.test_fixed_counter_additional_costs.FixedCounterAdditionalCostRuntimeTests.test_counter_additional_cost_replacement_suspends_before_mutation_and_replays",
+        "tests.test_fixed_counter_placement_groups.FixedCounterPlacementGroupRuntimeTests.test_four_player_group_replacement_is_seat_scoped_and_replays",
+        "tests.test_fixed_counter_controller_effect_sequences.FixedCounterControllerEffectSequenceCompilerTests.test_spell_trigger_and_activated_contexts_share_fixed_counter_controller_lowering",
+        "tests.test_fixed_counter_controller_effect_sequences.FixedCounterControllerEffectSequenceCompilerTests.test_unsupported_fixed_counter_controller_variants_remain_material_residuals",
+        "tests.test_fixed_counter_controller_effect_sequences.FixedCounterControllerEffectSequenceRuntimeTests.test_sphinx_draws_before_counter_replacement_and_replays",
+        "tests.test_fixed_counter_controller_effect_sequences.FixedCounterControllerEffectSequenceRuntimeTests.test_stale_source_replacement_resume_rolls_back_choice"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [
+        "remaining rule-generated, optional, movement, prevention, and legacy counter producers are not universally routed through the resumable shared producer boundary",
+        "optional, multiplying, state-derived, and modified-entry token replacements are not represented",
+        "not every replacement or prevention operation that creates counters lowers to a typed nested event",
+        "simultaneous multi-permanent and repeated Explore instructions are not represented",
+        "fractional, halving, dynamic, Class-level-gated, and can't-place counter families remain unsupported"
+      ],
+      "notes": [
+        "The closed mandatory fixed additional-token wording family compiles to an immutable typed operation on the same token event. Added token types and subtypes participate in replacement rediscovery, each source applies at most once, and the token owner commits one timestamped batch after ordering completes. Prospective Planeswalker and Battle tokens now exhaust those token replacements before resolving one simultaneous intrinsic-counter batch against reserved identity; sequential affected-controller choices suspend without mutation and replay exactly. Represented effect-generated and all-placement fixed quantity wording compiles to a typed v2 counter component over bounded permanent/player predicates. Fixed same-kind and same-amount instructions over two or three printed-order permanent subjects, fixed source or direct-target counter instructions sequenced with one fixed controller result, positive loyalty-symbol costs, and bounded fixed creature-counter casting costs enter that same transaction, suspend before mutation, and replay exactly. Remaining producer and replacement families keep this aggregate rule blocked."
+      ]
     },
     {
       "rule_id": "614.17",
@@ -473,12 +983,26 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.apply_replacement"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["a typed prohibition event and generic can't-effect registry do not exist"],
-      "notes": ["Prohibition operations fail closed instead of masquerading as replacements."]
+      "implementation_components": [
+        "replacement_effects.apply_replacement"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "a typed prohibition event and generic can't-effect registry do not exist"
+      ],
+      "notes": [
+        "Prohibition operations fail closed instead of masquerading as replacements."
+      ]
     },
     {
       "rule_id": "614.17a",
@@ -487,12 +1011,26 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.apply_replacement"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["can't-effect creation moments are not tracked relative to proposed events"],
-      "notes": ["Retroactive prohibition cannot be represented."]
+      "implementation_components": [
+        "replacement_effects.apply_replacement"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "can't-effect creation moments are not tracked relative to proposed events"
+      ],
+      "notes": [
+        "Retroactive prohibition cannot be represented."
+      ]
     },
     {
       "rule_id": "614.17b",
@@ -501,12 +1039,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._ability_availability", "replacement_effects.apply_replacement"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["cost grammar does not generically consult typed can't-events before advertising or paying every event cost"],
-      "notes": ["Some dedicated availability checks fail closed, but the universal cost predicate is incomplete."]
+      "implementation_components": [
+        "CommanderEngine._ability_availability",
+        "replacement_effects.apply_replacement"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "cost grammar does not generically consult typed can't-events before advertising or paying every event cost"
+      ],
+      "notes": [
+        "Some dedicated availability checks fail closed, but the universal cost predicate is incomplete."
+      ]
     },
     {
       "rule_id": "614.17c",
@@ -515,12 +1068,28 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["replacement_effects.ReplacementClass.SELF_REPLACEMENT", "replacement_effects.apply_replacement"],
-      "executable_test_ids": ["tests.test_rules_primitives.ReplacementOrderingTests.test_self_replacement_must_be_chosen_before_other_effects", "tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["prohibited events are not represented, so the self-replacement-only exception cannot be evaluated"],
-      "notes": ["Self-replacement priority exists, but no typed can't-event feeds it."]
+      "implementation_components": [
+        "replacement_effects.ReplacementClass.SELF_REPLACEMENT",
+        "replacement_effects.apply_replacement"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_self_replacement_must_be_chosen_before_other_effects",
+        "tests.test_rules_primitives.ReplacementOrderingTests.test_uncompiled_replacement_families_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "prohibited events are not represented, so the self-replacement-only exception cannot be evaluated"
+      ],
+      "notes": [
+        "Self-replacement priority exists, but no typed can't-event feeds it."
+      ]
     },
     {
       "rule_id": "614.17d",
@@ -529,12 +1098,28 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._effective_card_data", "CommanderEngine.move_card"],
-      "executable_test_ids": ["tests.test_typed_land_entry_participation.TypedLandEntryRuntimeTests.test_land_entry_families_use_typed_snapshot_and_canonical_owners"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["entry can't-effects are not derived through the full would-exist battlefield evaluator", "external continuous effects and replacement-modified entry characteristics are incomplete"],
-      "notes": ["The implemented typed land-entry state replacements are not can't-effects and do not establish this family."]
+      "implementation_components": [
+        "CommanderEngine._effective_card_data",
+        "CommanderEngine.move_card"
+      ],
+      "executable_test_ids": [
+        "tests.test_typed_land_entry_participation.TypedLandEntryRuntimeTests.test_land_entry_families_use_typed_snapshot_and_canonical_owners"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "entry can't-effects are not derived through the full would-exist battlefield evaluator",
+        "external continuous effects and replacement-modified entry characteristics are incomplete"
+      ],
+      "notes": [
+        "The implemented typed land-entry state replacements are not can't-effects and do not establish this family."
+      ]
     }
   ]
 }

@@ -10,6 +10,7 @@ from ..query_effect_amount_model import (
     PublicQueryAmountError,
     PublicQueryAmountSpec,
     ATTACK_SHARED_TYPE_AMOUNT_VERSION,
+    MAX_SHARED_TYPE_AMOUNT_VERSION,
     SOURCE_EQUIPMENT_COUNT_QUANTITY,
 )
 from ..live_battlefield_quantity_model import LiveBattlefieldQuantitySpec
@@ -398,6 +399,22 @@ def public_query_effect_amount_template(
     """Lower one standalone query-derived amount onto an existing fixed op."""
 
     normalized = _TRAILING_REMINDER.sub("", text.strip()).strip()
+    if "type in common" in normalized.casefold():
+        from ..native_rules import native
+        from ..query_effect_amount_model import maximum_shared_type_amount_spec
+
+        fixed = native.native_shared_maximum_life_clause(normalized)
+        if fixed is not None:
+            template, effects, targets, mechanics = compile_fixed(fixed)
+            if template is None or len(effects) != 1 or targets is not None or not mechanics:
+                return None
+            effect = deepcopy(dict(effects[0]))
+            field = {"life": "delta", "lose_life_each_opponent": "amount"}.get(effect.get("op"))
+            if field is None or effect.get(field) != 2:
+                return None
+            effect[field] = maximum_shared_type_amount_spec().to_dict()
+            return ("public-query-life-amount-v1", (effect,), None,
+                    tuple(dict.fromkeys((PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC, *mechanics))))
     candidate = _parsed_candidate(normalized, source_name=source_name)
     characteristic = _query_characteristic_candidate(
         normalized,
@@ -479,6 +496,15 @@ def public_query_effect_amount_template(
                 )
             ),
         )
+    return _compile_query_scalar(candidate, source_name=source_name, compile_fixed=compile_fixed)
+
+
+def _compile_query_scalar(
+    candidate: tuple[str, str, int, str, bool] | None,
+    *,
+    source_name: str,
+    compile_fixed: FixedEffectCompiler,
+) -> CompiledEffectTemplate | None:
     assert candidate is not None
     family, quantity_text, coefficient, fixed_text, complete_value = candidate
     if family == 'controller-energy':
@@ -660,7 +686,13 @@ def _fixed_shape_effects(
                 attack_relative = (spec.schema_version in {3, ATTACK_SHARED_TYPE_AMOUNT_VERSION}
                     and operation == "apply_source_characteristics_until_end_of_turn"
                     and effect.get("card") == "$event.permanent_object")
-                if spec.schema_version != 1 and not attack_relative:
+                if spec.schema_version == MAX_SHARED_TYPE_AMOUNT_VERSION:
+                    if wrapper is not None or len(projected) != 1 or effect not in (
+                        {"op": "life", "player": "$controller", "delta": value},
+                        {"op": "lose_life_each_opponent", "amount": value},
+                    ):
+                        return None
+                elif spec.schema_version != 1 and not attack_relative:
                     return None
             except PublicQueryAmountError:
                 return None
@@ -698,6 +730,13 @@ def _composed_query_shape_context(effects, mechanics):
 
 def public_query_amount_program_is_closed(program: Any, *, required_dependencies) -> bool:
     """Keep scalar admission with its existing fixed shape and target owners."""
+    if program.event == "activate" and SCALAR_AMOUNT_MECHANIC in program.coverage:
+        from ..rules.removal_power import removal_power_dependencies
+        deps = removal_power_dependencies(program.effects, program.target_schema, program.cost_schema)
+        if deps:
+            return (program.active_zone == "battlefield"
+                    and SCALAR_AMOUNT_CAPABILITY in required_dependencies
+                    and set(deps).union(required_dependencies) <= set(program.capability_dependencies))
     from ..rules.damage_capability_shapes import turn_damage_recovery_runtime_dependencies
 
     try:
@@ -726,6 +765,10 @@ def public_query_amount_program_is_closed(program: Any, *, required_dependencies
     )
     if power_dependencies:
         return set(power_dependencies) <= set(program.capability_dependencies)
+    return _query_node_dependencies_are_closed(program, required_dependencies=required_dependencies)
+
+
+def _query_node_dependencies_are_closed(program: Any, *, required_dependencies) -> bool:
     from ..rules.node_capability_shapes import (
         fixed_damage_node_capabilities, fixed_draw_node_capabilities,
         fixed_scry_node_capabilities,
@@ -767,6 +810,9 @@ def public_query_amount_program_is_closed(program: Any, *, required_dependencies
         return False
     effects, mechanics = context
     required = set(required_dependencies)
+    from ..rules.opponents_attacked import CAPABILITY as attack_history
+    if attack_history in required and (program.event != "creature.attacks" or program.target_schema is not None):
+        return False
     from ..query_effect_amount_model import SOURCE_EQUIPMENT_COUNT_CAPABILITY
     from ..rules.source_equipment_quantity import source_equipment_token_program_is_closed
 
@@ -841,7 +887,7 @@ def public_query_amount_program_is_closed(program: Any, *, required_dependencies
               {MULTIKICKER_AMOUNT_MECHANIC, MANA_COLOR_AMOUNT_MECHANIC, PAID_SACRIFICE_STAT_MECHANIC,
                ACTIVATION_PAID_STAT_MECHANIC}.intersection(program.coverage) else ()),
             *((fixed_controller_effect_sequence_node_capabilities,)
-              if {MANA_COLOR_AMOUNT_MECHANIC, PAID_SACRIFICE_STAT_MECHANIC, PAID_SACRIFICE_MANA_VALUE_MECHANIC,
+              if attack_history in required or {MANA_COLOR_AMOUNT_MECHANIC, PAID_SACRIFICE_STAT_MECHANIC, PAID_SACRIFICE_MANA_VALUE_MECHANIC,
                   ACTIVATION_PAID_STAT_MECHANIC}
               .intersection(program.coverage) else ()),
             *((fixed_resolution_mana_capabilities,) if paid_mana_value else ()),

@@ -52,7 +52,35 @@ _VARIABLE_RECIPIENTS = {
 VARIABLE_DAMAGE_TEMPLATE_ID = "damage-announced-allocation-v2"
 
 
+def controlled_creature_damage_template(text: str, *, source_name: str):
+    match = re.fullmatch(
+        r"(?P<source>.+?) deals X damage to target player or planeswalker and each creature "
+        r"that player or that planeswalker['’]s controller controls\.", " ".join(text.split()), re.I,
+    )
+    if match is None:
+        return None
+    direct = fixed_damage_effect_template(
+        f"{match['source']} deals 1 damage to target player or planeswalker.", card_name=source_name,
+    )
+    if not isinstance(direct, FixedDamageEffectTemplate) or direct.target_schema is None:
+        return None
+    from ..rules.controlled_creature_damage import effect
+
+    return "damage-target-and-controlled-creatures-v1", (effect(),), direct.target_schema, direct.mechanics
+
+
 def scaled_announced_target_damage_template(text: str, *, source_name: str):
+    fixed = re.fullmatch(r"(?P<source>.+?) deals 4 damage to each of X targets\.?",
+                         " ".join(text.split()), re.IGNORECASE)
+    if fixed:
+        from ..rules.announced_x_damage_sets import exact_four_effect, scaled_announced_target_damage_schema
+        from .announced_target_sets import ANNOUNCED_TARGET_SET_MECHANIC
+
+        direct = fixed_damage_effect_template(f"{fixed['source']} deals 4 damage to any target.", card_name=source_name)
+        if not isinstance(direct, FixedDamageEffectTemplate) or direct.target_schema is None:
+            return None
+        return ("damage-four-each-of-x-targets-v1", (exact_four_effect(),),
+                scaled_announced_target_damage_schema(exact=True), (*direct.mechanics, ANNOUNCED_TARGET_SET_MECHANIC))
     match = re.fullmatch(r"(?P<source>.+?) deals five times X damage to each of up to X targets\.?",
                          " ".join(text.split()), re.IGNORECASE)
     if match is None:
@@ -105,7 +133,10 @@ def fixed_announced_damage_template(text: str, *, card_name: str, allow_source_p
 
 def variable_announced_damage_template(text: str, *, card_name: str, has_cast_x: bool):
     material = " ".join(text.split())
-    riders = _ALLOCATED_DAMAGE_RIDERS.fullmatch(material)
+    death = re.fullmatch(
+        r"(?P<allocation>.+? deals X damage divided as you choose among any number of target creatures\.) "
+        r"Whenever a creature dealt damage this way dies this turn, populate\.", material, re.I)
+    riders = death or _ALLOCATED_DAMAGE_RIDERS.fullmatch(material)
     match = _VARIABLE_DIVIDED_DAMAGE.fullmatch(riders["allocation"] if riders is not None else material)
     if match is None:
         return None
@@ -143,7 +174,7 @@ def variable_announced_damage_template(text: str, *, card_name: str, has_cast_x:
         return None
     if riders is not None and (
         not has_cast_x or spec != VariableDamageAllocationSpec()
-        or recipient != "any target" or match["count"].casefold() != "any number of"
+        or recipient != ("target creature" if death else "any target") or match["count"].casefold() != "any number of"
     ):
         return None
     group = dict(direct.target_schema)
@@ -154,6 +185,8 @@ def variable_announced_damage_template(text: str, *, card_name: str, has_cast_x:
         "op": "damage_fixed_set", "source": "$source", "amount": spec.to_dict(),
         ANNOUNCED_DAMAGE_EFFECT_FIELD: True,
     }
+    if death:
+        return "damage-allocated-death-populate-v1", ({**effect, ALLOCATED_DAMAGE_RIDERS_FIELD: 2},), schema, direct.mechanics
     if riders is not None:
         return "damage-committed-allocated-riders-v1", ({**effect, ALLOCATED_DAMAGE_RIDERS_FIELD: 1},), schema, direct.mechanics
     return VARIABLE_DAMAGE_TEMPLATE_ID, (effect,), schema, direct.mechanics

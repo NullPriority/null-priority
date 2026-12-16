@@ -108,7 +108,7 @@ import { SessionStagedChoice } from "./table/session/SessionStagedChoice";
 import { useMatchLifecycleActions } from "./table/session/useMatchLifecycleActions";
 import { useSpellTravel } from "./tabletop/useSpellTravel";
 import { useArrivalAppearance } from "./tabletop/arrivalAppearance";
-import { useBoardSeed, useCosmeticRoster, useDeckLook, useMatchSleeve } from "./tabletop/deckAppearance";
+import { useLobbyMap, useBoardSeed, useCosmeticRoster, useDeckLook, useMatchSleeve } from "./tabletop/deckAppearance";
 import { codexCosmetics } from "./tabletop/codexCosmetics";
 import { worldFor, worlds, worldIds, worldSetting } from "./tabletop/scene/worlds";
 import { useMeridianDeviceOptions } from "./tabletop/renderingOptions";
@@ -157,8 +157,13 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
   const stylePreset = useDeckLook(guest.guest_id, gameId);
   const deckLook = view?.principal.startsWith("pilot:") ? stylePreset : undefined;
   const sizing = useViewerSizing(tabletop);
-  const deviceOptions = useMeridianDeviceOptions(guest.guest_id, tabletop, deckLook);
-  const tableWorld = worldFor(useBoardSeed(guest.guest_id, gameId), deviceOptions.environment);
+  const cachedMap = useLobbyMap(guest.guest_id, gameId);
+  const hostMap = lifecycle ? worldSetting(lifecycle.table_map) : cachedMap;
+  const deviceOptions = useMeridianDeviceOptions(guest.guest_id, tabletop,
+    hostMap === "random" ? deckLook : { ...deckLook, environment: hostMap });
+  const boardSeed = useBoardSeed(guest.guest_id, gameId);
+  const tableWorld = worldFor(lifecycle?.room_id || boardSeed,
+    deviceOptions.environment === "random" ? hostMap : deviceOptions.environment);
   useTableArrival(tabletop, deviceOptions.scene, tableWorld);
   const arrivalAppearance = useArrivalAppearance(deckLook?.entry);
   const boardAttachments = useMemo(() => attachedBattlefieldCards(asRecord(view?.state.players)), [view?.state.players]);

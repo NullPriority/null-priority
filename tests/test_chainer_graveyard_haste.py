@@ -31,11 +31,22 @@ class ChainerGraveyardHasteTests(InheritedNativeFixture, unittest.TestCase):
         base = json.loads((fixtures / "bound-effect-program-cards.json").read_bytes())
         wanted = {"Generic Bound Commander", "Generic Bound Plains"}
         base["cards"] = [row for row in base["cards"] if row["name"] in wanted]
+        base["cards"].append({
+            "oracle_id": "5d451958-25f3-4e70-8be2-c832f60f39e9", "name": "Serpent's Soul-Jar",
+            "mana_cost": "{2}{B}", "cmc": 3.0, "type_line": "Artifact", "layout": "normal",
+            "colors": ["B"], "color_identity": ["B"], "keywords": [], "legalities": {"commander": "legal"},
+            "oracle_text": (
+                "Whenever an Elf you control dies, exile it.\n"
+                "{T}, Pay 2 life: Until end of turn, you may cast a creature spell from among cards "
+                "exiled with this artifact."
+            ),
+        })
         base["rulings"] = []
         basics = local / "basic.json"
         basics.write_text(json.dumps(base), encoding="utf-8")
         db_path = local / "chainer.sqlite3"
-        build_fixture_database([basics, fixtures / "chainer-graveyard-haste-cards.json"], db_path)
+        build_fixture_database([basics, fixtures / "chainer-graveyard-haste-cards.json",
+                                fixtures / "hofri-ghostforge-cards.json"], db_path)
         cls.db = CardDatabase(db_path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Chainer native scope", [
@@ -94,6 +105,239 @@ class ChainerGraveyardHasteTests(InheritedNativeFixture, unittest.TestCase):
 
     def haste(self, game, card):
         return "haste" in game.engine._combat_keywords(self.current(game, card))
+
+    def activate_linked_cast(self, game, source):
+        self.priority(game, "A")
+        ability, = game.engine._activated_abilities(self.current(game, source))
+        life = game.state.players["A"].life
+        command = {"action_id": f"activate:{source.ref}:{ability.ability_id}"}
+        self.reject(game, "C", command)
+        self.accept(game, "A", command)
+        self.assertTrue(self.current(game, source).tapped)
+        self.assertEqual(life - 2, game.state.players["A"].life)
+        self.finish(game)
+
+    def test_linked_death_cast_trigger_callback_and_whole_pair(self):
+        from unittest.mock import Mock
+        from quorune.compiler.ir_model import SourceSpan
+        from quorune.compiler.linked_death_upkeep import linked_death_upkeep_compiler
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules import linked_death_cast as cast
+
+        record = self.db.lookup("Serpent's Soul-Jar", fuzzy=False)
+        first, second = record.oracle_text.splitlines()
+        start = len(first) + 1
+        rows = [(first, first, SourceSpan(0, len(first), 1)),
+                (second, second, SourceSpan(start, start + len(second), 2))]
+        fallback = Mock(return_value=None)
+        callback = linked_death_upkeep_compiler(
+            fallback, material_rows=rows, card_name=record.name, permanent=True,
+        )
+        args = dict(node_id="front:n1", line=first, span=rows[0][2], card_name=record.name,
+                    capability_registry=self.registry, capability_profile="commander_review",
+                    trusted_mechanics=frozenset(), residuals=[])
+        for extra in ({}, {"material_line": first}, {"material_line": None}):
+            node = callback(**args, **extra)
+            self.assertTrue(node.exact)
+            self.assertEqual((cast.instruction("exile"),), node.effects)
+        fallback.assert_not_called()
+        altered = {**args, "material_line": first.replace("Elf", "Goblin")}
+        self.assertIsNone(callback(**altered))
+        fallback.assert_called_once_with(**altered)
+        self.assertIs(fallback, linked_death_upkeep_compiler(
+            fallback, material_rows=rows[:1], card_name=record.name, permanent=True))
+        report = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", report.status, report.material_residuals)
+        self.assertEqual(["exile", "grant"], [
+            effect[cast.FIELD] for node in report.faces[0].nodes for effect in node.effects if cast.FIELD in effect
+        ])
+
+    def test_linked_death_cast_pair_and_price_fail_closed(self):
+        from quorune.rules.linked_death_cast import dependencies, pair_blockers
+        from quorune.rules.turn_cast_grant_model import TurnCastGrantSpec, resolved_graveyard_creature_grant
+
+        game = self.session(164011)
+        source = self.add(game.engine, "Serpent's Soul-Jar")
+        self.assert_closed(game, source)
+        programs = tuple(game.engine.semantics.programs_for_oracle(source.oracle_id))
+        trigger, = [row for row in programs if row.event == "creature.dies"]
+        grant, = [row for row in programs if row.event == "activate"]
+        self.assertFalse(pair_blockers(programs))
+        self.assertTrue(pair_blockers((grant,)))
+        self.assertTrue(pair_blockers((trigger,)))
+        with self.assertRaises(ValueError):
+            dependencies(replace(grant, cost_schema={**grant.cost_schema, "life_payment": 1}))
+        with self.assertRaises(ValueError):
+            dependencies(replace(trigger, event_condition={"all": trigger.event_condition["all"][:1]}))
+        spec = resolved_graveyard_creature_grant(linked=True)
+        self.assertEqual(spec, TurnCastGrantSpec.from_dict(spec.to_dict()))
+        with self.assertRaises(ValueError):
+            TurnCastGrantSpec.from_dict({**spec.to_dict(), "origins": ["graveyard"]})
+
+    def test_linked_death_cast_ordinary_payment_rollback_one_use_and_replay(self):
+        game = self.session(164012)
+        source = self.add(game.engine, "Serpent's Soul-Jar")
+        first = self.add(game.engine, "Elvish Visionary", seat="B", ref="BORROWED-ELF")
+        second = self.add(game.engine, "Elvish Visionary", ref="OTHER-ELF")
+        alien = self.add(game.engine, "Elvish Visionary", seat="C", ref="OPPONENT-ELF")
+        unrelated = self.add(game.engine, "Elvish Visionary", zone="exile", ref="UNRELATED-ELF")
+        bear = self.add(game.engine, "Grizzly Bears")
+        wrath = self.add(game.engine, "Wrath of God", zone="hand")
+        game.engine.change_control(first.object_id, "A", reason="Borrow an Elf before its death")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 8, "W": 2, "G": 2})
+        game.state.config.semantic_policy = "trusted_only"
+        self.checkpoint(game)
+        self.cast_for(game, "A", wrath)
+        self.finish(game)
+        self.assertEqual(["exile", "exile", "graveyard", "graveyard"],
+                         [self.current(game, card).zone for card in (first, second, alien, bear)])
+        self.assertFalse(self.choices(game, first))
+        self.activate_linked_cast(game, source)
+        self.assertFalse(self.choices(game, unrelated))
+        self.reject(game, "B", {"action_id": f"cast:{first.ref}", "pay": "auto"})
+        game = self.replay(game, load=True)
+        option, = self.choices(game, first)
+        self.assertEqual(source.ref, option["permission_source"])
+        self.assertTrue(self.choices(game, second))
+        self.reject(game, "A", {"action_id": f"cast:{first.ref}", "cost_option": option["id"],
+                                "pay": "manual", "payment": {"C": 99}})
+        self.assertEqual([option], self.choices(game, first))
+        self.cast_with(game, first, option)
+        self.finish(game)
+        self.assertEqual(("battlefield", "A", "B"), (self.current(game, first).zone,
+                         self.current(game, first).controller, self.current(game, first).owner))
+        self.assertFalse(self.choices(game, second))
+        self.replay(game, load=True)
+
+    def test_linked_death_cast_removed_card_never_joins_source_link(self):
+        game = self.session(164013)
+        source = self.add(game.engine, "Serpent's Soul-Jar")
+        elf = self.add(game.engine, "Elvish Visionary")
+        kill = self.add(game.engine, "Murder", zone="hand")
+        cremate = self.add(game.engine, "Cremate", seat="B", zone="hand")
+        self.assert_closed(game, source)
+        self.begin(game, opposing_mana={"B": 1})
+        self.cast_for(game, "A", kill, [elf.ref])
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.cast_for(game, "B", cremate, [elf.ref])
+        self.finish(game)
+        self.assertEqual("exile", self.current(game, elf).zone)
+        self.activate_linked_cast(game, source)
+        self.assertFalse(self.choices(game, elf))
+        self.replay(game, load=True)
+
+    def test_linked_death_cast_verified_withdrawal(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.evidence import validate_capability_evidence_index
+        from quorune.rules.evidence_storage import read_evidence_document
+        from quorune.rules.linked_death_cast import CAPABILITY
+        from scripts.update_capability_evidence import build_index, discover_tests
+        from test_controller_creature_keyword_absence import register_card
+
+        original, _ = register_card(self.db, self.registry, "Serpent's Soul-Jar")
+        self.assertTrue(original["strict_capability_ready"], original["blockers"])
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
+            status="blocked", blockers=["Linked death cast authority withdrawn"])
+        withdrawn = CapabilityRegistry(raw)
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        index = build_index(registry_value=raw, declaration_source=declarations,
+                            discovered_test_ids=set(discover_tests(ROOT).values()))
+        withdrawn.mark_evidence_verified(validate_capability_evidence_index(index, registry=withdrawn))
+        for name, expected in (("Serpent's Soul-Jar", False), (CHAINER, True)):
+            report, _ = register_card(self.db, withdrawn, name)
+            self.assertEqual(expected, report["strict_capability_ready"], report["blockers"])
+
+    def _linked_death_cast_witness(self, seed):
+        game = self.session(seed)
+        source = self.add(game.engine, "Serpent's Soul-Jar")
+        elf = self.add(game.engine, "Elvish Visionary")
+        kill = self.add(game.engine, "Murder", zone="hand")
+        land = self.add(game.engine, "Plains", ref="jar-flicker-land")
+        flicker = self.add(game.engine, "Ghostly Flicker", zone="hand")
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        self.begin(game)
+        self.cast_for(game, "A", kill, [elf.ref])
+        self.finish(game)
+        self.assertEqual("exile", self.current(game, elf).zone)
+        self.assertFalse(self.choices(game, elf))
+        self.activate_linked_cast(game, source)
+        self.assertEqual(1, len(self.choices(game, elf)), "The committed death link must offer one cast")
+        return game, source, elf, land, flicker
+
+    def test_linked_death_cast_missing_link_mutation(self):
+        from unittest.mock import patch
+        from quorune import linked_ability_exile_state
+
+        self._linked_death_cast_witness(164014)
+        with patch.object(linked_ability_exile_state, "record_linked_ability_exile", return_value=()):
+            with self.assertRaisesRegex(AssertionError, "The committed death link must offer one cast"):
+                self._linked_death_cast_witness(164015)
+
+    def test_linked_death_cast_blink_separates_allowances(self):
+        game, source, elf, land, flicker = self._linked_death_cast_witness(164016)
+        old = self.current(game, source).logical_object_id
+        old_option, = self.choices(game, elf)
+        self.cast_for(game, "A", flicker, [source.ref, land.ref])
+        self.finish(game)
+        self.assertNotEqual(old, self.current(game, source).logical_object_id)
+        self.activate_linked_cast(game, self.current(game, source))
+        game = self.replay(game, load=True)
+        surviving, = self.choices(game, elf)
+        self.assertEqual(old_option["id"], surviving["id"])
+        self.cast_with(game, elf, surviving)
+        self.finish(game)
+        self.assertEqual("battlefield", self.current(game, elf).zone)
+        remaining, = current_creature_cast_receipts(game.engine, "A", linked=True)
+        self.assertEqual(self.current(game, source).logical_object_id, remaining[0].source.logical_object_id)
+        self.replay(game, load=True)
+
+    def test_linked_death_cast_off_turn_timing_and_cleanup(self):
+        from quorune.rules.linked_death_cast import STATS_FIELD as LINKED_RECEIPTS
+
+        game = self.session(164017)
+        source = self.add(game.engine, "Serpent's Soul-Jar")
+        elf = self.add(game.engine, "Elvish Visionary")
+        kill = self.add(game.engine, "Murder", zone="hand")
+        self.assert_closed(game, source)
+        previous_seat = game.state.turn_order[game.state.turn_order.index("A") - 1]
+        self.prepare(game, actor="A", active=previous_seat, mana={"C": 6, "B": 2, "G": 1})
+        game.state.current_turn = replace(game.state.current_turn, player=previous_seat)
+        game.state.last_normal_turn_player = previous_seat
+        game.state.config.semantic_policy = "trusted_only"
+        self.checkpoint(game)
+        self.cast_for(game, "A", kill, [elf.ref])
+        self.finish(game)
+        self.activate_linked_cast(game, source)
+        self.assertEqual("exile", self.current(game, elf).zone)
+        self.assertEqual(1, len(current_creature_cast_receipts(game.engine, "A", linked=True)))
+        self.assertFalse(self.choices(game, elf))
+        self.reject(game, "A", {"action_id": f"cast:{elf.ref}", "pay": "auto"})
+        previous = game.state.turn_sequence
+        for _ in range(100):
+            if game.state.active_player == "A" and game.state.turn_sequence > previous:
+                break
+            pending = game.state.pending_decision
+            actor, = pending.actors
+            if pending.kind == "priority":
+                command = {"action_id": "pass"}
+            elif pending.kind == "cleanup.discard":
+                context = game.packet(f"pilot:{actor}", full=True)["decision"]["ctx"]
+                command = {"action_id": "discard", "cards": [
+                    row["id"] for row in context["hand"][:context["count"]]
+                ]}
+            else:
+                self.assertEqual("combat.attackers", pending.kind)
+                command = {"action_id": "attack", "attackers": {}}
+            self.accept(game, actor, command)
+        else:
+            self.fail("The next turn of the activation controller did not begin")
+        self.assertNotIn(LINKED_RECEIPTS, game.state.players["A"].stats)
+        self.assertFalse(current_creature_cast_receipts(game.engine, "A", linked=True))
+        self.replay(game, load=True)
 
     def grants(self, game):
         return current_creature_cast_receipts(game.engine, "A")

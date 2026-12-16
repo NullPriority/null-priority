@@ -1614,3 +1614,86 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+from dataclasses import replace
+import unittest
+
+from quorune.fixed_effect_payment import FixedEffectPaymentSpec
+from quorune.oracle_ir import compile_oracle_card
+from quorune.rules.capabilities import load_default_capability_registry
+from quorune.semantic_choices import SemanticChoiceError, SnapshotSemanticChoiceQuery
+from quorune.util import mana_cost_to_vector
+
+
+class ControlledSubtypeDeathPaymentTests(unittest.TestCase):
+    def test_whole_card_and_foreign_source(self):
+        text = (
+            "Whenever Miara or another Elf you control dies, you may pay {1} and 1 life. "
+            "If you do, draw a card.\nPartner (You can have two commanders if both have partner.)"
+        )
+        card = replace(
+            payment_record(text, name="Miara, Thorn of the Glade", type_line="Legendary Creature — Elf Scout"),
+            mana_cost="{1}{B}", colors=("B",), color_identity=("B",), keywords=("Partner",),
+            power="1", toughness="2",
+        )
+        registry = load_default_capability_registry()
+
+        def compile_card(record):
+            return compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+
+        ir = compile_card(card)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual("mana_life", ir.faces[0].nodes[0].effects[0]["payment"]["kind"])
+        opponent = compile_card(replace(card, oracle_text=text.replace("you control", "an opponent controls")))
+        self.assertEqual("exact", opponent.status, opponent.material_residuals)
+        for result, relation in ((ir, "eq"), (opponent, "ne")):
+            node = result.faces[0].nodes[0].to_dict()
+            self.assertEqual("creature.dies", node["event"])
+            self.assertEqual({"any": [
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"all": [
+                    {"field": "subtypes", "op": "contains_any", "value": ["elf"]},
+                    {"field": "controller", "op": relation, "value": "$source.controller"},
+                    {"field": "card", "op": "ne", "value": "$source.ref"},
+                ]},
+            ]}, node["event_condition"])
+            self.assertIn("trigger.event.qualified_zone_change", node["capability_dependencies"])
+        for bad in (text.replace("Miara", "Someone"), text.replace("1 life", "2 life"),
+                    text.replace("{1}", "{2}")):
+            changed = compile_card(replace(card, oracle_text=bad))
+            self.assertNotEqual("exact", changed.status, (bad, changed.faces[0].nodes[0].to_dict()))
+
+    def test_both_resources_checked_on_offer_and_completion(self):
+        requirements, _ = mana_cost_to_vector("{1}")
+        cost = FixedEffectPaymentSpec("mana_life", schema_version=21, requirements=requirements)
+        self.assertEqual(cost, FixedEffectPaymentSpec.from_dict(cost.to_dict()))
+        with self.assertRaises(ValueError):
+            replace(cost, requirements=mana_cost_to_vector("{W}")[0])
+        effect = {
+            "op": "offer_optional_mana_payment", "schema_version": 2, "player": "A",
+            "payment": cost.to_dict(), "effects": [{"op": "draw", "player": "A", "count": 1, "private": True}],
+        }
+        key = SnapshotSemanticChoiceQuery._cost_key("A", requirements)
+
+        def query(life, mana):
+            return SnapshotSemanticChoiceQuery(
+                seat_order=("A", "B", "C"), active_order=("A", "B", "C"),
+                life_by_seat={"A": life, "B": 40, "C": 40},
+                affordable_costs=frozenset({key} if mana else ()),
+            )
+
+        handler = payment_handler()
+        ready = query(1, True)
+        prepared = handler.prepare(effect, payment_context(query=ready))
+        frame = payment_continuation(prepared.continuation_effect)
+        paid = handler.complete(frame, {"pay": True}, ready)
+        self.assertEqual(["PayManaCostIntent", "PayLifeIntent"], [type(i).__name__ for i in paid.intents])
+        self.assertEqual(1, paid.intents[1].amount)
+        self.assertEqual([1], [e["count"] for e in paid.prepend_effects])
+        declined = handler.complete(frame, {"pay": False}, ready)
+        self.assertFalse(declined.intents or declined.prepend_effects)
+        for stale in (query(0, True), query(40, False)):
+            self.assertEqual((False,), handler.prepare(effect, payment_context(query=stale)).request.choice.legal_values)
+            with self.assertRaises(SemanticChoiceError):
+                handler.complete(frame, {"pay": True}, stale)

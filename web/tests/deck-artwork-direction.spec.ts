@@ -34,8 +34,8 @@ test("saves and reloads editable deck direction and a private reference without 
   async function open() {
     await artwork.getByText("Deck direction and private reference", { exact: true }).click();
   }
-  await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
-  await artwork.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await workspace.getByRole("link", { name: "Artwork", exact: true }).click();
+  await artwork.getByRole("button", { name: "Edit & publish", exact: true }).click();
   const templates = artwork.getByRole("region", { name: "Template library" });
   await templates.getByRole("combobox", { name: "Recipe collection", exact: true }).selectOption("Crafted objects");
   await expect(templates.getByRole("heading", { name: "Crafted objects", exact: true })).toBeVisible();
@@ -102,7 +102,7 @@ test("saves and reloads editable deck direction and a private reference without 
   await expect(reference.getByRole("img", { name: "Saved private reference" })).toBeVisible();
 
   await page.reload();
-  await artwork.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await artwork.getByRole("button", { name: "Edit & publish", exact: true }).click();
   await expect(artwork.getByRole("list", { name: "Recipe templates" })).toContainText("Angular inked rails");
   await shelf.getByLabel("Saved recipes").selectOption({ label: "Sapphire folio" });
   await expect(templates.getByRole("list", { name: "Recipe templates" })).toContainText("Studio silver");

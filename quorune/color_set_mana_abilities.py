@@ -24,6 +24,11 @@ from .replacement.immutable import FrozenMap, thaw_value
 COLOR_SET_MANA_HANDLER_ID = "ability.activated.mana.color-set.v1"
 COMMANDER_IDENTITY_MANA_HANDLER_ID = "ability.activated.mana.commander-identity.v1"
 COMMANDER_TYPE_SCRY_MANA_HANDLER_ID = "ability.activated.mana.commander-type-scry.v1"
+COMMANDER_SPEND_SCRY_HANDLER_ID = "ability.activated.mana.commander-spend-scry.v1"
+_COMMANDER_SPEND_SCRY_OUTPUT = (
+    "add one mana of any color. when you spend this mana to cast your commander, "
+    "scry x, where x is the number of times it's been cast from the command zone this game."
+)
 COMMANDER_ENTRY_COUNTER_MANA_HANDLER_ID = "ability.activated.mana.commander-entry-counters.v1"
 COMMANDER_IDENTITY_MANA_CAPABILITY = "mana.activated.commander_identity"
 MANA_COST_KEYS = ("GENERIC", "W", "U", "B", "R", "G", "C")
@@ -55,6 +60,7 @@ class ColorSetRelation(str, Enum):
     CONTROLLER = "controller"
     OWNER = "owner"
     COMMANDER_IDENTITY = "commander_identity"
+    ANY_COLOR_COMMANDER_SPEND_SCRY = "any_color_commander_spend_scry"
     LINKED_EXILE = "linked_exile"
     LINKED_GRAVEYARD_EXILE = COLOR_RELATION
 
@@ -250,17 +256,26 @@ class ColorSetActivatedManaAbilitySpec:
     def uses_commander_identity(self) -> bool:
         return self.relation is ColorSetRelation.COMMANDER_IDENTITY
 
+    @property
+    def commander_spend_scry(self) -> bool:
+        return self.relation is ColorSetRelation.ANY_COLOR_COMMANDER_SPEND_SCRY
+
     def _validate_query(self) -> None:
         query = self.query
-        if self.uses_commander_identity:
+        if self.commander_spend_scry and (
+            self.activation_limit is not None
+            or " ".join(self.effect_text.split()).casefold() != _COMMANDER_SPEND_SCRY_OUTPUT
+        ):
+            raise ColorSetManaAbilityError("Commander spend Scry requires its exact any-color ability")
+        if self.uses_commander_identity or self.commander_spend_scry:
             if (
                 query is not None or self.selection is not ColorSetSelection.CHOOSE_ONE
                 or not self.tap_source or self.sacrifice_source or self.life_payment
                 or (dict(self.mana_cost) != _COMMANDER_ENTRY_MANA_COST
-                    if self.commander_entry_counters else any(self.mana_cost.values()))
+                    if self.commander_entry_counters or self.commander_spend_scry else any(self.mana_cost.values()))
                 or self.source_counter_removal_cost is not None
             ):
-                raise ColorSetManaAbilityError("Commander identity mana requires its exact payment and color choice")
+                raise ColorSetManaAbilityError("Commander mana requires its exact payment and color choice")
             return
         if self.relation in {ColorSetRelation.LINKED_EXILE, ColorSetRelation.LINKED_GRAVEYARD_EXILE}:
             self._validate_linked_exile_output()
@@ -466,6 +481,9 @@ class ColorSetActivatedManaAbilitySpec:
 _TEMPLATES: dict[
     str, tuple[ColorSetRelation, ColorSetSelection, ObjectQuerySpec | None]
 ] = {
+    _COMMANDER_SPEND_SCRY_OUTPUT: (
+        ColorSetRelation.ANY_COLOR_COMMANDER_SPEND_SCRY, ColorSetSelection.CHOOSE_ONE, None,
+    ),
     _COMMANDER_IDENTITY_OUTPUT: (
         ColorSetRelation.COMMANDER_IDENTITY, ColorSetSelection.CHOOSE_ONE, None,
     ),
@@ -514,6 +532,7 @@ def compile_color_set_activated_mana_ability(
     effect = " ".join(str(ability.effect_text).split()).casefold()
     commander_type_scry = effect == _COMMANDER_TYPE_SCRY_OUTPUT
     commander_entry_counters = effect == _COMMANDER_ENTRY_COUNTER_OUTPUT
+    paid_commander_output = commander_entry_counters or effect == _COMMANDER_SPEND_SCRY_OUTPUT
     template = _TEMPLATES.get(
         _COMMANDER_IDENTITY_OUTPUT if commander_type_scry or commander_entry_counters else effect
     )
@@ -541,9 +560,9 @@ def compile_color_set_activated_mana_ability(
         or ability.sacrifice_source
         or ability.life_payment
         or (dict(ability.mana) != _COMMANDER_ENTRY_MANA_COST
-            if commander_entry_counters else any(int(ability.mana.get(key, 0)) for key in MANA_COST_KEYS))
-        or ((commander_type_scry or commander_entry_counters) and ability.activation_limit is not None)
-        or (commander_entry_counters and ability.source_counter_removal_cost is not None)
+            if paid_commander_output else any(int(ability.mana.get(key, 0)) for key in MANA_COST_KEYS))
+        or ((commander_type_scry or paid_commander_output) and ability.activation_limit is not None)
+        or (paid_commander_output and ability.source_counter_removal_cost is not None)
     ):
         return None
     relation, selection, query = template
@@ -575,6 +594,8 @@ def color_set_mana_handler_descriptor(
     handler = COMMANDER_IDENTITY_MANA_HANDLER_ID if spec.uses_commander_identity else COLOR_SET_MANA_HANDLER_ID
     if spec.commander_type_scry:
         handler = COMMANDER_TYPE_SCRY_MANA_HANDLER_ID
+    elif spec.commander_spend_scry:
+        handler = COMMANDER_SPEND_SCRY_HANDLER_ID
     elif spec.commander_entry_counters:
         handler = COMMANDER_ENTRY_COUNTER_MANA_HANDLER_ID
     elif spec.relation is ColorSetRelation.LINKED_GRAVEYARD_EXILE:

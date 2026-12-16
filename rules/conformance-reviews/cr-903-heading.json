@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 903 section heading",
+  "cases": [
+    {
+      "rule_id": "903",
+      "rule_text_sha256": "16af7be312e1840be546c1a0a34d965c6a42d0babf44e215a30cec9b114f1974",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_commander_section_heading_and_parent_traces"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The nine-byte title accounts for the entire indexed section heading. It has no independent transition. Each descendant retains its own review and evidence requirements."
+      ]
+    }
+  ]
+}

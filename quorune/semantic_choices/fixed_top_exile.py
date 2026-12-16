@@ -23,6 +23,7 @@ from .elected_nonland_exile import (
     complete_nonland_election, prepare_nonland_election, prepare_nonland_exile_scan,
 )
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
+from ..fixed_top_exile import ANNOUNCED_SUBSET, uses_type_grant
 from ..targeted_exile_land_entry import (
     EXILE_LAND_ENTRY_PAYMENT_FIELD, TARGETED_EXILE_LAND_ENTRY_SCOPE, uses_targeted_exile_land_entry,
 )
@@ -78,9 +79,14 @@ def _prepare_exile(effect, context):
                [{"owner": owner, "identity": identity.to_dict()} for owner, identity in captured])
     intents = ((MoveObjectsSimultaneouslyIntent(context.actor, tuple(refs), ("library",), "exile",
         "Exile the fixed library tops"),) if refs else ())
+    offer = _offer(effect, results)
+    follow = (offer,)
+    if uses_type_grant(effect):
+        follow += (FrozenMap({"op": "grant_cast_permission", "player": context.actor,
+                              "type_exile_receipt": offer}),)
     return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect), preparation_intents=intents,
         auto_continue=AutoContinue(reason="Exile the captured library tops together.",
-            prepend_effects=(_offer(effect, results),)))
+            prepend_effects=follow))
 
 
 def _chosen_impulse_candidates(rows, query):
@@ -91,6 +97,16 @@ def _chosen_impulse_candidates(rows, query):
                 and card.logical_object_id == identity.logical_object_id and card.known_to_actor and not card.token):
             candidates.append((identity, card.printed_name))
     return tuple(candidates)
+
+
+def _uncast_remainder(effect, rows, query):
+    if effect["instruction"]["scope"] != ANNOUNCED_SUBSET:
+        return ()
+    refs = tuple(identity.ref for identity, _ in _chosen_impulse_candidates(rows, query))
+    if not refs:
+        return ()
+    return (MoveObjectsSimultaneouslyIntent(effect["instruction"]["player"], refs, ("exile",),
+            "graveyard", "Put uncast exiled cards into your graveyard", owned_only=True),)
 
 
 def _chosen_impulse_fingerprint(candidates):
@@ -140,7 +156,8 @@ def _prepare_offer(effect, context):
         return prepare_nonland_election(effect, context)
     fields = {"op", "instruction", "results"}
     payment = (EXILE_LAND_ENTRY_PAYMENT_FIELD in effect
-               and uses_targeted_exile_land_entry(effect.get("instruction")))
+               and (uses_targeted_exile_land_entry(effect.get("instruction"))
+                    or uses_type_grant(effect.get("instruction"))))
     rows = fixed_top_exile_result_rows({key: effect[key] for key in fields} if payment else effect)
     if payment and set(effect) != fields | {EXILE_LAND_ENTRY_PAYMENT_FIELD}:
         raise SemanticChoiceError("Exile land-entry payment has a closed continuation shape")
@@ -150,13 +167,14 @@ def _prepare_offer(effect, context):
         return _prepare_chosen_impulse(effect, context, rows)
     if effect["instruction"]["scope"] == LAND_EXILE_RETURN_SCOPE:
         return prepare_land_exile_source_return(effect, context, rows)
-    if effect["instruction"]["scope"] == TARGETED_EXILE_LAND_ENTRY_SCOPE:
+    if effect["instruction"]["scope"] == TARGETED_EXILE_LAND_ENTRY_SCOPE or uses_type_grant(effect["instruction"]):
         return prepare_targeted_exile_land_entry(effect, context)
     options = tuple(context.query.authorized_cast_options())
     play = effect["instruction"]["scope"] in RESOLVING_TOP_PLAY_SCOPES
     if not options:
         reason = "No remaining exiled card can be played." if play else "No remaining exiled card can be cast."
         return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
+            preparation_intents=_uncast_remainder(effect, rows, context.query),
             auto_continue=AutoContinue(reason=reason, prepend_effects=_decline(effect)))
     selection = "play" if play else "cast"
     prompt = f"Choose an exiled card to {selection} now, or finish resolving."
@@ -201,7 +219,8 @@ def _complete_offer(continuation, response, query):
     if election:
         fields.add(ELECTION_FIELD)
     payment = (EXILE_LAND_ENTRY_PAYMENT_FIELD in saved
-               and uses_targeted_exile_land_entry(saved.get("instruction")))
+               and (uses_targeted_exile_land_entry(saved.get("instruction"))
+                    or uses_type_grant(saved.get("instruction"))))
     allowed = fields | ({EXILE_LAND_ENTRY_PAYMENT_FIELD} if payment else set())
     if (set(saved) != allowed | {"_stack_ref", "_options_fingerprint"}
             or saved["_stack_ref"] != continuation.stack_ref):
@@ -216,7 +235,7 @@ def _complete_offer(continuation, response, query):
         return _complete_chosen_impulse(effect, rows, response, query, saved["_options_fingerprint"])
     if scope == LAND_EXILE_RETURN_SCOPE:
         return complete_land_exile_source_return(effect, response, query, saved["_options_fingerprint"])
-    if scope == TARGETED_EXILE_LAND_ENTRY_SCOPE:
+    if scope == TARGETED_EXILE_LAND_ENTRY_SCOPE or uses_type_grant(effect["instruction"]):
         return complete_targeted_exile_land_entry(
             effect, response, query, stack_ref=continuation.stack_ref, fingerprint=saved["_options_fingerprint"],
         )
@@ -233,7 +252,8 @@ def _complete_offer(continuation, response, query):
         if cast is None or isinstance(cast, Mapping):
             cast = {**(cast or {}), **submitted} or None
     if choice == "decline" and cast is None:
-        return SemanticChoiceCompletion(prepend_effects=_decline(effect))
+        return SemanticChoiceCompletion(intents=_uncast_remainder(effect, rows, query),
+                                        prepend_effects=_decline(effect))
     selection = "play" if scope in RESOLVING_TOP_PLAY_SCOPES else "cast"
     if choice != selection or (cast is not None and not isinstance(cast, Mapping)):
         raise SemanticChoiceError(f"Choose one authorized {selection} or finish resolving")
@@ -260,6 +280,7 @@ def _complete_offer(continuation, response, query):
         follow = (FrozenMap(next_offer),) if next_offer else ()
     else:
         follow = (_offer(effect["instruction"], remaining),) if remaining and scope in {
+            ANNOUNCED_SUBSET,
             "each_library", EACH_NONLAND_EXILE_CAST_SCOPE, *RESOLVING_TOP_PLAY_SCOPES, TOTAL_MANA_EXILE_SCOPE,
         } else ()
     return SemanticChoiceCompletion(intents=(intent,), prepend_effects=follow)

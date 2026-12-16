@@ -6,6 +6,7 @@ import {BasicShadowMap,PCFShadowMap,PerspectiveCamera,Texture} from "three";
 import {fieldOfView,perspectiveDistance,pitch,rectCenter,screenToWorld,tableSurface,type BoardLayout} from "./scene/boardLayout";
 import {useWorldFloor,type LifeRef} from "./scene/useWorldFloor";
 import {Daylight,Terrain} from "./scene/atlas/Terrain";
+import {LivingStage} from "./scene/atlas/LivingStage";
 import {RelicStage} from "./scene/atlas/RelicStage";
 import type {World} from "./scene/worlds";
 import styles from "./finale.module.css";
@@ -58,6 +59,7 @@ function LastLight({world,motion}:Props){
       <Terrain width={rect.width} depth={depth} center={center} world={world} texture={floor.image}
         cloth={blank} compile={floor.compile} ready={painted} light={floor.light}/>
       {motion&&<ShoulderLife world={world} size={size} perspective enabled victory/>}
+      <LivingStage key={world} world={world} layout={empty} size={size} enabled={motion} perspective/>
       <RelicStage world={world} layout={empty} size={size} perspective enabled={motion}/>
     </>}
   </>;

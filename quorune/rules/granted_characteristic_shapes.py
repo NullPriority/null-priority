@@ -56,6 +56,9 @@ def _fixed_public_state_child_is_closed(descriptor):
     node = FixedPublicStateCharacteristicsHandler().validate(descriptor)
     if node.target_kind != 'source' or node.fragments:
         return False
+    if node.source_condition.kind is FixedPublicStateConditionKind.CONTROLLER_TURN:
+        from .temporary_land_forms import strike_descriptor
+        return strike_descriptor(descriptor)
     if node.source_condition.kind is FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY:
         return _untapped_source_hexproof_is_closed(node)
 

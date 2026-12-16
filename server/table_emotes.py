@@ -51,7 +51,7 @@ class _EmotePost(StrictModel):
     preset: EmotePreset
 
 
-Figure = Literal["keeper", "rook", "golem", "goblin", "elf", "hart", "moth", "drake", "ram", "owl", "lynx", "fox", "sprout"]
+Figure = Literal["keeper", "rook", "golem", "goblin", "elf", "hart", "moth", "drake", "ram", "owl", "lynx", "fox", "sprout", "orrery"]
 
 
 class _FigurePost(StrictModel):

@@ -1,4 +1,4 @@
-import { Fragment, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { api, type CatalogDeckCard, type DeckBoard, type DeckCardSummary, type DeckPrinting, type DeckPrintingPage, type DeckTokenResult, type EditableDeckEntry } from "./api";
 import { cardImageUrl, printingLabel } from "./CardSurface";
 import { DECK_ARTWORK_PANEL, type DeckArtworkRow } from "./deckArtworkWorkspace";
@@ -121,9 +121,10 @@ function tokenOracle(entry: EditableDeckEntry, artwork?: DeckArtworkRow): string
 }
 
 export function DeckEditor({
-  entries: savedEntries, cardRefs, cardDetails, onChange, onDiscover, rowArtwork, onArtwork, onSelectArtwork, artworkPending = false, rulesReviewRows, rulesFocus, onRulesFocused,
+  overview, entries: savedEntries, cardRefs, cardDetails, onChange, onDiscover, rowArtwork, onArtwork, onSelectArtwork, artworkPending = false, rulesReviewRows, rulesFocus, onRulesFocused,
   browseControls = false, deckFormat, selectionStorageKey, sharedArtwork, sharedArtworkCache, reviewTags, onSuggestReplacement, practiceCatalog,
 }: {
+  overview?: ReactNode;
   entries: EditableDeckEntry[];
   cardRefs: Record<string, string>;
   cardDetails?: Record<string, DeckCardSummary>;
@@ -145,6 +146,8 @@ export function DeckEditor({
   rulesFocus?: { index: number };
   onRulesFocused?: () => void;
 }) {
+  const [showOverview, setShowOverview] = useState(false);
+  const inspector = useRef<HTMLElement>(null);
   const [restoredIndex] = useState(() => restoreSelectedRow(selectionStorageKey, savedEntries));
   const [selectedIndex, setSelectedIndex] = useState(restoredIndex ?? 0);
   const [rememberSelection, setRememberSelection] = useState(restoredIndex !== undefined);
@@ -408,6 +411,7 @@ export function DeckEditor({
   }
 
   function select(index: number) {
+    setShowOverview(false);
     if (index !== selected) setOriginalPreview(false);
     const value = entries[index];
     if (value) warmPreview(value, index);
@@ -508,12 +512,16 @@ export function DeckEditor({
       event.currentTarget.querySelector<HTMLInputElement>("[data-deck-catalog-search]")?.focus();
       return;
     }
-    if (key === "p" && onChange) {
-      event.currentTarget.querySelector<HTMLButtonElement>(".deck-gallery-open:not(:disabled)")?.click();
-      return;
-    }
-    if (key === "q" && onChange) {
-      event.currentTarget.querySelector<HTMLInputElement>("[data-deck-quantity]")?.focus();
+    if (onChange && (key === "p" || key === "q")) {
+      const scope = event.currentTarget;
+      const openControl = () => {
+        if (key === "p") scope.querySelector<HTMLButtonElement>(".deck-gallery-open:not(:disabled)")?.click();
+        else scope.querySelector<HTMLInputElement>("[data-deck-quantity]")?.focus();
+      };
+      if (overview && showOverview) {
+        setShowOverview(false);
+        window.requestAnimationFrame(openControl);
+      } else openControl();
       return;
     }
     const row = target.closest<HTMLButtonElement>("[data-deck-entry]");
@@ -630,6 +638,12 @@ export function DeckEditor({
             onClick={() => setDisplay("compact")}>Compact</button>}
           <button type="button" className="secondary-button" aria-pressed={artworkGrid} onClick={() => setDisplay("art")}>Card grid</button>
         </div>
+        {overview && <div className="deck-inspector-tabs" role="group" aria-label="Details panel">
+          <button type="button" className="secondary-button" aria-pressed={!showOverview}
+            onClick={() => setShowOverview(false)}>Selected card</button>
+          <button type="button" className="secondary-button" aria-pressed={showOverview}
+            onClick={() => setShowOverview(true)}>Deck overview</button>
+        </div>}
         {tagGroups.size > 0 && <label className="deck-editor-group-tags"><input type="checkbox" checked={groupTags}
           onChange={(event) => setGroupTags(event.target.checked)} />Group by tags</label>}
         {starts && starts.size > 1 && <select className="deck-type-jump" aria-label="Jump to card type" value=""
@@ -691,7 +705,12 @@ export function DeckEditor({
                   if (currentTarget.matches(":hover")) rowHover.show(clientX, clientY, original);
                 });
               }} onPointerMove={event => rowHover.move(event.clientX, event.clientY)} onPointerLeave={rowHover.hide}
-              onFocus={() => warmPreview(value, index)} onClick={() => select(index)}>
+              onFocus={() => warmPreview(value, index)} onClick={() => {
+                select(index);
+                if (overview && window.matchMedia("(max-width: 48rem)").matches) {
+                  window.requestAnimationFrame(() => inspector.current?.focus());
+                }
+              }}>
               {(artworkGrid || (workspace && display === "list")) && <div className="deck-editor-tile-art" aria-hidden="true" data-custom-art={Boolean(custom) || undefined}>
                 <DeckCardArtwork source={custom} label={value.name} cache={artworkCache} pending={artworkPending} lazy fallback={tileArt &&
                   <img key={tileArt} src={tileArt} alt="" loading="lazy" decoding="async"
@@ -723,7 +742,7 @@ export function DeckEditor({
                 && <ManaText text={details[value.name].mana_cost} className="mana-cost" />}
             </button>
             {onChange && onDiscover && !value.token_oracle_id && <div className="workspace-row-actions">
-              {artwork && onArtwork && <button type="button" className="secondary-button workspace-row-artwork"
+              {!overview && artwork && onArtwork && <button type="button" className="secondary-button workspace-row-artwork"
                 data-deck-artwork-oracle={artwork.oracle} aria-label={"Artwork for " + value.name} aria-controls={DECK_ARTWORK_PANEL} onClick={() => {
                   select(index);
                   onArtwork(artwork.oracle);
@@ -757,7 +776,11 @@ export function DeckEditor({
         {visibleBoards.includes("tokens") && related.data.unresolved.length > 0
           && <p>Unresolved token variants: {related.data.unresolved.join(", ")}.</p>}
       </div>
-      {entry && <section className="deck-entry-editor" aria-label="Selected card">
+      {overview && showOverview ? overview : <>
+      {entry && <section ref={inspector} tabIndex={overview ? -1 : undefined} className="deck-entry-editor" aria-label="Selected card">
+        {overview && <button className="deck-back-to-list quiet-button" type="button" onClick={() => {
+          entryList.current?.querySelector<HTMLButtonElement>(`[data-deck-entry="${selected}"]`)?.focus();
+        }}>Back to cards</button>}
         {!practiceCatalog && <div className="deck-editor-printing">
           <div className="deck-editor-art">
             <DeckCardArtwork source={originalPreview ? undefined : activeCustomArt} label={entry.name}
@@ -779,9 +802,10 @@ export function DeckEditor({
               <button type="button" className="secondary-button" onClick={() => change({})}>Add token to deck</button>}
             {onChange && tokenOracleId && !automaticTokens.includes(entry) && !activeArtworkRow &&
               <small>Save this token with the deck to manage custom artwork.</small>}
-            {onArtwork && tokenOracleId && activeArtworkRow && <button type="button" className="secondary-button"
-              data-deck-artwork-oracle={activeArtworkRow.oracle} aria-controls={DECK_ARTWORK_PANEL}
-              onClick={() => onArtwork(activeArtworkRow.oracle)}>Manage token artwork</button>}
+            {onArtwork && (tokenOracleId || overview) && activeArtworkRow && <button type="button" className="secondary-button"
+              data-deck-artwork-oracle={activeArtworkRow.oracle}
+              aria-label={tokenOracleId ? "Manage token artwork" : "Artwork for " + entry.name}
+              onClick={() => onArtwork(activeArtworkRow.oracle)}>{tokenOracleId ? "Manage token artwork" : "Edit artwork"}</button>}
             {onChange && entry.board === "tokens" && !automaticTokens.includes(entry) && tokenOracleId &&
               <button type="button" className="link-button" onClick={() => removeAt(selected)}>Remove saved token</button>}
             <strong>{activeCustomArt && !originalPreview
@@ -847,6 +871,7 @@ export function DeckEditor({
       {!entry && listing.length > 0 && <div className="deck-entry-editor" role="status">
         {onChange ? "Select a visible card to edit." : "Select a card to view its printing."}
       </div>}
+      </>}
     </div>
   </section>;
 }

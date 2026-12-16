@@ -1,4 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { ArtworkUpload } from "./ArtworkUpload";
+import { DeckTabs } from "./DeckTabs";
+import { ArtworkRenderTime } from "./ArtworkRenderTime";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import type { LobbyNavigationGuard } from "./lobbyRoutes";
 import { ApiError, request } from "./api";
 import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
 import { ArtworkDirectionEditor, ThemeBriefFields, themeWithinLimit } from "./ArtworkDirectionEditor";
@@ -6,7 +10,7 @@ import { ArtworkThemeGuide } from "./ArtworkThemeGuide";
 import { ArtworkTemplateLab } from "./ArtworkTemplateLab";
 import { ArtworkBaseControls, ArtworkSourceImage, useStudioBaseSource } from "./ArtworkBaseSource";
 import { ArtworkRailWorkbench } from "./ArtworkRailWorkbench";
-import { artworkSubmissionId, submitArtworkGeneration, transientArtworkError } from "./artworkGeneration";
+import { type ArtworkGenerationStatus, artworkSubmissionId, submitArtworkGeneration, transientArtworkError } from "./artworkGeneration";
 import { ArtworkDeckRun, ArtworkRecipeShelf, useArtworkRecipeLibrary } from "./ArtworkRecipeShelf";
 import { applyArtworkIngredient, artworkUsesIntegratedLettering, combineArtworkBrief, emptyArtworkRecipe, readArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
 import { cardImageUrl } from "./CardSurface";
@@ -26,7 +30,7 @@ import "./deck-artwork.css";
 
 type ArtworkInput = ArtworkKind | "yugioh_overart";
 type ArtworkEdit = ArtworkKind | "text_free_backing" | "yugioh_overart_blank";
-type GenerationState = { status: Candidate["status"]; failure?: string; editable_draft?: boolean; layer_proofs?: number };
+type GenerationState = ArtworkGenerationStatus;
 const generationErrors: Record<string, string> = {
   original_printing_unavailable: "The original printing could not be loaded. Retry or turn off the printing reference and generate again.",
   text_check_failed: "The complete card failed its layout or text check. Retry the candidate or adjust its art direction.",
@@ -150,19 +154,28 @@ function OriginalCardPrinting({ name, face, oracle, printing }: {
       <div className="artwork-studio-original artwork-studio-original-unavailable">{name} · Image unavailable</div>}
   </div>;
 }
-export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRows, onBackToRow }: {
+export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRows, navigationGuard }: {
+  navigationGuard: RefObject<LobbyNavigationGuard | null>;
   deckId: string;
   deckName: string;
   savedPublic: boolean;
   focusedOracle?: string;
   onRows: (rows: DeckArtworkRows) => void;
-  onBackToRow: () => void;
 }) {
   const path = artworkPath(deckId);
   const [data, setData] = useState<ArtworkWorkspace>();
   const library = useArtworkRecipeLibrary(path, data?.deck_revision);
-  const [studioPage, setStudioPage] = useState<"cards" | "runs" | "advanced">("cards");
+  const [unimportedCrop, setUnimportedCrop] = useState(false);
+  useEffect(() => {
+    if (!unimportedCrop) return;
+    navigationGuard.current = leave => {
+      if (window.confirm("Leave artwork and discard your unimported crop?")) leave();
+    };
+    return () => { navigationGuard.current = null; };
+  }, [navigationGuard, unimportedCrop]);
+  const [studioPage, setStudioPage] = useState<"cards" | "runs" | "advanced" | "upload">("cards");
   const [unapplied, setUnapplied] = useState(0);
+  const [designOracle, setDesignOracle] = useState<string>();
   const [runRecipe, setRunRecipe] = useState({ brief: "", name: "Studio recipe" });
   const [deckRunDraft, setDeckRunDraft] = useState<{ oracle: string; face: number; candidate: string }>();
   const [unavailable, setUnavailable] = useState(false);
@@ -229,6 +242,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
   const revealDraft = useRef(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [renderState, setRenderState] = useState<GenerationState>();
   const [generating, setGenerating] = useState<ArtworkKind | "feedback" | "overart_blank">();
   const [layerSteps, setLayerSteps] = useState(0);
   const generationPoll = useRef<AbortController | undefined>(undefined);
@@ -554,6 +568,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
     const signal = expected.signal;
     let current = state;
     while (current.status === "pending" && !signal?.aborted) {
+      setRenderState(current);
       await new Promise((resolve) => window.setTimeout(resolve, 1900));
       if (signal?.aborted) return false;
       try {
@@ -616,6 +631,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
         throw caught;
       } finally {
         if (generationPoll.current === controller) generationPoll.current = undefined;
+        setRenderState(undefined);
         setGenerating(undefined);
       }
     });
@@ -693,6 +709,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
         if (!controller.signal.aborted) throw caught;
       } finally {
         if (generationPoll.current === controller) generationPoll.current = undefined;
+        setRenderState(undefined);
         setGenerating(undefined);
       }
     });
@@ -1069,26 +1086,42 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
       </div>}
     </figure>);
 
-  return <section id={DECK_ARTWORK_PANEL} className="deck-artwork" data-testid="deck-artwork" aria-labelledby="deck-artwork-title">
-    <h2 ref={summary} id="deck-artwork-title" tabIndex={-1}>Alternate artwork</h2>
-    <nav aria-label="Artwork workspace" className="artwork-workbench-nav">
-      <button type="button" className="secondary-button" aria-pressed={studioPage === "cards"} onClick={() => setStudioPage("cards")}>Card workspace</button>
-      <button type="button" className="secondary-button" aria-pressed={studioPage === "runs"} onClick={() => setStudioPage("runs")}>Deck runs</button>
-      <button type="button" className="secondary-button" aria-pressed={studioPage === "advanced"} onClick={() => setStudioPage("advanced")}>Advanced tools</button>
-    </nav>
-    <div className="artwork-workbench-return">
-      <button type="button" className="secondary-button" onClick={onBackToRow}>← Return to {deckName}</button>
-      {unapplied > 0 && <span role="status">{unapplied} unapplied {unapplied === 1 ? "draft" : "drafts"}. Your drafts will be here when you return.</span>}
+  return <section id={DECK_ARTWORK_PANEL} data-artwork-view={studioPage} className="deck-artwork" data-testid="deck-artwork" aria-labelledby="deck-artwork-title">
+    <h2 ref={summary} className="studio-sr" id="deck-artwork-title" tabIndex={-1}>Alternate artwork</h2>
+    <div className="studio-heading">
+      <DeckTabs id={deckId} name={deckName} artwork />
+      <nav aria-label="Artwork workspace" className="artwork-workbench-nav">
+        {([["cards", "Design cards"], ["upload", "Upload art"], ["runs", "Batch generation"], ["advanced", "Edit & publish"]] as const)
+          .map(([key, title]) => <button key={key} type="button" className="secondary-button" aria-pressed={studioPage === key}
+            onClick={() => {
+              if (key !== studioPage && (!unimportedCrop || window.confirm("Discard your unimported crop?"))) setStudioPage(key);
+            }}>{title}{key === "runs" && library.run?.active ? " · " + ((library.run.counts.working ?? 0) + (library.run.counts.waiting ?? 0)) + " left" : ""}</button>)}
+      </nav>
     </div>
+    {unapplied > 0 && <small role="status">{unapplied} unapplied {unapplied === 1 ? "draft" : "drafts"} saved here</small>}
     {!data && !error && <p role="status">Loading artwork…</p>}
     {error && <p role="alert" className="error-banner">{error}</p>}
     {data && <>
+      {studioPage === "upload" && <ArtworkUpload cards={data.cards} onDirty={setUnimportedCrop} initialOracle={designOracle ?? focusedOracle ?? oracle} busy={busy}
+        onImport={(id, index, png) => run(async () => {
+          const target = data.cards.find(item => item.oracle === id);
+          if (!target) throw new Error("Select a card from this deck.");
+          const { candidate, face: imported = index } = await write<{ candidate: string; face?: number }>("/candidates/import", "POST", {
+            oracle: id, face: index, png, kind: "illustration", display_name: null,
+          });
+          setOracle(id);
+          setFace(imported);
+          setKind("illustration");
+          setPreview(undefined);
+          setStudioPage("advanced");
+          await readPreview("/candidates/" + candidate + "/image", { oracle: id, face: imported, name: target.faces[imported], candidate });
+        })} />}
       {studioPage === "cards" && <ArtworkRailWorkbench key={data.deck_revision} path={path} workspace={data} focusedOracle={focusedOracle}
           ingredients={library.data.ingredients} saveIngredient={library.saveIngredient}
           onUnsaved={setUnapplied} deckRunDraft={deckRunDraft}
           onDeckRunDraftOpened={() => setDeckRunDraft(undefined)}
           refresh={async () => updateWorkspace(await request<ArtworkWorkspace>(path, { cache: "no-store" }))}
-          onRecipe={(brief, name) => setRunRecipe({ brief, name })}
+          onRecipe={(brief, name, id) => { setDesignOracle(id); setRunRecipe({ brief, name }); }}
           onGenerateAll={async (brief, name, sources) => {
             setRunRecipe({ brief, name });
             if (await library.queueMissing(brief, sources)) setStudioPage("runs");
@@ -1105,11 +1138,15 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
             }), false);
           }} />}
       {studioPage === "runs" && <ArtworkDeckRun library={library} cards={data.cards} recipe={runRecipe.brief}
-        name={runRecipe.name} onDraft={(draftOracle, draftFace, candidate) => {
+        name={runRecipe.name} onChooseTemplate={() => setStudioPage("cards")} onDraft={(draftOracle, draftFace, candidate) => {
           setDeckRunDraft({ oracle: draftOracle, face: draftFace, candidate });
           setStudioPage("cards");
         }} />}
       {studioPage === "advanced" && <>
+      <div className="workbench-toolbar studio-advanced-nav">
+        <strong>{deckName} · {data.publication?.deck_public ? "Public deck" : "Private deck"}</strong>
+        <button type="button" className="quiet-button" onClick={() => document.getElementById("deck-artwork-revisions")?.focus()}>Revisions & sharing ↓</button>
+      </div>
       {showSelectedAbove && <section className="deck-artwork-group" aria-label="Selected artwork">
         <h3>{preview?.card.display_name ?? "Selected artwork"}</h3>
         {selected && <p>Artwork revision: {selected.name}</p>}
@@ -1148,7 +1185,10 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
           aria-label="Source and draft">
           <ArtworkSourceImage src={base.image} name={card.name} label={base.label} />
           <div><strong>Draft artwork</strong><div className="artwork-studio-original artwork-studio-original-unavailable">
-            {generating ? "Rendering the new draft…" : "Choose a recipe and generate a draft."}
+            {!generating ? "Choose a recipe and generate a draft." : !renderState ? "Submitting…"
+              : renderState.queue_state === "queued" ? "Queued…"
+              : <ArtworkRenderTime name={card.faces[face] ?? card.name}
+                  started={renderState.started_at === undefined ? undefined : renderState.started_at * 1000} />}
           </div></div>
         </div>}
       <section aria-label="Artwork candidates" className="deck-artwork-group">
@@ -1257,7 +1297,6 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
             })}>
             {codexProvider ? "Generate with Codex" : "Generate with API credits"}
           </button>}
-          {generating && <span role="status">Rendering draft…</span>}
         </div>
         {!overartImport && <ArtworkRecipeShelf library={library} brief={recipeBrief} onUse={useStudioRecipe}
           onIngredient={useIngredient} readPng={readIllustration} referencePng={base.readReference}
@@ -1453,7 +1492,8 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
           onChange={(event) => setPublishSelection(event.target.checked)} /> Share newly selected artwork on this public deck
       </label>}
       <section className="deck-artwork-group" aria-label="Artwork revisions">
-        <h3>Artwork revisions</h3>
+        <h3 tabIndex={-1} id="deck-artwork-revisions">Artwork revisions</h3>
+        <p>{deckName} · {data.publication?.deck_public ? (sharingArtwork ? "Artwork shared on this public deck" : "Public deck · Artwork private") : "Private deck"}</p>
         {approved.map((row) => <label key={row.id} className="deck-artwork-check">
           <input type="checkbox" checked={checked.includes(row.id)} disabled={busy}
             onChange={(event) => {

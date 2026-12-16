@@ -50,6 +50,11 @@ def resolution_quantity(value: str, *, source_name: str, complete_value: bool = 
             return None
     text = native_live_battlefield_quantity_text(value, complete_value, re)
     mode = native_live_battlefield_quantity_alias(text, re) if text is not None else None
+    if mode == "fewer-creatures":
+        from ..live_battlefield_quantity_model import CREATURE_MEMBERS, FEWER_CREATURES_VERSION
+
+        return LiveBattlefieldQuantitySpec("source_opponents", CREATURE_MEMBERS,
+                                           schema_version=FEWER_CREATURES_VERSION)
     if mode == "controlled-nontoken-entrants":
         from ..live_battlefield_quantity_model import CONTROLLED_NONTOKEN_ENTRANTS_QUERY, CONTROLLED_NONTOKEN_ENTRANTS_VERSION
 

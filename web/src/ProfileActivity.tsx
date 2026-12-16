@@ -38,7 +38,8 @@ const sections = [
   ] },
 ];
 
-export function ProfileActivityView({ activity, checking, onCheckMore }: {
+export function ProfileActivityView({ activity, checking, onCheckMore, collapsible = false }: {
+  collapsible?: boolean;
   activity: ProfileActivity;
   checking?: boolean;
   onCheckMore?: () => void;
@@ -61,12 +62,12 @@ export function ProfileActivityView({ activity, checking, onCheckMore }: {
         </>}
       </div>
     </section>
-    <section className="profile-activity" aria-labelledby="profile-activity-title">
-      <h3 id="profile-activity-title">Recorded activity</h3>
-      <p>{number.format(analyzed_games)} completed {analyzed_games === 1 ? "game" : "games"} analyzed
+    <details className="profile-activity" open={!collapsible}>
+      <summary><span>Recorded activity</span>
+      <small>{number.format(analyzed_games)} completed {analyzed_games === 1 ? "game" : "games"} analyzed
         {pending_games > 0 && " · " + number.format(pending_games) + " pending"}
         {unavailable_games > 0 && " · " + number.format(unavailable_games) + " unavailable"}
-      </p>
+      </small></summary>
       {analyzed_games > 0 && <p>Available totals depend on the details in each analyzed game. Battle damage is listed separately.</p>}
       {analyzed_games === 0 ? <p>Activity appears after a completed game is analyzed.</p> : <div className="profile-stat-groups">
         {sections.map(({ title, stats }) => {
@@ -83,6 +84,6 @@ export function ProfileActivityView({ activity, checking, onCheckMore }: {
       {pending_games > 0 && onCheckMore && <button type="button" className="secondary-button" disabled={checking} onClick={onCheckMore}>
         {checking ? "Refreshing activity…" : "Refresh activity"}
       </button>}
-    </section>
+    </details>
   </>;
 }

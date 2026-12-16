@@ -1,8 +1,17 @@
 """Commit a choice-owned public zone movement through the existing rules owner."""
 
+from dataclasses import dataclass
+
 from ..errors import GameRuleError
-from ..public_zone_moves import PublicZoneMoveError, resolve_public_zone_move_set
-from ..replacement.immutable import thaw_value
+from ..public_zone_moves import (
+    OWNER_BOTTOM_CAPABILITY, OWNER_BOTTOM_OPERATION, owner_bottom_effect,
+    PublicZoneMoveError, resolve_public_zone_move_set,
+)
+from ..replacement.immutable import FrozenMap, thaw_value
+from .model import (
+    AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
+    SemanticChoicePreparation, SemanticChoiceRequest,
+)
 
 
 def commit_public_zone_move_intent(host, intent):
@@ -52,3 +61,105 @@ def commit_single_zone_move(host, card, intent, *, types, tapped, selections, pr
         **options,
     )
     return card.ref
+
+
+def _bottom_stage(query, stack_ref, controller, effect):
+    from _quorune_rules_native import owner_bottom_batch
+
+    parent = query.stack_object(stack_ref)
+    if parent is None or parent.controller != controller or parent.targets:
+        raise SemanticChoiceError("Expected the original untargeted spell")
+    cards = tuple(row for row in query.objects(zones=("battlefield",)) if "creature" in row.types)
+    rows = [(row.owner, row.ref, row.token) for row in cards]
+    pins = [(row.ref, row.logical_object_id, row.owner, row.token) for row in cards]
+    answers = effect.get("orders", ())
+    try:
+        pending, order = owner_bottom_batch(tuple(query.apnap_order), rows, answers)
+    except (TypeError, ValueError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    state = FrozenMap({**owner_bottom_effect(), "stack": stack_ref, "pins": pins,
+                       "seats": tuple(query.apnap_order), "orders": answers,
+                       "player": pending[0][0] if pending else controller})
+    if (type(effect.get("schema_version")) is not int
+            or FrozenMap(effect) not in (FrozenMap(owner_bottom_effect()), state)):
+        raise SemanticChoiceError("The original battlefield group or ordering seat changed")
+    return parent, cards, pending, order, state
+
+
+def _bottom_intents(parent, cards, order):
+    from ..library_order_model import BattlefieldBottomOrder
+    from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
+
+    if not cards:
+        return ()
+    return (MoveObjectsSimultaneouslyIntent(
+        actor=parent.controller, object_refs=tuple(row.ref for row in cards),
+        expected_zones=("battlefield",), destination="library", reason=parent.label,
+        library_order=BattlefieldBottomOrder(parent.controller, "bottom", tuple(order)),
+    ),)
+
+
+@dataclass(frozen=True, slots=True)
+class OwnerBottomChoiceHandler:
+    operation: str = OWNER_BOTTOM_OPERATION
+    handler_id: str = "choice.zone.owner-bottom-batch.v1"
+    schema_version: int = 1
+    rule_references: tuple[str, ...] = ("400.3", "400.7", "401.4", "608.2c")
+    capability_dependencies: tuple[str, ...] = (
+        OWNER_BOTTOM_CAPABILITY, "zone.change.destination_replacement", "zone.move.fixed_public_set",
+    )
+    continuation_fields: tuple[str, ...] = ("op", "schema_version", "stack", "pins", "seats", "orders", "player")
+    private_data: tuple[str, ...] = ("owners' library orders",)
+    projected_fields: tuple[str, ...] = ("prompt", "objects", "legal_actions.choice_schema")
+    mutation_path: tuple[str, ...] = ("MoveObjectsSimultaneouslyIntent", "ZoneTransitionOwner.move_cards_simultaneously")
+    replay_fixture: str = "battlefield-owner-bottom"
+    test_modules: tuple[str, ...] = ("tests.test_owner_bottom_batch",)
+
+    def prepare(self, effect, context):
+        parent, cards, pending, order, state = _bottom_stage(
+            context.query, context.stack_ref, context.stack_controller, effect,
+        )
+        if not pending:
+            return SemanticChoicePreparation(
+                None, state, preparation_intents=_bottom_intents(parent, cards, order),
+                auto_continue=AutoContinue(reason="No private permutation needed"),
+            )
+        seat, refs = pending[0]
+        if seat != context.actor:
+            if dict(effect) != owner_bottom_effect():
+                raise SemanticChoiceError("Only the current owner may choose")
+            return SemanticChoicePreparation(None, state, auto_continue=AutoContinue(
+                reason="Ask the first affected library owner", prepend_effects=(state,),
+            ))
+        return SemanticChoicePreparation(SemanticChoiceRequest(
+            prompt="Order your cards from the bottom of your library upward.",
+            choice=OrderingChoice("cards", tuple(refs), visibility="actor_private",
+                                  schema_extras=FrozenMap({"order": "bottom_to_top"})),
+            public_context=FrozenMap({"stack": parent.ref, "operation": self.operation,
+                "objects": [{"id": row.ref, "name": row.printed_name if row.known_to_actor else "Face-down card"}
+                            for row in cards if row.ref in refs]}),
+        ), state)
+
+    def complete(self, continuation, response, query):
+        from _quorune_rules_native import owner_bottom_batch
+
+        effect = continuation.effect
+        parent, cards, pending, _, state = _bottom_stage(
+            query, continuation.stack_ref, continuation.semantic_frame.controller, effect,
+        )
+        if (not pending or state != effect or set(response) - {"action", "action_id", "choice_schema"} != {"cards"}
+                or response.get("action", "choose") != "choose" or response.get("action_id", "choose") != "choose"
+                or not isinstance(response["cards"], (tuple, list))):
+            raise SemanticChoiceError("Expected the current owner's exact ordering response")
+        answers = (*state["orders"], tuple(response["cards"]))
+        try:
+            remaining, order = owner_bottom_batch(
+                tuple(query.apnap_order), [(row.owner, row.ref, row.token) for row in cards], answers,
+            )
+        except (TypeError, ValueError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        if remaining:
+            return SemanticChoiceCompletion(repeat_effect=FrozenMap({
+                **state, "orders": answers, "player": remaining[0][0],
+            }))
+        return SemanticChoiceCompletion(intents=_bottom_intents(parent, cards, order))

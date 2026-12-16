@@ -484,6 +484,12 @@ def resolve_linked_exile_return(
 
 def _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_entry, phase, reason, spec, subtype_counter):
     item = _source_item(host, effect)
+    if spec.timing == "opponent_monarch":
+        if (binding_id != "blink:opponent-monarch" or item.kind != "triggered_ability"
+                or actor != item.controller or actor not in host.active_seats
+                or phase == "exile" and (item.context.get("targets_revalidated") is not True
+                    or len(item.targets) != 1 or tuple(effect["cards"] or ()) != tuple(item.targets))):
+            raise GameRuleError("Monarch exile requires its original revalidated opposing creature")
     library_top = spec.schema_version == CONTROLLER_LIBRARY_TOP_HAND_VERSION
     from .rules.linked_return_subtype_draw import (
         record_linked_subtype_draw_arrivals, require_linked_subtype_draw_source, uses_linked_subtype_draw,
@@ -566,7 +572,12 @@ def _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_ent
     if not isinstance(binding, Mapping) or set(binding) != expected_fields or binding["spec"] != spec.to_dict() or binding["completed"] is not False:
         raise GameRuleError("Linked return continuation changed or already completed")
     objects = binding["objects"]
-    if spec.timing == 'source_departure':
+    if spec.timing == "opponent_monarch":
+        from .rules.monarch_transition import retain_monarch_exile
+
+        retain_monarch_exile(host, actor, objects)
+        result = []
+    elif spec.timing == 'source_departure':
         from .conditional_exile_return import retain_or_return_conditional_exile
         result=retain_or_return_conditional_exile(host,item,binding_id,objects,effect,selected_scope=selected_scope)
     elif combined_entry:

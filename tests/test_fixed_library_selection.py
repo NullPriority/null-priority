@@ -653,6 +653,51 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
         engine.state.players[seat].zones["battlefield"].append(card.object_id)
         return card
 
+    def test_private_hand_top_order_and_rollback(self):
+        for count, text in (
+            (3, "Look at the top three cards of your library. Put one of those cards into your hand, one on top of your library, and one on the bottom of your library."),
+            (5, "Look at the top five cards of your library. Put one of them into your hand and the rest on top of your library in any order."),
+        ):
+            with self.subTest(count=count):
+                self.assertIsNone(fixed_library_selection_effect_template(text.replace("your hand", "exile")))
+                session = self.session(401490 + count)
+                state = session.engine.state
+                library = state.players["A"].zones["library"]
+                untouched = list(library[:-count])
+                looked = self.begin(session, text)
+                ids = {card.ref: card.object_id for card in state.cards.values()}
+                rest = list(reversed(looked[1:]))
+                before = authoritative_state_hash(state)
+                bad = session.act("pilot:A", {"action_id": "choose", "cards": {
+                    "hand": [looked[0]], "remainder": [looked[0], *rest[1:]],
+                }})
+                self.assertFalse(bad.ok)
+                self.assertEqual(before, authoritative_state_hash(session.engine.state))
+                session.initial_checkpoint = checkpoint_envelope(session.engine.state)
+                accepted = session.act("pilot:A", {"action_id": "choose", "cards": {
+                    "hand": [looked[0]], "remainder": rest,
+                }})
+                self.assertTrue(accepted.ok, accepted.summary)
+                zones = session.engine.state.players["A"].zones
+                self.assertIn(ids[looked[0]], zones["hand"])
+                expected = ([ids[rest[1]], *untouched, ids[rest[0]]] if count == 3
+                            else [*untouched, *(ids[ref] for ref in reversed(rest))])
+                self.assertEqual(expected, zones["library"])
+                with tempfile.TemporaryDirectory() as temporary:
+                    record = Path(temporary) / "hand-top"
+                    session.save(record)
+                    replay = replay_record(record, self.db, verify=True)
+                self.assertTrue(replay["ok"], replay)
+                self.assertEqual(authoritative_state_hash(session.engine.state), replay["final_state_hash"])
+
+    def test_private_hand_top_short_prefix(self):
+        from quorune.native_rules import native
+        self.assertEqual([0, 0, 1, 1], [
+            native.private_hand_top_count("library_top_then_bottom", n, min(n, 1)) for n in range(4)
+        ])
+        self.assertIsNone(native.private_hand_top_count("library_top_then_bottom", 4, 1))
+        self.assertIsNone(native.private_hand_top_count("library_top", 3, 0))
+
     def test_selected_cards_and_remainder_commit_in_printed_destinations(self):
         session = self.session(401401)
         engine = session.engine

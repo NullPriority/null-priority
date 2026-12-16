@@ -25,23 +25,26 @@ ARTWORK_DIRECTION_PRIORITY = (
 
 _DISTANCES = {
     "restyle": (
-        "Retain the source scene and broad composition if an image is supplied. Repaint the subject and "
-        "setting in the recipe's medium, palette and lighting across the entire illustration."
+        "Retain the source scene and broad composition if an image is supplied. Keep the same viewpoint, "
+        "crop, silhouette, pose and placement of landmarks. Repaint the subject and setting in the recipe's "
+        "medium, palette and lighting across the entire illustration."
     ),
     "recompose": (
-        "Use a supplied image only to identify recognizable subject features. Change the viewpoint, arrangement "
-        "and staging. Build the scene anew in the recipe's medium. Discard the source card's layout."
+        "Show the same recognizable subject in the same setting. Preserve distinctive features, costume "
+        "and landmarks from the supplied printing where present. Change the viewpoint, pose and staging "
+        "so the silhouette and arrangement read differently at thumbnail size. Discard the source card's layout."
     ),
     "new-scene": (
-        "Design a new illustration from the subject, type, and creative brief. Choose a different viewpoint, "
-        "setting and arrangement. If a reference image is supplied, use it for identifying features only. "
-        "Avoid reconstructing any familiar printing's composition. Make the recipe's medium and visual motif "
-        "part of the subject and scene, from the start."
+        "Design a new illustration with the literal subject clearly visible as the focal point. "
+        "Use the supplied printing for identifying features only. Invent a different setting, action and "
+        "narrative moment. For a place, depict another part of it during a different event. Replace the "
+        "background, props and viewpoint. A camera change alone is insufficient."
     ),
     "interpretive": (
-        "Interpret the card in a new visual metaphor. You can change the viewpoint, setting, narrative moment, "
-        "and literal depiction. Keep cues that tie the image to the named subject or its role. Use any supplied "
-        "image for those cues alone. Use the recipe's medium and visual motif throughout the illustration."
+        "Interpret the card in a new visual metaphor. Replace the literal depiction with a symbolic focal "
+        "form that expresses the subject's role or effect. Carry over one distinctive visual cue from the "
+        "printing, such as a shape or motif, transformed into that form. Leave behind the original figure, "
+        "setting, action and composition. Make the connection legible without adding words."
     ),
 }
 
@@ -97,7 +100,13 @@ class ArtworkDirection:
 
     @property
     def composition_guidance(self) -> str:
-        return _DISTANCES.get(self.creative_distance, "")
+        guidance = _DISTANCES.get(self.creative_distance, "")
+        if not guidance:
+            return ""
+        return (
+            "For the illustration, this scene direction takes priority over template staging and example imagery. "
+            + guidance + " Apply the recipe's visual style throughout."
+        )
 
     @classmethod
     def from_brief(cls, brief: str) -> "ArtworkDirection":
@@ -126,7 +135,7 @@ class ArtworkDirection:
                 deck_style = line.removeprefix("Deck style: ").strip()
                 continue
             if line.startswith("Creative distance: "):
-                setting = line.removeprefix("Creative distance: ")
+                setting = line.removeprefix("Creative distance: ").strip().lower().replace(" ", "-")
                 if setting in _DISTANCES:
                     distance = setting
                     continue
@@ -189,12 +198,34 @@ class ArtworkDirection:
                     if label == "Overart effects" and _effect_depth(text) != "behind"]
         return bool(crossing) and all(identifier == "sword-weave" for identifier in crossing)
 
+    @property
+    def frame_guidance(self) -> str:
+        ids = {label: identifier for label, identifier, _ in self.parts}
+        if not {"Frame", "Lettering", "Rules panel"}.intersection(ids):
+            return ""
+        common = (
+            "Treat the frame as a repeatable printing plate. Keep title and type baselines, capitalization, "
+            "alignment, band fills, corner profile, rail thickness and ornament positions fixed across cards. "
+            "Vary the picture inside it. Keep the type left aligned unless the recipe specifies otherwise. "
+            "For longer titles reduce type size before changing the frame. Preserve required special layouts."
+        )
+        if (ids.get("Frame"), ids.get("Rules panel"), ids.get("Lettering")) == (
+            "paper-cut", "ivory", "blackletter-initial"
+        ):
+            common += (
+                " Use matching warm ivory parchment for title, type and rules. Left-align dark Roman small caps "
+                "after one square violet initial with a gold letter. Set mana on the right on that same band. "
+                "Use slim violet cut-paper rails, fine gold keylines, clipped paper corners and a single centered "
+                "gold leaf at top and bottom. Keep the type band flush with the rules panel."
+            )
+        return common
+
     def for_pass(self, *groups: str, include_base: bool = True, foreground_only: bool = False) -> str:
         notes = []
         if include_base and self.base:
             notes.append(self.base)
-        if include_base and self.deck_style and (not groups or "Illustration" in groups):
-            notes.append("Deck style: " + self.deck_style)
+        if include_base and self.deck_style and (not groups or {"Illustration", "Frame", "Lettering", "Rules panel"}.intersection(groups)):
+            notes.append("Deck style: " + self.deck_style + " This deck style controls any conflicting default ingredient details. Explicit custom overrides still take priority.")
         if self.subject_direction and (not groups or {"Illustration", "Composition"}.intersection(groups)):
             notes.append("Focal subject (controls what to depict): " + self.subject_direction)
         for label, _, text in self.parts:
@@ -203,6 +234,8 @@ class ArtworkDirection:
             if foreground_only and label == "Overart effects" and _effect_depth(text) == "behind":
                 continue
             notes.append(f"{label}: {_describe_direction(label, text)}")
+        if (not groups or "Frame" in groups) and self.frame_guidance:
+            notes.append(self.frame_guidance)
         if self.lettering_integration is not None and (not groups or {"Lettering", "Rules panel", "Frame"}.intersection(groups)):
             level = self.lettering_integration
             if level < 25:

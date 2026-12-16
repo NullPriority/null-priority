@@ -109,8 +109,22 @@ class DiscardDrawnCardUnlessType:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class CountControllerDraw:
+    stack_ref: str
+    controller: str
+
+    def __post_init__(self):
+        if any(type(v) is not str or not v or v.startswith("$") for v in (self.stack_ref, self.controller)):
+            raise DrawError("Controller draw requires resolved stack and seat")
+
+    def to_dict(self):
+        return {"action": "count_controller_draw", "stack_ref": self.stack_ref, "controller": self.controller}
+
+
 DrawnCardAction = (
-    RevealDrawnCard
+    CountControllerDraw
+    | RevealDrawnCard
     | RevealDrawnCardBySource
     | DiscardDrawnCardUnlessType
     | CaptureDrawnHandCard
@@ -126,6 +140,10 @@ def drawn_card_action_from_dict(
     if not isinstance(value, Mapping):
         raise DrawError("Drawn-card actions must be objects")
     action = value.get("action")
+    if action == "count_controller_draw":
+        if set(value) != {"action", "stack_ref", "controller"}:
+            raise DrawError("Unexpected controller draw observer fields")
+        return CountControllerDraw(value["stack_ref"], value["controller"])
     if action in (FACTION_AFTER_DRAW_ACTION, DISTINCT_DRAW_ACTION):
         observer = CountFactionDraw if action == FACTION_AFTER_DRAW_ACTION else CountDistinctOpponentDraw
         try:
@@ -198,7 +216,7 @@ class DrawCardsIntent:
         actions = tuple(self.post_draw_actions)
         if any(not isinstance(action, (
             RevealDrawnCard, DiscardDrawnCardUnlessType, CaptureDrawnHandCard,
-            CountFactionDraw, ObserveOpponentDraw, CountDistinctOpponentDraw,
+            CountControllerDraw, CountFactionDraw, ObserveOpponentDraw, CountDistinctOpponentDraw,
         )) for action in actions):
             raise TypeError("Draw intents require typed post-draw actions")
         object.__setattr__(self, "post_draw_actions", actions)

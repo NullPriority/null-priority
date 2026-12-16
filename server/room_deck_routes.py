@@ -15,6 +15,7 @@ from quorune.deck_imports import DeckImportError
 
 from .browser_deck_input import DeckRequest, _browser_deck_input
 from .data import CardImageCache
+from .deck_import_match import matching_imports
 from .deck_library_routes import deck_editor_payload
 from .deck_readiness import compact_deck_preflight, has_integrity_blocker
 from .request_auth import _csrf, _guest, _runtime, _translate_store_error
@@ -85,10 +86,22 @@ def register_room_deck_routes(app: FastAPI) -> None:
                 followed_source = await asyncio.to_thread(
                     runtime.store.followed_deck_for_play, guest["guest_id"], body.followed_deck_id,
                 )
+            review = body.review_import and not body.legality_confirmation
+            matches = []
+            if review and body.source_url:
+                matches = await asyncio.to_thread(matching_imports, runtime.store, guest["guest_id"],
+                                                  source=body.source_url.strip())
             deck = await asyncio.to_thread(
                 _browser_deck_input, loader, runtime.store, guest["guest_id"], body,
-                followed_deck=followed_source.deck if followed_source is not None else None,
+                followed_deck=followed_source.deck if followed_source is not None else None, refresh=bool(matches),
             )
+            if review and body.decklist.strip():
+                matches = await asyncio.to_thread(matching_imports, runtime.store, guest["guest_id"], deck=deck)
+            if matches:
+                raise HTTPException(409, detail={
+                    "code": "existing_deck_import", "message": "This deck is already in your library.",
+                    "deck": deck.to_dict(), "matches": matches,
+                })
             legality_issues = await asyncio.to_thread(_validate_upload, loader, deck)
             deck_fingerprint = deck_list_fingerprint(deck)
             legality_confirmation = None

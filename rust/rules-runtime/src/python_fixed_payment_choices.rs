@@ -571,6 +571,8 @@ fn payable_resource(
             ),
             None,
         )?),
+        "mana_life" => Ok(payable_resource(price, actor, query, "mana")?
+            && payable_resource(price, actor, query, "life")?),
         "life" => Ok(amount.eq(0)?
             || query
                 .call_method1("player_life_for_payment", (actor,))?
@@ -712,6 +714,11 @@ fn prepare_cost<'py>(
             )?;
         }
         public.set_item("objects", names)?;
+    }
+    if kind == "mana_life" {
+        public.set_item("life_payment", price.getattr("amount")?)?;
+        public.set_item("cost", dict_copy(&price.getattr("requirements")?)?)?;
+        prompt = "Pay {1} and 1 life, or decline.".to_owned();
     }
     if price.getattr("schema_version")?.eq(14)? {
         let amount = price.getattr("amount")?;
@@ -990,6 +997,18 @@ fn complete_cost<'py>(
                 return Err(error(py, label));
             }
             match name.as_str() {
+                "mana_life" => {
+                    let mana = mana_intent(price, &actor, &label, false)?;
+                    let life = call(
+                        py,
+                        INTENTS,
+                        "PayLifeIntent",
+                        (),
+                        Some(&fields!(py, "actor"=>&actor, "player"=>&actor,
+                            "amount"=>price.getattr("amount")?, "reason"=>&label)),
+                    )?;
+                    return completion(py, &tuple(py, &[mana, life])?, &empty()?);
+                }
                 "life" | "resolved_fractional_life" => call(
                     py,
                     INTENTS,
@@ -1332,6 +1351,12 @@ fn complete_target_change<'py>(
 pub struct FixedPaymentChoice;
 #[pymethods]
 impl FixedPaymentChoice {
+    #[staticmethod]
+    fn shares_card_type(types: Vec<String>, candidate: &Value<'_>) -> PyResult<bool> {
+        let current = candidate.getattr("types")?.extract::<Vec<String>>()?;
+        Ok(types.iter().any(|kind| current.contains(kind)))
+    }
+
     #[staticmethod]
     fn prepare<'py>(effect: &Value<'py>, context: &Value<'py>) -> PyResult<Value<'py>> {
         prepare(effect, context)

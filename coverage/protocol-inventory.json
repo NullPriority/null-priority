@@ -262,17 +262,6 @@
       "summary": "Edit Role"
     },
     {
-      "method": "PUT",
-      "operation_id": "site_controls_api_v1_admin_site_controls_put",
-      "path": "/api/v1/admin/site-controls",
-      "request_schema": "#/components/schemas/SiteControlEdit",
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Site Controls"
-    },
-    {
       "method": "GET",
       "operation_id": "ai_games_api_v1_ai_games_get",
       "path": "/api/v1/ai-games",
@@ -1012,17 +1001,6 @@
         "200"
       ],
       "summary": "Me"
-    },
-    {
-      "method": "POST",
-      "operation_id": "suggest_card_names_api_v1_me_card_names_post",
-      "path": "/api/v1/me/card-names",
-      "request_schema": "#/components/schemas/CardNameQuery",
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Suggest Card Names"
     },
     {
       "method": "GET",
@@ -3344,7 +3322,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "142734e5ff7cc66927d8a15d7551e80b8e286edad7f5263828acdee903dc1b09",
+  "source_fingerprint": "374168b02c481cfbd1dadab07761889000ee6784ab46fa0d649f8c4c6bf75a63",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

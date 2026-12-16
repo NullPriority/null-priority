@@ -48,6 +48,7 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     expect((await saveDraft(owner, workspace)).public).toBe(false);
     await workspace.getByRole("link", { name: "Back to Your decks", exact: true }).click();
     await library.getByRole("link", { name: new RegExp(privateName) }).click();
+    if (!await workspace.getByLabel("Deck name", { exact: true }).isVisible()) await workspace.locator(".deck-properties summary").click();
     await expect(visibility).toBeEnabled();
     await expect(visibility).not.toBeChecked();
     await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
@@ -68,6 +69,7 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     const original = await saveDraft(owner, workspace);
     expect(original.public).toBe(true);
     await owner.goto("/#/decks/" + original.id);
+    if (!await workspace.getByLabel("Deck name", { exact: true }).isVisible()) await workspace.locator(".deck-properties summary").click();
     await expect(workspace.getByLabel("Deck name", { exact: true })).toHaveValue(publicName);
     await expect(workspace.getByLabel("Deck name", { exact: true })).toBeEnabled();
     await expect(owner.getByText("Public deck · Read-only", { exact: true })).toHaveCount(0);
@@ -116,6 +118,7 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     await expect(viewer).toHaveURL(new RegExp("/decks/" + copy.id + "$"));
     const copyWorkspace = viewer.getByRole("region", { name: "Deck workspace", exact: true });
     const copyVisibility = copyWorkspace.getByRole("checkbox", { name: "List in Public decks" });
+    if (!await copyWorkspace.getByLabel("Deck name", { exact: true }).isVisible()) await copyWorkspace.locator(".deck-properties summary").click();
     await expect(copyVisibility).toBeEnabled();
     await expect(copyVisibility).not.toBeChecked();
     await copyWorkspace.getByLabel("Deck name", { exact: true }).fill("Edited Discovery Copy");
@@ -190,6 +193,7 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
     await owner.goto("/#/decks/owned");
     await owner.getByRole("complementary", { name: "Your decks" }).getByRole("link", { name: new RegExp(initialName) }).click();
     await expect(name).toHaveValue(initialName);
+    if (!await workspace.getByLabel("Deck name", { exact: true }).isVisible()) await workspace.locator(".deck-properties summary").click();
     await name.fill(latestName);
     const latest = await saveDraft(owner, workspace);
     expect(latest.id).not.toBe(original.id);
@@ -225,6 +229,7 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
     await expect(picker.getByLabel("Select saved deck")).toHaveValue("");
     await expect(picker.getByRole("button", { name: "Edit saved list", exact: true })).toHaveCount(0);
 
+    if (!await workspace.getByLabel("Deck name", { exact: true }).isVisible()) await workspace.locator(".deck-properties summary").click();
     await name.fill(privateName);
     await visibility.uncheck();
     const hidden = await saveDraft(owner, workspace);
@@ -245,12 +250,14 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
     await expect(followed.getByText("You aren’t following any decks yet.")).toBeVisible();
     await expect(viewer.getByRole("button", { name: "Edit " + latestName, exact: true })).toHaveCount(0);
 
+    if (!await workspace.getByLabel("Deck name", { exact: true }).isVisible()) await workspace.locator(".deck-properties summary").click();
     await name.fill(latestName);
     await visibility.check();
     const republished = await saveDraft(owner, workspace);
     await viewer.goto("/#/decks/" + republished.id);
     await viewer.getByRole("button", { name: "Follow", exact: true }).click();
     await expect(viewer.getByRole("button", { name: "Unfollow", exact: true })).toBeVisible();
+    if (!await workspace.getByLabel("Deck name", { exact: true }).isVisible()) await workspace.locator(".deck-properties summary").click();
     await visibility.uncheck();
     await saveDraft(owner, workspace);
     await viewer.goto("/#/decks/owned");
@@ -323,6 +330,7 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
 
     await join(viewer, "Challenge list reader");
     expect((await viewer.request.get("/api/v1/public/decks/" + privateDraft.id + "/export")).status()).toBe(404);
+    if (!await workspace.getByLabel("Deck name", { exact: true }).isVisible()) await workspace.locator(".deck-properties summary").click();
     await visibility.check();
     const published = await saveDraft(owner, workspace);
     expect(published.id).toBe(privateDraft.id);
@@ -406,6 +414,7 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
 
     await detail.getByRole("button", { name: "Follow", exact: true }).click();
     await expect(detail.getByRole("button", { name: "Unfollow", exact: true })).toBeVisible();
+    if (!await workspace.getByLabel("Deck name", { exact: true }).isVisible()) await workspace.locator(".deck-properties summary").click();
     await title.fill(secondTitle);
     const updated = await saveDraft(owner, workspace);
     expect(updated.id).not.toBe(published.id);

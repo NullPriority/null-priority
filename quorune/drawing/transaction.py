@@ -517,6 +517,14 @@ def _apply_drawn_card_actions(
     if resolution is None:
         raise DrawError("A pending draw has no post-draw actions")
     for action in resolution.post_draw_actions:
+        from .model import CountControllerDraw
+        if isinstance(action, CountControllerDraw):
+            from ..rules.variable_private_draw import record_draw
+            try:
+                record_draw(host.state, action, resolution.player)
+            except ValueError as exc:
+                raise DrawError(str(exc)) from exc
+            continue
         if isinstance(action, CountFactionDraw):
             try:
                 record_faction_draw(host.state, action)

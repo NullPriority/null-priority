@@ -105,6 +105,14 @@ def entry_x_trigger_effect_compiler(record,material_line,*,card_name,ordinary,ma
             batch = _entry_x_token_batch(body, ordinary=ordinary, **kwargs)
             if batch is not None:
                 return batch
+            if re.fullmatch(r"put X \+1/\+1 counters on it and mill twice X cards\.", body, re.I):
+                result = declared("Put X +1/+1 counters on this creature. Then mill twice X cards.", **kwargs)
+                if result[0] is not None and result[2] is None and thaw_value(result[1]) == [
+                    {"op": "place_counters", "card": "$source.zone_object", "counter": "+1/+1",
+                     "amount": EntryXAmountSpec().to_dict(), "source": "$source"},
+                    {"op": "mill", "player": "$controller", "count": EntryXAmountSpec(2).to_dict()},
+                ]:
+                    return result
         if found := _COUNTER_HALF_DRAW.fullmatch(body):
             receiver = found["receiver"]
             if receiver.casefold() in {"him", "her"} or SourceReferenceSpec(card_name).matches(receiver):

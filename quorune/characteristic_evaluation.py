@@ -173,6 +173,9 @@ def _annotation_terms(
         for value in temporary.get("add_subtypes", [])
         if str(value).strip()
     ]
+    from .manifest import is_manifest_aura
+    if is_manifest_aura(card):
+        added_subtypes.append("Aura")
     return overrides, added_types, added_subtypes
 
 

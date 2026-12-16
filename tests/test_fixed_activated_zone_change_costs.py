@@ -483,6 +483,33 @@ class FixedActivatedZoneChangeCostCompilerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nonnull objects"):
             CostChoice.from_dict({**legacy.to_dict(), "predicate": None})
 
+    def test_subtype_hand_discard_activation(self):
+        from quorune.object_predicate import ObjectQuerySpec
+
+        def compile_cost(clause):
+            ability, = parse_activated_abilities(
+                card_name="Subtype fixture",
+                oracle_text=(
+                    "{T}, " + clause + ": Target creature gets -X/-X until end of turn, "
+                    "where X is the number of Elves you control."
+                ),
+            )
+            return activated_mana_nodes.fixed_activated_zone_change_cost(ability)
+
+        for clause, subtype in (("Discard an Elf card", "elf"), ("Discard a Goblin card", "goblin")):
+            ability = compile_cost(clause)
+            self.assertTrue(ability.tap_source)
+            self.assertFalse(ability.uncompiled_costs)
+            choice, = ability.choices
+            self.assertEqual(("discard_one", "hand", 1), (choice.kind, choice.zone, choice.count))
+            self.assertEqual(
+                ObjectQuerySpec(zones=("hand",), owner="$actor", known_to_actor=True,
+                                subtypes_all=(subtype,)),
+                ObjectQuerySpec.from_dict(choice.predicate),
+            )
+        for clause in ("Discard an Elf creature card", "Discard an Imaginarytype card"):
+            self.assertTrue(compile_cost(clause).uncompiled_costs)
+
     def test_activation_zone_change_costs_exclude_mana_abilities(self):
         ability = parse_activated_abilities(
             card_name="Mana Cost Fixture",

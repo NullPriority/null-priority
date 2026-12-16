@@ -28,6 +28,41 @@ class CastTimingPermissionError(ValueError):
     """A compiled cast-timing permission is malformed or unsupported."""
 
 
+class CombatTurn(StrEnum):
+    ANY = "any"
+    OPPONENT = "opponent"
+
+
+@dataclass(frozen=True, slots=True)
+class CombatCastWindow:
+    turn: CombatTurn
+
+    def __post_init__(self):
+        if not isinstance(self.turn, CombatTurn):
+            raise CastTimingPermissionError("Expected a closed combat turn restriction")
+
+    def to_dict(self):
+        return {"kind": "combat_window", "turn": self.turn.value, "schema_version": 1}
+
+    @classmethod
+    def from_dict(cls, value):
+        if (not isinstance(value, Mapping) or set(value) != {"kind", "turn", "schema_version"}
+                or value["kind"] != "combat_window" or type(value["turn"]) is not str
+                or type(value["schema_version"]) is not int or value["schema_version"] != 1):
+            raise CastTimingPermissionError("Combat cast window fields are closed")
+        return cls(CombatTurn(value["turn"]))
+
+    def permits(self, state, actor: str) -> bool:
+        from .native_rules import native
+
+        caster = state.players.get(actor)
+        active = state.players.get(state.active_player)
+        return native is not None and native.combat_cast_window(
+            self.turn.value, state.phase, actor == state.active_player,
+            caster is not None and caster.in_game, active is not None and active.in_game,
+        )
+
+
 class OpponentUpkeepWindow(StrEnum):
     TURN = "entire_turn"
     DURING = "during_upkeep"

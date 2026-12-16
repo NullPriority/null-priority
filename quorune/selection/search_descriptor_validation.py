@@ -47,6 +47,7 @@ from ..named_search_model import (
 )
 from ..rules.bargain_search import bargain_search_limit
 from ..rules.shared_land_type_search import shared_land_type_search_choice
+from ..rules.paired_land_search import paired_land_choice
 
 
 _SEARCH_COMPLETION_FIELD = "_search_completion"
@@ -135,6 +136,8 @@ def validate_explicit_search_cards(values):
 
 
 def semantic_search_destination(effect: Mapping[str, Any]) -> tuple[str, str, str | int]:
+    if "land_surplus_opponent" in effect:
+        return "allocated", "hand", "top"
     if effect.get("schema_version") == 5:
         return "allocated", "hand", "top"
     destination_spec = str(effect.get("destination") or "hand")
@@ -382,6 +385,10 @@ def _validate_bound_target_library(effect):
 
 
 def validate_semantic_search_descriptor(effect: Mapping[str, Any]) -> None:
+    if "land_surplus_opponent" in effect:
+        from ..semantic_choices.land_surplus import validate
+        validate(effect)
+        return
     from ..library_search_model import is_repeat_plains_search, validate_repeat_plains_search_leaf
 
     if is_repeat_plains_search(effect):
@@ -612,6 +619,7 @@ def semantic_search_choice_schema(
         },
     }
     choice_schema.update(shared_land_type_search_choice(host, effect, seat, options))
+    choice_schema.update(paired_land_choice(host, effect, seat, options))
     from ..rules.searched_library_pairs import is_searched_pair_search
 
     if is_searched_pair_search(effect):
@@ -623,6 +631,9 @@ def semantic_search_choice_schema(
     if combined_bound is not None:
         choice_schema[CREATURE_SUBSET_MANA_VALUE_FIELD] = combined_bound
         choice_schema["label"] = f"Search cards (total mana value {combined_bound} or less)"
+    if "land_surplus_opponent" in effect:
+        choice_schema.update(order="destination_groups",
+            label="Choose Plains cards in order. The first enters tapped and the rest go to your hand.")
     if effect.get('schema_version') == 5:
         from ..search_allocation_model import SearchAllocationSpec
         choice_schema.update(SearchAllocationSpec.from_effect(effect).choice_metadata())

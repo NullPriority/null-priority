@@ -131,6 +131,34 @@ class DefinedTokenFaceTests(unittest.TestCase):
 
 
 class DefinedTokenRuntimeTests(unittest.TestCase):
+    def test_transform_face_validation_agrees_for_tokens_and_retained_components(self):
+        from types import SimpleNamespace
+        from quorune.characteristic_evaluation import type_parts
+        from quorune.defined_token_faces import DEFINED_TOKEN_IDENTITY_FIELD
+        from quorune.permanent_transform import _other_face
+        from quorune.rules.composition_faces import _next_physical_face
+
+        fixture = DefinedTokenFaceTests()
+        host = SimpleNamespace(_type_parts=type_parts)
+        for face_type in ("Creature", "Instant", "Sorcery"):
+            for reverse in (False, True):
+                with self.subTest(face_type=face_type, reverse=reverse):
+                    faces = (fixture.copied_face(type_line=face_type), fixture.copied_face("physical-back"))
+                    definition = DefinedTransformingToken(*faces, schema_version=2)
+                    card = self.token()
+                    card.active_face = faces[int(reverse)].name
+                    card.annotations[DEFINED_TOKEN_IDENTITY_FIELD] = definition.to_dict()
+                    before = deepcopy(card.annotations)
+                    expected = faces[int(not reverse)].name if face_type == "Creature" else None
+                    self.assertEqual(expected, _next_physical_face(host, card, is_token=True))
+                    ordinary = _other_face(host, card, day_night_instruction=False)
+                    self.assertEqual((card.active_face, expected) if expected else None, ordinary)
+                    self.assertEqual(before, card.annotations)
+        card = self.token()
+        self.assertEqual("Phyrexian Token", _next_physical_face(host, card, is_token=True))
+        self.assertEqual(("Incubator", "Phyrexian Token"),
+                         _other_face(host, card, day_night_instruction=False))
+
     def test_copied_token_created_with_a_spell_face_cannot_transform_even_under_a_creature_copy(self):
         from types import SimpleNamespace
         from quorune.characteristic_evaluation import type_parts

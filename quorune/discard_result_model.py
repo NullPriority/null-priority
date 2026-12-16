@@ -32,7 +32,17 @@ def validate_fixed_subset_discard_draw(effect):
         raise ValueError('Fixed-subset discard/draw requires a closed schema-two positive bound')
 
 
+RETAINED_DISCARD = "mana.production.retained_discard_count"
+
+
+def retained_discard_effect():
+    return {"op": "discard_draw_up_to", "schema_version": 3, "maximum": "hand_size",
+            "draw_offset": 0, "retain_discard_mana": "R"}
+
+
 def validate_variable_subset_discard_draw(effect):
+    if isinstance(effect, Mapping) and effect == retained_discard_effect():
+        effect = {k: v for k, v in effect.items() if k != "retain_discard_mana"}
     if (not isinstance(effect, Mapping) or set(effect)!={'op','schema_version','maximum','draw_offset'}
             or effect['op']!='discard_draw_up_to' or type(effect['schema_version']) is not int
             or effect['schema_version']!=3 or effect['maximum']!='hand_size'
@@ -100,14 +110,18 @@ def validate_discard_draw(effect):
             fields.add(SELECTED_LAND_DISCARD_FIELD)
     if not isinstance(effect, Mapping) or set(effect) != fields:
         raise ValueError('Discard-result instruction has a closed schema')
-    if effect['op'] != DISCARD_RESULT_OPERATION or type(effect['schema_version']) is not int or effect['schema_version'] not in (1, 2, EVENT_PLAYER_DISCARD_RESULT_VERSION, SELECTED_LAND_DISCARD_RESULT_VERSION):
+    if effect['op'] != DISCARD_RESULT_OPERATION or type(effect['schema_version']) is not int or effect['schema_version'] not in (1, 2, EVENT_PLAYER_DISCARD_RESULT_VERSION, SELECTED_LAND_DISCARD_RESULT_VERSION, 9):
         raise ValueError('Unsupported discard-result instruction')
     if type(effect['actor']) is not str or not effect['actor']:
         raise ValueError('Discard-result actor is required')
     players = effect['players']
     if players != 'all' and (not isinstance(players, (list, tuple)) or len(players) != 1 or type(players[0]) is not str or not players[0]):
         raise ValueError('Discard results require all players or one bound player')
-    if effect['schema_version'] == EVENT_PLAYER_DISCARD_RESULT_VERSION:
+    if effect['schema_version'] == 9:
+        if (tuple(players) != (effect['actor'],) or effect['reduction'] != 'own'
+                or type(effect['offset']) is not int or effect['offset'] != 1):
+            raise ValueError("Discard mana needs the controller's own committed count plus one draw")
+    elif effect['schema_version'] == EVENT_PLAYER_DISCARD_RESULT_VERSION:
         if players == 'all' or effect['reduction'] != 'own' or type(effect['offset']) is not int or effect['offset'] != 0:
             raise ValueError('Event-player discard requires one bound player and their own committed count')
     elif effect['schema_version'] == SELECTED_LAND_DISCARD_RESULT_VERSION:
@@ -256,6 +270,16 @@ class IntentResultPlayerDraws:
         greatest = max((count for _, count in result.counts), default=0)
         return tuple(FrozenMap({'op': 'draw', 'player': player, 'count': (greatest if self.reduction == 'greatest' else count) + self.offset, 'private': True})
             for player, count in result.counts)
+
+
+@dataclass(frozen=True, slots=True)
+class RedDiscardDraws(IntentResultPlayerDraws):
+    def resolved_effects(self, result):
+        draws = IntentResultPlayerDraws.resolved_effects(self, result)
+        (player, count), = result.counts
+        if not count:
+            return draws
+        return (FrozenMap({"op": "committed_discard_red", "player": player, "amount": count}), *draws)
 
 
 @dataclass(frozen=True, slots=True)

@@ -35,6 +35,7 @@ class ScaledAnnouncedTargetDamageTests(InheritedNativeFixture, unittest.TestCase
         build_fixture_database([FIXTURES / name for name in (
             "scaled-announced-target-damage-cards.json", "compiled-reviewed-spell-cards.json",
             "activation-result-views-cards.json", "bound-effect-program-cards.json",
+            "precons-wave3-cards.json",
         )], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -81,6 +82,49 @@ class ScaledAnnouncedTargetDamageTests(InheritedNativeFixture, unittest.TestCase
         altered = replace(program, effects=[effect])
         self.assertFalse(bind_semantic_program_runtime(altered, capability_registry=self.registry,
                                                        profile=PROFILE)["strict"])
+
+    def test_meteor_binding(self):
+        card = self.db.lookup("Meteor Blast", fuzzy=False)
+        report, semantics = register_card(self.db, self.registry, card.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = semantics.programs_for_oracle(card.oracle_id)
+        for change in ("amount", "schema", "dependency"):
+            if change == "dependency":
+                deps = [key for key in program.capability_dependencies if key != "target.cardinality.mana_announced_x"]
+                altered = replace(program, capability_dependencies=deps,
+                                  capability_closure=self.registry.closure(deps, profile=PROFILE).to_dict())
+            elif change == "amount":
+                altered = replace(program, effects=[{**program.effects[0], "amount": 5}])
+            else:
+                altered = replace(program, target_schema=scaled_announced_target_damage_schema())
+            self.assertFalse(bind_semantic_program_runtime(altered, capability_registry=self.registry,
+                                                           profile=PROFILE)["strict"])
+        near = replace(card, oracle_text=card.oracle_text.replace("X targets", "up to X targets"))
+        self.assertNotEqual("exact", compile_oracle_card(near, capability_registry=self.registry,
+                                                        capability_profile=PROFILE).status)
+
+    def test_meteor_exact_count(self):
+        for x, bounce in ((0, False), (2, False), (2, True)):
+            game = self.session(10731100 + x + bounce)
+            source = self.add(game.engine, "Meteor Blast", zone="hand")
+            creature = self.add(game.engine, "Darksteel Myr", seat="B")
+            spell = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+            self.add(game.engine, "Island", seat="B")
+            self.assert_closed(game, source)
+            self.prepare(game, mana={"C": x, "R": 3})
+            self.checkpoint(game)
+            actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            offer = next(row for row in actions if row["id"] == "cast:" + source.ref)
+            for refs in (["C"], ["C", "C"], ["B", "C", "D"]):
+                self.reject(game, "A", {"action_id": offer["id"], "x": x, "targets": refs, "pay": "auto"})
+            self.cast_at_x(game, offer, x, [creature.ref, "C"] if x else [])
+            if bounce:
+                self.cast(game, "B", spell, [creature.ref])
+                self.resolve_top(game)
+            game = self.replay(game, load=True)
+            self.assertEqual([4] * (x - int(bounce)), self.resolve_damage_amounts(game))
+            self.assertEqual(36 if x else 40, game.state.players["C"].life)
+            self.replay(game, load=True)
 
     def offer(self, game, source, *, generic):
         self.assert_closed(game, source)

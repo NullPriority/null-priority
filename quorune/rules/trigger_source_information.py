@@ -58,6 +58,10 @@ def _trigger_attachment_snapshot(
     program: SemanticProgram,
 ) -> SourceAttachmentSnapshot | None:
     relation = required_attachment_relation(_trigger_attachment_payload(program))
+    if source.attached_to and any(effect.get("amount") == "original_attacker_power" for effect in program.effects):
+        from ..attachment_references import AttachmentReferenceKind
+
+        relation = AttachmentReferenceKind.EQUIPPED
     if relation is None:
         return None
     if cards.get(source.object_id) is source:
@@ -215,6 +219,10 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     from .increment_condition import paid_cast_power_trigger_context
 
     result.update(paid_cast_power_trigger_context(host, source, program, event, occurrence_context))
+    if event == "spell.cast":
+        from .spell_cast_events import shortfall_trigger_context
+
+        result.update(shortfall_trigger_context(program, event, occurrence_context, source.controller))
     from ..target_source import capture_targeting_source, TARGETING_SOURCE_CONTEXT
     from ..ability_source_information import complete_ability_source_information
     from ..fixed_token_production import uses_source_bound_populate

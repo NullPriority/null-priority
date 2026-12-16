@@ -177,6 +177,7 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'qualified-attack-batches.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/power-toughness-switch-cards.json',
+            ROOT/'tests/fixtures/precons-wave5-cards.json',
             ROOT/'tests/fixtures/qualified-attack-batch-cards.json',
             ROOT/'tests/fixtures/defender-declaration-numeric-cards.json',
             ROOT/'tests/fixtures/attack-declaration-power-cards.json'],path)
@@ -185,6 +186,27 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+
+    def test_frontier_warmonger_opposing_attackers_split_by_recipient(self):
+        session = self.session(508631106)
+        source = self.add(session.engine, 'Frontier Warmonger', seat='C')
+        walker = self.add(session.engine, 'Jace Beleren', seat='B')
+        walker.counters['loyalty'] = 3
+        battle = self.add(session.engine, 'Invasion of Zendikar')
+        battle.battle_protector = 'B'
+        battle.counters['defense'] = 3
+        bodies = [self.add(session.engine, 'Grizzly Bears', ref=f'menace-{i}') for i in range(5)]
+        for card in bodies:
+            card.acquired_control_turn_count = -1
+        self.assert_closed(session, source)
+        self.prepare(session)
+        self.checkpoint(session)
+        self.attack(session, list(zip(bodies, ('B', 'B', walker.ref, 'C', battle.ref))))
+        self.assertEqual(2, self.trigger_count(session, source))
+        self.assertIsNone(self.resolve(session))
+        for index, card in enumerate(bodies):
+            self.assertEqual(index < 3, 'menace' in session.engine._combat_keywords(session.state.cards[card.object_id]))
+        self.replay(session, load=True)
 
     def test_search_the_premises_ignores_protected_siege_attacks(self):
         session = self.session(508631100)

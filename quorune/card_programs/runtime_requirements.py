@@ -113,6 +113,7 @@ def _affected_player_choice_runtime_requirements(program):
     from ..rules.sacrifice_discard_fallback import sacrifice_discard_fallback_program_dependencies
     from ..source_maintenance import mandatory_creature_source_fallback_program_dependencies
     from ..rules.shared_type_sacrifice import shared_type_sacrifice_runtime_dependencies
+    from ..rules.shared_return_shapes import shared_return_program_dependencies
     from ..rules.announced_x_player_rounds import announced_x_player_rounds_program_dependencies
     from ..rules.paired_token_creators import paired_token_program_dependencies
     from ..rules.cycling_activation_x import cycling_x_token_program_dependencies
@@ -175,6 +176,7 @@ def _affected_player_choice_runtime_requirements(program):
         (sacrifice_discard_fallback_program_dependencies, "sacrifice_discard_fallback"),
         (mandatory_creature_source_fallback_program_dependencies, "mandatory_creature_source_fallback"),
         (shared_type_sacrifice_runtime_dependencies, "shared_type_sacrifice"),
+        (shared_return_program_dependencies, "shared_type_return"),
         (announced_x_player_rounds_program_dependencies, "announced_x_player_rounds"),
         (paired_token_program_dependencies, "paired_token_creators"),
         (cycling_x_token_program_dependencies, "cycling_x_token"),
@@ -278,6 +280,11 @@ def _target_shape_runtime_requirements(program, required, blockers):
         required.update(artifact_sacrifice_return_runtime_dependencies(program))
     except (TypeError, ValueError) as exc:
         blockers.add(f"runtime_artifact_sacrifice_return:invalid:{exc}")
+    from ..rules.planar_vote import runtime as planar_dependencies
+    try:
+        required.update(planar_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_planar_vote:invalid:{exc}")
     from ..rules.fame_fortune_choices import fame_fortune_runtime_dependencies
 
     try:
@@ -391,6 +398,38 @@ def _source_event_runtime_requirements(program, required, blockers):
     except (ValueError,TypeError,KeyError) as exc:blockers.add(f'runtime_graveyard_source_return:invalid:{exc}')
 
 
+def _reflexive_and_cast_event_queries(program):
+    from ..rules.reflexive_payment_shapes import reflexive_payment_runtime_dependencies
+    from ..rules.token_creation_reflexive import empower_jace_runtime_dependencies, token_creation_reflexive_runtime_dependencies
+    from ..rules.surveil_reflexive import runtime_dependencies as surveil_return_dependencies
+    from ..rules.created_token_counter_shapes import (
+        announced_x_token_wipe_runtime_dependencies, granted_attachment_counter_runtime_dependencies,
+    )
+    from ..cast_event_amounts import cast_mana_value_runtime_dependencies
+    from ..rules.event_spell_copy import cast_copy_runtime_dependencies
+    from ..rules.gravestorm import gravestorm_program_dependencies
+    from ..rules.demonstrate import demonstrate_program_dependencies
+    from ..rules.ripple import ripple_program_dependencies
+    from ..rules.named_card_copy import program_dependencies as named_copy_program_dependencies
+    from ..rules.casting.spell_mana_payments import expend_runtime_dependencies
+
+    return (
+        (reflexive_payment_runtime_dependencies,program,'reflexive_payment'),
+        (token_creation_reflexive_runtime_dependencies,program,'token_creation_reflexive'),
+        (surveil_return_dependencies,program,'surveil_return_reflexive'),
+        (empower_jace_runtime_dependencies,program,'empower_jace'),
+        (announced_x_token_wipe_runtime_dependencies,program,'announced_x_created_token_destruction'),
+        (granted_attachment_counter_runtime_dependencies,program,'granted_attack_attachment_counters'),
+        (cast_mana_value_runtime_dependencies,program,'cast_spell_mana_value'),
+        (cast_copy_runtime_dependencies,program,'event_spell_copy'),
+        (gravestorm_program_dependencies,program,'gravestorm'),
+        (demonstrate_program_dependencies,program,'demonstrate'),
+        (ripple_program_dependencies,program,'ripple'),
+        (named_copy_program_dependencies,program,'distinct_named_copy'),
+        (expend_runtime_dependencies,program,'expend'),
+    )
+
+
 def _event_query_runtime_requirements(program):
     """Infer descriptor-owned subscriptions and normalized event queries."""
     from ..public_history_query_model import public_history_query_dependencies
@@ -408,6 +447,7 @@ def _event_query_runtime_requirements(program):
     from ..rules.block_characteristics import qualified_block_runtime_dependencies
     from ..rules.attack_batches import qualified_attack_batch_runtime_dependencies
     from ..rules.combat_damaged_player_metrics import program_dependencies as combat_damage_metric_dependencies
+    from ..rules.combat_return_search import program_dependencies as return_search_dependencies
     from ..rules.attacked_player_life import attacked_player_life_runtime_dependencies
     from ..rules.combat_damage_entry_history import combat_damage_entry_runtime_dependencies
     from ..rules.event_player_result_shapes import (
@@ -435,18 +475,6 @@ def _event_query_runtime_requirements(program):
     from ..rules.stack_controller_payment_shapes import stack_controller_payment_scope_dependencies
     from ..rules.fixed_effect_payment_shapes import fixed_payment_event_player_runtime_dependencies
     from ..rules.artifact_search_exchange import artifact_search_exchange_program_dependencies
-    from ..rules.reflexive_payment_shapes import reflexive_payment_runtime_dependencies
-    from ..rules.token_creation_reflexive import empower_jace_runtime_dependencies, token_creation_reflexive_runtime_dependencies
-    from ..rules.created_token_counter_shapes import (
-        announced_x_token_wipe_runtime_dependencies, granted_attachment_counter_runtime_dependencies,
-    )
-    from ..cast_event_amounts import cast_mana_value_runtime_dependencies
-    from ..rules.event_spell_copy import cast_copy_runtime_dependencies
-    from ..rules.gravestorm import gravestorm_program_dependencies
-    from ..rules.demonstrate import demonstrate_program_dependencies
-    from ..rules.ripple import ripple_program_dependencies
-    from ..rules.named_card_copy import program_dependencies as named_copy_program_dependencies
-    from ..rules.casting.spell_mana_payments import expend_runtime_dependencies
     from ..rules.modal_node_capabilities import modal_event_runtime_dependencies
     from ..rules.fixed_resolution_mana_shapes import fixed_resolution_mana_runtime_dependencies
     from ..rules.special_node_shapes import special_result_trigger_runtime_dependencies
@@ -492,6 +520,7 @@ def _event_query_runtime_requirements(program):
         (event_player_discard_result_runtime_dependencies,program,'event_player_discard_result'),
         (damaged_player_artifact_treasure_runtime_dependencies,program,'damaged_player_artifact_treasures'),
         (combat_damage_metric_dependencies, program, 'combat_damaged_player_metric_comparisons'),
+        (return_search_dependencies, program, 'combat_return_search'),
         (event_player_target_runtime_dependencies,program,'event_player_target'),
         (per_player_target_runtime_dependencies,program,'per_player_targets'),
         (reanimation_entry_counter_runtime_dependencies,program,'reanimation_entry_counters'),
@@ -508,18 +537,7 @@ def _event_query_runtime_requirements(program):
         (stack_controller_payment_scope_dependencies,program,'stack_controller_payment_scope'),
         (fixed_payment_event_player_runtime_dependencies,program,'payment_event_player'),
         (artifact_search_exchange_program_dependencies,program,'artifact_search_exchange'),
-        (reflexive_payment_runtime_dependencies,program,'reflexive_payment'),
-        (token_creation_reflexive_runtime_dependencies,program,'token_creation_reflexive'),
-        (empower_jace_runtime_dependencies,program,'empower_jace'),
-        (announced_x_token_wipe_runtime_dependencies,program,'announced_x_created_token_destruction'),
-        (granted_attachment_counter_runtime_dependencies,program,'granted_attack_attachment_counters'),
-        (cast_mana_value_runtime_dependencies,program,'cast_spell_mana_value'),
-        (cast_copy_runtime_dependencies,program,'event_spell_copy'),
-        (gravestorm_program_dependencies,program,'gravestorm'),
-        (demonstrate_program_dependencies,program,'demonstrate'),
-        (ripple_program_dependencies,program,'ripple'),
-        (named_copy_program_dependencies,program,'distinct_named_copy'),
-        (expend_runtime_dependencies,program,'expend'),
+        *_reflexive_and_cast_event_queries(program),
         (modal_event_runtime_dependencies,program,'modal_event'),
         (fixed_resolution_mana_runtime_dependencies,program,'fixed_resolution_mana'),
         (special_result_trigger_runtime_dependencies,program,'special_result_trigger'),
@@ -708,6 +726,11 @@ def _value_runtime_requirements(program):
         required.update(life_gain_loss_dependencies(program))
     except (ValueError, TypeError) as exc:
         blockers.add(f"runtime_turn_creature_cast_draw:invalid:{exc}")
+    from ..rules.exile_count_reveal import FIELD as COUNTED, TEMPLATE as COUNT_TEMPLATE, closed, DEPS
+    if program.provenance.get("template_id") == COUNT_TEMPLATE or any(COUNTED in e for e in program.effects):
+        if not closed(program):
+            blockers.add("runtime_exile_count_reveal:invalid")
+        required.update(DEPS)
     from ..rules.delayed_land_untap import delayed_land_untap_runtime_dependencies
 
     try:
@@ -906,6 +929,7 @@ def _declaration_rule_runtime_requirements(program, required, blockers):
     from ..rules.chosen_counter_placement import chosen_counter_placement_program_dependencies
     from ..rules.controlled_attachment_batch import controlled_attachment_set_runtime_dependencies
     from ..rules.creature_stat_counter_set import other_creature_stat_counter_runtime_dependencies
+    from ..rules.time_travel import time_travel_program_dependencies
     from ..rules.controlled_arrival_proliferate import controlled_arrival_proliferate_program_dependencies
     from ..rules.captured_draw_keyword_grant import captured_draw_keyword_grant_program_dependencies
     from ..rules.nonhuman_undying_anthem import nonhuman_undying_anthem_runtime_dependencies
@@ -918,6 +942,7 @@ def _declaration_rule_runtime_requirements(program, required, blockers):
         (source_block_pair_runtime_dependencies, 'source_block_pair'),
         (source_controlled_block_program_dependencies, 'source_controlled_block'),
         (counter_placement_blocking_program_dependencies, "counter_placement_blocking"),
+        (time_travel_program_dependencies, "time_travel"),
         (controlled_arrival_proliferate_program_dependencies, "controlled_arrival_proliferate"),
         (discard_echo_runtime_dependencies, "discard_echo"),
         (source_counter_reflexive_runtime_dependencies, 'source_counter_reflexive'),
@@ -1107,6 +1132,8 @@ def _player_quantity_runtime_requirements(program,required,blockers):
         blockers.add(f"runtime_controlled_land_mana_value_search:invalid:{exc}")
     try:
         required.update(repeat_plains_search_program_dependencies(program))
+        from ..semantic_choices.land_surplus import dependencies as departure_search_dependencies
+        required.update(departure_search_dependencies(program))
     except (TypeError, ValueError, KeyError) as exc:
         blockers.add(f"runtime_repeat_plains_search:invalid:{exc}")
     """Validate independently bound public player quantities and their frames."""
@@ -1172,6 +1199,7 @@ def _action_permission_runtime_requirements(program, required, blockers):
     from ..rules.controller_hand_exile import controller_hand_exile_program_dependencies
     from ..rules.player_capped_land_reveal import player_capped_land_reveal_runtime_dependencies
     from ..rules.exert import guarded_exert_runtime_dependencies, other_creature_extra_combat_runtime_dependencies
+    from ..extra_combat_model import protected_goad_runtime_dependencies
     from ..semantic_runtime.action_permissions import qualified_library_top_runtime_dependencies
     from ..semantic_runtime.mana_spending import tap_mana_multiplier_runtime_dependencies
 
@@ -1184,6 +1212,7 @@ def _action_permission_runtime_requirements(program, required, blockers):
         (tap_mana_multiplier_runtime_dependencies, "tap_mana_multiplier"),
         (guarded_exert_runtime_dependencies, "guarded_exert"),
         (other_creature_extra_combat_runtime_dependencies, "other_creature_extra_combat"),
+        (protected_goad_runtime_dependencies, "protected_goad_combat"),
     ):
         try:
             required.update(resolver(program))
@@ -1375,6 +1404,12 @@ def _collect_dynamic_runtime_requirements(program):
     except (TypeError,ValueError) as exc:return {'casting.method.fuse'},{f'runtime_fuse:invalid:{exc}'}
     required,blockers=_event_query_runtime_requirements(program)
     collect_additional_zone_runtime_requirements(program, required, blockers)
+    from ..rules.variable_private_draw import hand_program_dependencies
+
+    try:
+        required.update(hand_program_dependencies(program))
+    except (KeyError, TypeError, ValueError) as exc:
+        blockers.add(f"runtime_hand_draw:invalid:{exc}")
     from ..rules.cast_hand_refill import program_dependencies as cast_hand_refill_dependencies
     from ..rules.matching_discard_counter import program_dependencies as matching_discard_counter_dependencies
 

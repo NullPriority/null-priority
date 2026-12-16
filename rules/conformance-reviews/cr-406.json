@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 406 — Exile",
   "cases": [
     {
@@ -35,12 +35,17 @@
         "PlayerState.zones",
         "CommanderEngine.move_card",
         "StateProjector._snapshot",
-        "CardInstance.temporary_play_permission"
+        "quorune.impulse_access.grant_void_counter_play_permission",
+        "quorune.impulse_access.current_temporary_play_permission",
+        "quorune.impulse_access.expire_current_void_counter_play_permissions"
       ],
       "executable_test_ids": [
         "tests.test_exile_rules.ExileRuleTests.test_exile_is_owner_indexed_public_holding_from_ordinary_zones",
         "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_dauthi_replaces_graveyard_moves_and_casts_opponent_card_for_free",
-        "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_defeated_may_be_declined_after_exile"
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_defeated_may_be_declined_after_exile",
+        "tests.test_void_counter_play.VoidCounterPlayTests.test_private_known_exile_public_cards_and_stale_selection_rollback",
+        "tests.test_void_counter_play.VoidCounterPlayTests.test_ordinary_land_timing_limit_and_end_of_turn_expiry",
+        "tests.test_void_counter_play.VoidCounterPlayTests.test_exact_historical_target_descriptor_replays_without_new_choice"
       ],
       "required_scenarios": [
         "positive",
@@ -371,17 +376,19 @@
       "reviewed": true,
       "implementation_components": [
         "CardDatabase",
-        "Scryfall Oracle snapshot",
-        "mechanics/contracts/exile.json"
+        "mechanics/contracts/exile.json",
+        "quorune.carddb.CardDatabase.by_oracle_id",
+        "quorune.carddb._combined_faces"
       ],
       "executable_test_ids": [
-        "tests.test_exile_rules.ExileRuleTests.test_pinned_oracle_data_uses_exile_not_legacy_removed_terms"
+        "tests.test_exile_rules.ExileRuleTests.test_pinned_oracle_data_uses_exile_not_legacy_removed_terms",
+        "tests.test_exile_rules.ExileRuleTests.test_wording_trace_rejects_incomplete_and_stale_evidence"
       ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
       "notes": [
-        "The engine consumes pinned current Oracle text rather than printed text, and the exact offline fixture contains no removed-from-the-game or set-aside rules wording. Historical aliases therefore require source/data traceability rather than additional runtime zones."
+        "The digest-bound offline subset and matching catalog identities, including faces, provide terminology evidence for exile wording. This trace does not claim a scan of the full bulk export."
       ]
     }
   ]

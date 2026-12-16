@@ -1141,6 +1141,8 @@ def _revalidate_fixed_lifecycle_contract(
     from ..death_cast_permissions import validate_qualified_death_option
     cast_view = prospective_cast_card(host, card, proposal.face)
     try:
+        from ..linked_death_cast import revalidate as revalidate_linked_death_cast
+        revalidate_linked_death_cast(host, proposal.seat, cast_view, selected_option, origin=proposal.origin)
         revalidate_retrace_grant_use(host, proposal.seat, cast_view, selected_option, origin=proposal.origin)
         from ..graveyard_three_cast import revalidate as revalidate_three_other_grant
         revalidate_three_other_grant(host, proposal.seat, cast_view, selected_option, origin=proposal.origin)
@@ -1474,6 +1476,8 @@ def _commit_cast_costs_and_stack(
     """Commit one revalidated cast proposal through authoritative owners."""
 
     card, record, program, details, selected_option = _revalidate_cast_announcement(host, proposal, response)
+    from .type_cast_grant import reserve_type_use
+    reserve_type_use(host, proposal, card, selected_option)
     requirements = dict(thaw_json(proposal.requirements))
     tap_cards = [
         host._resolve_object(

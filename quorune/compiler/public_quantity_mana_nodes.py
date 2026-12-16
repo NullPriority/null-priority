@@ -25,8 +25,17 @@ def public_quantity_activated_mana_node(ability,node_id,line,span,capability_reg
         ability, " ".join(ability.effect_text.split()), source_name=source_name,
     )
     from .public_quantity_mana import public_board_mana_template
+    from ..rules.opponents_attacked import OpponentsAttacked
+    from ..public_quantity_mana_model import PublicQuantityManaOutput
 
-    output = (paid_sacrifice_activation_mana_output(ability)
+    battle_output = None
+    if ability.cost_text == "{T}" and " ".join(ability.effect_text.split()).casefold() == (
+        "choose a color. add an amount of mana of that color equal to "
+        "the number of opponents you attacked this turn."
+    ):
+        battle_output = PublicQuantityManaOutput("choose_one", tuple(sorted("WUBRG")), OpponentsAttacked())
+
+    output = (battle_output or paid_sacrifice_activation_mana_output(ability)
               or public_board_mana_template(ability.effect_text)
               or chosen_devotion_mana_template(
                   ability.effect_text, tap_only=ability.tap_source and not any(ability.mana.values()),

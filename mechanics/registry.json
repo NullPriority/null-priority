@@ -4,911 +4,911 @@
     {
       "mechanic_id": "cr-602-activating-activated-abilities",
       "path": "mechanics/contracts/activating-activated-abilities.json",
-      "sha256": "ef2e063b9e2a70b4d33fd83cff0df8380552e922bad721f096caf3350c334684",
+      "sha256": "c90f17d1841b3751643d3dc3f69231ca3310a2e0ccfbdb7b0be321b7a99a0087",
       "version": 1
     },
     {
       "mechanic_id": "adapt",
       "path": "mechanics/contracts/adapt.json",
-      "sha256": "16c66974fc72bfc6e471ed56bdd5ecd60a3a815ba1022a0af06bfb765e100438",
+      "sha256": "db4bb05f8d4228a816c89951051284f212c23233994edc801c90431bc6546128",
       "version": 1
     },
     {
       "mechanic_id": "affinity",
       "path": "mechanics/contracts/affinity.json",
-      "sha256": "afc86c153bc518c2ab65d476138d94f55f49ce9fd5e371800a77ba2a5c458634",
+      "sha256": "6902dd3970b534db79a39f3bea5afe74c27078911bc434c7453cebc7cff18066",
       "version": 2
     },
     {
       "mechanic_id": "aftermath",
       "path": "mechanics/contracts/aftermath.json",
-      "sha256": "f348394b21071a6d0d028b02fb82260f4a38161aec7cdd17eb5dd80a4f4f2dfa",
+      "sha256": "6f022ffdee5690ebef548d0d472ad72abfd96af6da1b9fa5ad7a1dfafe9c81f0",
       "version": 1
     },
     {
       "mechanic_id": "amass",
       "path": "mechanics/contracts/amass.json",
-      "sha256": "871965460d58befdc9683420f96d6236458de181953dfb0138ff826fbadbb88e",
+      "sha256": "6678e15fb54e6322c976734e27a084c20b6be3f2c8e9bf4536b59278b66dac64",
       "version": 1
     },
     {
       "mechanic_id": "cr-407-ante",
       "path": "mechanics/contracts/ante.json",
-      "sha256": "7831efaf6a3c30c28f65becb75e0d6fbab684f47a3b1a03030ee684711997e4e",
+      "sha256": "c85fc27aa98017472c1b303277eddcea3ca0a67aac7d67762e9061e257408a7e",
       "version": 1
     },
     {
       "mechanic_id": "backup",
       "path": "mechanics/contracts/backup.json",
-      "sha256": "1ea04e6437b8812f54bd9a7afc8f1694639f45bb283e48ee7bb0e91a334ca490",
+      "sha256": "67180120e6e3990c4eea93eab07a810563885df64e7cf4b46a1f9ff44b559656",
       "version": 1
     },
     {
       "mechanic_id": "bargain",
       "path": "mechanics/contracts/bargain.json",
-      "sha256": "b515f4c6d93eea2478840b876fdc085d6fc1708e306a0dca480c8ea0055157bb",
+      "sha256": "df0ac161b9c3c388312e72dc83dd67aa9fa403b05bca0cc963a08a08058abfbf",
       "version": 2
     },
     {
       "mechanic_id": "cr-122-counters",
       "path": "mechanics/contracts/basic-counters.json",
-      "sha256": "e86b78f9ab19e6a640e4d5a1c8e0eca822dc65ea1d966949e112d895252d5510",
+      "sha256": "842263e131079802f463470500c0353a55eb263c9b653d90cf151c72edaa83e7",
       "version": 18
     },
     {
       "mechanic_id": "cr-111-tokens",
       "path": "mechanics/contracts/basic-token-creation.json",
-      "sha256": "fbc8390b079cbeed692846ffbfee32275b59ac101091fa9af4b737b50bf53179",
+      "sha256": "2ac0dd22c14490176a5cdb3da3f1ba79b685dd1cea2d0fef323d1cb47754283d",
       "version": 6
     },
     {
       "mechanic_id": "battle-cry",
       "path": "mechanics/contracts/battle-cry.json",
-      "sha256": "c0324024fc0357499a935e92c52129532d4c8b4ce6d50c07621a1bfd0e396511",
+      "sha256": "47718de7029ae418677533306ffe3dd6ae8397f37b9ffb3479b09910276f794e",
       "version": 1
     },
     {
       "mechanic_id": "cr-403-battlefield",
       "path": "mechanics/contracts/battlefield.json",
-      "sha256": "6f2bd11f17df2cf89659743021083f3ac60c1600afdfb772dbab35e7a6481fec",
+      "sha256": "a51971b0f209e8e17a8d48f828e938aee6bc0255460f231335301c4bdf23bf2e",
       "version": 2
     },
     {
       "mechanic_id": "cr-310-battles",
       "path": "mechanics/contracts/battles.json",
-      "sha256": "bb7253e7c719586b4f0d23aca66b83e475183d989f2fd5dc42db34fd99d6ec8b",
+      "sha256": "b40234f6dfc064511fac9d9d2a87f95bd99d3d8a537e06dbb10d4d484ea6b657",
       "version": 5
     },
     {
       "mechanic_id": "cr-507-beginning-of-combat-step",
       "path": "mechanics/contracts/beginning-of-combat.json",
-      "sha256": "22fad984a51b743f81bcd15efd5c7108dacb40590c5fdd77a188a3b6452dd8fc",
+      "sha256": "9e9eab947140d80a87f6fb80d92cc934e5c7c7e2db054c604f615490a3f31b56",
       "version": 1
     },
     {
       "mechanic_id": "cr-501-beginning-phase",
       "path": "mechanics/contracts/beginning-phase.json",
-      "sha256": "0836b57b4c833774da4fae42e46ba6c2e79dd07669c1973d5ebc50cf67e283ff",
+      "sha256": "4b9cea7f12bc30553f2bf3399f06f736cdb71e0561d27ead7a91631369150707",
       "version": 1
     },
     {
       "mechanic_id": "bestow",
       "path": "mechanics/contracts/bestow.json",
-      "sha256": "fc9c1e731c3e39f1d48ca5baa003adfd5452fd02da9f077c8c60bc01cbdadbe8",
+      "sha256": "7a8337bb94a4ce8e91f85e94d76199a350a42086d8fd86aba24775d7b14d4c36",
       "version": 1
     },
     {
       "mechanic_id": "bushido",
       "path": "mechanics/contracts/bushido.json",
-      "sha256": "6329b8432e4da320558a929ee84dbde08519f53796ca17263005aa68b3e4caff",
+      "sha256": "c433062810fd186d117e047d6a4bb40ebae441788aacd22a73efb2b35b1d2828",
       "version": 1
     },
     {
       "mechanic_id": "cascade",
       "path": "mechanics/contracts/cascade.json",
-      "sha256": "1db182256762528080230e23d0727bf4032e1822c504434679af1e96d3b7b4b0",
+      "sha256": "66dfbe5c4ff247f92479cfa3cc999ec9ceaf021072629f4566f297d2d2e5574a",
       "version": 1
     },
     {
       "mechanic_id": "cr-601-casting-spells",
       "path": "mechanics/contracts/casting-spells.json",
-      "sha256": "e726343032c4cf57bc5e5d006c28226829105c46102d6bce65f97924b03763ab",
+      "sha256": "dc339d11647f50f89d1432e13287ea060678e264143b2ae103952384e6f0d3ce",
       "version": 2
     },
     {
       "mechanic_id": "casualty",
       "path": "mechanics/contracts/casualty.json",
-      "sha256": "42ba2a88700629e807ad8fc4aa944cb067d07ff504f13aeb83055cadfba05785",
+      "sha256": "e4ab578a0783f657fd8842907b68db20dfb6e17754a6ffdb9175d59baec13d68",
       "version": 1
     },
     {
       "mechanic_id": "champion",
       "path": "mechanics/contracts/champion.json",
-      "sha256": "6afb3562c56d26da3dc5ba4de715c993345cc475628ef8b38f5c53c0dba6c9b4",
+      "sha256": "a86bbae5cbb38fb88ff80cf6d4acb414f4adb708b8f560d6b42d5bb6b6ceffed",
       "version": 1
     },
     {
       "mechanic_id": "changeling",
       "path": "mechanics/contracts/changeling.json",
-      "sha256": "a9e2913f4e676b7bb9bf331617a8c5c27b1449017413a7075f2546f07fc7c57b",
+      "sha256": "850ab25bf9b12f86940e9b02ab91836bcb6bb399a5c052cec5683e785381cb29",
       "version": 1
     },
     {
       "mechanic_id": "cipher",
       "path": "mechanics/contracts/cipher.json",
-      "sha256": "bc505a10cc5a9b058d1f0f2d7a23b9b5ab10963444b6ced89cf4481578aaf327",
+      "sha256": "c7b5ff658ffcee544713549ceea805944fd000019d3d4de2a4129445f4ed26dd",
       "version": 1
     },
     {
       "mechanic_id": "cr-716-class-cards",
       "path": "mechanics/contracts/class-cards.json",
-      "sha256": "917a72b27a30dec11e6f6bb26ddaf7b110111c2f54425813b3828595d5f9ab4c",
+      "sha256": "d0833d59366758dd2badca903d8fc4f859e31915461c27cf91b07b8a115c9d87",
       "version": 1
     },
     {
       "mechanic_id": "cr-514-cleanup-step",
       "path": "mechanics/contracts/cleanup-step.json",
-      "sha256": "dfa2c6aab3f814b191e3d5b01a33cc28f40f09f2df072e6fd6008161e2e180ea",
+      "sha256": "473376bbf331375c6048394118fadac684c8790c159fa268621d944706a36df9",
       "version": 1
     },
     {
       "mechanic_id": "cr-510-combat-damage-step",
       "path": "mechanics/contracts/combat-damage-step.json",
-      "sha256": "e314b8c9edbbff79b205cee898dee1faa76385a52e352ab66b6a074c88f5068b",
+      "sha256": "6e041d65d04e59a268e6e25ceecb12345ad5a65a76aa606d4cdb4b87a8e2c1b5",
       "version": 5
     },
     {
       "mechanic_id": "cr-506-combat-phase",
       "path": "mechanics/contracts/combat-phase.json",
-      "sha256": "a03b3726b57fbec35f88087ea404b1853668366f98d06352c46fb787f7fc7d4b",
+      "sha256": "39c0e49c0c2957029a1e9a70b6d74d5fdc7a8ee453bb87cb8f89eb4940103350",
       "version": 3
     },
     {
       "mechanic_id": "cr-408-command",
       "path": "mechanics/contracts/command-zone.json",
-      "sha256": "b5458038d60796f6290dba4c149d4e1b98e985d723d383889c7535940fb37b92",
+      "sha256": "54e2d383a180c5d5593a2a8fc745d4e756d068d1ccd860e628c41b7eeedc3683",
       "version": 1
     },
     {
       "mechanic_id": "cr-613-interaction-of-continuous-effects",
       "path": "mechanics/contracts/continuous-layers.json",
-      "sha256": "b7e6e99ec9d8a4f686ab650b0cdd8f622020872121c8a74215520c37ce68697c",
+      "sha256": "7b8071ec608561a8f9e39ae4eabf60480ee23dd4d5bf11322a99f08201c09908",
       "version": 2
     },
     {
       "mechanic_id": "convoke",
       "path": "mechanics/contracts/convoke.json",
-      "sha256": "6d2ad46e6c30c84235e39d22c36b5dc1e7821b378fda54dbab29b1a2516e0c67",
+      "sha256": "fbc7471d538e07aa43daa50da428db2fa624ecc41b08264d4a94d1022cc682f5",
       "version": 1
     },
     {
       "mechanic_id": "cr-707-copying-objects",
       "path": "mechanics/contracts/copying-objects.json",
-      "sha256": "aa6762cc345c0922eb58504396bfcb13303c8bc6dd1dfff8c81315cd885346ca",
+      "sha256": "62080f9f9bf34eb290204736ad770d76302e30dee69be48c7ddcfade464db9dd",
       "version": 2
     },
     {
       "mechanic_id": "counter",
       "path": "mechanics/contracts/counter.json",
-      "sha256": "93a994a093c0edf5bd01109159b2a9d0747cc977b02159194055872bc79d76c5",
+      "sha256": "4a1818fc1b35de0fbafa0127429548788436d45505e422d1f2a8b3fcd7c79e11",
       "version": 1
     },
     {
       "mechanic_id": "crew",
       "path": "mechanics/contracts/crew.json",
-      "sha256": "e6b6a067783408076958bedb95838de84810d651602213395d44a5d8888e67cb",
+      "sha256": "ec4184ac16fc3c51b8dbf91d4e47df7a811348b3183731a6f1600a91c5f1b7bf",
       "version": 1
     },
     {
       "mechanic_id": "cycling",
       "path": "mechanics/contracts/cycling.json",
-      "sha256": "97770ad3e5b81cb3b78e7649ff81bd8c564862fe50528ec40c543a1658d6677d",
+      "sha256": "b27cebbc41f0da0a94be756576a1d81c9a6a8ea8f59f4a22e031538eb0c11c2e",
       "version": 1
     },
     {
       "mechanic_id": "cr-120-damage",
       "path": "mechanics/contracts/damage.json",
-      "sha256": "8692cf2d5f12867086abd675c97db3847705fda0f99dfbc415fb205f59e744be",
+      "sha256": "18ccb657c10bf0e69126b9d21ca9f10fb3d83769a17401f3c5f4e06b754d3e71",
       "version": 5
     },
     {
       "mechanic_id": "deathtouch",
       "path": "mechanics/contracts/deathtouch.json",
-      "sha256": "42affd86075d894fd60a2fd1fb029316c14075aa791b3e0f73733e5ed3dcfc67",
+      "sha256": "5b40142e65e51d31825d5c77cb759c8ba4b3ac1deea86ff1facdfe882f6d2b6b",
       "version": 4
     },
     {
       "mechanic_id": "cr-508-declare-attackers-step",
       "path": "mechanics/contracts/declare-attackers-step.json",
-      "sha256": "e01a62376018bf471a49e15d72f3fdb18e929c2f29ef38d24fc4ab1da64f087d",
+      "sha256": "6a753c93949be16f89c2f4c81b0b81e92b9846a49de2c3ef57b706c21c6e2e30",
       "version": 10
     },
     {
       "mechanic_id": "cr-509-declare-blockers-step",
       "path": "mechanics/contracts/declare-blockers-step.json",
-      "sha256": "0c9430cc056e5b32bbb82497137caaddadfaec4a0e38ccd469a1dc9a3c51a505",
+      "sha256": "4d52371eb695303cbb0c1662f6daf89de1396d3a4bf4d656e3090db062c8bdf6",
       "version": 11
     },
     {
       "mechanic_id": "defender",
       "path": "mechanics/contracts/defender.json",
-      "sha256": "42b4f24688940f166260dbe71b614ee7e460eda1ec6a46357c8245f7cf32187e",
+      "sha256": "abff7142ff31f922efd5024b6485cad50f615e1682d69658de2e0517d6c2f358",
       "version": 2
     },
     {
       "mechanic_id": "cr-210-defense",
       "path": "mechanics/contracts/defense.json",
-      "sha256": "c63ab17aa8d3fb795d58c35a7be18d3dfdeaa3dd59a5bf5fd40bb78ab499b20e",
+      "sha256": "cf81c243c2db72250a273e97b83e63d5e1770c823364734d9b0f6a4d0f8577ad",
       "version": 2
     },
     {
       "mechanic_id": "delve",
       "path": "mechanics/contracts/delve.json",
-      "sha256": "b78971672b4633742020c25e394382b1450ec50b76bea4dfde61305835c72f53",
+      "sha256": "8e719d7de59dc9673d8354c0900c61014f922fd1f7b1779268f0d0faf057c1af",
       "version": 1
     },
     {
       "mechanic_id": "destroy",
       "path": "mechanics/contracts/destroy.json",
-      "sha256": "0339add8cf52e466c9da9f92523e255af1f70fdb585c9b8b5fe260461dfb24cc",
+      "sha256": "a793ad71bc0497def061cf61e723b024557ae77ad7bd93a32cb3a91ccc1b4a9a",
       "version": 5
     },
     {
       "mechanic_id": "detain",
       "path": "mechanics/contracts/detain.json",
-      "sha256": "21ce84200bb7a1e45ea04166fa8711b6b18fc5f7e968a0ba7806a96770b28b0c",
+      "sha256": "3140cfe0e7dc774164fae73a1061a2ff315efa1d30238e2c73b7b54e1b7924d7",
       "version": 1
     },
     {
       "mechanic_id": "dethrone",
       "path": "mechanics/contracts/dethrone.json",
-      "sha256": "952faaf7e4f797c89be1fb49d321384591a8c4ae64a4511e654ab067b57d481a",
+      "sha256": "075340a192c4c1abcf22452141e46edf1aaacbf6e9af80237d866fd99f3ce089",
       "version": 1
     },
     {
       "mechanic_id": "devoid",
       "path": "mechanics/contracts/devoid.json",
-      "sha256": "53bf306b53f6af67f48d427055beeebf6a0b784458abcb417eb066e748ba9875",
+      "sha256": "e7c73e48c6678a26c66e093c8677d379affdff95870fd71b0bf6670ae593d810",
       "version": 1
     },
     {
       "mechanic_id": "double-strike",
       "path": "mechanics/contracts/double-strike.json",
-      "sha256": "6364946fbf05ae3466cf201fd1797c2eb6a5b2a1cf934fa4980f9bfea287f63c",
+      "sha256": "96d9b98d2dc203b9ddcc96adea601b60f6cd410b482c595980cef9e7cb97325d",
       "version": 2
     },
     {
       "mechanic_id": "cr-504-draw-step",
       "path": "mechanics/contracts/draw-step.json",
-      "sha256": "94ce6055cb1ff8a5a82c64bc988b97330451aee36f78dce60425ee10d0b63838",
+      "sha256": "ce1c3c609467cc604037437eb9516e5059c23816b394d1ceb69e652e46ffb026",
       "version": 1
     },
     {
       "mechanic_id": "cr-121-drawing-a-card",
       "path": "mechanics/contracts/drawing-a-card.json",
-      "sha256": "37530e7a2daa27f118769f8d3caeca75a27fed5bf49efdad066a94f40b6d6228",
+      "sha256": "6a0eda2c5d4951e2063dbf2f731c2a1dc47ae9529af74ac01f6ff44fddab0af4",
       "version": 6
     },
     {
       "mechanic_id": "echo",
       "path": "mechanics/contracts/echo.json",
-      "sha256": "a67fc127c038a99c53443a325588ad472533785b8afa17a29e38ab658b9f942d",
+      "sha256": "c5054edae33cded0372c738ccd9ce782430d3cfb244c9112dcee0755721d3ae3",
       "version": 1
     },
     {
       "mechanic_id": "cr-609-effects",
       "path": "mechanics/contracts/effects.json",
-      "sha256": "807e33e7c5a9dcc28733db6f9566573eabe42dac827ed00b987da5550ae7ecdd",
+      "sha256": "aecda4bf0ee537276403a9944880637584c294f1646967cf7452cfadc5263bdc",
       "version": 1
     },
     {
       "mechanic_id": "cr-511-end-of-combat-step",
       "path": "mechanics/contracts/end-of-combat.json",
-      "sha256": "b7d770d11160a6c951c73918fe11c5b4292dc9355ec2fd7a4ab96f0ab882aaf8",
+      "sha256": "0e74b8627266b9f617e7fe0e5e8e249dec451eb5e65483f18c0a8367cd20d5ac",
       "version": 1
     },
     {
       "mechanic_id": "cr-513-end-step",
       "path": "mechanics/contracts/end-step.json",
-      "sha256": "b225edaa3b4e31daab86b122d3b2a369552bd3ce1dc40edf541fb72115e3d63c",
+      "sha256": "56d1bd15b1e4fb5c8f32bb772b9d1bb7d00bc65c7e91328f15625c336d04db13",
       "version": 2
     },
     {
       "mechanic_id": "cr-512-ending-phase",
       "path": "mechanics/contracts/ending-phase.json",
-      "sha256": "3bfa8a5be8104ca0e65e57f6f92312edbe94ccc801e8f4324e83b10c775003e3",
+      "sha256": "b3369789667fa7cb7f449686b2edf259442e419756bd07f1a3c515f7a38d25c5",
       "version": 1
     },
     {
       "mechanic_id": "enlist",
       "path": "mechanics/contracts/enlist.json",
-      "sha256": "9db194aae96675e707d7edf38dc7c5385207f0e8d380b8bc288b2009cda194b2",
+      "sha256": "7a73d39eed315c627e1797e978ffdad6e1a1e85c1d39cafc3e304a1a5fd4e902",
       "version": 1
     },
     {
       "mechanic_id": "escape",
       "path": "mechanics/contracts/escape.json",
-      "sha256": "0898196003d043f3dbd63122d797ed619235f8a276f608c91bcfd65221e0e657",
+      "sha256": "e2c4bd621649256797603ad988b51533d5e565e609f7d0eae2c0cbc30949fa45",
       "version": 1
     },
     {
       "mechanic_id": "evoke",
       "path": "mechanics/contracts/evoke.json",
-      "sha256": "957bea46d6eb5416c28565517844490709bf1565f40e277c13139a3b0071f263",
+      "sha256": "7efa74f34b2c5f80a1ef385236703a373c385f51f6715d122451821c47472ae2",
       "version": 1
     },
     {
       "mechanic_id": "evolve",
       "path": "mechanics/contracts/evolve.json",
-      "sha256": "f1fb6a493dedabf88887ee5dc167a339c79c651ecf9ac497287349c2cb4a7d19",
+      "sha256": "39c4925946c87d27d5369172d11c4b49b296148a5c4eb9bcf73636e2bbf41995",
       "version": 1
     },
     {
       "mechanic_id": "exalted",
       "path": "mechanics/contracts/exalted.json",
-      "sha256": "993068e64f07897169670ea7532e5091b36bc144d09366f750afa03d293ecbb5",
+      "sha256": "5fdb5344fad96c55c30a148c839d591adbff75196b2b848a8b910ea38cdfbc90",
       "version": 1
     },
     {
       "mechanic_id": "exhaust",
       "path": "mechanics/contracts/exhaust.json",
-      "sha256": "9b41e7f77e25519ef3a3919c3044c43ba3ac13eeea6ee058f8f0059469693d16",
+      "sha256": "cbeea11a0959d048f0d198c70f2390e810c287913defaa9729dcd365ac955b4b",
       "version": 1
     },
     {
       "mechanic_id": "cr-406-exile",
       "path": "mechanics/contracts/exile.json",
-      "sha256": "6fbf1a3a8d8f43d654760f543d035ef6e0e051aeb5fe3efe44e70fbc433fa6a3",
+      "sha256": "41a94564650faa4a10d51ab35e28913da60116e1b47b8c2bcdb56bcf5ecd9585",
       "version": 3
     },
     {
       "mechanic_id": "extort",
       "path": "mechanics/contracts/extort.json",
-      "sha256": "3a09551f7e3a782c2e763bba949c85b2485def22d03b62152d1767b9ee15daa8",
+      "sha256": "6c519ee35eca8ae4112ddc47d96c6cfb0662b253a51dc85cf5529fb47ff9a60c",
       "version": 1
     },
     {
       "mechanic_id": "fear",
       "path": "mechanics/contracts/fear.json",
-      "sha256": "fb39100e2d8c76f2803ed1e4875c9266e490540cc72013e0cbe019a61abeea90",
+      "sha256": "b209bb9038ced744c04aa0ce2eeda28c75d43670130a922d5f62753051d750af",
       "version": 1
     },
     {
       "mechanic_id": "fight",
       "path": "mechanics/contracts/fight.json",
-      "sha256": "be349d18df8204edbe84201f7e014acda64a3c3205d61ca8a10a4a69268fcb1b",
+      "sha256": "e28166653ae729a453a2914b7d7f2f63d603ffb7b480124bde953b7245d9e8cb",
       "version": 1
     },
     {
       "mechanic_id": "first-strike",
       "path": "mechanics/contracts/first-strike.json",
-      "sha256": "77b937410e4d03dcdc635ced0218954c9cfac52100fb5829ca3d6af3ae14422d",
+      "sha256": "18cce41244300b3244e6ccd2b08c59b07f92989460b6f0218f97ccd76c1ba0f3",
       "version": 2
     },
     {
       "mechanic_id": "flanking",
       "path": "mechanics/contracts/flanking.json",
-      "sha256": "fae323f07e99450c59e9c6cd8643cdb4670f6c89ec33cdc60d60c425b86dd897",
+      "sha256": "72779999fe8215ef5ec2a2c36ca7ca098dc86a18b7336fbb221aec4e934b10c4",
       "version": 1
     },
     {
       "mechanic_id": "flash",
       "path": "mechanics/contracts/flash.json",
-      "sha256": "3c0e4b2e84f580fcb9b21c7dfbf56dc0b73b390c76094314efe865954f644afb",
+      "sha256": "b5686308e7df26d7662f23928fdceae098ece3861c122aa42914ebbf4fe4ab4c",
       "version": 1
     },
     {
       "mechanic_id": "flying",
       "path": "mechanics/contracts/flying.json",
-      "sha256": "748bdba731056878bb54076a402e810348077ce01b54c26b69b5e1ebc14ae5d9",
+      "sha256": "08f76ddb7e2c72307b18da669f0876541b28f8d2b71d03370daaa578cb1c13ff",
       "version": 2
     },
     {
       "mechanic_id": "forecast",
       "path": "mechanics/contracts/forecast.json",
-      "sha256": "31efce42cc2647331a021639dfdad5b092c03bab0ec0c0bc144578632571f75c",
+      "sha256": "1362f9837a821ea875c2a028d18274831b3878ec72b24b39b88e6e2fb18fb397",
       "version": 1
     },
     {
       "mechanic_id": "foretell",
       "path": "mechanics/contracts/foretell.json",
-      "sha256": "ded4585260aecce6802ceca25b9f4125d36387b60a9ab9a55ea4cd409c584a51",
+      "sha256": "0682aa6f2813357635651626e3453f2b9f830b348182ef47265b29df3253e194",
       "version": 1
     },
     {
       "mechanic_id": "freerunning",
       "path": "mechanics/contracts/freerunning.json",
-      "sha256": "dea438c87ba644d911564da047003cbf526f4622f087cf37407a4cd497a6bf73",
+      "sha256": "86df28066ad7a3c9879c2dee0c8783da6f98d41adf4a07ab5ffdff9d61f1f0b5",
       "version": 1
     },
     {
       "mechanic_id": "goad",
       "path": "mechanics/contracts/goad.json",
-      "sha256": "dee94b48d61d7c4036af649c390bbb76e7bc9db643d209df8f52d28b1cd0ef03",
+      "sha256": "e990096d217ff7d1ba92c5cdba694877d4c8abea6f44bf12bba87227bfc8bf27",
       "version": 1
     },
     {
       "mechanic_id": "graft",
       "path": "mechanics/contracts/graft.json",
-      "sha256": "6b0b69e55e7ef84fcd21087af93e880665b2aad1c95a2b577ae68ae9dd965576",
+      "sha256": "9df0de738cec5bcd2296c43c2610ea28799af34edf1c408076af814158587376",
       "version": 1
     },
     {
       "mechanic_id": "cr-404-graveyard",
       "path": "mechanics/contracts/graveyard.json",
-      "sha256": "f81ecb8da0dbbb0a81638cc14739fb7d502750da829570ea375288221859840a",
+      "sha256": "f337849074b33e66556af0098931719ff7308e20acc452af7510b1f7d1b327a3",
       "version": 1
     },
     {
       "mechanic_id": "cr-402-hand",
       "path": "mechanics/contracts/hand.json",
-      "sha256": "30e01c75881e91bfaf92a6c441cce993ad4df74d763120919156492581fb4b9a",
+      "sha256": "0523dfb343be09b854a229c6ad9ab45172c0a49ec5c957fbc8771660428a3ee8",
       "version": 3
     },
     {
       "mechanic_id": "cr-604-handling-static-abilities",
       "path": "mechanics/contracts/handling-static-abilities.json",
-      "sha256": "539238df3c1ad3a3a45155bcf7af20fd9afdfd1b3a03aa80171d46f03acdfcd7",
+      "sha256": "efd7cdac59f56382d35beb2d4c9375b5ffcde584ef183b4fef1a982560b40d2c",
       "version": 1
     },
     {
       "mechanic_id": "cr-603-handling-triggered-abilities",
       "path": "mechanics/contracts/handling-triggered-abilities.json",
-      "sha256": "6381e9305465de45c184ecf8163b0a50c860d558a0af60594283d09dd2802842",
+      "sha256": "42f2058f83ef3e2d391d58f362bd7d9e47e30e5662faf2d12b0b959e0ca4ff71",
       "version": 6
     },
     {
       "mechanic_id": "haste",
       "path": "mechanics/contracts/haste.json",
-      "sha256": "2698f673f89c8d62cdb03fda3dd51b3bd87e2d85e46dced1c7d2153865d57f85",
+      "sha256": "2ba89942f13679f1f540cbd6c8c211b81db36dd984c5efb6c6af23cb7c975474",
       "version": 1
     },
     {
       "mechanic_id": "hexproof",
       "path": "mechanics/contracts/hexproof.json",
-      "sha256": "8079699dfae781f6a5ef7d157d137f5e35994f40d1f1fd549d53b65b65ad3b72",
+      "sha256": "9c8fc6d258cae3bddc02f411c7a48929906cbc174e77fff11d7e845d43e05948",
       "version": 1
     },
     {
       "mechanic_id": "horsemanship",
       "path": "mechanics/contracts/horsemanship.json",
-      "sha256": "f22d3db80152bc74d08eac6a0d312af71c25c111514a7c2bda93e1a940419c9e",
+      "sha256": "0fe7102228438155231f54e092d41cfa769217d4239aa2c1630275925f4cb99d",
       "version": 1
     },
     {
       "mechanic_id": "improvise",
       "path": "mechanics/contracts/improvise.json",
-      "sha256": "420d9e44abfff21f8abba7f7e92edc23ac06267e06ac3edff1eff7d0126ab6ac",
+      "sha256": "500db58c0b6d32266b98d7c20e6e1ce16308a5fb74f40fd76130a7bf0a5f8ff0",
       "version": 1
     },
     {
       "mechanic_id": "indestructible",
       "path": "mechanics/contracts/indestructible.json",
-      "sha256": "dc8ef3cd59aece1161392ead3efe4c4887c6015a69f0d09820014af5c50d777f",
+      "sha256": "66ed8f1657b7623b556e2038777971de54333c86035ee05730288233e71618ce",
       "version": 4
     },
     {
       "mechanic_id": "infect",
       "path": "mechanics/contracts/infect.json",
-      "sha256": "4f59776fa131cee608624cd9bc4270d10300dd9dd45447cc530516dfcd142c14",
+      "sha256": "a3324355a8602c39cdf7f2d1ebaf19789b9f7c5cc45183a73b6f9a10d004c952",
       "version": 1
     },
     {
       "mechanic_id": "intimidate",
       "path": "mechanics/contracts/intimidate.json",
-      "sha256": "2e0470ef5dce1be6026599115a5a8e7190be2111b5c91ff1fb1949a752d18da1",
+      "sha256": "106ae3a69c452a778db52c220cbd97e544bf6f5be18c48c3f8836429bf355542",
       "version": 1
     },
     {
       "mechanic_id": "jump-start",
       "path": "mechanics/contracts/jump-start.json",
-      "sha256": "5629d44fb17ec16d52dc65fadfe21b51a077dd22741f38c628fcdf796d21d114",
+      "sha256": "7e5f2cf7cd069589d62745accefdd48cc86565d924745bd40c50fe6dd1afff44",
       "version": 1
     },
     {
       "mechanic_id": "kicker",
       "path": "mechanics/contracts/kicker.json",
-      "sha256": "2c1028bf12114c722a506ddb042fce7e856ecea48ac2c05594988a699d43b099",
+      "sha256": "35ae78d2aa3eeb8459a4d58dfb25eeba2e4a4b164c81b3027da631dd2eb31cc9",
       "version": 1
     },
     {
       "mechanic_id": "landwalk",
       "path": "mechanics/contracts/landwalk.json",
-      "sha256": "a9d7fd9afc072290639af7b70cfbd77a5b0c6004ceab090050aeb98928ac6867",
+      "sha256": "0154ce152bf47b656e951086687c9ee96b59b33775d7326e1e9e562a81b09994",
       "version": 1
     },
     {
       "mechanic_id": "cr-711-leveler-cards",
       "path": "mechanics/contracts/leveler-cards.json",
-      "sha256": "094dac93f662f524aa85cd61918037bf0fd19712ce3a26d7996a59770120439a",
+      "sha256": "c8d9437c060198580fde2bfa8323723e8c6a7d2bf831eddf4e9a471838f53e33",
       "version": 1
     },
     {
       "mechanic_id": "cr-401-library",
       "path": "mechanics/contracts/library.json",
-      "sha256": "e2a4061858eb684f93e10b44e375f73088c1112ffdc5e6f100d05777d75fa68d",
+      "sha256": "2b7f1c87c31c981c19c5cfea7c5bc5efdd074bf02108e31b7acca5810add474d",
       "version": 1
     },
     {
       "mechanic_id": "lifelink",
       "path": "mechanics/contracts/lifelink.json",
-      "sha256": "7018be3b1bfa08b21e0bd36d0f6e77b9a4b72248dbce9ac69aa709eefce84144",
+      "sha256": "cc00564eea64431b4e5dd81c1b999563108a3376951bea81ff3dfb84b80413ae",
       "version": 2
     },
     {
       "mechanic_id": "cr-607-linked-abilities",
       "path": "mechanics/contracts/linked-abilities.json",
-      "sha256": "01bdc74923548405bca5ad5233f4856e65ee2c654e207dde22f427d4041f5f6c",
+      "sha256": "bbe602a84e2b37744d2444de1d7484d4baddd08201bf8b8483e804c5a9b0edf5",
       "version": 1
     },
     {
       "mechanic_id": "cr-606-loyalty-abilities",
       "path": "mechanics/contracts/loyalty-abilities.json",
-      "sha256": "8893e422762151e677ffe521cd0fd7ced149667bf8dbe5e2992fc5ac7c8aa199",
+      "sha256": "6b92c4b4ce21aa625abe7f23589cf18e5d846551abffd890d3423941982e09da",
       "version": 3
     },
     {
       "mechanic_id": "cr-505-main-phase",
       "path": "mechanics/contracts/main-phase.json",
-      "sha256": "f6f9b83059a9c10f2d5e01cd03ff3eaf1472d77714b535c7aa1c25f702d4a41f",
+      "sha256": "43c775198e62351b249f839becea51e2cdb29c217af3ad3fcaf3d52337d836b1",
       "version": 1
     },
     {
       "mechanic_id": "cr-605-mana-abilities",
       "path": "mechanics/contracts/mana-abilities.json",
-      "sha256": "0820f17fc7bc8db6c64b34bf054e8c945fb8d2ed6c7460081d9dc9e3e9453a93",
+      "sha256": "14a1e60aad2534e2065e75b05f9e8020d65e0623d7fd0626ce89bd2a7fa423d9",
       "version": 4
     },
     {
       "mechanic_id": "melee",
       "path": "mechanics/contracts/melee.json",
-      "sha256": "ee41848a2b36ed13af54e313a3a4814b2b477906e1797467fdc1ad2f3c65c038",
+      "sha256": "4f17fe9635982e34e88aa3d439e53cb6a8506e3415c804f422011ebcb5267480",
       "version": 1
     },
     {
       "mechanic_id": "menace",
       "path": "mechanics/contracts/menace.json",
-      "sha256": "6ef68fc1d8eeeaf4f21f382f98e39230f983854c625fe4832024bb94a51c66b6",
+      "sha256": "b9370f023d6cccbdf1dca5ea59ea21d20bebec5e93ddd78f71ed19682bafe64b",
       "version": 2
     },
     {
       "mechanic_id": "mentor",
       "path": "mechanics/contracts/mentor.json",
-      "sha256": "b73f558b631af21149e7565e415432c3cff675a06aed8975bc362359dfb0cbb7",
+      "sha256": "33ef423ce0d8426351f339b86f9cf7f0e4b425e18aea20212bdfdc175c0bc9e7",
       "version": 1
     },
     {
       "mechanic_id": "mill",
       "path": "mechanics/contracts/mill.json",
-      "sha256": "d2b58c3feaa002eab533f2395e5589a5805b09c87d0420db47d2dead1786e568",
+      "sha256": "f850794601f4878c4f3b51f423edc2217bab35fb6a336777c88ca850813ea147",
       "version": 1
     },
     {
       "mechanic_id": "modular",
       "path": "mechanics/contracts/modular.json",
-      "sha256": "b9760c7e418ad9d44e444f747cab98c0f8d1552b765aa26f271f80cf887d3dd0",
+      "sha256": "d2aa7edd4746aa3276e53a90a955106a1dddf6cde9ee4e8357b20ee86a9914fd",
       "version": 1
     },
     {
       "mechanic_id": "cr-725-the-monarch",
       "path": "mechanics/contracts/monarch.json",
-      "sha256": "32abd5125bdd683db407bafa8785794b93996cb9b32d8e29e9ffdac36b028c69",
+      "sha256": "33d0275cc1311f84b595d4f2462a998c70e76ac2ebc3f917d4180954e74c4ea7",
       "version": 1
     },
     {
       "mechanic_id": "monstrosity",
       "path": "mechanics/contracts/monstrosity.json",
-      "sha256": "5d2a115d90f7092dfb5d15c55d3f3e578c4f98e2446a9110cf47a87d3e6fbffa",
+      "sha256": "248c945692957da222b122a85ec054e377130351126d3066d628631041121b1e",
       "version": 1
     },
     {
       "mechanic_id": "morph",
       "path": "mechanics/contracts/morph.json",
-      "sha256": "b3bae42b838774e90ac8ed72fa9639739a176bdc8dd17741d2107117aca410aa",
+      "sha256": "661b628a8a5ecae8a5284bbedb1fa56471ec0730fb1a7d5376704cf93d4d77d8",
       "version": 2
     },
     {
       "mechanic_id": "cr-802-attack-multiple-players-option",
       "path": "mechanics/contracts/multiplayer-combat-damage-order.json",
-      "sha256": "0dcf083a03359a9157761272c853fff8c88fcb051563d54d5ecf62c5fc02d1be",
+      "sha256": "aed5e30b6ac2cafd6d18bcdd7420c08d05229a36501ef0a11ffeefae5f6dc814",
       "version": 1
     },
     {
       "mechanic_id": "cr-400-general",
       "path": "mechanics/contracts/object-zone-identity.json",
-      "sha256": "192432ebee1481c331922aa32a80b21e6dc79018a98d6f507a67333e58010d36",
+      "sha256": "a675db63e9e3a843914e99a4ee43ec714d796e9c23e04e20dc794d69269c2304",
       "version": 6
     },
     {
       "mechanic_id": "partner",
       "path": "mechanics/contracts/partner.json",
-      "sha256": "e3493374944ef43f49b120228285e19461b9716c5e9bd97c1acab966614e56e3",
+      "sha256": "e3eb60ce6fd9a353f003370909824245f4aba4b6ec77225ac7d6ca62f68bc71a",
       "version": 1
     },
     {
       "mechanic_id": "persist",
       "path": "mechanics/contracts/persist.json",
-      "sha256": "2668d849076cb2ac1f022fd82b688ae123c5c4eb4e897a3586a39ccd50183ba8",
+      "sha256": "eb004db951cead969c95d8454217724b2ec4ead458e7ed0b5bfab4d3621cd986",
       "version": 2
     },
     {
       "mechanic_id": "plot",
       "path": "mechanics/contracts/plot.json",
-      "sha256": "ebb9c0ebabc157372b86c4b54b3357e0b400982c99ff9184edb58dac28dc66fd",
+      "sha256": "185a245d15e2e7831a1b5cb0f31db87e48a7221ba4a36f86e32687e5faba08da",
       "version": 1
     },
     {
       "mechanic_id": "cr-615-prevention-effects",
       "path": "mechanics/contracts/prevention-effects.json",
-      "sha256": "24f70a70a68c63c5bb5a521f430ed0da6f80772ba0cbb2b00760c258f857cdaa",
+      "sha256": "09ad9212defb7a17cb262fd6a3cce67d4bfec0098a5fe12ed1edea6514425e9f",
       "version": 2
     },
     {
       "mechanic_id": "protection",
       "path": "mechanics/contracts/protection.json",
-      "sha256": "58e57a49fb29bdd800e39db94d0f3e871960ec165c726b69d7ba1483d780bea7",
+      "sha256": "95f59992daa9a33aa278f21078d8accc3cbcac48d44497c3743cf4edbab5acd3",
       "version": 1
     },
     {
       "mechanic_id": "prototype",
       "path": "mechanics/contracts/prototype.json",
-      "sha256": "9fab797fc6fce6ca64196067eb281ff43334ace83dbfa5d3084230b5c8a76530",
+      "sha256": "212a55835ec4317e6ad8e8586a1ae39942a48b8c989d34b1f43012834992ba7a",
       "version": 1
     },
     {
       "mechanic_id": "prowess",
       "path": "mechanics/contracts/prowess.json",
-      "sha256": "0fb7d31bcad0fec5b3bbfdb3ea14693390beae9bd1e0b1d1fd9b8a6ba91edc3a",
+      "sha256": "102886b9fe4a9490a22ec2082d6f1d846a6a0f256e4c476116990669ebef0eff",
       "version": 1
     },
     {
       "mechanic_id": "prowl",
       "path": "mechanics/contracts/prowl.json",
-      "sha256": "b4cb2195b1bcd34046efb74cbfe54ab372fbcd62da54434891ea67e08029094b",
+      "sha256": "e6c049b9929e62f0db83bb8a9066971f75ccc2043ff5e612c20f6038235a0247",
       "version": 1
     },
     {
       "mechanic_id": "reach",
       "path": "mechanics/contracts/reach.json",
-      "sha256": "7bb248d70a0d63933de44914bf22768d389aebafbc35925251745d20b36bac86",
+      "sha256": "977fa34c7affbd0327ad978bc88cb51fe18100b52838adac0bb871c3f217f0de",
       "version": 1
     },
     {
       "mechanic_id": "rebound",
       "path": "mechanics/contracts/rebound.json",
-      "sha256": "a0bb43cbe37f02d284c0cc2281e77d34a960fc6b3c9c5c749dac084822002dc6",
+      "sha256": "396e5b3c8eb3955f84c0d55c621cf9993227bff925dec04a181d0d68ae48bb60",
       "version": 1
     },
     {
       "mechanic_id": "regenerate",
       "path": "mechanics/contracts/regenerate.json",
-      "sha256": "8971bc08609bfbf6b22b23af5830453941afc155eddf856f99032d942da5cb7c",
+      "sha256": "9318defb7cef7e6096ed48372e29456c338dcb086b826dccc61b47e67a19e88b",
       "version": 1
     },
     {
       "mechanic_id": "renown",
       "path": "mechanics/contracts/renown.json",
-      "sha256": "7f45461e1cae6bdc05b60875c339ba6e7cd902b8ec3e3c3786eb465887c55398",
+      "sha256": "e8404eebe24898a3cb3ee0faf0848cbd0179a0b42f6726752480265f9c88eddc",
       "version": 1
     },
     {
       "mechanic_id": "cr-616-interaction-of-replacement-and-or-prevention-effects",
       "path": "mechanics/contracts/replacement-ordering.json",
-      "sha256": "a160cfabaa45ab406f64c19d97f1f5e777ef14c0415e513344f73f07c64cb183",
+      "sha256": "b1ac9a0fe1fb70ad4e817f07f2cf8de768718a051646c7fc7cfd2911f450a4dc",
       "version": 5
     },
     {
       "mechanic_id": "cr-611-continuous-effects",
       "path": "mechanics/contracts/resolution-continuous-effects.json",
-      "sha256": "cc9e58bea215657bfc229e2b45f054d530de266e3b775ad733dbad41a1480d20",
+      "sha256": "abf34bc524db82b3d2ce43599e4015943ae8260a18c3d7e492b283be2246875a",
       "version": 3
     },
     {
       "mechanic_id": "cr-608-resolving-spells-and-abilities",
       "path": "mechanics/contracts/resolving-spells-and-abilities.json",
-      "sha256": "e6697c18af55e75688847af8611e48c650487d8d48e4fbf8cad8b52773c7cc6f",
+      "sha256": "34bbe725c86e439cbbf8a2c82cfd286e5b1553f5378c3d4ba0ddf209781ba31f",
       "version": 2
     },
     {
       "mechanic_id": "the-ring-tempts-you",
       "path": "mechanics/contracts/ring.json",
-      "sha256": "66b2344303f8bac00b2ef37586914067acc45363934d9f4498aa0ca35c0bb509",
+      "sha256": "925ae8fb7a29ee9a0197481d0544777cb3d63761d1ab4842ea7b35ad028611dc",
       "version": 1
     },
     {
       "mechanic_id": "riot",
       "path": "mechanics/contracts/riot.json",
-      "sha256": "2c6d340a5987ea2069aa0d08ec402c395cfab152badece901c77bc81b77d39c1",
+      "sha256": "80d85d5ceb6a3d92f399f1b964d4d62c555d434806e2c75f755bf5bd6bec5270",
       "version": 1
     },
     {
       "mechanic_id": "sacrifice",
       "path": "mechanics/contracts/sacrifice.json",
-      "sha256": "4e2c55b30546847ef6802dd07808ed7708b9635736ad2c3d292a48c105494c14",
+      "sha256": "38d7549445b5a59489dd4ccb3a937ecdc00116a57e7bfee83fce78a3ce403571",
       "version": 2
     },
     {
       "mechanic_id": "scry",
       "path": "mechanics/contracts/scry.json",
-      "sha256": "222d97a52350e5fe22d391ef7daf8248deb8c703c691903b15c868574fa11d62",
+      "sha256": "1f02cc68ab385569acdf556c94b25aa49cf6cc22ab067eace0d72c90fb14e874",
       "version": 2
     },
     {
       "mechanic_id": "shadow",
       "path": "mechanics/contracts/shadow.json",
-      "sha256": "a2a979f5cdec77b862720be420198e1d8ac7817387a570f0d22a79c7bf33cecc",
+      "sha256": "1469d6f4100f1ae8b26b0217ff1035636691218aaa9e8698df17e597f7a2ea63",
       "version": 1
     },
     {
       "mechanic_id": "shroud",
       "path": "mechanics/contracts/shroud.json",
-      "sha256": "6c6c18042d9e9f1357913f689e543715cf92eec135db39a456741597dc8986b2",
+      "sha256": "bea323c929f7a810299641631f9d1b825070fc42c0cecd50bb52dff73f5f2b17",
       "version": 1
     },
     {
       "mechanic_id": "skulk",
       "path": "mechanics/contracts/skulk.json",
-      "sha256": "739991d5a3d3e831d71776bbaab8f324aab54c6218ed6a8cae2ab812e41ee58b",
+      "sha256": "e261ae3ee6cbf102564e436be62a19f9c136338a7c33ecea0c654475f0b38144",
       "version": 1
     },
     {
       "mechanic_id": "spectacle",
       "path": "mechanics/contracts/spectacle.json",
-      "sha256": "5ce05f41fa7cea1729dced8d60cb51fe10afe6a181000a8322f7f6490cec22a8",
+      "sha256": "1f938ca01191f3b8ef4d837702cd83ddd1e56302d0a7b47e656ea0bc488c826a",
       "version": 1
     },
     {
       "mechanic_id": "daybound-and-nightbound",
       "path": "mechanics/contracts/spell-history-transformations.json",
-      "sha256": "a4d3e40a5a91db51e3db15b0545adb7bb677c4b1631792daed52d141ad1c1a66",
+      "sha256": "547ad9872d1684f273fcada445f1720104cb1aaa548cf50820a955148ffba7f5",
       "version": 2
     },
     {
       "mechanic_id": "cr-600-general",
       "path": "mechanics/contracts/spells-abilities-effects-general.json",
-      "sha256": "c153b06365f96998a0432026d0971e46ee920f78681f40d104d4356a1cc28c77",
+      "sha256": "93b8ffa3111fd048f8ccfb05adfd839ebd190653b003726fad14006a5ed2559f",
       "version": 1
     },
     {
       "mechanic_id": "split-second",
       "path": "mechanics/contracts/split-second.json",
-      "sha256": "5bdec5ff8d498605d9837b56e633a7b7933fecac6f237ef1f181868c99667862",
+      "sha256": "0c288bd3119d2f4dfb7496802d7c8d7301c07d2e64128f5efe32de27332f7568",
       "version": 1
     },
     {
       "mechanic_id": "cr-405-stack",
       "path": "mechanics/contracts/stack.json",
-      "sha256": "32f5bd54726153ab509d89eea514a7523ef1e1e470ca28253b790faebda27397",
+      "sha256": "229ad80c78741e6037472c58e1361cd7fe21960595cb27050eeb103e6cbc2198",
       "version": 1
     },
     {
       "mechanic_id": "start-your-engines",
       "path": "mechanics/contracts/start-your-engines.json",
-      "sha256": "85d954d1fab1ec4c94edf2537595bc39b2d5291c1f7523c4d1a208a51318f3a0",
+      "sha256": "88d566e6881787215901147a804e8c8ed58d8a4fef8c9fa602476c7d15e12d67",
       "version": 1
     },
     {
       "mechanic_id": "cr-704-state-based-actions",
       "path": "mechanics/contracts/state-based-actions.json",
-      "sha256": "49d8722df274d1a46494c0dd54f60cd252f2d70bfab153cafaaf084633f0edf4",
+      "sha256": "cd890856fe5d867fcc4300b6f0fa1300ef94ef4137a4c4664f715426b198db21",
       "version": 9
     },
     {
       "mechanic_id": "cr-721-station-cards",
       "path": "mechanics/contracts/station-symbols.json",
-      "sha256": "05d005ae0b94180194d3176e2eb602953766e068e6f32c5b16898d18a3b8af4f",
+      "sha256": "40429a939945073778cc16aa682234f086e3d5e86aa218daf02afa2f8911bd68",
       "version": 1
     },
     {
       "mechanic_id": "station",
       "path": "mechanics/contracts/station.json",
-      "sha256": "bbbcefec58c740a8f96ab40fb297782d1ff8b8f6cb201cd3a41711b2f810807b",
+      "sha256": "6e34039105a6649019a185bac3a4f2223558df44d2a948f3623783aaccb3dec5",
       "version": 2
     },
     {
       "mechanic_id": "storm",
       "path": "mechanics/contracts/storm.json",
-      "sha256": "db6c1e470035ced3e90df1da492e846e5ea64bd950017dac7dd7721ad88031d2",
+      "sha256": "4376d900ef39bd94ec3be1aef0fec8e9b982fb4633dea42d7a71ff277b1b57d1",
       "version": 2
     },
     {
       "mechanic_id": "sunburst",
       "path": "mechanics/contracts/sunburst.json",
-      "sha256": "2286de9a5b1e45bf89bec6dbd49400ba244c0fd0534f216ba2a3144a102bda3f",
+      "sha256": "d7aabab80eb876ef0e1265f6ab38bc7cee361450a82eb4e6df6548fd9987befe",
       "version": 1
     },
     {
       "mechanic_id": "surge",
       "path": "mechanics/contracts/surge.json",
-      "sha256": "d0180d5d51452b01396886a87dc15abbc90c97e1c1135ba76b0e50b807eec420",
+      "sha256": "62ad04b5a8540ed8eb3bfdbb574e90cffd15fb9145ff90a66f8c124efb34c0cc",
       "version": 1
     },
     {
       "mechanic_id": "surveil",
       "path": "mechanics/contracts/surveil.json",
-      "sha256": "6a1571567dc515167ddd72a00390b611c75821a2b5d95c6c098c8b8c898bf166",
+      "sha256": "0d29e907f57a72de1eb64416e397c38ae58913d42e67a81f612239faf5d54475",
       "version": 2
     },
     {
       "mechanic_id": "suspend",
       "path": "mechanics/contracts/suspend.json",
-      "sha256": "72efff7d6d01cce8629d8bb7b3770f928f723ec451637456f726dd98cbfd44bd",
+      "sha256": "53fb9c18ecc7539d27f828d6685ec89d7dc5fb469dbbecac2e819a54a071fb97",
       "version": 1
     },
     {
       "mechanic_id": "tap-and-untap",
       "path": "mechanics/contracts/tap-and-untap.json",
-      "sha256": "2cf892b8f90509d71917d189baacc80c55aaf8315b5ab45e17d74ebc5235330a",
+      "sha256": "b69aaa74a95d185bd69732a41fbae8c84dff69e40f4d4f1b851f0ebc76bc8d1a",
       "version": 6
     },
     {
       "mechanic_id": "toxic",
       "path": "mechanics/contracts/toxic.json",
-      "sha256": "6d32ee3c9ac199e422b929c639933bc45788e687db174bfee6b7fda691500dcc",
+      "sha256": "e48b35bbb138b3b2d16bac28ef35c3d21232db904701a672144d61194744a65f",
       "version": 1
     },
     {
       "mechanic_id": "training",
       "path": "mechanics/contracts/training.json",
-      "sha256": "f9900ce1575f78bf8e6f83be36140a3738367c9f7ffeeef6377c78606dab3b3b",
+      "sha256": "47db59964519904c1ec0d9cf9fbf34cff16f961d601af7ab4b3fa55ae25d91c4",
       "version": 1
     },
     {
       "mechanic_id": "trample",
       "path": "mechanics/contracts/trample.json",
-      "sha256": "d3c2b9a3c497fff986fcd591618d6b293f4ff8b8043fc6cd8ef6fc8dec55c685",
+      "sha256": "901216e9f0dc88fa4048fcf31e343a5ed4adab1f35cf9fa61f605b4feb84d8c1",
       "version": 3
     },
     {
       "mechanic_id": "cr-500-general",
       "path": "mechanics/contracts/turn-structure.json",
-      "sha256": "b3c94ebb8114e0e713dc06c2d373c8dba5cbaee17feffa89293dda0111dc5531",
+      "sha256": "7bc80e5de523a239205ee5e0775077215e6919ef19d3ed78d0b49e8d5218722a",
       "version": 1
     },
     {
       "mechanic_id": "cr-614-replacement-effects",
       "path": "mechanics/contracts/unconditional-enters-tapped.json",
-      "sha256": "5de66750e7f1db62a9b6ae34830f43395b5c939fa733938e90a435d9f99e487a",
+      "sha256": "aeaf915f7edcb3c3a5c8c042d1d0120b9e7a2d202a9fdfccde998e4229e220fa",
       "version": 3
     },
     {
       "mechanic_id": "undying",
       "path": "mechanics/contracts/undying.json",
-      "sha256": "1680734edfbdb91ed98e3bf90d019449d7c0313d783381ecc54a96117bd6313f",
+      "sha256": "92c48da4f2456eaa6436aa9919d46779d13e6c3225541f3e7c30f47522dba2ac",
       "version": 2
     },
     {
       "mechanic_id": "unleash",
       "path": "mechanics/contracts/unleash.json",
-      "sha256": "94db32fce59f345e280a9fb9e68b986b5b5a5ac8cd784d70764d8b2e4bd60dd8",
+      "sha256": "feeba167f8d6c909ed12ad71d6ed0cad2981286a7b7c22dd1c2800c33a7cec45",
       "version": 1
     },
     {
       "mechanic_id": "cr-502-untap-step",
       "path": "mechanics/contracts/untap-step.json",
-      "sha256": "6e5f9819c7f2f0ecb5f061c9ac9af381d9164208f3698da4c14a8b1631feffe1",
+      "sha256": "983672820f930c25309677a9e9f3c0b27006e107203bc503a5935d763bc99711",
       "version": 1
     },
     {
       "mechanic_id": "cr-503-upkeep-step",
       "path": "mechanics/contracts/upkeep-step.json",
-      "sha256": "3f5d3c88ac638968dd522faea45b365c601a970f0f0ddb7993a4023bd2465e46",
+      "sha256": "5d946a40acea738c99defe8a1977b04613d4e1cf36c7b7fae753e5b7b5b98606",
       "version": 2
     },
     {
       "mechanic_id": "vigilance",
       "path": "mechanics/contracts/vigilance.json",
-      "sha256": "1a98e03ca8aa5d01c416cd737c8197fbe01b4db0c224645df309310cc2520f50",
+      "sha256": "8b6dbeae1d3d5f58d85c722a51f6b986d9ebaa14524d6e88bada6bfa0b063996",
       "version": 1
     },
     {
       "mechanic_id": "wither",
       "path": "mechanics/contracts/wither.json",
-      "sha256": "194812c20f449d5b233a6278b0f9ec80464fa5403ca4142017da1a099bd00739",
+      "sha256": "8b4f0df4ce9e2a47dd1722cc915225982247b7c580d8f0e103f94eb35a3cabc5",
       "version": 1
     }
   ],
-  "effective_date": "2026-08-07",
+  "effective_date": "2026-11-06",
   "generation_status": "cr_index_with_contracts",
   "mechanics": [
     {
@@ -948,7 +948,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/affinity.json",
-      "contract_sha256": "afc86c153bc518c2ab65d476138d94f55f49ce9fd5e371800a77ba2a5c458634",
+      "contract_sha256": "6902dd3970b534db79a39f3bea5afe74c27078911bc434c7453cebc7cff18066",
       "contract_version": 2,
       "coverage_status": "tested",
       "dependencies": [
@@ -1014,7 +1014,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/aftermath.json",
-      "contract_sha256": "f348394b21071a6d0d028b02fb82260f4a38161aec7cdd17eb5dd80a4f4f2dfa",
+      "contract_sha256": "6f022ffdee5690ebef548d0d472ad72abfd96af6da1b9fa5ad7a1dfafe9c81f0",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -1173,7 +1173,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/backup.json",
-      "contract_sha256": "1ea04e6437b8812f54bd9a7afc8f1694639f45bb283e48ee7bb0e91a334ca490",
+      "contract_sha256": "67180120e6e3990c4eea93eab07a810563885df64e7cf4b46a1f9ff44b559656",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -1227,7 +1227,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/bargain.json",
-      "contract_sha256": "b515f4c6d93eea2478840b876fdc085d6fc1708e306a0dca480c8ea0055157bb",
+      "contract_sha256": "df0ac161b9c3c388312e72dc83dd67aa9fa403b05bca0cc963a08a08058abfbf",
       "contract_version": 2,
       "coverage_status": "tested",
       "dependencies": [
@@ -1279,7 +1279,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/battle-cry.json",
-      "contract_sha256": "c0324024fc0357499a935e92c52129532d4c8b4ce6d50c07621a1bfd0e396511",
+      "contract_sha256": "47718de7029ae418677533306ffe3dd6ae8397f37b9ffb3479b09910276f794e",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -1313,8 +1313,25 @@
     },
     {
       "category": "additional_rules",
+      "contract_path": null,
+      "coverage_status": "unclassified",
+      "dependencies": [
+        "702"
+      ],
+      "implementation_component": null,
+      "kind": "keyword_ability",
+      "mechanic_id": "beam-me-up",
+      "official_name": "Beam me up",
+      "rule_references": [
+        "702.196"
+      ],
+      "test_ids": [],
+      "trust_level": "untrusted"
+    },
+    {
+      "category": "additional_rules",
       "contract_path": "mechanics/contracts/bestow.json",
-      "contract_sha256": "fc9c1e731c3e39f1d48ca5baa003adfd5452fd02da9f077c8c60bc01cbdadbe8",
+      "contract_sha256": "7a8337bb94a4ce8e91f85e94d76199a350a42086d8fd86aba24775d7b14d4c36",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -1406,7 +1423,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/bushido.json",
-      "contract_sha256": "6329b8432e4da320558a929ee84dbde08519f53796ca17263005aa68b3e4caff",
+      "contract_sha256": "c433062810fd186d117e047d6a4bb40ebae441788aacd22a73efb2b35b1d2828",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -1461,7 +1478,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/cascade.json",
-      "contract_sha256": "1db182256762528080230e23d0727bf4032e1822c504434679af1e96d3b7b4b0",
+      "contract_sha256": "66dfbe5c4ff247f92479cfa3cc999ec9ceaf021072629f4566f297d2d2e5574a",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -1497,7 +1514,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/casualty.json",
-      "contract_sha256": "42ba2a88700629e807ad8fc4aa944cb067d07ff504f13aeb83055cadfba05785",
+      "contract_sha256": "e4ab578a0783f657fd8842907b68db20dfb6e17754a6ffdb9175d59baec13d68",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -1540,7 +1557,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/champion.json",
-      "contract_sha256": "6afb3562c56d26da3dc5ba4de715c993345cc475628ef8b38f5c53c0dba6c9b4",
+      "contract_sha256": "a86bbae5cbb38fb88ff80cf6d4acb414f4adb708b8f560d6b42d5bb6b6ceffed",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [
@@ -1575,7 +1592,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/changeling.json",
-      "contract_sha256": "a9e2913f4e676b7bb9bf331617a8c5c27b1449017413a7075f2546f07fc7c57b",
+      "contract_sha256": "850ab25bf9b12f86940e9b02ab91836bcb6bb399a5c052cec5683e785381cb29",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -1613,7 +1630,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/cipher.json",
-      "contract_sha256": "bc505a10cc5a9b058d1f0f2d7a23b9b5ab10963444b6ced89cf4481578aaf327",
+      "contract_sha256": "c7b5ff658ffcee544713549ceea805944fd000019d3d4de2a4129445f4ed26dd",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -1750,7 +1767,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/convoke.json",
-      "contract_sha256": "6d2ad46e6c30c84235e39d22c36b5dc1e7821b378fda54dbab29b1a2516e0c67",
+      "contract_sha256": "fbc7471d538e07aa43daa50da428db2fa624ecc41b08264d4a94d1022cc682f5",
       "contract_version": 1,
       "coverage_status": "trusted",
       "dependencies": [
@@ -1803,7 +1820,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/crew.json",
-      "contract_sha256": "e6b6a067783408076958bedb95838de84810d651602213395d44a5d8888e67cb",
+      "contract_sha256": "ec4184ac16fc3c51b8dbf91d4e47df7a811348b3183731a6f1600a91c5f1b7bf",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -1868,7 +1885,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/cycling.json",
-      "contract_sha256": "97770ad3e5b81cb3b78e7649ff81bd8c564862fe50528ec40c543a1658d6677d",
+      "contract_sha256": "b27cebbc41f0da0a94be756576a1d81c9a6a8ea8f59f4a22e031538eb0c11c2e",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [
@@ -1924,7 +1941,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/spell-history-transformations.json",
-      "contract_sha256": "a4d3e40a5a91db51e3db15b0545adb7bb677c4b1631792daed52d141ad1c1a66",
+      "contract_sha256": "547ad9872d1684f273fcada445f1720104cb1aaa548cf50820a955148ffba7f5",
       "contract_version": 2,
       "coverage_status": "tested",
       "dependencies": [
@@ -1969,7 +1986,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/deathtouch.json",
-      "contract_sha256": "42affd86075d894fd60a2fd1fb029316c14075aa791b3e0f73733e5ed3dcfc67",
+      "contract_sha256": "5b40142e65e51d31825d5c77cb759c8ba4b3ac1deea86ff1facdfe882f6d2b6b",
       "contract_version": 4,
       "coverage_status": "tested",
       "dependencies": [
@@ -2021,7 +2038,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/defender.json",
-      "contract_sha256": "42b4f24688940f166260dbe71b614ee7e460eda1ec6a46357c8245f7cf32187e",
+      "contract_sha256": "abff7142ff31f922efd5024b6485cad50f615e1682d69658de2e0517d6c2f358",
       "contract_version": 2,
       "coverage_status": "tested",
       "dependencies": [
@@ -2056,7 +2073,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/delve.json",
-      "contract_sha256": "b78971672b4633742020c25e394382b1450ec50b76bea4dfde61305835c72f53",
+      "contract_sha256": "8e719d7de59dc9673d8354c0900c61014f922fd1f7b1779268f0d0faf057c1af",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -2105,7 +2122,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/dethrone.json",
-      "contract_sha256": "952faaf7e4f797c89be1fb49d321384591a8c4ae64a4511e654ab067b57d481a",
+      "contract_sha256": "075340a192c4c1abcf22452141e46edf1aaacbf6e9af80237d866fd99f3ce089",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -2142,7 +2159,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/devoid.json",
-      "contract_sha256": "53bf306b53f6af67f48d427055beeebf6a0b784458abcb417eb066e748ba9875",
+      "contract_sha256": "e7c73e48c6678a26c66e093c8677d379affdff95870fd71b0bf6670ae593d810",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -2232,7 +2249,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/double-strike.json",
-      "contract_sha256": "6364946fbf05ae3466cf201fd1797c2eb6a5b2a1cf934fa4980f9bfea287f63c",
+      "contract_sha256": "96d9b98d2dc203b9ddcc96adea601b60f6cd410b482c595980cef9e7cb97325d",
       "contract_version": 2,
       "coverage_status": "partial",
       "dependencies": [
@@ -2283,7 +2300,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/echo.json",
-      "contract_sha256": "a67fc127c038a99c53443a325588ad472533785b8afa17a29e38ab658b9f942d",
+      "contract_sha256": "c5054edae33cded0372c738ccd9ce782430d3cfb244c9112dcee0755721d3ae3",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -2390,7 +2407,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/enlist.json",
-      "contract_sha256": "9db194aae96675e707d7edf38dc7c5385207f0e8d380b8bc288b2009cda194b2",
+      "contract_sha256": "7a73d39eed315c627e1797e978ffdad6e1a1e85c1d39cafc3e304a1a5fd4e902",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -2495,7 +2512,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/escape.json",
-      "contract_sha256": "0898196003d043f3dbd63122d797ed619235f8a276f608c91bcfd65221e0e657",
+      "contract_sha256": "e2c4bd621649256797603ad988b51533d5e565e609f7d0eae2c0cbc30949fa45",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -2543,7 +2560,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/evoke.json",
-      "contract_sha256": "957bea46d6eb5416c28565517844490709bf1565f40e277c13139a3b0071f263",
+      "contract_sha256": "7efa74f34b2c5f80a1ef385236703a373c385f51f6715d122451821c47472ae2",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -2578,7 +2595,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/evolve.json",
-      "contract_sha256": "f1fb6a493dedabf88887ee5dc167a339c79c651ecf9ac497287349c2cb4a7d19",
+      "contract_sha256": "39c4925946c87d27d5369172d11c4b49b296148a5c4eb9bcf73636e2bbf41995",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -2617,7 +2634,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/exalted.json",
-      "contract_sha256": "993068e64f07897169670ea7532e5091b36bc144d09366f750afa03d293ecbb5",
+      "contract_sha256": "5fdb5344fad96c55c30a148c839d591adbff75196b2b848a8b910ea38cdfbc90",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -2653,7 +2670,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/exhaust.json",
-      "contract_sha256": "9b41e7f77e25519ef3a3919c3044c43ba3ac13eeea6ee058f8f0059469693d16",
+      "contract_sha256": "cbeea11a0959d048f0d198c70f2390e810c287913defaa9729dcd365ac955b4b",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [
@@ -2708,7 +2725,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/extort.json",
-      "contract_sha256": "3a09551f7e3a782c2e763bba949c85b2485def22d03b62152d1767b9ee15daa8",
+      "contract_sha256": "6c519ee35eca8ae4112ddc47d96c6cfb0662b253a51dc85cf5529fb47ff9a60c",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -2780,7 +2797,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/fear.json",
-      "contract_sha256": "fb39100e2d8c76f2803ed1e4875c9266e490540cc72013e0cbe019a61abeea90",
+      "contract_sha256": "b209bb9038ced744c04aa0ce2eeda28c75d43670130a922d5f62753051d750af",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -2828,7 +2845,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/first-strike.json",
-      "contract_sha256": "77b937410e4d03dcdc635ced0218954c9cfac52100fb5829ca3d6af3ae14422d",
+      "contract_sha256": "18cce41244300b3244e6ccd2b08c59b07f92989460b6f0218f97ccd76c1ba0f3",
       "contract_version": 2,
       "coverage_status": "partial",
       "dependencies": [
@@ -2861,7 +2878,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/flanking.json",
-      "contract_sha256": "fae323f07e99450c59e9c6cd8643cdb4670f6c89ec33cdc60d60c425b86dd897",
+      "contract_sha256": "72779999fe8215ef5ec2a2c36ca7ca098dc86a18b7336fbb221aec4e934b10c4",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -2898,7 +2915,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/flash.json",
-      "contract_sha256": "3c0e4b2e84f580fcb9b21c7dfbf56dc0b73b390c76094314efe865954f644afb",
+      "contract_sha256": "b5686308e7df26d7662f23928fdceae098ece3861c122aa42914ebbf4fe4ab4c",
       "contract_version": 1,
       "coverage_status": "trusted",
       "dependencies": [
@@ -2944,7 +2961,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/flying.json",
-      "contract_sha256": "748bdba731056878bb54076a402e810348077ce01b54c26b69b5e1ebc14ae5d9",
+      "contract_sha256": "08f76ddb7e2c72307b18da669f0876541b28f8d2b71d03370daaa578cb1c13ff",
       "contract_version": 2,
       "coverage_status": "trusted",
       "dependencies": [
@@ -3037,7 +3054,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/forecast.json",
-      "contract_sha256": "31efce42cc2647331a021639dfdad5b092c03bab0ec0c0bc144578632571f75c",
+      "contract_sha256": "1362f9837a821ea875c2a028d18274831b3878ec72b24b39b88e6e2fb18fb397",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -3076,7 +3093,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/foretell.json",
-      "contract_sha256": "ded4585260aecce6802ceca25b9f4125d36387b60a9ab9a55ea4cd409c584a51",
+      "contract_sha256": "0682aa6f2813357635651626e3453f2b9f830b348182ef47265b29df3253e194",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -3124,7 +3141,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/freerunning.json",
-      "contract_sha256": "dea438c87ba644d911564da047003cbf526f4622f087cf37407a4cd497a6bf73",
+      "contract_sha256": "86df28066ad7a3c9879c2dee0c8783da6f98d41adf4a07ab5ffdff9d61f1f0b5",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -3274,7 +3291,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/graft.json",
-      "contract_sha256": "6b0b69e55e7ef84fcd21087af93e880665b2aad1c95a2b577ae68ae9dd965576",
+      "contract_sha256": "9df0de738cec5bcd2296c43c2610ea28799af34edf1c408076af814158587376",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -3345,7 +3362,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/haste.json",
-      "contract_sha256": "2698f673f89c8d62cdb03fda3dd51b3bd87e2d85e46dced1c7d2153865d57f85",
+      "contract_sha256": "2ba89942f13679f1f540cbd6c8c211b81db36dd984c5efb6c6af23cb7c975474",
       "contract_version": 1,
       "coverage_status": "trusted",
       "dependencies": [
@@ -3392,7 +3409,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/hexproof.json",
-      "contract_sha256": "8079699dfae781f6a5ef7d157d137f5e35994f40d1f1fd549d53b65b65ad3b72",
+      "contract_sha256": "9c8fc6d258cae3bddc02f411c7a48929906cbc174e77fff11d7e845d43e05948",
       "contract_version": 1,
       "coverage_status": "trusted",
       "dependencies": [
@@ -3458,7 +3475,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/horsemanship.json",
-      "contract_sha256": "f22d3db80152bc74d08eac6a0d312af71c25c111514a7c2bda93e1a940419c9e",
+      "contract_sha256": "0fe7102228438155231f54e092d41cfa769217d4239aa2c1630275925f4cb99d",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -3523,7 +3540,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/improvise.json",
-      "contract_sha256": "420d9e44abfff21f8abba7f7e92edc23ac06267e06ac3edff1eff7d0126ab6ac",
+      "contract_sha256": "500db58c0b6d32266b98d7c20e6e1ce16308a5fb74f40fd76130a7bf0a5f8ff0",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -3572,7 +3589,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/indestructible.json",
-      "contract_sha256": "dc8ef3cd59aece1161392ead3efe4c4887c6015a69f0d09820014af5c50d777f",
+      "contract_sha256": "66ed8f1657b7623b556e2038777971de54333c86035ee05730288233e71618ce",
       "contract_version": 4,
       "coverage_status": "partial",
       "dependencies": [
@@ -3615,7 +3632,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/infect.json",
-      "contract_sha256": "4f59776fa131cee608624cd9bc4270d10300dd9dd45447cc530516dfcd142c14",
+      "contract_sha256": "a3324355a8602c39cdf7f2d1ebaf19789b9f7c5cc45183a73b6f9a10d004c952",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [
@@ -3678,7 +3695,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/intimidate.json",
-      "contract_sha256": "2e0470ef5dce1be6026599115a5a8e7190be2111b5c91ff1fb1949a752d18da1",
+      "contract_sha256": "106ae3a69c452a778db52c220cbd97e544bf6f5be18c48c3f8836429bf355542",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -3726,7 +3743,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/jump-start.json",
-      "contract_sha256": "5629d44fb17ec16d52dc65fadfe21b51a077dd22741f38c628fcdf796d21d114",
+      "contract_sha256": "7e5f2cf7cd069589d62745accefdd48cc86565d924745bd40c50fe6dd1afff44",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -3757,7 +3774,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/kicker.json",
-      "contract_sha256": "2c1028bf12114c722a506ddb042fce7e856ecea48ac2c05594988a699d43b099",
+      "contract_sha256": "35ae78d2aa3eeb8459a4d58dfb25eeba2e4a4b164c81b3027da631dd2eb31cc9",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -3799,7 +3816,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/landwalk.json",
-      "contract_sha256": "a9d7fd9afc072290639af7b70cfbd77a5b0c6004ceab090050aeb98928ac6867",
+      "contract_sha256": "0154ce152bf47b656e951086687c9ee96b59b33775d7326e1e9e562a81b09994",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -3851,7 +3868,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/lifelink.json",
-      "contract_sha256": "7018be3b1bfa08b21e0bd36d0f6e77b9a4b72248dbce9ac69aa709eefce84144",
+      "contract_sha256": "cc00564eea64431b4e5dd81c1b999563108a3376951bea81ff3dfb84b80413ae",
       "contract_version": 2,
       "coverage_status": "partial",
       "dependencies": [
@@ -3966,7 +3983,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/melee.json",
-      "contract_sha256": "ee41848a2b36ed13af54e313a3a4814b2b477906e1797467fdc1ad2f3c65c038",
+      "contract_sha256": "4f17fe9635982e34e88aa3d439e53cb6a8506e3415c804f422011ebcb5267480",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -4002,7 +4019,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/menace.json",
-      "contract_sha256": "6ef68fc1d8eeeaf4f21f382f98e39230f983854c625fe4832024bb94a51c66b6",
+      "contract_sha256": "b9370f023d6cccbdf1dca5ea59ea21d20bebec5e93ddd78f71ed19682bafe64b",
       "contract_version": 2,
       "coverage_status": "tested",
       "dependencies": [
@@ -4040,7 +4057,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/mentor.json",
-      "contract_sha256": "b73f558b631af21149e7565e415432c3cff675a06aed8975bc362359dfb0cbb7",
+      "contract_sha256": "33ef423ce0d8426351f339b86f9cf7f0e4b425e18aea20212bdfdc175c0bc9e7",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -4121,7 +4138,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/modular.json",
-      "contract_sha256": "b9760c7e418ad9d44e444f747cab98c0f8d1552b765aa26f271f80cf887d3dd0",
+      "contract_sha256": "d2aa7edd4746aa3276e53a90a955106a1dddf6cde9ee4e8357b20ee86a9914fd",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -4175,7 +4192,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/morph.json",
-      "contract_sha256": "b3bae42b838774e90ac8ed72fa9639739a176bdc8dd17741d2107117aca410aa",
+      "contract_sha256": "661b628a8a5ecae8a5284bbedb1fa56471ec0730fb1a7d5376704cf93d4d77d8",
       "contract_version": 2,
       "coverage_status": "tested",
       "dependencies": [
@@ -4377,7 +4394,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/partner.json",
-      "contract_sha256": "e3493374944ef43f49b120228285e19461b9716c5e9bd97c1acab966614e56e3",
+      "contract_sha256": "e3eb60ce6fd9a353f003370909824245f4aba4b6ec77225ac7d6ca62f68bc71a",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [
@@ -4409,7 +4426,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/persist.json",
-      "contract_sha256": "2668d849076cb2ac1f022fd82b688ae123c5c4eb4e897a3586a39ccd50183ba8",
+      "contract_sha256": "eb004db951cead969c95d8454217724b2ec4ead458e7ed0b5bfab4d3621cd986",
       "contract_version": 2,
       "coverage_status": "tested",
       "dependencies": [
@@ -4465,7 +4482,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/plot.json",
-      "contract_sha256": "ebb9c0ebabc157372b86c4b54b3357e0b400982c99ff9184edb58dac28dc66fd",
+      "contract_sha256": "185a245d15e2e7831a1b5cb0f31db87e48a7221ba4a36f86e32687e5faba08da",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -4529,7 +4546,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/protection.json",
-      "contract_sha256": "58e57a49fb29bdd800e39db94d0f3e871960ec165c726b69d7ba1483d780bea7",
+      "contract_sha256": "95f59992daa9a33aa278f21078d8accc3cbcac48d44497c3743cf4edbab5acd3",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [
@@ -4558,7 +4575,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/prototype.json",
-      "contract_sha256": "9fab797fc6fce6ca64196067eb281ff43334ace83dbfa5d3084230b5c8a76530",
+      "contract_sha256": "212a55835ec4317e6ad8e8586a1ae39942a48b8c989d34b1f43012834992ba7a",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -4614,7 +4631,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/prowess.json",
-      "contract_sha256": "0fb7d31bcad0fec5b3bbfdb3ea14693390beae9bd1e0b1d1fd9b8a6ba91edc3a",
+      "contract_sha256": "102886b9fe4a9490a22ec2082d6f1d846a6a0f256e4c476116990669ebef0eff",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -4655,7 +4672,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/prowl.json",
-      "contract_sha256": "b4cb2195b1bcd34046efb74cbfe54ab372fbcd62da54434891ea67e08029094b",
+      "contract_sha256": "e6c049b9929e62f0db83bb8a9066971f75ccc2043ff5e612c20f6038235a0247",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -4720,7 +4737,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/reach.json",
-      "contract_sha256": "7bb248d70a0d63933de44914bf22768d389aebafbc35925251745d20b36bac86",
+      "contract_sha256": "977fa34c7affbd0327ad978bc88cb51fe18100b52838adac0bb871c3f217f0de",
       "contract_version": 1,
       "coverage_status": "trusted",
       "dependencies": [
@@ -4762,7 +4779,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/rebound.json",
-      "contract_sha256": "a0bb43cbe37f02d284c0cc2281e77d34a960fc6b3c9c5c749dac084822002dc6",
+      "contract_sha256": "396e5b3c8eb3955f84c0d55c621cf9993227bff925dec04a181d0d68ae48bb60",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -4844,7 +4861,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/renown.json",
-      "contract_sha256": "7f45461e1cae6bdc05b60875c339ba6e7cd902b8ec3e3c3786eb465887c55398",
+      "contract_sha256": "e8404eebe24898a3cb3ee0faf0848cbd0179a0b42f6726752480265f9c88eddc",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -4923,7 +4940,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/riot.json",
-      "contract_sha256": "2c6d340a5987ea2069aa0d08ec402c395cfab152badece901c77bc81b77d39c1",
+      "contract_sha256": "80d85d5ceb6a3d92f399f1b964d4d62c555d434806e2c75f755bf5bd6bec5270",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -5012,7 +5029,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/shadow.json",
-      "contract_sha256": "a2a979f5cdec77b862720be420198e1d8ac7817387a570f0d22a79c7bf33cecc",
+      "contract_sha256": "1469d6f4100f1ae8b26b0217ff1035636691218aaa9e8698df17e597f7a2ea63",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -5043,7 +5060,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/shroud.json",
-      "contract_sha256": "6c6c18042d9e9f1357913f689e543715cf92eec135db39a456741597dc8986b2",
+      "contract_sha256": "bea323c929f7a810299641631f9d1b825070fc42c0cecd50bb52dff73f5f2b17",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [
@@ -5079,7 +5096,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/skulk.json",
-      "contract_sha256": "739991d5a3d3e831d71776bbaab8f324aab54c6218ed6a8cae2ab812e41ee58b",
+      "contract_sha256": "e261ae3ee6cbf102564e436be62a19f9c136338a7c33ecea0c654475f0b38144",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -5196,7 +5213,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/spectacle.json",
-      "contract_sha256": "5ce05f41fa7cea1729dced8d60cb51fe10afe6a181000a8322f7f6490cec22a8",
+      "contract_sha256": "1f938ca01191f3b8ef4d837702cd83ddd1e56302d0a7b47e656ea0bc488c826a",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -5244,7 +5261,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/split-second.json",
-      "contract_sha256": "5bdec5ff8d498605d9837b56e633a7b7933fecac6f237ef1f181868c99667862",
+      "contract_sha256": "0c288bd3119d2f4dfb7496802d7c8d7301c07d2e64128f5efe32de27332f7568",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -5311,7 +5328,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/start-your-engines.json",
-      "contract_sha256": "85d954d1fab1ec4c94edf2537595bc39b2d5291c1f7523c4d1a208a51318f3a0",
+      "contract_sha256": "88d566e6881787215901147a804e8c8ed58d8a4fef8c9fa602476c7d15e12d67",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -5352,7 +5369,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/station.json",
-      "contract_sha256": "bbbcefec58c740a8f96ab40fb297782d1ff8b8f6cb201cd3a41711b2f810807b",
+      "contract_sha256": "6e34039105a6649019a185bac3a4f2223558df44d2a948f3623783aaccb3dec5",
       "contract_version": 2,
       "coverage_status": "tested",
       "dependencies": [
@@ -5416,7 +5433,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/storm.json",
-      "contract_sha256": "db6c1e470035ced3e90df1da492e846e5ea64bd950017dac7dd7721ad88031d2",
+      "contract_sha256": "4376d900ef39bd94ec3be1aef0fec8e9b982fb4633dea42d7a71ff277b1b57d1",
       "contract_version": 2,
       "coverage_status": "tested",
       "dependencies": [
@@ -5458,7 +5475,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/sunburst.json",
-      "contract_sha256": "2286de9a5b1e45bf89bec6dbd49400ba244c0fd0534f216ba2a3144a102bda3f",
+      "contract_sha256": "d7aabab80eb876ef0e1265f6ab38bc7cee361450a82eb4e6df6548fd9987befe",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -5497,7 +5514,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/surge.json",
-      "contract_sha256": "d0180d5d51452b01396886a87dc15abbc90c97e1c1135ba76b0e50b807eec420",
+      "contract_sha256": "62ad04b5a8540ed8eb3bfdbb574e90cffd15fb9145ff90a66f8c124efb34c0cc",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -5528,7 +5545,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/suspend.json",
-      "contract_sha256": "72efff7d6d01cce8629d8bb7b3770f928f723ec451637456f726dd98cbfd44bd",
+      "contract_sha256": "53fb9c18ecc7539d27f828d6685ec89d7dc5fb469dbbecac2e819a54a071fb97",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -5621,7 +5638,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/toxic.json",
-      "contract_sha256": "6d32ee3c9ac199e422b929c639933bc45788e687db174bfee6b7fda691500dcc",
+      "contract_sha256": "e48b35bbb138b3b2d16bac28ef35c3d21232db904701a672144d61194744a65f",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [
@@ -5654,7 +5671,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/training.json",
-      "contract_sha256": "f9900ce1575f78bf8e6f83be36140a3738367c9f7ffeeef6377c78606dab3b3b",
+      "contract_sha256": "47db59964519904c1ec0d9cf9fbf34cff16f961d601af7ab4b3fa55ae25d91c4",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -5692,7 +5709,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/trample.json",
-      "contract_sha256": "d3c2b9a3c497fff986fcd591618d6b293f4ff8b8043fc6cd8ef6fc8dec55c685",
+      "contract_sha256": "901216e9f0dc88fa4048fcf31e343a5ed4adab1f35cf9fa61f605b4feb84d8c1",
       "contract_version": 3,
       "coverage_status": "tested",
       "dependencies": [
@@ -5818,7 +5835,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/undying.json",
-      "contract_sha256": "1680734edfbdb91ed98e3bf90d019449d7c0313d783381ecc54a96117bd6313f",
+      "contract_sha256": "92c48da4f2456eaa6436aa9919d46779d13e6c3225541f3e7c30f47522dba2ac",
       "contract_version": 2,
       "coverage_status": "tested",
       "dependencies": [
@@ -5873,7 +5890,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/unleash.json",
-      "contract_sha256": "94db32fce59f345e280a9fb9e68b986b5b5a5ac8cd784d70764d8b2e4bd60dd8",
+      "contract_sha256": "feeba167f8d6c909ed12ad71d6ed0cad2981286a7b7c22dd1c2800c33a7cec45",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -5928,7 +5945,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/vigilance.json",
-      "contract_sha256": "1a98e03ca8aa5d01c416cd737c8197fbe01b4db0c224645df309310cc2520f50",
+      "contract_sha256": "8b6dbeae1d3d5f58d85c722a51f6b986d9ebaa14524d6e88bada6bfa0b063996",
       "contract_version": 1,
       "coverage_status": "trusted",
       "dependencies": [
@@ -6022,7 +6039,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/wither.json",
-      "contract_sha256": "194812c20f449d5b233a6278b0f9ec80464fa5403ca4142017da1a099bd00739",
+      "contract_sha256": "8b4f0df4ce9e2a47dd1722cc915225982247b7c580d8f0e103f94eb35a3cabc5",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [
@@ -6101,7 +6118,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/adapt.json",
-      "contract_sha256": "16c66974fc72bfc6e471ed56bdd5ecd60a3a815ba1022a0af06bfb765e100438",
+      "contract_sha256": "db4bb05f8d4228a816c89951051284f212c23233994edc801c90431bc6546128",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [
@@ -6170,7 +6187,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/amass.json",
-      "contract_sha256": "871965460d58befdc9683420f96d6236458de181953dfb0138ff826fbadbb88e",
+      "contract_sha256": "6678e15fb54e6322c976734e27a084c20b6be3f2c8e9bf4536b59278b66dac64",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -6215,6 +6232,23 @@
       "official_name": "Assemble",
       "rule_references": [
         "701.45"
+      ],
+      "test_ids": [],
+      "trust_level": "untrusted"
+    },
+    {
+      "category": "additional_rules",
+      "contract_path": null,
+      "coverage_status": "unclassified",
+      "dependencies": [
+        "701"
+      ],
+      "implementation_component": null,
+      "kind": "keyword_action",
+      "mechanic_id": "assimilate",
+      "official_name": "Assimilate",
+      "rule_references": [
+        "701.72"
       ],
       "test_ids": [],
       "trust_level": "untrusted"
@@ -6409,7 +6443,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/counter.json",
-      "contract_sha256": "93a994a093c0edf5bd01109159b2a9d0747cc977b02159194055872bc79d76c5",
+      "contract_sha256": "4a1818fc1b35de0fbafa0127429548788436d45505e422d1f2a8b3fcd7c79e11",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [
@@ -6473,7 +6507,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/destroy.json",
-      "contract_sha256": "0339add8cf52e466c9da9f92523e255af1f70fdb585c9b8b5fe260461dfb24cc",
+      "contract_sha256": "a793ad71bc0497def061cf61e723b024557ae77ad7bd93a32cb3a91ccc1b4a9a",
       "contract_version": 5,
       "coverage_status": "tested",
       "dependencies": [
@@ -6521,7 +6555,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/detain.json",
-      "contract_sha256": "21ce84200bb7a1e45ea04166fa8711b6b18fc5f7e968a0ba7806a96770b28b0c",
+      "contract_sha256": "3140cfe0e7dc774164fae73a1061a2ff315efa1d30238e2c73b7b54e1b7924d7",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [
@@ -6611,6 +6645,23 @@
       "official_name": "Earthbend",
       "rule_references": [
         "701.66"
+      ],
+      "test_ids": [],
+      "trust_level": "untrusted"
+    },
+    {
+      "category": "additional_rules",
+      "contract_path": null,
+      "coverage_status": "unclassified",
+      "dependencies": [
+        "701"
+      ],
+      "implementation_component": null,
+      "kind": "keyword_action",
+      "mechanic_id": "empower-jace",
+      "official_name": "Empower Jace",
+      "rule_references": [
+        "701.71"
       ],
       "test_ids": [],
       "trust_level": "untrusted"
@@ -6737,7 +6788,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/fight.json",
-      "contract_sha256": "be349d18df8204edbe84201f7e014acda64a3c3205d61ca8a10a4a69268fcb1b",
+      "contract_sha256": "e28166653ae729a453a2914b7d7f2f63d603ffb7b480124bde953b7245d9e8cb",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -6793,7 +6844,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/goad.json",
-      "contract_sha256": "dee94b48d61d7c4036af649c390bbb76e7bc9db643d209df8f52d28b1cd0ef03",
+      "contract_sha256": "e990096d217ff7d1ba92c5cdba694877d4c8abea6f44bf12bba87227bfc8bf27",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [
@@ -6991,7 +7042,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/mill.json",
-      "contract_sha256": "d2b58c3feaa002eab533f2395e5589a5805b09c87d0420db47d2dead1786e568",
+      "contract_sha256": "f850794601f4878c4f3b51f423edc2217bab35fb6a336777c88ca850813ea147",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -7026,7 +7077,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/monstrosity.json",
-      "contract_sha256": "5d2a115d90f7092dfb5d15c55d3f3e578c4f98e2446a9110cf47a87d3e6fbffa",
+      "contract_sha256": "248c945692957da222b122a85ec054e377130351126d3066d628631041121b1e",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [
@@ -7169,7 +7220,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/regenerate.json",
-      "contract_sha256": "8971bc08609bfbf6b22b23af5830453941afc155eddf856f99032d942da5cb7c",
+      "contract_sha256": "9318defb7cef7e6096ed48372e29456c338dcb086b826dccc61b47e67a19e88b",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [
@@ -7239,7 +7290,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/sacrifice.json",
-      "contract_sha256": "4e2c55b30546847ef6802dd07808ed7708b9635736ad2c3d292a48c105494c14",
+      "contract_sha256": "38d7549445b5a59489dd4ccb3a937ecdc00116a57e7bfee83fce78a3ce403571",
       "contract_version": 2,
       "coverage_status": "partial",
       "dependencies": [
@@ -7286,7 +7337,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/scry.json",
-      "contract_sha256": "222d97a52350e5fe22d391ef7daf8248deb8c703c691903b15c868574fa11d62",
+      "contract_sha256": "1f02cc68ab385569acdf556c94b25aa49cf6cc22ab067eace0d72c90fb14e874",
       "contract_version": 2,
       "coverage_status": "partial",
       "dependencies": [
@@ -7392,7 +7443,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/surveil.json",
-      "contract_sha256": "6a1571567dc515167ddd72a00390b611c75821a2b5d95c6c098c8b8c898bf166",
+      "contract_sha256": "0d29e907f57a72de1eb64416e397c38ae58913d42e67a81f612239faf5d54475",
       "contract_version": 2,
       "coverage_status": "tested",
       "dependencies": [
@@ -7447,7 +7498,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/tap-and-untap.json",
-      "contract_sha256": "2cf892b8f90509d71917d189baacc80c55aaf8315b5ab45e17d74ebc5235330a",
+      "contract_sha256": "b69aaa74a95d185bd69732a41fbae8c84dff69e40f4d4f1b851f0ebc76bc8d1a",
       "contract_version": 6,
       "coverage_status": "tested",
       "dependencies": [
@@ -7500,7 +7551,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/ring.json",
-      "contract_sha256": "66b2344303f8bac00b2ef37586914067acc45363934d9f4498aa0ca35c0bb509",
+      "contract_sha256": "925ae8fb7a29ee9a0197481d0544777cb3d63761d1ab4842ea7b35ad028611dc",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [
@@ -7838,7 +7889,7 @@
     {
       "category": "game_concepts",
       "contract_path": "mechanics/contracts/basic-token-creation.json",
-      "contract_sha256": "fbc8390b079cbeed692846ffbfee32275b59ac101091fa9af4b737b50bf53179",
+      "contract_sha256": "2ac0dd22c14490176a5cdb3da3f1ba79b685dd1cea2d0fef323d1cb47754283d",
       "contract_version": 6,
       "coverage_status": "partial",
       "dependencies": [],
@@ -8007,7 +8058,7 @@
     {
       "category": "game_concepts",
       "contract_path": "mechanics/contracts/damage.json",
-      "contract_sha256": "8692cf2d5f12867086abd675c97db3847705fda0f99dfbc415fb205f59e744be",
+      "contract_sha256": "18ccb657c10bf0e69126b9d21ca9f10fb3d83769a17401f3c5f4e06b754d3e71",
       "contract_version": 5,
       "coverage_status": "partial",
       "dependencies": [],
@@ -8060,7 +8111,7 @@
     {
       "category": "game_concepts",
       "contract_path": "mechanics/contracts/drawing-a-card.json",
-      "contract_sha256": "37530e7a2daa27f118769f8d3caeca75a27fed5bf49efdad066a94f40b6d6228",
+      "contract_sha256": "6a0eda2c5d4951e2063dbf2f731c2a1dc47ae9529af74ac01f6ff44fddab0af4",
       "contract_version": 6,
       "coverage_status": "partial",
       "dependencies": [],
@@ -8140,7 +8191,7 @@
     {
       "category": "game_concepts",
       "contract_path": "mechanics/contracts/basic-counters.json",
-      "contract_sha256": "e86b78f9ab19e6a640e4d5a1c8e0eca822dc65ea1d966949e112d895252d5510",
+      "contract_sha256": "842263e131079802f463470500c0353a55eb263c9b653d90cf151c72edaa83e7",
       "contract_version": 18,
       "coverage_status": "partial",
       "dependencies": [],
@@ -8495,7 +8546,7 @@
     {
       "category": "card_characteristics",
       "contract_path": "mechanics/contracts/defense.json",
-      "contract_sha256": "c63ab17aa8d3fb795d58c35a7be18d3dfdeaa3dd59a5bf5fd40bb78ab499b20e",
+      "contract_sha256": "cf81c243c2db72250a273e97b83e63d5e1770c823364734d9b0f6a4d0f8577ad",
       "contract_version": 2,
       "coverage_status": "partial",
       "dependencies": [],
@@ -8721,7 +8772,7 @@
     {
       "category": "card_types",
       "contract_path": "mechanics/contracts/battles.json",
-      "contract_sha256": "bb7253e7c719586b4f0d23aca66b83e475183d989f2fd5dc42db34fd99d6ec8b",
+      "contract_sha256": "b40234f6dfc064511fac9d9d2a87f95bd99d3d8a537e06dbb10d4d484ea6b657",
       "contract_version": 5,
       "coverage_status": "partial",
       "dependencies": [],
@@ -8860,7 +8911,7 @@
     {
       "category": "zones",
       "contract_path": "mechanics/contracts/object-zone-identity.json",
-      "contract_sha256": "192432ebee1481c331922aa32a80b21e6dc79018a98d6f507a67333e58010d36",
+      "contract_sha256": "a675db63e9e3a843914e99a4ee43ec714d796e9c23e04e20dc794d69269c2304",
       "contract_version": 6,
       "coverage_status": "partial",
       "dependencies": [],
@@ -8918,7 +8969,7 @@
     {
       "category": "zones",
       "contract_path": "mechanics/contracts/library.json",
-      "contract_sha256": "e2a4061858eb684f93e10b44e375f73088c1112ffdc5e6f100d05777d75fa68d",
+      "contract_sha256": "2b7f1c87c31c981c19c5cfea7c5bc5efdd074bf02108e31b7acca5810add474d",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -8953,7 +9004,7 @@
     {
       "category": "zones",
       "contract_path": "mechanics/contracts/hand.json",
-      "contract_sha256": "30e01c75881e91bfaf92a6c441cce993ad4df74d763120919156492581fb4b9a",
+      "contract_sha256": "0523dfb343be09b854a229c6ad9ab45172c0a49ec5c957fbc8771660428a3ee8",
       "contract_version": 3,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9003,7 +9054,7 @@
     {
       "category": "zones",
       "contract_path": "mechanics/contracts/battlefield.json",
-      "contract_sha256": "6f2bd11f17df2cf89659743021083f3ac60c1600afdfb772dbab35e7a6481fec",
+      "contract_sha256": "a51971b0f209e8e17a8d48f828e938aee6bc0255460f231335301c4bdf23bf2e",
       "contract_version": 2,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9040,7 +9091,7 @@
     {
       "category": "zones",
       "contract_path": "mechanics/contracts/graveyard.json",
-      "contract_sha256": "f81ecb8da0dbbb0a81638cc14739fb7d502750da829570ea375288221859840a",
+      "contract_sha256": "f337849074b33e66556af0098931719ff7308e20acc452af7510b1f7d1b327a3",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9075,7 +9126,7 @@
     {
       "category": "zones",
       "contract_path": "mechanics/contracts/stack.json",
-      "contract_sha256": "32f5bd54726153ab509d89eea514a7523ef1e1e470ca28253b790faebda27397",
+      "contract_sha256": "229ad80c78741e6037472c58e1361cd7fe21960595cb27050eeb103e6cbc2198",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9114,7 +9165,7 @@
     {
       "category": "zones",
       "contract_path": "mechanics/contracts/exile.json",
-      "contract_sha256": "6fbf1a3a8d8f43d654760f543d035ef6e0e051aeb5fe3efe44e70fbc433fa6a3",
+      "contract_sha256": "41a94564650faa4a10d51ab35e28913da60116e1b47b8c2bcdb56bcf5ecd9585",
       "contract_version": 3,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9161,7 +9212,7 @@
     {
       "category": "zones",
       "contract_path": "mechanics/contracts/ante.json",
-      "contract_sha256": "7831efaf6a3c30c28f65becb75e0d6fbab684f47a3b1a03030ee684711997e4e",
+      "contract_sha256": "c85fc27aa98017472c1b303277eddcea3ca0a67aac7d67762e9061e257408a7e",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9193,7 +9244,7 @@
     {
       "category": "zones",
       "contract_path": "mechanics/contracts/command-zone.json",
-      "contract_sha256": "b5458038d60796f6290dba4c149d4e1b98e985d723d383889c7535940fb37b92",
+      "contract_sha256": "54e2d383a180c5d5593a2a8fc745d4e756d068d1ccd860e628c41b7eeedc3683",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9231,7 +9282,7 @@
     {
       "category": "turn_structure",
       "contract_path": "mechanics/contracts/turn-structure.json",
-      "contract_sha256": "b3c94ebb8114e0e713dc06c2d373c8dba5cbaee17feffa89293dda0111dc5531",
+      "contract_sha256": "7bc80e5de523a239205ee5e0775077215e6919ef19d3ed78d0b49e8d5218722a",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9270,7 +9321,7 @@
     {
       "category": "turn_structure",
       "contract_path": "mechanics/contracts/beginning-phase.json",
-      "contract_sha256": "0836b57b4c833774da4fae42e46ba6c2e79dd07669c1973d5ebc50cf67e283ff",
+      "contract_sha256": "4b9cea7f12bc30553f2bf3399f06f736cdb71e0561d27ead7a91631369150707",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9299,7 +9350,7 @@
     {
       "category": "turn_structure",
       "contract_path": "mechanics/contracts/untap-step.json",
-      "contract_sha256": "6e5f9819c7f2f0ecb5f061c9ac9af381d9164208f3698da4c14a8b1631feffe1",
+      "contract_sha256": "983672820f930c25309677a9e9f3c0b27006e107203bc503a5935d763bc99711",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9344,7 +9395,7 @@
     {
       "category": "turn_structure",
       "contract_path": "mechanics/contracts/upkeep-step.json",
-      "contract_sha256": "3f5d3c88ac638968dd522faea45b365c601a970f0f0ddb7993a4023bd2465e46",
+      "contract_sha256": "5d946a40acea738c99defe8a1977b04613d4e1cf36c7b7fae753e5b7b5b98606",
       "contract_version": 2,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9385,7 +9436,7 @@
     {
       "category": "turn_structure",
       "contract_path": "mechanics/contracts/draw-step.json",
-      "contract_sha256": "94ce6055cb1ff8a5a82c64bc988b97330451aee36f78dce60425ee10d0b63838",
+      "contract_sha256": "ce1c3c609467cc604037437eb9516e5059c23816b394d1ceb69e652e46ffb026",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9415,7 +9466,7 @@
     {
       "category": "turn_structure",
       "contract_path": "mechanics/contracts/main-phase.json",
-      "contract_sha256": "f6f9b83059a9c10f2d5e01cd03ff3eaf1472d77714b535c7aa1c25f702d4a41f",
+      "contract_sha256": "43c775198e62351b249f839becea51e2cdb29c217af3ad3fcaf3d52337d836b1",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9455,7 +9506,7 @@
     {
       "category": "turn_structure",
       "contract_path": "mechanics/contracts/combat-phase.json",
-      "contract_sha256": "a03b3726b57fbec35f88087ea404b1853668366f98d06352c46fb787f7fc7d4b",
+      "contract_sha256": "39c0e49c0c2957029a1e9a70b6d74d5fdc7a8ee453bb87cb8f89eb4940103350",
       "contract_version": 3,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9496,7 +9547,7 @@
     {
       "category": "turn_structure",
       "contract_path": "mechanics/contracts/beginning-of-combat.json",
-      "contract_sha256": "22fad984a51b743f81bcd15efd5c7108dacb40590c5fdd77a188a3b6452dd8fc",
+      "contract_sha256": "9e9eab947140d80a87f6fb80d92cc934e5c7c7e2db054c604f615490a3f31b56",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9527,7 +9578,7 @@
     {
       "category": "turn_structure",
       "contract_path": "mechanics/contracts/declare-attackers-step.json",
-      "contract_sha256": "e01a62376018bf471a49e15d72f3fdb18e929c2f29ef38d24fc4ab1da64f087d",
+      "contract_sha256": "6a753c93949be16f89c2f4c81b0b81e92b9846a49de2c3ef57b706c21c6e2e30",
       "contract_version": 10,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9628,7 +9679,7 @@
     {
       "category": "turn_structure",
       "contract_path": "mechanics/contracts/declare-blockers-step.json",
-      "contract_sha256": "0c9430cc056e5b32bbb82497137caaddadfaec4a0e38ccd469a1dc9a3c51a505",
+      "contract_sha256": "4d52371eb695303cbb0c1662f6daf89de1396d3a4bf4d656e3090db062c8bdf6",
       "contract_version": 11,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9726,7 +9777,7 @@
     {
       "category": "turn_structure",
       "contract_path": "mechanics/contracts/combat-damage-step.json",
-      "contract_sha256": "e314b8c9edbbff79b205cee898dee1faa76385a52e352ab66b6a074c88f5068b",
+      "contract_sha256": "6e041d65d04e59a268e6e25ceecb12345ad5a65a76aa606d4cdb4b87a8e2c1b5",
       "contract_version": 5,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9781,7 +9832,7 @@
     {
       "category": "turn_structure",
       "contract_path": "mechanics/contracts/end-of-combat.json",
-      "contract_sha256": "b7d770d11160a6c951c73918fe11c5b4292dc9355ec2fd7a4ab96f0ab882aaf8",
+      "contract_sha256": "0e74b8627266b9f617e7fe0e5e8e249dec451eb5e65483f18c0a8367cd20d5ac",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9808,7 +9859,7 @@
     {
       "category": "turn_structure",
       "contract_path": "mechanics/contracts/ending-phase.json",
-      "contract_sha256": "3bfa8a5be8104ca0e65e57f6f92312edbe94ccc801e8f4324e83b10c775003e3",
+      "contract_sha256": "b3369789667fa7cb7f449686b2edf259442e419756bd07f1a3c515f7a38d25c5",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9836,7 +9887,7 @@
     {
       "category": "turn_structure",
       "contract_path": "mechanics/contracts/end-step.json",
-      "contract_sha256": "b225edaa3b4e31daab86b122d3b2a369552bd3ce1dc40edf541fb72115e3d63c",
+      "contract_sha256": "56d1bd15b1e4fb5c8f32bb772b9d1bb7d00bc65c7e91328f15625c336d04db13",
       "contract_version": 2,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9868,7 +9919,7 @@
     {
       "category": "turn_structure",
       "contract_path": "mechanics/contracts/cleanup-step.json",
-      "contract_sha256": "dfa2c6aab3f814b191e3d5b01a33cc28f40f09f2df072e6fd6008161e2e180ea",
+      "contract_sha256": "473376bbf331375c6048394118fadac684c8790c159fa268621d944706a36df9",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9906,7 +9957,7 @@
     {
       "category": "spells_abilities_effects",
       "contract_path": "mechanics/contracts/spells-abilities-effects-general.json",
-      "contract_sha256": "c153b06365f96998a0432026d0971e46ee920f78681f40d104d4356a1cc28c77",
+      "contract_sha256": "93b8ffa3111fd048f8ccfb05adfd839ebd190653b003726fad14006a5ed2559f",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9930,7 +9981,7 @@
     {
       "category": "spells_abilities_effects",
       "contract_path": "mechanics/contracts/casting-spells.json",
-      "contract_sha256": "e726343032c4cf57bc5e5d006c28226829105c46102d6bce65f97924b03763ab",
+      "contract_sha256": "dc339d11647f50f89d1432e13287ea060678e264143b2ae103952384e6f0d3ce",
       "contract_version": 2,
       "coverage_status": "partial",
       "dependencies": [],
@@ -9973,7 +10024,7 @@
     {
       "category": "spells_abilities_effects",
       "contract_path": "mechanics/contracts/activating-activated-abilities.json",
-      "contract_sha256": "ef2e063b9e2a70b4d33fd83cff0df8380552e922bad721f096caf3350c334684",
+      "contract_sha256": "c90f17d1841b3751643d3dc3f69231ca3310a2e0ccfbdb7b0be321b7a99a0087",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -10015,7 +10066,7 @@
     {
       "category": "spells_abilities_effects",
       "contract_path": "mechanics/contracts/handling-triggered-abilities.json",
-      "contract_sha256": "6381e9305465de45c184ecf8163b0a50c860d558a0af60594283d09dd2802842",
+      "contract_sha256": "42f2058f83ef3e2d391d58f362bd7d9e47e30e5662faf2d12b0b959e0ca4ff71",
       "contract_version": 6,
       "coverage_status": "partial",
       "dependencies": [],
@@ -10076,7 +10127,7 @@
     {
       "category": "spells_abilities_effects",
       "contract_path": "mechanics/contracts/handling-static-abilities.json",
-      "contract_sha256": "539238df3c1ad3a3a45155bcf7af20fd9afdfd1b3a03aa80171d46f03acdfcd7",
+      "contract_sha256": "efd7cdac59f56382d35beb2d4c9375b5ffcde584ef183b4fef1a982560b40d2c",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -10109,7 +10160,7 @@
     {
       "category": "spells_abilities_effects",
       "contract_path": "mechanics/contracts/mana-abilities.json",
-      "contract_sha256": "0820f17fc7bc8db6c64b34bf054e8c945fb8d2ed6c7460081d9dc9e3e9453a93",
+      "contract_sha256": "14a1e60aad2534e2065e75b05f9e8020d65e0623d7fd0626ce89bd2a7fa423d9",
       "contract_version": 4,
       "coverage_status": "partial",
       "dependencies": [],
@@ -10181,7 +10232,7 @@
     {
       "category": "spells_abilities_effects",
       "contract_path": "mechanics/contracts/loyalty-abilities.json",
-      "contract_sha256": "8893e422762151e677ffe521cd0fd7ced149667bf8dbe5e2992fc5ac7c8aa199",
+      "contract_sha256": "6b92c4b4ce21aa625abe7f23589cf18e5d846551abffd890d3423941982e09da",
       "contract_version": 3,
       "coverage_status": "partial",
       "dependencies": [],
@@ -10218,7 +10269,7 @@
     {
       "category": "spells_abilities_effects",
       "contract_path": "mechanics/contracts/linked-abilities.json",
-      "contract_sha256": "01bdc74923548405bca5ad5233f4856e65ee2c654e207dde22f427d4041f5f6c",
+      "contract_sha256": "bbe602a84e2b37744d2444de1d7484d4baddd08201bf8b8483e804c5a9b0edf5",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -10251,7 +10302,7 @@
     {
       "category": "spells_abilities_effects",
       "contract_path": "mechanics/contracts/resolving-spells-and-abilities.json",
-      "contract_sha256": "e6697c18af55e75688847af8611e48c650487d8d48e4fbf8cad8b52773c7cc6f",
+      "contract_sha256": "34bbe725c86e439cbbf8a2c82cfd286e5b1553f5378c3d4ba0ddf209781ba31f",
       "contract_version": 2,
       "coverage_status": "partial",
       "dependencies": [],
@@ -10291,7 +10342,7 @@
     {
       "category": "spells_abilities_effects",
       "contract_path": "mechanics/contracts/effects.json",
-      "contract_sha256": "807e33e7c5a9dcc28733db6f9566573eabe42dac827ed00b987da5550ae7ecdd",
+      "contract_sha256": "aecda4bf0ee537276403a9944880637584c294f1646967cf7452cfadc5263bdc",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -10345,7 +10396,7 @@
     {
       "category": "spells_abilities_effects",
       "contract_path": "mechanics/contracts/resolution-continuous-effects.json",
-      "contract_sha256": "cc9e58bea215657bfc229e2b45f054d530de266e3b775ad733dbad41a1480d20",
+      "contract_sha256": "abf34bc524db82b3d2ce43599e4015943ae8260a18c3d7e492b283be2246875a",
       "contract_version": 3,
       "coverage_status": "partial",
       "dependencies": [],
@@ -10398,7 +10449,7 @@
     {
       "category": "spells_abilities_effects",
       "contract_path": "mechanics/contracts/continuous-layers.json",
-      "contract_sha256": "b7e6e99ec9d8a4f686ab650b0cdd8f622020872121c8a74215520c37ce68697c",
+      "contract_sha256": "7b8071ec608561a8f9e39ae4eabf60480ee23dd4d5bf11322a99f08201c09908",
       "contract_version": 2,
       "coverage_status": "partial",
       "dependencies": [],
@@ -10430,7 +10481,7 @@
     {
       "category": "spells_abilities_effects",
       "contract_path": "mechanics/contracts/unconditional-enters-tapped.json",
-      "contract_sha256": "5de66750e7f1db62a9b6ae34830f43395b5c939fa733938e90a435d9f99e487a",
+      "contract_sha256": "aeaf915f7edcb3c3a5c8c042d1d0120b9e7a2d202a9fdfccde998e4229e220fa",
       "contract_version": 3,
       "coverage_status": "partial",
       "dependencies": [],
@@ -10477,7 +10528,7 @@
     {
       "category": "spells_abilities_effects",
       "contract_path": "mechanics/contracts/prevention-effects.json",
-      "contract_sha256": "24f70a70a68c63c5bb5a521f430ed0da6f80772ba0cbb2b00760c258f857cdaa",
+      "contract_sha256": "09ad9212defb7a17cb262fd6a3cce67d4bfec0098a5fe12ed1edea6514425e9f",
       "contract_version": 2,
       "coverage_status": "partial",
       "dependencies": [],
@@ -10526,7 +10577,7 @@
     {
       "category": "spells_abilities_effects",
       "contract_path": "mechanics/contracts/replacement-ordering.json",
-      "contract_sha256": "a160cfabaa45ab406f64c19d97f1f5e777ef14c0415e513344f73f07c64cb183",
+      "contract_sha256": "b1ac9a0fe1fb70ad4e817f07f2cf8de768718a051646c7fc7cfd2911f450a4dc",
       "contract_version": 5,
       "coverage_status": "partial",
       "dependencies": [],
@@ -10646,7 +10697,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/state-based-actions.json",
-      "contract_sha256": "49d8722df274d1a46494c0dd54f60cd252f2d70bfab153cafaaf084633f0edf4",
+      "contract_sha256": "cd890856fe5d867fcc4300b6f0fa1300ef94ef4137a4c4664f715426b198db21",
       "contract_version": 9,
       "coverage_status": "partial",
       "dependencies": [],
@@ -10765,7 +10816,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/copying-objects.json",
-      "contract_sha256": "aa6762cc345c0922eb58504396bfcb13303c8bc6dd1dfff8c81315cd885346ca",
+      "contract_sha256": "62080f9f9bf34eb290204736ad770d76302e30dee69be48c7ddcfade464db9dd",
       "contract_version": 2,
       "coverage_status": "partial",
       "dependencies": [],
@@ -10775,7 +10826,7 @@
       "known_blockers": [
         "the complete CR 707.2 copiable-values and layer-1 interaction matrix is not implemented outside the exact current-target token-copy and existing stack-copy slices",
         "copying cards and casting or playing those copies under CR 707.12 is not integrated with the full casting and land-play workflows",
-        "Prepare copy objects that remain in exile under CR 722.3c are not represented",
+        "Prepare copy objects that remain in exile under CR 723.3c are not represented",
         "face-down, mutate, meld, stickers, linked abilities, and copy-effect exception interactions remain incomplete",
         "copied choices, alternative and additional cost facts, divisions, and all target-retention exceptions are not represented generically",
         "external effects affecting an original stack object are not completely distinguished from its copiable characteristics"
@@ -10851,7 +10902,7 @@
     {
       "category": "additional_rules",
       "contract_path": "mechanics/contracts/leveler-cards.json",
-      "contract_sha256": "094dac93f662f524aa85cd61918037bf0fd19712ce3a26d7996a59770120439a",
+      "contract_sha256": "c8d9437c060198580fde2bfa8323723e8c6a7d2bf831eddf4e9a471838f53e33",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [],
@@ -10905,8 +10956,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-713-substitute-cards",
-      "official_name": "Substitute Cards",
+      "mechanic_id": "cr-713-meld-cards",
+      "official_name": "Meld Cards",
       "rule_references": [
         "713"
       ],
@@ -10920,8 +10971,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-714-saga-cards",
-      "official_name": "Saga Cards",
+      "mechanic_id": "cr-714-substitute-cards",
+      "official_name": "Substitute Cards",
       "rule_references": [
         "714"
       ],
@@ -10935,8 +10986,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-715-adventurer-cards",
-      "official_name": "Adventurer Cards",
+      "mechanic_id": "cr-715-saga-cards",
+      "official_name": "Saga Cards",
       "rule_references": [
         "715"
       ],
@@ -10945,8 +10996,23 @@
     },
     {
       "category": "additional_rules",
+      "contract_path": null,
+      "coverage_status": "unclassified",
+      "dependencies": [],
+      "implementation_component": null,
+      "kind": "rules_section",
+      "mechanic_id": "cr-716-adventurer-cards",
+      "official_name": "Adventurer Cards",
+      "rule_references": [
+        "716"
+      ],
+      "test_ids": [],
+      "trust_level": "untrusted"
+    },
+    {
+      "category": "additional_rules",
       "contract_path": "mechanics/contracts/class-cards.json",
-      "contract_sha256": "917a72b27a30dec11e6f6bb26ddaf7b110111c2f54425813b3828595d5f9ab4c",
+      "contract_sha256": "d0833d59366758dd2badca903d8fc4f859e31915461c27cf91b07b8a115c9d87",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [],
@@ -10964,7 +11030,7 @@
       "mechanic_id": "cr-716-class-cards",
       "official_name": "Class Cards",
       "rule_references": [
-        "716"
+        "717"
       ],
       "test_ids": [
         "test_class_structure_compiles_three_lifecycle_nodes_and_scoped_children",
@@ -10989,23 +11055,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-717-attraction-cards",
+      "mechanic_id": "cr-718-attraction-cards",
       "official_name": "Attraction Cards",
-      "rule_references": [
-        "717"
-      ],
-      "test_ids": [],
-      "trust_level": "untrusted"
-    },
-    {
-      "category": "additional_rules",
-      "contract_path": null,
-      "coverage_status": "unclassified",
-      "dependencies": [],
-      "implementation_component": null,
-      "kind": "rules_section",
-      "mechanic_id": "cr-718-prototype-cards",
-      "official_name": "Prototype Cards",
       "rule_references": [
         "718"
       ],
@@ -11019,8 +11070,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-719-case-cards",
-      "official_name": "Case Cards",
+      "mechanic_id": "cr-719-prototype-cards",
+      "official_name": "Prototype Cards",
       "rule_references": [
         "719"
       ],
@@ -11034,8 +11085,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-720-omen-cards",
-      "official_name": "Omen Cards",
+      "mechanic_id": "cr-720-case-cards",
+      "official_name": "Case Cards",
       "rule_references": [
         "720"
       ],
@@ -11044,8 +11095,23 @@
     },
     {
       "category": "additional_rules",
+      "contract_path": null,
+      "coverage_status": "unclassified",
+      "dependencies": [],
+      "implementation_component": null,
+      "kind": "rules_section",
+      "mechanic_id": "cr-721-omen-cards",
+      "official_name": "Omen Cards",
+      "rule_references": [
+        "721"
+      ],
+      "test_ids": [],
+      "trust_level": "untrusted"
+    },
+    {
+      "category": "additional_rules",
       "contract_path": "mechanics/contracts/station-symbols.json",
-      "contract_sha256": "05d005ae0b94180194d3176e2eb602953766e068e6f32c5b16898d18a3b8af4f",
+      "contract_sha256": "40429a939945073778cc16aa682234f086e3d5e86aa218daf02afa2f8911bd68",
       "contract_version": 1,
       "coverage_status": "tested",
       "dependencies": [],
@@ -11064,7 +11130,7 @@
       "mechanic_id": "cr-721-station-cards",
       "official_name": "Station Cards",
       "rule_references": [
-        "721"
+        "722"
       ],
       "test_ids": [
         "test_station_symbols_roundtrip_reject_ambiguous_boxes_members_and_counter_facts",
@@ -11090,23 +11156,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-722-preparation-cards",
+      "mechanic_id": "cr-723-preparation-cards",
       "official_name": "Preparation Cards",
-      "rule_references": [
-        "722"
-      ],
-      "test_ids": [],
-      "trust_level": "untrusted"
-    },
-    {
-      "category": "additional_rules",
-      "contract_path": null,
-      "coverage_status": "unclassified",
-      "dependencies": [],
-      "implementation_component": null,
-      "kind": "rules_section",
-      "mechanic_id": "cr-723-controlling-another-player",
-      "official_name": "Controlling Another Player",
       "rule_references": [
         "723"
       ],
@@ -11120,8 +11171,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-724-ending-turns-and-phases",
-      "official_name": "Ending Turns and Phases",
+      "mechanic_id": "cr-724-controlling-another-player",
+      "official_name": "Controlling Another Player",
       "rule_references": [
         "724"
       ],
@@ -11130,8 +11181,23 @@
     },
     {
       "category": "additional_rules",
+      "contract_path": null,
+      "coverage_status": "unclassified",
+      "dependencies": [],
+      "implementation_component": null,
+      "kind": "rules_section",
+      "mechanic_id": "cr-725-ending-turns-and-phases",
+      "official_name": "Ending Turns and Phases",
+      "rule_references": [
+        "725"
+      ],
+      "test_ids": [],
+      "trust_level": "untrusted"
+    },
+    {
+      "category": "additional_rules",
       "contract_path": "mechanics/contracts/monarch.json",
-      "contract_sha256": "32abd5125bdd683db407bafa8785794b93996cb9b32d8e29e9ffdac36b028c69",
+      "contract_sha256": "33d0275cc1311f84b595d4f2462a998c70e76ac2ebc3f917d4180954e74c4ea7",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -11146,7 +11212,7 @@
       "mechanic_id": "cr-725-the-monarch",
       "official_name": "The Monarch",
       "rule_references": [
-        "725"
+        "726"
       ],
       "test_ids": [
         "test_contract_traces_every_cr_725_rule",
@@ -11173,21 +11239,6 @@
       "mechanic_id": "cr-726-the-initiative",
       "official_name": "The Initiative",
       "rule_references": [
-        "726"
-      ],
-      "test_ids": [],
-      "trust_level": "untrusted"
-    },
-    {
-      "category": "additional_rules",
-      "contract_path": null,
-      "coverage_status": "unclassified",
-      "dependencies": [],
-      "implementation_component": null,
-      "kind": "rules_section",
-      "mechanic_id": "cr-727-restarting-the-game",
-      "official_name": "Restarting the Game",
-      "rule_references": [
         "727"
       ],
       "test_ids": [],
@@ -11200,8 +11251,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-728-rad-counters",
-      "official_name": "Rad Counters",
+      "mechanic_id": "cr-728-restarting-the-game",
+      "official_name": "Restarting the Game",
       "rule_references": [
         "728"
       ],
@@ -11215,8 +11266,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-729-subgames",
-      "official_name": "Subgames",
+      "mechanic_id": "cr-729-rad-counters",
+      "official_name": "Rad Counters",
       "rule_references": [
         "729"
       ],
@@ -11230,8 +11281,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-730-merging-with-permanents",
-      "official_name": "Merging with Permanents",
+      "mechanic_id": "cr-730-subgames",
+      "official_name": "Subgames",
       "rule_references": [
         "730"
       ],
@@ -11245,8 +11296,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-731-day-and-night",
-      "official_name": "Day and Night",
+      "mechanic_id": "cr-731-merging-with-permanents",
+      "official_name": "Merging with Permanents",
       "rule_references": [
         "731"
       ],
@@ -11260,8 +11311,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-732-taking-shortcuts",
-      "official_name": "Taking Shortcuts",
+      "mechanic_id": "cr-732-day-and-night",
+      "official_name": "Day and Night",
       "rule_references": [
         "732"
       ],
@@ -11275,10 +11326,25 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-733-handling-illegal-actions",
-      "official_name": "Handling Illegal Actions",
+      "mechanic_id": "cr-733-taking-shortcuts",
+      "official_name": "Taking Shortcuts",
       "rule_references": [
         "733"
+      ],
+      "test_ids": [],
+      "trust_level": "untrusted"
+    },
+    {
+      "category": "uncategorized",
+      "contract_path": null,
+      "coverage_status": "unclassified",
+      "dependencies": [],
+      "implementation_component": null,
+      "kind": "rules_section",
+      "mechanic_id": "cr-734-handling-illegal-actions",
+      "official_name": "Handling Illegal Actions",
+      "rule_references": [
+        "734"
       ],
       "test_ids": [],
       "trust_level": "untrusted"
@@ -11316,7 +11382,7 @@
     {
       "category": "multiplayer",
       "contract_path": "mechanics/contracts/multiplayer-combat-damage-order.json",
-      "contract_sha256": "0dcf083a03359a9157761272c853fff8c88fcb051563d54d5ecf62c5fc02d1be",
+      "contract_sha256": "aed5e30b6ac2cafd6d18bcdd7420c08d05229a36501ef0a11ffeefae5f6dc814",
       "contract_version": 1,
       "coverage_status": "partial",
       "dependencies": [],
@@ -11568,24 +11634,24 @@
   "oracle_enrichment_complete": false,
   "registry_version": "mechanics-registry-v1",
   "schema_version": 1,
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "sources": {
     "card_data_snapshot": {
       "available": true,
       "database_schema_version": "2",
       "oracle_bulk": {
-        "download_uri": "https://data.scryfall.io/oracle-cards/oracle-cards-20261127220159.jsonl.gz",
-        "oracle_id_count": 39412,
-        "sha256": "f641b253b3cdfd294af4fbeb9b2bc1218cf70b32521127d61f5cf56a7c254139",
-        "source_filename": "oracle-cards-20261127220159.jsonl.gz",
-        "updated_at": "2026-11-27T22:01:59.609+00:00"
+        "download_uri": "https://data.scryfall.io/oracle-cards/oracle-cards-20261215220157.jsonl.gz",
+        "oracle_id_count": 39415,
+        "sha256": "0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+        "source_filename": "oracle-cards-20261215220157.jsonl.gz",
+        "updated_at": "2026-12-15T22:01:57.660+00:00"
       },
       "rulings_bulk": {
-        "download_uri": "https://data.scryfall.io/rulings/rulings-20261127220032.jsonl.gz",
-        "ruling_count": 80928,
-        "sha256": "72ff5bb5e01bbabb28d9aeab750de99b7476a93a546fee6a81901d2730e23721",
-        "source_filename": "rulings-20261127220032.jsonl.gz",
-        "updated_at": "2026-11-27T22:00:32.181+00:00"
+        "download_uri": "https://data.scryfall.io/rulings/rulings-20261215220032.jsonl.gz",
+        "ruling_count": 80941,
+        "sha256": "d17efb7e398585dc3e7316d509ef5b462591cd13f0e580f3b555ce0feb1c60ea",
+        "source_filename": "rulings-20261215220032.jsonl.gz",
+        "updated_at": "2026-12-15T22:00:32.554+00:00"
       }
     },
     "comprehensive_rules": "indexed",
@@ -12460,33 +12526,41 @@
     },
     {
       "category": "additional_rules",
-      "official_name": "Substitute Cards",
+      "official_name": "Meld Cards",
       "rule_references": [
         "713"
       ],
-      "taxonomy_id": "cr-713-substitute-cards"
+      "taxonomy_id": "cr-713-meld-cards"
+    },
+    {
+      "category": "additional_rules",
+      "official_name": "Substitute Cards",
+      "rule_references": [
+        "714"
+      ],
+      "taxonomy_id": "cr-714-substitute-cards"
     },
     {
       "category": "additional_rules",
       "official_name": "Saga Cards",
       "rule_references": [
-        "714"
+        "715"
       ],
-      "taxonomy_id": "cr-714-saga-cards"
+      "taxonomy_id": "cr-715-saga-cards"
     },
     {
       "category": "additional_rules",
       "official_name": "Adventurer Cards",
       "rule_references": [
-        "715"
+        "716"
       ],
-      "taxonomy_id": "cr-715-adventurer-cards"
+      "taxonomy_id": "cr-716-adventurer-cards"
     },
     {
       "category": "additional_rules",
       "official_name": "Class Cards",
       "rule_references": [
-        "716"
+        "717"
       ],
       "taxonomy_id": "cr-716-class-cards"
     },
@@ -12494,39 +12568,39 @@
       "category": "additional_rules",
       "official_name": "Attraction Cards",
       "rule_references": [
-        "717"
+        "718"
       ],
-      "taxonomy_id": "cr-717-attraction-cards"
+      "taxonomy_id": "cr-718-attraction-cards"
     },
     {
       "category": "additional_rules",
       "official_name": "Prototype Cards",
       "rule_references": [
-        "718"
+        "719"
       ],
-      "taxonomy_id": "cr-718-prototype-cards"
+      "taxonomy_id": "cr-719-prototype-cards"
     },
     {
       "category": "additional_rules",
       "official_name": "Case Cards",
       "rule_references": [
-        "719"
+        "720"
       ],
-      "taxonomy_id": "cr-719-case-cards"
+      "taxonomy_id": "cr-720-case-cards"
     },
     {
       "category": "additional_rules",
       "official_name": "Omen Cards",
       "rule_references": [
-        "720"
+        "721"
       ],
-      "taxonomy_id": "cr-720-omen-cards"
+      "taxonomy_id": "cr-721-omen-cards"
     },
     {
       "category": "additional_rules",
       "official_name": "Station Cards",
       "rule_references": [
-        "721"
+        "722"
       ],
       "taxonomy_id": "cr-721-station-cards"
     },
@@ -12534,31 +12608,31 @@
       "category": "additional_rules",
       "official_name": "Preparation Cards",
       "rule_references": [
-        "722"
+        "723"
       ],
-      "taxonomy_id": "cr-722-preparation-cards"
+      "taxonomy_id": "cr-723-preparation-cards"
     },
     {
       "category": "additional_rules",
       "official_name": "Controlling Another Player",
       "rule_references": [
-        "723"
+        "724"
       ],
-      "taxonomy_id": "cr-723-controlling-another-player"
+      "taxonomy_id": "cr-724-controlling-another-player"
     },
     {
       "category": "additional_rules",
       "official_name": "Ending Turns and Phases",
       "rule_references": [
-        "724"
+        "725"
       ],
-      "taxonomy_id": "cr-724-ending-turns-and-phases"
+      "taxonomy_id": "cr-725-ending-turns-and-phases"
     },
     {
       "category": "additional_rules",
       "official_name": "The Monarch",
       "rule_references": [
-        "725"
+        "726"
       ],
       "taxonomy_id": "cr-725-the-monarch"
     },
@@ -12566,7 +12640,7 @@
       "category": "additional_rules",
       "official_name": "The Initiative",
       "rule_references": [
-        "726"
+        "727"
       ],
       "taxonomy_id": "cr-726-the-initiative"
     },
@@ -12574,57 +12648,57 @@
       "category": "additional_rules",
       "official_name": "Restarting the Game",
       "rule_references": [
-        "727"
+        "728"
       ],
-      "taxonomy_id": "cr-727-restarting-the-game"
+      "taxonomy_id": "cr-728-restarting-the-game"
     },
     {
       "category": "additional_rules",
       "official_name": "Rad Counters",
       "rule_references": [
-        "728"
+        "729"
       ],
-      "taxonomy_id": "cr-728-rad-counters"
+      "taxonomy_id": "cr-729-rad-counters"
     },
     {
       "category": "additional_rules",
       "official_name": "Subgames",
       "rule_references": [
-        "729"
+        "730"
       ],
-      "taxonomy_id": "cr-729-subgames"
+      "taxonomy_id": "cr-730-subgames"
     },
     {
       "category": "additional_rules",
       "official_name": "Merging with Permanents",
       "rule_references": [
-        "730"
+        "731"
       ],
-      "taxonomy_id": "cr-730-merging-with-permanents"
+      "taxonomy_id": "cr-731-merging-with-permanents"
     },
     {
       "category": "additional_rules",
       "official_name": "Day and Night",
       "rule_references": [
-        "731"
+        "732"
       ],
-      "taxonomy_id": "cr-731-day-and-night"
+      "taxonomy_id": "cr-732-day-and-night"
     },
     {
       "category": "additional_rules",
       "official_name": "Taking Shortcuts",
       "rule_references": [
-        "732"
-      ],
-      "taxonomy_id": "cr-732-taking-shortcuts"
-    },
-    {
-      "category": "additional_rules",
-      "official_name": "Handling Illegal Actions",
-      "rule_references": [
         "733"
       ],
-      "taxonomy_id": "cr-733-handling-illegal-actions"
+      "taxonomy_id": "cr-733-taking-shortcuts"
+    },
+    {
+      "category": "uncategorized",
+      "official_name": "Handling Illegal Actions",
+      "rule_references": [
+        "734"
+      ],
+      "taxonomy_id": "cr-734-handling-illegal-actions"
     },
     {
       "category": "multiplayer",

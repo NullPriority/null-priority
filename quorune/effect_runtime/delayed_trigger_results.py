@@ -17,6 +17,9 @@ def _apply_delayed_trigger(
     operation: str,
     reason: str,
 ) -> Any:
+    from ..rules.exile_count_reveal import FIELD as COUNTED, apply as apply_counted
+    if COUNTED in effect:
+        return apply_counted(host, effect, actor, reason)
     op = operation
     from ..rules.destruction_result_model import NEXT_END_STEP_DESTRUCTION_FIELD, validate_next_end_step_destruction
     from ..event_spell_copy_model import NEXT_CAST_COPY_FIELD, SAME_TURN_CAST_KEYWORD_FIELD

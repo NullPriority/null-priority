@@ -1,8 +1,8 @@
-import { DriftingStone } from "./DriftingStone";
+import {bothBanks,livingPlacement} from "./livingPlacement";
+import {instrumentCrown} from "./instrumentCrown";
 import { OrbitRocks } from "./OrbitRocks";
 import {kilnFire} from "./kilnFire";
 import {beaconGlass,beaconShafts} from "./harborBeams";
-import { HarborRail } from "./HarborRail";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useLayoutEffect, useMemo } from "react";
 import { AdditiveBlending, Color, InstancedMesh, Matrix4, Object3D, PlaneGeometry, ShaderMaterial, Vector3 } from "three";
@@ -40,6 +40,7 @@ function locations({size,layout,world,perspective,relic}: Props){
     paper:[.282,.848],fen:[.305],reef:[.421,.79],
   };
   const anchors=sets[world];
+  const bank=livingPlacement(layout,size,perspective,bothBanks(world));
   for(const side of [1,-1])for(const [i,f] of anchors.entries()){
     const seed=i*7+side*4;
     const nominal=unit*(i===1?1.26:i===2?.95:1.04);
@@ -48,8 +49,9 @@ function locations({size,layout,world,perspective,relic}: Props){
       const y=height*(f+offset+(side<0?.037:0));
       const inset=k*(world==="voyage"?84:world==="library"||world==="jade"||world==="paper"?86:i===1?90:i===0?52:63);
       const x=side>0?width-inset:inset;
+      if(bank && (bank.side===side||bothBanks(world)) && Math.abs(y-bank.y)<bank.extent+68*k)continue;
       const p={x,y};
-      if(y<k*80||y>height-k*88||!clearOf(p,obstacles,57*k))continue;
+      if(y<k*80||y>height-k*88||![-41,0,41].every(d=>clearOf({x:p.x,y:p.y+d*k},obstacles,59*k)))continue;
       const pivot=side>0?-21:21;
       const centre=hanging?new Vector3(0,35,pivot+31):new Vector3(0,39,-6);
       const h=centre.y*k;
@@ -96,7 +98,8 @@ function assemble(world:World) {
   const vessel=flame??new InstancedMesh(fittingGeometry(world,material,true),material,8);
   const beacon=form==="beacon";
   const light=new InstancedMesh(beacon?beaconShafts():new PlaneGeometry(2,2),beacon?beaconGlass(glass):radiance(glass),8);
-  const parts=[footing,vessel,light];
+  const crown=instrumentCrown(world,material);
+  const parts=[footing,vessel,light,...(crown?[crown.mesh]:[])];
   for(const mesh of parts){
     mesh.raycast=ignore;
     mesh.frustumCulled=false;
@@ -114,6 +117,7 @@ function assemble(world:World) {
       flame.material.uniforms.draught.value=energy;
     }
     for(const [i,row] of bank.rows.entries()){
+      crown?.pose(i,row.base,t,row.phase,energy);
       const p=t+row.phase;
       const wind=(.21+energy*.12)*sin(1.87*t+row.phase)+.069*sin(p*2.81);
       local.scale.setScalar(1);
@@ -193,6 +197,7 @@ function assemble(world:World) {
   function arrange(rows:Bank[]){
     bank.rows=rows;
     for(const part of parts)part.count=rows.length;
+    if(crown)crown.mesh.count=rows.length*crown.count;
     rows.forEach((row,i)=>{
       matrix.makeRotationY(row.pivot>0?Math.PI:0);
       footing.setMatrixAt(i,matrix.premultiply(row.base));
@@ -217,8 +222,11 @@ export function SanctuaryBanks(props:Props) {
   const reserved=useMemo(()=>{
     const zones=rows.map(({bounds:[x,y,r]})=>({x:x-r,y:y-r,width:2*r,height:2*r}));
     if(relic)zones.push({x:relic.x-relic.radius,y:relic.y-1.2*relic.radius,width:2*relic.radius,height:2.3*relic.radius});
+    const bank=livingPlacement(layout,size,perspective,bothBanks(world));
+    if(bank)zones.push({x:bank.x-bank.unit*53,y:bank.y-bank.extent,width:106*bank.unit,height:bank.extent*2});
+    if(bank && bothBanks(world))zones.push({x:size.width-bank.x-bank.unit*53,y:bank.y-bank.extent,width:106*bank.unit,height:bank.extent*2});
     return zones;
-  },[rows,relic]);
+  },[rows,relic,layout,size,perspective,world]);
   useLayoutEffect(()=>()=>rig.dispose(),[rig]);
   useLayoutEffect(()=>{
     rig.arrange(rows);
@@ -243,9 +251,7 @@ export function SanctuaryBanks(props:Props) {
     rig.pose(rig.bank.time+dt*(world==="clock"?1+energy*3:world==="voyage"?1+1.45*energy:1),energy);
   });
   return <group name="Sanctuary lights" dispose={null}>
-    {world==="tide" && <DriftingStone {...props} reserved={reserved}/>}
     {world==="eclipse" && <OrbitRocks {...props} reserved={reserved}/>}
-    {world==="voyage" && <HarborRail size={size} layout={layout} perspective={perspective}/>}
     {rig.parts.map((mesh,i)=><primitive key={i} object={mesh}/>)}
   </group>;
 }

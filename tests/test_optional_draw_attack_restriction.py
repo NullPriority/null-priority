@@ -735,3 +735,84 @@ class ApnapCounterAttackTruceTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.rules.apnap_counter_attack_truce.apply_until_protected_turn_attack_restrictions"):
             with self.assertRaises((AssertionError, ValueError)):
                 self.test_apnap_counter_truce_choices_replacement_duration_and_replay()
+
+
+class ApnapCounterGoadTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Agitator Ant"
+    setUpClass = classmethod(ApnapCounterAttackTruceTests.setUpClass.__func__)
+    choose = ApnapCounterAttackTruceTests.choose
+    counter = ApnapCounterAttackTruceTests.counter
+
+    @classmethod
+    def source_fixture(cls):
+        return {"cards": [{
+            "name": cls.source_name, "oracle_id": "abe377f8-35f0-4dea-a681-91d31a36815c",
+            "type_line": "Creature — Insect", "mana_cost": "{2}{R}", "cmc": 3,
+            "color_identity": ["R"], "power": "2", "toughness": "2",
+            "oracle_text": "At the beginning of your end step, each player may put two +1/+1 counters on "
+                           "a creature they control. Goad each creature that had counters put on it this way. "
+                           "(Until your next turn, those creatures attack each combat if able and attack "
+                           "a player other than you if able.)",
+        }]}
+
+    def begin(self, game):
+        from quorune.engine import TURN_STEPS
+        source = self.add(game.engine, self.source_name)
+        other = self.add(game.engine, "Generic Bound Body", seat="B")
+        game.state.active_player = "A"
+        game.state.started = True
+        game.state.phase, game.state.step = next(pair for pair in TURN_STEPS if pair[1] == "end_step")
+        game.state.phase_index = TURN_STEPS.index((game.state.phase, game.state.step))
+        game.engine._enter_step()
+        game.engine.pump()
+        self.assertEqual([source.object_id], [item.source_object_id for item in game.state.stack])
+        self.checkpoint(game)
+        return source, other
+
+    def test_apnap_optional_counter_goad(self):
+        from quorune.semantic_runtime.combat_metadata import active_goading_players
+        game = self.session(101425)
+        self.add(game.engine, "Branching Evolution", seat="B")
+        source, other = self.begin(game)
+        self.assertEqual("choice.apnap", self.resolve(game).kind)
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "cards": [other.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.choose(game, "A", [], {})
+        self.choose(game, "B", [other.ref], {"A": []})
+        self.assertEqual(4, self.counter(game, other))
+        self.assertEqual(("A",), active_goading_players(game.engine, game.state.cards[other.object_id]))
+        self.assertEqual((), active_goading_players(game.engine, game.state.cards[source.object_id]))
+        self.replay(game, load=True)
+
+    def test_apnap_goad_prohibition(self):
+        game = self.session(101426)
+        self.add(game.engine, "Solemnity")
+        source, other = self.begin(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(0, self.counter(game, other))
+        self.replay(game)
+
+    def test_apnap_goad_mutation(self):
+        with patch("quorune.effect_runtime.state_and_permissions._apply_goad"):
+            with self.assertRaises(AssertionError):
+                self.test_apnap_optional_counter_goad()
+
+    def test_apnap_goad_withdrawal(self):
+        from quorune.rules.apnap_counter_attack_truce import GOAD_CHOICE, is_closed_counter_attack_truce_program
+        game = self.session(101427)
+        source, _ = self.begin(game)
+        program, = [p for p in game.engine.semantics.programs_for_oracle(self.db.lookup(self.source_name).oracle_id)
+                    if p.event == "step.begin"]
+        self.assertTrue(is_closed_counter_attack_truce_program(program))
+        deps = tuple(x for x in program.capability_dependencies if x != GOAD_CHOICE)
+        closure = self.registry.closure(deps, profile="commander_review").to_dict()
+        self.assertFalse(is_closed_counter_attack_truce_program(replace(
+            program, capability_dependencies=deps, capability_closure=closure)))
+        from quorune.rules.capabilities import CapabilityRegistry
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        next(row for row in raw["capabilities"] if row["id"] == GOAD_CHOICE).update(
+            status="blocked", blockers=["withdrawn"], dependency_fail_closed_status="not_run")
+        result = bind_semantic_program_runtime(program, capability_registry=CapabilityRegistry(raw),
+                                               profile="commander_review")
+        self.assertFalse(result["strict"], result)

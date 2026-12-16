@@ -99,7 +99,7 @@ def followed_deck_rows(
                json_extract(d.preflight_json, '$.library_bracket') AS bracket, g.display_name AS creator
         FROM followed f LEFT JOIN heads h ON h.lineage_id = f.lineage_id
         LEFT JOIN decks d ON d.deck_id = h.deck_id AND d.library_public = 1
-        LEFT JOIN guest_sessions g ON g.guest_id = d.owner_guest_id
+        LEFT JOIN guest_sessions g ON g.guest_id = d.owner_guest_id AND g.is_system_account = 0
         ORDER BY f.followed_at DESC, f.lineage_id
         """,
         {"guest_id": guest_id, "lineage_id": lineage_id},
@@ -108,7 +108,7 @@ def followed_deck_rows(
 
 def followed_deck_summary(row: sqlite3.Row) -> dict[str, Any]:
     deck = None
-    if row["deck_id"] is not None:
+    if row["deck_id"] is not None and row["creator"] is not None:
         definition = json.loads(row["definition_json"])
         deck = {
             "id": row["deck_id"],

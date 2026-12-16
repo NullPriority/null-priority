@@ -66,7 +66,9 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await expect(lobby.getByRole("region", { name: "Host a table" })).toBeVisible();
     await expect(lobby.getByText("Guest", { exact: true })).toBeVisible();
     await expect(lobby.getByRole("link", { name: "Decks", exact: true })).toBeVisible();
+    await lobby.locator(".np-more > summary").click();
     await expect(lobby.getByRole("link", { name: "Artwork gallery" })).toBeVisible();
+    await host.keyboard.press("Escape");
     await expect(classic.locator("[data-meridian-lobby]")).toHaveCount(0);
     await screenshot(host, "meridian-lobby");
     await lobby.getByRole("link", { name: "Decks", exact: true }).click();
@@ -81,6 +83,13 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await expect(hostFigure).toHaveAttribute("src", "/assets/figures/keeper.webp");
     await expect.poll(() => hostFigure.evaluate(n => (n as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     await expect(host.getByTestId("seat-B").locator(".meridian-seat-portrait img")).toHaveCount(0);
+    const manageTable = host.locator(".room-management summary");
+    await expect(host.getByTestId("replace-invite")).toBeHidden();
+    await manageTable.click();
+    await expect(host.getByTestId("replace-invite")).toBeVisible();
+    await manageTable.press("Escape");
+    await expect(manageTable).toBeFocused();
+    await expect(host.getByTestId("replace-invite")).toBeHidden();
     const invite = await host.getByTestId("room-invite").textContent();
     expect(invite).toBeTruthy();
 
@@ -99,6 +108,11 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await expect(host.locator(".meridian-seat-portrait")).toHaveCount(4);
     await expect(classic.locator(".meridian-seat-portrait")).toHaveCount(0);
     await expect(pilot.getByTestId("seat-B")).toContainText("Choosing a deck");
+
+    for (const requests of observed.values()) expect(requests).toEqual([]);
+    await host.getByLabel("Table map", { exact: true }).selectOption("tide");
+    await expect(pilot.locator(".room-ready-summary")).toContainText("Moonpool");
+    await expect(pilot.getByLabel("Table map", { exact: true })).toHaveCount(0);
 
     const ruleZero = host.getByRole("region", { name: "Room rules", exact: true });
     await ruleZero.getByRole("button", { name: "Edit room rules" }).click();
@@ -120,7 +134,8 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await expect(pilot.locator(".room-coverage")).toHaveCount(0);
     await expect(host.locator(".start-bar")).toHaveCSS("position", "static");
     await expect(host.locator(".meridian-room-seating")).toContainText("Discuss extra turns before starting.");
-    for (const requests of observed.values()) expect(requests).toEqual([]);
+    for (const page of pages.slice(0, 3)) await expect.poll(() => observed.get(page)?.length).toBeGreaterThan(0);
+    expect(observed.get(classic)).toEqual([]);
     await host.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
     await screenshot(host, "meridian-lobby-ready");
     await host.setViewportSize({ width: 390, height: 740 });
@@ -131,6 +146,7 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await host.setViewportSize({ width: 1366, height: 768 });
 
     await startRoomGame(host);
+    await expect(pilot.getByTestId("meridian-field").locator("canvas[data-environment=tide]")).toBeVisible();
     for (const page of pages) await clickMove(page, page.getByTestId("action-keep"));
     const oldGame = await host.locator(".game-shell").getAttribute("data-game-id");
     expect(oldGame).toBeTruthy();
@@ -145,7 +161,10 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await expect(watcher.getByTestId("tabletop-hand")).toHaveCount(0);
     expect((await projectedPacket(watcher)).principal).toBe("spectator");
 
-    await host.evaluate(() => sessionStorage.removeItem("commander-room"));
+    await host.evaluate(() => {
+      sessionStorage.removeItem("commander-room");
+      for (const key of Object.keys(localStorage)) if (key.includes('"table-map"')) localStorage.removeItem(key);
+    });
     await host.goto("/tabletop");
     const resume = host.getByRole("region", { name: "Resume a game", exact: true });
     await expect(resume.getByRole("button", { name: "Resume game", exact: true })).toBeVisible();
@@ -156,6 +175,7 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await resume.getByRole("button", { name: "Resume game", exact: true }).click();
     await expect(host.locator(".game-shell")).toHaveAttribute("data-game-id", oldGame!);
     await expect(host.getByTestId("tabletop-hand")).toBeVisible();
+    await expect(host.getByTestId("meridian-field").locator("canvas[data-environment=tide]")).toBeVisible();
     expect((await projectedPacket(host)).principal).toBe("pilot:A");
     expect(observed.get(classic)).toEqual([]);
   } finally {

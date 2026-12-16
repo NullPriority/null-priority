@@ -8,9 +8,9 @@ import { artworkEffects, artworkTemplateGroups, artworkTemplates, blendTargets,
 
 import { findArtworkPreset, normalizeRecipeSearch, recipeFamilies, selectableArtworkRecipes, type RecipeFamily } from "./artworkCuratedRecipes";
 
-import { templateImage, useArtworkGalleryCatalog } from "./artworkGalleryManagement";
+import { useTemplatePreviews, useArtworkGalleryCatalog } from "./artworkGalleryManagement";
 import { ArtworkIngredientEditor, type SaveArtworkIngredient } from "./ArtworkRecipeShelf";
-import { ARTWORK_GALLERY_PATH } from "./lobbyRoutes";
+import ArtworkPublicGallery from "./ArtworkPublicGallery";
 import "./artwork-hover-preview.css";
 const thaliaStudyCaptions = new Map([
   ["cathedral-oil", "Directional candlelight and a carved brass frame."],
@@ -64,11 +64,14 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
   const [family, setFamily] = useState<RecipeFamily | "all">("all");
   const [recipeQuery, setRecipeQuery] = useState("");
   const [loadedRecipe, setLoadedRecipe] = useState("");
+  const chooser = useRef<HTMLDialogElement>(null);
+  const [choosing, setChoosing] = useState(false);
   const previewShelf = useRef<HTMLDivElement>(null);
   const popup = useRef<HTMLImageElement>(null);
   const point = useRef({ x: 0, y: 0 });
   const mouseTile = useRef<HTMLButtonElement>(null);
   const [hover, setHover] = useState<string>();
+  const previewFor = useTemplatePreviews();
   const { presets, rows } = useArtworkGalleryCatalog();
   const basePreset = findArtworkPreset(presetName ?? loadedRecipe);
   const selected = presets.find(preset => preset.id === basePreset?.id);
@@ -123,10 +126,11 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
   }, [family, recipeQuery]);
 
   function loadPreset(id: string) {
-    const preset = matchingPresets.find(row => row.id === id);
+    const preset = presets.find(row => row.id === id);
     if (!preset) return;
     setLoadedRecipe(id);
-    onSelectPreset(preset.recipe, id);
+    // Gallery subject notes describe the sample card, not the player’s card.
+    onSelectPreset({ ...preset.recipe, subjectDirection: undefined }, id);
     setHover(undefined);
   }
 
@@ -153,11 +157,18 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
   return <section className="artwork-template-lab" aria-label="Template library" tabIndex={-1} ref={sectionRef}>
     <div className="artwork-library-heading">
       <h3>Template library</h3>
-      <a href={ARTWORK_GALLERY_PATH} target="_blank" rel="noreferrer">Browse the public gallery</a>
+      <button type="button" className="quiet-button" disabled={disabled} aria-haspopup="dialog"
+        onClick={() => { setChoosing(true); chooser.current?.showModal(); }}>Browse gallery</button>
+      {createPortal(<dialog ref={chooser} className="studio-gallery-picker" aria-label="Choose a card template" onClose={e => { if (e.target === e.currentTarget) setChoosing(false); }}>
+        {choosing && <ArtworkPublicGallery onClose={() => chooser.current?.close()} onChoose={id => {
+          setRecipeQuery("");
+          setFamily(presets.find(row => row.id === id)?.family ?? "all");
+          loadPreset(id);
+          chooser.current?.close();
+        }} />}
+      </dialog>, document.body)}
       <span>{selectableArtworkRecipes.length} presets</span>
     </div>
-    <ArtworkLetteringSlider value={recipe.letteringIntegration} disabled={disabled}
-      onChange={letteringIntegration => onChange({...recipe, letteringIntegration})} />
     <fieldset className="artwork-recipe-finder" disabled={disabled}>
       <legend>Find a starting template</legend>
       <div className="artwork-template-finder-fields">
@@ -199,7 +210,7 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
         return presets.length > 0 && <section key={collection} aria-label={collection}>
           <h4>{collection}</h4>
           <div className="artwork-template-rail">{presets.map(preset => {
-            const image = templateImage(preset.id, rows.get(preset.id)?.published);
+            const { url: image, onError } = previewFor(preset.id, rows.get(preset.id)?.published);
             return <button type="button" className="artwork-template-tile" key={preset.id} aria-pressed={selected?.id === preset.id}
               disabled={disabled} onClick={() => loadPreset(preset.id)}
               onPointerEnter={event => {
@@ -212,7 +223,7 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
               onPointerLeave={() => { mouseTile.current = null; setHover(undefined); }}
               onFocus={event => { const box=event.currentTarget.getBoundingClientRect(); movePreview(box.right,box.top); setHover(image); }}
               onBlur={() => setHover(undefined)}>
-              {image ? <img src={image} loading="lazy" alt={preset.card + " rendered as " + preset.name} />
+              {image ? <img src={image} onError={onError} loading="lazy" alt={preset.card + " rendered as " + preset.name} />
                 : <span className="artwork-template-image-pending">Preview pending</span>}
               <strong>{preset.name}</strong>
               {!compact && <small>{preset.caption ?? thaliaStudyCaptions.get(preset.id) ?? "Example: " + preset.card}</small>}
@@ -223,7 +234,8 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
     </div>
     {selected && <div className="artwork-recipe-overview" aria-label="Starting template">
       <strong>{selected.name}</strong>
-      <dl>
+      {compact && recipe.deckStyle && <details><summary>Deck style</summary><p>{recipe.deckStyle}</p></details>}
+      <dl hidden={compact}>
         <div><dt>Art and palette</dt><dd>{selected.art}</dd></div>
         <div><dt>Frame and text</dt><dd>{selected.layout}</dd></div>
       </dl>
@@ -236,6 +248,8 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
       </label>
       <p id={distanceHint}><strong>{distance.label}</strong> · {distance.detail}</p>
     </div>
+    <ArtworkLetteringSlider value={recipe.letteringIntegration} disabled={disabled}
+      onChange={letteringIntegration => onChange({...recipe, letteringIntegration})} />
     {hover && createPortal(<img className="artwork-template-hover" ref={popup} src={hover} alt="" aria-hidden="true" />, document.body)}
     <details className="artwork-ingredient-editor" open={compact ? undefined : true}>
       <summary>Adjust recipe</summary>

@@ -197,7 +197,8 @@ def phase_out_node_capabilities(effects, target_schema, *, cost_schema=None):
     if (effect["card"] != "$target.0" or not isinstance(target_schema, Mapping)
             or type(target_schema.get("count")) is not int):
         return ()
-    allowed = (_PHASE_OUT_CREATURE, {**_PHASE_OUT_CREATURE, "controller_relation": "you"},
+    allowed = ({"zones": ["battlefield"], "categories": ["permanent"], "count": 1},
+               _PHASE_OUT_CREATURE, {**_PHASE_OUT_CREATURE, "controller_relation": "you"},
                {**_PHASE_OUT_CREATURE, "controller_relation": "opponent"},
                {**_PHASE_OUT_CREATURE, "types_any": ["artifact", "creature", "land"]})
     if not any(FrozenMap(target_schema) == FrozenMap(schema) for schema in allowed):
@@ -380,10 +381,12 @@ def collect_occurrence_runtime_requirements(program, required: set[str], blocker
     """Collect independently validated event-result bindings and their exact diagnostics."""
     from .death_controller_opponents import death_opponents_program_dependencies
     from .controlled_creature_counter_tokens import controlled_creature_counter_token_runtime_dependencies
+    from .counter_placement_capability_shapes import entrant_source_runtime_dependencies
     from .fixed_controller_effect_shapes import entry_counter_draw_runtime_dependencies
     from .saga_chapter_grants import saga_chapter_grant_runtime_dependencies
 
     for resolve, label in (
+        (entrant_source_runtime_dependencies, "entrant_source_counters"),
         (entry_counter_draw_runtime_dependencies, "entry_counter_draw"),
         (occurrence_object_runtime_dependencies, "occurrence_object"),
         (saga_chapter_grant_runtime_dependencies, "saga_chapter_grant"),

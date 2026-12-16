@@ -13,6 +13,20 @@ ATTACK_EVENT_CONDITION = {"field": "card", "op": "eq", "value": "$source.ref"}
 ATTACK_PRINTED_EFFECT = "add {r}{r}{r}{g}{g}{g}. until end of turn, you don't lose this mana as steps and phases end."
 
 
+ATTACKER_POWER = "mana.production.retained_attacker_power"
+
+
+def attacker_condition():
+    from .event_damage_sources import EQUIPPED_ATTACK_POWER_CONDITION
+
+    return {"any": [ATTACK_EVENT_CONDITION, EQUIPPED_ATTACK_POWER_CONDITION]}
+
+
+def attacker_effect():
+    return {**effect(), "color": "G", "amount": "original_attacker_power"}
+
+
+
 def effect():
     return {"op": "mana", "player": "$controller", "color": "R", "amount": 1,
             "source": "$source", "retain_until": RETENTION}
@@ -54,11 +68,33 @@ def attack_life_effects():
     return mana, life
 
 
+def retained_choice_mode(event, condition):
+    if event == "damage.dealt.self":
+        from .event_player_targets import is_source_combat_damage_player_binding
+
+        if is_source_combat_damage_player_binding(event, condition):
+            return "combat_damage"
+    if thaw_value(condition) == ATTACK_EVENT_CONDITION:
+        return {"creature.attacks": "attack", "permanent.turned_face_up": "face_up"}.get(event)
+    return None
+
+
 def program_dependencies(program):
     if (getattr(program, "active_zone", None) != "battlefield" or program.target_schema is not None
             or program.cost_schema is not None or program.handlers):
         raise ValueError("Turn-retained mana requires its complete untargeted battlefield trigger")
     scope = (program.event, thaw_value(program.event_condition), thaw_value(program.effects))
+    if len(program.effects) == 1 and program.effects[0].get("op") == "choose_mana":
+        from ..resolution_mana_model import RetainedColorChoice, resolution_mana_choice_dependencies
+
+        spec = RetainedColorChoice.decode(program.effects[0])
+        if (program.trigger_limit is not None
+                or retained_choice_mode(program.event, program.event_condition) != (
+                    "attack" if spec.mode == "attacking_power" else spec.mode)):
+            raise ValueError("Retained color choice requires its original event")
+        return ("mana.production.fixed_resolution", *resolution_mana_choice_dependencies(program.effects[0]))
+    if scope == ("creature.attacks", attacker_condition(), [attacker_effect()]) and program.trigger_limit is None:
+        return (ATTACKER_POWER, "mana.production.fixed_resolution")
     expected = retained_event_mana(program.event, program.event_condition)
     if (program.event == "step.begin" and expected == {**effect(), "color": "G"}
             and program.trigger_limit is None and scope[2] == [artifact_upkeep_mana()]):
@@ -96,7 +132,63 @@ def validate_resolution(host, instruction, *, actor):
     program = host.semantics.get(item.semantic_key)
     if program is None:
         raise ValueError("Turn-retained mana requires its compiled trigger")
+    from ..discard_result_model import RETAINED_DISCARD, retained_discard_effect
+
+    if thaw_value(program.effects) == [retained_discard_effect()]:
+        from .discard_result_shapes import event_player_discard_result_runtime_dependencies
+
+        required = event_player_discard_result_runtime_dependencies(program)
+        # The authenticated discard continuation emits one lot from the selected
+        # count. Draw replacements must never change that quantity.
+        if (RETAINED_DISCARD not in required or not set(required) <= set(program.capability_dependencies)
+                or not host.semantic_program_is_current_trusted(program)
+                or item.kind != "triggered_ability" or program.trigger_limit is not None
+                or item.context.get("event") != "damage.dealt" or item.context.get("combat") is not True
+                or not (item.context.get("target_kind") == "player" or (item.context.get("target_kind") == "permanent"
+                        and "planeswalker" in item.context.get("target_types", ())))
+                or instruction.get("color") != "R" or instruction.get("player") != actor
+                or instruction.get("spend_restriction") is not None
+                or type(instruction.get("amount")) is not int or instruction["amount"] <= 0
+                or source.card_ref != instruction.get("source")):
+            raise ValueError("Discard mana lost its original combat damage result")
+        return
     required = program_dependencies(program)
+    if ATTACKER_POWER in required or program.effects[0].get("production") == "attacking_power":
+        from ..semantic_runtime.stack_effect_binding import _bind_event_resolution_results
+
+        _, bound = _bind_event_resolution_results(host, item, program.effects[0])
+        if not bound:
+            raise ValueError("Missing retained attack power")
+    if program.effects[0].get("op") == "choose_mana":
+        from ..resolution_mana_model import MANA_COLORS, retained_amount
+
+        mode = program.effects[0]["production"]
+        occurrence = item.context
+        committed = None
+        if mode == "combat_damage":
+            if (occurrence.get("event") != "damage.dealt" or occurrence.get("combat") is not True
+                    or occurrence.get("target_kind") != "player" or not occurrence.get("target")
+                    or occurrence["target"] != occurrence.get("player")):
+                raise ValueError("Missing source combat damage to a player")
+            committed = occurrence.get("amount")
+        elif occurrence.get("event") != program.event:
+            raise ValueError("Missing original retained mana occurrence")
+        if mode == "attacking_power":
+            from ..resolution_mana_model import RetainedColorChoice
+
+            # The choice handler validates the total before emitting per-color lots.
+            spec = RetainedColorChoice.printed(mode)
+            if (instruction.get("spend_restriction") != spec.spend_restriction
+                    or type(instruction.get("amount")) is not int or not 0 < instruction["amount"] <= bound["amount"]):
+                raise ValueError("Invalid spell-only attacking power allocation")
+        if (not host.semantic_program_is_current_trusted(program) or instruction.get("player") != actor
+                or instruction.get("color") not in MANA_COLORS
+                or (mode != "attacking_power" and instruction.get("spend_restriction") is not None)
+                or type(instruction.get("amount")) is not int
+                or (mode != "attacking_power" and instruction["amount"] != retained_amount(mode, committed))
+                or source.card_ref != instruction.get("source")):
+            raise ValueError("Retained color mana changed its original production")
+        return
     with_life = ATTACK_LIFE_CAPABILITY in required
     event_mana = retained_event_mana(program.event, program.event_condition)
     if item.kind != "triggered_ability" and not with_life and not event_mana:
@@ -127,6 +219,8 @@ def validate_resolution(host, instruction, *, actor):
                 or not host.semantic_program_is_current_trusted(program)):
             raise ValueError("Turn-retained attack mana lost its original trusted attacking source")
         allowed = tuple((e["color"], e["amount"], actor, None) for e in program.effects if e["op"] == "mana")
+        if ATTACKER_POWER in required:
+            allowed = (("G", bound["amount"], actor, None),)
     else:
         allowed = (("R", 1, actor, None),)
     if (instruction.get("color"), instruction.get("amount"), instruction.get("player"),

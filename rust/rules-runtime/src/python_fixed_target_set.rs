@@ -435,7 +435,8 @@ fn reanimate<'py>(
     let op = handle.getattr("operation")?;
     let version = get(effect, "schema_version")?;
     let counter = exact_int(&version, 3)?;
-    let announced = version.eq(2)?;
+    // Entry-bound and X-bound owned sets share front-face creature revalidation.
+    let announced = version.eq(2)? || exact_int(&version, 5)?;
     let rolled = version.eq(attr(
         py,
         "quorune.rules.rolled_graveyard_reanimation",

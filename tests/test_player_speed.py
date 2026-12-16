@@ -66,6 +66,26 @@ class PlayerSpeedRuntimeTests(unittest.TestCase):
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
     replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
+    def test_speed_uses_control_before_simultaneous_owner_departure(self):
+        from quorune.rules.player_speed_state import controlled_start_engines_players
+
+        for phased in (False, True):
+            with self.subTest(phased=phased):
+                engine = self.session(38179).engine
+                marker = self.add(engine, "Swiftwing Assailant", seat="A")
+                marker.owner = "B"
+                marker.phased_out = phased
+                engine.state.players["B"].life = 0
+                engine.permissions.invalidate_current()
+                controller = engine.state.players["A"]
+                self.assertIsNone(player_speed(controller))
+                self.assertEqual(() if phased else ("A",), controlled_start_engines_players(engine))
+                engine._stabilize()
+                self.assertNotIn("B", engine.active_seats)
+                self.assertIn("A", engine.active_seats)
+                self.assertEqual((), controlled_start_engines_players(engine))
+                self.assertEqual(None if phased else 1, player_speed(engine.state.players["A"]))
+
     def test_missing_start_engines_handler_skips_battlefield_reads(self):
         from types import SimpleNamespace
         from quorune.rules.player_speed_state import start_player_speeds

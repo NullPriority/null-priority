@@ -71,7 +71,9 @@ def _typed_amount_value_runtime_requirements(program, values, required, blockers
 
         from ..rules.nonhand_cast_entry_haste import entry_haste_program_dependencies
         from ..rules.resolved_graveyard_creature_cast import graveyard_creature_grant_dependencies
+        from ..rules.linked_death_cast import dependencies as linked_death_cast_dependencies
 
+        required.update(linked_death_cast_dependencies(program))
         required.update(entry_haste_program_dependencies(program))
         required.update(graveyard_creature_grant_dependencies(program))
         required.update(controller_private_top_exile_program_dependencies(program, values))

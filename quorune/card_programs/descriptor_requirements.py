@@ -78,6 +78,11 @@ def _turn_phase_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...
     from ..rules.delayed_land_untap import CAPABILITY, FIELD, validate_next_end_step_land_untap
     from ..rules.main_phase_combats import main_phase_combat_payload_dependencies
 
+    from ..rules.exile_count_reveal import FIELD as COUNTED, EFFECT, DEPS
+    if COUNTED in value:
+        if value != EFFECT:
+            raise ValueError("Only the original exile instruction may schedule a counted reveal")
+        return DEPS
     if FIELD in value:
         validate_next_end_step_land_untap(value)
         return (CAPABILITY,)
@@ -223,6 +228,9 @@ def _owned_operation_payload_dependencies(value: Mapping[str, Any]) -> tuple[str
         return shared_type
     from ..rules.targeted_graveyard_exile import targeted_graveyard_exile_payload_dependencies
     if graveyard_choice := targeted_graveyard_exile_payload_dependencies(value):return graveyard_choice
+    from ..rules.all_player_basic_search import FIELD as collective_field, payload_dependencies as collective_dependencies
+    if collective_field in value:
+        return collective_dependencies(value)
     from ..rules.targeted_search_round import targeted_search_round_payload_dependencies
     if target_round := targeted_search_round_payload_dependencies(value):return target_round
     from ..rules.targeted_library_exile import targeted_library_exile_payload_dependencies

@@ -13,7 +13,7 @@ from .ability_fragments import (
 from .model import CardInstance, StackItem
 from .native_rules import native
 from .replacement.immutable import thaw_value
-from .semantic_runtime.ability_fragments import fragments_from_descriptors
+from .compiled_ability_fragments import compiled_stack_keyword_specs
 from .errors import StateInvariantError
 
 
@@ -47,40 +47,13 @@ class StormHost(Protocol):
     ) -> Mapping[str, Any] | None: ...
 
 
-def _selected_face_id(record: Any, card: CardInstance) -> str:
-    if card.active_face:
-        return str(card.active_face)
-    if record.faces:
-        return str(record.faces[0].get("name") or "front")
-    return "front"
-
-
 def compiled_storm_specs(
     host: StormHost,
     card: CardInstance,
 ) -> tuple[SpellCastKeywordTriggerSpec, ...]:
     """Return every trusted ordinary Storm instance on the cast face."""
 
-    record = host.card_record(card)
-    if record is None:
-        return ()
-    expected_face = _selected_face_id(record, card)
-    result: list[SpellCastKeywordTriggerSpec] = []
-    for program in host.semantics.programs_for_oracle(
-        record.oracle_id,
-        active_zone="stack",
-    ):
-        if not host.semantic_program_is_current_trusted(program):
-            continue
-        if str(program.provenance.get("face_id") or "") != expected_face:
-            continue
-        result.extend(
-            fragment
-            for fragment in fragments_from_descriptors(program.handlers)
-            if isinstance(fragment, SpellCastKeywordTriggerSpec)
-            and fragment.kind is SpellCastKeywordTriggerKind.STORM
-        )
-    return tuple(result)
+    return compiled_stack_keyword_specs(host, card, SpellCastKeywordTriggerKind.STORM)
 
 
 def prior_storm_spell_count(host: StormHost) -> int:

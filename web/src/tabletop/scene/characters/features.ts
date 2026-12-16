@@ -28,7 +28,7 @@ export function eye(head:Sculpt,s:number,center:V,w:number,h:number,hue:string,a
   const mesh=eye.close().children[0] as Mesh;
   const geometry=mesh.geometry;
   const base=geometry.getAttribute("position");
-  const narrow=base.clone(),closed=base.clone();
+  const narrow=base.clone(),closed=base.clone(),smile=base.clone();
   for(let i=0;i<base.count;i++){
     const x=base.getX(i),y=base.getY(i),z=base.getZ(i);
     const arc=h*(.316*(x/w)**2-.168);
@@ -37,8 +37,9 @@ export function eye(head:Sculpt,s:number,center:V,w:number,h:number,hue:string,a
     // the last fifth of a blink so a squint still has a visible pupil.
     narrow.setXYZ(i,x,.8*arc+.28*y,z);
     closed.setXYZ(i,x,arc+y*(edge?.097:.033),edge?z+.46*depth:z*.19);
+    smile.setXYZ(i,x,-arc+y*(edge?.124:.026),edge?z+.46*depth:z*.18);
   }
-  geometry.morphAttributes.position=[narrow,closed];
+  geometry.morphAttributes.position=[narrow,closed,smile];
   geometry.computeBoundingSphere();
   mesh.updateMorphTargets();
   eye.bone.userData.closeLid=(amount:number)=>{
@@ -46,6 +47,14 @@ export function eye(head:Sculpt,s:number,center:V,w:number,h:number,hue:string,a
     const close=Math.max(0,5*amount-4);
     mesh.morphTargetInfluences![0]=Math.min(amount/.8,1)-close;
     mesh.morphTargetInfluences![1]=close;
+    mesh.morphTargetInfluences![2]=0;
+  };
+  eye.bone.userData.smile=(amount:number)=>{
+    const weight=Math.min(1,Math.max(0,(amount-.34)/.57));
+    const influences=mesh.morphTargetInfluences!;
+    influences[0]*=1-weight;
+    influences[1]*=1-weight;
+    influences[2]=weight;
   };
 }
 export function earBlade(head:Sculpt,s:number,base:V,outline:V[],inside:V[],coat:Paint,tint:Paint){

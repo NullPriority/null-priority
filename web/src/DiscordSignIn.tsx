@@ -19,14 +19,16 @@ export function DiscordSignIn({ linkCurrent = false, showButton = true, disabled
 }) {
   const [available, setAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState("");
+  const [problem, setProblem] = useState(() => {
+    const code = new URLSearchParams(window.location.search).get("discord_error");
+    return code && Object.hasOwn(callbackProblems, code) ? callbackProblems[code] : "";
+  });
   useEffect(() => {
     const url = new URL(window.location.href);
     const failure = url.searchParams.get("discord_error");
     if (failure === null) return;
     url.searchParams.delete("discord_error");
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
-    if (Object.hasOwn(callbackProblems, failure)) setProblem(callbackProblems[failure]);
   }, []);
   useEffect(() => {
     if (!showButton) return;
@@ -59,10 +61,10 @@ export function DiscordSignIn({ linkCurrent = false, showButton = true, disabled
   return <div className={linkCurrent ? undefined : "discord-entry"}>
     {available && showButton && <>
       {!linkCurrent && <>
-        <h2>Discord account</h2>
-        <p>Create an account or sign in to open your saved decks and settings.</p>
+        <h2>Discord account <small>Recommended</small></h2>
+        <p>Access your saved decks and settings across devices.</p>
       </>}
-      <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => void start()}>
+      <button type="button" className={linkCurrent ? "quiet-button" : "discord-primary"} disabled={busy || disabled} onClick={() => void start()}>
         {busy ? "Opening Discord…" : linkCurrent ? "Link Discord account" : "Sign in with Discord"}
       </button>
     </>}

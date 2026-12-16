@@ -8,8 +8,8 @@ function revisionAddress(fragment: string) {
   return url.href;
 }
 
-export function DeckWorkspaceShare({ deckId, archived, publicDeck }: {
-  deckId: string; archived: boolean; publicDeck: boolean;
+export function DeckWorkspaceShare({ deckId, archived, publicDeck, revision }: {
+  deckId: string; archived: boolean; publicDeck: boolean; revision?: number;
 }) {
   const [opened, setOpened] = useState(false);
   const [counts, setCounts] = useState<{ followers: number; viewers: number }>();
@@ -76,8 +76,9 @@ export function DeckWorkspaceShare({ deckId, archived, publicDeck }: {
 
   return <section className="deck-workspace-sharing" aria-label="Saved deck URL">
     <div className="deck-workspace-tools">
+      {revision !== undefined && <small>Saved revision {revision} · {publicDeck ? "Public" : "Private"}</small>}
       <button type="button" className="secondary-button"
-        onClick={() => void copy(revisionAddress(savedDeckPath(deckId)), "Saved deck URL copied.")}>Copy deck URL</button>
+        onClick={() => void copy(revisionAddress(savedDeckPath(deckId)), "Saved deck URL copied.")}>{revision !== undefined && !publicDeck ? "Copy owner URL" : "Copy deck URL"}</button>
       {!archived && <button type="button" className="link-button" aria-expanded={opened}
         onClick={() => setOpened(!opened)}>Share saved revision</button>}
     </div>

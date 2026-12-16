@@ -1222,10 +1222,22 @@ readiness cleared. They can edit or change decks before readying up.
 
 ## Bug reports
 
-Use **Report a bug** in the lobby or the game menu. Match reports include the
-current step, revision and up to 16 recent public events in JSON. They wait until the match ends before posting to
-GitHub. Retrying unchanged text keeps the original report and match details.
-Submitting edited text starts a separate report.
+Open **Report a bug** in the lobby, room or game menu. Choose **Guided** to
+add optional reproduction steps, expected results and frequency, or **Freeform**
+to send only the title and description. Review **Preview public report** before
+queueing. Keep personal details, invite links, private cards and chat out of your text.
+
+GitHub receives a random report reference, screen and subview, display mode,
+viewport category, timestamps and build versions. Match reports wait until the
+match ends. Their diagnostics include turn, phase, step, revision, seat, command
+count and up to 16 public action codes, without raw summaries or event payloads.
+Retrying unchanged text keeps the original report and match details. Editing
+the report after a failed attempt starts a separate report.
+
+For authorized operator triage, look up the reference in the server database
+as `player_bug_reports.id`. Use the private `game_id`, `room_id` and `created_at`
+columns to correlate local records and logs. Leave these identifiers out of
+public replies.
 
 ## Account and match administration
 

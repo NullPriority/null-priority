@@ -105,9 +105,17 @@ test("private results, discoverability and public follows stay in their own view
   const discoverable = personal.getByRole("checkbox", { name: "Make my profile discoverable" });
   await expect(discoverable).not.toBeChecked();
   await expect(personal.getByRole("link", { name: "View your public profile" })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(discoverable).toBeInViewport();
+  await expect(personal.getByRole("region", { name: "Friends" })).toBeInViewport();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1280, height: 820 });
   await expect(personal.getByRole("region", { name: "Lifetime results" })).toContainText("4 wins");
   await expect(personal.getByRole("region", { name: "Progression" })).toContainText("Level 3");
   await expect(personal.getByRole("progressbar")).toHaveAttribute("value", "40");
+  const activityToggle = personal.locator("summary").filter({ hasText: "Recorded activity" });
+  await expect(personal.getByRole("region", { name: "Combat" })).toBeHidden();
+  await activityToggle.press("Enter");
   await expect(personal.getByRole("region", { name: "Combat" })).toContainText("1,234");
   for (const [section, label, value] of [
     ["Combat", "Incoming damage prevented", "0"],
@@ -165,7 +173,7 @@ test("private results, discoverability and public follows stay in their own view
   await publicProfile.getByRole("button", { name: "Unfollow", exact: true }).click();
   await expect(publicProfile.getByRole("button", { name: "Follow", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Your profile", exact: true }).click();
-  await expect(personal.getByText("You don’t follow anyone yet.")).toBeVisible();
+  await expect(personal.getByText("Follow a profile to save it here. No friend request needed.")).toBeVisible();
   await discoverable.click();
   await expect(discoverable).not.toBeChecked();
   await expect(personal.getByRole("link", { name: "View your public profile" })).toHaveCount(0);

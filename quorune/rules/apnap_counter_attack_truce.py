@@ -22,20 +22,34 @@ CAPABILITY = "choice.apnap.optional_counter_attack_truce"
 COMMIT = "commit_apnap_counter_attack_truce"
 
 
-def optional_counter_attack_truce_effect(actor="$controller"):
+GOAD_MODE = "apnap-counter-payment-goad"
+GOAD_CHOICE = "choice.apnap.optional_counter_goad"
+from .additional_end_step import controller_end_step_condition
+END = controller_end_step_condition()
+
+
+def optional_counter_attack_truce_effect(actor="$controller", *, version=1):
+    # Both modes collect the same public, optional creature choices before committing.
     return {
         "op": "choose_cards_apnap", "actor": actor, "players": "all",
         "zone": "battlefield", "count": 1, "then": "counter_attack_truce",
         "predicate": ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)).to_dict(),
         "prompt": "Choose a creature you control to receive two +1/+1 counters, or decline.",
-        FIELD: 1,
+        FIELD: version,
     }
 
 
 def counter_attack_truce_node_capabilities(*, effects, target_schema, mechanic_ids):
-    if target_schema is not None or MECHANIC not in mechanic_ids or len(effects) != 1:
+    goad = GOAD_MODE in mechanic_ids
+    if target_schema is not None or goad == (MECHANIC in mechanic_ids) or len(effects) != 1:
         return ()
     effect, = effects
+    if goad:
+        from ..goad_instruction import GOAD_CAPABILITY
+        if (type(effect.get(FIELD)) is int and type(effect.get("count")) is int
+                and FrozenMap(effect) == FrozenMap(optional_counter_attack_truce_effect(version=2))):
+            return (GOAD_CHOICE, GOAD_CAPABILITY, "trigger.effect.fixed_event", "trigger.placement.apnap")
+        return ()
     if (type(effect.get(FIELD)) is not int or type(effect.get("count")) is not int
             or FrozenMap(effect) != FrozenMap(optional_counter_attack_truce_effect())):
         return ()
@@ -43,7 +57,7 @@ def counter_attack_truce_node_capabilities(*, effects, target_schema, mechanic_i
 
 
 def counter_attack_truce_program_dependencies(program):
-    if not (MECHANIC in program.coverage or any(FIELD in effect or effect["op"] == COMMIT
+    if not (GOAD_MODE in program.coverage or MECHANIC in program.coverage or any(FIELD in effect or effect["op"] == COMMIT
             for effect in nested_effects((program.effects, program.handlers)))):
         return ()
     required = counter_attack_truce_node_capabilities(
@@ -51,7 +65,7 @@ def counter_attack_truce_program_dependencies(program):
     )
     if (not required or (program.event, program.active_zone) != ("step.begin", "battlefield")
             or program.handlers or program.cost_schema is not None
-            or FrozenMap(program.event_condition or {}) != FrozenMap(CONTROLLER_UPKEEP)):
+            or FrozenMap(program.event_condition or {}) != FrozenMap(END if GOAD_CHOICE in required else CONTROLLER_UPKEEP)):
         raise ValueError("Counter-payment truce requires its complete untargeted upkeep trigger")
     return required
 
@@ -68,11 +82,12 @@ def require_resolving_counter_attack_truce(host, stack_ref):
     item = next((candidate for candidate in host.state.stack if candidate.ref == stack_ref), None)
     if (item is None or item.kind != "triggered_ability" or item.targets or item.controller not in host.active_seats
             or item.context.get("currently_resolving") is not True
-            or (item.context.get("event"), item.context.get("step")) != ("step.begin", "upkeep")):
+            or item.context.get("event") != "step.begin"):
         raise GameRuleError("Counter-payment truce requires its resolving upkeep trigger")
     program = host.semantics.get(item.semantic_key)
     if (program is None or not host.semantic_program_is_current_trusted(program)
-            or not is_closed_counter_attack_truce_program(program)):
+            or not is_closed_counter_attack_truce_program(program)
+            or item.context.get("step") != ("end_step" if GOAD_MODE in program.coverage else "upkeep")):
         raise GameRuleError("Counter-payment truce requires its trusted complete program")
     return item
 
@@ -80,7 +95,8 @@ def require_resolving_counter_attack_truce(host, stack_ref):
 def validate_counter_attack_truce_choice(host, effect, continuation):
     item = require_resolving_counter_attack_truce(host, continuation.get("stack_ref"))
     if (type(effect.get("count")) is not int or type(effect.get(FIELD)) is not int
-            or FrozenMap(effect) != FrozenMap(optional_counter_attack_truce_effect(item.controller))):
+            or FrozenMap(effect) != FrozenMap(optional_counter_attack_truce_effect(
+                item.controller, version=host.semantics.get(item.semantic_key).effects[0][FIELD]))):
         raise GameRuleError("Counter-payment truce must retain its original choice scope")
     return item
 
@@ -117,7 +133,8 @@ def apply_counter_attack_truce(host, effect, *, actor, reason):
     requests = []
     event_ids = []
     accepting_players = []
-    options = optional_counter_attack_truce_effect(actor)
+    goad = GOAD_MODE in host.semantics.get(item.semantic_key).coverage
+    options = optional_counter_attack_truce_effect(actor, version=2 if goad else 1)
     for placement in effect["placements"]:
         if (not isinstance(placement, Mapping) or set(placement) != {"player", "ref", "incarnation"}
                 or any(type(value) is not str or not value for value in placement.values())):
@@ -132,7 +149,7 @@ def apply_counter_attack_truce(host, effect, *, actor, reason):
         event_ids.append(f"counter.place:{item.stack_id}:apnap-truce:{seat}:{card.logical_object_id}")
         requests.append(CounterPlacementRequest(
             subject_kind="permanent", subject_id=card.object_id, placing_player=seat,
-            counter_name="+1/+1", amount=2, source_ref=source_ref, effect_generated=False,
+            counter_name="+1/+1", amount=2, source_ref=source_ref, effect_generated=goad,
         ))
     if accepting_players != [seat for seat in host.apnap_order() if seat in accepting_players]:
         raise GameRuleError("Counter-payment truce placements lost their APNAP order")
@@ -140,11 +157,23 @@ def apply_counter_attack_truce(host, effect, *, actor, reason):
         return ()
     try:
         prepared = prepare_counter_placements(
-            host, requests, selections=effect.get("_replacement_selections", ()), event_ids=event_ids, for_cost=True,
+            host, requests, selections=effect.get("_replacement_selections", ()), event_ids=event_ids, for_cost=not goad,
         )
         results = commit_prepared_counter_placements(host, prepared, reason=reason)
     except CounterPlacementError as exc:
         raise GameRuleError(str(exc)) from exc
+    if goad:
+        from ..effect_runtime.state_and_permissions import _apply_goad
+        chosen = {request.subject_id for request in requests}
+        refs = tuple(dict.fromkeys(
+            host.state.cards[row.subject_id].ref for row in results
+            if row.subject_kind == "permanent" and row.subject_id in chosen
+            and row.placed > 0 and row.counter_name == "+1/+1"
+        ))
+        for ref in refs:
+            _apply_goad(host, {"op": "goad", "card": ref}, actor=actor,
+                        operation="goad", reason=reason)
+        return refs
     apply_until_protected_turn_attack_restrictions(
         host, source_id=item.ref, protected_player=actor, accepting_players=accepting_players,
     )

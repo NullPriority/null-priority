@@ -61,3 +61,38 @@
   .public-artwork-detail { grid-template-columns: minmax(0,1fr); }
   .public-artwork-detail img { max-height: 58dvh; }
 }
+
+.public-artwork-filters {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  padding-block: .65rem;
+  border-bottom: 1px solid var(--gallery-rule);
+  background: #eeece2;
+}
+[data-meridian-lobby] .public-artwork-filters { background: var(--canvas); }
+.public-artwork-gallery .artwork-template-tile { scroll-margin-top: 8.5rem; }
+.public-artwork-gallery .public-artwork-filters button { min-height: 2.75rem; padding: .45rem .65rem; }
+.public-artwork-gallery .public-artwork-dialog-actions { position: sticky; top: -1rem; flex-wrap: wrap; padding-block: .6rem; background: inherit; }
+.studio-gallery-picker {
+  padding: 0;
+  border: 1px solid #496365;
+  border-radius: .8rem;
+  width: min(82rem, calc(100vw - 1rem));
+  max-height: 92dvh;
+  background: #102026;
+  overflow: auto;
+}
+.studio-gallery-picker::backdrop { background: #000a; }
+.studio-gallery-picker .public-artwork-gallery { padding: clamp(.75rem, 2vw, 1.5rem); }
+@media (max-width: 37rem) {
+  .public-artwork-filters .artwork-template-search {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .35rem;
+  }
+  .public-artwork-filters .artwork-template-search :is(input, select) { width: 100%; min-height: 44px; font-size: 1rem; }
+  .public-artwork-filters .artwork-template-search:has(button + button) [role="status"] { display: none; }
+  .public-artwork-gallery .artwork-template-tile { scroll-margin-top: 10rem; }
+  .public-artwork-gallery .public-artwork-detail { gap: .5rem; }
+}

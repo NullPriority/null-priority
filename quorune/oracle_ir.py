@@ -177,7 +177,7 @@ from .util import stable_json
 
 
 ORACLE_IR_SCHEMA_VERSION = 1
-ORACLE_COMPILER_VERSION = "oracle-ir-v1265"
+ORACLE_COMPILER_VERSION = "oracle-ir-v1266"
 ORACLE_OPERATIONS = {"parse", "explain", "residuals", "coverage"}
 _TRIGGER_PREFIX = re.compile(
     r"^(when|whenever|at the beginning of|at end of combat)\b",
@@ -629,6 +629,11 @@ def _keyword_nodes(
     capability_profile: str,
     residuals: list[OracleResidual],
 ) -> tuple[OracleNode, ...]:
+    if line.startswith("Each enchantment card in your hand has miracle."):
+        from .compiler.miracle_nodes import granted_miracle_nodes
+        grant = granted_miracle_nodes(**locals())
+        if grant is not None:
+            return grant
     from .compiler.entry_keyword_nodes import compound_entry_keyword_nodes
     entry_keyword=compound_entry_keyword_nodes(record=record,node_id=node_id,line=line,material_line=material_line,span=span,printed_card_types=printed_card_types,
         capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
@@ -646,7 +651,7 @@ def _keyword_nodes(
 
     multi_nodes = multi_keyword_nodes(**locals(), compile_single_keyword=_keyword_node_for_mechanics)
     if multi_nodes is not None: return multi_nodes
-    if mechanics in {("madness",), ("miracle",), ("partner with",), ("learn",)}: return ()
+    if mechanics in {("time travel",), ("madness",), ("miracle",), ("partner with",), ("learn",)}: return ()
 
     keyword_event_effect = fixed_keyword_event_effect_node(node_id=node_id, line=line, material_line=material_line, span=span, mechanics=mechanics, capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
     if keyword_event_effect is not None: return (keyword_event_effect,)
@@ -660,34 +665,31 @@ def _keyword_nodes(
     )
     nodes: list[OracleNode] = []
     for plan in plans:
+        node_fields = dict(
+            node_id=plan.node_id,
+            line=plan.line,
+            material_line=plan.material_line,
+            span=plan.span,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+            residuals=residuals,
+        )
         if (
             len(plan.mechanics) == 1
             and plan.mechanics[0] in FIXED_KEYWORD_ENTRY_MECHANICS
         ):
             nodes.extend(
                 fixed_keyword_entry_nodes(
-                    node_id=plan.node_id,
-                    line=plan.line,
-                    material_line=plan.material_line,
-                    span=plan.span,
+                    **node_fields,
                     mechanics=plan.mechanics,
-                    capability_registry=capability_registry,
-                    capability_profile=capability_profile,
-                    residuals=residuals,
                 )
             )
             continue
         if plan.mechanics == ("sunburst",):
             node = sunburst_keyword_node(
-                node_id=plan.node_id,
-                line=plan.line,
-                material_line=plan.material_line,
-                span=plan.span,
+                **node_fields,
                 mechanics=plan.mechanics,
                 printed_card_types=printed_card_types,
-                capability_registry=capability_registry,
-                capability_profile=capability_profile,
-                residuals=residuals,
             )
             if node is not None:
                 nodes.append(node)
@@ -695,72 +697,42 @@ def _keyword_nodes(
         if plan.mechanics == (RIOT_MECHANIC,):
             nodes.append(
                 riot_keyword_node(
-                    node_id=plan.node_id,
-                    line=plan.line,
-                    material_line=plan.material_line,
-                    span=plan.span,
-                    capability_registry=capability_registry,
-                    capability_profile=capability_profile,
-                    residuals=residuals,
+                    **node_fields,
                 )
             )
             continue
         if plan.mechanics == (READ_AHEAD_MECHANIC_ID,):
             nodes.append(
                 read_ahead_keyword_node(
-                    node_id=plan.node_id,
-                    line=plan.line,
-                    material_line=plan.material_line,
-                    span=plan.span,
+                    **node_fields,
                     printed_subtypes=printed_subtypes,
                     chapter_numbers=saga_chapters,
-                    capability_registry=capability_registry,
-                    capability_profile=capability_profile,
-                    residuals=residuals,
                 )
             )
             continue
         if plan.mechanics == (UNLEASH_MECHANIC,):
             nodes.extend(
                 unleash_keyword_nodes(
-                    node_id=plan.node_id,
-                    line=plan.line,
-                    material_line=plan.material_line,
-                    span=plan.span,
-                    capability_registry=capability_registry,
-                    capability_profile=capability_profile,
-                    residuals=residuals,
+                    **node_fields,
                 )
             )
             continue
         if plan.mechanics == ("modular",):
             nodes.extend(
                 modular_keyword_nodes(
-                    node_id=plan.node_id,
-                    line=plan.line,
-                    material_line=plan.material_line,
-                    span=plan.span,
+                    **node_fields,
                     mechanics=plan.mechanics,
                     trusted_mechanics=trusted_mechanics,
-                    capability_registry=capability_registry,
-                    capability_profile=capability_profile,
-                    residuals=residuals,
                 )
             )
             continue
         nodes.append(
             _keyword_node_for_mechanics(
                 record=record, face_id=face_id,
-                node_id=plan.node_id,
-                line=plan.line,
-                material_line=plan.material_line,
-                span=plan.span,
+                **node_fields,
                 mechanics=plan.mechanics,
                 printed_power=printed_power,
                 trusted_mechanics=trusted_mechanics,
-                capability_registry=capability_registry,
-                capability_profile=capability_profile,
-                residuals=residuals,
             )
         )
     return tuple(nodes)
@@ -1138,6 +1110,32 @@ def _material_residual_node(
     )
 
 
+def _single_face_spell_rows(record, material_rows):
+    from .compiler.announced_mana_value_target import prepare_announced_target_spell_rows
+    from .compiler.paid_alternative_cast_results import prepare_paid_opponent_draw_exile_rows
+
+    from .rules.planar_vote import join_rows
+    if record.type_line == "Sorcery":
+        material_rows = join_rows(material_rows, record.mana_cost or "")
+    material_rows = prepare_paid_opponent_draw_exile_rows(material_rows)
+    material_rows = prepare_announced_target_spell_rows(material_rows, record.mana_cost)
+    return material_rows
+
+
+def _unresolved_multikicker_entry(record, type_line, row, node_id, residuals):
+    line, material_line, span = row
+    from .rules.multikicker_entry_return import TEXT as repeated_entry_text
+    if material_line.strip() == repeated_entry_text:
+        from .compiler.multikicker_nodes import _printed_cost
+        if _printed_cost(record) is None or "enchantment" not in type_line.casefold():
+            rid = _residual(residuals, kind="keyword_grammar", text=line, span=span,
+                reason="Entry return needs one printed multikicker cost", blockers=("unlinked entry",))
+            return OracleNode(node_id=node_id, kind="triggered_ability", text=line,
+                span=span, active_zone="battlefield", event="unresolved",
+                lowerable=False, exact=False, residual_ids=(rid,))
+    return None
+
+
 def _compile_face(
     record: CardRecord,
     *,
@@ -1173,11 +1171,7 @@ def _compile_face(
                                               oracle_text, material_rows, capability_registry, capability_profile):
         return attack_table
     if spell and not record.faces:
-        from .compiler.announced_mana_value_target import prepare_announced_target_spell_rows
-        from .compiler.paid_alternative_cast_results import prepare_paid_opponent_draw_exile_rows
-
-        material_rows = prepare_paid_opponent_draw_exile_rows(material_rows)
-        material_rows = prepare_announced_target_spell_rows(material_rows, record.mana_cost)
+        material_rows = _single_face_spell_rows(record, material_rows)
     material_rows,distinct_target_spans,modal_blocks=prepare_target_clause_context(material_rows,spell=spell,oracle_id=record.oracle_id,face_id=face_id,oracle_text=oracle_text,
         card_name=face_name or record.name,type_line=type_line,keywords=keywords,trusted_mechanics=trusted_mechanics,
         capability_registry=capability_registry,capability_profile=capability_profile,effect_template=contextual_effect_template,
@@ -1196,6 +1190,9 @@ def _compile_face(
         if modal_blocks.append_to(index - 1, nodes=nodes, residuals=residuals):
             continue
         line, material_line, span = row; node_id = f"{face_id}:n{index}"
+        if unresolved := _unresolved_multikicker_entry(record, type_line, row, node_id, residuals):
+            nodes.append(unresolved)
+            continue
         if linked_node := source_linked_exile_node(
             phase=linked_creature_rows.get(span.start), node_id=node_id, line=line, material_line=material_line,
             span=span, oracle_id=record.oracle_id, face_id=face_id, capability_registry=capability_registry,

@@ -733,12 +733,12 @@ _WITNESSES = {
         power='0',
         toughness='1',
     ),
-    "kirtars-wrath": _Witness(
-        "Kirtar's Wrath",
+    "kirtars-wrath-three-spirit-sibling": _Witness(
+        "Generic Three-Spirit Threshold Boundary",
         "Sorcery",
         "Destroy all creatures. They can't be regenerated.\n"
         "Threshold — If there are seven or more cards in your graveyard, "
-        "instead destroy all creatures, then create two 1/1 white Spirit "
+        "instead destroy all creatures, then create three 1/1 white Spirit "
         "creature tokens with flying. Creatures destroyed this way can't be "
         "regenerated.",
         "{4}{W}{W}",
@@ -1712,7 +1712,7 @@ _bind("temporary-target-replacement-boundary", *TEMPORARY_TARGET_AND_REPLACEMENT
 _bind("bound-effect-replacement-boundary", *BOUND_EFFECT_AND_REPLACEMENT_PAIRS)
 _bind("discard-multiple-damage-boundary", DISCARD_ZONE_AND_MULTIPLE_DAMAGE_PAIR)
 _bind("prismatic-circle", CONTINUOUS_AND_REPLACEMENT_PAIRS[0])
-_bind("kirtars-wrath", CONTINUOUS_AND_REPLACEMENT_PAIRS[1])
+_bind("kirtars-wrath-three-spirit-sibling", CONTINUOUS_AND_REPLACEMENT_PAIRS[1])
 _bind("floating-shield", *CONTINUOUS_AND_REPLACEMENT_PAIRS[2:4])
 _bind("continuous-prevention-boundary", CONTINUOUS_AND_REPLACEMENT_PAIRS[4])
 _bind("dovin-hand-of-control", CAST_COST_MODIFIER_AND_DAMAGE_PREVENTION_PAIR)
@@ -1774,7 +1774,7 @@ _bind(
     *FIXED_OWNER_ZONE_AND_CHOICE_PAIRS,
 )
 _bind(
-    "kirtars-wrath",
+    "kirtars-wrath-three-spirit-sibling",
     *REGENERATION_PROHIBITION_AND_REPLACEMENT_PAIRS,
 )
 

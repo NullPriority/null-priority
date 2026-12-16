@@ -88,7 +88,7 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   await workspace.getByRole("searchbox", { name: "Find a card" }).fill(fixtureName);
   await workspace.getByRole("button", { name: "Add " + fixtureName + " to Mainboard", exact: true }).click();
   const artwork = workspace.getByRole("button", { name: "Artwork for " + fixtureName, exact: true });
-  const artworkLink = workspace.locator("header").getByRole("link", { name: "Alternate artwork", exact: true });
+  const artworkLink = workspace.locator("header").getByRole("link", { name: "Artwork", exact: true });
   const save = workspace.getByRole("button", { name: "Save draft", exact: true });
   await expect(workspace.getByRole("list", { name: "Deck entries" })).toContainText(fixtureName);
   await expect(artwork).toHaveCount(0);
@@ -135,6 +135,7 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
 
   candidates = drafts;
   await page.reload();
+  await panel.getByText("More draft actions").click();
   const discardAll = panel.getByRole("button", { name: "Discard all drafts", exact: true });
   await expect(discardAll).toBeEnabled();
   page.once("dialog", dialog => dialog.dismiss());
@@ -143,10 +144,10 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   page.once("dialog", dialog => dialog.accept());
   await discardAll.click();
   await expect(panel.getByRole("status").filter({ hasText: "Discarded 2 drafts." })).toBeVisible();
-  await expect(discardAll).toBeDisabled();
+  await expect(discardAll).toHaveCount(0);
   await expect(panel.getByTestId("artwork-card-face")).toContainText("Fixture copper crest");
 
-  await panel.getByRole("button", { name: "← Return to Fixture deck", exact: true }).click();
+  await panel.getByRole("link", { name: "Fixture deck", exact: true }).click();
   await expect(artwork).toBeFocused();
   await expect(panel).toHaveCount(0);
   await workspace.getByLabel("Quantity", { exact: true }).fill("2");

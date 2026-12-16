@@ -14,6 +14,7 @@ from ..query_effect_amount_model import (
     CastXAmountSpec, PublicQueryAmountError, PublicQueryAmountSpec,
     DECLARED_AMOUNT_CAPABILITY, scope_declared_amount_bindings,
     ATTACK_SHARED_TYPE_AMOUNT_VERSION, public_query_amount_runtime_dependencies,
+    MAX_SHARED_TYPE_AMOUNT_VERSION,
 )
 from .live_battlefield_quantities import resolution_quantity
 from ..util import mana_cost_to_vector
@@ -155,6 +156,7 @@ def _announced_graveyard_set_template(text, compile_fixed):
 def declared_effect_amount_template(
     text: str, *, source_name: str, compile_fixed: EffectCompiler,
     cast_x_available: bool = False, forbid_public_x: bool = False, cast_event_counter_targets: bool = False,
+    attack_history: bool = False,
 ) -> CompiledEffectTemplate | None:
     """Vary only result slots; prove the entire fixed schema stays invariant."""
     if type(cast_x_available) is not bool or type(forbid_public_x) is not bool:
@@ -167,6 +169,10 @@ def declared_effect_amount_template(
             return "announced-populate-v1", (announced_populate_effect(),), None, (
                 FIXED_TOKEN_PRODUCTION_MECHANIC_ID, "fixed-token-copy", "cr-111-tokens", "cr-707-copying-objects",
             )
+        from .announced_damage_templates import controlled_creature_damage_template
+        controlled = controlled_creature_damage_template(normalized, source_name=source_name)
+        if controlled is not None:
+            return controlled
         from .announced_target_sets import announced_target_set_effect_template
         from .announced_damage_templates import scaled_announced_target_damage_template
         target_set = (scaled_announced_target_damage_template(normalized, source_name=source_name)
@@ -192,13 +198,19 @@ def declared_effect_amount_template(
         # This definition belongs to one instruction, not arbitrary statements.
         if "." in body or len(re.findall(r"\bwhere X\b", normalized, re.I)) != 1:
             return None
-        quantity = resolution_quantity(definition['quantity'], source_name=source_name, complete_value=True)
-        if quantity is None:
-            return None
-        try:
-            PublicQueryAmountSpec(quantity=quantity)
-        except PublicQueryAmountError:
-            return None
+        if attack_history:
+            from ..rules.opponents_attacked import OpponentsAttacked
+            if definition["quantity"].casefold() != "the number of opponents you attacked this turn":
+                return None
+            quantity = OpponentsAttacked()
+        else:
+            quantity = resolution_quantity(definition['quantity'], source_name=source_name, complete_value=True)
+            if quantity is None:
+                return None
+            try:
+                PublicQueryAmountSpec(quantity=quantity)
+            except PublicQueryAmountError:
+                return None
     elif cast_x_available and normalized == (
             f"{source_name} deals twice X damage to target creature. If that creature would die this turn, exile it instead."):
         body = normalized
@@ -558,6 +570,15 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
     matched_face = any(face.get('name') == face_name and re.search(r'\b(?:Instant|Sorcery)\b',str(face.get('type_line',''))) for face in record.faces)
     terminal = terminal_spell_move_effect_compiler(selected,source_name=face_name or record.name,oracle_text=oracle_text,
         ordinary_spell=bool(is_spell and (not record.faces or matched_face)))
+    from ..rules.planar_vote import template as planar_template
+    if is_spell and not record.faces and record.type_line == "Sorcery":
+        planar = planar_template(oracle_text, record.mana_cost or "")
+        if planar:
+            def compile_planar_vote(text, **context):
+                if " ".join(text.split()) == " ".join(oracle_text.split()):
+                    return planar
+                return terminal(text, **context)
+            return compile_planar_vote
     from .fame_fortune import fame_fortune_template
     if is_spell and not record.faces and (fame_fortune := fame_fortune_template(oracle_text)) is not None:
         pinned = " ".join(oracle_text.split()).casefold()
@@ -660,6 +681,16 @@ def declared_amount_dependencies(
     for effect in effects:
         dependencies.update(declared_impulse_access_dependencies(effect))
         dependencies.update(entry_x_amount_dependencies(effect))
+        for field in ("count", "delta", "amount", "power", "toughness"):
+            raw = effect.get(field)
+            if (isinstance(raw, Mapping) and isinstance(raw.get("quantity"), Mapping)
+                    and raw["quantity"].get("kind") == "opponents_attacked_this_turn"):
+                dependencies.update(public_query_amount_runtime_dependencies(raw))
+        for field in ("delta", "amount"):
+            value = effect.get(field)
+            if (isinstance(value, Mapping) and value.get("kind") == PUBLIC_QUERY_AMOUNT_KIND
+                    and value.get("schema_version") == MAX_SHARED_TYPE_AMOUNT_VERSION):
+                dependencies.update(public_query_amount_runtime_dependencies(value))
         room_amount = _room_token_amount(effect)
         if room_amount is not None:
             dependencies.update(public_query_amount_runtime_dependencies(room_amount))

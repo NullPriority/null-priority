@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {appointment,cameoLength,nextIdle} from "../src/tabletop/scene/characters/cameoClock.ts";
 import { Group, type Object3D } from "three";
 import { figures, presets, type Figure } from "../src/tabletop/motion/figureCatalog.ts";
 import { advanceCue, beginCue } from "../src/tabletop/scene/characters/poseTransition.ts";
@@ -189,4 +190,104 @@ test("wrists stay below the bust at rest and rise for a wave",()=>{
     perform(rig,"hello",1);
     assert.ok(heights().every(y=>y<-.72),id+" settled wrists");
   }
+});
+
+test("Eclipse Golem shutters expand, counter-rotate and latch for every signature gesture",()=>{
+  const {rig}=figureRig("orrery");
+  const ray=new Group(), ring=new Group(), eye=new Group();
+  ray.name="sun-ray";ray.userData.angle=0;
+  ring.name="sun-ring";eye.name="sun-eye";
+  rig.stones.push(ray,ring,eye);
+  for(const gesture of ["celebrate","hello","think"]){
+    perform(rig,gesture,.4);
+    assert.ok(Math.hypot(ray.position.x,ray.position.y-.02)>.15);
+    assert.ok(ray.rotation.z>1);
+    assert.equal(ray.rotation.z,-ring.rotation.z);
+    assert.ok(eye.scale.x>1.3);
+    for(const reset of [gesture,"idle"]){
+      perform(rig,gesture,.67);
+      perform(rig,reset,reset==="idle"?0:1);
+      assert.ok(ray.position.length()===.02 && ray.rotation.z===0);
+      assert.equal(eye.scale.x,1);
+      assert.equal(rig.head.position.y,-.18);
+    }
+  }
+});
+
+test("rare table idles stagger, ignore hidden time, and skip catch-up bursts",()=>{
+  const stage={freeAt:0};
+  const seats=Array.from("ABCD",seat=>appointment(seat,stage));
+  seats.forEach((ticket,i)=>{
+    const first=(54+i*1.5)*60000;
+    ticket.visibility(0,true);
+    ticket.visibility(1000,false);
+    assert.equal(ticket.claim(9_000_000),false);
+    ticket.visibility(9_001_000,true);
+    assert.equal(ticket.claim(9_000_000+first-1),false);
+    assert.equal(ticket.claim(9_000_000+first),true);
+  });
+  const now=100_000_000;
+  assert.equal(seats[0].claim(now),true);
+  assert.equal(seats[1].claim(now+cameoLength),false);
+  assert.equal(seats[1].claim(now+15000),true);
+  assert.equal(seats[0].claim(now+3_599_999),false);
+  assert.equal(seats[0].claim(now+3_600_000),true);
+});
+
+test("any manual gesture or contact immediately retires the rare prop",()=>{
+  for(const id of figures){
+    const {rig}=figureRig(id);
+    rig.cameo=new Group();
+    for(const name of [...presets,"hit","idle"]){
+      rig.cameo.visible=true;
+      perform(rig,name,0);
+      assert.equal(rig.cameo.visible,false,id+" "+name);
+    }
+  }
+});
+
+test("short visits vary without immediate repeats and return cleanly to rest",()=>{
+  let last=-1;
+  for(let seed=0;seed<500;seed++){
+    const routine=nextIdle(last,seed);
+    assert.ok(routine>=0&&routine<4&&routine!==last);
+    last=routine;
+  }
+  for(const id of figures){
+    const {rig,pose}=figureRig(id);
+    const rest=pose(),seen=new Set<string>();
+    for(let routine=0;routine<4;routine++){
+      watchTable(rig,.32,1,true,routine);
+      const start=pose();
+      seen.add(JSON.stringify(start));
+      watchTable(rig,.32,1,true,routine);
+      assert.deepEqual(pose(),start);
+      watchTable(rig,1,1,true,routine);
+      assert.deepEqual(pose(),rest);
+    }
+    assert.equal(seen.size,4,id);
+  }
+});
+
+test("Glim laughs in diminishing breaths with a steady base and a free face",()=>{
+  const {rig,pose}=figureRig("goblin");
+  rig.jaw=new Group();
+  rig.head.add(rig.jaw);
+  const rest=pose();
+  const peaks:number[]=[];
+  let last=0, rising=false;
+  for(let frame=0;frame<=120;frame++){
+    perform(rig,"laugh",frame/120);
+    rig.torso.updateMatrixWorld(true);
+    const mouth=rig.jaw.rotation.x;
+    if(mouth<last && rising && last>.08)peaks.push(last);
+    rising=mouth>last;
+    last=mouth;
+    assert.ok(Math.abs(rig.torso.position.y+.62)<.03);
+    assert.ok(Math.abs(rig.torso.rotation.z)<.055);
+    for(const arm of rig.arms)assert.ok(arm.palm.matrixWorld.elements[13]<-.18);
+  }
+  assert.equal(peaks.length,3);
+  assert.ok(peaks[0]>peaks[1] && peaks[1]>peaks[2]);
+  assert.deepEqual(pose(),rest);
 });

@@ -60,10 +60,14 @@ class AirbendCastPermission:
 
 
 def current_airbend_cast_permission(card, actor):
+    return _current_exile_permission(card, actor, PERMISSION_FIELD)
+
+
+def _current_exile_permission(card, actor, permission_field):
     if card.zone != "exile" or card.owner != actor or card.face_down or not card.is_card_object:
         return None
     try:
-        permission = AirbendCastPermission.from_dict(card.annotations.get(PERMISSION_FIELD))
+        permission = AirbendCastPermission.from_dict(card.annotations.get(permission_field))
     except (TypeError, ValueError):
         return None
     return permission if (permission.owner, permission.logical_object_id) == (actor, card.logical_object_id) else None
@@ -144,6 +148,9 @@ def airbend_effect_payload_dependencies(effect):
         return ()
     targeted = TARGETED_FIELD in effect
     field = TARGETED_FIELD if targeted else FIELD
+    from .owner_cast_exile import OWNER_VERSION, owner_payload_dependencies
+    if targeted and effect[field] == OWNER_VERSION:
+        return owner_payload_dependencies(effect)
     if targeted and effect[field] == OTHER_CREATURE_VERSION:
         expected, capability = airbend_other_creature_effect(), OTHER_CREATURE_CAPABILITY
     elif targeted and effect[field] == TARGETED_CREATURE_VERSION:
@@ -167,6 +174,9 @@ def _targeted_airbend_dependencies(effect, target_schema, cost_schema):
     if cost_schema is not None or not isinstance(target_schema, Mapping):
         return ()
     version = effect.get(TARGETED_FIELD)
+    from .owner_cast_exile import OWNER_VERSION, owner_node_dependencies
+    if version == OWNER_VERSION:
+        return owner_node_dependencies(effect, target_schema)
     if version == MODAL_CONTROLLED_CREATURE_VERSION:
         if (type(target_schema.get("count")) is not int
                 or FrozenMap(target_schema) != FrozenMap(airbend_modal_controlled_creature_schema())):
@@ -275,6 +285,9 @@ def airbend_creature_set_program_dependencies(program):
     if not any(uses_airbend_creature_set(effect) for effect in nested_effects((program.effects, program.handlers))):
         return ()
     required = airbend_node_capabilities(program.effects, program.target_schema, program.cost_schema)
+    from .owner_cast_exile import OWNER_CAPABILITY, owner_program_dependencies
+    if OWNER_CAPABILITY in required or OWNER_CAPABILITY in program.capability_dependencies:
+        return owner_program_dependencies(program, required)
     targeted_entry = ({TARGETED_CAPABILITY, SINGLE_CREATURE_CAPABILITY, OTHER_CREATURE_CAPABILITY}
                       .intersection(required)
                       and program.effects[0].get(TARGETED_FIELD) != SINGLE_NONLAND_DRAW_VERSION)
@@ -369,6 +382,12 @@ def apply_airbend_creature_set(host, effect, *, actor, reason):
         changes, reason=reason, log=True, replacement_selections=tuple(effect.get("_replacement_selections", ())),
     )
     exiled = tuple(card for card in moved if card.zone == "exile")
+    from .owner_cast_exile import OWNER_VERSION, grant_owner_cast
+    if effect.get(TARGETED_FIELD) == OWNER_VERSION:
+        for card in exiled:
+            if card.is_card_object and not card.face_down:
+                grant_owner_cast(card)
+        return tuple(card.ref for card in exiled)
     for card in exiled:
         if card.is_card_object and not card.face_down:
             mark_airbend_exile_permission(card)

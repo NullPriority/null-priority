@@ -5,11 +5,15 @@ from ..continuous_effect_state import ResolutionEffectSource
 from ..controller_creature_keyword_absence import is_controller_end_step_schedule
 from ..errors import GameRuleError
 from ..opponent_library_exile_model import (
-    EACH_OPPONENT_TOP_EXILE_OPERATION, POISON_PRIVATE_TOP_EXILE_VERSION as VERSION,
+    EACH_OPPONENT_TOP_EXILE_CAPABILITY, EACH_OPPONENT_TOP_EXILE_OPERATION, POISON_PRIVATE_TOP_EXILE_VERSION as VERSION,
     poison_private_top_exile_effect as effect,
 )
 from ..replacement.immutable import FrozenMap, thaw_value
 from .private_opponent_top_exile import FIELD, PrivateTopExileBatch
+from ..opponent_library_exile_model import PRIVATE_BOTTOM_CAPABILITY, PRIVATE_BOTTOM_VERSION, private_bottom_effect
+
+BOTTOM_DEPENDENCIES = (PRIVATE_BOTTOM_CAPABILITY, EACH_OPPONENT_TOP_EXILE_CAPABILITY, 'mana.spending.as_though',
+                       'zone.change.destination_replacement', 'trigger.placement.apnap')
 
 CAPABILITY = 'library.exile.poisoned_opponents_top_private_play'
 MECHANIC = 'fixed-each-opponent-library-top-exile'
@@ -25,17 +29,31 @@ def node_capabilities(effects, schema, mechanics):
 
 
 def runtime_dependencies(program):
-    marked = any(value.get('op') == EACH_OPPONENT_TOP_EXILE_OPERATION and value.get('schema_version') == VERSION
+    return _scheduled_dependencies(program, VERSION, CAPABILITY, node_capabilities)
+
+
+def bottom_dependencies(program):
+    def required(effects, schema, mechanics):
+        if (MECHANIC in mechanics and len(effects) == 1 and schema is None
+                and type(effects[0].get('schema_version')) is int
+                and FrozenMap(effects[0]) == FrozenMap(private_bottom_effect())):
+            return BOTTOM_DEPENDENCIES
+        return ()
+    return _scheduled_dependencies(program, PRIVATE_BOTTOM_VERSION, PRIVATE_BOTTOM_CAPABILITY, required)
+
+
+def _scheduled_dependencies(program, version, capability, requirements):
+    marked = any(value.get('op') == EACH_OPPONENT_TOP_EXILE_OPERATION and value.get('schema_version') == version
                  for value in program.effects)
-    if not marked and CAPABILITY not in getattr(program, 'capability_dependencies', ()):
+    if not marked and capability not in getattr(program, 'capability_dependencies', ()):
         return ()
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-    required = node_capabilities(program.effects, program.target_schema, program.coverage)
+    required = requirements(program.effects, program.target_schema, program.coverage)
     if (not required or (program.event, program.active_zone) != ('step.begin','battlefield')
             or not is_controller_end_step_schedule(program.event_condition) or program.cost_schema is not None
             or program.handlers or program.trigger_limit is not None or not program.ability_id.startswith('trigger:')
             or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
-        raise ValueError('Poison-qualified private top exile requires the original own end-step trigger')
+        raise ValueError('Private library exile requires the original own end-step trigger')
     return required
 
 
@@ -55,6 +73,10 @@ def poisoned_top_changes(host, actor):
 
 
 class PoisonPrivateTopBatch(PrivateTopExileBatch):
+    selections = staticmethod(poisoned_top_changes)
+    dependencies = staticmethod(runtime_dependencies)
+    permission_version = 2
+
     def validate(self, host, changes):
         item = next((item for item in host.state.stack if item.ref == self.source.stack_ref), None)
         if (item is None or item.kind not in {'triggered_ability','triggered_ability_copy'}
@@ -62,13 +84,13 @@ class PoisonPrivateTopBatch(PrivateTopExileBatch):
                 or item.context.get('currently_resolving') is not True or item.targets
                 or item.source_object_id != self.source.object_id
                 or item.context.get('source_logical_object_id') != self.source.logical_object_id
-                or tuple(changes) != poisoned_top_changes(host, self.viewer)):
-            raise GameRuleError('Poison-qualified private exile requires its original resolving top-card batch')
+                or tuple(changes) != self.selections(host, self.viewer)):
+            raise GameRuleError('Private exile requires its original resolving library batch')
         program = host.semantics.get(item.semantic_key)
         if program is None or not host.semantic_program_is_current_trusted(program):
             raise GameRuleError('Poison-qualified private exile lost its trusted trigger')
         try:
-            required = runtime_dependencies(program)
+            required = self.dependencies(program)
         except (TypeError, ValueError, KeyError) as exc:
             raise GameRuleError(str(exc)) from exc
         if not required or not set(required) <= set(program.capability_dependencies):
@@ -78,17 +100,29 @@ class PoisonPrivateTopBatch(PrivateTopExileBatch):
         PrivateTopExileBatch.grant_committed(self, card)
         raw = card.annotations.get(FIELD)
         if isinstance(raw, dict) and card.zone == 'exile' and card.face_down:
-            raw['schema_version'] = 2
+            raw['schema_version'] = self.permission_version
+
+
+class PrivateBottomBatch(PoisonPrivateTopBatch):
+    dependencies = staticmethod(bottom_dependencies)
+    permission_version = 5
+
+    @staticmethod
+    def selections(host, actor):
+        from .private_opponent_top_exile import library_top_changes
+        return tuple(library_top_changes(host, actor, bottom=True))
 
 
 def apply_poison_private_exile(host, instruction, *, actor, reason):
     from ..zone_transitions import ZoneTransitionOwner
     raw = {key:value for key,value in instruction.items() if key not in {'reason','_runtime_source'}}
-    if type(raw.get('schema_version')) is not int or FrozenMap(raw) != FrozenMap(effect(actor)):
-        raise GameRuleError('Poison-qualified private exile instruction changed')
+    bottom = raw.get('schema_version') == PRIVATE_BOTTOM_VERSION
+    expected = private_bottom_effect(actor) if bottom else effect(actor)
+    if type(raw.get('schema_version')) is not int or FrozenMap(raw) != FrozenMap(expected):
+        raise GameRuleError('Private library exile instruction changed')
     source = ResolutionEffectSource.from_effect(instruction)
-    batch = PoisonPrivateTopBatch(actor, source)
-    changes = poisoned_top_changes(host, actor)
+    batch = (PrivateBottomBatch if bottom else PoisonPrivateTopBatch)(actor, source)
+    changes = batch.selections(host, actor)
     batch.validate(host, changes)
     moved = ZoneTransitionOwner(host).move_cards_simultaneously(changes, reason=reason, private_top_exile=batch)
     return sum(card.zone == 'exile' for card in moved)

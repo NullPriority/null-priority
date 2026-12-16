@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from ..rules.time_travel import TimeTravelIntent
 from ..rules.departing_x_reflexive import PaidDepartureDamageIntent
 
 from ..rules.name_stickers import NameStickerPlacementIntent
 from ..bounded_hand_cast_model import ResolveBoundedHandCastIntent
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..chosen_counter_removal_model import RemoveCounterBatchIntent
+from ..counter_removal import FateCleanup
 from ..counter_removal import LoyaltyRemovalForImpulseIntent, RemoveAllCountersIntent
 from ..rules.saga_lore_reward import SagaLoreRewardIntent
 from ..resolving_cast_budget_model import ResolveBudgetedCastIntent
@@ -21,6 +23,7 @@ from .earthbend_intents import EarthbendIntent, FinishEarthbendIntent, ReturnEar
 from ..permanent_designations import HarnessIntent
 from ..suspect_model import SuspectIntent
 from ..preparation_model import PrepareSourceIntent
+from ..attack_reselection import ReselectAttackIntent
 from ..combat_removal import CombatRemovalIntent
 from ..whole_hand_discard_model import DiscardWholeHandsIntent
 from ..discard_result_model import DiscardWholeHandsResultIntent
@@ -271,14 +274,14 @@ class DestroyPermanentSetIntent:
         if self.ordered_exclusion is not None and (
             not isinstance(self.ordered_exclusion, OrderedIncarnationExclusion)
             or self.followup is not None and (
-                not isinstance(self.followup, DestructionFollowup) or not self.followup.uses_owned_return
+                not isinstance(self.followup, DestructionFollowup) or not self.followup.uses_ordered_return
                 or self.ordered_exclusion.protected
             )
         ):
             raise ValueError("Ordered destruction requires its typed incarnation exclusion")
         if self.followup is not None and not isinstance(self.followup, DestructionFollowup):
             raise ValueError("Destruction-set follow-up must be typed")
-        if self.followup is not None and self.followup.uses_owned_return and self.ordered_exclusion is None:
+        if self.followup is not None and self.followup.uses_ordered_return and self.ordered_exclusion is None:
             raise ValueError("An owned destruction return requires its ordered batch")
         if any(type(value) is not str or not value for value in (self.actor, self.reason)):
             raise ValueError(
@@ -365,10 +368,13 @@ class ReturnPermanentToOwnerHandIntent:
     reason: str
     replacement_selections: tuple[str | FrozenMap, ...] = ()
     draw_if_previously_controlled: bool = False
+    offer_plains_search: bool = False
 
     def __post_init__(self) -> None:
         if type(self.draw_if_previously_controlled) is not bool:
             raise ValueError("The controlled return draw flag must be boolean")
+        if type(self.offer_plains_search) is not bool or (self.offer_plains_search and self.draw_if_previously_controlled):
+            raise ValueError("Expected at most one typed return continuation")
         if not all((self.actor, self.object_ref, self.reason)):
             raise ValueError(
                 "Return intents require actor, object, and reason"
@@ -459,6 +465,7 @@ class DealFixedDamageSetIntent:
     allocated_recipients: tuple[AllocatedDamageRecipient, ...] | None = None
     gain_life_from_dealt: bool = False
     apply_allocated_damage_riders: bool = False
+    populate_on_death: bool = False
 
     def __post_init__(self) -> None:
         if any(
@@ -488,6 +495,8 @@ class DealFixedDamageSetIntent:
             or self.death_exile_scope is not None or self.amount <= 0
         ):
             raise ValueError("Dealt damage life gain requires one exact fixed player group")
+        if type(self.populate_on_death) is not bool or self.populate_on_death and not self.apply_allocated_damage_riders:
+            raise ValueError("Death populate requires allocated damage")
         if type(self.apply_allocated_damage_riders) is not bool or self.apply_allocated_damage_riders and (
             self.allocated_recipients is None or self.gain_life_from_dealt or self.death_exile_scope is not None
         ):
@@ -529,6 +538,7 @@ class AddManaIntent:
     reason: str
     source_ref: str | None = None
     spend_restriction: str | None = None
+    retained_stack_ref: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1559,6 +1569,7 @@ SemanticIntent: TypeAlias = (
     | LoyaltyRemovalForImpulseIntent
     | SagaLoreRewardIntent
     | CounterMovementIntent
+    | FateCleanup
     | RemoveAllCountersIntent
     | PlaceCounterBatchIntent
     | PlaceCountersOnSetIntent
@@ -1574,6 +1585,7 @@ SemanticIntent: TypeAlias = (
     | CopyControlledTokensIntent
     | AddSubtypeIntent
     | GrantZoneObjectKeywordIntent
+    | TimeTravelIntent
     | ProliferateIntent
     | DomainEffectIntent
     | DiscardWholeHandsIntent
@@ -1598,6 +1610,7 @@ SemanticIntent: TypeAlias = (
     | ReturnEarthbentObjectsIntent
     | SuspectIntent
     | HarnessIntent
+    | ReselectAttackIntent
     | CombatRemovalIntent
     | ProhibitLibrarySearchIntent
     | AscendIntent

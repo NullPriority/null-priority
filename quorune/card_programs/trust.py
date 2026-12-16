@@ -25,6 +25,12 @@ FORMAT_PROFILE_CAPABILITIES: dict[str, tuple[str, ...]] = {
 }
 
 
+# Pins are independent review decisions, never generated from the current
+# declarations. Each binds the sorted direct roots for one complete profile.
+# The live registry still checks their transitive closure and evidence.
+FORMAT_INVENTORY_PINS: dict[str, str] = {}
+
+
 def _hash(value: Any) -> str:
     return hashlib.sha256(stable_json(value).encode("utf-8")).hexdigest()
 
@@ -336,11 +342,20 @@ def compute_match_trust_closure(
         blocker = f"format_profile:unknown:{profile}"
         blockers.add(blocker)
         compatibility_blockers.add(blocker)
-    elif not format_dependencies:
-        # The current fine-grained registry does not yet inventory the rules
-        # that are always active for any complete game profile. Existing
-        # reviewed play remains available, but strict capability-only creation
-        # must not treat an empty declaration as proof of format closure.
+    elif not isinstance(format_dependencies, tuple) or not all(
+        isinstance(root, str) and root and root == root.strip()
+        for root in format_dependencies
+    ):
+        format_dependencies = ()
+        blocker = f"format_profile:invalid_inventory:{profile}"
+        blockers.add(blocker)
+        compatibility_blockers.add(blocker)
+    elif (
+        not format_dependencies
+        or len(set(format_dependencies)) != len(format_dependencies)
+        or FORMAT_INVENTORY_PINS.get(profile) != _hash(sorted(format_dependencies))
+    ):
+        # Partial inventories still participate in ordinary dependency checks.
         blockers.add(f"format_profile:capability_inventory_incomplete:{profile}")
     match_requested = sorted(set(intrinsic) | set(format_dependencies))
     match = registry.closure(match_requested, profile=profile)

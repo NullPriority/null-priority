@@ -812,6 +812,15 @@ pub struct AttachmentReassignment;
 #[pymethods]
 impl AttachmentReassignment {
     #[staticmethod]
+    fn optional_equipment_set_to_self(text: &str) -> bool {
+        let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        normalized
+            .strip_suffix('.')
+            .unwrap_or(&normalized)
+            .eq_ignore_ascii_case("You may attach any number of target Equipment to it")
+    }
+
+    #[staticmethod]
     fn fixed_mixed_mana_life_equip_price(text: &str) -> Option<&'static str> {
         let text = text.strip_suffix('.').unwrap_or(text);
         (text.eq_ignore_ascii_case("Equip—{2}, Pay 2 life")

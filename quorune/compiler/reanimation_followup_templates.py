@@ -89,8 +89,33 @@ def fixed_reanimation_entry_subtype_template(text):
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class ReturnedCreatureTemplate:
+    base: FixedTargetReanimationTemplate
+    quality: str
+
+    def compiled(self):
+        from ..rules.reanimation_entry_subtype import black_zombie_reanimation_effect
+        from ..rules.reanimation_followup import QUALITY_VERSION
+
+        template, effects, schema, mechanics = self.base.compiled()
+        if self.quality == "black_zombie":
+            effect = black_zombie_reanimation_effect()
+        else:
+            effect = {**effects[0], "schema_version": QUALITY_VERSION, "followup": {"quality": self.quality}}
+        return f"{template}-{self.quality}-v1", (effect,), schema, mechanics
+
+
 def fixed_reanimation_followup_template(text):
     base_text, separator, tail = text.strip().partition(". ")
+    if base_text.casefold() == "put target creature card from a graveyard onto the battlefield under your control":
+        quality = {
+            "it gains haste.": "haste",
+            "it gains indestructible. if it's your turn, scry 2.": "indestructible_own_turn_scry",
+            "that creature is a black zombie in addition to its other colors and types.": "black_zombie",
+        }.get(tail.casefold().replace("’", "'"))
+        if quality and (base := fixed_target_reanimation_effect_template(base_text)) is not None:
+            return ReturnedCreatureTemplate(base, quality)
     if (
         base_text.casefold() == "return target creature card from your graveyard to the battlefield"
         and tail.casefold() == "sacrifice that creature at the beginning of the next end step."

@@ -1228,8 +1228,8 @@ fn stack_copy_effects<'py>(program: &Value<'py>, item: &Value<'py>) -> PyResult<
     )?)? {
         if truth(&call(
             py,
-            "quorune.rules.announced_x_ordered_modes",
-            "uses_ordered_x_modal",
+            "quorune.rules.announced_x_modal",
+            "uses_announced_x_modal",
             (&schema,),
             None,
         )?)? {

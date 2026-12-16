@@ -45,12 +45,15 @@ class PoolManaUnit:
         if self.restriction:
             from ..mana_spend_rules import (
                 CREATURE_ENTRY_COUNTER_MANA_RESTRICTION, CommanderEntryCounterMana, CommanderScryMana,
+                CommanderSpendScryMana,
                 DragonLifeGainMana, decode_source_bound_cast_mana,
             )
 
             rider = decode_source_bound_cast_mana(self.restriction)
             if isinstance(rider, CommanderScryMana):
                 traits.append("Scry 1 on matching creature cast")
+            elif isinstance(rider, CommanderSpendScryMana):
+                traits.append("Scry X on casting your commander")
             elif isinstance(rider, CommanderEntryCounterMana):
                 traits.append("Additional counters on your commander")
             elif isinstance(rider, DragonLifeGainMana):

@@ -4,6 +4,7 @@ import json
 import re
 import tempfile
 import time
+from collections import Counter
 from datetime import date
 import urllib.error
 import urllib.parse
@@ -64,6 +65,18 @@ class DeckDefinition:
     source: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
+    def commander_format_issue(self) -> str | None:
+        """Validate optional import metadata at review and trusted setup."""
+        value = self.metadata.get("format")
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            return "Deck source declares format metadata of the wrong type"
+        declared = value.strip().casefold()
+        if declared and declared != "commander":
+            return f"Deck source declares format {declared!r}; expected 'commander'"
+        return None
+
     def total_cards(self, *, include_sideboard: bool = False) -> int:
         boards = {"mainboard", "commander"}
         if include_sideboard:
@@ -96,6 +109,76 @@ class DeckDefinition:
             source=data.get("source"),
             metadata=dict(data.get("metadata") or {}),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class CommanderDeckConstraints:
+    """Shared construction checks for canonical card records and proposed additions."""
+
+    colors: frozenset[str]
+
+    @classmethod
+    def from_commanders(cls, commanders: Iterable[CardRecord]) -> CommanderDeckConstraints:
+        return cls(frozenset(color for record in commanders for color in record.color_identity))
+
+    def permits_identity(self, card: CardRecord) -> bool:
+        return self.colors.issuperset(card.color_identity)
+
+    @staticmethod
+    def copy_issue(card: CardRecord, count: int) -> str | None:
+        if count <= 1 or "Basic" in card.type_line:
+            return None
+        from .compiler.deck_copy_limits import compiled_deck_copy_limit
+
+        limit = compiled_deck_copy_limit(card)
+        if limit is None:
+            return f"Singleton warning: {count} copies of {card.name}"
+        if limit.maximum is not None and count > limit.maximum:
+            return f"Deck has {count} copies of {card.name}. Its printed limit is {limit.maximum}."
+        return None
+
+
+@dataclass(slots=True)
+class CommanderDeckInventory:
+    """Canonical playable copies and physical designations for review and setup."""
+
+    records: dict[str, CardRecord]
+    counts: Counter[str]
+    board: Counter[str]
+    declared: tuple[CardRecord, ...]
+
+    @classmethod
+    def resolve(cls, card_db: CardDatabase, deck: DeckDefinition) -> CommanderDeckInventory:
+        records: dict[str, CardRecord] = {}
+        counts: Counter[str] = Counter()
+        board: Counter[str] = Counter()
+        for entry in deck.entries:
+            if entry.board not in {"commander", "mainboard"}:
+                continue
+            if type(entry.quantity) is not int or entry.quantity <= 0:
+                raise ValueError("Playable deck entries must have positive integer quantities")
+            card = card_db.lookup(entry.name)
+            records[card.name] = card
+            counts[card.name] += entry.quantity
+            if entry.board == "commander":
+                board[card.name] += entry.quantity
+        # An explicit list defines the designations. Extra board entries then
+        # fail the physical match check below, before any pairing is attempted.
+        if len(deck.commanders) > 2 or (not deck.commanders and board.total() > 2):
+            raise ValueError("Commander setup permits at most two designated commanders")
+        declared = tuple(card_db.lookup(name) for name in deck.commanders)
+        return cls(records, counts, board, declared)
+
+    def commanders(self, *, required: bool) -> tuple[CardRecord, ...]:
+        records = self.declared or tuple(self.records[name] for name in self.board.elements())
+        if required and not records:
+            raise ValueError("No commander was identified")
+        designated = Counter(record.name for record in records)
+        if designated - self.counts:
+            raise ValueError("Every designated commander must exist in the submitted deck")
+        if self.board - designated:
+            raise ValueError("Commander-board entries must match the designated commander list")
+        return records
 
 
 class DeckParseError(ValueError):
@@ -608,37 +691,26 @@ class DeckLoader:
         check_legality: bool = True,
     ) -> list[str]:
         issues: list[str] = []
-        declared_format = str(deck.metadata.get("format") or "").strip().casefold()
-        if declared_format and declared_format != "commander":
-            issues.append(
-                f"Deck source declares format {declared_format!r}; expected 'commander'"
-            )
-        total = deck.total_cards()
+        if issue := deck.commander_format_issue():
+            issues.append(issue)
+        try:
+            inventory = CommanderDeckInventory.resolve(self.card_db, deck)
+        except ValueError as exc:
+            return [*issues, str(exc)]
+        counts, records = inventory.counts, inventory.records
+        total = counts.total()
         if total != expected_size:
             issues.append(f"Deck contains {total} cards; expected {expected_size}")
-        if require_commander and not deck.commanders:
-            issues.append("No commander was identified")
-        if len(deck.commanders) > 2:
-            issues.append(f"Deck has {len(deck.commanders)} commanders")
+        try:
+            commanders = inventory.commanders(required=require_commander)
+        except ValueError as exc:
+            issues.append(str(exc))
+            commanders = ()
 
-        counts: dict[str, int] = {}
-        records: dict[str, CardRecord] = {}
-        for entry in deck.entries:
-            if entry.board not in {"mainboard", "commander"}:
-                continue
-            card = self.card_db.lookup(entry.name)
-            records[card.name] = card
-            counts[card.name] = counts.get(card.name, 0) + entry.quantity
-        from .compiler.deck_copy_limits import compiled_deck_copy_limit
-
+        constraints = CommanderDeckConstraints.from_commanders(commanders)
         for name, count in sorted(counts.items()):
-            if count <= 1 or "Basic" in records[name].type_line:
-                continue
-            limit = compiled_deck_copy_limit(records[name])
-            if limit is None:
-                issues.append(f"Singleton warning: {count} copies of {name}")
-            elif limit.maximum is not None and count > limit.maximum:
-                issues.append(f"Deck has {count} copies of {name}. Its printed limit is {limit.maximum}.")
+            if issue := constraints.copy_issue(records[name], count):
+                issues.append(issue)
 
         if check_legality:
             issues.extend(
@@ -646,21 +718,17 @@ class DeckLoader:
                 for issue in self.commander_legality_issues(deck)
             )
 
-        if check_color_identity and deck.commanders:
-            identity: set[str] = set()
-            for commander_name in deck.commanders:
-                identity.update(self.card_db.lookup(commander_name).color_identity)
+        if check_color_identity and commanders:
+            identity = sorted(constraints.colors)
             for entry in deck.entries:
-                if entry.board == 'companion':
-                    companion_identity=set(self.card_db.lookup(entry.name).color_identity)
-                    if not companion_identity.issubset(identity):
-                        issues.append(f'Color identity warning: companion {entry.name} is outside commander identity {sorted(identity)}')
+                if entry.board == "companion" and not constraints.permits_identity(self.card_db.lookup(entry.name)):
+                    issues.append(f"Color identity warning: companion {entry.name} is outside commander identity {identity}")
             for name in counts:
-                card_identity = set(records[name].color_identity)
-                if not card_identity.issubset(identity):
+                if not constraints.permits_identity(records[name]):
+                    card_identity = set(records[name].color_identity)
                     issues.append(
                         f"Color identity warning: {name} has {sorted(card_identity)}, "
-                        f"outside commander identity {sorted(identity)}"
+                        f"outside commander identity {identity}"
                     )
         return issues
 

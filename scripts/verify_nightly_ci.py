@@ -32,6 +32,7 @@ EXPECTED_DEPENDENCIES = frozenset(
         "properties",
         "mutation-and-soak",
         "loop-performance",
+        "rules-analysis",
         "corpus",
         "security",
     }

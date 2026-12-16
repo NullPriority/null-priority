@@ -165,6 +165,17 @@ class HofriGhostforgeTests(InheritedNativeFixture, unittest.TestCase):
         support = {"Generic Bound Commander", "Generic Bound Plains"}
         base["cards"] = [row for row in base["cards"] if row["name"] in support]
         assert {row["name"] for row in base["cards"]} == support
+        base["cards"].append({
+            "name": "Nightmare Shepherd", "oracle_id": "b8ee0dfc-f588-43b6-ab96-f3a3c58a8a3d",
+            "mana_cost": "{2}{B}{B}", "cmc": 4.0, "type_line": "Enchantment Creature — Demon",
+            "colors": ["B"], "color_identity": ["B"], "keywords": ["Flying"], "layout": "normal",
+            "legalities": {"commander": "legal"}, "power": "4", "toughness": "4",
+            "oracle_text": (
+                "Flying\nWhenever another nontoken creature you control dies, you may exile it. "
+                "If you do, create a token that's a copy of that creature, except it's 1/1 and it's "
+                "a Nightmare in addition to its other types."
+            ),
+        })
         base["rulings"] = []
         base_path = folder / "support.json"
         base_path.write_text(json.dumps(base), encoding="utf-8")
@@ -198,6 +209,78 @@ class HofriGhostforgeTests(InheritedNativeFixture, unittest.TestCase):
         departure, = tuple(item for item in game.state.stack if item.source_object_id == token.object_id)
         self.assertEqual(LEAVE_EVENT, game.engine.semantics.get(departure.semantic_key).event)
         self.assertIsNone(self.resolve(game))
+
+    def test_optional_death_copy_requires_original_choice_and_scope(self):
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.linked_death_token_copy import DEATH_EVENT
+
+        card = self.db.lookup("Nightmare Shepherd", fuzzy=False)
+        report, semantics = register_card(self.db, self.registry, card.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        producer, = (program for program in semantics.programs_for_oracle(card.oracle_id)
+                     if program.event == DEATH_EVENT)
+        offer, = producer.effects
+        self.assertEqual("offer_optional_effect", offer["op"])
+        child, = offer["effects"]
+        for malformed in (child, {**offer, "player": "$opponent"},
+                          {**offer, "effects": [{**child, "power": True}]}):
+            with self.assertRaises(ValueError):
+                from quorune.rules.linked_death_token_copy import linked_death_token_copy_program_dependencies
+                linked_death_token_copy_program_dependencies(replace(producer, effects=(malformed,)))
+        for old, new in (("you may exile", "exile"), ("1/1", "2/2"), ("another nontoken", "a")):
+            edited = replace(card, oracle_text=card.oracle_text.replace(old, new))
+            self.assertNotEqual("exact", compile_oracle_card(
+                edited, capability_registry=self.registry, capability_profile="commander_review",
+            ).status)
+
+    def test_optional_death_copy_uses_prior_values_only_after_exile(self):
+        from quorune.rules.linked_death_token_copy import TOKEN_LINK
+
+        for index, mode in enumerate(("apply", "decline", "removed")):
+            with self.subTest(mode=mode):
+                game = self.session(707_021_190 + index)
+                source = self.add(game.engine, "Nightmare Shepherd")
+                victim = self.add(game.engine, "Grizzly Bears")
+                victim.counters["+1/+1"] = 3
+                victim.tapped = True
+                kill = self.add(game.engine, "Murder", zone="hand")
+                cremation = self.add(game.engine, "Cremate", seat="B", zone="hand")
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 1, "B": 2})
+                game.state.players["B"].mana_pool.update({"B": 1, "U": 1})
+                game.state.config.semantic_policy = "trusted_only"
+                self.checkpoint(game)
+                self.cast(game, "A", kill, [victim.ref])
+                self.resolve_top(game)
+                self.assertEqual(1, self.trigger_count(game, source))
+                if mode == "removed":
+                    self.cast(game, "B", cremation, [victim.ref])
+                else:
+                    self.assertIsNotNone(self.resolve(game))
+                    self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+                    self.reject(game, "B", {"action_id": "choose", "choice": "apply"})
+                    self.reject(game, "A", {"action_id": "choose", "choice": "bad"})
+                    game = self.replay(game, load=True)
+                    result = game.act("pilot:A", {"action_id": "choose", "choice": mode})
+                    self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard" if mode == "decline" else "exile",
+                                 game.state.cards[victim.object_id].zone)
+                tokens = [obj for obj in game.state.cards.values() if obj.zone == "battlefield" and obj.is_token]
+                self.assertEqual(int(mode == "apply"), len(tokens))
+                if tokens:
+                    token, = tokens
+                    self.assertFalse(token.tapped)
+                    self.assertFalse(token.counters)
+                    self.assertNotIn(TOKEN_LINK, token.annotations)
+                    self.assertTrue({"bear", "nightmare"} <= set(game.engine._effective_type_parts(token)[1]))
+                    self.assertEqual((1, 1), tuple(game.engine._numeric_stat(token.object_id, key)
+                                                   for key in ("power", "toughness")))
+                    self.cast(game, "B", bounce, [token.ref])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("exile", game.state.cards[victim.object_id].zone)
+                self.replay(game, load=True)
 
     def test_actual_hofri_uses_simultaneous_death_lki_with_source_gone_and_returns_to_owner(self):
         from quorune.rules.linked_death_token_copy import TOKEN_LINK

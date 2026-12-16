@@ -603,6 +603,10 @@ def collect_zone_change_replacement_effects(
     registry = default_zone_change_replacement_registry()
     effects = list(damage_death_exile_replacements(host.state))
     effects.extend(linked_departure_exile_replacements(host.state))
+    if host.state.continuous_effects:
+        from ..rules.shared_type_return import granted_departures
+
+        effects.extend(granted_departures(host))
     unearth_version = getattr(host.state, "unearth_leave_replacement_version", None)
     for source in candidates:
         active_zone = (
@@ -861,6 +865,35 @@ def _zone_change_snapshot_effects(
     registry = default_zone_change_replacement_registry()
     self_entry_effects: list[ReplacementEffect] = []
     subject_effects: list[ReplacementEffect] = []
+    if any(subject.destination == "battlefield" for subject in subjects):
+        from ..external_entry_counter_model import (
+            EXTERNAL_ENTRY_COUNTER_HANDLER, ExternalEntryCounterSourceSnapshot,
+        )
+
+        for source in host._semantic_event_sources(zones={"graveyard"}):
+            if source.owner not in host.active_seats or source.zone != "graveyard":
+                continue
+            record = host.card_record(source)
+            if record is None:
+                continue
+            for program in _zone_change_programs_for_record(host, record, active_zone="graveyard"):
+                if program.active_zone != "graveyard" or not program_matches_face(record, program, source):
+                    continue
+                for index, descriptor in enumerate(program.handlers):
+                    if descriptor.get("handler_id") != EXTERNAL_ENTRY_COUNTER_HANDLER:
+                        continue
+                    if not program_static_component_is_applicable(host, program, source):
+                        continue
+                    spec = ExternalEntryCounterHandler().validate(descriptor)
+                    if spec.amount_source != "fixed_one" or not spec.required_subtype or spec.schema_version != 1 or spec.add_mutant:
+                        raise ZoneReplacementError("Invalid graveyard entry counter source")
+                    subject_effects.extend(registry.source_replacement_effects(
+                        descriptor, source_ref=source.ref, source_controller=source.owner,
+                        component_id=f"{program.key}:{index}",
+                        source_context=ExternalEntryCounterSourceSnapshot(
+                            source.object_id, source.logical_object_id, source.owner, 1,
+                        ),
+                    ))
     for subject in subjects:
         card = prospective_objects.get(subject.object_id) or host.state.cards.get(subject.object_id)
         if card is None:
@@ -1009,11 +1042,16 @@ def capture_zone_change_replacement_snapshot(
     for key, card in face_down.items():
         current = host.state.cards.get(key)
         cloaked = has_cloak_mask(card)
+        from ..morph import MORPH_FACE_DOWN_ANNOTATION, MORPH_FACE_DOWN_VALUES
+        plain = (current is not None and current.zone == "graveyard" and current.object_kind == "card"
+                 and current.owner == controllers.get(key) and not cloaked
+                 and "manifested_card" not in card.annotations and "cloaked_card" not in card.annotations
+                 and card.annotations.get(MORPH_FACE_DOWN_ANNOTATION) == MORPH_FACE_DOWN_VALUES)
         if (key not in supplied_ids or current is None or key in prospective
                 or card.object_id != key or card.logical_object_id != current.logical_object_id
                 or card.zone != current.zone or card.face_down is not True
-                or not face_down_entry_source_zone(current.zone, cloaked=cloaked)
-                or (card.annotations.get('manifested_card') != {'schema_version': 1} and not cloaked)
+                or not plain and not face_down_entry_source_zone(current.zone, cloaked=cloaked)
+                or not plain and (card.annotations.get('manifested_card') != {'schema_version': 1} and not cloaked)
                 or current.zone == 'hand' and (current.object_kind != 'card' or current.owner != controllers.get(key))
                 or (key, 'battlefield') not in supplied):
             raise error_type('Face-down entry views require the current bound source-card incarnation')

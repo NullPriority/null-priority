@@ -77,6 +77,16 @@ def _historic_predicates() -> tuple[ObjectQuerySpec, ...]:
 
 def _spell_predicates(subject: str) -> tuple[ObjectQuerySpec, ...] | None:
     normalized = " ".join(subject.split())
+    relative_types = re.fullmatch(
+        r"Each spell you cast that's (?:a|an) ([a-z]+), ([a-z]+), or ([a-z]+)",
+        normalized, re.IGNORECASE,
+    )
+    if relative_types is not None:
+        qualities = " or ".join(relative_types.groups())
+        predicate = fixed_spell_predicate(qualities + " spells you cast")
+        if predicate is None or len(predicate.subtypes_any) != 3:
+            return None
+        return (predicate,)
     relative_colors = re.fullmatch(
         r"Each spell you cast that's (?P<colors>(?:white|blue|black|red|green)"
         r"(?: or (?:white|blue|black|red|green))+)", normalized, re.IGNORECASE,

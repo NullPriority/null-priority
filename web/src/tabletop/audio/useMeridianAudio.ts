@@ -12,7 +12,8 @@ import { RecordedScore, validRecording } from "./recordedScore";
 import { Instruments } from "./instruments";
 import { warmTakes } from "./takeBank";
 import { warmMaterials } from "./foley";
-import { barLength, musicalSignal, Score } from "./score";
+import { MapFoley } from "./mapFoley";
+import { musicalSignal } from "./score";
 import { consecutiveMotion, recentPublicEvents } from "../motion/planCues";
 import { record } from "../../choices";
 import { sound, type Cue } from "./effects";
@@ -35,9 +36,9 @@ function listen(field: HTMLElement | null) {
   let prior: Hearing | undefined;
   let world: World | undefined;
   let timer: number | undefined;
-  let score: Score | undefined;
+  let retry=0;
   let recording: RecordedScore | undefined;
-  let musicEnabled = false;
+
   let consent = false, online = false, serial = 0;
   // Losing focus or changing tabs keeps the mix and the musical clock alive.
   let pageActive = true;
@@ -53,6 +54,13 @@ function listen(field: HTMLElement | null) {
     if (!rack || !online || !pageActive || context?.state !== "running" || !getMix()[cue.bus]) return;
     sound(rack, cue, context.currentTime + .004, ++serial);
   });
+  const scenery=new MapFoley();
+  function playScenery(){
+    if(!rack || !online || !pageActive || document.hidden || reduced.matches ||
+      context?.state!=="running" || !getMix().ambience)return;
+    scenery.play(rack);
+  }
+  field?.addEventListener("meridian-map-foley",playScenery);
   const cancelContacts = () => { contacts.clear(); endVolley(); };
   const visibility = () => { if (document.hidden) endVolley(); };
   document.addEventListener("visibilitychange", visibility);
@@ -63,37 +71,22 @@ function listen(field: HTMLElement | null) {
     recording = undefined;
     window.clearTimeout(timer);
     timer = undefined;
-    score = undefined;
+    retry=0;
   }
-  function startScore(downbeat?: number, fallback=false) {
-    if (!rack || !world || timer !== undefined || recording) return;
-    const track = mapRecording(world);
-    if (!fallback && getMix().music && validRecording(track, world)) {
-      const current = recording = new RecordedScore(rack, track);
-      current.start(downbeat ?? rack.ctx.currentTime, () => {
-        if (current !== recording) return;
-        recording = undefined;
-        startScore(undefined, true);
-      });
-      return;
-    }
-    let at = downbeat ?? rack.ctx.currentTime + .04, index = 0;
-    score = new Score(rack, world, at);
-    const tick = () => {
-      timer = undefined;
-      const mix = getMix();
-      if (!rack || !world || !score || (!mix.music && !mix.ambience)) return;
-      const now = rack.ctx.currentTime;
-      // Do not replay bars missed during long main-thread stalls.
-      if (at < now - .08) {
-        at = now + .016;
-        score = new Score(rack, world, at - index * barLength(world));
-      }
-      score.bar(index++, !!mix.music, !!mix.ambience);
-      at += barLength(world);
-      timer = window.setTimeout(tick, Math.max(150, (at - now - (document.hidden ? 1.2 : .49)) * 1000));
-    };
-    tick();
+  function startScore(){
+    if(!rack || !world || !getMix().music || timer!==undefined || recording)return;
+    const track=mapRecording(world);
+    if(!validRecording(track,world))return;
+    const current=recording=new RecordedScore(rack,track);
+    current.start(rack.ctx.currentTime,()=>{
+      if(current!==recording)return;
+      recording=undefined;
+      // A slow fetch must not change the music selected for this table.
+      timer=window.setTimeout(()=>{
+        timer=undefined;
+        startScore();
+      },Math.min(30000,1500*2**Math.min(retry++,5)));
+    });
   }
   function silence() {
     cancelContacts();
@@ -111,6 +104,7 @@ function listen(field: HTMLElement | null) {
     }
     try {
       context ??= acquireAudio();
+      scenery.select(world,context);
       if (!rack || context.state !== "running") void context.resume().catch(() => {});
       if (!rack) {
         rack = new Instruments(context, mix);
@@ -122,14 +116,7 @@ function listen(field: HTMLElement | null) {
         rack.stop(c);
       }
       if (!mix.spells) endVolley();
-      if (!mix.music && recording) clearScore();
-      if (mix.music && !musicEnabled && score) {
-        const downbeat = score.transition(context.currentTime);
-        clearScore();
-        startScore(downbeat);
-      }
-      musicEnabled = !!mix.music;
-      if (!mix.music && !mix.ambience) clearScore();
+      if(!mix.music)clearScore();
       else startScore();
     } catch {
       // Unsupported audio hardware and blocked autoplay must leave play intact.
@@ -184,10 +171,10 @@ function listen(field: HTMLElement | null) {
       const { board, observation } = input;
       const live = !!board && !!observation?.online;
       if (input.world !== world) {
-        const downbeat = rack && score?.transition(rack.ctx.currentTime);
         clearScore();
         world = input.world;
-        startScore(downbeat);
+        scenery.select(world,context);
+        startScore();
       }
       if (online !== live) {
         online = live;
@@ -235,7 +222,7 @@ function listen(field: HTMLElement | null) {
           if (declaration) rack.recorded("combat", at, declaration.c === "combat.block" ? "block" : "ability", .32, 0);
         }
       }
-      const playing = recording ?? score;
+      const playing = recording;
       if (playing && mix.music && consecutiveMotion(old.board, board)
         && (board.view.receivedAt === undefined || now - board.view.receivedAt <= 400)) {
         const from = record(old.board.view.state.turn).seq;
@@ -248,6 +235,7 @@ function listen(field: HTMLElement | null) {
       for (const cue of choose(cues.filter(c => mix[c.bus] > 0), now)) contacts.send(cue);
     },
     dispose() {
+      field?.removeEventListener("meridian-map-foley",playScenery);
       contacts.dispose();
       document.removeEventListener("visibilitychange", visibility);
       reduced.removeEventListener("change", cancelContacts);

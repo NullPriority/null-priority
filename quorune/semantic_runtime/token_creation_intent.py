@@ -128,8 +128,12 @@ class DistributedTokenCreationIntent:
     replacement_selections: tuple[str | FrozenMap, ...] = ()
     creator_quantities: tuple[int, ...] = ()
     reward_treasure_creators: bool = False
+    exiled_power: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
+        if self.exiled_power and (len(self.exiled_power) != len(self.creators)
+                or any(type(n) is not int or n < 0 for n in self.exiled_power)):
+            raise ValueError('Exile totals must cover every creator')
         if any(type(value) is not str or not value for value in (self.actor, self.stack_ref, self.reason)):
             raise ValueError("Distributed token creation requires its resolving actor, stack, and reason")
         if type(self.instruction_pointer) is not int or self.instruction_pointer < 0:

@@ -16,11 +16,15 @@ TEMPLATE = "mobilize-controller-graveyard-creature-count-v1"
 MOBILIZE_CAPABILITY = "trigger.keyword.mobilize.fixed"
 
 
-def effect():
-    amount = PublicQueryAmountSpec(CharacteristicQuantitySpec(
+def creature_card_count():
+    return PublicQueryAmountSpec(CharacteristicQuantitySpec(
         scope=CharacteristicQuantityScope.CONTROLLER_ZONE,
         query=ObjectQuerySpec(zones=("graveyard",), types_all=("creature",), token=False),
     ))
+
+
+def effect():
+    amount = creature_card_count()
     return {
         "op": ATTACKING_TOKEN_OPERATION, "player": "$controller", "quantity": amount.to_dict(),
         "name": "Warrior Token", "characteristics": {"type_line": "Token Creature — Warrior",

@@ -50,6 +50,8 @@ def bound_reflexive_has_targets(effects):
         if uses_die_graveyard_reanimation(effect) or ROLLED_COMBAT_COUNTER_FIELD in effect:
             return True
         operation = effect.get('op')
+        if operation == 'surveil' and effect.get('surveil_return_version') == 1:
+            return True
         if operation == DEPARTURE_X_PAYMENT_OPERATION:
             return True
         if operation == DEPARTURE_X_PLAYER_DAMAGE_OPERATION:
@@ -169,6 +171,7 @@ class QueueReflexiveTriggerIntent:
     parent_stack_ref: str
     program: FrozenMap
     paid_creature: ReflexivePaidCreatureSnapshot | None = None
+    paid_energy: int | None = None
     paid_mana: int | None = None
 
     def __post_init__(self):
@@ -179,6 +182,10 @@ class QueueReflexiveTriggerIntent:
         if (self.paid_creature is not None and not isinstance(self.paid_creature, ReflexivePaidCreatureSnapshot)
                 or program.uses_paid_creature != (self.paid_creature is not None)):
             raise ValueError('Reflexive consequence and paid creature receipt do not agree')
+        if self.paid_energy is not None:
+            if (type(self.paid_energy) is not int or self.paid_energy <= 0
+                    or self.paid_mana is not None or self.paid_creature is not None):
+                raise ValueError("Malformed reflexive energy receipt")
         entrant = any(ENTRANT_X_COUNTER_MARKER in effect for effect in program.effects)
         if (entrant != (self.paid_mana is not None)
                 or entrant and (self.paid_creature is not None or type(self.paid_mana) is not int or self.paid_mana < 0)):

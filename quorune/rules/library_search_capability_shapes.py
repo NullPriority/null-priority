@@ -200,7 +200,7 @@ def fixed_counted_library_search_node_capabilities(
         from ..library_search_model import SHARED_LAND_TYPE_SEARCH_CAPABILITY
 
         return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, SHARED_LAND_TYPE_SEARCH_CAPABILITY)
-    if template.different_names:
+    if template.different_names or template.paired_land_subtypes:
         return counted_search_bound_dependencies(effects[0])
     return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID,)
 

@@ -1077,7 +1077,10 @@ class TurnStepOwner:
             card.annotations.pop("until_end_of_turn", None)
     def _finish_pending_turn_end(self, pending: dict[str, Any]) -> bool:
         """Resume the pre-cleanup state-based check after a required choice."""
-        if (pending != {"kind": _END_TURN_CLEANUP_PENDING, "schema_version": 1, "turn_sequence": self.state.turn_sequence}
+        version = pending.get("schema_version")
+        if (version not in (1, 2)
+                or (version == 2 and self.state.phase != "combat")
+                or pending != {"kind": _END_TURN_CLEANUP_PENDING, "schema_version": version, "turn_sequence": self.state.turn_sequence}
                 or type(pending["schema_version"]) is not int or type(pending["turn_sequence"]) is not int
                 or self.state.stack or self.state.priority_player is not None):
             raise StateInvariantError("The pending turn ending no longer matches the current turn")
@@ -1089,6 +1092,9 @@ class TurnStepOwner:
         self._host._clear_mana(reason="step or phase ended")
         if self.state.phase == "combat":
             self._host._finish_combat_phase()
+        if version == 2:
+            self.state.phase_index = self._phase_index_after_combat()
+            return True
         self.state.extra_combat_phases = 0
         self._clear_main_phase_combats()
         self.state.additional_beginning_phases = None
@@ -1096,8 +1102,12 @@ class TurnStepOwner:
         self.state.phase_index = TURN_STEPS.index(("ending", "cleanup"))
         return True
 
-    def end_turn_now(self, *, actor: str, reason: str, check_state_actions: bool = False) -> None:
-        """End the current turn through stack exile and cleanup."""
+    def end_turn_now(self, *, actor: str, reason: str, check_state_actions: bool = False,
+                     combat_only: bool = False) -> None:
+        """Exile the stack and resume at the requested boundary after state actions."""
+        if combat_only:
+            self.require_current_combat()
+            check_state_actions = True
         stack = tuple(self.state.stack)
         exiled_cards = [
             item.card_object_id for item in stack
@@ -1121,7 +1131,8 @@ class TurnStepOwner:
                 self._host.move_card(object_id, "exile", reason=reason, log=False, semantic_events=False)
         removed_stack = [item.ref for item in self.state.stack]
         self.state.stack.clear()
-        self.state.additional_end_steps = None
+        if not combat_only:
+            self.state.additional_end_steps = None
         if not check_state_actions:
             clear_pending_trigger_batches(self._host)
         self._host.permissions.invalidate_current()
@@ -1135,8 +1146,8 @@ class TurnStepOwner:
             self.state.main_phase_combat_schedule = None
         self._host._log(
             actor,
-            "turn.ended",
-            f"{actor} ended the turn.",
+            "combat.ended" if combat_only else "turn.ended",
+            f"{actor} ended the combat phase." if combat_only else f"{actor} ended the turn.",
             {
                 "stack_objects_exiled": removed_stack,
                 "cards_exiled": [
@@ -1150,7 +1161,8 @@ class TurnStepOwner:
         )
         if check_state_actions:
             self.state.annotations.append({
-                "kind": _END_TURN_CLEANUP_PENDING, "schema_version": 1, "turn_sequence": self.state.turn_sequence,
+                "kind": _END_TURN_CLEANUP_PENDING, "schema_version": 2 if combat_only else 1,
+                "turn_sequence": self.state.turn_sequence,
             })
         else:
             self.state.phase_index = TURN_STEPS.index(("ending", "cleanup"))

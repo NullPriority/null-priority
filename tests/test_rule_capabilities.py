@@ -512,6 +512,41 @@ class CapabilityRegistryTests(unittest.TestCase):
             )
         )
 
+    def test_match_withdrawal_reaches_ambient_and_contextual_roots(self):
+        from unittest.mock import patch
+        from quorune.card_programs import trust
+
+        profile = "commander_review"
+        root, dependency = "combat.block.flying", "combat.block.reach"
+        control = "zone.draw.library_to_hand"
+        verified = load_default_capability_registry()
+        raw = _registry_value()
+        row = next(row for row in raw["capabilities"] if row["id"] == dependency)
+        row.update(status="blocked", blockers=["withdrawal test"])
+        withdrawn = CapabilityRegistry(raw)
+
+        def match(registry, ambient, dynamic):
+            with (patch.dict(trust.FORMAT_PROFILE_CAPABILITIES, {profile: (ambient,)}),
+                  patch.dict(trust.FORMAT_INVENTORY_PINS, {profile: trust._hash([ambient])})):
+                return trust.compute_match_trust_closure(
+                    [], registry=registry, profile=profile, dynamic_capabilities=dynamic
+                )
+
+        blocker = f"status:{dependency}:blocked"
+        for ambient, dynamic in ((root, ()), (control, (root,))):
+            with self.subTest(ambient=ambient):
+                baseline = match(verified, ambient, dynamic)
+                self.assertTrue(baseline["strict_capability_ready"])
+                denied = match(withdrawn, ambient, dynamic)
+                self.assertFalse(denied["strict_capability_ready"])
+                self.assertFalse(denied["compatible_ready"])
+                self.assertIn(blocker, denied["compatibility_blockers"])
+                self.assertIn(blocker, denied["blockers"])
+                self.assertEqual(baseline, match(verified, ambient, dynamic))
+        unrelated = match(withdrawn, control, ())
+        self.assertNotIn(blocker, unrelated["blockers"])
+        self.assertIn("evidence_index:unverified", unrelated["blockers"])
+
     def test_flying_dependency_fails_closed_when_reach_is_blocked(self):
         registry = load_default_capability_registry()
         trusted = registry.closure(

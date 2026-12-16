@@ -48,7 +48,28 @@ class TurnLimitedBattlefieldPriceTests(unittest.TestCase):
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "turn-limited-prices.sqlite3"
         fixtures = ROOT / "tests/fixtures"
+        import json
+
+        # An independent opposite door keeps this price witness usable in isolation.
+        room_fixture = Path(cls.temporary.name) / "own-turn-life-price.json"
+        room_fixture.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": [{
+            "name": "Bright Hall // Dark Gallery", "layout": "split",
+            "oracle_id": "00000000-0000-4000-8000-000000762891",
+            "type_line": "Enchantment — Room // Enchantment — Room",
+            "mana_cost": "{1}{W} // {5}{B}{B}", "cmc": 9,
+            "colors": ["W", "B"], "color_identity": ["W", "B"], "keywords": [],
+            "released_at": "2026-01-01", "legalities": {"commander": "legal"},
+            "card_faces": [
+                {"name": "Bright Hall", "mana_cost": "{1}{W}", "colors": ["W"],
+                 "type_line": "Enchantment — Room", "oracle_text": "When you unlock this door, you gain 1 life."},
+                {"name": "Dark Gallery", "mana_cost": "{5}{B}{B}", "colors": ["B"],
+                 "type_line": "Enchantment — Room",
+                 "oracle_text": "Once during each of your turns, you may cast a spell from your hand by paying "
+                                "life equal to its mana value rather than paying its mana cost."},
+            ],
+        }]}), encoding="utf-8")
         build_fixture_database([
+            room_fixture,
             fixtures / "bound-effect-program-cards.json",
             fixtures / "global-alternative-cost-cards.json",
             fixtures / "turn-limited-battlefield-price-cards.json",
@@ -68,6 +89,88 @@ class TurnLimitedBattlefieldPriceTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.db.close()
         cls.temporary.cleanup()
+
+    def test_hand_life_scope_is_exact_and_preserves_other_life_selector(self):
+        from quorune.compiler.global_alternative_cost_templates import turn_limited_global_alternative_cost_handler
+        from quorune.rules.global_alternative_cost_model import GlobalAlternativeCostSpec
+
+        text = ("Once during each of your turns, you may cast a spell from your hand by paying "
+                "life equal to its mana value rather than paying its mana cost.")
+        _, descriptor, capability = turn_limited_global_alternative_cost_handler(text)
+        self.assertEqual(TURN_LIMITED_ALTERNATIVE_CAPABILITY, capability)
+        spec = GlobalAlternativeCostSpec.from_dict(descriptor["grant"])
+        self.assertTrue(spec.life_from_mana_value)
+        self.assertEqual("hand", spec.origin)
+        with self.assertRaises(ValueError):
+            GlobalAlternativeCostSpec.from_dict({**spec.to_dict(), "origin": "any"})
+        enchantment = text.replace("a spell from your hand", "an enchantment spell")
+        _, other, _ = turn_limited_global_alternative_cost_handler(enchantment)
+        self.assertEqual("any", other["grant"]["origin"])
+        self.assertNotEqual(spec.turn_limited_scope.value, other["grant"]["turn_limited_scope"])
+        for old, new in (("from your hand", "from exile"), ("a spell", "a creature spell"),
+                         ("paying life", "losing life"), ("your turns", "your opponents' turns")):
+            self.assertIsNone(turn_limited_global_alternative_cost_handler(text.replace(old, new)))
+
+    def test_hand_life_room_unlock_rollback_and_single_use(self):
+        import test_nonmodal_face_mana_value as rooms
+
+        witness = rooms.NonmodalFaceManaValueRuntimeTests
+        game = self.session(762891)
+        room = self.add(game.engine, "Bright Hall // Dark Gallery", zone="hand")
+        voice = self.add(game.engine, "Tormenting Voice", zone="hand")
+        bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
+        discard = self.add(game.engine, "Grizzly Bears", zone="hand")
+        self.assertTrue(self.binding(game, room)["strict_capability_ready"])
+        self.prepare(game, mana={"C": 6, "W": 1, "B": 2})
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        cast = next(row for row in actions if row.get("card") == room.ref and row.get("face") == "Bright Hall")
+        result = game.act("pilot:A", {"action_id": cast["id"], "pay": "auto", "reserve": {"C": 5, "B": 2}})
+        self.assertTrue(result.ok, result.summary)
+        witness.resolve_room_abilities(self, game, "pilot:A")
+        self.assertEqual(41, game.state.players["A"].life)
+        self.assertEqual([], self.grant_options(game, bolt))
+        unlock = witness.room_unlock_offer(self, game, game.state.cards[room.object_id], "Dark Gallery")
+        result = game.act("pilot:A", {"action_id": unlock["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        price, = self.grant_options(game, voice)
+        self.assertEqual(2, price["additional_life"])
+        command = {"action_id": "cast:" + voice.ref, "cost_option": price["id"],
+                   "pay": "manual", "payment": {}, "discard_cards": [discard.ref]}
+        with patch("quorune.rules.casting.commit._commit_additional_costs",
+                   side_effect=CastProposalError("failure after reserving life price")) as payment:
+            self.reject(game, command)
+            payment.assert_called_once()
+        self.assertEqual(41, game.state.players["A"].life)
+        self.cast(game, voice, {}, grant=True, discard_cards=[discard.ref])
+        self.assertEqual(39, game.state.players["A"].life)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[discard.object_id].zone)
+        self.assertEqual([], self.grant_options(game, game.state.cards[bolt.object_id]))
+        self.replay(game, load=True)
+
+    def test_hand_life_permission_excludes_command_and_off_turn(self):
+        import test_nonmodal_face_mana_value as rooms
+
+        game = self.session(762892)
+        room = self.add(game.engine, "Bright Hall // Dark Gallery", zone="hand")
+        bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
+        self.prepare(game, mana={"C": 5, "B": 2})
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        cast = next(row for row in actions if row.get("card") == room.ref and row.get("face") == "Dark Gallery")
+        result = game.act("pilot:A", {"action_id": cast["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        rooms.NonmodalFaceManaValueRuntimeTests.resolve_room_abilities(self, game, "pilot:A")
+        price, = self.grant_options(game, bolt)
+        self.assertEqual(1, price["additional_life"])
+        commander = next(c for c in game.state.cards.values() if c.zone == "command" and c.owner == "A")
+        self.assertEqual([], self.grant_options(game, commander))
+        self.advance(game, lambda state: state.state.active_player == "B" and state.state.pending_decision.kind == "priority")
+        self.priority(game, "A")
+        self.assertEqual([], self.grant_options(game, game.state.cards[bolt.object_id]))
+        self.replay(game, load=True)
 
     def test_demon_native_life_price_uses_only_the_selected_own_turn_allowance(self):
         game = self.session(761651)

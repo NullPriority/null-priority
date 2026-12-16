@@ -658,6 +658,29 @@ class CommanderPairingTests(unittest.TestCase):
                     )
                 )
 
+    def test_partial_board_pair_preserves_the_remaining_mainboard_designation(self):
+        from quorune.commander_pairing import validated_commander_counts
+
+        names = ("Thrasios, Triton Hero", "Tymna the Weaver")
+        registry = self.registry_for(*names)
+        for board_index in (0, 1):
+            with self.subTest(board_index=board_index):
+                deck = pairing_deck(*names)
+                deck.entries[1 - board_index].board = "mainboard"
+                self.assertEqual(dict.fromkeys(names, 1), validated_commander_counts(
+                    self.db, registry, deck, strict_profile="commander_review"))
+                self.assertEqual({names[1 - board_index]: 1}, validated_commander_counts(
+                    self.db, registry, deck, strict_profile="commander_review", mainboard_only=True))
+                state = initial_commander_state(
+                    self.db, {seat: deck for seat in "ABCD"}, semantics=registry,
+                    config=GameConfig(seed=903031, semantic_policy="trusted_only"),
+                )
+                for seat in "ABCD":
+                    cards = [state.cards[key] for key in state.players[seat].zones["command"]]
+                    self.assertEqual(list(names), [card.printed_name for card in cards])
+                    self.assertEqual([f"commander:{seat}:1", f"commander:{seat}:2"],
+                                     [card.commander_designation_id for card in cards])
+
     def test_partner_pair_is_designated_in_four_player_public_state_and_round_trips(self):
         cases = (
             ("Thrasios, Triton Hero", "Tymna the Weaver"),

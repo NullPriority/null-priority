@@ -48,6 +48,10 @@ def activation_cost_choice_hints(host, seat, source, ability, hint, *, selected,
 
 def activation_offer_cost_hint(host, seat, source, ability, *, selected=None):
     hint = ability.compact(source_ref=source.ref, zone=source.zone)
+    if ability.linked_exile_mana_value:
+        from ..imprint_tokens import current_price
+        if amount := current_price(host, source, ability):
+            hint["m"] = {"GENERIC": amount}
     if uses_commander_identity_life(ability):
         hint["life"] = current_commander_identity_life(host, seat, ability)
     from ..chosen_color_draw_price import current_draw_price_color

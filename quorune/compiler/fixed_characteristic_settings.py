@@ -268,6 +268,20 @@ def fixed_characteristic_setting_handler(text: str, *, source_name: str | None =
         if native.is_battlefield_source_additional_land_text(text):
             text = "This creature is a land in addition to its other types."
         parsed = fixed_public_state_parts(text, source_name=source_name)
+        if parsed is None:
+            unless = re.fullmatch(
+                rf"(?P<body>(?:This (?:creature|artifact|enchantment|permanent)|{SourceReferenceSpec(source_name).regex_pattern}) isn['’]t a creature) unless (?P<condition>you control .+ or more permanents you don['’]t own)\.?",
+                text.strip(), re.I,
+            )
+            if unless:
+                from dataclasses import replace
+                from .public_state_queries import fixed_public_state_condition
+                from ..continuous_conditions import FixedPublicStateConditionKind
+                condition = fixed_public_state_condition(unless.group('condition'), source_name=source_name)
+                if condition is None or condition.kind is not FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST:
+                    return None
+                parsed = (replace(condition, kind=FixedPublicStateConditionKind.QUERY_COUNT_AT_MOST,
+                                  amount=condition.amount - 1), unless.group('body'))
         if parsed is not None:
             source_condition, text = parsed
             if re.fullmatch(rf"(?:This (?:creature|artifact|enchantment|permanent)|{SourceReferenceSpec(source_name).regex_pattern}) isn['’]t a creature\.?", text.strip(), re.I):
@@ -280,7 +294,11 @@ def fixed_characteristic_setting_handler(text: str, *, source_name: str | None =
                     ConditionalCreatureTypeRemovalHandler().validate(descriptor)
                 except (TypeError, ValueError):
                     return None
-                return 'static-conditional-creature-type-removal-v1', descriptor, (CREATURE_TYPE_REMOVAL_CAPABILITY,)
+                from ..characteristic_fragments import nonowner_control_quantity_capabilities
+                return 'static-conditional-creature-type-removal-v1', descriptor, (
+                    CREATURE_TYPE_REMOVAL_CAPABILITY,
+                    *nonowner_control_quantity_capabilities(source_condition.quantity),
+                )
             from ..semantic_runtime.fixed_characteristic_settings import validate_setting_condition
             try:
                 validate_setting_condition(source_condition.to_dict())

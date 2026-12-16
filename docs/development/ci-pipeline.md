@@ -1295,6 +1295,51 @@ default branch. It can also be dispatched manually. It owns expensive breadth:
 Nightly failures are real regressions or assurance debt. Fix them on a focused
 branch; do not weaken the nightly budget to make a failure disappear.
 
+### Nightly rules coverage
+
+Run `python -m scripts.nightly_rules` at the repository root in the installed
+development environment with `MTG_CARD_DB` set to the prepared test database.
+The independent `rules-analysis` job runs on the schedule and manual dispatch
+above once the workflow is on the default branch. A local branch does not
+activate the schedule. Final certification requires the job to pass.
+
+The denominator is every row of the hash-pinned rule index reconciled with
+the manifest and the parsed raw source, including rules outside Commander.
+Place the exact bytes under `local/rules/` using the manifest's cached filename.
+Without that cache the command requests the manifest URL. For the retired
+August 7, 2026 source only, an HTTP 404 triggers recovery from a
+[commit-pinned archive](https://github.com/nwgarne/mtg-data/blob/1e0065d9cc88d12d8148818e925726b4d52f8512/rules/cr-raw.txt).
+The verifier restores CRLF and requires the original byte length and SHA-256
+before parsing. A corrupt local cache never falls back. Source recovery
+does not change the official-only discovery policy for new releases.
+
+Inventory accounting counts distinct matched records. Direct evidence counts
+reviewed records with successful cited tests before dependency checks. Verified
+coverage additionally requires every dependency to pass. Behavioral and
+structural cases need executable assertions and all declared scenarios.
+Definition-only records require reviewed, executable traceability. Their passes
+never enter the behavioral numerator. Unknown classifications remain global
+gaps. For every record type, unknown citations, skips, failed tests, stale
+pins, duplicate records, open blockers or dependency cycles prevent success.
+
+The separate `commander_review` assessment consumes
+`rules/profile-applicability.json`. Universal and inherited obligations apply
+always. Inherited rows name dependencies. Contextual rows activate when a
+declared capability is reachable. Outside rows require a rationale and never
+activate. Missing entries remain unknown. Independent reviewers must verify
+each entry against the pinned source, the implementation and its dependencies
+before recording the `scope_digest` for that exact entry. A digest detects
+changes and does not authenticate a reviewer. Do not automatically fill
+reviews or runtime inventory pins. Profile roots must also agree with live
+match closure. The report cannot grant game admission.
+
+Only exact 100% verified global coverage with complete profile and capability
+checks succeeds. No rounding, skipped obligations or trend exemptions apply.
+Inspect `local/nightly-rules/summary.md`, `gaps.json` and `counts.json`.
+CI uploads these on failure. Previous counts supply optional deltas only.
+If analysis cannot start, the job publishes an explicit failure artifact.
+
+
 ## Headless browser commands
 
 The public workflow is authoritative, but a focused local reproduction may be
@@ -1451,7 +1496,7 @@ Nightly uses the same manifest order, interleaved Ubuntu then Windows per
 shard, with `max-parallel: 6`. Its other browser, property, mutation, corpus,
 and security jobs can consume nine runners, so the measured peak is 15 and five
 of the public repository's 20 concurrent-job slots remain available. A final
-nightly certification requires all seven upstream job families and every one
+nightly certification requires all eight upstream job families and every one
 of the 26 OS/shard result documents.
 
 The fixed four-worker policy matches the four-vCPU standard public-repository

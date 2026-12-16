@@ -185,6 +185,9 @@ def _current_value(host: CounterStateHost, change: CounterChange) -> int:
 
 
 class _CounterAdapter:
+    def __init__(self, host):
+        self.host = host
+
     @staticmethod
     def validate_change(change: CounterChange) -> None:
         if not isinstance(change, CounterChange):
@@ -198,8 +201,11 @@ class _CounterAdapter:
     def current_value(host: CounterStateHost, change: CounterChange) -> int:
         return _current_value(host, change)
 
-    @staticmethod
-    def next_value(before: int, change: CounterChange) -> int:
+    def next_value(self, before: int, change: CounterChange) -> int:
+        if before and change.amount < 0 and change.subject_kind == 'permanent' and change.counter_name == 'stun':
+            from .semantic_runtime.counter_permissions import removal_prohibited
+            if removal_prohibited(self.host, self.host.state.cards.get(change.subject_id), change.counter_name):
+                return before
         return max(0, before + change.amount)
 
     @staticmethod
@@ -230,11 +236,10 @@ class _CounterAdapter:
     def transition_after(transition: CounterTransition) -> int:
         return transition.after
 
-    @staticmethod
-    def validate_transition(transition: CounterTransition) -> None:
+    def validate_transition(self, transition: CounterTransition) -> None:
         if not isinstance(transition, CounterTransition):
             raise CounterStateError("Counter commits require typed transitions")
-        expected_after = max(0, transition.before + transition.requested_delta)
+        expected_after = self.next_value(transition.before, _transition_as_change(transition))
         if transition.after != expected_after:
             raise CounterStateError("Counter transition arithmetic is invalid")
         if transition.applied_delta != transition.after - transition.before:
@@ -267,9 +272,6 @@ class _CounterAdapter:
                 expire_counter_bound_attack_restrictions(host.state, card, transition.counter_name)
 
 
-_COUNTER_ADAPTER = _CounterAdapter()
-
-
 def _counter_planner_error(error: ValueError) -> CounterStateError:
     if str(error) == "State plan is stale":
         return CounterStateError("Counter plan is stale")
@@ -285,7 +287,7 @@ def plan_counter_changes(
     """Validate a batch and compute every transition without mutation."""
 
     return CounterStatePlan(
-        plan_state_changes(host, changes, _COUNTER_ADAPTER)
+        plan_state_changes(host, changes, _CounterAdapter(host))
     )
 
 
@@ -309,7 +311,7 @@ def validate_counter_changes(
     if not isinstance(plan, CounterStatePlan):
         raise CounterStateError("Counter commits require a typed plan")
     try:
-        validate_state_plan(host, plan.transitions, _COUNTER_ADAPTER)
+        validate_state_plan(host, plan.transitions, _CounterAdapter(host))
     except ValueError as exc:
         if isinstance(exc, CounterStateError):
             raise
@@ -322,7 +324,7 @@ def apply_counter_changes(
 ) -> tuple[CounterTransition, ...]:
     """Apply a counter plan after the caller completed precommit validation."""
 
-    return apply_state_plan(host, plan.transitions, _COUNTER_ADAPTER)
+    return apply_state_plan(host, plan.transitions, _CounterAdapter(host))
 
 
 def commit_counter_changes(
@@ -334,7 +336,7 @@ def commit_counter_changes(
     if not isinstance(plan, CounterStatePlan):
         raise CounterStateError("Counter commits require a typed plan")
     try:
-        return commit_state_plan(host, plan.transitions, _COUNTER_ADAPTER)
+        return commit_state_plan(host, plan.transitions, _CounterAdapter(host))
     except ValueError as exc:
         if isinstance(exc, CounterStateError):
             raise

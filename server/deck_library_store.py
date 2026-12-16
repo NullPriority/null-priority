@@ -82,10 +82,12 @@ class DeckLibraryStore:
 
     def public_decks(
         self, query: str, page: int, *, bracket: int | None = None, creator: str = "", facets: bool = False,
+        commander: str = "", alphabetical: bool = False,
     ) -> dict[str, Any]:
         with self._connection() as connection:
             connection.execute("BEGIN")
-            return list_public_decks(connection, query, page, bracket=bracket, creator=creator, facets=facets)
+            return list_public_decks(connection, query, page, bracket=bracket, creator=creator, facets=facets,
+                                     commander=commander, alphabetical=alphabetical)
 
     def public_deck(
         self, deck_id: str, *, viewer_id: str | None = None, include_revisions: bool = False,

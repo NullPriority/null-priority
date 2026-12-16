@@ -15,6 +15,51 @@ from .hybrid_combat_payment import hybrid_combat_node
 from .token_entry_resolution_ordinal import token_entry_ordinal_node
 
 
+def _optional_equipment_set_node(*, node_id, line, material_line, span, capability_registry,
+                                 capability_profile, residuals):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.attachment_actions import equipment_set_effect
+    from ..rules.attachment_action_capability_shapes import equipment_set_dependencies
+    from .fixed_attachment_templates import optional_equipment_set_schema
+    from .dependency_gate import explicit_capabilities_gate
+    from .fixed_public_multi_event_bindings import _source_pair_spec
+    from .ir_model import OracleNode, append_residual
+
+    lead, _, body = material_line.partition(", ")
+    if lead.casefold() != "whenever this creature enters or attacks":
+        return None
+    target = optional_equipment_set_schema(body)
+    if target is None:
+        return None
+    binding = _source_pair_spec(pair="enters or attacks", body=body)
+    effects = ({"op": "offer_optional_effect", "player": "$controller", "effects": [equipment_set_effect()]},)
+    mechanics = ("cr-603-handling-triggered-abilities", "cr-701-3-attach", "cr-115-targets", "any-number-target-set")
+    required = equipment_set_dependencies(effects=effects, target_schema=target, mechanic_ids=mechanics)
+    if not required:
+        return None
+    gate = explicit_capabilities_gate(
+        (*binding.capabilities, *required, "trigger.event.normalized_zone_change",
+         "trigger.effect.fixed_event", "trigger.placement.apnap"),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Optional Equipment set requires its original event and complete target group",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event=binding.event, event_condition=binding.condition, effects=effects, target_schema=target,
+        template_id="optional-equipment-set-v1", lowerable=True, exact=not blocked,
+        residual_ids=blocked, mechanics=mechanics, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
+
 def _slime_counter_entry_attack_node(*, node_id, line, material_line, span, capability_registry,
                                      capability_profile, residuals):
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
@@ -153,6 +198,7 @@ def typed_observer_node(*, card_name, **source):
             or bounty_node(**source)
             or fight_block_node(**source)
             or hybrid_combat_node(**source)
+            or _optional_equipment_set_node(**source)
             or _slime_counter_entry_attack_node(**source)
             or level_up_granted_attack_node(card_name=card_name, **source)
             or token_attack_play_node(**source)

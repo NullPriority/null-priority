@@ -21,7 +21,7 @@ _COMMAND_GRAVEYARD_CAST = re.compile(
     re.IGNORECASE,
 )
 _GRANTED_ESCAPE = re.compile(
-    r"Each nonland card in your graveyard has escape\. The escape cost is equal to the card['’]s mana cost "
+    r"Each (?P<scope>nonland|enchantment) card in your graveyard has escape\. The escape cost is equal to the card['’]s mana cost "
     r"plus exile three other cards from your graveyard\."
     r"(?: \(You may cast cards from your graveyard for their escape cost\.\))?",
     re.IGNORECASE,
@@ -67,8 +67,9 @@ def turn_cast_grant_handler(text):
     material = ' '.join(text.strip().split())
     from ..rules.graveyard_three_cast import template as three_other_template
     if three_other := three_other_template(material): return three_other
-    if _GRANTED_ESCAPE.fullmatch(material):
-        return "source-granted-escape-v1", granted_escape_descriptor(), (GRANTED_ESCAPE_CAPABILITY,)
+    if match := _GRANTED_ESCAPE.fullmatch(material):
+        descriptor = granted_escape_descriptor(enchantment_only=match.group("scope").casefold() == "enchantment")
+        return "source-granted-escape-v1", descriptor, (GRANTED_ESCAPE_CAPABILITY,)
     if _GRANTED_RETRACE.fullmatch(material):
         spec = own_turn_graveyard_retrace_grant()
         return ("source-granted-own-turn-retrace-v1", {

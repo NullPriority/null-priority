@@ -7,6 +7,8 @@ except ModuleNotFoundError as exc:
     native = None
 
 _EXPECTED = {
+    "COMBAT_CAST_WINDOW_ABI": 1,
+    "GRAVEYARD_ARRIVAL_BATCH_ABI": 2,
     "STATE_BASED_ABI": 1,
     "LOCKED_EFFECTS_ABI": 1,
     "SCOPED_LAYER_CACHE_ABI": 3,
@@ -43,6 +45,7 @@ _EXPECTED = {
     "THAW_FROZEN_VALUE_ABI": 2,
     "FREEZE_RULES_VALUE_ABI": 1,
     "ABILITY_FRAGMENT_ORDER_ABI": 3,
+    "TIME_TRAVEL_ABI": 1,
 }
 if native is not None:
     incompatible = tuple(name for name, version in _EXPECTED.items() if getattr(native, name, None) != version)

@@ -33,6 +33,12 @@ def lobby_time() -> datetime:
 
 def initialize_lobby_lifecycle(connection: sqlite3.Connection) -> None:
     connection.execute("""
+        CREATE TABLE IF NOT EXISTS room_table_maps (
+            room_id TEXT PRIMARY KEY REFERENCES rooms(room_id) ON DELETE CASCADE,
+            environment TEXT NOT NULL
+        )
+    """)
+    connection.execute("""
         CREATE TABLE IF NOT EXISTS room_lobby_leases (
             room_id TEXT PRIMARY KEY REFERENCES rooms(room_id) ON DELETE CASCADE,
             expires_at TEXT NOT NULL
@@ -172,7 +178,8 @@ def removal_token(room_id: str, guest_id: str, joined_at: str, token: str | None
 
 def pending_join_requests(connection: sqlite3.Connection, room_id: str) -> list[dict]:
     rows = connection.execute("""
-        SELECT a.request_id AS id, g.display_name FROM room_guest_admission a
+        SELECT a.request_id AS id, CASE WHEN g.is_system_account THEN 'Player' ELSE g.display_name END AS display_name
+        FROM room_guest_admission a
         JOIN guest_sessions g ON g.guest_id = a.guest_id
         WHERE a.room_id = ? AND a.decision = 'pending' AND g.revoked_at IS NULL
         ORDER BY g.display_name COLLATE NOCASE, a.request_id LIMIT 40

@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 704.5 — State-based action list",
+  "cases": [
+    {
+      "rule_id": "704.5",
+      "rule_text_sha256": "50859f5708352c7b7e618dd0a2e72f83aff3aed1a05d0c37bd1546cf029da25e",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_state_based_actions_category"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The list introduction links 25 direct children to the pinned parent. Each action needs separate behavioral evidence."
+      ]
+    }
+  ]
+}

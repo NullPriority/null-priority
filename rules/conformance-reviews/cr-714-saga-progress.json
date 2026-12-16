@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
-  "family": "CR 714.3 — Saga Progress",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 715.3 — Saga Progress",
   "cases": [
     {
-      "rule_id": "714.3",
+      "rule_id": "715.3",
       "rule_text_sha256": "008d88d5a57d57ea924b044c75fbeda7e9d4f774472637fb6ad222cbbf056960",
       "classification": "definition_only",
       "status": "definition_only",
@@ -16,10 +16,10 @@
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Section heading; CR 714.3a-c define the entry and turn-based lore-counter behavior."]
+      "notes": ["Section heading; CR 715.3a-c define the entry and turn-based lore-counter behavior."]
     },
     {
-      "rule_id": "714.3a",
+      "rule_id": "715.3a",
       "rule_text_sha256": "e735cee8e82b2ac42b2a3b1143336823a1d658f3dd1526d6d15c1f5985cbe9be",
       "classification": "behavioral",
       "status": "blocked",
@@ -33,7 +33,7 @@
       "notes": ["The bounded ordinary non-Read-Ahead card form creates its lore counter as a mandatory self-replacement inside the canonical zone-change tree. Destination and quantity replacements, chooser scope, rollback, and replay are covered without claiming every way an object can acquire the Saga subtype."]
     },
     {
-      "rule_id": "714.3b",
+      "rule_id": "715.3b",
       "rule_text_sha256": "aa36981271255cba96958f8bb93426bb787b309faa93e22f95ddd98b995265eb",
       "classification": "behavioral",
       "status": "blocked",
@@ -47,7 +47,7 @@
       "notes": ["Read Ahead remains a precise material CardProgram residual and cannot enter through the ordinary Saga self-replacement path."]
     },
     {
-      "rule_id": "714.3c",
+      "rule_id": "715.3c",
       "rule_text_sha256": "32514603da0d2eb64b37b42899191f6c1ceb8d5dfac4255722962073ce3c85ba",
       "classification": "behavioral",
       "status": "blocked",

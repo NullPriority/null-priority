@@ -5,8 +5,11 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from ..errors import GameRuleError
-from ..library_search_model import DISTINCT_DRAGON_EXCLUDED_NAME_FIELD, mana_cost_search_predicate_matches
-from ..object_predicate import ObjectQuerySpec
+from ..library_search_model import (
+    DISTINCT_DRAGON_EXCLUDED_NAME_FIELD, SEARCH_SUBTYPES,
+    counted_search_colorless_qualifier, mana_cost_search_predicate_matches,
+)
+from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 from ..object_query import object_matches_query
 
 
@@ -22,8 +25,8 @@ def search_leaf_matches(row, record, query: ObjectQuerySpec, selector: Mapping[s
     if excluded_name is not None:
         from ..carddb_characteristics import library_card_rules_names
 
-        rules_names = {name.casefold().replace("’", "'") for name in library_card_rules_names(record)}
-        if excluded_name.casefold().replace("’", "'") in rules_names:
+        rules_names = {name.casefold().replace("Ã¢â‚¬â„¢", "'") for name in library_card_rules_names(record)}
+        if excluded_name.casefold().replace("Ã¢â‚¬â„¢", "'") in rules_names:
             return False
     mana_value = selector.get("mana_value")
     if mana_value is not None:
@@ -84,3 +87,36 @@ def validate_search_excluded_types(selector, zones):
     if "excluded_types" in selector and (
             tuple(zones) != ("library",) or not is_noncreature_artifact_search_selector(selector)):
         raise GameRuleError("Semantic search selector type exclusions are unsupported")
+
+
+def search_characteristic_query(
+    selector: Mapping[str, Any], zone: str, *, entry_x_search: bool,
+) -> ObjectQuerySpec:
+    validate_search_excluded_types(selector, (zone,))
+    excluded_subtypes = selector.get("excluded_subtypes", ())
+    if excluded_subtypes and (
+        not entry_x_search or not isinstance(excluded_subtypes, (list, tuple)) or tuple(excluded_subtypes) != ("human",)
+    ):
+        raise GameRuleError("The negative subtype selector requires the exact self-entry search")
+    subtypes_any = selector.get("subtypes_any", ())
+    if (
+        not isinstance(subtypes_any, (list, tuple))
+        or any(type(value) is not str or value not in SEARCH_SUBTYPES for value in subtypes_any)
+    ):
+        raise GameRuleError("Semantic search selector subtype is outside the closed vocabulary")
+    try:
+        return ObjectQuerySpec(
+            zones=(zone,),
+            types_all=tuple(selector.get("types") or ()),
+            types_any=tuple(selector.get("types_any") or ()),
+            excluded_types=tuple(selector.get("excluded_types") or ()),
+            subtypes_all=tuple(selector.get("subtypes") or ()),
+            subtypes_any=tuple(selector.get("subtypes_any") or ()),
+            excluded_subtypes=tuple(excluded_subtypes),
+            supertypes_all=tuple(selector.get("supertypes") or ()),
+            colors_all=tuple(selector.get("colors") or ()),
+            colors_any=tuple(selector.get("colors_any") or ()),
+            colorless=counted_search_colorless_qualifier(selector),
+        )
+    except (ObjectQueryError, TypeError, ValueError) as exc:
+        raise GameRuleError("Malformed semantic search selector") from exc

@@ -1,0 +1,54 @@
+"""Select a public recipient using the attacker's controller, not the chooser."""
+from ..attack_reselection import ReselectAttackIntent
+from ..replacement.immutable import FrozenMap
+from ..rules.attacking_card_entry import AttackingEntryRecipient
+from .model import (AutoContinue, ScalarChoice, SemanticChoiceCompletion,
+    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)
+from .token_destination_plans import legal_attacking_destinations
+
+
+def _recipients(query, attacker):
+    result = {}
+    for ref in legal_attacking_destinations(query, attacker.controller):
+        permanent = None if ref in query.active_seats else query.object(ref, zones=("battlefield",))
+        result[ref] = AttackingEntryRecipient(ref, permanent.logical_object_id if permanent else None)
+    return result
+
+
+def prepare_reselection(effect, context):
+    ref = effect["reselect_attack"]
+    if (set(effect) != {"op", "player", "reselect_attack"} or effect["op"] != "choose_option"
+            or effect["player"] != context.actor or context.actor != context.stack_controller):
+        raise SemanticChoiceError("Malformed attack reselection")
+    card = context.query.object(ref, zones=("battlefield",)) if ref else None
+    if card is None or not card.attacking or "creature" not in card.types:
+        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
+            auto_continue=AutoContinue(reason="The target is no longer attacking"))
+    recipients = _recipients(context.query, card)
+    values = ("decline", *recipients)
+    return SemanticChoicePreparation(request=SemanticChoiceRequest(
+        prompt="Choose what the attacking creature attacks, or decline.",
+        choice=ScalarChoice(field_name="choice", legal_values=values),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_option",
+            "options": [{"id": ref, "label": ref} for ref in values]})),
+        continuation_effect=FrozenMap({**effect, "_legal_values": values,
+            "_reselection_identity": card.logical_object_id,
+            "_recipients": {key: value.to_dict() for key, value in recipients.items()}}))
+
+
+def complete_reselection(continuation, response, query):
+    effect = continuation.effect
+    choice = response.get("choice")
+    if type(choice) is not str or choice not in effect["_legal_values"]:
+        raise SemanticChoiceError("Invalid attack recipient")
+    if choice == "decline":
+        return SemanticChoiceCompletion()
+    card = query.object(effect["reselect_attack"], zones=("battlefield",))
+    if (card is None or card.logical_object_id != effect["_reselection_identity"]
+            or not card.attacking or "creature" not in card.types):
+        raise SemanticChoiceError("Stale attacking creature")
+    recipient = AttackingEntryRecipient.from_dict(effect["_recipients"][choice])
+    if _recipients(query, card).get(choice) != recipient:
+        raise SemanticChoiceError("Stale attack recipient")
+    return SemanticChoiceCompletion(intents=(ReselectAttackIntent(
+        effect["player"], card.object_id, card.logical_object_id, recipient),))

@@ -1097,6 +1097,10 @@ def _event_runtime_coverage(binding: FixedCounterTriggerBinding, *, current_abil
 
 
 def _binding_effect_template(binding, body, *, card_name, effect_template):
+    from .room_bindings import door_excess_life_result
+
+    if door_life := door_excess_life_result(binding, body):
+        return door_life, True
     from .impulse_access_templates import upkeep_exile_type_tokens_trigger_result
     from .named_counter_bounce import optional_creature_or_arcane_source_counter
 

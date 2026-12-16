@@ -7,6 +7,30 @@ from quorune.permanent_composition import PermanentComponent, PermanentCompositi
 
 
 class PermanentCompositionTests(unittest.TestCase):
+    def test_ordinary_and_composed_transform_destinations_agree_without_mutation(self):
+        from types import SimpleNamespace
+        from quorune.characteristic_evaluation import type_parts
+        from quorune.permanent_transform import _other_face
+        from quorune.rules.composition_faces import _next_physical_face
+
+        for current, destination in (("Front", "Back"), ("Back", "Front")):
+            for target_type, permitted in (("Artifact", True), ("Creature — Wizard", True),
+                                           ("Instant", False), ("Sorcery", False)):
+                with self.subTest(current=current, target=target_type):
+                    faces = tuple({"name": side, "type_line": "Creature" if side == current else target_type}
+                                  for side in ("Front", "Back"))
+                    record = SimpleNamespace(layout="transform", faces=faces)
+                    card = SimpleNamespace(active_face=current, annotations={}, face_down=False,
+                                           is_token=False, oracle_id="fixture")
+                    host = SimpleNamespace(card_record=lambda _: record, _type_parts=type_parts,
+                                           card_db=SimpleNamespace(by_oracle_id=lambda _: record))
+                    self.assertEqual((current, destination) if permitted else None,
+                                     _other_face(host, card, day_night_instruction=False))
+                    self.assertEqual(destination if permitted else None,
+                                     _next_physical_face(host, card, is_token=False))
+                    self.assertEqual(current, card.active_face)
+                    self.assertEqual({}, card.annotations)
+
     def component(self,name,*,owner='A',token=False,commander=None):
         return PermanentComponent(Identity(name,name+'@1'),owner,token,commander)
 

@@ -46,7 +46,7 @@
       "mana_cost": "{B/G}",
       "name": "Deathrite Shaman",
       "oracle_id": "22f1a4a4-c423-4d1c-8775-0ed604a9fa51",
-      "oracle_text": "{T}: Exile target land card from a graveyard. Add one mana of any color.\n{B}, {T}: Exile target instant or sorcery card from a graveyard. Each opponent loses 2 life.\n{G}, {T}: Exile target creature card from a graveyard. You gain 2 life.",
+      "oracle_text": "{T}: Exile target land card from a graveyard. Add one mana of any color. (Activate only as an instant.)\n{B}, {T}: Exile target instant or sorcery card from a graveyard. Each opponent loses 2 life.\n{G}, {T}: Exile target creature card from a graveyard. You gain 2 life.",
       "power": "1",
       "produced_mana": [
         "B",

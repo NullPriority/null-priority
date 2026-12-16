@@ -2190,3 +2190,28 @@ class ControllerEndStepCastCountTokenTests(unittest.TestCase):
                         self.assertEqual(("A", "battlefield", "Ember Newt"), (token.controller, token.zone, token.printed_name))
                         self.assertIn("haste", game.engine._combat_keywords(token))
                     self.replay(game, load=True)
+
+
+class FewerCreaturesTests(unittest.TestCase):
+    def test_current_membership_and_departed_seat(self):
+        players = [('a', True), ('b', True), ('c', True), ('d', False), ('e', True)]
+        from quorune.native_rules import native
+        count = native.opponents_with_fewer_creatures
+        self.assertEqual(2, count('a', players, ['a', 'a', 'b', 'c', 'c']))
+        self.assertEqual(1, count('a', players, ['a', 'b', 'c', 'c']))
+        self.assertEqual(0, count('a', players, ['b', 'c', 'c']))
+
+    def test_closed_comparison(self):
+        from quorune.oracle_ir import compile_oracle_card
+        phrase = 'opponent who controls fewer creatures than you'
+        from quorune.compiler.live_battlefield_quantities import resolution_quantity
+        from dataclasses import replace
+        spec = resolution_quantity(phrase, source_name='Anonymous')
+        self.assertEqual(spec, type(spec).from_dict(spec.to_dict()))
+        with self.assertRaises(ValueError):
+            replace(spec, exclude_source=True)
+        for suffix, subject in enumerate((phrase, phrase.replace('fewer', 'no more'))):
+            record = query_amount_record(f'When this creature enters, draw a card for each {subject}.',
+                                         suffix=1238110 + suffix, type_line='Creature — Elf Druid')
+            ir = compile_oracle_card(record, capability_registry=load_default_capability_registry())
+            self.assertEqual(suffix == 0, ir.status == 'exact', ir.material_residuals)

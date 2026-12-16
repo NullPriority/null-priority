@@ -17,6 +17,47 @@ HIDEAWAY_PLAY_MECHANIC = "linked-hideaway-power-play"
 HIDEAWAY_PLAY_CAPABILITY = "zone.exile.linked_hideaway_play"
 HIDEAWAY_PLAY_TEMPLATE = "hideaway-linked-power-play-v1"
 HIDEAWAY_REQUIRED_POWER = 10
+LINKED_SPELL_CAPABILITY = "zone.exile.linked_graveyard_free_cast"
+LINKED_SPELL_PAIR = "graveyard-instant-sorcery:linked-free-casts-v1"
+LINKED_SPELL_TEMPLATE = "linked-graveyard-free-casts-v1"
+LINKED_SPELL_TEXT = "cast any number of cards exiled with this creature without paying their mana costs."
+
+
+def linked_spell_effect(player="$controller"):
+    return {"op": HIDEAWAY_PLAY_OPERATION, "schema_version": 3, "player": player,
+            "spell_pair": LINKED_SPELL_PAIR}
+
+HIDEAWAY_ATTACK_TEMPLATE = "hideaway-linked-distinct-attack-play-v1"
+HIDEAWAY_ATTACK_MECHANIC = "linked-hideaway-distinct-attack-play"
+HIDEAWAY_ATTACK_CAPABILITY = "zone.exile.linked_hideaway_distinct_attack"
+
+
+HIDEAWAY_DAMAGE_TEMPLATE = "hideaway-linked-opponent-damage-play-v1"
+HIDEAWAY_DAMAGE_MECHANIC = "linked-hideaway-opponent-damage-play"
+HIDEAWAY_DAMAGE_CAPABILITY = "zone.exile.linked_hideaway_opponent_damage"
+
+
+def hideaway_damage_effect(player="$controller"):
+    return {
+        "op": HIDEAWAY_PLAY_OPERATION, "schema_version": 3,
+        "player": player, "minimum_opponent_damage_this_turn": 7,
+    }
+
+
+def hideaway_attack_condition():
+    from .continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec, FixedPublicStateFact
+
+    return FixedPublicStateConditionSpec(
+        FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST, amount=3, schema_version=4,
+        fact=FixedPublicStateFact.CONTROLLER_DISTINCT_CREATURES_ATTACKED_THIS_TURN,
+    )
+
+
+def hideaway_attack_effect(player="$controller"):
+    return {
+        "op": HIDEAWAY_PLAY_OPERATION, "schema_version": 2,
+        "player": player, "turn_condition": hideaway_attack_condition().to_dict(),
+    }
 
 
 def hideaway_selection_effect(player="$controller"):
@@ -71,6 +112,24 @@ def hideaway_play_effect(player="$controller"):
 
 
 def validate_hideaway_play_effect(value, *, player):
+    if isinstance(value, Mapping) and "spell_pair" in value:
+        if (type(player) is not str or not player or type(value.get("schema_version")) is not int
+                or thaw_value(value) != linked_spell_effect(player)):
+            raise ValueError("Linked free casts require the original spell pair")
+        return
+    if isinstance(value, Mapping) and "minimum_opponent_damage_this_turn" in value:
+        if (type(player) is not str or not player or type(value.get("schema_version")) is not int
+                or type(value["minimum_opponent_damage_this_turn"]) is not int
+                or thaw_value(value) != hideaway_damage_effect(player)):
+            raise ValueError("Hideaway requires seven damage dealt to one opponent this turn")
+        return
+    if isinstance(value, Mapping) and "turn_condition" in value:
+        condition = value["turn_condition"]
+        if (type(player) is not str or not player or type(value.get("schema_version")) is not int
+                or not isinstance(condition, Mapping) or type(condition.get("amount")) is not int
+                or type(condition.get("schema_version")) is not int or thaw_value(value) != hideaway_attack_effect(player)):
+            raise ValueError("Hideaway play requires three distinct declared attackers this turn")
+        return
     if (type(player) is not str or not player or not isinstance(value, Mapping)
             or type(value.get("schema_version")) is not int or type(value.get("minimum_power")) is not int
             or thaw_value(value) != hideaway_play_effect(player)):

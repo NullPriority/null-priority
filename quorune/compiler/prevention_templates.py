@@ -1037,6 +1037,15 @@ def fixed_prevention_effect_template(
     """Lower one closed finite CR 615 sentence through ordered productions."""
 
     normalized = " ".join(text.strip().split())
+    if normalized.casefold() == (
+        "prevent all combat damage that would be dealt to you and planeswalkers you control this turn. "
+        "untap all attacking creatures and goad them. after this phase, there is an additional combat phase."
+    ):
+        from ..extra_combat_model import EXTRA_COMBAT_MECHANIC, protected_goad_combat_effects
+        from ..goad_instruction import GOAD_MECHANIC
+
+        return ("protected-attacker-goad-combat-v1", protected_goad_combat_effects(), None,
+                (*_rules(None), EXTRA_COMBAT_MECHANIC, GOAD_MECHANIC))
     if token_aftermath := _combat_token_aftermath(normalized):
         return token_aftermath
     targeted_source=_targeted_damage_source_prevention(normalized)

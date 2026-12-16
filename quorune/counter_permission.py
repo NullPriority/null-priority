@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from .counter_names import normalized_counter_name
 
 
+REMOVAL_PROHIBITION_CAPABILITY = 'counter.removal.prohibition.static'
 COUNTER_PROHIBITION_CAPABILITY = 'counter.placement.prohibition.static'
 ATTACHED_COUNTER_PROHIBITION_DEPENDENCIES = (
     COUNTER_PROHIBITION_CAPABILITY, 'object.reference.source_attachment_information',
@@ -63,8 +64,11 @@ class FixedCounterProhibitionSpec:
 
     def __post_init__(self):
         if (type(self.target_kind) is not str or self.target_kind not in {'player', 'permanent'}
-                or type(self.relation) is not str or self.relation not in {'any', 'you', 'opponent', 'self', 'attached'}):
+                or type(self.relation) is not str or self.relation not in {'any', 'you', 'opponent', 'self', 'attached', 'opponent_removal'}):
             raise CounterPermissionError('Unsupported counter prohibition domain')
+        if self.relation == 'opponent_removal' and (
+                self.target_kind != 'permanent' or self.types_any != () or self.counter_name != 'stun'):
+            raise CounterPermissionError('Unsupported counter removal restriction')
         if (not isinstance(self.types_any, tuple)
                 or any(type(x) is not str or x not in _PERMANENT_TYPES for x in self.types_any)
                 or len(set(self.types_any)) != len(self.types_any)):
@@ -218,6 +222,8 @@ def counter_prohibition_payload_dependencies(value, *, coverage=()):
             raise CounterPermissionError('Counter prohibition requires current source-ability scope')
         dependencies = (ATTACHED_COUNTER_PROHIBITION_DEPENDENCIES if spec.relation == 'attached'
             else (COUNTER_PROHIBITION_CAPABILITY,))
+        if spec.relation == 'opponent_removal':
+            dependencies = (COUNTER_PROHIBITION_CAPABILITY, REMOVAL_PROHIBITION_CAPABILITY)
     if value.get('op') == 'set' and value.get('field') == '_counter_permissions':
         snapshot = CounterPermissionSnapshot.from_dict(value.get('value'))
         dependencies = (ATTACHED_COUNTER_PROHIBITION_DEPENDENCIES if snapshot.schema_version == 2

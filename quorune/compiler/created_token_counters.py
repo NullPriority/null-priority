@@ -42,6 +42,15 @@ def announced_x_token_wipe_spell_compiler(fallback):
 
 
 def created_token_counter_effect_template(text,*,source_name,cast_x_available=False,forbid_public_x=False,**context):
+    from ..rules.exiled_power import TEXT, OP
+    if ' '.join(text.split()) == TEXT and not context.get('source_is_permanent'):
+        token = fixed_token_creation_effect_template('Create a 0/0 green and blue Fractal creature token.')
+        if token is None:
+            return None
+        effect = {'op': OP, 'schema_version': 1, 'controller': '$controller', 'source': '$source',
+                  'token': dict(token.effect), 'token_mechanics': list(token.mechanics)}
+        return ('exiled-power-fractals-v1', (effect,), None,
+                (CREATED_TOKEN_COUNTER_MECHANIC, *token.mechanics))
     if cast_x_available and context.get('source_is_permanent') is False:
         if wipe := _announced_x_token_wipe_template(text):
             return wipe

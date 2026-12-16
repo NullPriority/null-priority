@@ -20,7 +20,23 @@ from .face_queries import graveyard_printed_cast_price
 _PRINTED_PRICE_KINDS = frozenset({"mana", "hybrid"})
 
 
-def _current_escape_grants(host, seat):
+def _escape_scope_matches(host, card, descriptor):
+    if "required_card_type" not in descriptor:
+        return True
+    from ...characteristic_read_frames import read_characteristic_field
+    from ...native_rules import native, packed_object_query
+    from ...object_predicate import ObjectQuerySpec
+
+    physical = host.state.cards.get(card.object_id)
+    if physical is None or native is None:
+        return False
+    types, _, _ = host._type_parts(str(read_characteristic_field(host, physical, "type_line") or ""))
+    query = ObjectQuerySpec(zones=("graveyard",), types_all=(descriptor["required_card_type"],))
+    row = (physical.zone, tuple(types), (), (), (), False)
+    return bool(native.count_characteristic_matches([(row, False)], [(packed_object_query(query), None)]))
+
+
+def _current_escape_grants(host, seat, card):
     programs = {
         program.key: program
         for program in host.semantics.programs_for_event("cast.cost")
@@ -46,12 +62,13 @@ def _current_escape_grants(host, seat):
             for descriptor in program.handlers:
                 if descriptor.get("handler_id") == GRANTED_ESCAPE_HANDLER_ID:
                     spec, = registry.lower(descriptor, None)
-                    grants.append((source, key, spec))
+                    if _escape_scope_matches(host, card, descriptor):
+                        grants.append((source, key, spec))
     return tuple(grants)
 
 
 def _available_escape_grants(host, seat, card):
-    return (*_current_escape_grants(host, seat), *temporary_escape_sources(host.state, seat, card))
+    return (*_current_escape_grants(host, seat, card), *temporary_escape_sources(host.state, seat, card))
 
 
 def compiled_granted_escape_permission(host, seat, card) -> bool:

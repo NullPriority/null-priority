@@ -77,6 +77,9 @@ class PublicQuantityActivatedManaAbilitySpec:
             raise ValueError("The chosen quantity requires the exact generic-two tap activation")
         if self.output.schema_version == PAID_SACRIFICE_QUANTITY_MANA_VERSION and not _paid_sacrifice_mana_price(self.costs):
             raise ValueError("Paid mana value requires a tap and one exact selected sacrifice")
+        from .rules.opponents_attacked import OpponentsAttacked
+        if isinstance(self.output.amount, OpponentsAttacked) and self.costs.cost_text != "{T}":
+            raise ValueError("Attack mana requires the source tap cost")
         if self.output.schema_version == PUBLIC_BOARD_MANA_VERSION and self.costs.cost_text != "{T}":
             raise ValueError("Public board mana requires the exact source tap")
         if self.output.schema_version in _SOURCE_TAP_MANA_VERSIONS:
@@ -102,6 +105,9 @@ def public_quantity_mana_handler_descriptor(spec):
 
 
 def compile_public_quantity_activated_mana_ability(ability,output):
+    from .rules.opponents_attacked import OpponentsAttacked
+    if isinstance(output.amount, OpponentsAttacked) and ability.cost_text != "{T}":
+        return None
     if output.schema_version == PUBLIC_BOARD_MANA_VERSION and ability.cost_text != "{T}":
         return None
     costs = compile_mana_activation_costs(ability)

@@ -263,6 +263,18 @@ def scheduled_player_result(binding, body, *, effect_template, card_name):
              (FIXED_AFFECTED_PLAYER_SACRIFICE_MECHANIC, "sacrifice", "cr-119-life")),
             True,
         )
+    return _scheduled_upkeep_and_clause_result(binding, body, result, effect_template=effect_template, card_name=card_name)
+
+
+def _scheduled_upkeep_and_clause_result(binding, body, result, *, effect_template, card_name):
+    from .oracle_source_text import without_parenthetical_reminder
+    if (binding.active_zone == "battlefield" and binding.event.value == "step.begin" and binding.variant == "your end step" and body == binding.body
+            and without_parenthetical_reminder(body).strip().casefold() == ("each player may put two +1/+1 counters on a creature they control. "
+                                    "goad each creature that had counters put on it this way.")):
+        from ..rules.apnap_counter_attack_truce import GOAD_MODE, optional_counter_attack_truce_effect
+
+        return ("apnap-counter-goad-v1", (optional_counter_attack_truce_effect(version=2),),
+                None, (GOAD_MODE,)), True
     if binding.event.value == "step.begin" and binding.variant == "your upkeep" and body == binding.body:
         if re.fullmatch(
             r"Each player may put two \+1/\+1 counters on a creature they control\. "

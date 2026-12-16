@@ -2,7 +2,7 @@
 title: "Rules dependency queue"
 status: "generated"
 authoritative_source: "coverage/rules-dependency-queue.json"
-verified: "19707d991a444d350070b48cb6507aeee830671bc79b5dd1752a4bcd300873c6"
+verified: "3a80369643c3d4458ba99671463ee3e40b271df24ec66eeecae0779391ab35b2"
 audience: "rules, compiler, and engine contributors"
 maintenance: "generated"
 generated_source: "coverage/rules-dependency-queue.json"
@@ -11,12 +11,12 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_rules_scheduler.p
 
 # Rules dependency queue
 
-Source fingerprint: `938ec5d76611c395f6701209fc103bc07d55f80fffad0b5daf191fcd34b73f24`
+Source fingerprint: `e10b0e6389dd7b71e78e6d4ed04abf1b10a2f552289d32ba9d45c1fc58287ec8`
 
 ## Current top-level state
 
-- Pinned rules: `3309`
-- Queued rules: `2854`
+- Pinned rules: `3331`
+- Queued rules: `2875`
 - Subsystems: `21`
 - Selected subsystem: `replacement-prevention`
 - Selected batch: `counter-producer-replacement-closure`

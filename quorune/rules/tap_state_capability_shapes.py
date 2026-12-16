@@ -300,6 +300,13 @@ SOURCE_ATTACK_CONDITION = {"field": "card", "op": "eq", "value": "$source.ref"}
 
 
 def untap_runtime_dependencies(program):
+    if any(effect.get("op") == "choose_option" and effect.get("player") == "$context.player"
+           and effect.get("prompt") == "Tap, untap, or leave the target unchanged."
+           for effect in nested_effects((program.effects, program.handlers))):
+        from ..attached_defender import is_attacker_choice
+
+        if not is_attacker_choice(program):
+            raise ValueError("Attacker choice requires the direct attached-player attack")
     from .well_rested_untap import program_dependencies as granted_untap_dependencies
 
     if granted := granted_untap_dependencies(program):
@@ -571,7 +578,7 @@ def targeted_tap_state_node_capabilities(
         else None
     )
     if (
-        effect.get("player") != "$controller"
+        effect.get("player") not in ("$controller", "$context.player")
         or effect.get("prompt")
         != "Tap, untap, or leave the target unchanged."
         or not isinstance(options, (list, tuple))

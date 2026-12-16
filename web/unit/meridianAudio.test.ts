@@ -698,7 +698,7 @@ test("the shared output leaves quiet audio intact and ducks only the bed while s
   assert.equal(output(ctx), output(ctx));
   assert.equal(speakOverTable(ctx, true), bus);
   speakOverTable(ctx, false, 4);
-  assert.deepEqual(changes, [[.46, 1, .027], [1, 4, .21]]);
+  assert.deepEqual(changes, [[.25, 1, .027], [1, 4, .21]]);
   assert.equal(bus.curve[2048], 0);
   assert.equal(bus.curve[2560], .25);
   for (const x of bus.curve) assert.ok(Math.abs(x) <= .361);

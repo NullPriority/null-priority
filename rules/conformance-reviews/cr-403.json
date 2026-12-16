@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 403 — Battlefield",
   "cases": [
     {
@@ -71,12 +71,14 @@
         "TargetGroup",
         "CommanderEngine._target_candidate_rows",
         "CommanderEngine.apply_effect",
-        "Oracle IR target schemas",
-        "trusted semantic programs"
+        "quorune.targets.TargetGroup.from_mapping",
+        "quorune.engine.CommanderEngine.semantic_program_is_current_trusted",
+        "quorune.targets.target_plan"
       ],
       "executable_test_ids": [
         "tests.test_battlefield_rules.BattlefieldRuleTests.test_unqualified_effect_and_target_scope_default_to_battlefield",
-        "tests.test_targeting_v070.ExactTargetingTests.test_hidden_zones_are_rejected_by_target_schema"
+        "tests.test_targeting_v070.ExactTargetingTests.test_hidden_zones_are_rejected_by_target_schema",
+        "tests.test_bound_effect_programs.BoundEffectProgramRuntimeTests.test_trusted_target_rejects_same_controller_hand_copy_and_replays"
       ],
       "required_scenarios": [
         "positive",
@@ -92,7 +94,7 @@
       ],
       "blockers": [],
       "notes": [
-        "An omitted target zone canonically means battlefield. Destroy, sacrifice, and bounce operations enforce that ordinary scope, while discard enforces hand scope. Reviewed cross-zone programs must name the zone in their target schema or use an explicit zone-changing instruction; hidden zones cannot be introduced through the public target schema."
+        "The direct tests cover default battlefield scope and rejection of hidden-zone target schemas. The bound-program witness checks trusted action offers, rejection of a same-controller hand copy, rollback, successful resolution on the battlefield and replay."
       ]
     },
     {
@@ -178,17 +180,19 @@
       "reviewed": true,
       "implementation_components": [
         "CardDatabase",
-        "Scryfall Oracle snapshot",
-        "mechanics/contracts/battlefield.json"
+        "mechanics/contracts/battlefield.json",
+        "quorune.carddb.CardDatabase.by_oracle_id",
+        "quorune.carddb._combined_faces"
       ],
       "executable_test_ids": [
-        "tests.test_battlefield_rules.BattlefieldRuleTests.test_pinned_oracle_data_uses_battlefield_not_legacy_in_play_terms"
+        "tests.test_battlefield_rules.BattlefieldRuleTests.test_pinned_oracle_data_uses_battlefield_not_legacy_in_play_terms",
+        "tests.test_exile_rules.ExileRuleTests.test_wording_trace_rejects_incomplete_and_stale_evidence"
       ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
       "notes": [
-        "The engine consumes pinned current Oracle text rather than printed text, and the exact offline Oracle fixture contains no legacy 'in play,' 'from play,' or 'into play' rules wording. The historical aliases therefore require source/data traceability rather than a second runtime zone."
+        "The digest-bound offline subset and matching catalog identities, including faces, provide terminology evidence for battlefield wording. This trace does not claim a scan of the full bulk export."
       ]
     }
   ]

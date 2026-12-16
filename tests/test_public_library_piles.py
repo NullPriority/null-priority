@@ -42,6 +42,7 @@ class PublicLibraryPileFixture(InheritedNativeFixture):
             [
                 FIXTURES / "bound-effect-program-cards.json",
                 FIXTURES / "public-library-piles-cards.json",
+                FIXTURES / "precons-wave5-cards.json",
                 FIXTURES / "library-search-rules-cards.json",
                 FIXTURES / "entry-x-result-cards.json",
                 FIXTURES / "opening-hand-battlefield-cards.json",
@@ -253,6 +254,37 @@ class PublicLibraryPileFixture(InheritedNativeFixture):
 
 
 class PublicLibraryPilesNativeTests(PublicLibraryPileFixture, unittest.TestCase):
+    def test_sphinx_entry_public_divider_replay(self):
+        from dataclasses import replace
+
+        name = "Sphinx of Uthuun"
+        record = self.db.lookup(name, fuzzy=False)
+        for change in ("Target opponent", "Each opponent"):
+            other = replace(record, oracle_text=record.oracle_text.replace("An opponent", change))
+            self.assertNotEqual("exact", compile_oracle_card(other, capability_registry=self.registry).status)
+        game, spell, cards, hidden, private = self.scene(4043091, neighbor=True, spell_name=name)
+        self.announce(game, spell, cards, mana={"C": 5, "U": 2})
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[spell.object_id].zone)
+        self.assertEqual(1, len(game.state.stack))
+        self.assertFalse(game.state.stack[-1].targets)
+        self.assertTrue(all(game.state.cards[c.object_id].zone == "library" for c in cards))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.stage(game, "A", "choose_opponent", "opponent")
+        self.assert_public_reveal(game, cards)
+        self.assert_visible(game, cards, actor="A", seats="ABCD", hidden=hidden, private_hand=private)
+        self.submit(game, "A", opponent="D")
+        self.stage(game, "D", "divide", "piles")
+        piles = {"first": [card.ref for card in cards], "second": []}
+        self.reject(game, "A", {"action_id": "choose", "piles": piles})
+        self.submit(game, "D", piles=piles)
+        game = self.replay(game, load=True)
+        self.stage(game, "A", "choose_pile", "pile")
+        self.reject(game, "D", {"action_id": "choose", "pile": "first"})
+        self.submit(game, "A", pile="first")
+        self.assertTrue(all(game.state.cards[card.object_id].zone == "hand" for card in cards))
+        self.assertEqual("library", game.state.cards[hidden.object_id].zone)
+
     def test_actual_gifts_private_distinct_search_and_targeted_two_card_choice_replay(self):
         names = ("Plains", "Island", "Forest", "Grizzly Bears", "Mindlock Orb", "Plains")
         for count in (3, 4):

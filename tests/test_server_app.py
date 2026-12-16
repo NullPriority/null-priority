@@ -2627,7 +2627,9 @@ class ServerApplicationTests(unittest.TestCase):
         other = account("9007199254740993")
 
         def record(index, headers, *, status="complete", winner=None, draw=False):
-            room = self.client.post("/api/v1/rooms", headers=headers, json={})
+            # Historical games were created in separate rate-limit windows.
+            with patch("server.site_controls.time", return_value=1000 + 61 * index):
+                room = self.client.post("/api/v1/rooms", headers=headers, json={})
             self.assertEqual(201, room.status_code, room.text)
             game_id = f"{index:032x}"
             self._insert_community_record(room.json()["room"]["room_id"], game_id, status=status, winner=winner, draw=draw)
@@ -3638,6 +3640,36 @@ class ServerApplicationTests(unittest.TestCase):
                     self.assertEqual(provider, reopened["metadata"]["import_provider"])
                     self.assertEqual(deck["entries"], reopened["entries"])
 
+                    repeat = self.client.post("/api/v1/me/deck-editor/import", headers=auth, json={
+                        "name": "Reimport", "source_url": source + "?ref=shared",
+                    })
+                    self.assertEqual(200, repeat.status_code, repeat.text)
+                    self.assertEqual([deck_id], [item["id"] for item in repeat.json()["matches"]])
+                    self.assertEqual(provider, repeat.json()["matches"][0]["provider"])
+
+            outsiders = self.auth(self.guest("Other importer")[0])
+            response = self.client.post("/api/v1/me/deck-editor/import", headers=outsiders,
+                                        json={"name": "Other", "source_url": routes["moxfield"]})
+            self.assertNotIn("matches", response.json())
+            directory = self.client.get("/api/v1/public/decks", params={"facets": True, "commander": commander}).json()
+            self.assertIn(commander, directory["filters"]["commanders"])
+            self.assertTrue(directory["decks"])
+            self.assertTrue(all(commander in item["commanders"] for item in directory["decks"]))
+            self.assertEqual([], self.client.get("/api/v1/public/decks", params={"commander": "Krenko"}).json()["decks"])
+            room = self.client.post("/api/v1/rooms", headers=auth, json={"player_count": 2}).json()["room"]
+            path = f"/api/v1/rooms/{room['room_id']}/deck"
+            conflict = self.client.put(path, headers=auth, json={
+                "name": "Repeat", "source_url": routes["moxfield"], "review_import": True,
+            })
+            self.assertEqual(409, conflict.status_code, conflict.text)
+            detail = conflict.json()["detail"]
+            self.assertEqual("existing_deck_import", detail["code"])
+            self.assertEqual("moxfield", detail["matches"][0]["provider"])
+            used = self.client.put(path, headers=auth, json={
+                "name": "Existing", "saved_deck_id": detail["matches"][0]["id"],
+            })
+            self.assertEqual(200, used.status_code, used.text)
+
     def test_delete_saved_deck_checks_csrf_owner_and_duplicate_table_references(self):
         from quorune.deck import DeckEntry, DeckDefinition
 
@@ -3865,6 +3897,49 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual("Peer list", cleared["editor"]["deck"]["name"])
         self.assertEqual(404, self.client.get(endpoint, headers=self.auth(player)).status_code)
         self.assertEqual("Host list", self.client.get(endpoint, headers=self.auth(host)).json()["deck"]["name"])
+
+    def test_land_identity_rejection_preserves_private_room_submission(self):
+        owner, _ = self.guest("Land owner")
+        peer, _ = self.guest("Land peer")
+        created = self.client.post("/api/v1/rooms", headers=self.auth(owner), json={})
+        self.assertEqual(201, created.status_code, created.text)
+        room = created.json()
+        endpoint = f"/api/v1/rooms/{room['room']['room_id']}/deck"
+        joined = self.client.post("/api/v1/rooms/join", headers=self.auth(peer), json={
+            "invite_code": room["invite_code"], "seat": "B",
+        })
+        self.assertEqual(200, joined.status_code, joined.text)
+
+        def submit(land):
+            return self.client.put(endpoint, headers=self.auth(owner), json={
+                "name": f"Private list with {land}", "commander": "Azami, Lady of Scrolls",
+                "decklist": f"98 Island\n1 {land}\n",
+            })
+
+        def current():
+            response = self.client.get(endpoint, headers=self.auth(owner))
+            self.assertEqual(200, response.status_code, response.text)
+            self.assertIn("no-store", response.headers["cache-control"])
+            return response.json()
+
+        # A typed nonbasic and a fetch land mentioning other types are legal.
+        for land in ("Mystic Sanctuary", "Scalding Tarn"):
+            accepted = submit(land)
+            self.assertEqual(200, accepted.status_code, accepted.text)
+            self.assertEqual("legal", accepted.json()["format_legality"]["status"])
+            saved = current()
+            self.assertEqual(accepted.json()["deck"]["deck_id"], saved["source_deck_id"])
+        # Cover a basic, a dual subtype, and a second face outside the identity.
+        for land in ("Mountain", "Steam Vents", "Riverglide Pathway // Lavaglide Pathway"):
+            with self.subTest(land=land):
+                rejected = submit(land)
+                self.assertEqual(409, rejected.status_code, rejected.text)
+                self.assertIn(f"Color identity warning: {land}", rejected.text)
+                self.assertNotIn("legality_confirmation_required", rejected.text)
+                self.assertEqual(saved, current())
+                hidden = self.client.get(endpoint, headers=self.auth(peer))
+                self.assertEqual(404, hidden.status_code, hidden.text)
+                self.assertNotIn("Scalding Tarn", hidden.text)
 
     def test_deck_upload_accepts_printed_copy_limits_and_rejects_the_next_copy(self):
         player, _ = self.guest("Copy Limit Pilot")
@@ -4217,6 +4292,35 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual("Alice tab", restored_a.json()["guest"]["display_name"])
         self.assertEqual("Bob tab", restored_b.json()["guest"]["display_name"])
         self.assertEqual("Bob tab", cookie_fallback.json()["guest"]["display_name"])
+
+    def test_room_profile_must_match_the_occupied_seats_before_start(self):
+        from server.store import StoreConflict
+
+        store = self.client.app.state.runtime.store
+        for capacity, seats, expected, wrong in (
+            (2, "AB", "commander_duel", "commander_multiplayer"),
+            (4, "ACD", "commander_multiplayer", "commander_duel"),
+        ):
+            with self.subTest(seats=seats):
+                room_id, tokens = self.create_ready_room(capacity, occupied=seats)
+                with store._connection() as connection:
+                    owner = connection.execute(
+                        "SELECT owner_guest_id FROM rooms WHERE room_id = ?", (room_id,)
+                    ).fetchone()[0]
+                self.assertEqual(expected, store.start_spec(room_id, owner).profile)
+                with store._connection(write=True) as connection:
+                    connection.execute("UPDATE rooms SET format_profile = ? WHERE room_id = ?",
+                                       (wrong, room_id))
+                with self.assertRaisesRegex(StoreConflict, "profile"):
+                    store.start_spec(room_id, owner)
+                response = self.client.post(f"/api/v1/rooms/{room_id}/start",
+                                            headers=self.auth(tokens[0]), json={"first_player": "A"})
+                self.assertEqual(409, response.status_code, response.text)
+                with store._connection() as connection:
+                    row = connection.execute(
+                        "SELECT status, format_profile FROM rooms WHERE room_id = ?", (room_id,)
+                    ).fetchone()
+                self.assertEqual(("open", wrong), tuple(row))
 
     def test_two_player_room_starts_as_commander_duel(self):
         from unittest.mock import patch

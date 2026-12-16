@@ -103,9 +103,43 @@ class MonarchRuleTests(unittest.TestCase):
             ).read_text(encoding="utf-8")
         )
         self.assertEqual(
-            {"725", "725.1", "725.2", "725.3", "725.4", "725.5"},
+            {"726", "726.1", "726.2", "726.3", "726.4", "726.5"},
             set(contract["rule_references"]),
         )
+
+    def test_monarch_exile_duration_and_checkpoint(self):
+        from quorune.rules.monarch_transition import retain_monarch_exile
+
+        engine = self.session(7250910, players=3).engine
+        engine.become_monarch("B", reason="already monarch")
+        card = next(c for c in engine.state.cards.values()
+                    if c.owner == "B" and c.zone == "library" and "Creature" in engine.card_record(c).type_line)
+        card = engine.move_card(card.object_id, "exile", reason="duration fixture")
+        identity = dict(object_id=card.object_id, ref=card.ref, logical_object_id=card.logical_object_id)
+        retain_monarch_exile(engine, "A", [identity])
+        engine.become_monarch("B", reason="no change")
+        engine.become_monarch("A", reason="controller")
+        self.assertEqual("exile", card.zone)
+        saved = GameState.from_dict(engine.state.to_dict())
+        self.assertEqual(saved.monarch_exiles, engine.state.monarch_exiles)
+        engine.become_monarch("C", reason="different opponent")
+        self.assertFalse(engine.state.monarch_exiles)
+        self.assertTrue(saved.monarch_exiles)
+        returned = engine.state.cards[card.object_id]
+        self.assertEqual(("battlefield", "B"), (returned.zone, returned.controller))
+
+    def test_monarch_exile_rejects_changed_target_and_duration(self):
+        from quorune.compiler.monarch_exile import monarch_exile_pair
+        from quorune.rules.linked_exile_return_shapes import linked_exile_return_node_capabilities
+
+        _, effects, schema, mechanics = monarch_exile_pair()
+        def capabilities(pair, target):
+            return linked_exile_return_node_capabilities(
+                effects=pair, target_schema=target, mechanic_ids=mechanics)
+        self.assertIn("variant.monarch.designate", capabilities(effects, schema))
+        self.assertFalse(capabilities(effects, dict(schema, count=2)))
+        changed = dict(effects[1], spec=dict(effects[1]["spec"], timing="source_departure"))
+        self.assertFalse(capabilities((effects[0], changed), schema))
 
     def test_designation_is_public_serialized_and_unique(self):
         session = self.session(7250101, players=3)

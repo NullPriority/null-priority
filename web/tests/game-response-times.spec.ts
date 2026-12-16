@@ -168,7 +168,7 @@ test("@browser-lifecycle dashboard restricts access and compares measured and es
       case "/api/v1/admin/dashboard":
         requests++;
         if (requests === 2) return route.fulfill({status:403,json:{}});
-        return send({as_of:at,online_window_seconds:90,
+        return send({as_of:at,online_window_seconds:90,controls:{closed:false,frozen:false},
           totals:{accounts:2,online:1,active:1,paused:0,lobbies:1,completed_24h:2,aborted_24h:0},
           users:[{name:"Ellis",last_login:at,last_seen:at,online:true},{name:"Jordan",last_login:null,last_seen:null,online:false}],
           games:[{id:"livegame",format:"Commander",seats:4,status:"active",revision:30,updated_at:at,ai_seats:3}],
@@ -191,6 +191,16 @@ test("@browser-lifecycle dashboard restricts access and compares measured and es
   await page.reload();
   const monitor = page.getByRole("region",{name:"Dashboard",exact:true});
   await expect(monitor.getByText("Ellis")).toBeVisible();
+  const navigation = page.getByRole("navigation", {name:"Administration"});
+  await expect(navigation.getByRole("link", { name:"People" })).toBeVisible();
+  await expect(navigation.getByRole("link", { name:"Games" })).toHaveCount(0);
+  const controls = monitor.getByRole("region", {name:"Match controls"});
+  const pause = controls.getByRole("button", {name:"Pause all matches"});
+  await expect(pause).toBeHidden();
+  await controls.getByRole("button", {name:"Manage all matches"}).click();
+  await expect(pause).toBeVisible();
+  await controls.getByRole("button", {name:"Hide controls"}).click();
+  await expect(pause).toBeHidden();
   await monitor.getByLabel("Online only").check();
   await expect(monitor.getByText("Jordan")).toHaveCount(0);
   await expect(monitor.getByText("Estimated 700",{exact:false})).toHaveCount(0);

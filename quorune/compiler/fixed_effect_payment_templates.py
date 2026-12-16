@@ -53,7 +53,6 @@ def fixed_effect_payment_spec(text: str, *, allow_source_sacrifice: bool = False
         return FixedEffectPaymentSpec('source_sacrifice',schema_version=7,source_ref='$source.zone_object')
     compound=re.fullmatch(r'pay (?P<mana>(?:\{(?:[0-9]+|[WUBRGC])\})+) and discard a card',value,re.I)
     if compound is not None:
-        from ..object_predicate import ObjectQuerySpec
         requirements,complex_symbols=mana_cost_to_vector(compound['mana'])
         if complex_symbols or not any(requirements.values()):return None
         return FixedEffectPaymentSpec('mana_discard',schema_version=5,requirements=FrozenMap(requirements),
@@ -87,11 +86,14 @@ def fixed_effect_payment_spec(text: str, *, allow_source_sacrifice: bool = False
     clause='As an additional cost to cast this spell, '+value+'.'
     if value.casefold().startswith('discard '):
         if value.casefold()=='discard two cards':
-            from ..object_predicate import ObjectQuerySpec
             return FixedEffectPaymentSpec('discard',amount=2,predicate=ObjectQuerySpec(zones=('hand',),owner='$controller',known_to_actor=True))
         parsed=fixed_zone_change_additional_cost_template(clause)
         if parsed is None or parsed.operation!='discard_one':return None
         return FixedEffectPaymentSpec('discard',predicate=replace(parsed.predicate,owner='$controller'))
+    if value.casefold() == "sacrifice a non-demon creature":
+        return FixedEffectPaymentSpec("sacrifice", predicate=ObjectQuerySpec(
+            zones=("battlefield",), controller="$controller", types_all=("creature",),
+            excluded_subtypes=("demon",)))
     if value.casefold() == "sacrifice a creature or vehicle":
         return FixedEffectPaymentSpec("sacrifice", predicate=creature_or_vehicle_sacrifice_predicate("$controller"))
     if value.casefold().startswith('sacrifice '):
@@ -101,7 +103,6 @@ def fixed_effect_payment_spec(text: str, *, allow_source_sacrifice: bool = False
             article = 'an' if subject[0].casefold() in 'aeiou' else 'a'
             clause = f'As an additional cost to cast this spell, sacrifice {article} {subject}.'
         parsed=fixed_sacrifice_additional_cost_template(clause)
-        from ..object_predicate import ObjectQuerySpec
         if parsed is not None:predicate=ObjectQuerySpec.from_dict(parsed.descriptor['predicate'])
         else:
             zone_cost=fixed_zone_change_additional_cost_template(clause)
@@ -124,7 +125,6 @@ def _fixed_source_counter_payment(value):
 
 def _fixed_untapped_permanent_payment(value):
     from .activated_tap_costs import fixed_tap_activation_cost_choice
-    from ..object_predicate import ObjectQuerySpec
     normalized=value.casefold()
     surface,nonhuman=re.subn(r'\bnon-human (?=creatures?\b)','',normalized,count=1)
     choice=fixed_tap_activation_cost_choice(surface)
@@ -143,7 +143,6 @@ def _owned_graveyard_exile_payment(value):
     if match is None:return None
     from .fixed_numbers import fixed_number
     from .cast_cost_modifier_templates import fixed_spell_predicate
-    from ..object_predicate import ObjectQuerySpec
     amount=1 if match['count'].casefold() in {'a','an'} else fixed_number(match['count'])
     noun='card' if amount==1 else 'cards'
     cards=match['cards'].casefold()
@@ -170,7 +169,13 @@ def fixed_effect_payment_template(
     artifact = _MANDATORY_ARTIFACT.fullmatch(text.strip())
     match = artifact or _MANDATORY_DISCARD.fullmatch(text.strip())
     declined = False
-    if artifact is not None:
+    mandatory_token = re.fullmatch(
+        r"Sacrifice a non-Demon creature\. If you do, (?P<body>create a 4/3 white and black Vampire Demon creature token with flying\.)",
+        text.strip(), re.I)
+    if mandatory_token is not None:
+        match = mandatory_token
+        cost = replace(fixed_effect_payment_spec("sacrifice a non-Demon creature"), schema_version=22)
+    elif artifact is not None:
         if source_is_permanent is not True:
             return None
         cost = FixedEffectPaymentSpec(
@@ -190,6 +195,13 @@ def fixed_effect_payment_template(
                 return None
             declined = True
         cost = fixed_effect_payment_spec(match["cost"], allow_source_sacrifice=True, allow_hybrid_mana=not declined)
+        if cost is None and not declined:
+            from _quorune_rules_native import FixedEffectPaymentModel
+
+            mixed = FixedEffectPaymentModel.optional_mixed_price(match["cost"], match["body"])
+            if mixed is not None:
+                requirements, _ = mana_cost_to_vector(mixed)
+                cost = FixedEffectPaymentSpec("mana_life", schema_version=21, requirements=FrozenMap(requirements))
         if cost is None and not declined:
             returned = controlled_return_scope(match["cost"], source_is_permanent=source_is_permanent)
             if returned is not None and (returned.minimum, returned.maximum) == (1, 1):

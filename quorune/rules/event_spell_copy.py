@@ -104,6 +104,9 @@ def pin_event_spell_copy_departure(host,target):
         from .cast_spell_color_counters import pin_departing_spell_colors
 
         pin_departing_spell_colors(host, target)
+        from .spell_cast_events import pin_departing_shortfall
+
+        pin_departing_shortfall(host, target)
     if target.kind == "triggered_ability":
         decode, capture, field = _ability_copy_reader(TRIGGER_COPY_SOURCE_VERSION)
     elif target.kind == "activated_ability":

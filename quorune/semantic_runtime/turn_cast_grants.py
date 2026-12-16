@@ -29,7 +29,7 @@ class GrantedEscapeHandler:
     capability_dependencies: tuple[str, ...] = (GRANTED_ESCAPE_CAPABILITY,)
 
     def validate(self, descriptor):
-        expected = granted_escape_descriptor()
+        expected = granted_escape_descriptor(enchantment_only="required_card_type" in descriptor)
         exact_fields(descriptor, set(expected), field="Source-granted Escape")
         if (descriptor != expected or type(descriptor["schema_version"]) is not int
                 or descriptor["requires_complete_card_program"] is not True

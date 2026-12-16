@@ -457,6 +457,8 @@ class ClaimJumperNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / 'bound-effect-program-cards.json',
             fixtures / 'dealt-damage-recipient-cards.json',
             Path(environ.get('QUORUNE_CLAIM_JUMPER_TEST_FIXTURE', fixtures / 'claim-jumper-cards.json')),
+            fixtures / 'precons-finish-cards.json',
+            fixtures / 'ability-label-composition-cards.json',
         ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -499,6 +501,84 @@ class ClaimJumperNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(['pilot:A'], list(game.pending_principals()))
         result = game.act('pilot:A', {'action_id': 'choose', 'search_cards': [ref] if ref else []})
         self.assertTrue(result.ok, result.summary)
+
+    def test_combat_return_dependency_withdrawal(self):
+        from quorune.rules.combat_return_search import CAPABILITY
+        self.assert_requires_capability('ac8cf699-f67b-44da-bb79-eb95cfc0026d', CAPABILITY)
+
+    def test_combat_return_shape_and_compiler_mutation(self):
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.combat_return_search import CAPABILITY, FIELD, program_dependencies
+
+        card = self.db.lookup("Cartographer's Hawk")
+        result = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual('exact', result.status, result.material_residuals)
+        node, = (n for n in result.faces[0].nodes if CAPABILITY in n.capability_dependencies)
+        self.assertEqual(1, len(node.effects))
+        self.assertIn('fixed-event-player-result', node.mechanics)
+        self.assertNotIn('closed-effect-program', node.mechanics)
+        fields = dict(event=node.event, active_zone=node.active_zone, event_condition=node.event_condition,
+                      target_schema=None, cost_schema=None, handlers=(), effects=node.effects,
+                      trigger_limit=None, coverage=node.runtime_coverage,
+                      capability_dependencies=node.capability_dependencies)
+        self.assertIn(CAPABILITY, program_dependencies(SimpleNamespace(**fields)))
+        for change in ({'effects': ({**node.effects[0], FIELD: True},)}, {'event_condition': None},
+                       {'event': 'damage.dealt'}, {'effects': ({'op': 'bounce', 'card': '$source.zone_object'},)}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                program_dependencies(SimpleNamespace(**{**fields, **change}))
+        for text in (card.oracle_text.replace('more lands', 'fewer lands'),
+                     card.oracle_text.replace('Plains card', 'basic Plains card')):
+            altered = compile_oracle_card(replace(card, oracle_text=text), capability_registry=self.registry, capability_profile="commander_review")
+            self.assertFalse(any(CAPABILITY in n.capability_dependencies for f in altered.faces for n in f.nodes))
+        with patch('quorune.rules.combat_return_search.source_return_search_node', return_value=None):
+            self.assertNotEqual('exact', compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review").status)
+
+    def test_combat_source_return_optional_plains(self):
+        for index, mode in enumerate(('search', 'tie', 'departed', 'decline', 'catch_up')):
+            with self.subTest(mode=mode):
+                game, _, plains, other = self.scene(70123621 + index, opponents=(3 if mode == 'tie' else 4, 6, 3))
+                source = self.add(game.engine, "Cartographer's Hawk")
+                self.assert_closed(game, source)
+                source.acquired_control_turn_count = -1
+                bounce = self.add(game.engine, 'Boomerang', seat='C', zone='hand')
+                for index_island in range(2):
+                    self.add(game.engine, 'Island', seat='C', ref=f'blue-{index_island}')
+                self.prepare(game, mana={})
+                self.assertIn('flying', game.engine._combat_keywords(source))
+                self.checkpoint(game)
+                before = self.search_events(game)
+                self.attack(game, [(source, 'B')])
+                self.until(game, lambda current: bool(current.state.stack) or current.state.phase == 'postcombat_main')
+                if mode == 'tie':
+                    self.assertFalse(game.state.stack)
+                    self.assertEqual('battlefield', game.state.cards[source.object_id].zone)
+                else:
+                    self.assertEqual(1, self.trigger_count(game, source))
+                    if mode in ('departed', 'catch_up'):
+                        self.cast_for(game, 'C', bounce, [source.ref if mode == 'departed' else 'land-B-0'])
+                        self.resolve_top(game)
+                    if mode == 'departed':
+                        self.assertIsNone(self.resolve(game))
+                    else:
+                        self.optional(game, accept=mode != 'decline')
+                        self.assertEqual('hand', game.state.cards[source.object_id].zone)
+                        if mode != 'decline':
+                            state = authoritative_state_hash(game.state)
+                            for seat, ref in (('C', plains.ref), ('A', other.ref)):
+                                self.assertFalse(game.act('pilot:' + seat, {'action_id': 'choose', 'search_cards': [ref]}).ok)
+                                self.assertEqual(state, authoritative_state_hash(game.state))
+                            for seat in 'BCD':
+                                packet = json.dumps(game.packet('pilot:' + seat, full=True))
+                                self.assertNotIn(plains.ref, packet)
+                                self.assertNotIn(other.ref, packet)
+                            game = self.replay(game, load=True)
+                            self.search(game, ref=plains.ref)
+                            land = game.state.cards[plains.object_id]
+                            self.assertEqual(('battlefield', True), (land.zone, land.tapped))
+                            before += ['library.search', 'library.shuffle']
+                    self.assertEqual('hand', game.state.cards[source.object_id].zone)
+                self.assertEqual(before, self.search_events(game))
+                self.replay(game, load=True)
 
     def test_actual_claim_jumper_two_private_plains_searches_and_one_terminal_shuffle(self):
         game, source, plains, other = self.scene(70123101)

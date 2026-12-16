@@ -8,6 +8,7 @@ function Privacy() {
   return <>
     <h3>Accounts and activity</h3>
     <p>Even as a guest, you have a server ID and a display name. Other players can see your name and online status.
+      New player profiles appear in search by default. Your public profile includes your level and recorded activity. You can turn off discovery in Your profile.
       If you sign in through Discord, we receive your Discord ID and profile name to link your account.
       Administrators can see your last login and last activity to monitor service use.</p>
     <h3>Cookies and browser storage</h3>

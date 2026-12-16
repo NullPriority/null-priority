@@ -34,6 +34,7 @@ class ExternalEntryCounterTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'external-entry-counters.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-protection-cards.json',
+            ROOT/'tests/fixtures/precons-wave4-cards.json',
             ROOT/'tests/fixtures/external-entry-counter-cards.json',ROOT/'tests/fixtures/counter-replacement-cards.json',
             ROOT/'tests/fixtures/entry-copy-cards.json',ROOT/'tests/fixtures/classic-flash-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
@@ -53,6 +54,30 @@ class ExternalEntryCounterTests(unittest.TestCase):
             result=session.act(session.pending_principals()[0],{'action_id':'choose','replacement':options[0]['id']});self.assertTrue(result.ok,result.summary)
             decision=self.resolve(session)
         return session
+
+    def test_graveyard_human_entry_cumulative_and_foreign_sources(self):
+        self._graveyard_entry("Generic Bound Body", {"W": 1}, 2)
+
+    def test_graveyard_human_entry_excludes_nonhumans(self):
+        self._graveyard_entry("Serra Angel", {"W": 2, "C": 3}, 0)
+
+    def _graveyard_entry(self, name, mana, expected):
+        session = self.session(61412091 + expected)
+        for ref, seat, zone in (
+            ("first", "A", "graveyard"), ("second", "A", "graveyard"),
+            ("foreign", "B", "graveyard"), ("living", "A", "battlefield"),
+        ):
+            source = self.add(session.engine, "Dearly Departed", seat=seat, zone=zone, ref=ref)
+            self.assertTrue(self.binding(session, source)["strict_capability_ready"])
+        entrant = self.add(session.engine, name, zone="hand", ref="entrant")
+        self.prepare(session, mana=mana)
+        self.checkpoint(session)
+        self.offered_cast(session, entrant, mana)
+        session = self.finish_entry(session)
+        permanent = session.state.cards[entrant.object_id]
+        self.assertEqual("battlefield", permanent.zone)
+        self.assertEqual(expected, permanent.counters.get("+1/+1", 0))
+        self.replay(session, load=True)
 
     def _resolve_giada_angel_entry(self, seed):
         session = self.session(seed)

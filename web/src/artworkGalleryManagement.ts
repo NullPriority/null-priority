@@ -50,6 +50,19 @@ export function templateImage(id: string, published?: string | null) {
   return published ? publicTemplatesPath + "/" + id + "/" + published + ".png?preview=true" : artworkGalleryImage(id);
 }
 
+// A missing or interrupted published thumbnail must not blank a working local example.
+export function useTemplatePreviews() {
+  const [failed, setFailed] = useState<Set<string>>(() => new Set());
+  return (id: string, published?: string | null, thumbnail = true) => {
+    const remote = published && templateImage(id, published);
+    const url = remote && !failed.has(remote) ? remote + (thumbnail ? "&thumbnail=true" : "") : artworkGalleryImage(id);
+    return {
+      url,
+      onError: remote && !failed.has(remote) ? () => setFailed(previous => new Set(previous).add(remote)) : undefined,
+    };
+  };
+}
+
 export function customizeArtworkTemplate(preset: typeof selectableArtworkRecipes[number], row?: ManagedTemplate) {
   const settings = row?.settings;
   if (!settings) return preset;

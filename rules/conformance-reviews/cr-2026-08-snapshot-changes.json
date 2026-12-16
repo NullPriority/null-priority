@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "August 2026 changed state and designation rules",
   "cases": [
     {
@@ -64,18 +64,18 @@
       "rule_id": "704.5z",
       "rule_text_sha256": "e9405e22f5ec24dfb27b0c4086375076c55720aeab1bec641dda537c68bc1e0f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": ["quorune.state_based_actions.evaluate_permanent_state_based_actions", "quorune.state_based_actions._native_state_based_batch", "rust/rules-runtime/src/state_based.rs", "quorune.state_based_execution.prepare_state_based_pass", "quorune.state_based_execution.commit_state_based_zone_and_attachment_changes"],
+      "executable_test_ids": ["tests.test_predefined_roles.PredefinedRoleNativeTests.test_original_royal_creation_orders_doubled_roles_before_state_based_uniqueness", "tests.test_predefined_roles.PredefinedRoleNativeTests.test_wicked_replaced_role_loses_each_opponents_life_with_lki_and_replay", "tests.test_state_based_actions.StateBasedActionEngineTests.test_superseded_role_uses_owner_graveyard_and_groups_by_controller", "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_native_role_selection_without_fallback", "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_python_role_selection", "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_role_rule_keeps_latest_per_controller_and_attachment", "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_role_rule_requires_complete_controller_and_ordered_timestamp_facts"],
       "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": [],
-      "blockers": ["Role uniqueness and timestamp ordering have no state-based-action owner"],
-      "notes": ["This text moved from former CR 704.5y; no prior passing trust existed to preserve."]
+      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "blockers": [],
+      "notes": ["Native and Python selection compare out-of-order timestamps, attachment and controller. Execution routes the superseded Role to its owner. Replacement triggers use last known information in replay."]
     },
     {
-      "rule_id": "722.3a",
+      "rule_id": "723.3a",
       "rule_text_sha256": "dc4b092335050f9cb2c06b441ab5d1d3588b13f90a377ff3c9738ff48e626935",
       "classification": "behavioral",
       "status": "blocked",

@@ -229,6 +229,15 @@ def _source_entry_opening_results(body):
     from ..rules.relative_exile_protection import relative_exile_protection_entry_template
     from .main_phase_combats import own_main_combat_after_entry_untap_template
 
+    if " ".join(body.split()).casefold() == (
+        "you may draw cards equal to its power. if you do, discard two cards."
+    ):
+        from ..rules.variable_private_draw import power_offer
+        from .fixed_controller_effect_sequences import fixed_controller_effect_clause
+        from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC
+        discard, mechanics = fixed_controller_effect_clause("discard two cards.")
+        return ("optional-source-power-draw-discard-v1", (power_offer(discard),), None,
+                (FIXED_OPTIONAL_EFFECT_MECHANIC, "cr-121-drawing-a-card", *mechanics), None)
     if stats := other_creature_stats(body, entry=True):
         return (*stats, None)
     if combat := own_main_combat_after_entry_untap_template(body):
@@ -260,6 +269,9 @@ def _source_entry_opening_results(body):
 
 def _departure_mana_or_damage_result(body, event_phrase):
     if event_phrase == "dies":
+        from ..rules.graveyard_draw_loss import death_result
+        if result := death_result(body):
+            return (*result, None)
         from .fixed_resolution_mana import retained_event_mana_result
 
         if mana := retained_event_mana_result(body, "creature.dies.self", None):
@@ -284,6 +296,18 @@ def _departure_mana_or_damage_result(body, event_phrase):
 
 
 def _entry_cast_guard(body):
+    if " ".join(body.casefold().split()) == (
+        "if you cast it from your hand and there are five or more other creatures "
+        "on the battlefield, destroy all other creatures."
+    ):
+        from ..rules.qualified_destruction import OTHER_CREATURES_SET, SOURCE_INCARNATION_EXCLUSION_FIELD
+        from ..source_entry_cast_information import source_entry_cast_condition as cast_condition
+
+        condition = {**cast_condition(origin="hand"), "minimum_other_creatures": 5}
+        effect = {"op": "destroy_all", "source": "$source.zone_object",
+                  "set": OTHER_CREATURES_SET.to_dict(), SOURCE_INCARNATION_EXCLUSION_FIELD: 1}
+        mechanics = _entry_condition_mechanics(("destroy", "destroy-fixed-set"), condition)
+        return body, condition, ("hand-entry-other-creatures-destruction-v1", (effect,), None, mechanics, condition)
     from ..source_entry_cast_information import source_entry_cast_condition, SOURCE_ENTRY_CAST_MECHANIC
     condition = None
     paid = re.fullmatch(r"if \{([WUBRGC])\} was spent to cast it, (.+)", body.strip(), re.I)
@@ -322,6 +346,24 @@ def _entry_condition_mechanics(mechanics, condition):
 
 def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_template):
     if event_phrase == "enters":
+        from _quorune_rules_native import native_surveil_return_body
+        from ..semantic_choices.energy_entry import PREFIX, TAILS, instruction
+
+        # Material Oracle lines can already have lost parenthetical reminders.
+        normalized = " ".join(body.split()).casefold().replace("{e} .", "{e}.")
+        for prefix in (PREFIX, "you get {e}{e}. then "):
+            if normalized.startswith(prefix) and (mode := TAILS.get(normalized[len(prefix):])):
+                from .counter_placement_templates import fixed_player_counter_placement_effect_template
+                from ..fixed_effect_payment import FIXED_EFFECT_PAYMENT_MECHANIC
+
+                gain = fixed_player_counter_placement_effect_template("You get {E}{E}.")
+                if gain is not None:
+                    return ("fixed-payment-mandatory-prefix-v2", (*gain.effects, instruction(mode)), None,
+                            ("fixed-effect-clause-sequence", *gain.mechanics, FIXED_EFFECT_PAYMENT_MECHANIC), None)
+
+        if native_surveil_return_body(" ".join(body.split())):
+            from ..rules.surveil_reflexive import compiled
+            return (*compiled(), None)
         body = re.sub(r"^(?:he|she) (?=deals damage equal to )", "it ", body, flags=re.I)
     if event_phrase == "enters" and (entry := _source_entry_opening_results(body)):
         return entry
@@ -366,6 +408,15 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
     if event_phrase == "dies" and (death := _source_death_result(
             body, card_name=card_name, effect_template=effect_template)) is not None:
         return death
+    return _conditional_source_zone_effect(
+        body,
+        card_name=card_name,
+        event_phrase=event_phrase,
+        effect_template=effect_template,
+    )
+
+
+def _conditional_source_zone_effect(body,*,card_name,event_phrase,effect_template):
     from .scalar_effect_amounts import source_scalar_effect_amount_template
     condition = None
     if event_phrase == "enters":
@@ -415,6 +466,9 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
                             or next_turn_attack_payment_template(body, card_name=card_name))
             if entry_result is not None:
                 return (*entry_result, None)
+        from .manifest_templates import manifest_aura_entry_template
+        if condition is None and (aura := manifest_aura_entry_template(body)) is not None:
+            return (*aura, None)
         if condition is None and (attachment := manifest_equipment_entry_template(body)) is not None:
             return (*attachment, None)
         from .suspect_templates import normalize_entering_source_suspect
@@ -422,6 +476,11 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
         if condition is None:
             from .mill_templates import entry_mill_land_reflexive_template
             from .token_creation_reflexive_templates import token_creation_reflexive_template
+            from .public_library_pile_templates import public_library_piles_template
+
+            piles = public_library_piles_template(body)
+            if piles is not None and piles[1][0].get("opponent_role") == "divider":
+                return (*piles, None)
 
             reflexive_creation = entry_mill_land_reflexive_template(body) or token_creation_reflexive_template(
                 body, compile_effect=lambda clause: effect_template(clause, card_name=card_name),

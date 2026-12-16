@@ -296,6 +296,13 @@ def _derived_characteristic_capabilities(
             *dependencies, DERIVED_CHARACTERISTIC_CAPABILITY, DECLARED_AMOUNT_CAPABILITY,
             *object_query_capabilities(selection),
         }))
+    if selection == "$source.zone_object" and target_schema is None:
+        if spec.quantity == "greatest_owned_commander_mana_value":
+            from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
+            return tuple(sorted({*dependencies, DERIVED_CHARACTERISTIC_CAPABILITY,
+                                 "continuous.resolution.commander_max_animation",
+                                 *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Reach"]})) if "reach" in mechanics else ()
+        return tuple(sorted({*dependencies, DERIVED_CHARACTERISTIC_CAPABILITY, DECLARED_AMOUNT_CAPABILITY}))
     if selection != "$target.0" or "cr-115-targets" not in mechanics:
         return ()
     if is_next_turn_artifact_animation(effect):
@@ -540,6 +547,31 @@ def validate_derived_characteristic_program(program) -> tuple[str, ...]:
                 or thaw_value(ability.target_schema) != thaw_value(program.target_schema)):
             raise ValueError("Next-turn artifact animation lost its catalog or optional target")
     spec, _selection = fixed_resolution_characteristic_instruction(program.effects[0])
+    if _selection == "$source.zone_object":
+        from ..compiler.activated_costs import activated_ability_cost
+        from ..replacement.immutable import FrozenMap
+        from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+
+        abilities = activated_abilities_from_descriptors(program.handlers)
+        if ((program.event, program.active_zone) != ("activate", "battlefield")
+                or program.target_schema is not None or program.event_condition is not None
+                or len(program.handlers) != 1 or len(abilities) != 1):
+            raise ValueError("Derived land form requires one untargeted battlefield activation")
+        ability, = abilities
+        commander = spec.quantity == "greatest_owned_commander_mana_value"
+        if (ability.builtin_semantic_key != program.key or program.ability_id != f"ability:{ability.ability_id}"
+                or ability.mana_ability or ability.tap_source or ability.sorcery_speed or ability.uncompiled_costs
+                or ability.activation_conditions or ability.generic_reduction_per_legendary_creature
+                or ability.zones != ("battlefield",) or ability.target_schema is not None
+                or ability.cost_text != ("{3}" if commander else "{X}{G}")
+                or ability.announced_x_minimum != (0 if commander else 1)
+                or ability.announced_x_symbols != (None if commander else 1)
+                or FrozenMap(activated_ability_cost(ability)) != FrozenMap(program.cost_schema or {})):
+            raise ValueError("Derived land form lost its original activation or mana price")
+        if not commander:
+            from .announced_ability_copies import program_dependencies
+            program_dependencies(program)
+        return owners
     if spec.is_base_only and (
         program.active_zone != "stack" or program.handlers or program.event_condition is not None
         or program.cost_schema is not None

@@ -69,7 +69,7 @@ function AiResults({ overview, models }: { overview: HistoryOverview; models: Mo
   </>;
 }
 
-export function AiMatchHistory({ onGame }: { onGame: (gameId: string, roomId?: string) => void }) {
+export function AiMatchHistory({ onGame, compact = false }: { compact?: boolean; onGame: (gameId: string, roomId?: string) => void }) {
   const [view, setView] = useState<HistoryView>();
   const [format, setFormat] = useState("");
   const [page, setPage] = useState(1);
@@ -129,8 +129,9 @@ export function AiMatchHistory({ onGame }: { onGame: (gameId: string, roomId?: s
     {problem && <p role="alert">{problem}</p>}
     {!history && !problem && <p role="status">Loading AI games…</p>}
     {history && <>
-      <AiResults overview={history.overview} models={history.models} />
-      <h3>Match history</h3>
+      {compact ? <details className="np-models"><summary>Results by model</summary>
+        <AiResults overview={history.overview} models={history.models} />
+      </details> : <><AiResults overview={history.overview} models={history.models} /><h3>Match history</h3></>}
       {history.matches.length === 0 ? <p>No recorded Codex matches to show.</p> :
         <ul className="community-table-list">
           {history.matches.map((game) => <li key={game.game_id}>

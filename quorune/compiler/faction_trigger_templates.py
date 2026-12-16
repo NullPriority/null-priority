@@ -43,6 +43,16 @@ def _clan_label(line):
 def faction_face_ability_compiler(fallback, *, material_rows, card_types):
     """Bind faction branches only where their whole entry choice is present."""
     source = tuple(" ".join(row[0].casefold().split()) for row in material_rows)
+    if "creature" in card_types and source and source[0].startswith("as this creature enters, choose believe "):
+        from _quorune_rules_native import native_matches_believe_doubt_pair
+
+        if native_matches_believe_doubt_pair(source):
+            from ..entry_designations import BELIEVE_DOUBT_FACTIONS
+            from ..rules.believe_doubt import COVERAGE, branch
+            from .khans_dragons_faction import paired_trigger_compiler
+
+            choices = dict(zip(source[1:], BELIEVE_DOUBT_FACTIONS, strict=True))
+            return paired_trigger_compiler(fallback, choices, branch, COVERAGE)
     if "enchantment" in card_types:
         from .khans_dragons_faction import khans_dragons_face_compiler
 

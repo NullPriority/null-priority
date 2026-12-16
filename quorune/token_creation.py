@@ -19,6 +19,7 @@ from .aura import (
     prepare_aura_entry,
 )
 from .card_overrides import normalize_game_record_v3_runtime_handler
+from .runtime_alias import lookup_runtime_alias
 from .model import CardInstance
 from .token_creation_identity import (
     TokenCreationError, token_copy_snapshot, _copied_token_identity,
@@ -432,10 +433,8 @@ def _creation_type_line(
         return str(host._copyable_characteristics(source).get("type_line") or "")
     if type_line := str(dict(characteristics or {}).get("type_line") or ""):
         return type_line
-    try:
-        return host.card_db.lookup(name, prefer_deck_cards=False).type_line
-    except KeyError:
-        return ""
+    record = lookup_runtime_alias(host.card_db, name)
+    return record.type_line if record is not None else ""
 
 
 def _seal_creation_type_lines(host, controller, token_specs, effects, created_types, created_subtypes):
@@ -1019,7 +1018,11 @@ def _create_token_specs(
     ],
     copied_aura_selections: Sequence[CopiedAuraTokenSelection] | None = None,
     token_cleanup: CreatedTokenCleanupPlan | None = None,
+    post_entry_haste_source: "ResolutionEffectSource | None" = None,
+    post_entry_haste_zone_object: bool = False,
 ) -> list[str]:
+    if post_entry_haste_zone_object and (post_entry_haste_source is None or token_cleanup is None):
+        raise TokenCreationError("Persistent token haste requires its source and cleanup")
     if token_cleanup is not None:
         token_cleanup = capture_created_token_cleanup(host, token_cleanup, controller=controller)
     replacement_effects = _token_replacement_effects(
@@ -1047,6 +1050,8 @@ def _create_token_specs(
         base_quantity=base_quantity,
         reason=reason,
         copied_aura_selections=copied_aura_selections, token_cleanup=token_cleanup,
+        post_entry_haste_source=post_entry_haste_source,
+        post_entry_haste_zone_object=post_entry_haste_zone_object,
     )
 
 

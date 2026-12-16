@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 508 — Declare Attackers Step",
   "cases": [
     {
@@ -20,7 +20,7 @@
     },
     {
       "rule_id": "508.1",
-      "rule_text_sha256": "250d861db92a8a71374026c35fccaad0ec1aee0b01b14d4721a8e0d28eff2eee",
+      "rule_text_sha256": "b80f6b4ac6142c40561ec74eee4bad5cec66b9ab912f8d9fb9a25d3a59a2de9d",
       "classification": "behavioral",
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",

@@ -228,7 +228,7 @@ def apply_copy_batch(host: Any, effect: Mapping[str, Any], *, actor: str, reason
         models = _copy_batch_models(host, item, actor, spec)
         if not models:
             return []
-        if spec.kind is TokenCopyBatchKind.ANNOUNCED_HASTY_COPIES:
+        if spec.kind in (TokenCopyBatchKind.ANNOUNCED_HASTY_COPIES, TokenCopyBatchKind.BOUNDED_OPPOSING_COPIES):
             from .created_token_cleanup import CreatedTokenCleanupPlan
             from .created_token_cleanup_model import CreatedTokenCleanupSpec
             from .semantic_runtime.context import SemanticSourceContext
@@ -236,11 +236,17 @@ def apply_copy_batch(host: Any, effect: Mapping[str, Any], *, actor: str, reason
             cleanup = CreatedTokenCleanupPlan(CreatedTokenCleanupSpec("exile", "next_end_step"),
                                               SemanticSourceContext(**dict(source)))
         tokens, card_types, subtypes, sources = _prepare_copy_batch(host, actor, models, spec.exception, quantity=copies_per_model)
+    haste_source = None
+    if spec.kind is TokenCopyBatchKind.BOUNDED_OPPOSING_COPIES:
+        from .continuous_effect_state import ResolutionEffectSource
+
+        haste_source = ResolutionEffectSource(**dict(source))
     created = _create_token_specs(
         host, actor, token_specs=tokens, created_types=card_types, created_subtypes=subtypes,
         replacement_sources=sources, base_name="", base_quantity=len(tokens) * copies_per_model, reason=reason,
         replacement_selections=tuple(effect.get("_replacement_selections") or ()),
         copied_aura_selections=copied_aura_token_selections(item), token_cleanup=cleanup,
+        post_entry_haste_source=haste_source, post_entry_haste_zone_object=haste_source is not None,
     )
     clear_copied_aura_token_selections(item)
     return created

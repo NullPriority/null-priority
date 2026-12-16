@@ -178,7 +178,7 @@ def _affected_card(row: dict[str, Any]) -> dict[str, Any] | None:
         reasons = ["This format still needs a verified rules entry for this card"]
     else:
         return None
-    return {"name": row["name"], "reasons": reasons}
+    return {"name": row.get("name") or row.get("oracle_id") or "Unknown card", "reasons": reasons}
 
 
 def queue_checked_cards(store: Path, report: dict[str, Any]) -> None:

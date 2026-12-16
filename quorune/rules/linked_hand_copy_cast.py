@@ -91,6 +91,8 @@ def is_closed_linked_hand_copy_program(program):
 
 
 def validate_linked_hand_copy_group(abilities):
+    from .imprint_tokens import validate_group
+    validate_group(abilities)
     imprints, copies = [], []
     for program in abilities:
         if not linked_hand_copy_requirements(program):

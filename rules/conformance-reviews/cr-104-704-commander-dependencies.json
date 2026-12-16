@@ -1,0 +1,216 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "Commander loss and zone choice prerequisites",
+  "cases": [
+    {
+      "rule_id": "104",
+      "rule_text_sha256": "6682290fa7b73d729d984188f9154f30950278193da6ebc7c464653815fd85d6",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_game_ending_heading"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section title only. The source digest, line span and six direct children are checked separately from game termination behavior."
+      ]
+    },
+    {
+      "rule_id": "104.3",
+      "rule_text_sha256": "af139fb430a3355640e1dd12a0c30437f63cb594fb4a1f15f2e1e69c9fce23e5",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_loss_category"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "This category introduces the loss cases. Its own trace requires all eleven immediate children and does not establish any individual loss condition."
+      ]
+    },
+    {
+      "rule_id": "704",
+      "rule_text_sha256": "55cda3ecfaf7361647947287bcfdcf0990e82fc0c6ccaf113caee6eb19657e86",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_state_based_heading"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section title only. The structural witness checks the source identity and all eight immediate children without crediting their execution."
+      ]
+    },
+    {
+      "rule_id": "704.6",
+      "rule_text_sha256": "a33a65fb6b8e0c95cc1024b143f2c837cd4da3c9764149bf31b6dd9e6976ce20",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_variant_state_action_category"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The parent groups variant-specific checks. Membership of its six children does not establish their activation or effects."
+      ]
+    },
+    {
+      "rule_id": "104.3j",
+      "rule_text_sha256": "2850ccfc59b01f386b52e62e881c064ed4d4e48d53db2398b4c476404ecd2477",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.damage.commit_prepared_damage_batch",
+        "quorune.commander.commander_damage_keys",
+        "quorune.commander.commander_damage_losers",
+        "quorune.state_based_actions.player_loss_seats",
+        "quorune.state_based_execution.commit_state_based_principal_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_command_replay_preserves_designation_damage_key",
+        "tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_designation_survives_zone_and_control_changes",
+        "tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_ordinary_copy_of_commander_has_no_designation",
+        "tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_same_named_commanders_remain_separate_and_drive_four_player_sba",
+        "tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_noncombat_damage_does_not_supply_the_last_ledger_point",
+        "tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_lethal_overshoot_replays_with_the_same_elimination",
+        "tests.test_match_outcome_rules.MatchOutcomeRulesTests.test_protected_player_keeps_a_lethal_commander_damage_ledger"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The standard Commander loss condition uses actual combat damage per physical designation. A split total, an ordinary copy and a noncombat point are negative controls. Overshoot is replayed through elimination. A separate witness checks loss protection."
+      ]
+    },
+    {
+      "rule_id": "704.6c",
+      "rule_text_sha256": "485d27325596ed8cff352639b346ca0b74198aca641ab3f97d6a23fc1daa29ea",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.damage.commit_prepared_damage_batch",
+        "quorune.commander.commander_damage_keys",
+        "quorune.commander.commander_damage_losers",
+        "quorune.state_based_actions.player_loss_seats",
+        "quorune.state_based_execution.commit_state_based_principal_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_command_replay_preserves_designation_damage_key",
+        "tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_designation_survives_zone_and_control_changes",
+        "tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_ordinary_copy_of_commander_has_no_designation",
+        "tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_same_named_commanders_remain_separate_and_drive_four_player_sba",
+        "tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_noncombat_damage_does_not_supply_the_last_ledger_point",
+        "tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_lethal_overshoot_replays_with_the_same_elimination",
+        "tests.test_match_outcome_rules.MatchOutcomeRulesTests.test_protected_player_keeps_a_lethal_commander_damage_ledger"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "At stabilization the standard Commander ledger participates in the shared player loss check. The witnesses cover the exact boundary, overshoot, protected survival and unaffected seats. This does not certify the general scheduling loop."
+      ]
+    },
+    {
+      "rule_id": "704.6d",
+      "rule_text_sha256": "ec84c935abe6ba0412c88aa2a68e044cc4906fa30d314657194c37409462ded3",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander_zones.pending_commander_zone_state_choices",
+        "quorune.commander_zones.commit_commander_zone_choice_decline",
+        "quorune.engine.CommanderEngine._stabilize",
+        "quorune.selection.public_choice.PublicChoiceOwnerMixin._begin_commander_zone_choice",
+        "quorune.selection.public_choice.PublicChoiceOwnerMixin._complete_commander_zone_choice"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_public_zone_moves.CommanderZoneMoveRuntimeTests.test_commander_graveyard_and_exile_state_choice_replays",
+        "tests.test_fixed_public_zone_moves.CommanderZoneMoveRuntimeTests.test_commander_zone_choice_stale_identity_rolls_back",
+        "tests.test_fixed_public_zone_moves.CommanderZoneMoveRuntimeTests.test_decline_is_scoped_to_the_current_graveyard_object"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "The public-zone choice is offered to the owner. A decline suppresses another offer for the same object only. A later entry produces a fresh choice. Wrong-seat and stale replies preserve state. Replay begins at the pending choice. Composite routing and general simultaneous ordering are separate obligations."
+      ]
+    }
+  ]
+}

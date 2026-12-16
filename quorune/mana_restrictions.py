@@ -389,7 +389,7 @@ def mana_restriction_allows(
     kind, types, subtypes, supertypes, battlefield_creature_ability, spell_from_exile = _context_facts(spend_context)
     from .rules.class_level_restricted_mana import RESTRICTION as CLASS_LEVEL_RESTRICTION,native_sorcerer_mana_allowed
     if restriction in {"turn_face_up_only", "equipment_spell_or_equip", "power_up_only",
-                       "colorless_spell_or_ability", "face_down_or_turn_creature_up",
+                       "colorless_spell_only", "colorless_spell_or_ability", "face_down_or_turn_creature_up",
                        "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked",
                        "instant_sorcery_or_disturb", "prohibit_spell_from_hand", "nonhand_spell_only",
                        "spell_five_or_x", "creature_four_or_x"}:

@@ -113,6 +113,8 @@ def _event_subscription_runtime_requirements(program):
         from ..rules.noncombat_damage_impulse import program_dependencies as noncombat_impulse_dependencies
 
         required.update(noncombat_impulse_dependencies(program))
+        from ..rules.combat_hit_results import dependencies as hit_dependencies
+        required.update(hit_dependencies(program))
         required.update(spell_cast_event_runtime_dependencies(program, subscriptions))
         required.update(noncast_illusion_copy_dependencies(program))
         from ..rules.opponent_library_shuffle import opponent_shuffle_runtime_dependencies
@@ -257,6 +259,7 @@ def collect_bound_result_runtime_requirements(program, required, blockers):
     from ..rules.opponent_power_treasure import runtime_dependencies as opponent_power_treasure_dependencies
     from ..rules.opponent_hand_threshold_draw import runtime_dependencies as hand_threshold_draw_dependencies
     from ..rules.monarch_combat_creatures import runtime_dependencies as monarch_combat_dependencies
+    from ..rules.attack_reselection import runtime_dependencies as reselection_dependencies
     from ..rules.combat_artifact_counter_choice import runtime_dependencies as artifact_counter_choice_dependencies
     from ..rules.graveyard_entry_counters import runtime_dependencies as graveyard_entry_counter_dependencies
     from ..rules.controlled_connive_trigger import runtime_dependencies as controlled_connive_dependencies
@@ -274,6 +277,7 @@ def collect_bound_result_runtime_requirements(program, required, blockers):
         (opponent_power_treasure_dependencies, "opponent_power_treasure"),
         (hand_threshold_draw_dependencies, "opponent_hand_threshold_draw"),
         (monarch_combat_dependencies, 'monarch_combat_creatures'),
+        (reselection_dependencies, "reselect_attack"),
         (artifact_counter_choice_dependencies, "combat_artifact_counter_choice"),
         (graveyard_entry_counter_dependencies, 'graveyard_entry_counters'),
         (controlled_connive_dependencies, 'controlled_connive_trigger'),

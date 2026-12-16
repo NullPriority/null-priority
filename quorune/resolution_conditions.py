@@ -177,6 +177,7 @@ def public_source_replacement_result_is_fixed(effects,mechanic_ids,*,source_bind
         {key: value for key, value in effect.items() if key != "source"}
         if effect.get("source") == source_binding and (
             effect.get("op") == "mana"
+            or effect.get("op") == "destroy_all" and effect.get("regeneration_prohibited") is True
             or effect.get("op") == "create_damage_prevention_shield"
             and public_combat_prevention_replacement_side(effect, source_binding=source_binding) is not None
         ) else effect

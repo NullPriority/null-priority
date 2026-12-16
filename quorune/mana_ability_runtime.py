@@ -17,6 +17,7 @@ from .land_play_mana_model import land_play_mana_output
 from .mana import ManaMode, ManaModePrice
 from .mana_spend_rules import (
     DRAGON_LIFE_GAIN_MANA_RESTRICTION, CommanderEntryCounterMana, CommanderScryMana, DragonLifeGainMana,
+    CommanderSpendScryMana,
     bind_mana_spend_rule, is_source_bound_cast_mana,
 )
 from .object_query import object_query_result, query_objects
@@ -87,6 +88,8 @@ def _color_set_mana_modes(
     spec = ability.color_set_mana_output
     if spec is None:
         return ()
+    if spec.commander_spend_scry:
+        return _one_mana_color_modes("WUBRG")
     if spec.uses_commander_identity:
         return _one_mana_color_modes(host._commander_identity(seat))
     if spec.linked_exile_pair is not None:
@@ -166,6 +169,8 @@ def activated_mana_spending_rule(ability: ActivatedAbility, source: Any, control
     spec = ability.color_set_mana_output
     if spec is not None and spec.commander_type_scry:
         return CommanderScryMana(controller, source.object_id, source.logical_object_id).encode()
+    if spec is not None and spec.commander_spend_scry:
+        return CommanderSpendScryMana(controller, source.object_id, source.logical_object_id).encode()
     if spec is not None and spec.commander_entry_counters:
         return CommanderEntryCounterMana(controller, source.object_id, source.logical_object_id).encode()
     if ability.mana_spend_restriction == DRAGON_LIFE_GAIN_MANA_RESTRICTION:
@@ -202,6 +207,11 @@ def mana_modes_for_ability(
         )
     from .mana_source_counter_payment_model import exact_mana_source_counter_payment
     counter_cost=ability.source_counter_removal_cost
+    from .rules import storage_mana
+    if pair := storage_mana.colors(ability):
+        if not exact_mana_source_counter_payment(host.state):
+            return ()
+        return tuple(storage_mana.modes(source, ability, pair))
     if exact_mana_source_counter_payment(host.state) and counter_cost is not None and counter_cost.schema_version==1:
         side_effects.append({'op':'remove_source_counters','cost':counter_cost.to_dict()})
     side_effects.extend(_mana_result_effects(ability))
@@ -278,6 +288,10 @@ def _land_ability_colors(host, seat, land, ability):
     return {color for mode in modes for color, amount in mode.bundle.items() if color in 'WUBRG' and amount}
 
 def _independent_land_mana_types(host, seat, land, ability, *, legacy, production=None):
+    from .rules.storage_mana import colors as storage_colors
+    if pair := storage_colors(ability):
+        # Potential production ignores whether activation costs can be paid.
+        return set(pair)
     if legacy:
         return _land_ability_colors(host, seat, land, ability)
     quantity = public_quantity_output(ability)
@@ -536,6 +550,9 @@ def typed_mana_modes_for_abilities(
 
 
 def has_ordinary_mana_mode_price(ability: ActivatedAbility) -> bool:
+    from .rules.storage_mana import colors
+    if colors(ability):
+        return True
     from .fixed_mana_abilities import (
         supports_paid_distinct_planeswalker_mana, supports_paid_five_color_combination,
         supports_sacrifice_distinct_color_mana,
@@ -553,7 +570,7 @@ def has_ordinary_mana_mode_price(ability: ActivatedAbility) -> bool:
         return True
     spec = ability.color_set_mana_output
     return (chosen_subtype_mana_output(ability) is not None
-            or (spec is not None and spec.commander_entry_counters))
+            or (spec is not None and (spec.commander_entry_counters or spec.commander_spend_scry)))
 
 
 def _priced_mana_modes(host, seat, source, ability, modes):
@@ -611,6 +628,11 @@ def mana_output_for_ability(
     source_information=None,
 ) -> dict[str, int]:
     """Validate the submitted output against the advertised mode set."""
+    from .rules import storage_mana
+    if pair := storage_mana.colors(ability):
+        if "mana_choice" in response:
+            raise GameRuleError("Specify a storage split only once")
+        return storage_mana.split(pair, response.get("x"), response.get("mana_output", {}))
     from .fixed_mana_results import doubles_unspent_mana
 
     if doubles_unspent_mana(ability):

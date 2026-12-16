@@ -69,7 +69,7 @@ class QualifiedAttackBatchSpec:
     def __post_init__(self):
         if type(self.schema_version) is not int or self.schema_version!=1:raise ValueError('Attack batch version must be1')
         if type(self.minimum) is not int or not 1<=self.minimum<=10:raise ValueError('Attack batch minimum must be1through10')
-        if self.grouping not in {'declaration','player','player_or_planeswalker'}:raise ValueError('Unknown attack recipient grouping')
+        if self.grouping not in {'declaration','player','player_or_planeswalker','opponent_or_their_planeswalker'}:raise ValueError('Unknown attack recipient grouping')
         if type(self.exclude_source) is not bool:raise ValueError('Attack source exclusion must be boolean')
         if not isinstance(self.query,ObjectQuerySpec):raise ValueError('Attack batch requires an immutable object query')
         validate_attack_characteristic_query(self.query)

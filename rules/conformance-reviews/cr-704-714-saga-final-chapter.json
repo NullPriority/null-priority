@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
-  "family": "CR 704.5s / 714.2d-e / 714.4 — Ordinary Saga Final Chapter",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 704.5s / 715.2d-e / 715.4 — Ordinary Saga Final Chapter",
   "cases": [
     {
       "rule_id": "704.5s",
-      "rule_text_sha256": "a55d3b3617adb214bce34b3e9b7c40a907f566f9f4f10357d5a96aa890bde520",
+      "rule_text_sha256": "b5f5753309928642419c8d266f31d9545a6f9424d6aabe2060141764f461d5f5",
       "classification": "behavioral",
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
@@ -19,7 +19,7 @@
       "notes": ["Represented ordinary Sagas participate in the simultaneous state-based-action snapshot and use a typed sacrifice occurrence through the replacement-aware zone owner."]
     },
     {
-      "rule_id": "714.2d",
+      "rule_id": "715.2d",
       "rule_text_sha256": "d8a0b4617f973ec417ffd457ffd0e7860d37402b851a0a6dcf04411e9f92857c",
       "classification": "behavioral",
       "status": "blocked",
@@ -33,7 +33,7 @@
       "notes": ["The greatest trusted typed chapter number is canonical for the represented ordinary card form; untrusted declarations fail before mutation."]
     },
     {
-      "rule_id": "714.2e",
+      "rule_id": "715.2e",
       "rule_text_sha256": "5bc732f1b4dd10a6b597d1fd1738fbbec774c0d21cebc540fbccc6592f972e6d",
       "classification": "behavioral",
       "status": "blocked",
@@ -47,7 +47,7 @@
       "notes": ["Every trusted typed chapter declaration with the greatest represented chapter value is treated as a final ability for the bounded lifecycle."]
     },
     {
-      "rule_id": "714.4",
+      "rule_id": "715.4",
       "rule_text_sha256": "43472e108ec4e5a07827a9ecec067ca7a30342e5dafb65629ae4f7a00212cfc2",
       "classification": "behavioral",
       "status": "blocked",

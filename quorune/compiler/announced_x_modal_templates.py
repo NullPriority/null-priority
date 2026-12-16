@@ -55,6 +55,16 @@ def _ordered_x_modal_template(material_rows):
 def announced_x_modal_template(record, material_rows):
     if record.layout != "normal" or record.faces or parse_mana_symbols(record.mana_cost).count("X") != 1:
         return None
+    from ..rules.commander_mode_pairs import DAMAGE, DESTROY, x_schema
+    from .whole_modal_templates import _COMMANDER_CAST_BOTH_HEADER
+    if (len(material_rows) == 3 and material_rows[0][1] == _COMMANDER_CAST_BOTH_HEADER
+            and material_rows[1][1].casefold() == f"• breathe flame — {record.name.casefold()} {DAMAGE}"
+            and material_rows[2][1].casefold() == "• smash relics — " + DESTROY):
+        schema = x_schema()
+        mechanics = tuple(dict.fromkeys((FIXED_NONREPEATING_MODAL_MECHANIC,
+            *(m for mode in schema["modes"].values() for m in mode["mechanics"]))))
+        return FixedNonrepeatingModalTemplate(component_template_ids=("x-ground-damage", "up-to-x-destroy"),
+            minimum_modes=1, maximum_modes=2, context_prefix="", _target_schema=schema, mechanic_ids=mechanics)
     if len(material_rows) == 5:
         return _ordered_x_modal_template(material_rows)
     if len(material_rows) != 3 or material_rows[0][1] != _HEADER:

@@ -1031,6 +1031,7 @@ fn source_exclusion<'py>(value: &Value<'py>, resolved: bool) -> PyResult<Value<'
     let spec = attr(py, AFFECTED, "AffectedPermanentSetSpec")?
         .call_method1("from_dict", (get(value, "set")?,))?;
     if !spec.eq(attr(py, RULES, "SOURCE_INCARNATION_EXCLUDING_SET")?)?
+        && !spec.eq(attr(py, RULES, "OTHER_CREATURES_SET")?)?
         && !spec.eq(source_excluding_nonland_nontoken_set(py)?)?
     {
         return Err(error(

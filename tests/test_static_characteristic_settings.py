@@ -118,6 +118,28 @@ class ConditionalCreatureTypeRemovalTests(unittest.TestCase):
                 self.assertEqual(expected_types, set(repeated['card_types']))
                 self.assertEqual(expected_subtypes, set(repeated['subtypes']))
 
+    def test_nonowner_unless_creature_setting_threshold(self):
+        from quorune.compiler.fixed_characteristic_settings import fixed_characteristic_setting_handler
+        from quorune.continuous_conditions import FixedPublicStateConditionSnapshot
+        from quorune.object_predicate import NONOWNER_CONTROL_QUERY_CAPABILITY
+        from quorune.semantic_runtime.fixed_characteristic_settings import ConditionalCreatureTypeRemovalHandler
+
+        text = "Watcher isn't a creature unless you control three or more permanents you don't own."
+        def compile_setting(line):
+            return fixed_characteristic_setting_handler(line, source_name='Watcher, the Quiet')
+
+        _, descriptor, required = compile_setting(text)
+        self.assertIn(NONOWNER_CONTROL_QUERY_CAPABILITY, required)
+        condition = ConditionalCreatureTypeRemovalHandler().validate(descriptor)
+        self.assertTrue(condition.quantity.query.controlled_by_nonowner)
+        for count in (0, 2, 3, 4):
+            snapshot = FixedPublicStateConditionSnapshot('A', 'A', 0, 0, 40, (40,), 1, 1, (),
+                                                         condition_quantity=count)
+            self.assertEqual(count < 3, condition.matches(snapshot))
+        for invalid in (text.replace('Watcher', 'Someone'), text.replace("don't own", "own"),
+                        text.replace("you control", "an opponent controls"), text + " Draw a card."):
+            self.assertIsNone(compile_setting(invalid))
+
     def test_devotion_type_removal_compiles_the_complete_generic_condition(self):
         # CR 700.5/700.5a and 613.1d; runtime admission has separate witnesses.
         registry = load_default_capability_registry()

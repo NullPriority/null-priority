@@ -80,6 +80,22 @@ def _plan(host: Any, active: str, step: str):
 def apply_step_skip_replacement(host, active, step, held_triggers, *, selection=None) -> bool | None:
     """Return whether the boundary was skipped, or suspend at an issued choice."""
 
+    # CR 103.8a removes the step itself. Do this before spending a scheduled
+    # skip or creating any step-begin triggers. Older records only omit the draw.
+    state = host.state
+    if step == "draw" and state.turn_sequence == 1:
+        extra = state.additional_beginning_phases
+        version = state.config.opening_draw_step_version
+        if version is not None and (type(version) is not int or version != 1):
+            raise GameRuleError("Unsupported opening draw step version")
+        if (version == 1
+                and len(state.turn_order) == 2
+                and not (extra is not None and extra.active)
+                and not state.config.effective_first_player_draws(len(state.turn_order))):
+            if selection is not None:
+                raise GameRuleError("No replacement choice applies to the omitted opening draw step")
+            return True
+
     plan = _plan(host, active, step) if host.state.scheduled_turn_skips else None
     if plan is None:
         if selection is not None:

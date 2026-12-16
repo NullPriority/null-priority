@@ -1084,7 +1084,8 @@ def _cast_offer_window_rejection(host, seat, card, resolving_payment, resolving_
     if resolving_payment is not None and (
         card.zone != resolving_origin
         or resolving_payment not in ("free", "paid")
-        or resolving_origin not in {"exile", "graveyard", "hand", "library", "outside"}
+        or resolving_origin not in {"exile", "graveyard", "hand", "library", "outside", "command"}
+        or resolving_origin == "command" and (card.owner != seat or not card.is_commander)
         or resolving_payment == "paid" and resolving_origin not in {"exile", "graveyard", "outside"}
     ):
         return CastProposalResult("unavailable", "zone_permission")

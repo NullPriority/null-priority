@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 702.184 — Ordinary Station activation",
   "cases": [
     {
@@ -34,7 +34,7 @@
     },
     {
       "rule_id": "702.184b",
-      "rule_text_sha256": "32da5fe29a78a2fea21776505f037d841147912b804ee8e94f16f1e0d44e7e17",
+      "rule_text_sha256": "cd9b1035a2f54216522ecaaebae2dfec6b8b582b001b74aa888776fdf3d80ffe",
       "classification": "definition_only",
       "status": "definition_only",
       "assertion_kind": "static_traceability",
@@ -43,8 +43,8 @@
       "executable_test_ids": ["tests.test_station_rules.StationCompilerTests.test_unsupported_station_families_remain_precise_residuals"],
       "required_scenarios": [],
       "covered_scenarios": [],
-      "blockers": ["CR 721 Station symbols and nonstandard-layout behavior remain unimplemented"],
-      "notes": ["The ordinary activation is independent of Station-symbol behavior; this definition does not promote the CR 721 family."]
+      "blockers": ["CR 722 Station symbols and nonstandard-layout behavior remain unimplemented"],
+      "notes": ["The ordinary activation is independent of Station-symbol behavior; this definition does not promote the CR 722 family."]
     },
     {
       "rule_id": "702.184c",

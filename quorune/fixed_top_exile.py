@@ -43,9 +43,32 @@ ANNOUNCED_OPPONENT_FREE_PLAY_CAPABILITY = "zone.exile.announced_opponent_top_res
 RESOLVING_TOP_PLAY_SCOPES = frozenset({RESOLVING_TOP_PLAY_SCOPE, ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE})
 from .rules.blocked_damage_cast import OFFER_SCOPE as DAMAGE_WINDOW_CAST_SCOPE
 
-OWN_LIBRARY_EXILE_SCOPES = frozenset({CHOSEN_IMPULSE_SCOPE, RESOLVING_TOP_PLAY_SCOPE, DAMAGE_WINDOW_CAST_SCOPE})
+TYPE_GRANT_SCOPE = "top_exile_one_per_type"
+TYPE_GRANT_MECHANIC = "top-exile-one-per-type"
+TYPE_GRANT_CAPABILITY = "zone.exile.turn_one_per_nonland_type"
+ANNOUNCED_SUBSET = "announced_instant_sorcery_subset"
+
+
+def announced_spell_subset(player="$controller", count="$x"):
+    return {"op": FIXED_TOP_EXILE_OPERATION, "schema_version": 1, "scope": ANNOUNCED_SUBSET,
+            "player": player, "count": count}
+
+
+OWN_LIBRARY_EXILE_SCOPES = frozenset({
+    CHOSEN_IMPULSE_SCOPE, RESOLVING_TOP_PLAY_SCOPE, DAMAGE_WINDOW_CAST_SCOPE, TYPE_GRANT_SCOPE,
+})
+
+
+def type_grant_instruction(player="$controller"):
+    return {"op": FIXED_TOP_EXILE_OPERATION, "player": player, "scope": TYPE_GRANT_SCOPE,
+            "schema_version": 1, "count": 8}
+
+
+def uses_type_grant(effect):
+    return isinstance(effect, Mapping) and effect.get("scope") == TYPE_GRANT_SCOPE
 _CHOSEN_DURATIONS = {ImpulseAccessDuration.END_OF_TURN.value, ImpulseAccessDuration.END_OF_NEXT_TURN.value}
 FIXED_TOP_EXILE_MECHANIC_CAPABILITIES = {
+    TYPE_GRANT_MECHANIC: (FIXED_TOP_EXILE_CAPABILITY, TYPE_GRANT_CAPABILITY),
     FIXED_TOP_EXILE_MECHANIC: (FIXED_TOP_EXILE_CAPABILITY,),
     CHOSEN_IMPULSE_MECHANIC: (CHOSEN_IMPULSE_CAPABILITY,),
     RESOLVING_TOP_PLAY_MECHANIC: (RESOLVING_TOP_PLAY_CAPABILITY,),
@@ -113,6 +136,22 @@ def opponent_chosen_impulse_instruction(count):
 
 
 def validate_fixed_top_exile(effect, *, resolved=False):
+    if isinstance(effect, Mapping) and effect.get("scope") == ANNOUNCED_SUBSET:
+        expected = announced_spell_subset()
+        if resolved:
+            player, count = effect.get("player"), effect.get("count")
+            if not _seat(player) or type(count) is not int or count < 0:
+                raise ValueError("Expected the controller and announced X")
+            expected = announced_spell_subset(player, count)
+        if type(effect.get("schema_version")) is not int or dict(effect) != expected:
+            raise ValueError("Invalid announced exile subset")
+        return ANNOUNCED_SUBSET
+    if uses_type_grant(effect):
+        player = effect.get("player") if resolved else "$controller"
+        if ((resolved and not _seat(player)) or type(effect.get("schema_version")) is not int
+                or type(effect.get("count")) is not int or dict(effect) != type_grant_instruction(player)):
+            raise ValueError("Type-limited exile requires its original controller and count")
+        return TYPE_GRANT_SCOPE
     if isinstance(effect, Mapping) and effect.get("scope") in NONLAND_BATCH_SCOPES:
         if resolved and SCAN_FIELD in effect:
             validate_nonland_scan(effect)
@@ -258,6 +297,9 @@ def fixed_top_exile_dependencies(effect):
         return targeted_nonland.DEPENDENCIES
     if scope == LAND_EXILE_RETURN_SCOPE:
         return (FIXED_TOP_EXILE_CAPABILITY, LAND_EXILE_RETURN_CAPABILITY, "target.revalidate_resolution")
+    if scope == TYPE_GRANT_SCOPE:
+        return (FIXED_TOP_EXILE_CAPABILITY, TYPE_GRANT_CAPABILITY,
+                "zone.change.destination_replacement", "zone.entry.tapped_state")
     if scope == TARGETED_EXILE_LAND_ENTRY_SCOPE:
         return (FIXED_TOP_EXILE_CAPABILITY, TARGETED_EXILE_LAND_ENTRY_CAPABILITY,
                 "target.revalidate_resolution", "zone.change.destination_replacement", "zone.entry.tapped_state")
@@ -300,6 +342,7 @@ def fixed_top_exile_result_rows(effect):
     if len({identity.object_id for _, identity in results}) != len(results):
         raise ValueError("Fixed top exile results require distinct cards")
     if (scope in OWN_LIBRARY_EXILE_SCOPES
+            or scope == ANNOUNCED_SUBSET
             or scope == OPPONENT_CHOSEN_IMPULSE_SCOPE
             or scope == ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE):
         if len(results) > instruction["count"]:

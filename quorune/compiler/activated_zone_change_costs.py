@@ -88,14 +88,24 @@ def _zone_change_descriptor(cost_text: str) -> dict[str, object] | None:
         from ..object_predicate import ObjectQuerySpec
 
         raw = native.activation_graveyard_subtype(cost_clause)
+        if raw == "land":
+            predicate = ObjectQuerySpec(zones=("graveyard",), owner="$actor", known_to_actor=True,
+                                        types_all=("land",))
+            return {"operation": EXILE_ONE_FROM_GRAVEYARD_COST, "predicate": predicate.to_dict(), "another": False}
         if raw and (subtype := canonical_creature_subtype(raw)):
             predicate = ObjectQuerySpec(zones=("graveyard",), owner="$actor", known_to_actor=True,
                                         subtypes_all=(subtype,))
             return {"operation": EXILE_ONE_FROM_GRAVEYARD_COST, "predicate": predicate.to_dict(), "another": False}
     if cost_clause.casefold().startswith("discard "):
+        from ..creature_subtypes import canonical_creature_subtype
         from ..native_rules import native
         from ..object_predicate import ObjectQuerySpec
 
+        raw = native.activation_discard_subtype(cost_clause)
+        if raw and (subtype := canonical_creature_subtype(raw)):
+            predicate = ObjectQuerySpec(zones=("hand",), owner="$actor", known_to_actor=True,
+                                        subtypes_all=(subtype,))
+            return {"operation": DISCARD_ONE_COST, "predicate": predicate.to_dict(), "another": False}
         if supertype := native.activation_discard_supertype(cost_clause):
             predicate = ObjectQuerySpec(zones=("hand",), owner="$actor", known_to_actor=True,
                                         supertypes_all=(supertype,))

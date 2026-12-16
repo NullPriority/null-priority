@@ -132,13 +132,18 @@ def _is_zero_cast_mana_value_haste(host, effect, raw_effect, item):
 
 
 def _is_zero_declared_result(host, effect, raw_effect, item):
+    from ..rules.casting.mana_spend_triggers import COMMANDER_SPEND_FIELD
+
+    if COMMANDER_SPEND_FIELD in item.context and effect.get("op") == "scry" and effect.get("count") == 0:
+        return True
     from ..entry_x_amount_model import is_zero_entry_x_token_batch
     from ..rules.source_counter_attacking_tokens import uses_experience_attacking_tokens, uses_source_counter_attacking_tokens
 
     from ..rules.graveyard_mobilize import uses_graveyard_mobilize
+    from ..rules.graveyard_attack_tokens import uses_count
 
     if ((uses_source_counter_attacking_tokens(raw_effect) or uses_experience_attacking_tokens(raw_effect)
-         or uses_graveyard_mobilize(raw_effect))
+         or uses_graveyard_mobilize(raw_effect) or uses_count(raw_effect))
             and type(effect.get("quantity")) is int and effect["quantity"] == 0):
         return True
     if is_zero_announced_x_player_round(raw_effect, effect) or is_zero_entry_x_token_batch(raw_effect, effect):
@@ -193,9 +198,13 @@ def _bind_original_occurrence_result(host, item, raw_effect):
     )
 
     try:
+        from ..rules.combat_hit_results import FIELD as HIT_FIELD, bind as bind_hit
+        if HIT_FIELD in raw_effect:
+            return item, bind_hit(host, item, raw_effect)
         if DEATH_POWER_RAD in raw_effect:
             return item, bind_death_power_rad(host, item, raw_effect)
-        if raw_effect.get("op") == CAST_X_REVEAL:
+        from ..rules.cast_x_nonland import OPERATION as CAST_X_NONLAND
+        if raw_effect.get("op") in (CAST_X_REVEAL, CAST_X_NONLAND):
             return item, bind_cast_x_reveal(host, item, raw_effect)
         if DEPARTING_ATTACKING_TOKEN in raw_effect:
             return item, bind_departing_attacking_token(host, item, raw_effect)
@@ -221,9 +230,71 @@ def _bind_original_occurrence_result(host, item, raw_effect):
 
 
 def _bind_event_resolution_results(host, item, raw_effect):
+    if raw_effect.get("amount") == "original_attacker_power":
+        from ..rules.event_damage_sources import _information, EventDamageSourceReference
+        from ..rules.turn_retained_resolution_mana import ATTACKER_POWER, attacker_effect
+        from ..native_rules import native
+
+        program = host.semantics.get(item.semantic_key)
+        if (program is None or not host.semantic_program_is_current_trusted(program)
+                or ATTACKER_POWER not in program.capability_dependencies or raw_effect != attacker_effect()
+                or item.context.get("original_attacker_mana") is not True):
+            raise SemanticNodeError("Missing original attacking creature")
+        info = _information(item.context, EventDamageSourceReference("creature.attacks"))
+        snapshot = info.source_snapshot
+        card = host.state.cards.get(snapshot.object_id)
+        power = info.dealer_power
+        if (card and card.logical_object_id == snapshot.logical_object_id and card.zone == "battlefield"
+                and not card.phased_out):
+            power = host._numeric_stat(card.object_id, "power")
+        amount = native.retained_power_total([power])
+        return item, {**raw_effect, "amount": amount} if amount else None
+    if raw_effect.get("production") == "attacking_power":
+        from ..native_rules import native
+        from ..rules.other_attacker_token_modes import _other_attacking_creatures
+        from ..resolution_mana_model import RetainedColorChoice
+
+        program = host.semantics.get(item.semantic_key)
+        if (program is None or not host.semantic_program_is_current_trusted(program)
+                or "mana.production.retained_attacking_power" not in program.capability_dependencies
+                or item.context.get("event") != "creature.attacks"
+                or raw_effect != RetainedColorChoice.printed("attacking_power").effect()):
+            raise SemanticNodeError("Unbound retained attack mana")
+        powers = [host._numeric_stat(card.object_id, "power")
+                  for card in _other_attacking_creatures(host, None)] if host.state.combat else []
+        amount = native.retained_power_total(powers)
+        if amount is None:
+            raise SemanticNodeError("Attacking power exceeds the mana range")
+        return item, {**raw_effect, "amount": amount}
+    from ..rules.combat_return_search import FIELD as SEARCH_FIELD, program_dependencies as search_dependencies
+    if SEARCH_FIELD in raw_effect:
+        program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+        if (program is None or item.kind != "triggered_ability" or item.context.get("currently_resolving") is not True
+                or not host.semantic_program_is_current_trusted(program)
+                or not set(search_dependencies(program)) <= set(program.capability_dependencies)
+                or raw_effect != program.effects[0]):
+            raise SemanticNodeError("Missing trusted combat return instruction")
+        source = host.state.cards.get(item.source_object_id)
+        if (source is None or source.zone != "battlefield" or source.phased_out
+                or source.logical_object_id != item.context.get("source_logical_object_id")):
+            return item, None
+        return item, raw_effect
+    from ..rules.casting.mana_spend_triggers import COMMANDER_SPEND_FIELD, bind_commander_spend_scry
+
+    if COMMANDER_SPEND_FIELD in item.context:
+        try:
+            return item, bind_commander_spend_scry(host.state, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     from ..rules.loyalty_spell_results import VAMPIRE_COUNTER_FIELD, bind_loyalty_vampire_counter
     from ..rules.combat_artifact_counter_choice import FIELD as ARTIFACT_COUNTER_CHOICE, bind_artifact_counter_choice
 
+    if "reselect_attack" in raw_effect:
+        from ..rules.attack_reselection import bind_reselection
+        try:
+            return item, bind_reselection(host, item, raw_effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     if ARTIFACT_COUNTER_CHOICE in raw_effect:
         try:
             return item, bind_artifact_counter_choice(host, item, raw_effect)
@@ -317,7 +388,14 @@ def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric,
     from ..rules.entrant_x_reflexive import bind_paid_entrant_counters
 
     from ..rules.combat_receiving_life import bind_combat_receiving_life
+    from ..rules.variable_private_draw import FIELD, VERSION, bind as bind_variable_draw
     try:
+        if FIELD in raw_effect or (raw_effect.get("op") == "offer_optional_effect"
+                                   and raw_effect.get("schema_version") == VERSION):
+            return item, bind_variable_draw(host, item, raw_effect)
+        if raw_effect.get("op") == "destroy_all" and "followup" in raw_effect:
+            from ..rules.committed_zombie import bind_order
+            raw_effect = bind_order(host, item, raw_effect)
         if TOKEN_SWEEP_RESULT_FIELD in raw_effect:
             validate_token_sweep_result(host, item, raw_effect)
         raw_effect = bind_paid_entrant_counters(host, item, raw_effect)
@@ -332,6 +410,13 @@ def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric,
             if raw_effect is None:
                 return item, None
         from ..rules.creature_control_draw_wipe import bind_creature_control_draw
+
+        if "controls_permanent_named" in raw_effect:
+            from ..rules.named_controller_draw import bind as bind_named_draw
+
+            raw_effect = bind_named_draw(host, item, raw_effect)
+            if raw_effect is None:
+                return item, None
 
         from ..rules.sphinx_attack_mill_cast import bind_count as bind_sphinx_mill_count
         raw_effect = bind_sphinx_mill_count(host, item, raw_effect)
@@ -381,7 +466,14 @@ def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric,
         if raw_effect is not None:
             raw_effect = bind_attacking_opponent_token(host, scoped_item, raw_effect)
         if raw_effect is not None:
+            from ..rules.attack_discard import bind as bind_attack_discard
+            raw_effect = bind_attack_discard(host, scoped_item, raw_effect)
+        if raw_effect is not None:
             raw_effect = bind_attacking_opponent_draw(host, scoped_item, raw_effect)
+        if raw_effect is not None:
+            from ..rules.attacking_opponent_untap import bind_attacking_opponent_untap
+
+            raw_effect = bind_attacking_opponent_untap(host, scoped_item, raw_effect)
         if raw_effect is not None:
             from ..rules.departure_counter_copy import bind_departure_counter_mutagen
 

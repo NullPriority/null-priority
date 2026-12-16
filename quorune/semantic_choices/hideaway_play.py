@@ -55,8 +55,8 @@ class HideawayPlayChoiceHandler:
     schema_version: int = 1
     rule_references: tuple[str, ...] = ("305.2", "305.3", "406.3a", "607.2a", "607.3", "608.2g", "608.2h")
     capability_dependencies: tuple[str, ...] = (HIDEAWAY_PLAY_CAPABILITY,)
-    continuation_fields: tuple[str, ...] = ("schema_version", "player", "minimum_power",
-                                          "_qualified", "_stack_ref", "_options_fingerprint")
+    continuation_fields: tuple[str, ...] = ("schema_version", "player", "minimum_power", "turn_condition",
+                                          "spell_pair", "_qualified", "_stack_ref", "_options_fingerprint")
     private_data: tuple[str, ...] = ("current linked face-down exile identities",)
     projected_fields: tuple[str, ...] = ("prompt", "cast_options", "legal_actions.choice_schema.legal_values")
     mutation_path: tuple[str, ...] = ("DiscoverCastIntent", "ResolvingExileLandPlayIntent")
@@ -75,7 +75,9 @@ class HideawayPlayChoiceHandler:
             )
         return SemanticChoicePreparation(
             request=SemanticChoiceRequest(
-                prompt="Play a linked Hideaway card without paying its mana cost, or decline.",
+                prompt=("Cast a linked spell for free, or decline the remaining cards."
+                        if "spell_pair" in ordinary else
+                        "Play a linked Hideaway card without paying its mana cost, or decline."),
                 choice=CastOrDeclineChoice(options, selection="play"),
                 public_context=FrozenMap({
                     "stack": context.stack_ref, "operation": self.operation, "cast_options": list(options),

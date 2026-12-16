@@ -125,6 +125,46 @@ def _validate_qualified_history_versions(format_value: Mapping[str, Any], state:
             raise ValueError("Qualified history provenance does not match the initial checkpoint")
 
 
+def format_configuration(config: Any, player_count: int) -> dict[str, Any]:
+    """Project the record's required format fields from a checkpoint configuration."""
+    return {
+        "name": config.format_name,
+        "review_profile": config.review_profile,
+        "profile": config.effective_profile(player_count),
+        "starting_life": config.starting_life,
+        "free_mulligans": config.effective_free_mulligans(player_count),
+        "first_player_draws": config.effective_first_player_draws(player_count),
+        **({"opening_draw_step_version": config.opening_draw_step_version}
+           if config.opening_draw_step_version is not None else {}),
+    }
+
+
+def validate_configuration(manifest: Mapping[str, Any], config: Any, player_count: int) -> None:
+    """Check configuration independently of semantic caches and final-state hashes."""
+    declared = manifest.get("format")
+    if not isinstance(declared, Mapping):
+        raise ValueError("Record format provenance is malformed")
+    if config.opening_draw_step_version is None and "opening_draw_step_version" in declared:
+        raise ValueError("Record format.opening_draw_step_version does not match checkpoint configuration")
+    for key, expected in format_configuration(config, player_count).items():
+        actual = declared.get(key)
+        if key not in declared or type(actual) is not type(expected) or actual != expected:
+            raise ValueError(f"Record format.{key} does not match checkpoint configuration")
+    for key, expected in (("player_count", player_count), ("trace_level", config.trace_level),
+                          ("seed", config.seed)):
+        if key == "seed" and key not in manifest:
+            continue  # Optional in the v3 schema.
+        actual = manifest.get(key)
+        if key not in manifest or type(actual) is not type(expected) or actual != expected:
+            raise ValueError(f"Record {key} does not match checkpoint configuration")
+
+
+def validate_initial_configuration(manifest: Mapping[str, Any], raw: Mapping[str, Any]) -> None:
+    from .model import GameConfig
+
+    validate_configuration(manifest, GameConfig.from_dict(raw["config"]), len(raw["turn_order"]))
+
+
 def format_state_versions(state: Any) -> dict[str, int]:
     """Return canonical manifest markers for additive state semantics."""
 
@@ -462,4 +502,5 @@ def validate_state_versions(
         raise ValueError('Legend choice provenance does not match the initial checkpoint')
 
 
-__all__ = ["format_state_versions", "validate_state_versions"]
+__all__ = ["format_configuration", "format_state_versions", "validate_configuration",
+           "validate_initial_configuration", "validate_state_versions"]

@@ -13,7 +13,7 @@ export function WorldLife({world,phase,unit}:{world:World;phase:RefObject<Splash
   const pieces=useRef<Mesh>(null);
   const material=useRef<ShaderMaterial>(null);
   const uniforms=useMemo(()=>({time:{value:1}}),[]);
-  const lifted=useMemo(()=>windborne(world),[world]);
+  const lifted=useMemo(()=>world==="paper"||world==="lido"?undefined:windborne(world),[world]);
   useLayoutEffect(()=>()=>lifted?.dispose(),[lifted]);
   const wake=useRef<Splash | null>(null);
   useLayoutEffect(()=>()=>batch.geometry.dispose(),[batch]);

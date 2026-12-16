@@ -7,6 +7,7 @@ from typing import Any, Mapping
 
 from .characteristic_fragments import CharacteristicQuantitySpec, CharacteristicQuantityScope
 from .dynamic_characteristics import query_characteristic_count
+from .rules.opponents_attacked import OpponentsAttacked, opponents_attacked
 from .errors import GameRuleError
 from .mana import ManaMode
 from .public_quantity_mana_model import (
@@ -83,6 +84,8 @@ def public_quantity_mana_amount(host, seat, source, output, *, source_informatio
                 return 0
             query = replace(output.amount.query, subtypes_all=(chosen,))
             amount = query_characteristic_count(host, locked, replace(output.amount, query=query))
+        elif isinstance(output.amount, OpponentsAttacked):
+            amount = opponents_attacked(host.state, seat)
         elif isinstance(output.amount, PublicBoardManaAmount):
             from .native_rules import native
             from .shared_creature_type_model import canonical_creature_types

@@ -24,6 +24,7 @@ from scripts.build_test_database import build_fixture_database
 
 
 NAME = "Mosswort Bridge"
+HEIGHTS = "Windbrisk Heights"
 
 
 class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
@@ -39,6 +40,10 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
             ROOT / "tests/fixtures/next-personal-turn-protection-cards.json",
             ROOT / "tests/fixtures/resolution-mana-choice-cards.json",
             ROOT / "tests/fixtures/hideaway-linked-play-cards.json",
+            ROOT / "tests/fixtures/precons-finish-cards.json",
+            ROOT / "tests/fixtures/precons-wave1-cards.json",
+            ROOT / "tests/fixtures/activation-target-view-cards.json",
+            ROOT / "tests/fixtures/precons-finish-cards.json",
         ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -86,14 +91,14 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(result.ok, result.summary)
         self.fail("The next ordinary main phase did not arrive")
 
-    def setup(self, seed, *, selected_name="Grizzly Bears", power=10):
+    def setup(self, seed, *, selected_name="Grizzly Bears", power=10, land=NAME, mana="Forest"):
         game = self.session(seed)
         transitions = ZoneTransitionOwner(game.engine)
         for player in game.state.players.values():
             for object_id in player.zones["hand"][:2]:
                 transitions.move_card(object_id, "library", reason="Seed fixture library", semantic_events=False)
-        bridge = self.add(game.engine, NAME, zone="hand")
-        self.add(game.engine, "Forest", ref="hideaway-green-mana")
+        bridge = self.add(game.engine, land, zone="hand")
+        self.add(game.engine, mana, ref="hideaway-green-mana")
         creature = self.add(game.engine, "Grizzly Bears")
         creature.counters["+1/+1"] = power - 2
         selected = self.add(game.engine, selected_name, zone="library", ref="hideaway-selected")
@@ -155,6 +160,220 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.state.cards[selected.object_id].face_down)
         self.replay(game, load=True)
         return game
+
+    def windbrisk_attack(self, seed, count):
+        game, bridge, selected, first = self.setup(seed, land=HEIGHTS, mana="Plains", power=2 if count == 3 else 10)
+        attackers = [first] + [self.add(game.engine, "Grizzly Bears", ref=f"attacker-{i}") for i in range(2)]
+        game = self.enter_and_choose(game, bridge, selected)
+        self.turn(game, "A")
+        for _ in range(32):
+            if game.state.pending_decision.kind == "combat.attackers":
+                break
+            self.assertEqual("priority", game.state.pending_decision.kind)
+            result = game.act(game.pending_principals()[0], {"action_id": "pass"})
+            self.assertTrue(result.ok, result.summary)
+        self.assertEqual("combat.attackers", game.state.pending_decision.kind)
+        command = {"action_id": "attack", "attackers": {card.ref: "B" for card in attackers[:count]}}
+        self.rejected(game, "C", command)
+        self.command(game, "A", command)
+        self.activate(game, bridge)
+        return game, selected
+
+    def test_spinerock_recipient_damage_replay(self):
+        for defender in ("B", "C"):
+            with self.subTest(defender=defender):
+                game, bridge, selected, first = self.setup(
+                    7027600, land="Spinerock Knoll", mana="Mountain", power=4,
+                )
+                second = self.add(game.engine, "Grizzly Bears", ref="knoll-second")
+                second.counters["+1/+1"] = 1
+                game = self.enter_and_choose(game, bridge, selected)
+                self.turn(game, "A")
+                for _ in range(96):
+                    pending = game.state.pending_decision
+                    if game.state.phase == "postcombat_main":
+                        break
+                    if pending.kind == "combat.attackers":
+                        self.command(game, "A", {"action_id": "attack", "attackers": {
+                            first.ref: "B", second.ref: defender,
+                        }})
+                        continue
+                    command = {"priority": {"action_id": "pass"},
+                               "combat.blockers": {"action_id": "block", "blocks": {}}}[pending.kind]
+                    result = game.act(game.pending_principals()[0], command)
+                    self.assertTrue(result.ok, result.summary)
+                self.assertEqual("postcombat_main", game.state.phase)
+                self.activate(game, bridge)
+                if defender == "B":
+                    self.play_link(game, selected)
+                else:
+                    self.assertIsNone(self.resolve(game))
+                    self.assert_hidden_exile(game, "C", selected)
+                    self.replay(game, load=True)
+
+    def test_spinerock_withdrawal_and_mutation(self):
+        from quorune.hideaway_model import HIDEAWAY_DAMAGE_CAPABILITY, hideaway_damage_effect
+        from quorune.rules.hideaway_play import hideaway_play_activation_capabilities
+
+        record = self.db.lookup("Spinerock Knoll")
+        self.assert_requires_capability(record.oracle_id, HIDEAWAY_DAMAGE_CAPABILITY)
+        from quorune.compiler import hideaway_nodes
+        def compile_card():
+            return compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+
+        self.assertEqual("exact", compile_card().status)
+        with patch.object(hideaway_nodes, "hideaway_play_template", return_value=None):
+            self.assertTrue(compile_card().material_residuals)
+        for old, new in (("7 or more", "6 or more"), ("{R}, {T}", "{W}, {T}")):
+            changed = replace(record, oracle_text=record.oracle_text.replace(old, new))
+            self.assertTrue(compile_oracle_card(
+                changed, capability_registry=self.registry, capability_profile="commander_review",
+            ).material_residuals)
+        effect = dict(hideaway_damage_effect(), minimum_opponent_damage_this_turn=7.0)
+        self.assertFalse(hideaway_play_activation_capabilities(
+            effects=(effect,), target_schema=None, active_zone="battlefield", cost_schema={"text": "{R}, {T}"},
+        ))
+
+
+    def test_linked_spell_withdrawal_and_mutation(self):
+        from quorune.compiler import hideaway_nodes
+        from quorune.hideaway_model import LINKED_SPELL_CAPABILITY
+
+        record = self.db.lookup("Izzet Chemister")
+        self.assert_requires_capability(record.oracle_id, LINKED_SPELL_CAPABILITY)
+
+        def compile_card(card):
+            return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+
+        with patch.object(hideaway_nodes, "hideaway_play_template", return_value=None):
+            self.assertTrue(compile_card(record).material_residuals)
+        for before, after in (("any number", "one"), ("{1}{R}", "{2}{R}")):
+            self.assertTrue(compile_card(replace(record, oracle_text=record.oracle_text.replace(before, after))).material_residuals)
+        ir = compile_card(record)
+        self.assertEqual(2, sum("spell_pair" in effect for node in ir.faces[0].nodes for effect in node.effects))
+        from quorune.rules.hideaway_play import linked_spell_producer
+        producer, = [node for node in ir.faces[0].nodes if node.effects
+                     and node.effects[0].get("op") == "exile_public_graveyard_card"]
+        self.assertTrue(linked_spell_producer(producer, marked=True))
+        stale = replace(producer, effects=({**producer.effects[0], "spell_pair": "foreign"},))
+        self.assertFalse(linked_spell_producer(stale, marked=True))
+
+    def test_linked_spell_intent_requires_exact_pair_and_source(self):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.hideaway_model import LINKED_SPELL_PAIR
+        from quorune.semantic_runtime.zone_move_intent import ExilePublicGraveyardCardIntent
+
+        source = ContinuousObjectIdentity("source", "source:1")
+        intent = ExilePublicGraveyardCardIntent("A", "spell", "exile", linked_source=source,
+                                               linked_pair=LINKED_SPELL_PAIR)
+        with self.assertRaises(ValueError):
+            replace(intent, linked_pair=LINKED_SPELL_PAIR + ":foreign")
+        with self.assertRaises(ValueError):
+            replace(intent, linked_source=None)
+
+    def test_linked_spell_sacrifice_rollback_and_replay(self):
+        game = self.session(7027519)
+        transitions = ZoneTransitionOwner(game.engine)
+        for player in game.state.players.values():
+            for object_id in player.zones["hand"][:2]:
+                transitions.move_card(object_id, "library", reason="Seed fixture library", semantic_events=False)
+        source = self.add(game.engine, "Izzet Chemister")
+        self.assert_closed(game, source)
+        cards = [self.add(game.engine, "Divergent Growth", zone="graveyard", ref=f"linked-{index}")
+                 for index in range(2)]
+        wrong = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+        for index in range(2):
+            self.add(game.engine, "Mountain", ref=f"linked-red-{index}")
+        self.prepare(game, mana={})
+        self.checkpoint(game)
+        for card in cards:
+            self.priority(game, "A")
+            action = {"action_id": f"activate:{source.ref}:ab2", "pay": "auto"}
+            self.rejected(game, "A", {**action, "targets": [wrong.ref]})
+            self.command(game, "A", {**action, "targets": [card.ref]})
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("exile", game.state.cards[card.object_id].zone)
+            self.turn(game, "A")
+        self.command(game, "A", {"action_id": f"activate:{source.ref}:ab3", "pay": "auto"})
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["cast_options"]
+        self.assertEqual({c.ref for c in cards}, {row["card"] for row in options})
+        option = next(row for row in options if row["card"] == cards[1].ref)
+        command = {"action_id": "choose", "choice": "play", "cast": {"cost_option": option["id"]}}
+        self.rejected(game, "B", command)
+        self.rejected(game, "A", {**command, "cast": {"cost_option": "foreign"}})
+        game = self.replay(game, load=True)
+        self.command(game, "A", command)
+        self.assertEqual("stack", game.state.cards[cards[1].object_id].zone)
+        self.rejected(game, "A", command)
+        self.command(game, "A", {"action_id": "choose", "choice": "decline"})
+        self.assertEqual("exile", game.state.cards[cards[0].object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[cards[1].object_id].zone)
+        self.replay(game, load=True)
+
+    def test_windbrisk_resolution_privacy_rollback_and_replay(self):
+        game, selected = self.windbrisk_attack(7027570, 3)
+        self.assert_hidden_exile(game, "C", selected)
+        self.play_link(game, selected)
+
+    def test_windbrisk_three_distinct_attackers_across_combats(self):
+        from quorune.card_programs import runtime
+        from quorune.rules.hideaway_play import _hideaway_qualified
+
+        game, selected = self.windbrisk_attack(7027580, 3)
+        history = runtime.current_turn_history_events(
+            game.state.turn_history, turn_sequence=game.state.turn_sequence, kind="creature_attacked",
+        )
+        first, second, third = history
+        # Replay a second declaration by the same object alongside a new attacker.
+        with patch.object(runtime, "current_turn_history_events", return_value=(first, second, first, third)):
+            self.assertTrue(_hideaway_qualified(game.engine, game.state.stack[-1]))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.command(game, "A", {"action_id": "choose", "choice": "decline"})
+        self.assertIsNone(self.resolve(game))
+        self.assert_hidden_exile(game, "C", selected)
+        self.replay(game, load=True)
+
+    def test_windbrisk_repeated_or_entered_attacking_does_not_qualify(self):
+        from quorune.card_programs import runtime
+        from quorune.rules.hideaway_play import _hideaway_qualified
+
+        game, selected = self.windbrisk_attack(7027590, 2)
+        first, second = runtime.current_turn_history_events(
+            game.state.turn_history, turn_sequence=game.state.turn_sequence, kind="creature_attacked",
+        )
+        # An entrant has no declaration record. An opponent's declaration does not qualify A.
+        from types import SimpleNamespace
+        foreign = SimpleNamespace(actor="B", object_incarnation="foreign-attacker")
+        with patch.object(runtime, "current_turn_history_events", return_value=(first, second, first, foreign)):
+            self.assertFalse(_hideaway_qualified(game.engine, game.state.stack[-1]))
+        self.assertIsNone(self.resolve(game))
+        self.assert_hidden_exile(game, "C", selected)
+        self.replay(game, load=True)
+
+    def test_windbrisk_closed_price_and_history_mutation(self):
+        from quorune.compiler import hideaway_nodes
+        from quorune.hideaway_model import hideaway_attack_effect
+        from quorune.rules.hideaway_play import hideaway_play_activation_capabilities
+
+        from quorune.hideaway_model import HIDEAWAY_ATTACK_CAPABILITY
+        record = self.db.lookup(HEIGHTS)
+        self.assert_requires_capability(record.oracle_id, HIDEAWAY_ATTACK_CAPABILITY)
+        def compile_card(card):
+            return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+
+        self.assertEqual("exact", compile_card(record).status)
+        with patch.object(hideaway_nodes, "hideaway_play_template", return_value=None):
+            self.assertTrue(compile_card(record).material_residuals)
+        for before, after in (("three or more", "two or more"), ("{W}, {T}", "{G}, {T}")):
+            self.assertTrue(compile_card(replace(record, oracle_text=record.oracle_text.replace(before, after))).material_residuals)
+        effect = hideaway_attack_effect()
+        effect["turn_condition"]["amount"] = 3.0
+        self.assertFalse(hideaway_play_activation_capabilities(
+            effects=(effect,), target_schema=None, active_zone="battlefield", cost_schema={"text": "{W}, {T}"},
+        ))
 
     def test_mosswort_strict_shape_and_unrepresented_neighbors(self):
         record = self.db.lookup(NAME)

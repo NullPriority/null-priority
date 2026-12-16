@@ -549,10 +549,15 @@ def _complete_creature_type_result(continuation, response, query):
             reason="Chosen creature type return",
         )
         return SemanticChoiceCompletion(intents=(chosen, *intents))
-    if scope is ChosenCreatureTypeResult.REVEAL_UNTIL_ENTRY:
+    if scope in {ChosenCreatureTypeResult.REVEAL_UNTIL_ENTRY, ChosenCreatureTypeResult.CONTROLLED_COUNT_REVEAL_ENTRY}:
         from ..rules.chosen_type_library_entry import chosen_type_library_entry_intents
         try:
+            count = 1
+            if scope is ChosenCreatureTypeResult.CONTROLLED_COUNT_REVEAL_ENTRY:
+                predicate = scope.battlefield_query(subtype, actor=actor)
+                count = len(query_objects(query.objects(zones=("battlefield",), controller=actor), predicate))
             intents = chosen_type_library_entry_intents(query, actor=actor, subtype=subtype,
+                                                       stop_count=count,
                                                        stack_ref=continuation.stack_ref, reason="Chosen-type entry")
         except (TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
@@ -631,6 +636,7 @@ class ChooseOptionHandler:
     continuation_fields: tuple[str, ...] = (
         "options",
         "then_by_choice",
+        "reselect_attack", "_reselection_identity", "_recipients",
         "chosen_opponent_hand_surplus_version",
         "_legal_values",
         "_choice_actor",
@@ -750,6 +756,9 @@ class ChooseOptionHandler:
             from .venture import prepare_dungeon_choice
 
             return prepare_dungeon_choice(effect, context)
+        if "reselect_attack" in effect:
+            from .attack_reselection import prepare_reselection
+            return prepare_reselection(effect, context)
         if "attacking_card_entry" in effect:
             from .attacking_card_entry import prepare_attacking_card_entry_choice
 
@@ -812,6 +821,9 @@ class ChooseOptionHandler:
         query: SemanticChoiceQuery,
     ) -> SemanticChoiceCompletion:
         from ..rules.creature_exchange_payment import QUOTE as CREATURE_EXCHANGE_QUOTE
+        if "reselect_attack" in continuation.effect:
+            from .attack_reselection import complete_reselection
+            return complete_reselection(continuation, response, query)
         if CREATURE_EXCHANGE_QUOTE in continuation.effect:
             from .creature_exchange_payment import complete_creature_exchange_payment
 

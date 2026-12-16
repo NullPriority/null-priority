@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from quorune.rule_conformance import static_test_identities
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.evidence import (
     CAPABILITY_EVIDENCE_SCHEMA_VERSION,
@@ -419,18 +420,7 @@ def _test_ids_in_source(filename: str, source: str) -> tuple[tuple[str, str], ..
 
     module = f"tests.{Path(filename).stem}"
     tree = ast.parse(source, filename=filename)
-    identities = []
-    for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if node.name.startswith("test_"):
-                identities.append((node.name, f"{module}.{node.name}"))
-        elif isinstance(node, ast.ClassDef):
-            for child in node.body:
-                if isinstance(
-                    child, (ast.FunctionDef, ast.AsyncFunctionDef)
-                ) and child.name.startswith("test_"):
-                    identities.append((child.name, f"{module}.{node.name}.{child.name}"))
-    result = tuple(identities)
+    result = static_test_identities(tree, module, include_functions=True)
     with _TEST_ID_CACHE_LOCK:
         _TEST_ID_CACHE[key] = result
         _TEST_ID_CACHE.move_to_end(key)

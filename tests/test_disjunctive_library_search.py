@@ -220,6 +220,7 @@ class SharedLandTypeSearchRuntimeTests(actions.InheritedNativeFixture, unittest.
             ROOT / "tests/fixtures/fixed-basic-type-setting-cards.json",
             ROOT / "tests/fixtures/fixed-qualified-stack-copy-cards.json",
             ROOT / "tests/fixtures/shared-land-type-search-cards.json",
+            ROOT / "tests/fixtures/precons-wave1-cards.json",
         ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -243,6 +244,97 @@ class SharedLandTypeSearchRuntimeTests(actions.InheritedNativeFixture, unittest.
     def selected_state(self, game, card):
         current = game.state.cards[card.object_id]
         return current.zone, current.tapped
+
+    def _land_pair(self, prohibited=False):
+        game = self.session(70123029)
+        source = self.add(game.engine, "Krosan Verge")
+        self.assert_closed(game, source)
+        if prohibited:
+            self.add(game.engine, "Mindlock Orb", seat="B")
+        lands = [self.add(game.engine, name, zone="library", ref=f"pair-land-{i}")
+                 for i, name in enumerate(("Forest", "Forest", "Plains", "Savannah", "Savannah", "Island"))]
+        self.prepare(game, mana={"C": 2})
+        count = self.shuffles(game)
+        self.checkpoint(game)
+        self.activate_search(game, source)
+        return game, lands, count
+
+    def test_ordered_land_pair_search_private_and_tapped(self):
+        game, lands, count = self._land_pair()
+        legal = self.legal_search_refs(game)
+        for card in lands[:-1]:
+            self.assertEqual(1, legal.count(card.ref))
+        self.assertNotIn(lands[-1].ref, legal)
+        schema = game.packet("pilot:A", full=True)["decision"]["legal_actions"][0]["choice_schema"]
+        self.assertEqual(["forest", "plains"], schema["pair_constraint"]["land_types"][lands[3].ref])
+        for seat in "BCD":
+            self.assertNotIn(lands[3].ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.choose(game, search_cards=[lands[3].ref, lands[0].ref])
+        self.settle(game)
+        for i in (0, 3):
+            self.assertEqual(("battlefield", True), self.selected_state(game, lands[i]))
+        self.assertEqual(count + 1, self.shuffles(game))
+
+    def test_land_pair_rejects_duplicate_and_wrong_role(self):
+        game, lands, _ = self._land_pair()
+        self.legal_search_refs(game)
+        before = authoritative_state_hash(game.state)
+        for a, b in ((3, 3), (0, 1), (0, 5)):
+            result = game.act("pilot:A", {"action_id": "choose", "search_cards": [lands[a].ref, lands[b].ref]})
+            self.assertFalse(result.ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        self.choose(game, search_cards=[lands[3].ref, lands[4].ref])
+        self.settle(game)
+        for card in lands[3:5]:
+            self.assertEqual(("battlefield", True), self.selected_state(game, card))
+
+    def test_land_pair_replay(self):
+        for indices in ((), (2,), (2, 0), None):
+            with self.subTest(indices=indices):
+                game, lands, count = self._land_pair(prohibited=indices is None)
+                if indices is None:
+                    self.assertIsNone(self.resolve(game))
+                else:
+                    self.legal_search_refs(game)
+                    game = self.replay(game, load=True)
+                    self.choose(game, search_cards=[lands[i].ref for i in indices])
+                self.settle(game)
+                self.assertEqual(count + 1, self.shuffles(game))
+                for i, card in enumerate(lands):
+                    expected = ("battlefield", True) if i in (indices or ()) else ("library", False)
+                    self.assertEqual(expected, self.selected_state(game, card))
+                self.replay(game, load=True)
+
+    def test_land_pair_native_parity(self):
+        from quorune.native_rules import native
+
+        game, lands, _ = self._land_pair()
+        self.legal_search_refs(game)
+        rows = [(lands[0].ref, ["forest"]), (lands[3].ref, ["forest", "plains"])]
+        roles, ok = native.paired_land_search_roles(rows)
+        self.assertTrue(ok)
+        schema = game.packet("pilot:A", full=True)["decision"]["legal_actions"][0]["choice_schema"]
+        self.assertEqual(roles, [schema["pair_constraint"]["land_types"][ref] for ref, _ in rows])
+        self.choose(game, search_cards=[ref for ref, _ in rows])
+
+    def test_land_pair_withdrawal_and_mutations(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.library_search_model import PAIRED_LAND_SEARCH_CAPABILITY as cap
+
+        game = self.session(70123030)
+        card = self.add(game.engine, "Krosan Verge")
+        (program,) = [p for p in game.engine.semantics.programs_for_oracle(card.oracle_id, event="activate")
+                      if any(effect.get("op") == "search" for effect in p.effects)]
+        (effect,) = program.effects
+        for mutation in ({"paired_land_subtypes": False}, {"selector": {"types": ["land"]}},
+                         {"enters_tapped_override": False}, {"count": {"minimum": 0, "maximum": 3}}):
+            with self.assertRaises(ValueError):
+                counted_search_bound_dependencies({**effect, **mutation})
+        deps = tuple(value for value in program.capability_dependencies if value != cap)
+        changed = replace(program, capability_dependencies=deps,
+                          capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        bound = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+        self.assertIn("capability:undeclared_runtime_dependency:" + cap, bound["blockers"])
 
     def test_actual_landscape_places_same_subtype_basic_lands_tapped_from_a_private_choice(self):
         game = self.session(70123021)

@@ -36,7 +36,7 @@ export function releaseAudio(ctx: AudioContext) {
 // player lowered. Gain automation here only attenuates the combined bed.
 export function speakOverTable(ctx: BaseAudioContext, speaking: boolean, at = ctx.currentTime) {
   const bed = output(ctx);
-  bed.gain.setTargetAtTime(speaking ? .46 : 1, at, speaking ? .027 : .21);
+  bed.gain.setTargetAtTime(speaking ? .25 : 1, at, speaking ? .027 : .21);
   return outputs.get(ctx)!.ceiling;
 }
 

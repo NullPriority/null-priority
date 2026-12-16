@@ -13,6 +13,7 @@ from common import (
     set_fixture_turn,
     find_fixture_card,
 )
+from quorune import CommanderSession, GameConfig
 from quorune.engine import TURN_STEPS
 from quorune.record import replay_record
 
@@ -314,12 +315,146 @@ class DrawStepRuleTests(unittest.TestCase):
             [event.code for event in events],
         )
 
+    def test_omitted_opening_step_does_not_spend_a_scheduled_skip(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from quorune.errors import GameRuleError
+        from quorune.model import GameConfig
+        from quorune import turn_skip_replacements as owner
+
+        state = SimpleNamespace(config=GameConfig(), turn_sequence=1, turn_order=["B", "A"],
+                                additional_beginning_phases=None, scheduled_turn_skips=["future"])
+        host = SimpleNamespace(state=state)
+        with patch.object(owner, "_plan", return_value=None) as plan, patch.object(
+            owner, "current_step_is_skipped", return_value=False,
+        ):
+            self.assertTrue(owner.apply_step_skip_replacement(host, "B", "draw", ()))
+            with self.assertRaisesRegex(GameRuleError, "No replacement choice"):
+                owner.apply_step_skip_replacement(host, "B", "draw", (), selection="stale")
+            plan.assert_not_called()
+            self.assertEqual(["future"], state.scheduled_turn_skips)
+            state.additional_beginning_phases = SimpleNamespace(active=True)
+            self.assertFalse(owner.apply_step_skip_replacement(host, "B", "draw", ()))
+            plan.assert_called_once_with(host, "B", "draw")
+            state.config.opening_draw_step_version = True
+            with self.assertRaisesRegex(GameRuleError, "version"):
+                owner.apply_step_skip_replacement(host, "B", "draw", ())
+
+    def test_omitted_duel_draw_has_no_step_event_trigger_or_priority(self):
+        session = self.make_session(50407, players=2)
+        engine = session.engine
+        self.assertEqual(("beginning", "upkeep"), (session.state.phase, session.state.step))
+        engine.schedule_delayed_trigger(
+            controller="A", label="Opening step probe", event_kind="step.begin",
+            condition={"phase": "beginning", "step": "draw", "player": "A"},
+            stack_template={"label": "Opening step probe", "context": {"test": "opening"}},
+        )
+        before = session.state.event_sequence
+        for _ in range(2):
+            pass_current(session)
+        self.assertEqual(("precombat_main", "main"), (session.state.phase, session.state.step))
+        self.assertEqual("A", session.state.priority_player)
+        self.assertEqual(7, len(session.state.players["A"].zones["hand"]))
+        self.assertFalse(session.state.stack)
+        self.assertFalse(session.state.pending_trigger_batches)
+        for event in session.state.events:
+            if event.event_id > before:
+                self.assertNotIn(event.code, {"card.draw", "draw.skip", "stack.trigger"})
+                self.assertNotEqual("draw", event.step)
+
+    def opening_session(self, seats: str, first_player: str, config: GameConfig):
+        decks = {s: self.zimone if i % 2 else self.mishra for i, s in enumerate(seats)}
+        return CommanderSession.create(
+            self.db, decks, first_player=first_player, seed=config.seed, config=config,
+        )
+
+    def test_nondefault_starter_after_plain_keeps(self):
+        for seats, order in (("AB", "BA"), ("ABCD", "CDAB")):
+            with self.subTest(seats=seats), tempfile.TemporaryDirectory() as temp:
+                config = GameConfig(
+                    seed=311, auto_pass_empty_priority=False, realistic_mulligan_guard=False,
+                )
+                session = self.opening_session(seats, order[0], config)
+                self.assertFalse(session.state.started)
+                self.assertEqual(list(order), list(session.state.turn_order))
+                keep_all(session)
+                self.assertTrue(session.state.started)
+                self.assertEqual(
+                    (1, order[0]), (session.state.turn_sequence, session.state.active_player),
+                )
+                target = Path(temp) / "starter"
+                session.save(target)
+                replay = replay_record(target, self.db, verify=True)
+                self.assertTrue(replay["ok"], replay)
+
+    def test_false_override_still_draws_for_non_a_starter(self):
+        for seats in ("ABC", "ABCD"):
+            with self.subTest(seats=seats):
+                config = GameConfig(
+                    seed=15, profile="commander_multiplayer",
+                    auto_pass_empty_priority=False, first_player_draws_on_turn_one=False,
+                    opening_draw_step_version=1,
+                )
+                session = self.opening_session(seats, "C", config)
+                keep_all(session)
+                self.assertEqual("upkeep", session.state.step)
+                before = {s: len(session.state.players[s].zones["hand"]) for s in seats}
+                for _ in seats:
+                    pass_current(session)
+                state = session.state
+                self.assertEqual(
+                    (1, "beginning", "draw", "C"),
+                    (state.turn_sequence, state.phase, state.step, state.priority_player),
+                )
+                for seat in seats:
+                    self.assertEqual(
+                        before[seat] + int(seat == "C"),
+                        len(state.players[seat].zones["hand"]),
+                    )
+                self.assertFalse(any(e.code == "draw.skip" for e in state.events))
+
+    def test_duel_opening_version_preserves_historical_replay_and_explicit_draw(self):
+        from quorune.record import authoritative_state_hash
+
+        config = GameConfig(seed=50408, auto_pass_empty_priority=False)
+        legacy = config.to_dict()
+        del legacy["opening_draw_step_version"]
+        self.assertEqual(legacy, GameConfig.from_dict(legacy).to_dict())
+        for invalid in (False, True, 0, 2, None, "1"):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                GameConfig.from_dict({**legacy, "opening_draw_step_version": invalid})
+        for setup, step, cards in (
+            (GameConfig.from_dict(legacy), "draw", 7),
+            (config, "main", 7),
+            (GameConfig(seed=50409, auto_pass_empty_priority=False,
+                        first_player_draws_on_turn_one=True), "draw", 8),
+        ):
+            with self.subTest(step=step, cards=cards), tempfile.TemporaryDirectory() as temp:
+                session = CommanderSession.create(
+                    self.db, {"A": self.mishra, "B": self.zimone}, first_player="B", config=setup,
+                )
+                keep_all(session)
+                for _ in range(2):
+                    pass_current(session)
+                self.assertEqual(step, session.state.step)
+                self.assertEqual("B", session.state.priority_player)
+                self.assertEqual(cards, len(session.state.players["B"].zones["hand"]))
+                path = Path(temp) / "duel"
+                session.save(path)
+                manifest = json.loads((path / "manifest.json").read_bytes())
+                self.assertEqual(setup.opening_draw_step_version is not None,
+                                 "opening_draw_step_version" in manifest["format"])
+                replay = replay_record(path, self.db, verify=True)
+                self.assertTrue(replay["ok"], replay)
+                self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+
     def test_first_turn_profile_modifier_and_exact_replay(self):
         duel = self.make_session(50405, players=2)
         duel_hand = len(duel.state.players["A"].zones["hand"])
         for _ in range(2):
             pass_current(duel)
-        self.assertEqual(("beginning", "draw"), (duel.state.phase, duel.state.step))
+        self.assertEqual(("precombat_main", "main"), (duel.state.phase, duel.state.step))
+        self.assertEqual("A", duel.state.priority_player)
         self.assertEqual(duel_hand, len(duel.state.players["A"].zones["hand"]))
 
         multiplayer = self.make_session(50406, players=4)

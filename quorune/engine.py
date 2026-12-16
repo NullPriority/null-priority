@@ -2402,11 +2402,12 @@ class CommanderEngine(
         *,
         spend_context: str | None = None,
     ) -> list[ManaSource]:
-        return available_mana_sources(
+        from .rules.storage_mana import append_sources
+        return append_sources(self, seat, available_mana_sources(
             self,
             seat,
             spend_context=spend_context,
-        )
+        ))
 
     def _activate_mana_plan(
         self,
@@ -2473,6 +2474,10 @@ class CommanderEngine(
     ) -> Mapping[str, Any] | None:
         permission = temporary_play_permission_for_view(self, seat, card)
         opponent_library_permission = current_opponent_library_exile_play_permission(self.state, seat, card)
+        if opponent_library_permission is not None and opponent_library_permission.get("permanent_only"):
+            from .rules.private_opponent_top_exile import private_permanent_cast_face
+            if private_permanent_cast_face(self.card_record(card), card):
+                opponent_library_permission = {**opponent_library_permission, "allow_spell": True}
         if opponent_library_permission is None:
             from .rules.private_opponent_top_exile import controller_private_top_exile_play_permission
 
@@ -3261,7 +3266,10 @@ class CommanderEngine(
                 or ""
             )
         )
-        spend_context = opponent_library_exile_spend_context(self.state, seat, card, spend_context)
+        spend_context = opponent_library_exile_spend_context(
+            self.state, seat, card, spend_context,
+            selected_type_line=read_characteristic_field(self, card, "type_line") or "",
+        )
         maximum = -1
         for value in range(limit + 1):
             options, _ = self._compiled_printed_cost_options(
@@ -3956,6 +3964,10 @@ class CommanderEngine(
         note: str = "",
     ) -> None:
         destination = fixed_cast_lifecycle_resolution_destination(item, destination)
+        if item.kind == "spell" and destination == "graveyard":
+            from .rules.committed_zombie import is_sweep
+            if is_sweep(self, item):
+                destination = "exile"
         if not self.state.stack or self.state.stack[-1] is not item:
             raise GameRuleError(
                 "Only the top object of the stack can begin resolving"
@@ -6836,7 +6848,7 @@ class CommanderEngine(
         elif not remaining:
             commit_game_draw(self, reason="All remaining players lost simultaneously.")
         elif self.state.priority_player in unique:
-            self.state.priority_player = self._next_active_after(unique[-1])
+            self.state.priority_player = self._next_active_after(self.state.priority_player)
         from .transform_timestamp_order import reconcile_transform_timestamp_order_after_departure
         reconcile_transform_timestamp_order_after_departure(self)
         from .state_based_legend_choices import reconcile_legend_choices_after_departure

@@ -121,6 +121,26 @@ def attacking_opponent_token_effects(version=1):
     return token, {**token, ATTACKING_OPPONENT_TOKEN_FIELD: version}
 
 
+ATTACKER_OFFER_DEPS = (DIRECT_PLAYER_ATTACK_CAPABILITY, "effect.choice.optional_fixed")
+
+
+def attacker_offer_effects():
+    zombie, _ = attacking_opponent_token_effects(2)
+    return ({"op": "offer_optional_effect", "player": "$context.player", "effects": [
+        {**zombie, "controller": "$context.player", "tapped": True},
+    ]},)
+
+
+def attacker_offer_closed(effects):
+    if len(effects) != 1 or not isinstance(effects[0], Mapping) or effects[0].get("op") != "offer_optional_effect":
+        return False
+    if tuple(thaw_value(e) for e in effects) != attacker_offer_effects():
+        return False
+    token = effects[0]["effects"][0]
+    return token["tapped"] is True and type(token["quantity"]) is int
+
+
+
 def attacking_opponent_token_effects_are_closed(effects):
     return (len(effects) == 2
             and all(isinstance(effect, Mapping) for effect in effects)
@@ -198,6 +218,16 @@ def _attacking_opponent_draw_program_dependencies(program):
 def bind_attacking_opponent_draw(host, item, effect):
     if ATTACHED_PLAYER_ATTACK_DRAW_FIELD not in effect:
         return effect
+    attacker = resolving_attacking_opponent(
+        host, item, effect, ATTACHED_PLAYER_ATTACK_DRAW_FIELD,
+        attacking_opponent_draw_effects()[1], _attacking_opponent_draw_program_dependencies,
+    )
+    if attacker is None:
+        return None
+    return {"op": "draw", "player": attacker, "count": 1, "private": True}
+
+
+def resolving_attacking_opponent(host, item, effect, field, expected, dependencies):
     from .casting.public_conditions import current_creature_attacking_controller
 
     program = host.semantics.get(item.semantic_key) if item.semantic_key else None
@@ -212,15 +242,15 @@ def bind_attacking_opponent_draw(host, item, effect):
             or type(defender) is not str or defender not in host.seats or attacker == defender
             or type(context.get("attacker_count")) is not int or context["attacker_count"] < 1
             or program is None or not host.semantic_program_is_current_trusted(program)
-            or not _attacking_opponent_draw_program_dependencies(program)
-            or not set(ATTACHED_PLAYER_ATTACK_DRAW_DEPENDENCIES) <= set(program.capability_dependencies)
-            or type(effect[ATTACHED_PLAYER_ATTACK_DRAW_FIELD]) is not int or effect != attacking_opponent_draw_effects()[1]):
-        raise ValueError("Enchanted-player draw lost its original resolving attack trigger")
+            or not (required := dependencies(program))
+            or not set(required) <= set(program.capability_dependencies)
+            or type(effect[field]) is not int or effect != expected):
+        raise ValueError("Enchanted-player result lost its original resolving attack trigger")
     if (attacker == item.controller or attacker != host.state.active_player
             or attacker not in host.active_seats or defender not in host.active_seats
             or not current_creature_attacking_controller(host, defender)):
         return None
-    return {"op": "draw", "player": attacker, "count": 1, "private": True}
+    return attacker
 
 
 def declared_attack_counter_set():
@@ -365,7 +395,8 @@ def _qualified_attack_matching_rows(source, condition, context):
     spec = QualifiedAttackBatchSpec.from_dict(condition['attack_batch'])
     rows = _sealed_rows(context)
     allowed = {'declaration': {'player', 'planeswalker', 'battle'}, 'player': {'player'},
-               'player_or_planeswalker': {'player', 'planeswalker'}}[spec.grouping]
+               'player_or_planeswalker': {'player', 'planeswalker'},
+               'opponent_or_their_planeswalker': {'player', 'planeswalker'}}[spec.grouping]
     occurrence = next((row for row in rows if row['reference'] == context.get('card')), None)
     if occurrence is None:
         raise ValueError('Attack occurrence is absent from its sealed declaration')
@@ -376,6 +407,11 @@ def _qualified_attack_matching_rows(source, condition, context):
     expected = (context.get('attacked_recipient_kind'), context.get('defender'))
     if spec.grouping != 'declaration' and (occurrence['recipient_kind'], occurrence['recipient']) != expected:
         raise ValueError('Attack occurrence recipient differs from its sealed declaration')
+    if spec.grouping == "opponent_or_their_planeswalker":
+        if occurrence["defending_player"] == source.controller:
+            return
+        from types import SimpleNamespace
+        source = SimpleNamespace(controller=occurrence["controller"], ref=getattr(source, "ref", None))
     if not _row_matches(source, spec, occurrence):
         return
     for row in rows:
@@ -648,9 +684,36 @@ def qualified_attack_batch_runtime_dependencies(program):
     target = getattr(program, "target_schema", None)
     cost = getattr(program, "cost_schema", None)
     handlers = getattr(program, "handlers", ())
+    from .attack_discard import dependencies as attack_discard_dependencies
+    if required := attack_discard_dependencies(program):
+        return required
     if required := _attacking_opponent_draw_program_dependencies(program):
         return required
+    from .attacking_opponent_untap import untap_program_dependencies
+
+    if required := untap_program_dependencies(program):
+        return required
     attached_player = direct_player_attack_condition(ATTACHED_PLAYER_ATTACK_VARIANT)
+    if condition == attached_player:
+        from ..attached_defender import is_attacker_choice
+        from ..target_controller_information import is_occurrence_controller_reference
+
+        if is_attacker_choice(program):
+            return (DIRECT_PLAYER_ATTACK_CAPABILITY, "permanent.tap_state.optional_choice",
+                    "attachment.reference.current_or_lki")
+        if (program.event == "creature.attacks" and program.active_zone == "battlefield"
+                and target is None and cost is None and not handlers and len(effects) == 1):
+            effect, = effects
+            if (effect == {"op": "place_counters", "card": "$event.counter_object", "counter": "+1/+1",
+                           "amount": 1, "source": "$source"} and type(effect["amount"]) is int
+                    or is_occurrence_controller_reference(effect.get("player")) and effect.get("op") == "life"
+                    and type(effect.get("delta")) is int and effect["delta"] == 1):
+                return ("trigger.event.normalized_public_action", "attachment.reference.current_or_lki")
+    if attacker_offer_closed(effects):
+        if ((program.event, program.active_zone, condition) != (DIRECT_PLAYER_ATTACK_EVENT, "battlefield", attached_player)
+                or target is not None or cost is not None or handlers):
+            raise ValueError("The optional token requires a direct attack on the enchanted player")
+        return ATTACKER_OFFER_DEPS
     if (condition == attached_player or contains_nested_key((effects, target, cost, handlers), ATTACKING_OPPONENT_TOKEN_FIELD)
             or ATTACKING_OPPONENT_TOKEN_CAPABILITY in getattr(program, "capability_dependencies", ())):
         if ((program.event, program.active_zone, condition) != (DIRECT_PLAYER_ATTACK_EVENT, "battlefield", attached_player)
@@ -698,6 +761,8 @@ def qualified_attack_batch_runtime_dependencies(program):
 
     if required := declared_attack_stats_dependencies(program):
         return required
+    if specs and specs[0].grouping == "opponent_or_their_planeswalker":
+        raise ValueError("Opponent recipient groups require a sealed declared attack grant")
     extras = (target, cost, handlers)
     if _mentions_declared_attack_counter_group(extras):
         raise ValueError("Declared attack counters belong only to the original effect")

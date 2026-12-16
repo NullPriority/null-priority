@@ -191,6 +191,23 @@ def fixed_control_node_capabilities(
         return tuple(sorted(dependencies))
     if "cr-115-targets" not in mechanics or not direct_permanent_target_schema_is_closed(target_schema):
         return ()
+    from .attachment_actions import CREATE_AND_ATTACH, validate_created_token_attachment
+
+    if len(effects) == 2 and effects[1].get("op") == CREATE_AND_ATTACH:
+        from ..compiler.fixed_attachment_templates import controlled_equipment_creation
+        from ..replacement.immutable import thaw_value
+
+        expected = controlled_equipment_creation()
+        if expected is None:
+            return ()
+        _, pair, schema, coverage = expected
+        if (thaw_value(tuple(effects)) != thaw_value(pair) or thaw_value(target_schema) != thaw_value(schema)
+                or not set(coverage).issubset(mechanics)):
+            return ()
+        gain = fixed_control_node_capabilities(
+            effects=effects[:1], target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        return (*gain, *validate_created_token_attachment(effects[1])) if gain else ()
     if len(effects) == 2 and effects[1].get("op") == "add_subtype":
         from ..compiler.direct_target import direct_permanent_target_spec
         from ..zone_object_subtype_grants import LOCKED_CREATURE_SUBTYPE_CAPABILITY, targeted_creature_subtype_from_effect

@@ -616,6 +616,20 @@ def target_sacrifice_toughness_template(text):
         r"You gain life equal to that creature['’]s toughness\.",
         material, re.I,
     )
+    if re.fullmatch(
+        r"Target player sacrifices an attacking creature of their choice\. You create X 1/1 white Soldier "
+        r"creature tokens, where X is that creature['’]s toughness\.", material, re.I,
+    ):
+        from .token_templates import fixed_token_creation_effect_template
+
+        token = fixed_token_creation_effect_template("Create a 1/1 white Soldier creature token.")
+        if token is None:
+            return None
+        return (
+            TARGET_SACRIFICE_TOUGHNESS_TEMPLATE, (target_sacrifice_toughness_effect("any", "soldiers"),),
+            target_sacrifice_toughness_schema("any"),
+            (FIXED_AFFECTED_PLAYER_SACRIFICE_MECHANIC, "sacrifice", "cr-115-targets", *token.compiled()[3]),
+        )
     if target_result is not None:
         relation, recipient = "any", "target"
     elif controller_result is not None:

@@ -231,7 +231,7 @@ def dashboard(db, game_root):
         AND NOT EXISTS (SELECT 1 FROM practice_rooms p WHERE p.room_id=g.room_id)
         ORDER BY g.updated_at DESC""")]
     lobbies = [dict(row) for row in db.execute("""
-        SELECT r.room_id AS id,g.display_name AS host,r.format_profile AS format,r.visibility,
+        SELECT r.room_id AS id,CASE WHEN g.is_system_account = 0 THEN g.display_name ELSE '—' END AS host,r.format_profile AS format,r.visibility,
             r.seat_count AS seats,r.created_at,
             (SELECT COUNT(*) FROM room_seats s WHERE s.room_id=r.room_id AND s.guest_id IS NOT NULL) AS occupied
         FROM rooms r JOIN guest_sessions g ON g.guest_id=r.owner_guest_id

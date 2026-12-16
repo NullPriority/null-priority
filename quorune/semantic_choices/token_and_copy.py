@@ -205,6 +205,10 @@ class TokenCopyChoiceHandler:
             if (context.actor != context.stack_controller or source is None
                     or source.stack_ref != context.stack_ref):
                 raise SemanticChoiceError("Source-bound Populate requires its resolving controller and source")
+        if self.operation == "populate" and "attacking" in effect:
+            if (set(effect) != {"op", "attacking"} or effect["attacking"] is not True
+                    or context.actor != context.stack_controller):
+                raise SemanticChoiceError("Malformed attacking populate choice")
         repeated = self.operation == "populate" and not source_bound and ("schema_version" in effect or "count" in effect)
         if repeated:
             from ..fixed_token_production import announced_populate_count
@@ -222,6 +226,7 @@ class TokenCopyChoiceHandler:
                 zones=("battlefield",),
                 controller=context.actor,
             )
+            if not row.phased_out
             if row.token and (self.mode == "all" or "creature" in row.types)
         )
         if not options:
@@ -315,6 +320,21 @@ class TokenCopyChoiceHandler:
         if self.mode == "populate":
             if "creature" not in row.types:
                 raise SemanticChoiceError("Populate requires a creature token")
+            if self.operation == "populate" and "attacking" in effect:
+                from ..rules.attacking_token_results import ATTACKING_TOKEN_OPERATION
+
+                if (effect["attacking"] is not True or row.phased_out or actor != continuation.semantic_frame.controller
+                        or set(effect) - {"op", "attacking", "_choice_actor", "_legal_refs", "_stack_label", "_object_identities"}):
+                    raise SemanticChoiceError("Attacking populate selection changed")
+                if not query.attacking_token_entry_allowed:
+                    return SemanticChoiceCompletion(intents=(CreateTokenIntent(
+                        actor=actor, controller=actor, name="", quantity=1, tapped=True,
+                        copy_of=row.ref, reason=label),))
+                return SemanticChoiceCompletion(prepend_effects=(FrozenMap({
+                    "op": ATTACKING_TOKEN_OPERATION, "token_entry_version": 7,
+                    "player": actor, "quantity": 1, "tapped": True,
+                    "copy_of": row.ref, "populate_identity": row.logical_object_id,
+                }),))
             intent: Any = (
                 _source_bound_populate_intent(continuation, response, query, row, label)
                 if source_bound else CreateTokenIntent(
@@ -384,7 +404,8 @@ TOKEN_AND_COPY_CHOICE_HANDLERS = (
         mode="populate",
         capability_dependencies=("token.creation.fixed_copy",),
         rule_references=("CR 701.36a", "CR 707.2"),
-        continuation_fields=("_choice_actor", "_legal_refs", "_stack_label", "_object_identities", "schema_version", "count"),
+        continuation_fields=("_choice_actor", "_legal_refs", "_stack_label", "_object_identities",
+                             "schema_version", "count", "attacking"),
         test_modules=("tests.test_fixed_token_creation_effects",),
     ),
     TokenCopyChoiceHandler(

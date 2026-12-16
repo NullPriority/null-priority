@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type DeckCardSummary, type EditableDeckEntry, type WorkspaceDeck, type WorkspaceDeckOrigin } from "./api";
+import { readDeckArtworkRows } from "./deckArtworkWorkspace";
+import { readLook, saveLook } from "./tabletop/deckAppearance";
+import "./deck-import-match.css";
+import { api, type DeckImportPreview, type SavedDeckWorkspace, type EditableDeckEntry, type WorkspaceDeck, type WorkspaceDeckOrigin } from "./api";
 import { printingLabel } from "./CardSurface";
 import { deckBoardLabels, deckEditorText } from "./DeckEditor";
 
-type ImportReview = { deck: WorkspaceDeck; card_details: Record<string, DeckCardSummary> };
+type ImportReview = DeckImportPreview;
 
 export function workspaceDeckOrigin(deck: WorkspaceDeck): WorkspaceDeckOrigin {
   const source = typeof deck.source === "string" && /^https?:\/\//i.test(deck.source) ? deck.source : null;
@@ -70,17 +73,21 @@ export type DeckImportInput = { mode: "text" | "url"; text: string; link: string
 export const blankDeckImport = (existing: boolean): DeckImportInput =>
   ({ mode: existing ? "text" : "url", text: "", link: "", editingCurrentText: false });
 
-export function DeckWorkspaceImport({ name, entries, origin, existing, input, onInput, onImport }: {
+export function DeckWorkspaceImport({ compact = false, name, entries, origin, existing, input, onInput, onImport, guestId, onMatched }: {
   name: string;
   entries: EditableDeckEntry[];
   origin?: WorkspaceDeckOrigin;
   existing: boolean;
+  compact?: boolean;
+  guestId: string;
+  onMatched: (workspace: SavedDeckWorkspace, priorId: string) => void;
   input: DeckImportInput;
   onInput: (change: (previous: DeckImportInput) => DeckImportInput) => void;
   onImport: (review: ImportReview, replace: boolean) => void;
 }) {
   const canReplace = existing || entries.length > 0;
   const { mode, text, link, editingCurrentText } = input;
+  const [duplicate, setDuplicate] = useState<ImportReview>();
   const [confirmReplace, setConfirmReplace] = useState(false);
   const [review, setReview] = useState<ImportReview>();
   const [busy, setBusy] = useState(false);
@@ -109,7 +116,10 @@ export function DeckWorkspaceImport({ name, entries, origin, existing, input, on
       if (mode === "text" && input.startsWith("{")) {
         const deck = deckFromExport(input);
         const review = await api.previewDeckImport({ name: deck.name, entries: deck.entries, origin: workspaceDeckOrigin(deck) });
-        if (active.current) setReview(review);
+        if (active.current) {
+          if (!canReplace && review.matches?.length) setDuplicate(review);
+          else setReview(review);
+        }
       } else {
         const incoming = await api.previewDeckImport({
           name: name.trim() || "Imported deck",
@@ -121,7 +131,8 @@ export function DeckWorkspaceImport({ name, entries, origin, existing, input, on
           incoming.deck.source = origin?.source_url;
           incoming.deck.metadata = { format: origin?.format ?? undefined };
         }
-        if (mode === "url" && !canReplace) onImport(incoming, true);
+        if (!canReplace && incoming.matches?.length) setDuplicate(incoming);
+        else if (mode === "url" && !canReplace) onImport(incoming, true);
         else setReview(incoming);
       }
     } catch (problem) {
@@ -155,13 +166,14 @@ export function DeckWorkspaceImport({ name, entries, origin, existing, input, on
   }
 
   return <section className="deck-workspace-transfer" aria-label="Import and edit deck text">
+    {!compact && <>
     <h3>Import deck text</h3>
     <div className="deck-workspace-tools">
       <button type="button" className="secondary-button" disabled={busy} aria-pressed={mode === "url"}
         onClick={() => { setInput("mode", "url"); setReview(undefined); }}>Public deck link</button>
       <button type="button" className="secondary-button" disabled={busy} aria-pressed={mode === "text"}
         onClick={() => { setInput("mode", "text"); setReview(undefined); }}>Deck text or JSON</button>
-    </div>
+    </div></>}
     {mode === "text" ? <>
       <label>Open text or JSON file<input type="file" accept=".txt,.json,text/plain,application/json" disabled={busy}
         onChange={(event) => {
@@ -173,7 +185,7 @@ export function DeckWorkspaceImport({ name, entries, origin, existing, input, on
         setInput("text", event.target.value);
         setReview(undefined);
       }} maxLength={2000000} disabled={busy} /></label>
-      <div className="deck-workspace-tools">
+      {!compact && <div className="deck-workspace-tools">
         <button type="button" className="secondary-button" disabled={busy || entries.length === 0}
           onClick={() => { setInput("text", deckEditorText(entries)); setReview(undefined); setInput("editingCurrentText", true); }}>Edit current deck text</button>
         <button type="button" className="link-button" disabled={entries.length === 0}
@@ -182,7 +194,7 @@ export function DeckWorkspaceImport({ name, entries, origin, existing, input, on
             .catch(() => setError("Clipboard unavailable. Use Edit current deck text to copy the list.")); }}>
           Copy deck text
         </button>
-      </div>
+      </div>}
     </> : <label>Moxfield, Archidekt, or TappedOut link<input type="url" value={link} onChange={(event) => {
       setInput("link", event.target.value);
       setReview(undefined);
@@ -198,6 +210,9 @@ export function DeckWorkspaceImport({ name, entries, origin, existing, input, on
     }}>Clear import input</button>}
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
+    {duplicate && <ExistingDeckImport guestId={guestId} incoming={duplicate}
+      onCancel={() => setDuplicate(undefined)} onMatched={onMatched}
+      onCopy={copy => { setDuplicate(undefined); onImport(copy, true); }} />}
     {review && <section className="deck-import-review" aria-label="Import review">
       <h4>{review.deck.entries.reduce((total, entry) => total + entry.quantity, 0)} cards to import</h4>
       <ul>{review.deck.entries.map((entry, index) => <li key={index}>
@@ -222,4 +237,104 @@ export function DeckWorkspaceImport({ name, entries, origin, existing, input, on
       </div>}
     </section>}
   </section>;
+}
+export function ExistingDeckImport({ incoming, guestId, onCancel, onMatched, onCopy, match = false }: {
+  incoming: DeckImportPreview;
+  guestId: string;
+  onCancel: () => void;
+  onMatched: (workspace: SavedDeckWorkspace, priorId: string) => void;
+  onCopy?: (copy: DeckImportPreview) => void;
+  match?: boolean;
+}) {
+  const choices = incoming.matches!;
+  const [id, setId] = useState(choices[0].id);
+  const [saved, setSaved] = useState<SavedDeckWorkspace>();
+  const [working, setWorking] = useState(false);
+  const [problem, setProblem] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const current = saved?.summary.id === id ? saved : undefined;
+  const provider = choices[0].provider;
+  const source = provider ? {moxfield:"Moxfield", archidekt:"Archidekt", tappedout:"TappedOut"}[provider] : "this list";
+  const changes = current ? replacementChanges(current.deck.entries, incoming.deck.entries) : [];
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    setProblem("");
+    void api.savedDeckWorkspace(id, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      if (result.summary.archived) throw new Error("This revision is no longer current. Import again to see the latest version.");
+      setSaved(result);
+    }).catch(error => { if (!controller.signal.aborted) setProblem(error.message); });
+    return () => controller.abort();
+  }, [id]);
+
+  async function save(copy: boolean) {
+    if (working || (!copy && !current)) return;
+    const original = copy ? undefined : current;
+    const deck = incoming.deck;
+    const used = new Set(choices.map(item => item.name.toLowerCase()));
+    let name = original?.deck.name ?? deck.name;
+    if (copy) {
+      for (let index = 1; ; index++) {
+        const suffix = index === 1 ? " (copy)" : " (copy " + index + ")";
+        name = Array.from(deck.name).slice(0, 100 - suffix.length).join("") + suffix;
+        if (!used.has(name.toLowerCase())) break;
+      }
+    }
+    if (copy && onCopy) {
+      onCopy({...incoming, deck:{...deck, name}});
+      return;
+    }
+    setWorking(true);
+    setProblem("");
+    try {
+      if (original && localStorage.getItem("quorune:deck-draft:v1:" + guestId + ":" + id)) {
+        throw new Error("This deck has unsaved edits. Save or discard them in Decks first, or make a separate copy.");
+      }
+      const art = original ? await readDeckArtworkRows(id, new AbortController().signal) : undefined;
+      const selection = art?.selection;
+      const result = await api.saveDeckDraft({
+        name, entries: deck.entries, previous_id: original?.summary.id,
+        origin: workspaceDeckOrigin(original && !provider ? original.deck : deck),
+        ...(copy ? {public:false} : {}),
+        ...(selection ? {carry_artwork: {deck_revision:selection.deck_revision, artwork_revision:selection.artwork_revision}} : {}),
+      });
+      if (original && result.deck.id !== id) {
+        const look = readLook(guestId, id);
+        if (Object.values(look).some(Boolean)) saveLook(guestId, result.deck.id, look);
+      }
+      onMatched({summary:result.deck,deck:result.definition,primer:original?.primer ?? null,card_details:incoming.card_details}, original?.summary.id ?? "");
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "Unable to save this list.");
+    } finally { setWorking(false); }
+  }
+
+  return <dialog className="deck-import-match" ref={dialog} aria-labelledby="import-match-title"
+    onCancel={event => { event.preventDefault(); if (!working) onCancel(); }}>
+    <h2 id="import-match-title">Already in your library</h2>
+    {choices.length > 1 ? <label>Saved deck<select disabled={working} value={id} onChange={e=>setId(e.target.value)}>
+      {choices.map((item, index) => <option key={item.id} value={item.id}>{item.name} · {item.revision ? "Revision " + item.revision : "Saved list"}{index === 0 ? " · Latest" : " · " + item.id.slice(0,6)}</option>)}
+    </select></label> : <strong>{choices[0].name}</strong>}
+    <p>{provider ? "You’ve imported this " + source + " deck before." : "This list matches the cards in a saved deck."}</p>
+    {current && (changes.length ? <>
+      <details><summary>Compare {changes.length} changes</summary>
+        <DeckEntryChanges current={current.deck.entries} incoming={incoming.deck.entries} emptyMessage="No changes" />
+      </details>
+      <p>Updating saves the imported cards, tags and printings as a new revision. Your deck stays {current.summary.public ? "public" : "private"}. Applied artwork carries over for eligible cards. Unapplied drafts stay on the previous revision.</p>
+    </> : <p>The saved list is already up to date.</p>)}
+    {!problem && !current && <p role="status">Comparing saved cards…</p>}
+    {problem && <p role="alert">{problem}</p>}
+    {working && <p role="status">Saving…</p>}
+    {match && <p>Use the saved version without changing it, or save a private copy of the import.</p>}
+    {(match || (current && !changes.length)) && <button type="button" disabled={!current || working} onClick={()=>current && onMatched(current,id)}>
+      {match ? "Use existing deck" : "Open existing deck"}</button>}
+    {current && changes.length > 0 && <button type="button" className={match ? "secondary-button" : undefined} disabled={!current || working} onClick={()=>void save(false)}>
+      {provider ? "Update from " + source : "Update existing deck"}</button>}
+    <button type="button" className="secondary-button" disabled={working} onClick={()=>void save(true)}>Create a separate deck</button>
+    <button type="button" className="link-button" disabled={working} onClick={onCancel}>Cancel</button>
+  </dialog>;
 }

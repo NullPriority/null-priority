@@ -132,11 +132,30 @@ class LibraryArrivalOrder:
             if value['scope'] == 'hand_redraw_v1':
                 from .hand_library_redraw_model import HandLibraryArrivalOrder
                 return HandLibraryArrivalOrder(value['chooser'], value['position'], value['members'])
+            if value["scope"] == "battlefield_bottom":
+                return BattlefieldBottomOrder(value["chooser"], value["position"], value["members"])
             if value["scope"] == "event_departure":
                 return DepartedLibraryArrivalOrder(value["chooser"], value["position"], value["members"])
         if not isinstance(value, Mapping) or set(value) != {"chooser", "position", "members"}:
             raise ValueError("Library arrival order has unknown or missing fields")
         return cls(value["chooser"], value["position"], value["members"])
+
+
+@dataclass(frozen=True, slots=True)
+class BattlefieldBottomOrder(LibraryArrivalOrder):
+    """Controller submits the privately ordered groups from a simultaneous move."""
+
+    def __post_init__(self):
+        LibraryArrivalOrder.__post_init__(self)
+        if self.position != "bottom":
+            raise ValueError("Battlefield owner ordering requires the library bottom")
+
+    @property
+    def origin_zones(self):
+        return ("battlefield",)
+
+    def to_dict(self):
+        return {**LibraryArrivalOrder.to_dict(self), "scope": "battlefield_bottom"}
 
 
 @dataclass(frozen=True, slots=True)

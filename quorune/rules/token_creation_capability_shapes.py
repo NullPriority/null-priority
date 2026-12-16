@@ -1074,7 +1074,7 @@ def _distributed_token_creation_closure(
     scope = fixed_token_creator_scope(effect)
     if scope is FixedTokenCreatorScope.CONTROLLER_AND_CHOSEN_OPPONENT:
         raise FixedTokenProductionError("A chosen creator requires the resolving choice owner")
-    targeted = scope is FixedTokenCreatorScope.CONTROLLER_AND_TARGET_OPPONENT
+    targeted = scope.target_relation is not None
     if effect["controller"] != "$controller" or targeted and effect["target"] != "$target.0":
         raise FixedTokenProductionError("Distributed token creation requires bound creators")
     child = _fixed_token_effect_closure(effect["token"])
@@ -1119,8 +1119,8 @@ def _fixed_distributed_token_node_capabilities(
         scope, dependencies, expected_mechanics = _distributed_token_creation_closure(effect)
     except (ValueError, TypeError, KeyError):
         return ()
-    targeted = scope is FixedTokenCreatorScope.CONTROLLER_AND_TARGET_OPPONENT
-    if target_schema != (fixed_token_player_target_schema("opponent") if targeted else None):
+    targeted = scope.target_relation is not None
+    if target_schema != (fixed_token_player_target_schema(scope.target_relation) if targeted else None):
         return ()
     if targeted and "cr-115-targets" not in mechanics:
         return ()
@@ -1300,6 +1300,12 @@ def fixed_token_creation_node_capabilities(
     attacking = attacking_token_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
     if attacking:
         return attacking
+    from .attack_batches import attacker_offer_closed
+    if target_schema is None and attacker_offer_closed(effects) and "fixed-optional-effect-choice" in mechanic_ids:
+        token = {**effects[0]["effects"][0], "controller": "$controller"}
+        leaf_mechanics = set(mechanic_ids) - {"fixed-optional-effect-choice"}
+        required = _fixed_token_definition_node_capabilities(token, None, leaf_mechanics)
+        return (*required, "effect.choice.optional_fixed") if required else ()
     from .attack_batches import attacking_opponent_token_effects_are_closed, ATTACKING_OPPONENT_TOKEN_CAPABILITY
     if target_schema is None and attacking_opponent_token_effects_are_closed(effects):
         required = _fixed_token_definition_node_capabilities(effects[0], None, set(mechanic_ids))
@@ -1337,6 +1343,15 @@ def fixed_token_creation_node_capabilities(
         except (TypeError, ValueError, KeyError):
             return ()
         return (FIXED_TOKEN_COPY_CAPABILITY_ID, ANNOUNCED_POPULATE_CAPABILITY, DECLARED_AMOUNT_CAPABILITY)
+    if effect.get("op") == "populate" and "attacking" in effect:
+        from .attacking_token_results import ATTACKING_TOKEN_CAPABILITY, ATTACKING_TOKEN_MECHANIC
+
+        required = {_TOKEN_MECHANIC, FIXED_TOKEN_PRODUCTION_MECHANIC_ID, "fixed-token-copy",
+                    "cr-707-copying-objects", ATTACKING_TOKEN_MECHANIC}
+        if (target_schema is None and set(effect) == {"op", "attacking"}
+                and effect["attacking"] is True and required.issubset(mechanics)):
+            return (FIXED_TOKEN_COPY_CAPABILITY_ID, ATTACKING_TOKEN_CAPABILITY, "combat.entry.lifecycle.fixed_public")
+        return ()
     if dict(effect) == {"op":"populate"} and target_schema is None:
         required = {_TOKEN_MECHANIC, FIXED_TOKEN_PRODUCTION_MECHANIC_ID, "fixed-token-copy", "cr-707-copying-objects"}
         return (FIXED_TOKEN_COPY_CAPABILITY_ID,) if required.issubset(mechanics) else ()
@@ -1539,7 +1554,7 @@ def token_creation_component_mechanics(effects, parent_mechanics):
             scope, _dependencies, owned = _distributed_token_creation_closure(effect)
         except (TypeError, ValueError, KeyError):
             return set()
-        return owned | ({"cr-115-targets"} if scope is FixedTokenCreatorScope.CONTROLLER_AND_TARGET_OPPONENT else set())
+        return owned | ({"cr-115-targets"} if scope.target_relation is not None else set())
     if len(effects) == 1 and ('copy_spec' in effect or effect.get('op') == 'populate'):
         return parent_mechanics
     if "target" in effect and "cr-115-targets" in parent_mechanics:

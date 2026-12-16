@@ -433,6 +433,46 @@ class DeckLoaderTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.db.close()
 
+    def test_review_and_setup_agree_on_physical_commander_designations(self):
+        from quorune.commander_pairing import validated_commander_counts
+
+        leader = "Azami, Lady of Scrolls"
+        other = "Talrand, Sky Summoner"
+        invalid = (
+            ([DeckEntry("Island", 100)], "Every designated commander"),
+            ([DeckEntry("Island", 100), DeckEntry(leader, board="sideboard")],
+             "Every designated commander"),
+            ([DeckEntry("Island", 98), DeckEntry(leader), DeckEntry(other, board="commander")],
+             "Commander-board entries"),
+        )
+        for entries, expected in invalid:
+            with self.subTest(entries=entries):
+                deck = DeckDefinition("Physical mismatch", entries, [leader])
+                with self.assertRaisesRegex(ValueError, expected) as caught:
+                    validated_commander_counts(self.db, None, deck, strict_profile="commander_review")
+                self.assertIn(str(caught.exception), self.loader.validate_commander_deck(deck))
+
+        for quantity in (0, -1, True, 1.5, "1"):
+            with self.subTest(quantity=quantity):
+                deck = DeckDefinition("Malformed quantity", [DeckEntry(leader, quantity, "commander"),
+                                                              DeckEntry("Island", 99)], [leader])
+                with self.assertRaisesRegex(ValueError, "positive integer") as caught:
+                    validated_commander_counts(self.db, None, deck, strict_profile="commander_review")
+                self.assertIn(str(caught.exception), self.loader.validate_commander_deck(deck))
+
+        for board, names in (("commander", []), ("commander", [leader]), ("mainboard", [leader])):
+            with self.subTest(board=board, names=names):
+                deck = DeckDefinition("Physical match", [DeckEntry(leader, board=board),
+                                                          DeckEntry("Island", 99)], names)
+                original = deck.to_dict()
+                self.assertEqual([], self.loader.validate_commander_deck(deck))
+                self.assertEqual({leader: 1}, validated_commander_counts(
+                    self.db, None, deck, strict_profile="commander_review"))
+                self.assertEqual(original, deck.to_dict())
+                wrong_color = replace(deck, entries=[deck.entries[0], DeckEntry("Mountain", 99)])
+                self.assertTrue(any(issue.startswith("Color identity warning: Mountain")
+                                    for issue in self.loader.validate_commander_deck(wrong_color)))
+
     def test_bundled_decks_are_complete_commander_lists(self):
         self.assertEqual(100, self.mishra.total_cards())
         self.assertEqual(100, self.zimone.total_cards())
@@ -568,6 +608,38 @@ class DeckLoaderTests(unittest.TestCase):
         )
         issues = self.loader.validate_commander_deck(deck, check_color_identity=False)
         self.assertIn("expected 'commander'", issues[0])
+
+    def test_recommended_additions_and_submitted_lists_agree_on_deck_constraints(self):
+        from collections import Counter
+        from server.codex_deck_review import ReviewAddition, _add_rows
+
+        red = "Krenko, Tin Street Kingpin"
+        blue = "Azami, Lady of Scrolls"
+        for commander, land, card, existing, adding, allowed in (
+            (red, "Mountain", "Seven Dwarves", 5, 2, True),
+            (red, "Mountain", "Seven Dwarves", 6, 2, False),
+            (blue, "Island", "Persistent Petitioners", 8, 2, True),
+            (blue, "Island", "Mountain", 0, 1, False),
+            (red, "Mountain", "Mountain", 1, 2, True),
+            (red, "Mountain", "Seven Dwarves", 0, 1, True),
+            (blue, "Island", "Seven Dwarves", 0, 1, False),
+        ):
+            with self.subTest(commander=commander, card=card, existing=existing, adding=adding):
+                package = Mock(adds=[ReviewAddition(name=card, quantity=1) for _ in range(adding)])
+                counts = Counter({card: existing})
+                if allowed:
+                    added, _ = _add_rows(package, self.loader, [commander], counts)
+                    self.assertEqual([(card, adding)], [(row.name, row.quantity) for row in added])
+                else:
+                    with self.assertRaisesRegex(ValueError, "permitted copy count|color identity"):
+                        _add_rows(package, self.loader, [commander], counts)
+                self.assertEqual({card: existing}, dict(counts))
+                deck = DeckDefinition("Same constraints", [
+                    DeckEntry(commander, board="commander"), DeckEntry(card, existing + adding),
+                    DeckEntry(land, 99 - existing - adding),
+                ], [commander])
+                issues = self.loader.validate_commander_deck(deck)
+                self.assertEqual(allowed, not issues, issues)
 
     def test_printed_copy_limits_apply_to_resolved_names_and_preserve_other_checks(self):
         cases = (

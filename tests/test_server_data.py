@@ -937,7 +937,8 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
         self.assertEqual([], self.store.saved_decks(viewer))
         self.assertEqual(404, self.client.get(self.owner_url(saved["deck_id"]), headers=viewer_auth).status_code)
         seat, *_ = self.store.room(room["room_id"], viewer)["seats"]
-        self.assertTrue(seat["ready"])
+        # An empty followed list stays attached but cannot start a match.
+        self.assertFalse(seat["ready"])
         self.assertTrue(seat["deck"]["followed"])
         self.client.delete(self.public_url(advanced["id"]) + "/follow", headers=viewer_auth)
         with self.assertRaises(StoreNotFound):

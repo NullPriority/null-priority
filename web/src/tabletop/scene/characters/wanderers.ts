@@ -192,6 +192,7 @@ export function elf(head:Sculpt){
 }
 export function raiment(c:Sculpt,goblin:boolean){
   shoulderWrap(c,goblin);
+  if(goblin)c.oval(moss,[0,-.198,.044],[.093,.102,.094]);
   const fabric=goblin?"#662531":"#19294f";
   c.loft(goblin?moss:skin,[[-.398,.129,.118],[-.321,.107,.103],[-.23,.081,.086,-.021],[-.164,.065,.067,-.034],[-.092,.024,.036,-.049]]);
   c.loft(goblin?"#742139":"#1b5e70",[[-.376,.169,.127],[-.328,.158,.121],[-.276,.132,.101],[-.221,.098,.083],[-.192,.079,.062]],

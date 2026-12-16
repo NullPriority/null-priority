@@ -5,6 +5,13 @@ pub const COPY_FIELD: &str = "cast_locked_amount_copy_lineage";
 pub const EFFECT_FIELD: &str = "cast_locked_amount_result";
 pub const TEMPLATE: &str = "cast-locked-public-draw-life-v1";
 
+#[cfg(any(feature = "python", test))]
+fn cast_mana_shortfall(value: u64, paid: u64, own_cast: bool) -> Option<u64> {
+    own_cast
+        .then(|| value.saturating_sub(paid))
+        .filter(|n| *n > 0)
+}
+
 fn gains_from_actual_exile(kind: &str, origin: &str, positive: bool) -> bool {
     kind == "spell" && origin == "exile" && positive
 }
@@ -810,7 +817,31 @@ pub(crate) mod python {
         Ok(Some(output))
     }
 
+    #[pyfunction]
+    fn controlled_cast_shortfall_native(
+        cast: &Object<'_>,
+        controller: &str,
+    ) -> PyResult<Option<u64>> {
+        let paid = cast.getattr("mana_spent_total")?;
+        let value = cast.getattr("mana_value")?;
+        if paid.is_none() || value.is_none() {
+            return Ok(None);
+        }
+        if !paid.is_exact_instance_of::<PyInt>()
+            || !value.is_exact_instance_of::<pyo3::types::PyFloat>()
+            || !value.call_method0("is_integer")?.is_truthy()?
+        {
+            return Err(PyValueError::new_err("Invalid normalized cast quantities"));
+        }
+        Ok(super::cast_mana_shortfall(
+            value.call_method0("__int__")?.extract()?,
+            paid.extract()?,
+            cast.getattr("controller")?.eq(controller)?,
+        ))
+    }
+
     pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+        module.add_function(wrap_pyfunction!(controlled_cast_shortfall_native, module)?)?;
         module.add_function(wrap_pyfunction!(native_announced_inset_text, module)?)?;
         module.add_function(wrap_pyfunction!(
             native_announced_random_discard_count,
@@ -879,6 +910,16 @@ pub(crate) mod python {
 #[cfg(test)]
 mod tests {
     use super::gains_from_actual_exile;
+
+    #[test]
+    fn only_positive_controlled_cast_shortfalls_trigger() {
+        use super::cast_mana_shortfall;
+        assert_eq!(cast_mana_shortfall(5, 2, true), Some(3));
+        assert_eq!(cast_mana_shortfall(5, 0, true), Some(5));
+        assert_eq!(cast_mana_shortfall(5, 5, true), None);
+        assert_eq!(cast_mana_shortfall(5, 6, true), None);
+        assert_eq!(cast_mana_shortfall(5, 2, false), None);
+    }
 
     #[test]
     fn an_inherited_amount_never_turns_a_copy_into_an_exile_cast() {

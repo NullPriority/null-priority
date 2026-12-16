@@ -1211,6 +1211,15 @@ class OriginalCombatHandFreeCastTests(InheritedNativeFixture, unittest.TestCase)
              "colors": colors, "color_identity": colors, "power": power, "toughness": toughness,
              "layout": "normal", "keywords": [], "legalities": {"commander": "legal"}}
             for i, (name, type_line, mana, value, colors, power, toughness, oracle_text) in enumerate(specs)]}
+        records["cards"].append({
+            "oracle_id": "aaed2f39-6d5d-4880-a7c4-5a045399dab3", "name": "Geode Golem",
+            "mana_cost": "{5}", "cmc": 5, "type_line": "Artifact Creature — Golem",
+            "oracle_text": "Trample\nWhenever this creature deals combat damage to a player, "
+                           "you may cast your commander from the command zone without paying its mana cost. "
+                           "(You still pay any additional costs.)",
+            "colors": [], "color_identity": [], "power": "5", "toughness": "3",
+            "layout": "normal", "keywords": ["Trample"], "legalities": {"commander": "legal"},
+        })
         fixture = folder / "own-combat-free-cast.json"
         fixture.write_text(json.dumps(records), encoding="utf-8")
         database = folder / "own-combat-free-cast.sqlite3"
@@ -1221,6 +1230,44 @@ class OriginalCombatHandFreeCastTests(InheritedNativeFixture, unittest.TestCase)
         cls.deck = DeckDefinition("Original controller hand", [
             DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
         ], [commander])
+
+    def test_geode_golem_command_only_reject_hand_decline_and_replay(self):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(123901)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Geode Golem")
+        hand = self.add(game.engine, "Pebble Cathedral", zone="hand")
+        self.assert_closed(game, source)
+        source.acquired_control_turn_count = -1
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(source, "B")])
+        self.until(game, lambda g: self.trigger_count(g, source) == 1)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        commander_id, = game.state.players["A"].zones["command"]
+        commander = game.state.cards[commander_id]
+        option, = game.packet("pilot:A", full=True)["decision"]["ctx"]["cast_options"]
+        self.assertEqual(commander.ref, option["card"])
+        self.assertEqual(0, sum(option["requirements"].values()))
+        command = {"action_id": "choose", "choice": "cast",
+                   "cast": {"card": commander.ref, "cost_option": option["id"]}}
+        before = authoritative_state_hash(game.state)
+        for forged in ({"card": hand.ref}, {"from": "hand"}):
+            bad = {**command, "cast": {**command["cast"], **forged}}
+            self.assertFalse(game.act("pilot:A", bad).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        decline = self.replay(game, load=True)
+        self.assertTrue(decline.act("pilot:A", {"action_id": "choose", "choice": "decline"}).ok)
+        self.assertEqual("command", decline.state.cards[commander_id].zone)
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("stack", game.state.cards[commander_id].zone)
+        self.assertEqual(1, game.state.players["A"].commander_casts[commander.oracle_id])
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[commander_id].zone)
+        self.replay(game, load=True)
 
     def _reach_private_resolution(self):
         from quorune.record import authoritative_state_hash

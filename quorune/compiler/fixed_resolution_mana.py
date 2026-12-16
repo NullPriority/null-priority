@@ -71,6 +71,25 @@ def retained_event_mana_result(body, event, condition):
     from ..rules.turn_retained_resolution_mana import retained_event_mana
 
     printed = " ".join(body.replace("’", "'").split()).casefold()
+    suffix = ". until end of turn, you don't lose this mana as steps and phases end."
+    if printed.endswith(suffix):
+        from ..rules.turn_retained_resolution_mana import retained_choice_mode
+        from ..resolution_mana_model import RetainedColorChoice
+
+        mode = retained_choice_mode(event, condition)
+        if mode == "attack" and printed.removesuffix(suffix) == (
+            "add x mana in any combination of colors, where x is the total power of attacking creatures. "
+            "spend this mana only to cast spells"
+        ):
+            return ("turn-retained-color-choice-v1", (RetainedColorChoice.printed("attacking_power").effect(),),
+                    None, (FIXED_RESOLUTION_MANA_MECHANIC,))
+        if mode and printed.removesuffix(suffix) == {
+            "attack": "add one mana of any color",
+            "face_up": "add two mana of any one color",
+            "combat_damage": "add that much mana of any one color",
+        }[mode]:
+            return ("turn-retained-color-choice-v1", (RetainedColorChoice.printed(mode).effect(),),
+                    None, (FIXED_RESOLUTION_MANA_MECHANIC,))
     if (printed == "add {c} for each artifact you control. this mana can't be spent to cast nonartifact spells. "
                    "until end of turn, you don't lose this mana as steps and phases end."
             and event == "step.begin" and (rule := retained_event_mana(event, condition))

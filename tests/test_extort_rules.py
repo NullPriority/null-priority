@@ -84,7 +84,9 @@ class ExtortRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'extort.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/extort-cards.json'],path)
+        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
+                                ROOT/'tests/fixtures/extort-cards.json',
+                                ROOT/'tests/fixtures/precons-finish-cards.json'], path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Extort',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
     @classmethod
@@ -103,6 +105,49 @@ class ExtortRuntimeTests(unittest.TestCase):
         accepted=s.act('pilot:A',{'action_id':action['id'],'targets':[target.ref],'pay':'auto'});self.assertTrue(accepted.ok,accepted.summary)
         pending=self.resolve(s);self.assertEqual('semantic.choice',pending.kind)
         return s,source
+
+    def test_pontiff_grant_shape_mutation_and_withdrawal(self):
+        from quorune.compiler.granted_keyword_event_nodes import GRANTED_KEYWORD_EVENT_CAPABILITY
+
+        text = 'Other creatures you control have extort.'
+        record = replace(query_record(text), keywords=('Extort',))
+        def exact(card, registry=self.registry):
+            return compile_oracle_card(card, capability_registry=registry).status == 'exact'
+
+        self.assertTrue(exact(record))
+        self.assertFalse(exact(replace(record, oracle_text='Other creatures you control have extort twice.')))
+        with patch('quorune.compiler.granted_keyword_event_nodes._grant_shell', return_value=None):
+            self.assertFalse(exact(record))
+        for key in (EXTORT_CAPABILITY, GRANTED_KEYWORD_EVENT_CAPABILITY):
+            value = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            row = next(r for r in value['capabilities'] if r['id'] == key)
+            row.update(status='blocked', blockers=['withdrawn for grant test'])
+            registry = CapabilityRegistry(value)
+            registry.mark_evidence_verified('0'*64)
+            self.assertFalse(exact(record, registry), key)
+
+    def test_pontiff_grants_one_extra_extort_to_syndic_only(self):
+        s = self.session(316018)
+        e = s.engine
+        self.add(e, 'Pontiff of Blight')
+        self.add(e, 'Syndic of Tithes')
+        target = self.add(e, 'Generic Bound Body', seat='B')
+        spell = self.add(e, 'Unsummon', zone='hand')
+        action = self.ready(s, spell, {'U': 1, 'W': 1, 'B': 1})
+        self.checkpoint(s)
+        cast = s.act('pilot:A', {'action_id': action['id'], 'targets': [target.ref], 'pay': 'auto'})
+        self.assertTrue(cast.ok, cast.summary)
+        for payment in ('W', 'decline', 'B'):
+            self.assertEqual('semantic.choice', self.resolve(s).kind)
+            before = authoritative_state_hash(s.state)
+            for principal, pay in (('pilot:B', payment), ('pilot:A', 'R')):
+                self.assertFalse(s.act(principal, {'action_id': 'choose', 'pay': pay}).ok)
+                self.assertEqual(before, authoritative_state_hash(s.state))
+            result = s.act('pilot:A', {'action_id': 'choose', 'pay': payment})
+            self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(s))
+        self.assertEqual([46, 38, 38, 38], [s.state.players[p].life for p in 'ABCD'])
+        self.replay(s, load=True)
 
     def test_actual_extort_white_and_black_payments_transfer_total_opponent_loss_and_replay(self):
         for color in ('W','B'):

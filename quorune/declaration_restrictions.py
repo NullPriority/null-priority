@@ -1255,6 +1255,22 @@ def parse_declaration_restriction_line(
                 scope="self",
             )
 
+    if line == (
+        "this creature can't be blocked as long as defending player controls "
+        "the most creatures or is tied for the most."
+    ):
+        return DeclarationRestrictionParse(
+            True,
+            DeclarationRestrictionTemplate(
+                template_id="intrinsic-defender-most-creatures-v1",
+                declarations=("block",),
+                scope="source_option",
+                condition=DeclarationPlayerStateCondition("defending_player", "most_creatures"),
+            ),
+            declarations=("block",),
+            scope="source_option",
+        )
+
     rad_defender = line == "this creature can't be blocked as long as defending player has a rad counter."
     if rad_defender or _SELF_MONARCH_BLOCKER_CONDITION.fullmatch(line):
         return DeclarationRestrictionParse(True, DeclarationRestrictionTemplate(

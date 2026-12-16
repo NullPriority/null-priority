@@ -257,6 +257,7 @@ impl TokenCopyBatches {
         let version = match kind_value(value)?.as_str() {
             "announced_opponent_creatures" => 2,
             "announced_hasty_copies" => 3,
+            "bounded_opposing_copies" => 9,
             "controller_entered_chosen_tokens" => 4,
             "controller_entered_tokens" => 5,
             "controller_creature_tokens" => 6,
@@ -277,6 +278,7 @@ impl TokenCopyBatches {
                 value.as_str(),
                 "announced_opponent_creatures"
                     | "announced_hasty_copies"
+                    | "bounded_opposing_copies"
                     | "announced_permanent_multicopies"
             ),
             "entered_chosen" => value == "controller_entered_chosen_tokens",
@@ -288,6 +290,12 @@ impl TokenCopyBatches {
     fn target_schema<'py>(spec: &Value<'py>) -> PyResult<Value<'py>> {
         let py = spec.py();
         let scope = kind_value(spec)?;
+        if scope == "bounded_opposing_copies" {
+            return Ok(fields!(py,"zones"=>PyList::new(py,["battlefield"])?,
+                "categories"=>PyList::new(py,["permanent"])?,"up_to"=>2,
+                "types_any"=>PyList::new(py,["creature"])?,"controller_relation"=>"opponent")
+            .into_any());
+        }
         if scope == "announced_permanent_multicopies" {
             let count = fields!(py,"selection"=>"exact","parameter"=>"x","schema_version"=>1);
             return Ok(fields!(py,"zones"=>PyList::new(py,["battlefield"])?,
@@ -349,6 +357,17 @@ impl TokenCopyBatches {
                 string(py, "trigger.effect.fixed_event"),
                 string(py, "trigger.placement.apnap"),
             ]),
+            "bounded_opposing_copies" => caps.extend(
+                [
+                    "target.revalidate_resolution",
+                    "continuous.resolution.fixed_keyword_zone_object",
+                    "activation.tap_untap_cost.haste",
+                    "combat.attack.haste",
+                    "trigger.delayed.fixed_object_action",
+                    "zone.move.fixed_public_set",
+                ]
+                .map(|dep| string(py, dep)),
+            ),
             "announced_opponent_creatures" | "announced_hasty_copies" => {
                 let hastened = scope == "announced_hasty_copies";
                 caps.extend([
@@ -443,7 +462,9 @@ impl TokenCopyBatches {
                     )?,
                 )?;
             }
-            "announced_opponent_creatures" | "announced_hasty_copies" => {
+            "announced_opponent_creatures"
+            | "announced_hasty_copies"
+            | "bounded_opposing_copies" => {
                 return Err(error(
                     py,
                     "Announced copy models require their revalidated target slots",

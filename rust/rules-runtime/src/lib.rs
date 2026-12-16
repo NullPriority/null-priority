@@ -29,6 +29,8 @@ mod combat_enchantment_copy;
 mod combat_source_power_subtype;
 pub mod command;
 pub mod commander_entry_counter_riders;
+#[cfg(any(feature = "python", test))]
+mod commander_spend_scry;
 #[cfg(feature = "python")]
 mod committed_creature_combat_life;
 #[cfg(feature = "python")]
@@ -63,6 +65,8 @@ mod equipped_damage_window;
 mod ertai_entry_modes;
 #[cfg(feature = "python")]
 mod exile_distributed_copy;
+#[cfg(feature = "python")]
+mod exiled_power;
 #[cfg(feature = "python")]
 mod first_cast_reveal;
 #[cfg(feature = "python")]
@@ -121,10 +125,16 @@ mod opponent_power_treasure;
 mod opponent_total_free_cast;
 #[cfg(feature = "python")]
 mod ordered_upkeep_power_results;
+mod other_attacker_power;
+#[cfg(feature = "python")]
+mod own_turn_life_price;
 #[cfg(feature = "python")]
 mod owned_subtype_turn_death;
 #[cfg(feature = "python")]
 mod paid_graveyard_artifact_copy;
+#[cfg(any(feature = "python", test))]
+mod paired_land_search;
+mod planar_vote;
 #[cfg(feature = "python")]
 mod poison_private_exile;
 #[cfg(feature = "python")]
@@ -147,6 +157,8 @@ mod python_mana_value_exile;
 mod python_resolution_choice_wires;
 #[cfg(feature = "python")]
 mod python_temur_sultai_faction;
+#[cfg(any(feature = "python", test))]
+mod revealed_land_hand;
 #[cfg(feature = "python")]
 mod saga_combat_loss_grant;
 #[cfg(feature = "python")]
@@ -155,6 +167,7 @@ mod saga_lore_reward;
 mod same_turn_occurrence_draw;
 #[cfg(feature = "python")]
 mod spare_creature_destruction;
+mod storage_mana;
 #[cfg(feature = "python")]
 mod tap_mill_turn_play_grammar;
 #[cfg(feature = "python")]
@@ -179,9 +192,11 @@ mod ward_waterbend;
 pub mod generated_decoders;
 mod activation_restriction_text;
 mod affected_player_damage_multiplier;
+mod announced_creature_sacrifice;
 mod cast_amass;
 mod cast_spell_color_counters;
 mod coin_stack_control;
+mod combat_cast_window;
 mod command_storm_grant;
 pub mod committed_damage_riders;
 mod control_layer;
@@ -197,6 +212,7 @@ mod fixed_damage_life_sequences;
 pub mod generated_rules;
 #[allow(unused_imports, dead_code)]
 pub mod generated_wire;
+mod graveyard_arrival_batch;
 mod graveyard_subtype_play;
 mod harness;
 mod hybrid_warp;
@@ -215,10 +231,12 @@ mod noncombat_opponent_damage_draw;
 pub mod object_query;
 pub mod observer_interest;
 mod opponent_land_prefix;
+mod opponents_attacked;
 pub mod ordered_mana;
 mod own_combat_free_cast;
 mod own_turn_life_loss_replacement;
 mod owned_graveyard_land_arrivals;
+mod owner_bottom_batch;
 mod paired_counter_sets;
 pub mod paired_kicker;
 mod plot_cost_reduction;
@@ -228,6 +246,7 @@ mod procedure_variants;
 pub mod projection_delta;
 #[cfg(feature = "python")]
 mod qualified_zone_event_bindings;
+mod reanimation_qualities;
 mod receiver_union_queries;
 mod recruit_rules;
 #[cfg(feature = "python")]
@@ -246,12 +265,17 @@ mod source_threshold_cast_counter;
 pub mod stat_operations;
 mod stat_untap_templates;
 pub mod state_based;
+#[cfg(any(feature = "python", test))]
+mod stun_removal_permission;
 pub mod target_matching;
 mod target_player_sequences;
 #[cfg(feature = "python")]
 mod terminal_spell_move;
+mod time_travel;
 mod treasure_cast_results;
 pub mod triggered_mana_variants;
+mod turn_retained_color;
+mod type_cast_grant;
 
 #[cfg(feature = "python")]
 mod python_activation_price_compiler;
@@ -361,6 +385,8 @@ mod python_legendary_play_draw_life;
 mod python_linked_death_copy;
 #[cfg(feature = "python")]
 mod python_main_phase_attack_untap;
+#[cfg(feature = "python")]
+mod python_miracle_x;
 #[cfg(feature = "python")]
 mod python_monarch_upkeep_tokens;
 #[cfg(feature = "python")]
@@ -520,9 +546,27 @@ use pyo3::prelude::*;
 #[cfg(feature = "python")]
 use pyo3::types::PyTuple;
 
+pub mod variable_counter_allocation;
+
+#[cfg(feature = "python")]
+#[pyfunction]
+fn native_paid_counter_price(x: u32) -> Option<u32> {
+    variable_counter_allocation::counter_payment(x, 2).map(|payment| payment.generic)
+}
+
+#[cfg(feature = "python")]
+#[pyfunction]
+fn native_counter_slots(total: u32, shares: Vec<u32>, live: Vec<bool>) -> Option<Vec<Option<u32>>> {
+    variable_counter_allocation::counter_slots(total, &shares, &live)
+}
+
 #[cfg(feature = "python")]
 #[pymodule]
 fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    use exiled_power::exiled_power_by_controller;
+    module.add_function(wrap_pyfunction!(exiled_power_by_controller, module)?)?;
+    module.add_function(wrap_pyfunction!(native_paid_counter_price, module)?)?;
+    module.add_function(wrap_pyfunction!(native_counter_slots, module)?)?;
     module.add_function(wrap_pyfunction!(
         python_impulse_access_templates::native_opponent_top_three_next_turn_text,
         module
@@ -536,6 +580,8 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     mana_source_counter_result::register(module)?;
+    module.add_function(pyo3::wrap_pyfunction!(storage_mana::storage_split, module)?)?;
+    commander_spend_scry::register(module)?;
     module.add_function(wrap_pyfunction!(
         fixed_effect_clause_sequences::independent_clause_separator,
         module
@@ -597,17 +643,21 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     life_gained_reanimation::register(module)?;
     tap_mill_turn_play_grammar::register(module)?;
     entry_opponents_destroy_reflexive::register(module)?;
+    paired_land_search::register(module)?;
+    revealed_land_hand::register(module)?;
     three_subtype_library::register(module)?;
     death_toughness_return::register(module)?;
     exile_distributed_copy::register(module)?;
     opponent_player_protection::register(module)?;
     owned_subtype_turn_death::register(module)?;
     combat_source_power_subtype::register(module)?;
+    other_attacker_power::register(module)?;
     combat_enchantment_copy::register(module)?;
     poison_private_exile::register(module)?;
     enduring_story::register(module)?;
     targeted_greatest_mana::register(module)?;
     opponent_total_free_cast::register(module)?;
+    own_turn_life_price::register(module)?;
     python_mana_value_exile::register(module)?;
     first_main_named_copy::register(module)?;
     activated_companion::register(module)?;
@@ -632,6 +682,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     token_copy_by_subtype::register(module)?;
     tyvar_elf::register(module)?;
     borg_assimilation::register(module)?;
+    planar_vote::register(module)?;
     c8_turn_results::register(module)?;
     python_resolution_choice_wires::register(module)?;
     c9_reveal_partition::register(module)?;
@@ -930,6 +981,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(
+        python_impulse_access_templates::graveyard_price_impulse,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
         python_impulse_access_templates::parse_impulse_access_template,
         module
     )?)?;
@@ -958,6 +1013,15 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     python_event_player_draw_templates::register(module)?;
     python_delayed_death_returns::register(module)?;
     python_treasure_cast_results::register(module)?;
+    announced_creature_sacrifice::register(module)?;
+    combat_cast_window::register(module)?;
+    time_travel::register(module)?;
+    owner_bottom_batch::register(module)?;
+    opponents_attacked::register(module)?;
+    turn_retained_color::register(module)?;
+    graveyard_arrival_batch::register(module)?;
+    reanimation_qualities::register(module)?;
+    type_cast_grant::register(module)?;
     python_activation_restriction_text::register(module)?;
     module.add_function(wrap_pyfunction!(
         fixed_damage_life_sequences::split_fixed_damage_life_clauses,
@@ -979,7 +1043,9 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     python_cast_spell_color_counters::register(module)?;
     python_own_combat_free_cast::register(module)?;
     python_source_power_legendary_search::register(module)?;
+    python_miracle_x::register(module)?;
     python_plot_cost_reduction::register(module)?;
+    stun_removal_permission::register(module)?;
     python_counter_power_tax::register(module)?;
     python_sacrifice_lesser_return::register(module)?;
     python_graveyard_subtype_play::register(module)?;
@@ -1354,6 +1420,10 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(
         experience_quantities::python::experience_spell_qualifies,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_discard_shortfall::greatest_committed_discard,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(

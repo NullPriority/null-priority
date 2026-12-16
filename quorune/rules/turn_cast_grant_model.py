@@ -46,6 +46,7 @@ class TurnCastGrantScope(StrEnum):
     ONCE_ON_OWN_TURN = "once_on_own_turn"
     COMMAND_UNLIMITED = "command_unlimited"
     RESOLVED_GRAVEYARD_CREATURE = "resolved_graveyard_creature"
+    RESOLVED_LINKED_CREATURE = "resolved_linked_creature"
     PER_PERMANENT_TYPE_ON_OWN_TURN = "per_permanent_type_on_own_turn"
     RETRACE_ON_OWN_TURN = "retrace_on_own_turn"
     THREE_OTHER_EXILE_ON_OWN_TURN = "three_other_exile_on_own_turn"
@@ -65,7 +66,8 @@ class TurnCastGrantSpec:
         object.__setattr__(self, 'origins', tuple(self.origins))
         object.__setattr__(self, 'predicates_any', tuple(self.predicates_any))
         if (not self.origins or len(set(self.origins)) != len(self.origins)
-                or not set(self.origins) <= {'hand', 'graveyard', 'library_top'}
+                or not set(self.origins) <= (
+                    {'exile'} if self.is_linked_creature else {'hand', 'graveyard', 'library_top'})
                 or type(self.without_mana_cost) is not bool):
             raise ValueError('Turn casting grant origins or base price are unsupported')
         if not self.predicates_any or len(self.predicates_any) > 2:
@@ -111,16 +113,20 @@ class TurnCastGrantSpec:
             raise ValueError("A command casting grant requires the exact owned graveyard spell and exile scope")
 
         if self.is_resolved_creature and (
-            self.origins != ("graveyard",)
+            self.origins != (("exile",) if self.is_linked_creature else ("graveyard",))
             or self.predicates_any != (ObjectQuerySpec(types_all=("creature",)),)
             or self.without_mana_cost or self.cast_rider != "none"
             or self.qualification != "none" or self.allow_land_play
         ):
-            raise ValueError("A resolved cast grant requires one ordinary owned graveyard creature spell")
+            raise ValueError("A resolved cast grant requires one ordinary creature spell in its original zone")
+
+    @property
+    def is_linked_creature(self):
+        return self.source_scope is TurnCastGrantScope.RESOLVED_LINKED_CREATURE
 
     @property
     def is_resolved_creature(self):
-        return self.source_scope is TurnCastGrantScope.RESOLVED_GRAVEYARD_CREATURE
+        return self.is_linked_creature or self.source_scope is TurnCastGrantScope.RESOLVED_GRAVEYARD_CREATURE
 
     @property
     def per_permanent_type(self):
@@ -168,6 +174,8 @@ class TurnCastGrantSpec:
             version = 8
         elif self.grants_retrace:
             version = 6
+        elif self.is_linked_creature:
+            version = 9
         elif self.is_resolved_creature:
             version = 7
         elif self.per_permanent_type:
@@ -185,7 +193,7 @@ class TurnCastGrantSpec:
             'without_mana_cost': self.without_mana_cost,
             **({'cast_rider': self.cast_rider} if self.cast_rider != 'none' else {}),
             **({'qualification': self.qualification, 'allow_land_play': self.allow_land_play} if version == 3 else {}),
-            **({'source_scope': self.source_scope.value} if version in (4, 5, 6, 7, 8) else {}),
+            **({'source_scope': self.source_scope.value} if version in (4, 5, 6, 7, 8, 9) else {}),
             **({'allow_land_play': self.allow_land_play} if version == 5 else {}),
         }
 
@@ -204,6 +212,7 @@ class TurnCastGrantSpec:
             6: {'source_scope'},
             7: {'source_scope'},
             8: {'source_scope'},
+            9: {'source_scope'},
         }
         if (
             type(version) is not int or version not in extended_fields
@@ -242,10 +251,11 @@ def own_turn_graveyard_retrace_grant():
                              source_scope=TurnCastGrantScope.RETRACE_ON_OWN_TURN)
 
 
-def resolved_graveyard_creature_grant():
+def resolved_graveyard_creature_grant(*, linked=False):
     return TurnCastGrantSpec(
-        ("graveyard",), (ObjectQuerySpec(types_all=("creature",)),),
-        source_scope=TurnCastGrantScope.RESOLVED_GRAVEYARD_CREATURE,
+        ("exile" if linked else "graveyard",), (ObjectQuerySpec(types_all=("creature",)),),
+        source_scope=(TurnCastGrantScope.RESOLVED_LINKED_CREATURE if linked
+                      else TurnCastGrantScope.RESOLVED_GRAVEYARD_CREATURE),
     )
 
 

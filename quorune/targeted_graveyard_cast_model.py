@@ -107,11 +107,34 @@ def any_type_paid_graveyard_cast_effect():
             "owner_relation": "any", "exile_on_graveyard": True, ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD: 1}
 
 
+OPPONENT_CAST_CAPABILITY = "casting.resolution.opponent_graveyard_set"
+
+
+def opponent_cast_effect():
+    return {"op": GRAVEYARD_CAST_OPERATION, "player": "$controller", "per_opponent_cast": True,
+            "owner_relation": "opponent", "exile_on_graveyard": True}
+
+
 def validate_graveyard_cast_effect(effect, *, resolved=False):
     from .rules.subtype_graveyard_play import FIELD as SUBTYPE_PLAY, validate_subtype_graveyard_play
 
     if isinstance(effect, Mapping) and SUBTYPE_PLAY in effect:
         validate_subtype_graveyard_play(effect, resolved=resolved)
+        return
+    if isinstance(effect, Mapping) and "per_opponent_cast" in effect:
+        expected = opponent_cast_effect()
+        if resolved:
+            player = effect.get("player")
+            if type(player) is not str or not player or player.startswith("$"):
+                raise ValueError("Missing resolving controller")
+            expected["player"] = player
+            if "card" in effect:
+                if type(effect["card"]) is not str or not effect["card"]:
+                    raise ValueError("Missing graveyard selection")
+                expected["card"] = effect["card"]
+        if (effect != expected or effect.get("per_opponent_cast") is not True
+                or effect.get("exile_on_graveyard") is not True):
+            raise ValueError("Opponent graveyard cast permission changed")
         return
     if is_bounded_graveyard_cast(effect):
         _validate_bounded_graveyard_cast(effect, resolved=resolved)

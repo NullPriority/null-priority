@@ -116,6 +116,9 @@ def _specialize_compiled_ability(
     from .activation_x_costs import announced_x_activation_cost
     from .activated_mill_costs import fixed_mill_activation_cost
 
+    from .activated_costs import specialize_copy_price
+    if (copy_price := specialize_copy_price(ability)) is not None:
+        return copy_price
     ability = announced_x_activation_cost(fixed_power_up_ability(ability))
     ability = fixed_mill_activation_cost(ability)
     ability = fixed_source_counter_placement_activation(fixed_any_source_counter_activation(ability, source_name=source_name))
@@ -567,6 +570,7 @@ def _append_catalog_carriers(
                 if any(marker in effect for marker in ("spend this mana only to ", "this mana can't be spent to ")):
                     continue  # A provisional carrier cannot grant unrestricted mana from a partial parse.
             if (selected_untap_choice(ability) is not None or has_forage_cost(ability) or has_bounded_sacrifice(ability)
+                    or ability.linked_exile_mana_value
                     or has_vehicle_component_cost(ability) or ability.loyalty_x or ability.ability_local_mana_reduction is not None
                     or ability.variable_colored_reveal_price is not None
                     or ability.source_counter_placement_cost is not None

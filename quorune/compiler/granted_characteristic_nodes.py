@@ -35,6 +35,11 @@ def compile_granted_characteristic_inner(**values):
     compiled = _compiled_characteristic(values['material_line'], source_name=values['card_name'])
     if compiled is None:
         return None
+    from ..rules.temporary_land_forms import strike_descriptor
+    if not isinstance(compiled[1], tuple) and strike_descriptor(compiled[1]):
+        template, descriptor, required = compiled
+        keys = (required,) if isinstance(required, str) else required
+        compiled = template, descriptor, (*keys, GRANTED_STATIC_CHARACTERISTIC_CAPABILITY)
     return runtime_handler_node(node_id=values['node_id'], line=values['line'], span=values['span'],
         compiled=compiled, kind='static_ability', event='characteristics.evaluate', active_zone='battlefield',
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,) if compiled[0] == MATCH_OUTCOME_RESTRICTION_TEMPLATE else (),

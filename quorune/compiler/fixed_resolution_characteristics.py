@@ -431,6 +431,17 @@ def fixed_resolution_characteristics_effect_template(
     from ..native_rules import native
     from ..rules.attacking_target_ability_loss import MECHANICS, TEMPLATE, instruction, target_schema
 
+    if (source_is_permanent is True and "land" in source_card_types
+            and " ".join(text.split()).replace("’", "'").casefold() == (
+                "until end of turn, this land becomes an x/x green plant creature with reach, "
+                "where x is the greatest mana value among your commanders. it's still a land."
+            )):
+        from ..resolution_characteristic_model import commander_plant_settings
+        spec = DerivedResolutionCharacteristicsSpec(commander_plant_settings(), "greatest_owned_commander_mana_value")
+        effect = {"op": CHARACTERISTIC_OPERATION, "schema_version": DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION,
+                  "characteristics": spec.to_dict(), "card": "$source.zone_object"}
+        return ("fixed-resolution-characteristics-derived-base-v1", (effect,), None,
+                ("cr-611-continuous-effects", PERMANENT_CHARACTERISTIC_MECHANIC, "reach"))
     if form := native.retaining_colored_land_form(text):
         return _retaining_colored_land_template(form)
     if native.EntryCharacteristicPlans.attack_suppression_text(text):
@@ -475,6 +486,22 @@ def fixed_resolution_characteristics_effect_template(
         return ("counted-controlled-land-animation-v1", (spec.effect(),), target.to_target_schema(),
                 ("cr-611-continuous-effects", PERMANENT_CHARACTERISTIC_MECHANIC, "cr-115-targets",
                  *(keyword.casefold() for keyword in spec.keywords)))
+    return _fixed_characteristic_modifiers(
+        text,
+        source_name=source_name,
+        source_is_permanent=source_is_permanent,
+        source_card_types=source_card_types,
+        source_attachment_relation=source_attachment_relation,
+        cast_x_available=cast_x_available,
+    )
+
+
+def _fixed_characteristic_modifiers(
+    text: str, *, source_name: str, source_is_permanent: bool | None,
+    source_card_types: tuple[str, ...],
+    source_attachment_relation: AttachmentReferenceKind | None = None,
+    cast_x_available: bool = False,
+) -> tuple[str, tuple[Mapping[str, Any], ...], Mapping[str, Any] | None, tuple[str, ...]] | None:
     from ..native_rules import native
     from ..rules.loyalty_land_animation import loyalty_land_animation_template
 
@@ -531,7 +558,13 @@ def fixed_resolution_characteristics_effect_template(
     type_addition = _additive_card_type_template(normalized)
     if type_addition is not None:
         return type_addition
-    if any(value in normalized.casefold() for value in ('"','where',' if ',' when ','copy','all creature types')):
+    if any(value in normalized.casefold() for value in ('"','where',' if ',' when ','copy')):
+        return None
+    if "all creature types" in normalized.casefold() and not re.fullmatch(
+        r"This land becomes a \d+/\d+ creature with all creature types "
+        r"until end of turn\. It's still a land\.",
+        normalized, re.I,
+    ):
         return None
     prefix = re.fullmatch(r"Until end of turn, (?P<body>.+)",normalized,re.I)
     if prefix is not None:body=prefix['body']
@@ -619,6 +652,9 @@ def _compile_base_stats_and_animation(animation, base, removes, retains, source_
         description=(animation['description'] or animation['base_description']).strip()
         tail=animation['tail'].strip()
         description=(description+' '+tail).strip()
+        all_types = retains and description.casefold() == "creature with all creature types"
+        if all_types:
+            description = "creature"
         keyword_tail=re.search(r" (?:with|and gains?) (?P<keywords>.+)$",description,re.I)
         if keyword_tail is not None:
             keywords=_keyword_list(keyword_tail['keywords'],extended=True)
@@ -631,6 +667,10 @@ def _compile_base_stats_and_animation(animation, base, removes, retains, source_
         parsed=_animation_description(description)
         if parsed is None:return None
         colors,subtypes=parsed
+        if all_types:
+            from ..creature_subtypes import CREATURE_SUBTYPES
+
+            subtypes = tuple(value.title() for value in sorted(CREATURE_SUBTYPES))
         if not is_creature and not subtypes:
             return None
         spec=FixedResolutionCharacteristicsSpec(card_types=(('Artifact','Creature') if artifact else ('Creature',)),creature_subtypes=subtypes or None,

@@ -94,7 +94,10 @@ def apply_temporary_ability_bundle(host,effect,*,actor,reason):
     stale=instruction.get('card') is None
     if stale:instruction['card']='stale-resolved-reference'
     try:
-        keywords,fragments=decode_temporary_ability_grant(instruction)
+        from collections.abc import Mapping
+        static = any(isinstance(f, Mapping) and f.get("kind") == "static_component"
+                     for f in instruction.get("ability_fragments", ()))
+        keywords,fragments=decode_temporary_ability_grant(instruction, land_form=static)
         if stale:return []
         card=host._resolve_object(actor,instruction['card'],zones={'battlefield'})
         source=resolution_effect_source(host,effect)
@@ -104,6 +107,17 @@ def apply_temporary_ability_bundle(host,effect,*,actor,reason):
             item=next((i for i in host.state.stack if i.ref==source.stack_ref),None)
             if item is None or type(item.context.get(BACKUP_CONTEXT)) is not bool:raise GameRuleError('Printed ability grant requires its locked source origin')
             if not item.context[BACKUP_CONTEXT]:return []
+        if static:
+            from ..rules.temporary_land_forms import TEMPLATE, validate_child
+            item = next((i for i in host.state.stack if i.ref == source.stack_ref), None)
+            parent = host.semantics.get(item.semantic_key) if item else None
+            if (parent is None or parent.provenance.get("template_id") != TEMPLATE
+                    or not host.semantic_program_is_current_trusted(parent)
+                    or (source.object_id, source.logical_object_id) != (card.object_id, card.logical_object_id)
+                    or parent.effects[1]["ability_fragments"][0]["value"]["semantic_key"]
+                    != fragments[0]["value"]["semantic_key"]):
+                raise GameRuleError("Static grant requires its resolving land animation")
+            validate_child(parent, host.semantics.get)
         _verify_child_programs(host, fragments, grantor_context=(actor, source, card, instruction))
         if fragments and fragments[0]["kind"] == "granted_triggered":
             stack_item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
@@ -165,7 +179,7 @@ def _verify_child_programs(host, fragments, *, grantor_context=None):
     for fragment in fragments:
         if is_grantor_redirect_fragment(fragment):
             verify_resolving_grantor_redirect(host, fragment, grantor_context)
-        if fragment['kind'] in {'granted_activated', 'granted_triggered'}:
+        if fragment['kind'] in {'granted_activated', 'granted_triggered', 'static_component'}:
             program = host.semantics.get(fragment['value']['semantic_key'])
             if program is None or not host.semantic_program_is_current_trusted(program):
                 raise GameRuleError('Temporary donated ability requires a trusted child program')

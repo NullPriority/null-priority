@@ -347,7 +347,9 @@ fn batch_recipe<'py>(
     )?;
     let mut mechanics = vec![attr(py, MODEL, "TOKEN_COPY_BATCH_MECHANIC")?];
     mechanics.extend(base_mechanics(py)?);
-    if variant == "ANNOUNCED_PERMANENT_MULTICOPIES" {
+    if variant == "BOUNDED_OPPOSING_COPIES" {
+        mechanics.push(string(py, "cr-115-targets"));
+    } else if variant == "ANNOUNCED_PERMANENT_MULTICOPIES" {
         mechanics.extend([
             string(py, "cr-115-targets"),
             string(py, "mana-announced-target-set"),
@@ -410,6 +412,9 @@ fn batch<'py>(py: Python<'py>, text: &str) -> Optional<'py> {
         }
         "choose any number of target creatures you control. for each of them, create a token that's a copy of that creature, except it has haste. exile those tokens at the beginning of the next end step." => {
             ("ANNOUNCED_HASTY_COPIES", 3)
+        }
+        "choose up to two target creatures you don't control. for each of those creatures, create a token that's a copy of that creature. those tokens gain haste. exile them at the beginning of the next end step." => {
+            ("BOUNDED_OPPOSING_COPIES", 9)
         }
         "for each of x target permanents, create x tokens that are copies of it."
         | "for each of x target permanents, create x tokens that are copies of that permanent." => {
@@ -562,6 +567,18 @@ fn plain_recipe<'py>(
         return Ok(Some(template(
             &string(py, "populate-source-bound-haste-and-sacrifice-v1"),
             &call(py, FIXED, "source_bound_populate_effect", (), None)?,
+            Some(none),
+            &kinds,
+        )?));
+    }
+    if printed == "populate. the token enters tapped and attacking" {
+        if !event.eq("creature.attacks")? {
+            return Ok(None);
+        }
+        kinds.push(string(py, "fixed-attacking-token-result"));
+        return Ok(Some(template(
+            &string(py, "populate-tapped-attacking-v1"),
+            fields!(py,"op"=>"populate","attacking"=>true).as_any(),
             Some(none),
             &kinds,
         )?));

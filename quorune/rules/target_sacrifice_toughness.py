@@ -12,7 +12,7 @@ TARGET_SACRIFICE_TOUGHNESS_CAPABILITY = "choice.affected_player.target_sacrifice
 TARGET_SACRIFICE_TOUGHNESS_TEMPLATE = "target-sacrifice-toughness-life-v1"
 _TARGET = "$target.0"
 _CONTROLLER = "$controller"
-_COMBINATIONS = {("any", "target"), ("any", "controller"), ("opponent", "controller")}
+_COMBINATIONS = {("any", "target"), ("any", "controller"), ("opponent", "controller"), ("any", "soldiers")}
 _CREATURE = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
 
 
@@ -22,7 +22,10 @@ def target_sacrifice_toughness_effect(relation, recipient, *, actor=_CONTROLLER,
     )
 
     subject = AffectedPlayerSacrificeSubject.TARGET_OPPONENT if relation == "opponent" else AffectedPlayerSacrificeSubject.TARGET_PLAYER
-    base = FixedAffectedPlayerSacrificeTemplate(subject, 1, _CREATURE).effects[0]
+    from ..compiler.affected_player_sacrifice_templates import _ATTACKING_CREATURE
+
+    predicate = _ATTACKING_CREATURE if recipient == "soldiers" else _CREATURE
+    base = FixedAffectedPlayerSacrificeTemplate(subject, 1, predicate).effects[0]
     return {
         **base, "actor": actor, "target": target, "players": [target],
         TARGET_SACRIFICE_TOUGHNESS_FIELD: {"schema_version": 1, "relation": relation, "recipient": recipient},
@@ -57,6 +60,15 @@ def target_sacrifice_toughness_capabilities(effect, target_schema):
     if (not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
             or FrozenMap(target_schema) != FrozenMap(target_sacrifice_toughness_schema(relation))):
         raise ValueError("Sacrificed toughness needs exactly one original player target")
+    if _recipient == "soldiers":
+        from ..linked_exile_return_model import conditional_exile_soldier_token
+        from .committed_quantity_followups import fixed_followup_capabilities
+
+        tokens = fixed_followup_capabilities(conditional_exile_soldier_token())
+        if not tokens:
+            raise ValueError("Soldier production requires a supported token definition")
+        return ("choice.affected_player.fixed_sacrifice", "target.revalidate_resolution",
+                "zone.change.destination_replacement", *tokens)
     return (TARGET_SACRIFICE_TOUGHNESS_CAPABILITY, "choice.affected_player.fixed_sacrifice",
             "target.revalidate_resolution", "zone.change.destination_replacement", "life.change.effect")
 

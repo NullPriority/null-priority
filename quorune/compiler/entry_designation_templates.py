@@ -438,6 +438,7 @@ def _entry_faction_handler(text: str):
     }
     selected = scopes.get(material)
     if selected is None and material.startswith(("as this enchantment enters, choose khans ",
+                                                  "as this creature enters, choose believe ",
                                                   "as this enchantment enters, choose mirran ")):
         from _quorune_rules_native import native_paired_faction_entry_kind
 

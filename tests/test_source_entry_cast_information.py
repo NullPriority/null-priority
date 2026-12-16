@@ -307,7 +307,8 @@ class SourceCastGuardNativeTests(unittest.TestCase):
         from quorune.rules.capabilities import load_default_capability_registry
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'source-cast-guard.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/discover-cards.json',ROOT/'tests/fixtures/source-entry-cast-cards.json'],path)
+            ROOT/'tests/fixtures/discover-cards.json',ROOT/'tests/fixtures/source-entry-cast-cards.json',
+            ROOT/'tests/fixtures/precons-wave4-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Source cast guard',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
@@ -323,6 +324,26 @@ class SourceCastGuardNativeTests(unittest.TestCase):
             semantic_registry=SemanticRegistry(),capability_registry=self.registry,capability_profile='commander_review')
         binding=bind_card_program_runtime(program,capability_registry=self.registry,profile='commander_review')
         self.assertTrue(binding['strict_capability_ready'],binding['blockers'])
+
+    def test_hand_entry_destroys_five_other_creatures_but_spares_four(self):
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H
+        for n in (4, 5):
+            with self.subTest(n=n):
+                session = H.session(self, 951390 + n)
+                engine = session.engine
+                others = [H.add(self, engine, 'Generic Bound Body', seat='ABCD'[i % 4],
+                                ref=f'OTHER_{i}') for i in range(n)]
+                source = H.add(self, engine, 'Deathbringer Regent', zone='hand')
+                self.closed(source)
+                action = H.ready(self, session, source, {'B': 2, 'C': 5})
+                H.checkpoint(self, session)
+                self.assertTrue(session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'}).ok)
+                self.assertIsNone(H.resolve(self, session))
+                self.assertEqual('battlefield', engine.state.cards[source.object_id].zone)
+                for other in others:
+                    self.assertEqual('graveyard' if n == 5 else 'battlefield',
+                                     engine.state.cards[other.object_id].zone)
+                H.replay(self, session, load=True)
 
     def test_original_appraiser_cast_triggers_but_actual_reanimation_does_not(self):
         from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H

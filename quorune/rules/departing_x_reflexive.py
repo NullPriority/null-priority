@@ -9,6 +9,15 @@ OPERATION = DEPARTURE_X_PAYMENT_OPERATION
 MECHANIC = "departure-x-payment-reflexive-player-damage"
 CAPABILITY = "trigger.reflexive.departure_generic_x_damage"
 RED_DEATH_VERSION = 2
+COUNTER_VERSION = 3
+COUNTER_MECHANIC = "combat-paid-x-counter-allocation"
+COUNTER_CAPABILITY = "trigger.reflexive.combat_paid_counter_allocation"
+COUNTER_DEPENDENCIES = (
+    COUNTER_CAPABILITY, "effect.choice.optional_fixed_mana_payment",
+    "trigger.effect.fixed_event", "trigger.placement.apnap",
+    "trigger.reflexive.fixed_action_result", "target.revalidate_resolution",
+    "counter.producer.fixed_permanent_target_set_effect",
+)
 RED_DEATH_MECHANIC = "death-red-payment-reflexive-damage"
 RED_DEATH_CAPABILITY = "trigger.reflexive.death_variable_red_damage"
 DEPENDENCIES = (CAPABILITY, "effect.choice.optional_fixed_mana_payment", "damage.amount.positive",
@@ -21,7 +30,7 @@ RED_DEATH_DEPENDENCIES = (*DEPENDENCIES, RED_DEATH_CAPABILITY, "damage.result.mu
 
 
 def instruction(version=1):
-    if type(version) is not int or version not in (1, RED_DEATH_VERSION):
+    if type(version) is not int or version not in (1, RED_DEATH_VERSION, COUNTER_VERSION):
         raise ValueError("Unknown variable departure payment version")
     return {"op": OPERATION, "schema_version": version, "player": "$controller"}
 
@@ -30,13 +39,25 @@ def payment_symbol(version):
     return "R" if version == RED_DEATH_VERSION else "GENERIC"
 
 
+def mana_price(version, x):
+    if version != COUNTER_VERSION:
+        return x
+    from _quorune_rules_native import native_paid_counter_price
+
+    if type(x) is not int or not 0 <= x <= 0x7fffffff:
+        raise ValueError("The repeated X cost exceeds its supported range")
+    return native_paid_counter_price(x)
+
+
 def node_capabilities(*, effects, target_schema, mechanic_ids):
     if len(effects) != 1 or target_schema is not None:
         return ()
     version = effects[0].get("schema_version")
-    if (type(version) is not int or version not in (1, RED_DEATH_VERSION)
+    if (type(version) is not int or version not in (1, RED_DEATH_VERSION, COUNTER_VERSION)
             or FrozenMap(effects[0]) != FrozenMap(instruction(version))):
         return ()
+    if version == COUNTER_VERSION:
+        return COUNTER_DEPENDENCIES if COUNTER_MECHANIC in mechanic_ids else ()
     if version == RED_DEATH_VERSION:
         return RED_DEATH_DEPENDENCIES if RED_DEATH_MECHANIC in mechanic_ids else ()
     return DEPENDENCIES if MECHANIC in mechanic_ids else ()
@@ -44,10 +65,20 @@ def node_capabilities(*, effects, target_schema, mechanic_ids):
 
 def program_dependencies(program):
     if (not any(effect.get("op") == OPERATION for effect in program.effects)
+            and COUNTER_CAPABILITY not in program.capability_dependencies
             and RED_DEATH_CAPABILITY not in program.capability_dependencies):
         return ()
     owned = node_capabilities(effects=program.effects, target_schema=program.target_schema,
                               mechanic_ids=program.coverage)
+    if owned == COUNTER_DEPENDENCIES:
+        from .temporary_attack_requirements import created_token_combat_attack_condition
+
+        if ((program.event, program.active_zone) != ("step.begin", "battlefield")
+                or not program.event_condition
+                or FrozenMap(program.event_condition) != FrozenMap(created_token_combat_attack_condition())
+                or program.trigger_limit is not None or program.handlers or program.cost_schema is not None):
+            raise ValueError("Paid counters require beginning of combat on the controller's turn")
+        return owned
     if not owned or program.event_condition is not None or program.cost_schema is not None or program.handlers:
         raise ValueError("Paid damage requires its original nontargeted source trigger")
     red_death = program.effects[0]["schema_version"] == RED_DEATH_VERSION
@@ -87,11 +118,12 @@ def bind_choice(host, item, effect):
         raise ValueError("The departure payment quote has a closed stage")
     cost_symbol = payment_symbol(version)
     minimum, upper = 0, 1
-    while host._cost_is_affordable(payer, {cost_symbol: upper}):
+    while ((version != COUNTER_VERSION or upper <= 0x7fffffff)
+           and host._cost_is_affordable(payer, {cost_symbol: mana_price(version, upper)})):
         minimum, upper = upper, upper * 2
     while minimum + 1 < upper:
         middle = (minimum + upper) // 2
-        if host._cost_is_affordable(payer, {cost_symbol: middle}):
+        if host._cost_is_affordable(payer, {cost_symbol: mana_price(version, middle)}):
             minimum = middle
         else:
             upper = middle
@@ -118,6 +150,10 @@ def queue_paid_damage(host, intent):
     payer, version = _trusted_parent(host, item)
     if payer != intent.controller:
         raise GameRuleError("The reflexive consequence lost its original payer")
+    if version == COUNTER_VERSION:
+        from .paid_counter_slots import queue_paid_counter_child
+
+        return queue_paid_counter_child(host, item, intent.amount)
     schema = {"zones": ["player"], "categories": ["player"], "count": 1}
     if version == RED_DEATH_VERSION:
         schema = {"zones": ["player", "battlefield"], "categories": ["player", "permanent"],

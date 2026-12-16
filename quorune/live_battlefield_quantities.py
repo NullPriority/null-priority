@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 from .live_battlefield_quantity_model import (
+    FEWER_CREATURES_VERSION,
+    MORE_LANDS_VERSION,
     CONTROLLED_NONTOKEN_ENTRANTS_VERSION, HALF_CONTROLLED_SUBTYPE_COUNT_VERSION,
     LiveBattlefieldQuantitySpec, OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION,
 )
@@ -15,6 +17,16 @@ def current_live_battlefield_count(host, controller: str, spec: LiveBattlefieldQ
                                  *, source_ref: str | None = None) -> int:
     if controller not in host.state.players:
         raise ValueError('Live battlefield count controller is unavailable')
+    if spec.schema_version in (FEWER_CREATURES_VERSION, MORE_LANDS_VERSION):
+        from .object_query import query_objects
+
+        rows = host.affected_permanent_object_rows(controller)
+        compare = (native.players_with_more_lands if spec.schema_version == MORE_LANDS_VERSION
+                   else native.opponents_with_fewer_creatures)
+        return compare(
+            controller, [(seat, p.in_game) for seat, p in host.state.players.items()],
+            [row.controller for row in query_objects(rows, spec.query) if not row.phased_out],
+        )
     if spec.schema_version == OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION:
         opponents = {seat for seat, player in host.state.players.items() if seat != controller and player.in_game}
         return sum(

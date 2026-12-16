@@ -59,6 +59,18 @@ def target_roles(value):
     return set()
 
 
+PREFIX_MANA = "$prefix.permanent_mana_value"
+
+
+def fixed_damage_projection(children):
+    if len(children) == 1 and isinstance(children[0], Mapping) and children[0].get('amount') == PREFIX_MANA:
+        if dict(children[0]) != {'op': 'damage', 'source': '$source', 'target': '$target_group.target_1.0',
+                                 'amount': PREFIX_MANA}:
+            raise ValueError('Malformed prefix mana-value damage')
+        return [{**children[0], 'amount': 1}]
+    return children
+
+
 def validate_kicked_target_instruction(effect):
     from .resolution_conditions import KickedCastCondition,cast_fact_result_is_fixed
     if (not isinstance(effect,Mapping) or set(effect)!={'op','schema_version','player','condition','cast_fact',
@@ -77,6 +89,6 @@ def validate_kicked_target_instruction(effect):
     if (not isinstance(children,(list,tuple)) or not 1<=len(children)<=4 or not effect['mechanic_ids']
             or any(not isinstance(v,Mapping) or v.get('op')=='apply_if_public_condition' for v in children)
             or target_roles(children)!={'$target_group.target_1.0'}
-            or not cast_fact_result_is_fixed(children,effect['mechanic_ids'],allow_targeted_damage_source=True)):
+            or not cast_fact_result_is_fixed(fixed_damage_projection(children),effect['mechanic_ids'],allow_targeted_damage_source=True)):
         raise ValueError('Kicked target children require one independently represented fixed role')
     return KickedCastCondition(),tuple(children)

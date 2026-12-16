@@ -186,6 +186,15 @@ fn result<'py>(
     let rules = if effects.len()? == 1 {
         let child = effects.get_item(0)?;
         let op = get(&child, "op")?;
+        if op.eq("populate")? && child.len()? == 1 && target.is_none() {
+            return call(
+                py,
+                "quorune.rules.token_creation_capability_shapes",
+                "fixed_token_creation_node_capabilities",
+                (),
+                Some(&args),
+            );
+        }
         if op.eq("double_power_require_block_this_combat")? {
             return call(
                 py,
@@ -1082,6 +1091,23 @@ impl FixedPaymentShapes {
             cost.to_ascii_uppercase()
         ))
     }
+    /// A missing mana value denotes the positive, player-selected reflexive cost.
+    /// Zero is payable only for the alternative casting cost.
+    #[staticmethod]
+    fn resolved_energy_cost(
+        available: &Value<'_>,
+        selected: &Value<'_>,
+        mana_value: &Value<'_>,
+    ) -> PyResult<bool> {
+        if !integer(available) || !integer(selected) || selected.lt(0)? || selected.gt(available)? {
+            return Ok(false);
+        }
+        if mana_value.is_none() {
+            return selected.gt(0);
+        }
+        Ok(integer(mana_value) && selected.eq(mana_value)?)
+    }
+
     #[staticmethod]
     fn normalize_draw_then_energy_decline(text: &str) -> Option<String> {
         normalize_draw_then_energy_decline(text)

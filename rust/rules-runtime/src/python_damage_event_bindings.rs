@@ -542,6 +542,21 @@ impl DamageEventBindings {
     }
 
     #[staticmethod]
+    fn own_door_excess_life_amount(text: &str) -> Option<u32> {
+        let lower = text.to_ascii_lowercase();
+        let amount = lower
+            .strip_prefix("this enchantment deals ")?
+            .strip_suffix(concat!(
+                " damage to target creature an opponent controls. ",
+                "you gain life equal to the excess damage dealt this way."
+            ))?;
+        if amount.starts_with('0') || !amount.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        amount.parse().ok()
+    }
+
+    #[staticmethod]
     fn fixed_permanent_excess_treasure_source(text: &str) -> Option<String> {
         let suffix = concat!(
             " deals 5 damage to any target. If excess damage was dealt to a permanent this way, ",

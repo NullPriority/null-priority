@@ -410,14 +410,29 @@ impl OutcomeTemplates {
         header: &str,
         printed_modes: usize,
     ) -> Option<(u8, Vec<&'static str>)> {
-        if !header
-            .eq_ignore_ascii_case("Choose three. You may choose the same mode more than once.")
-        {
-            return None;
-        }
-        match printed_modes {
-            3 => Some((1, vec!["mode_1", "mode_2", "mode_3"])),
-            4 => Some((2, vec!["mode_1", "mode_2", "mode_3", "mode_4"])),
+        let version = match printed_modes {
+            3 => 1,
+            4 => 2,
+            5 => 3,
+            _ => return None,
+        };
+        let (count, ids) = Self::fixed_repeatable_shape(i64::from(version))?;
+        let expected = match count {
+            3 => "Choose three. You may choose the same mode more than once.",
+            5 => "Choose five. You may choose the same mode more than once.",
+            _ => return None,
+        };
+        header
+            .eq_ignore_ascii_case(expected)
+            .then_some((version, ids))
+    }
+
+    #[staticmethod]
+    fn fixed_repeatable_shape(version: i64) -> Option<(u8, Vec<&'static str>)> {
+        match version {
+            1 => Some((3, vec!["mode_1", "mode_2", "mode_3"])),
+            2 => Some((3, vec!["mode_1", "mode_2", "mode_3", "mode_4"])),
+            3 => Some((5, vec!["mode_1", "mode_2", "mode_3", "mode_4", "mode_5"])),
             _ => None,
         }
     }
@@ -484,4 +499,14 @@ impl OutcomeTemplates {
             _ => None,
         }
     }
+}
+
+#[test]
+fn modes_kernel() {
+    let header = "Choose five. You may choose the same mode more than once.";
+    let (version, ids) = OutcomeTemplates::fixed_repeatable_modal_budget(header, 5).unwrap();
+    assert_eq!(version, 3);
+    assert_eq!(ids.len(), 5);
+    assert!(OutcomeTemplates::fixed_repeatable_modal_budget(header, 4).is_none());
+    assert!(OutcomeTemplates::fixed_repeatable_shape(4).is_none());
 }

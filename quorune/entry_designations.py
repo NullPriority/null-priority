@@ -25,6 +25,7 @@ ENTRY_FACTIONS = ("Brotherhood", "Enclave")
 ENTRY_MARDU_JESKAI_CAPABILITY = "zone.entry.mardu_jeskai_designation"
 MARDU_JESKAI_FACTIONS = ("Mardu", "Jeskai")
 KHANS_DRAGONS_FACTIONS = ("Khans", "Dragons")
+BELIEVE_DOUBT_FACTIONS = ("Believe", "Doubt")
 MIRRAN_PHYREXIAN_FACTIONS = ("Mirran", "Phyrexian")
 ENTRY_JESKAI_TEMUR_CAPABILITY = "zone.entry.jeskai_temur_designation"
 ENTRY_OPPONENT_HANDLER_ID = "replacement.zone.linked-entry-opponent.v1"
@@ -108,6 +109,7 @@ class EntryDesignationKind(StrEnum):
     FACTION = "faction"
     MARDU_JESKAI_FACTION = "mardu_jeskai_faction"
     KHANS_DRAGONS_FACTION = "khans_dragons_faction"
+    BELIEVE_DOUBT_FACTION = "believe_doubt_faction"
     MIRRAN_PHYREXIAN_FACTION = "mirran_phyrexian_faction"
     JESKAI_TEMUR_FACTION = "jeskai_temur_faction"
     TEMUR_SULTAI_FACTION = "temur_sultai_faction"
@@ -125,6 +127,7 @@ class EntryDesignationKind(StrEnum):
             self.FACTION: "chosen_faction",
             self.MARDU_JESKAI_FACTION: "chosen_faction",
             self.KHANS_DRAGONS_FACTION: "chosen_faction",
+            self.BELIEVE_DOUBT_FACTION: "chosen_faction",
             self.MIRRAN_PHYREXIAN_FACTION: "chosen_faction",
             self.JESKAI_TEMUR_FACTION: "chosen_jeskai_temur_faction",
             self.TEMUR_SULTAI_FACTION: "chosen_temur_sultai_faction",
@@ -146,6 +149,8 @@ class EntryDesignationKind(StrEnum):
             return MARDU_JESKAI_FACTIONS
         if self is self.KHANS_DRAGONS_FACTION:
             return KHANS_DRAGONS_FACTIONS
+        if self is self.BELIEVE_DOUBT_FACTION:
+            return BELIEVE_DOUBT_FACTIONS
         if self is self.MIRRAN_PHYREXIAN_FACTION:
             return MIRRAN_PHYREXIAN_FACTIONS
         if self is self.JESKAI_TEMUR_FACTION:
@@ -251,12 +256,14 @@ def validate_designation(kind: EntryDesignationKind, value: object) -> str:
             raise ValueError("A chosen color must be one WUBRG color")
     elif kind is EntryDesignationKind.FACTION:
         # The entry offer restricts its pair while their shared field retains the committed value.
-        if value not in (*ENTRY_FACTIONS, *MARDU_JESKAI_FACTIONS, *KHANS_DRAGONS_FACTIONS, *MIRRAN_PHYREXIAN_FACTIONS):
+        if value not in (*ENTRY_FACTIONS, *MARDU_JESKAI_FACTIONS, *KHANS_DRAGONS_FACTIONS,
+                         *MIRRAN_PHYREXIAN_FACTIONS, *BELIEVE_DOUBT_FACTIONS):
             raise ValueError("A stored faction must be in one of the supported entry option sets")
     elif kind is EntryDesignationKind.MARDU_JESKAI_FACTION:
         if value not in MARDU_JESKAI_FACTIONS:
             raise ValueError("This entry choice requires Mardu or Jeskai")
-    elif kind in {EntryDesignationKind.KHANS_DRAGONS_FACTION, EntryDesignationKind.MIRRAN_PHYREXIAN_FACTION}:
+    elif kind in {EntryDesignationKind.KHANS_DRAGONS_FACTION, EntryDesignationKind.MIRRAN_PHYREXIAN_FACTION,
+                  EntryDesignationKind.BELIEVE_DOUBT_FACTION}:
         if value not in kind.values:
             raise ValueError("A faction choice must use its printed pair")
     elif kind is EntryDesignationKind.JESKAI_TEMUR_FACTION:

@@ -14,6 +14,10 @@ def fixed_resolution_mana_capabilities(*,effects,target_schema,mechanic_ids):
     if FIXED_RESOLUTION_MANA_MECHANIC not in mechanic_ids or target_schema is not None or not effects:return ()
     from .postcombat_life_loss_mana import REQUIREMENTS, effect_is_closed
 
+    from .turn_retained_resolution_mana import ATTACKER_POWER, attacker_effect
+
+    if len(effects) == 1 and effects[0] == attacker_effect():
+        return (FIXED_RESOLUTION_MANA_CAPABILITY, ATTACKER_POWER)
     if len(effects) == 1 and effect_is_closed(effects[0]):
         return REQUIREMENTS
     if len(effects)==1 and effects[0].get('op')=='choose_mana':
@@ -92,6 +96,8 @@ def fixed_resolution_mana_runtime_dependencies(program):
         required.update(program_dependencies(program))
     def visit(value):
         if isinstance(value,Mapping):
+            if value.get("op") == "choose_mana" and "retain_until" in value:
+                required.update(program_dependencies(program))
             if (value.get("op") == "mana" and value.get("retain_until") == "end_of_turn"
                     and (value.get("player") != "$controller" or isinstance(value.get("amount"), Mapping))):
                 required.update(program_dependencies(program))

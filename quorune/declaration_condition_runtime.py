@@ -8,7 +8,9 @@ from .continuous_conditions import FixedPublicStateConditionSpec
 from .declaration_fragments import (
     DEFENDING_PLAYER_RAD_BLOCK_CAPABILITY,
     DEFENDING_PLAYER_RAD_BLOCK_TEMPLATE,
+    DeclarationBattlefieldCondition,
     DeclarationCondition,
+    DeclarationObjectPredicate,
     DeclarationPlayerStateCondition,
     DeclarationSourceStatCondition,
 )
@@ -24,6 +26,14 @@ class DeclarationConditionRuntimeHost(Protocol):
     ) -> bool: ...
 
     def _numeric_stat(self, object_id: str, stat: str) -> int: ...
+
+    @property
+    def active_seats(self) -> Any: ...
+
+    def _declaration_battlefield_count(
+        self, condition: DeclarationBattlefieldCondition, *,
+        player: str, source: Any, exclude_source: bool,
+    ) -> int: ...
 
     def _defending_player_for_attacker(self, attacker_id: str, target: str) -> str | None: ...
 
@@ -64,6 +74,28 @@ def fixed_declaration_condition_verdict(
         }[condition.operator]
     if not isinstance(condition, DeclarationPlayerStateCondition):
         return None
+    if condition.state == "most_creatures":
+        attacker = by_ref.get(option)
+        if kind != "block" or attacker is None:
+            return False
+        target = host.state.combat.attackers.get(attacker.object_id)
+        if target is None:
+            return False
+        defender = host._defending_player_for_attacker(attacker.object_id, target)
+        seats = host.active_seats
+        if defender is None or defender not in seats:
+            return False
+        creatures = DeclarationBattlefieldCondition(
+            player="defending_player",
+            predicates_any=(DeclarationObjectPredicate(types_any=("Creature",)),),
+        )
+        counts = {
+            seat: host._declaration_battlefield_count(
+                creatures, player=seat, source=source, exclude_source=False,
+            )
+            for seat in seats
+        }
+        return counts[defender] == max(counts.values())
     if condition.state == "rad_counter":
         return defending_player_has_rad_counter(host, kind=kind, option=option, by_ref=by_ref)
     player = host._declaration_condition_player(

@@ -33,10 +33,10 @@ export type ArtworkBlend = { id: string; target: keyof typeof blendTargets };
 export const maxArtworkEffects = 3;
 
 export const artworkCreativeDistances = [
-  { id: "restyle", label: "Restyle", detail: "Keep the source scene and repaint it in the recipe’s style." },
-  { id: "recompose", label: "Recompose", detail: "Use the source for identity and change the angle, pose, and staging." },
-  { id: "new-scene", label: "New scene", detail: "Invent a different scene. A chosen reference supplies subject cues only." },
-  { id: "interpretive", label: "Interpretive", detail: "Use a visual metaphor while retaining a connection to the card." },
+  { id: "restyle", label: "Restyle", detail: "Keep the printing’s scene, angle and framing. Change only the style." },
+  { id: "recompose", label: "Recompose", detail: "Keep the subject and setting. Change the pose and camera angle." },
+  { id: "new-scene", label: "New scene", detail: "Show the same subject in a different place and event." },
+  { id: "interpretive", label: "Interpretive", detail: "Replace the scene with a visual metaphor. Keep one recognizable cue." },
 ] as const;
 export type ArtworkCreativeDistance = typeof artworkCreativeDistances[number]["id"];
 

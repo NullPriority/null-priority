@@ -19,6 +19,31 @@ MANIFEST_CAPABILITY = 'keyword_action.manifest.card'
 MANIFEST_DREAD_CAPABILITY = 'keyword_action.manifest_dread'
 MANIFEST_ATTACHMENT_CAPABILITY = "keyword_action.manifest_dread.attach_equipment"
 MANIFEST_ATTACHMENT_VERSION = "manifest_attachment_version"
+MANIFEST_AURA_VERSION = "manifest_aura_version"
+MANIFEST_AURA_CAPABILITY = "keyword_action.manifest.attach_aura"
+MANIFEST_AURA_RESULT = "manifested_aura_binding"
+MANIFEST_AURA_MARKER = "manifest_aura_incarnation"
+
+
+def is_manifest_aura(card):
+    return (MANIFEST_AURA_MARKER in card.annotations and card.zone == "battlefield"
+            and card.annotations[MANIFEST_AURA_MARKER] == card.logical_object_id)
+
+
+def commit_manifest_aura(cards, effect):
+    source = effect.get("source")
+    binding = effect.get(MANIFEST_AURA_RESULT)
+    identity = binding.get("source") if isinstance(binding, Mapping) else None
+    if (type(source) is not str or not source or type(identity) is not str
+            or identity.rpartition("@")[0] != source or not identity.rpartition("@")[2].isdecimal()
+            or effect != {"op": "attach", "attachment_kind": "aura", "source": source,
+                          MANIFEST_AURA_RESULT: {"source": identity}}):
+        raise ValueError("Manifest Aura requires the original source incarnation")
+    card = cards.get(source)
+    if card and card.logical_object_id == identity and card.zone == "battlefield" and not card.phased_out:
+        card.annotations[MANIFEST_AURA_MARKER] = identity
+
+
 MANIFEST_ATTACHMENT_RESULT = "manifested_equipment_binding"
 MANIFEST_COUNTERS_FIELD = "manifest_result_counters"
 MANIFEST_COUNTERS_OPERATION = "place_manifest_result_counters"
@@ -60,6 +85,8 @@ def prepare_manifest_entry_replacement(host, card, *, controller, characteristic
     prospective = deepcopy(card)
     prospective.face_down = True
     prospective.annotations.update(library_face_down_annotations(cloaked=cloaked))
+    if card.zone == "graveyard" and not cloaked:
+        prospective.annotations.pop(MANIFEST_MARKER, None)
     snapshot = capture_zone_change_replacement_snapshot(host, ((card.object_id, 'battlefield'),),
         destination_controllers={card.object_id: controller}, entry_characteristics={card.object_id: characteristics},
         face_down_entry_objects={card.object_id: prospective}, requested_tapped={card.object_id: False},

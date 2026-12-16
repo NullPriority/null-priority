@@ -262,6 +262,7 @@ class ZoneMoveIntent:
     manifest_entry: bool = False
     cloak_entry: bool = False
     transformed_entry: bool = False
+    suspend_source: str | None = field(default=None, kw_only=True)
     entry_enchantment: EntryEnchantmentForm | None = None
     triggered_movement_cause: TriggeredTokenMovementCause | None = field(default=None, kw_only=True)
 
@@ -286,6 +287,14 @@ class ZoneMoveIntent:
             )
         ):
             raise ValueError('A face-down zone intent requires one controller-bound source incarnation')
+        if self.suspend_source is not None and (
+            type(self.suspend_source) is not str or not self.suspend_source or self.suspend_source.startswith("$")
+            or self.expected_zones != ("hand",) or self.destination != "exile" or self.owned_only is not True
+            or self.expected_zone_change_counter is None or self.new_controller is not None
+            or self.transition_kind is not ZoneTransitionKind.ORDINARY or self.required_types or self.optional_if_missing
+            or self.controlled_only or self.tapped_policy != "preserve" or self.semantic_events is not True
+        ):
+            raise ValueError("Hand suspension requires the owned nonland incarnation")
         if type(self.transformed_entry) is not bool or self.transformed_entry and (
             self.library_face_down_entry or self.expected_zones != ("graveyard",) or self.destination != "battlefield"
             or type(self.expected_zone_change_counter) is not int or self.expected_zone_change_counter < 1
@@ -349,11 +358,12 @@ class ExilePublicGraveyardCardIntent:
             if not isinstance(self.linked_source, ContinuousObjectIdentity):
                 raise ValueError("Linked graveyard exile requires the original source incarnation")
             from ..linked_exile_return_model import LINKED_ABILITY_BINDING_PREFIX
+            from ..hideaway_model import LINKED_SPELL_PAIR
             if isinstance(self.linked_pair, str) and self.linked_pair.startswith(LINKED_ABILITY_BINDING_PREFIX):
                 from ..linked_exile_activation_model import validate_grant_pair
 
                 validate_grant_pair(self.linked_pair)
-            else:
+            elif type(self.linked_pair) is not str or self.linked_pair != LINKED_SPELL_PAIR:
                 validate_linked_clue_pair(self.linked_pair)
         if not all((self.actor, self.object_ref, self.reason)):
             raise ValueError(

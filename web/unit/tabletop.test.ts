@@ -1,10 +1,16 @@
+import {castingAge,crucibleCharge} from "../src/tabletop/scene/atlas/foundryCycle.ts";
+import { canVisit, resolvedScenery } from "../src/tabletop/motion/livingCues.ts";
 import { timedFocus, nextPause } from "../src/tutorials/guideClock.ts";
 import { placeInspectionPreview } from "../src/table/inspection/previewPlacement.ts";
 import { choiceArtworkHeight, compactChoiceCardHeight } from "../src/tabletop/choiceCardCapacity.ts";
 import { rendererForPath, tableRendererMode } from "../src/tabletop/tabletopRoute.ts";
 import { relatedCardDetails } from "../src/table/inspection/relatedCards.ts";
 import { visibleCardRules } from "../src/table/inspection/visibleCardRules.ts";
-import { faceHeight, guideHeight, layoutBoard, layoutPlayerBoard, layoutWatchBoard, perspectiveBounds, perspectivePoint, placementFace, screenToWorld, tableSurface, worldToScreen, type SceneCard, type SceneSeat } from "../src/tabletop/scene/boardLayout.ts";
+import { sceneryAt } from "../src/tabletop/scene/atlas/sceneryHit.ts";
+import { crossedBambooStop,crossedStop } from "../src/tabletop/scene/atlas/bambooClock.ts";
+import { bankPoint, livingPlacement } from "../src/tabletop/scene/atlas/livingPlacement.ts";
+import { obstructions } from "../src/tabletop/scene/atlas/visitPath.ts";
+import { mapPlayWidth, faceHeight, guideHeight, layoutBoard, layoutPlayerBoard, layoutWatchBoard, perspectiveBounds, perspectivePoint, placementFace, screenToWorld, tableSurface, worldToScreen, type SceneCard, type SceneSeat } from "../src/tabletop/scene/boardLayout.ts";
 import assert from "node:assert/strict";
 import type { JsonValue } from "../src/generated/protocol.ts";
 import { combatCueEntities, planCombatCues, type BoardMotion } from "../src/tabletop/motion/planCues.ts";
@@ -1776,4 +1782,120 @@ test("Fiber frame time starts at zero, pauses without accumulating and resets on
   assert.equal(timer.elapsedTime, 0);
   now += 500;
   assert.equal(timer.getElapsedTime(), .5);
+});
+
+test("living scenery follows public resolutions, never a hidden, countered or replayed spell", () => {
+  const frame=(rev:number, events:ProjectedView["events"]=[], bf:JsonValue[]=[]):BoardMotion=>({
+    scope:"match",view:{principal:"pilot:A",timeline:"live",state:{players:{A:{bf}},turn:{active:"B",priority:"B"},stack:[]},
+      viewHash:String(rev),viewRevision:rev,packetNumber:rev,events,decision:null,definitions:{}},
+  });
+  const before=frame(1);
+  const wipe={pub:true,id:2,c:"stack.resolve",source:{kind:"spell",label:"Wrath of God"}};
+  const burn={...wipe,source:{kind:"spell",label:"Blasphemous Act"}};
+  assert.equal(resolvedScenery(before,frame(2,[wipe])),"wrath");
+  assert.equal(resolvedScenery(before,frame(2,[burn])),"burn");
+  for(const e of [{...burn,pub:false},{...burn,c:"stack.counter"},{...burn,c:"stack.cast"}]){
+    assert.equal(resolvedScenery(before,frame(2,[e])),undefined);
+  }
+  assert.equal(resolvedScenery(before,frame(5,[burn])),undefined);
+  assert.equal(resolvedScenery(frame(1,[burn]),frame(2,[burn])),undefined);
+  const etb={pub:true,id:3,c:"stack.resolve",entry_cues:{v:1,cards:[{seat:"A",ref:"A7"}]}};
+  const beast={id:"A7",t:"Creature — Beast"};
+  assert.equal(resolvedScenery(before,frame(2,[etb],[beast])),"arrival");
+  assert.equal(resolvedScenery(before,frame(2,[etb],[{...beast,fd:true}])),undefined);
+  assert.equal(resolvedScenery(before,frame(2,[etb],[{...beast,t:"Land"}])),undefined);
+  assert.equal(canVisit(before),true);
+  for(const turn of [{active:"A",priority:"B"},{active:"B",priority:"A"}]){
+    assert.equal(canVisit({...before,view:{...before.view,state:{turn}}}),false);
+  }
+});
+
+test("Jade's river reserves the same gap for card meshes and picking in both camera modes",()=>{
+  const seats:SceneSeat[]=["A","B","C","D"].map(id=>({
+    id, name:id, life:40, hand:7, accent:"#939",
+    zones:{cmd:{count:1},gy:{count:0},lib:{count:82},ex:{count:0}},
+    lanes:{creatures:Array.from({length:6},(_,i)=>({id:id+i,name:"Bear"})), support:[],
+      planeswalkers:[],lands:[{id:id+"L",name:"Forest"}]},
+  }));
+  for(const perspective of [true,false])for(const size of [{width:1300,height:805},{width:2640,height:1680}]) {
+    const board=layoutBoard(size,seats,"A",{},perspective,size.width,0,0,undefined,true);
+    const river=board.guides.find(g=>g.river);
+    assert.ok(river?.river);
+    for(const card of board.cards){
+      assert.ok(card.y+card.height<=river.from.y-river.river/2 || card.y>=river.from.y+river.river/2,card.key);
+    }
+    assert.equal(layoutBoard(size,seats,"A",{},perspective).guides.some(g=>g.river),false);
+  }
+  const phone={width:390,height:844};
+  assert.equal(layoutBoard(phone,seats,"A",{},true,390,0,0,undefined,true).guides.some(g=>g.river),false);
+});
+
+test("animated banks stay outside wells, empty slots and full permanent lanes",()=>{
+  const seats:SceneSeat[]=["A","B","C","D"].map(id=>({
+    id,name:id,life:40,hand:7,accent:"#939",
+    zones:{cmd:{count:1},gy:{count:0},lib:{count:82},ex:{count:0}},
+    lanes:{creatures:Array.from({length:14},(_,i)=>({id:id+i,name:"Bear"+i,tapped:i%2===1})),
+      support:[{id:id+"S",name:"Artifact"}],planeswalkers:[],lands:[{id:id+"L",name:"Forest"}]},
+  }));
+  for(const perspective of [true,false])for(const river of [true,false]){
+    for(const size of [{width:920,height:600},{width:1322,height:848},{width:2640,height:1680}]){
+      const width=mapPlayWidth(size,false,true);
+      const board=layoutBoard(size,seats,"A",{},perspective,width,0,0,undefined,river);
+      const bank=livingPlacement(board,size,perspective);
+      assert.ok(bank);
+      for(const box of obstructions(board,size,perspective)){
+        assert.ok(Math.abs(box.x+box.width/2-bank.x)>=box.width/2+51*bank.unit ||
+          Math.abs(box.y+box.height/2-bank.y)>=box.height/2+bank.extent);
+      }
+      assert.equal(mapPlayWidth(size,false,false),size.width);
+    }
+  }
+  assert.equal(mapPlayWidth({width:390,height:844},false,true),390);
+});
+
+test("bamboo rings only at a fresh strike, including the next cycle",()=>{
+  for(const t of [2.42,8.42,14.42]){
+    assert.ok(crossedBambooStop(t-.014,t+.015));
+    assert.ok(!crossedBambooStop(t+.015,t+.045));
+    assert.ok(!crossedBambooStop(t-1,t+.01));
+  }
+});
+test("crossings stay level and meet both pitched banks",()=>{
+  for(const yaw of [-.165,0])for(const f of [0,.2,.5,.8,1]){
+    const [x,y,z]=bankPoint(1500,yaw,f,12);
+    assert.ok(Math.abs(x*Math.cos(yaw)+z*Math.sin(yaw)+1500*(1-f))<1e-8);
+    assert.equal(y,12);
+    assert.ok(Math.abs(z*Math.cos(yaw)-x*Math.sin(yaw))<1e-8);
+  }
+});
+
+test("paired side scenery reacts on both sides without taking clicks from the middle",()=>{
+  const canvas={dataset:{livingBox:"[1225,400,43,230]",westBank:"[55,400,43,230]"}} as HTMLCanvasElement;
+  assert.equal(sceneryAt(canvas,1225,400),"relic");
+  assert.equal(sceneryAt(canvas,55,400),"relic");
+  assert.equal(sceneryAt(canvas,640,400),undefined);
+  assert.equal(sceneryAt(canvas,116,400),undefined);
+});
+
+test("environment accents are sparse and never catch up after suspension",()=>{
+  for(const [impact,period] of [[14.96,48],[1.62,13.8],[2.6,17]]){
+    let count=0;
+    for(let i=0;i<period*30*3;i++)if(crossedStop(i/30,(i+1)/30,impact,period))count++;
+    assert.equal(count,3);
+    assert.equal(crossedStop(0,impact+.5,impact,period),false);
+    assert.equal(crossedStop(period+impact,0,impact,period),false);
+  }
+});
+
+test("each cart fills a three-pour crucible, with the belt still running on its return",()=>{
+  for(const t of [0,48,96]){
+    assert.equal(crucibleCharge(t),0);
+    assert.equal(crucibleCharge(t+7.9),1);
+    for(let i=0;i<3;i++){
+      const pour=t+8+16*i;
+      assert.equal(castingAge(pour),0);
+      assert.ok(Math.abs(crucibleCharge(pour+2.5)-(2-i)/3)<1e-8);
+    }
+    assert.equal(crucibleCharge(t+47.99),0);
+  }
 });

@@ -18,6 +18,58 @@ from ..rules.selected_counter_costs import (
 from ..rules.activation_counter_cost import SourceCounterRemovalCost
 
 
+def storage_activation(ability):
+    from ..rules.activation_counter_cost import ANNOUNCED_NAMED_COUNTER_COST_VERSION
+    from ..rules.storage_mana import PREFIX
+
+    if (len(ability.uncompiled_costs) != 1 or ability.source_counter_removal_cost is not None
+            or " ".join(ability.cost_text.split()) != "{1}, Remove X storage counters from this land"):
+        return None
+    match = re.fullmatch(
+        r"Add X mana in any combination of \{([WUBRG])\} and/or \{([WUBRG])\}[.]?",
+        " ".join(ability.effect_text.split()),
+    )
+    if not match or match[1] == match[2]:
+        return None
+    return replace(ability, uncompiled_costs=(), dynamic_mana_output=PREFIX + "".join(match.groups()),
+                   source_counter_removal_cost=SourceCounterRemovalCost(
+                       "storage", 0, ANNOUNCED_NAMED_COUNTER_COST_VERSION))
+
+
+def storage_node(ability, node_id, line, span, capability_registry, capability_profile, residuals):
+    from ..rules.storage_mana import CAPABILITY, HANDLER
+    from .activated_costs import activated_ability_cost, activated_ability_cost_capabilities
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    if not ability.mana_ability or not ability.uncompiled_costs:
+        return None
+    try:
+        bound = storage_activation(ability)
+    except ValueError:
+        return None
+    if bound is None:
+        return None
+    gate = explicit_capabilities_gate(
+        (CAPABILITY, *activated_ability_cost_capabilities(bound)),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    residual_ids = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Storage mana requires its announced counter payment and split", blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    return bound, OracleNode(
+        node_id=node_id, kind="mana_ability", text=line, span=span, active_zone="battlefield",
+        event="activate", lowerable=True, exact=not gate.blockers, template_id="storage-split-mana-v1",
+        cost=activated_ability_cost(bound), handlers=({
+            "handler_id": HANDLER, "schema_version": 1, "event": "activate", "ability": bound.to_dict(),
+        },), mechanics=(), residual_ids=residual_ids, capability_dependencies=gate.capabilities,
+        capability_closure=gate.closure.reachable if gate.closure else (),
+        capability_profile=gate.closure.profile if gate.closure else None,
+        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+    )
+
+
 def fixed_source_counter_placement_activation(ability):
     clauses = tuple(" ".join(value.casefold().split()) for value in ability.uncompiled_costs)
     effect = " ".join(ability.effect_text.strip().casefold().removesuffix(".").split())

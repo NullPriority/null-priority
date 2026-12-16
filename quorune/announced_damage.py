@@ -270,7 +270,7 @@ def validate_announced_damage_effect(effect: Mapping[str, Any]) -> DamageAllocat
     has_riders = ALLOCATED_DAMAGE_RIDERS_FIELD in effect
     if has_riders:
         version = effect[ALLOCATED_DAMAGE_RIDERS_FIELD]
-        if type(version) is not int or version != 1:
+        if type(version) is not int or version not in (1, 2):
             raise ValueError("Allocated damage requires the exact committed rider version")
         effect = {key: value for key, value in effect.items() if key != ALLOCATED_DAMAGE_RIDERS_FIELD}
     if (set(effect) != {"op", "source", "amount", ANNOUNCED_DAMAGE_EFFECT_FIELD}

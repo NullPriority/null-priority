@@ -22,6 +22,7 @@ from ..private_opponent_library_cast_model import (
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 from ..object_query import object_matches_query
 from ..rules.library_selection_capability_shapes import (
+    REVEALED_PERMANENT_COUNTER_VERSION, REVEALED_PERMANENT_QUERY, valid_revealed_permanent_counter,
     CHOSEN_TYPE_LIBRARY_SELECTION_VERSION, CHOSEN_TYPE_TOP_SELECTION_VERSION, DOUBLE_FACED_LIBRARY_CARD,
     is_private_land_or_double_faced_selection, uses_double_faced_library_predicate,
     RESOLVED_TOP_RANDOM_BOTTOM_VERSION, TOP_RANDOM_BOTTOM_VERSIONS, FIXED_UP_TO_TWO_HAND_SELECTION_VERSION,
@@ -483,7 +484,119 @@ def _selection_limits(
     return legal_refs, effective_minimum, effective_maximum
 
 
+def _permanent_window(effect, actor, query, stack):
+    from ..native_rules import native
+
+    base = {key: value for key, value in effect.items() if key not in {"_remaining", "_stack", "_window"}}
+    if not valid_revealed_permanent_counter(base, actor) or effect.get("_stack", stack) != stack:
+        raise SemanticChoiceError("The revealed permanent selection lost its controller or instruction")
+    remaining = effect.get("_remaining")
+    for field in ("_remaining", "_window"):
+        if field in effect and not isinstance(effect[field], (list, tuple)):
+            raise SemanticChoiceError("The revealed identity sequence is malformed")
+    count = 6 if remaining is None else len(remaining)
+    if count > 6:
+        raise SemanticChoiceError("Only the original reveal is available")
+    rows = _looked_library_rows(query, actor, count, require_owner=True)
+    looked = tuple(_identity(row) for row in rows)
+    for field in ("_remaining", "_window"):
+        if field not in effect:
+            continue
+        try:
+            saved = tuple(LibrarySelectionObjectIdentity.from_dict(row) for row in effect[field])
+        except LibrarySelectionError as exc:
+            raise SemanticChoiceError("The revealed identity is malformed") from exc
+        if saved != looked:
+            raise SemanticChoiceError("The original revealed library identities changed")
+    flags = [object_matches_query(row, REVEALED_PERMANENT_QUERY) for row in rows]
+    pairs = native.native_revealed_land_hand_pairs([
+        (eligible, eligible, row.ref in query.prohibited_library_entry_refs)
+        for row, eligible in zip(rows, flags, strict=True)
+    ])
+    entries = tuple(rows[i - 1].ref for i, j in pairs if i and not j)
+    hands = tuple(rows[j - 1].ref for i, j in pairs if j and not i)
+    return rows, looked, entries, hands
+
+
+def _prepare_permanent_window(effect, context):
+    actor = context.actor
+    if actor != context.stack_controller:
+        raise SemanticChoiceError("Only the controller chooses revealed permanents")
+    rows, looked, entries, hands = _permanent_window(effect, actor, context.query, context.stack_ref)
+    refs = tuple(row.ref for row in rows)
+    if not refs:
+        return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("No cards remain"))
+    saved = dict(effect, _stack=context.stack_ref, _window=[row.to_dict() for row in looked])
+    intents = ()
+    if "_remaining" not in effect:
+        intents = (RevealLibraryCardsIntent(actor, actor, actor, refs, context.stack_label, public=True),)
+    if entries and "_remaining" not in effect:
+        prompt = "Choose up to one permanent to enter with an indestructible counter."
+        choice = ObjectChoice("cards", entries, ("library",), minimum=0, maximum=1, optional=True,
+                              visibility="public", owner_relation="actor")
+    else:
+        saved["_remaining"] = saved["_window"]
+        prompt = "Take up to one remaining permanent into hand and order the rest in your graveyard."
+        choice = LibraryPartitionChoice(
+            "cards", refs, visibility="public", legacy_destination=None,
+            partitions=FrozenMap({
+                "hand": {"order": "selection_order", "label": "Hand", "minimum": 0, "maximum": int(bool(hands))},
+                "graveyard": {"order": "graveyard_top_to_bottom", "label": "Graveyard"},
+            }),
+        )
+    request = SemanticChoiceRequest(prompt=prompt, choice=choice, public_context=FrozenMap({
+        "stack": context.stack_ref, "operation": effect["op"],
+        "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
+    }))
+    return SemanticChoicePreparation(request, FrozenMap(saved), preparation_intents=intents)
+
+
+def _complete_permanent_window(continuation, response, query):
+    effect = continuation.effect
+    actor = continuation.semantic_frame.controller
+    stack = continuation.stack_ref
+    _, looked, entries, hands = _permanent_window(effect, actor, query, stack)
+    raw = response.get("cards")
+    entry = "_remaining" not in effect
+    if (set(response) - {"action", "action_id", "choice_schema", "cards"}
+            or response.get("action", "choose") != "choose" or "_window" not in effect
+            or entry and not isinstance(raw, (tuple, list))
+            or not entry and (not isinstance(raw, Mapping) or set(raw) != {"hand", "graveyard"})):
+        raise SemanticChoiceError("Submit only the current revealed destination choices")
+    try:
+        selected = partition_refs(raw if entry else raw["hand"], field="cards")
+        if len(selected) > 1 or any(ref not in (entries if entry else hands) for ref in selected):
+            raise SemanticChoiceError("Choose at most one eligible remaining permanent")
+        rest = tuple(row for row in looked if row.ref not in selected)
+        remainder = (tuple(row.ref for row in rest) if entry
+                     else partition_refs(raw["graveyard"], field="cards.graveyard"))
+        arrangement = LibrarySelectionArrangement(
+            looked, selected, remainder, "library_unchanged" if entry else "graveyard", "chosen",
+            selected_destination="battlefield" if entry else "hand",
+        ) if selected or not entry else None
+    except (LibraryPartitionError, LibrarySelectionError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    intents = () if arrangement is None else (LibrarySelectionIntent(
+        actor, actor, arrangement, continuation.note or "Revealed permanent selection", stack,
+        looked_are_public=True, selected_are_public=entry,
+    ),)
+    repeat = None
+    if entry and rest:
+        repeat = FrozenMap({**{key: value for key, value in effect.items() if key != "_window"},
+                            "_remaining": [row.to_dict() for row in rest]})
+    return SemanticChoiceCompletion(intents=intents, repeat_effect=repeat)
+
+
 def _prepare_library_window(effect, context):
+    from ..rules.revealed_land_hand import VERSION
+
+    if effect.get("schema_version") == REVEALED_PERMANENT_COUNTER_VERSION:
+        return _prepare_permanent_window(effect, context)
+
+    if effect.get("schema_version") == VERSION:
+        from .revealed_land_hand import prepare
+
+        return prepare(effect, context)
     from ..rules.defender_land_reveal import is_reveal, native
 
     if is_reveal(effect):
@@ -648,6 +761,11 @@ class FixedLibrarySelectionChoiceHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> tuple[tuple[LibrarySelectionPredicate, ...], ...]:
+        from ..rules.library_selection_capability_shapes import private_hand_top_shape
+        if private_hand_top_shape(effect, player=context.actor):
+            if context.stack_controller != context.actor:
+                raise SemanticChoiceError("The private partition belongs to its resolving controller")
+            return ()
         if uses_double_faced_library_predicate(effect):
             if (context.stack_controller != context.actor
                     or not is_private_land_or_double_faced_selection(effect, player=context.actor)):
@@ -884,7 +1002,10 @@ class FixedLibrarySelectionChoiceHandler:
                 request=None, continuation_effect=continuation,
                 auto_continue=AutoContinue(reason="No library cards can be revealed or moved."),
             )
-        sole_partition = uses_private_hand_bottom_exile(effect) and len(refs) == 1
+        sole_partition = len(refs) == 1 and (
+            uses_private_hand_bottom_exile(effect)
+            or effect["remainder_destination"] in ("library_top", "library_top_then_bottom")
+        )
         deterministic = (
             policy == "all_matching" or not refs or sole_partition
             or not legal_refs and (
@@ -959,6 +1080,21 @@ class FixedLibrarySelectionChoiceHandler:
                 ],
             }
         )
+        if effect["remainder_destination"] in ("library_top", "library_top_then_bottom"):
+            label = ("Top first, then bottom" if effect["remainder_destination"] == "library_top_then_bottom"
+                     else "Top of library, top card first")
+            return SemanticChoiceRequest(
+                prompt=f"Choose one card for your hand and order the rest. {label}.",
+                choice=LibraryPartitionChoice(
+                    field_name="cards", legal_refs=tuple(refs), visibility="actor_private", legacy_destination=None,
+                    partitions=FrozenMap({
+                        "hand": {"order": "selection_order", "label": "Hand", "minimum": 1, "maximum": 1},
+                        "remainder": {"order": "destination_order", "label": label,
+                                      "minimum": len(refs) - 1, "maximum": len(refs) - 1},
+                    }),
+                ),
+                public_context=public_context,
+            )
         if uses_private_hand_bottom_exile(effect):
             from .library_play_partition import private_hand_bottom_exile_request
 
@@ -1089,6 +1225,15 @@ class FixedLibrarySelectionChoiceHandler:
         from .private_look_land_or_hand import complete_private_land_hand
 
         effect = continuation.effect
+        from ..rules.revealed_land_hand import VERSION
+
+        if effect.get("schema_version") == REVEALED_PERMANENT_COUNTER_VERSION:
+            return _complete_permanent_window(continuation, response, query)
+
+        if effect.get("schema_version") == VERSION:
+            from .revealed_land_hand import complete
+
+            return complete(continuation, response, query)
         if effect.get("schema_version") == REVEALED_TOP_CREATURE_OR_GRAVEYARD_VERSION:
             return _complete_revealed_top_creature_or_graveyard(continuation, response, query)
         if REPEAT_TOP_HAND_LIFE_FIELD in effect:
@@ -1120,6 +1265,11 @@ class FixedLibrarySelectionChoiceHandler:
             ) from exc
         looked_refs = tuple(value.ref for value in looked)
         raw_cards = response.get("cards")
+        if effect["remainder_destination"] in ("library_top", "library_top_then_bottom") and (
+            not isinstance(raw_cards, Mapping)
+            or looked_refs != query.library_refs(effect["player"], top_first=True)[:effect["look_count"]]
+        ):
+            raise SemanticChoiceError("Submit the current private hand and remainder partition")
         if uses_revealed_creature_and_land_entry(effect) and (
             set(response) - {"action", "choice_schema", "cards"} or not isinstance(raw_cards, (list, tuple))
         ):
@@ -1171,7 +1321,9 @@ class FixedLibrarySelectionChoiceHandler:
             )
             selected_key=('exile' if imprint else 'top' if effect.get('selected_destination')=='library_top' else
                 'battlefield' if effect.get('selected_destination')=='battlefield' else 'hand')
-            if uses_private_hand_bottom_exile(effect):
+            if uses_private_hand_bottom_exile(effect) or effect["remainder_destination"] in (
+                "library_top", "library_top_then_bottom",
+            ):
                 destination = "remainder"
             if set(raw_cards) != {selected_key, destination}:
                 raise SemanticChoiceError(

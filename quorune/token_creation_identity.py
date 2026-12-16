@@ -14,6 +14,7 @@ from .fixed_token_production import (
     FixedTokenProductionError,
     literal_token_name_version,
 )
+from .runtime_alias import lookup_runtime_alias
 from .model import CardInstance
 from .token_copy_value_model import token_copy_value_mode,token_copy_value_annotations
 from .face_down_characteristics_model import face_down_characteristics_mode
@@ -147,11 +148,8 @@ def _new_token_definition(
             raise TokenCreationError("A literal token name cannot override defined faces")
         del values[TOKEN_LITERAL_NAME_VERSION_FIELD]
     elif DEFINED_TOKEN_FACES_FIELD not in values:
-        try:
-            record = host.card_db.lookup(name, prefer_deck_cards=False)
-        except KeyError:
-            pass
-        else:
+        record = lookup_runtime_alias(host.card_db, name)
+        if record is not None:
             oracle_id, printed_name = record.oracle_id, record.name
     annotations = {
         "token_characteristics": copy.deepcopy(values),

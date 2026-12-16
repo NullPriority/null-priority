@@ -81,6 +81,12 @@ def all_counter_removal_node_capabilities(
     """Return capabilities only for one direct all-counter removal."""
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
+    from .fate_sweep import FIELD, validate_pair
+    if len(effects) == 2 and FIELD in effects[1]:
+        try:
+            return validate_pair(effects, target_schema)
+        except ValueError:
+            return ()
     if len(effects) == 1 and ALL_OPPONENT_COUNTERS_FIELD in effects[0]:
         if target_schema is not None or not "cr-122-counters" in mechanics:
             return ()

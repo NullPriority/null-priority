@@ -14,6 +14,8 @@ const PLAY_ANNOTATION: &str = "milled_incarnation_turn_play";
 const PLAY: &str = "play_committed_public_milled_cards_this_turn";
 const LAND: &str = "optional_owned_land_after_mill";
 const REQUIRED_LAND: &str = "required_owned_land_after_mill";
+const CREATURE: &str = "required_owned_creature_after_mill";
+const CREATURE_CAP: &str = "zone.mill.required_creature_from_current_owned_graveyard";
 const PLAY_CAP: &str = "zone.mill.play_committed_public_cards_this_turn";
 const LAND_CAP: &str = "zone.mill.optional_land_from_current_owned_graveyard";
 const REQUIRED_LAND_CAP: &str = "zone.mill.required_land_from_current_owned_graveyard";
@@ -27,6 +29,7 @@ enum Scope {
     Play,
     Land,
     RequiredLand,
+    Creature,
 }
 impl Scope {
     fn value(self) -> &'static str {
@@ -34,6 +37,7 @@ impl Scope {
             Self::Play => PLAY,
             Self::Land => LAND,
             Self::RequiredLand => REQUIRED_LAND,
+            Self::Creature => CREATURE,
         }
     }
     fn template(self) -> &'static str {
@@ -41,6 +45,7 @@ impl Scope {
             Self::Play => "entry-mill-committed-card-play-v1",
             Self::Land => "attack-mill-optional-owned-tapped-land-v1",
             Self::RequiredLand => "entry-attack-mill-required-owned-tapped-land-v1",
+            Self::Creature => "activated-mill-required-tapped-creature-v1",
         }
     }
 }
@@ -82,6 +87,8 @@ fn read_scope(value: &Value<'_>) -> PyResult<Scope> {
         Ok(Scope::Land)
     } else if value.eq(REQUIRED_LAND)? {
         Ok(Scope::RequiredLand)
+    } else if value.eq(CREATURE)? {
+        Ok(Scope::Creature)
     } else {
         Err(invalid(
             "Committed controller Mill has an unknown result owner",
@@ -97,12 +104,13 @@ fn marks(effect: &Value<'_>) -> PyResult<bool> {
         return Ok(false);
     }
     let kind = get(&result, "kind")?;
-    Ok(kind.eq(PLAY)? || kind.eq(LAND)? || kind.eq(REQUIRED_LAND)?)
+    Ok(kind.eq(PLAY)? || kind.eq(LAND)? || kind.eq(REQUIRED_LAND)? || kind.eq(CREATURE)?)
 }
 fn instruction(py: Python<'_>, scope: Scope, count: i64) -> PyResult<Value<'_>> {
     if !(1..=10).contains(&count)
         || scope == Scope::Play && count != 1
         || scope == Scope::RequiredLand && count != 3
+        || scope == Scope::Creature && count != 4
     {
         return Err(invalid(
             "Committed controller Mill lost its fixed result price",
@@ -158,6 +166,17 @@ fn caps(py: Python<'_>, scope: Scope) -> PyResult<Value<'_>> {
                 "zone.impulse_access.fixed",
                 "trigger.event.normalized_zone_change",
                 "trigger.placement.apnap",
+            ],
+        )
+    } else if scope == Scope::Creature {
+        cap_tuple(
+            py,
+            &[
+                CREATURE_CAP,
+                "zone.mill.fixed",
+                "zone.reanimate.fixed_target",
+                "zone.change.destination_replacement",
+                "activation.source_zone_change.fixed",
             ],
         )
     } else if scope == Scope::Land {
@@ -287,6 +306,7 @@ fn read_program<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
         && !capabilities.contains(PLAY_CAP)?
         && !capabilities.contains(LAND_CAP)?
         && !capabilities.contains(REQUIRED_LAND_CAP)?
+        && !capabilities.contains(CREATURE_CAP)?
     {
         return tuple(py, &[]);
     }
@@ -304,15 +324,17 @@ fn read_program<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
     let condition = program.getattr("event_condition")?;
     let cost = program.getattr("cost_schema")?;
     let handlers = program.getattr("handlers")?;
-    if scope == Scope::Play && event.eq("activate")? {
+    if matches!(scope, Scope::Play | Scope::Creature) && event.eq("activate")? {
         if !condition.is_none()
-            || !truth(&call(
-                py,
-                "quorune.rules.owner_library_position_shapes",
-                "has_exact_tap_price",
-                (&cost,),
-                None,
-            )?)?
+            || scope == Scope::Creature && !ScopedCommittedMill::creature_price(&cost)?
+            || scope == Scope::Play
+                && !truth(&call(
+                    py,
+                    "quorune.rules.owner_library_position_shapes",
+                    "has_exact_tap_price",
+                    (&cost,),
+                    None,
+                )?)?
             || handlers.len()? != 1
             || !get(&handlers.get_item(0)?, "handler_id")?.eq("activation.catalog.pinned.v1")?
         {
@@ -342,7 +364,8 @@ fn read_program<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
         deps.push(string(py, "activation.tap_untap_cost.haste"));
         return tuple(py, &deps);
     }
-    if !cost.is_none()
+    if scope == Scope::Creature
+        || !cost.is_none()
         || truth(&handlers)?
         || !source_condition(&event, &condition, scope)?
         || scope == Scope::RequiredLand && !program.getattr("trigger_limit")?.is_none()
@@ -482,7 +505,7 @@ fn committed_land_choice<'py>(
     host: &Value<'py>,
     player: &Value<'py>,
     item: &Value<'py>,
-    required: bool,
+    scope: Scope,
 ) -> PyResult<Value<'py>> {
     let py = host.py();
     let state = host.getattr("state")?;
@@ -504,7 +527,11 @@ fn committed_land_choice<'py>(
         if !host
             .call_method1("_type_parts", (type_line,))?
             .get_item(0)?
-            .contains("land")?
+            .contains(if scope == Scope::Creature {
+                "creature"
+            } else {
+                "land"
+            })?
         {
             continue;
         }
@@ -515,7 +542,11 @@ fn committed_land_choice<'py>(
     if options.is_empty() {
         return continuation(py, &[]);
     }
-    let version = if required { 2 } else { 1 };
+    let version = match scope {
+        Scope::Creature => 3,
+        Scope::RequiredLand => 2,
+        _ => 1,
+    };
     let shape = fields!(py,"schema_version"=>version,"stack_ref"=>item.getattr("ref")?,"candidates"=>tuple(py,&options)?);
     let effect = fields!(py,"op"=>"choose_option","player"=>player);
     effect.set_item(MARK, shape)?;
@@ -546,7 +577,7 @@ fn commit<'py>(
     if scope == Scope::Play {
         committed_play(host, result, &item, &player)
     } else {
-        committed_land_choice(host, &player, &item, scope == Scope::RequiredLand)
+        committed_land_choice(host, &player, &item, scope)
     }
 }
 
@@ -611,7 +642,8 @@ fn source_choice<'py>(effect: &Value<'py>, actor: &Value<'py>) -> PyResult<Value
         || !map(&data)?
         || !exact_fields(&data, &["schema_version", "stack_ref", "candidates"])?
         || !(exact_int(&get(&data, "schema_version")?, 1)?
-            || exact_int(&get(&data, "schema_version")?, 2)?)
+            || exact_int(&get(&data, "schema_version")?, 2)?
+            || exact_int(&get(&data, "schema_version")?, 3)?)
         || !proper_text(&get(&data, "stack_ref")?)?
     {
         return Err(err());
@@ -664,13 +696,22 @@ fn auth_choice<'py>(
         || !truth(&read_program(&original)?)?
         || !truth(&host.call_method1("semantic_program_is_current_trusted", (&original,))?)?
         || (!resuming.is_none() && !resuming.eq(&who)?)
-        || !item.getattr("kind")?.eq("triggered_ability")?
-            && !item.getattr("kind")?.eq("triggered_ability_copy")?
+        || if original.getattr("event")?.eq("activate")? {
+            !item.getattr("kind")?.eq("activated_ability")?
+                && !item.getattr("kind")?.eq("activated_ability_copy")?
+        } else {
+            !item.getattr("kind")?.eq("triggered_ability")?
+                && !item.getattr("kind")?.eq("triggered_ability_copy")?
+        }
     {
         return Err(err());
     }
     let (scope, _) = parse(&original.getattr("effects")?.get_item(0)?, &none(py))?;
-    let version = if scope == Scope::RequiredLand { 2 } else { 1 };
+    let version = match scope {
+        Scope::Creature => 3,
+        Scope::RequiredLand => 2,
+        _ => 1,
+    };
     if scope == Scope::Play || !exact_int(&get(&data, "schema_version")?, version)? {
         return Err(err());
     }
@@ -721,7 +762,13 @@ fn current_choices<'py>(
             || !truth(&row.getattr("physical_card")?)?
             || truth(&row.getattr("token")?)?
             || truth(&row.getattr("face_down")?)?
-            || !row.getattr("types")?.contains("land")?
+            || !row.getattr("types")?.contains(
+                if exact_int(&get(&get(effect, MARK)?, "schema_version")?, 3)? {
+                    "creature"
+                } else {
+                    "land"
+                },
+            )?
         {
             continue;
         }
@@ -737,7 +784,7 @@ fn prep_choice<'py>(effect: &Value<'py>, context: &Value<'py>) -> PyResult<Value
     if !actor.eq(context.getattr("stack_controller")?)? {
         return Err(semantic(
             py,
-            "Optional graveyard land selection belongs to the resolving trigger controller",
+            "Graveyard selection belongs to the resolving ability controller",
         ));
     }
     let current = current_choices(effect, &actor, &context.getattr("query")?, &stack)?;
@@ -746,7 +793,7 @@ fn prep_choice<'py>(effect: &Value<'py>, context: &Value<'py>) -> PyResult<Value
             py,
             CHOICE,
             "AutoContinue",
-            ("No eligible owned land remains in the graveyard",),
+            ("No eligible owned card remains in the graveyard",),
             None,
         )?;
         return call(
@@ -765,7 +812,7 @@ fn prep_choice<'py>(effect: &Value<'py>, context: &Value<'py>) -> PyResult<Value
         objects.append(fields!(py,"id"=>&ref_name,"name"=>row.getattr("printed_name")?))?;
         refs.push(ref_name);
     }
-    let required = exact_int(&get(&get(effect, MARK)?, "schema_version")?, 2)?;
+    let required = !exact_int(&get(&get(effect, MARK)?, "schema_version")?, 1)?;
     let minimum = if required { 1 } else { 0 };
     let choice = call(
         py,
@@ -778,7 +825,9 @@ fn prep_choice<'py>(effect: &Value<'py>, context: &Value<'py>) -> PyResult<Value
         ),
     )?;
     let public=frozen(fields!(py,"stack"=>stack,"operation"=>"choose_option","objects"=>tuple(py,&values(objects.as_any())?)?).as_any())?;
-    let prompt = if required {
+    let prompt = if exact_int(&get(&get(effect, MARK)?, "schema_version")?, 3)? {
+        "Choose a creature card from your graveyard to put onto the battlefield tapped."
+    } else if required {
         "Choose a land card from your graveyard to put onto the battlefield tapped."
     } else {
         "Choose a land card from your graveyard to put onto the battlefield tapped, or decline."
@@ -814,8 +863,8 @@ fn complete_choice<'py>(
     let rows = current_choices(&effect, &actor, query, &continuation.getattr("stack_ref")?)?;
     let selected = get(response, "card")?;
     if selected.is_none() {
-        if exact_int(&get(&get(&effect, MARK)?, "schema_version")?, 2)? {
-            return Err(semantic(py, "Choose one current owned land"));
+        if !exact_int(&get(&get(&effect, MARK)?, "schema_version")?, 1)? {
+            return Err(semantic(py, "Choose one current eligible owned card"));
         }
         return call(py, CHOICE, "SemanticChoiceCompletion", (), None);
     }
@@ -824,7 +873,7 @@ fn complete_choice<'py>(
             .call_method0("choice_candidate_refs")?
             .contains(&selected)?
     {
-        return Err(semantic(py, "Choose one current owned land or decline"));
+        return Err(semantic(py, "Choose an eligible owned graveyard card"));
     }
     for (candidate, _) in rows {
         if candidate.getattr("ref")?.eq(&selected)? {
@@ -842,7 +891,7 @@ fn complete_choice<'py>(
     }
     Err(semantic(
         py,
-        "The chosen land has left its original graveyard incarnation",
+        "The chosen card has left its original graveyard incarnation",
     ))
 }
 
@@ -850,6 +899,39 @@ fn complete_choice<'py>(
 pub struct ScopedCommittedMill;
 #[pymethods]
 impl ScopedCommittedMill {
+    #[staticmethod]
+    fn creature_price(cost: &Value<'_>) -> PyResult<bool> {
+        let py = cost.py();
+        if cost.is_none()
+            || !get(cost, "tap_source")?.is(&PyBool::new(py, true))
+            || !get(cost, "sacrifice_source")?.is(&PyBool::new(py, true))
+            || !get(cost, "text")?.eq("{3}{U}{B}{B}, {T}, Sacrifice this land")?
+        {
+            return Ok(false);
+        }
+        let mana = get(cost, "mana")?;
+        for (key, n) in [
+            ("GENERIC", 3),
+            ("U", 1),
+            ("B", 2),
+            ("W", 0),
+            ("R", 0),
+            ("G", 0),
+            ("C", 0),
+        ] {
+            if !exact_int(&get(&mana, key)?, n)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    #[staticmethod]
+    fn creature_body(text: &str) -> bool {
+        text.strip_suffix(" (To mill a card, put the top card of your library into your graveyard.)")
+            .unwrap_or(text).eq_ignore_ascii_case("Mill four cards, then return a creature card from your graveyard to the battlefield tapped.")
+    }
+
     /// A selector applies only to actual public arrivals from this Mill.
     /// Whole-graveyard, split-quantity and linked outcomes stay with their owners.
     #[staticmethod]

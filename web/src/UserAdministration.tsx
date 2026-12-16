@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactNode, useCallback, useEffect, useRef, useStat
 import { request, type Guest } from "./api";
 import { type AdministrationSection } from "./lobbyRoutes";
 import "./userAdministration.css";
+import "./admin-workflow.css";
 
 type Permission = { key: string; label: string; match_scope: boolean };
 type Role = { role_id: string; name: string; permissions: string[] };
@@ -27,6 +28,36 @@ const sectionLabels: Record<AdministrationSection, string> = {
   accounts: "Accounts", roles: "Roles", permissions: "Permissions", matches: "Matches", artwork: "Artwork templates",
   performance: "Game performance", dashboard: "Dashboard", tokens: "Token usage",
 };
+
+const destinations: { name: string; pages: AdministrationSection[] }[] = [
+  { name: "Overview", pages: ["dashboard", "tokens"] },
+  { name: "People", pages: ["accounts", "roles", "permissions"] },
+  { name: "Games", pages: ["matches", "performance"] },
+  { name: "Artwork", pages: ["artwork"] },
+];
+
+function AdministrationNav({ sections, selected }: { sections: AdministrationSection[]; selected?: AdministrationSection }) {
+  const available = destinations.map(group => ({
+    name: group.name,
+    pages: group.pages.filter(page => sections.includes(page)),
+  })).filter(group => group.pages.length > 0);
+  const active = available.find(group => selected && group.pages.includes(selected));
+  return <>
+    <nav className="admin-nav admin-categories" aria-label="Administration">
+      {available.map(group => {
+        const only = group.pages.length === 1;
+        return <a key={group.name} href={"#/admin/" + group.pages[0]}
+          aria-current={active === group ? (only ? "page" : "location") : undefined}>
+          {only ? sectionLabels[group.pages[0]] : group.name}
+        </a>;
+      })}
+    </nav>
+    {active && active.pages.length > 1 && <nav className="admin-nav admin-context" aria-label={active.name}>
+      {active.pages.map(item => <a key={item} href={"#/admin/" + item}
+        aria-current={selected === item ? "page" : undefined}>{sectionLabels[item]}</a>)}
+    </nav>}
+  </>;
+}
 
 function send<T>(path: string, method: string, body?: unknown) {
   return request<T>(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -109,10 +140,7 @@ export function AdministrationPage({ guest, access, section, refreshAccess }: {
       : !hasAdministrationAccess(access) ? <p className="admin-page-state" role="status">
         You don’t have access to administration.
       </p> : <>
-        <nav className="admin-nav" aria-label="Administration">
-          {sections.map(item => <a key={item} href={"#/admin/" + item}
-            aria-current={selected === item ? "page" : undefined}>{sectionLabels[item]}</a>)}
-        </nav>
+        <AdministrationNav sections={sections} selected={selected} />
         {sections.includes("accounts") && (selected === "accounts" || visitedAccounts) &&
           <div hidden={selected !== "accounts"}>
             <AccountsPanel guestId={guest.guest_id} access={access} refreshAccess={refreshAccess}
@@ -390,12 +418,17 @@ function AccountsPanel({ guestId, access, refreshAccess, active, roleRevision }:
             </div>
             {grantScope === "match" && selectedRole?.permissions.some(key => !matchPermission(key)) &&
               <p className="admin-muted">Only this role’s match permissions apply.</p>}
+            {selectedRole && <p className="admin-action-target">
+              <strong>{selectedRole.name}</strong> for <strong>{account.display_name}</strong>
+              {grantScope === "system" ? " · System-wide" : scope ? <> · Match <code>{scope}</code></> : " · Enter a match ID"}
+            </p>}
             <button type="submit" disabled={busy || !selectedRole || grantScope === "match" && !scope}>Grant role</button>
           </form>
           {feedbackSection === "grants" && <Feedback notice={notice} />}
         </section>}
         {(showRevoke || showDelete || account.bootstrap) && <section className="admin-detail-section" aria-labelledby="security-title">
           <h3 id="security-title">Account security</h3>
+          <p className="admin-action-target"><strong>{account.display_name}</strong> · All devices</p>
           {account.bootstrap && <p className="admin-muted">This bootstrap administrator account is protected.</p>}
           {confirmation ? <Confirmation label={confirmation === "delete" ? "Confirm account deletion" : "Confirm session revocation"}
             danger={confirmation === "delete"} busy={busy} onConfirm={() => changeAccount(confirmation)} onCancel={() => {

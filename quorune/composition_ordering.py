@@ -186,6 +186,26 @@ def _matches_chosen_owner_library_move(host, item, program, retained, instructio
 def validate_original_composition_effect(host,item,effect,instruction_pointer,request):
     from .card_overrides import normalize_game_record_v3_effect
     program=host.semantics.get(item.semantic_key)
+    if (program is None and not item.semantic_key and item.kind == 'triggered_ability'
+            and type(instruction_pointer) is int and instruction_pointer == 0
+            and request.schema_version == ORDERED_SACRIFICE_REQUEST_VERSION
+            and request.actor == item.controller and request.transition_kind == 'sacrifice'
+            and item.context.get('currently_resolving') is True
+            and host.state.stack and host.state.stack[-1].ref == item.ref):
+        from .rules.combat_departure import COHORT, CONTROL, DUE, HAND
+
+        retained = {k: v for k, v in effect.items() if k != '_replacement_selections'}
+        scheduled = item.context.get('dynamic_effects') or ()
+        if (set(retained) == {'op', DUE, 'subjects'} and retained['op'] == 'reanimate'
+                and retained[DUE] in (COHORT, CONTROL, HAND) and len(scheduled) == 1
+                and FrozenMap(scheduled[0]) == FrozenMap(retained)
+                and all(any(subject.card_state['object_id'] == recorded['object_id']
+                            and subject.card_state['ref'] == recorded['ref']
+                            and subject.card_state['zone_change_counter'] == recorded['zone_change_counter']
+                            for recorded in retained['subjects'])
+                        for subject in request.batch_request.subjects)):
+            request.validate_current(host.state)
+            return
     if (program is None or not host.semantic_program_is_current_trusted(program)
             or type(instruction_pointer) is not int or instruction_pointer<0):
         raise GameRuleError('Composition ordering requires its current trusted parent instruction')

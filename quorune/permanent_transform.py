@@ -17,7 +17,9 @@ from .transform_timestamp_model import (
     TRANSFORM_EVENT, modal_dfc_transform_version, ordered_transform_cards, transform_timestamp_version,
 )
 from .defined_token_faces import defined_token_definition
-from .rules.composition_faces import PreparedCompositionTransform
+from .rules.composition_faces import (
+    PreparedCompositionTransform, allows_token_transform, allows_transform_destination,
+)
 from .rules.copied_flip_faces import FLIP_SOURCE_CAPABILITY, FLIP_SOURCE_OPERATION
 
 
@@ -195,8 +197,8 @@ def _other_face(
 ) -> tuple[str, str] | None:
     definition = defined_token_definition(card)
     if definition is not None:
-        if definition.schema_version==2 and any({'instant','sorcery'}.intersection(host._type_parts(face.type_line)[0])
-                for face in (definition.front,definition.back)):return None
+        if not allows_token_transform(host, definition):
+            return None
         current = definition.current_face(card.active_face)
         return current.name, definition.other_face(current.name).name
     record = host.card_record(card)
@@ -216,10 +218,7 @@ def _other_face(
     if current not in names:
         raise PermanentTransformError("Active transform face is not in its card record")
     target_index = 1 if current == names[0] else 0
-    target_types, _, _ = host._type_parts(
-        str(faces[target_index].get("type_line") or "")
-    )
-    if target_types.intersection({"instant", "sorcery"}):
+    if not allows_transform_destination(host, str(faces[target_index].get("type_line") or "")):
         return None
     return current, names[target_index]
 

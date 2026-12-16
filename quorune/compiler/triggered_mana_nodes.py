@@ -52,6 +52,11 @@ _MONARCH_COLOR = re.compile(
 
 
 def _source_chosen_spec(material_line):
+    if material_line.casefold().replace("’", "'") == (
+        "whenever a land's ability causes you to add one or more mana of the chosen color, "
+        "add an additional one mana of that color."
+    ):
+        return FixedTriggeredManaSpec("controller", "land", ChosenColorManaOutput(1))
     if material_line.casefold() == (
         "whenever enchanted forest is tapped for mana, "
         "its controller adds an additional one mana of the chosen color."

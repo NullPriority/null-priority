@@ -484,6 +484,7 @@ def reviewed_effect_template_composition(
 def _has_committed_followup(text):
     return (
         "destroyed this way" in text or "died this way" in text or "dies this way" in text or "exiled this way" in text
+        or text.startswith("destroy all creatures, then return a creature card put into a graveyard this way ")
         or "permanent put into a graveyard this way, its controller creates" in text
         or "the controller of each of those artifacts gains life" in text
         or "if that land was nonbasic, untap this creature" in text
@@ -552,7 +553,7 @@ def _reviewed_effect_template_composition(
             forbid_public_x=forbid_public_x, allow_declarations=allow_declarations, allow_conditions=allow_conditions,
         )
         committed_followup = (
-            destruction_followup_template(text, compile_literal=compile_literal)
+            destruction_followup_template(text, compile_literal=compile_literal, source_name=source_name)
             or public_exile_followup_template(text, compile_literal=compile_literal)
             or targeted_exile_token_template(text, compile_literal=compile_literal, cast_x_available=cast_x_available)
         )

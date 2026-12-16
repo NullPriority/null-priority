@@ -297,9 +297,12 @@ def commit_state_based_principal_changes(host: StateBasedPrincipalHost) -> bool:
         prohibited = current_match_outcome_restrictions(host).loss_prohibited
         consume_prevented_empty_draws(host.state, tuple(seat for seat in losers if seat in prohibited))
         losers = tuple(seat for seat in losers if seat not in prohibited)
+    from .rules.player_speed_state import start_player_speeds
+
+    # A departing owner can remove another controller's qualifying permanent.
+    speed_started = start_player_speeds(host)
     if not losers:
-        from .rules.player_speed_state import start_player_speeds
-        return start_player_speeds(host)
+        return speed_started
     host._eliminate_players(losers, reason="state-based loss")
     return True
 

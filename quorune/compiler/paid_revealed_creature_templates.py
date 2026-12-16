@@ -10,13 +10,16 @@ from .spell_additional_cost_templates import FixedRevealAdditionalCostTemplate
 
 
 def mandatory_creature_reveal_template(text):
+    if text.strip().casefold() == "as an additional cost to cast this spell, reveal a colorless creature card from your hand.":
+        return FixedRevealAdditionalCostTemplate(None, colorless=True)
     if text.strip().casefold() != "as an additional cost to cast this spell, reveal a creature card from your hand.":
         return None
     return FixedRevealAdditionalCostTemplate(None)
 
 
 def paid_revealed_creature_template(text, *, cost_schema, source_name):
-    if cost_schema != creature_reveal_cost_schema():
+    colorless = cost_schema == creature_reveal_cost_schema(True)
+    if not colorless and cost_schema != creature_reveal_cost_schema():
         return None
     source = source_name.casefold()
     bodies = {
@@ -27,6 +30,11 @@ def paid_revealed_creature_template(text, *, cost_schema, source_name):
         f"{source} deals damage to target creature or planeswalker equal to the revealed card's power.": "target-damage",
         "you gain life equal to the revealed card's mana value.": "life-gain",
     }
+    if colorless:
+        bodies = {
+            "exile each creature and planeswalker with mana value less than the revealed card's mana value.": "lower-mana-exile",
+            "exile target creature if its power is less than or equal to the revealed card's power.": "power-exile",
+        }
     variant = bodies.get(text.strip().replace("’", "'").casefold())
     if variant is None:
         return None

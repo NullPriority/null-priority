@@ -87,6 +87,7 @@ class LibrarySelectionArrangement:
     entry_followup: RevealedCreatureEntryFollowup | None = None
     silver_exile: bool = False
     searched_pair: bool = False
+    split_hand_ref: str | None = None
 
     def __post_init__(self) -> None:
         looked = tuple(self.looked)
@@ -102,6 +103,8 @@ class LibrarySelectionArrangement:
                 "graveyard",
                 "library_bottom",
                 "library_unchanged",
+                "library_top",
+                "library_top_then_bottom",
                 "exile",
                 PRIVATE_HAND_BOTTOM_EXILE_REMAINDER,
                 LIBRARY_SHUFFLE_REMAINDER,
@@ -137,6 +140,11 @@ class LibrarySelectionArrangement:
             )
         except LibraryPartitionError as exc:
             raise LibrarySelectionError(str(exc)) from exc
+        if self.remainder_destination in ("library_top", "library_top_then_bottom"):
+            from ..native_rules import native
+            if (self.selected_destination != "hand" or self.remainder_order != "chosen"
+                    or native.private_hand_top_count(self.remainder_destination, len(looked), len(selected)) is None):
+                raise LibrarySelectionError("Invalid private hand and library order")
         if self.remainder_destination == PRIVATE_HAND_BOTTOM_EXILE_REMAINDER and (
                 self.selected_destination != "hand" or self.remainder_order != "chosen"
                 or len(looked) > 3 or len(selected) != int(bool(looked))):
@@ -179,12 +187,18 @@ class LibrarySelectionArrangement:
             raise LibrarySelectionError("The whole-library shuffle requires its revealed entry followup")
         if followup is not None:
             if (not isinstance(followup, RevealedCreatureEntryFollowup) or self.selected_destination != "battlefield"
-                    or self.remainder_order != "random" or self.entry_tapped or len(selected) > 1):
-                raise LibrarySelectionError("An entry followup requires one optional untapped battlefield entry")
+                    or self.remainder_order != "random" or self.entry_tapped
+                    or (len(selected) > 1 and not followup.shuffle_only)):
+                raise LibrarySelectionError("Only shuffle-only followups allow multiple untapped entries")
             destination = "library_bottom" if followup.mana_value_max is not None else LIBRARY_SHUFFLE_REMAINDER
             if self.remainder_destination != destination:
                 raise LibrarySelectionError("The entry followup requires its original library remainder instruction")
-        if self.remainder_destination == "library_unchanged" and (
+        if self.remainder_destination == "library_unchanged" and self.selected_destination == "battlefield":
+            if (not 1 <= len(looked) <= 6 or len(selected) != 1 or self.entry_tapped
+                    or self.remainder_order != "chosen" or remainder != tuple(
+                        row.ref for row in looked if row.ref not in selected)):
+                raise LibrarySelectionError("A counter entry retains the exact revealed remainder")
+        elif self.remainder_destination == "library_unchanged" and (
             self.selected_destination != "hand" or self.remainder_order != "chosen" or not looked
             or selected != (looked[-1].ref,) or remainder != tuple(card.ref for card in looked[:-1])
         ):
@@ -211,6 +225,12 @@ class LibrarySelectionArrangement:
                 raise LibrarySelectionError(str(exc)) from exc
             selected = partition.top_top_first
             remainder = partition.destination_refs
+        if self.split_hand_ref is not None and (
+            type(self.split_hand_ref) is not str or not 1 <= len(selected) <= 2 or selected[-1] != self.split_hand_ref
+            or self.selected_destination != "battlefield" or not self.entry_tapped or self.entry_followup is not None
+            or self.remainder_destination != "library_bottom" or self.remainder_order != "random" or len(looked) > 6
+        ):
+            raise LibrarySelectionError("A split hand role must be the final selected card of a public land selection")
         object.__setattr__(self, "looked", looked)
         object.__setattr__(self, "selected_refs", selected)
         object.__setattr__(self, "remainder_refs", remainder)
@@ -231,7 +251,8 @@ class LibrarySelectionArrangement:
             or not target_ref
             or not controller_selected
             or self.selected_destination != "battlefield"
-            or not (len(self.looked) == 1 or public_stopping_match)
+            or not (len(self.looked) == 1 or public_stopping_match
+                    or looked_are_public and self.remainder_destination == "library_unchanged")
             or len(self.selected_refs) != 1
             or self.entry_followup is not None
         ):
@@ -418,6 +439,10 @@ def _validate_commit_metadata(actor, player, arrangement, reason, source_stack_r
         raise LibrarySelectionError(
             "Library selection commit metadata is malformed"
         )
+    if arrangement.remainder_destination in ("library_top", "library_top_then_bottom") and (
+        actor != player or looked_are_public or selected_are_public
+    ):
+        raise LibrarySelectionError("The private partition belongs to its resolving controller")
     if arrangement.remainder_destination == "library_unchanged" and (
         actor != player or not looked_are_public or not selected_are_public
     ):
@@ -495,6 +520,39 @@ def _announce_public_selection(host, actor, player, cards, arrangement, looked_a
         ZoneTransitionOwner(host).reveal_selected_library_cards(
             player, tuple(cards[ref].object_id for ref in arrangement.selected_refs),
         )
+
+
+def _commit_revealed_counter_entry(host, actor, stack_ref, arrangement, cards, reason,
+                                   replacement_selections, aura_target_ref):
+    from ..entry_counter_model import EffectEntryCounter
+    from ..zone_transitions import ZoneTransitionOwner
+    from .library_selection_capability_shapes import (
+        REVEALED_PERMANENT_COUNTER_CAPABILITY, REVEALED_PERMANENT_QUERY, valid_revealed_permanent_counter,
+    )
+
+    item = next((row for row in host.state.stack if row.ref == stack_ref), None)
+    program = host.semantics.get(item.semantic_key) if item is not None else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or item.controller != actor or item.context.get("currently_resolving") is not True
+            or REVEALED_PERMANENT_COUNTER_CAPABILITY not in program.capability_dependencies
+            or len(program.effects) != 1 or not valid_revealed_permanent_counter(program.effects[0])
+            or len(arrangement.looked) != min(6, len(host.state.players[actor].zones["library"]))):
+        raise LibrarySelectionError("The revealed entry lost its resolving source or complete prefix")
+    ref, = arrangement.selected_refs
+    card = cards[ref]
+    types = host._type_parts(host._effective_card_data(card).get("type_line") or "")[0]
+    if not card.is_card_object or not set(types).intersection(REVEALED_PERMANENT_QUERY.types_any):
+        raise LibrarySelectionError("The revealed entrant must still be a permanent card")
+    identity = card.object_id
+    ZoneTransitionOwner(host).move_cards_simultaneously(
+        ((identity, "battlefield"),), reason=reason, log=False,
+        destination_controllers={identity: actor}, putting_players={identity: actor},
+        effect_entry_counters={identity: (EffectEntryCounter("indestructible", 1, actor, stack_ref, "122.6a"),)},
+        replacement_selections=replacement_selections,
+        aura_target_refs={identity: aura_target_ref} if aura_target_ref is not None else None,
+    )
+    _log_library_selection(host, actor, actor, arrangement, "battlefield", reason, True, True)
+    return tuple(row.ref for row in arrangement.looked)
 
 
 def commit_library_selection(
@@ -601,6 +659,11 @@ def commit_library_selection(
             selected_are_public=selected_are_public, replacement_selections=replacement_selections,
         )
     if arrangement.selected_destination=='battlefield':
+        if arrangement.remainder_destination == "library_unchanged":
+            return _commit_revealed_counter_entry(
+                host, actor, source_stack_ref, arrangement, cards, reason,
+                replacement_selections, entry_aura_target_ref,
+            )
         from .library_battlefield_entry import commit_library_battlefield_selection
         return commit_library_battlefield_selection(host,actor=actor,player=player,arrangement=arrangement,
             cards=cards,reason=reason,source_stack_ref=source_stack_ref,
@@ -634,6 +697,15 @@ def commit_library_selection(
 
     if arrangement.remainder_destination == "library_bottom":
         place_library_remainder_on_bottom(host, player, source_stack_ref, arrangement, cards)
+    elif arrangement.remainder_destination in ("library_top", "library_top_then_bottom"):
+        from ..native_rules import native
+        split = native.private_hand_top_count(
+            arrangement.remainder_destination, len(arrangement.looked), len(arrangement.selected_refs),
+        )
+        ids = [cards[ref].object_id for ref in arrangement.remainder_refs]
+        commit_ordered_library_partition(
+            host.state.players[player].zones["library"], top_top_first=ids[:split], bottom_bottom_first=ids[split:],
+        )
     _log_library_selection(host, actor, player, arrangement, destination, reason, looked_are_public, selected_are_public)
     if committed_graveyard_treasure:
         from .revealed_legendary_graveyard_treasure import treasure_from_committed_library_graveyard

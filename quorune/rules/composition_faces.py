@@ -6,7 +6,7 @@ from dataclasses import dataclass,replace
 
 from ..composition_storage import PermanentCompositionStorage
 from ..continuous_effect_model import ContinuousObjectIdentity
-from ..defined_token_faces import defined_token_definition
+from ..defined_token_faces import DefinedTransformingToken, defined_token_definition
 from ..model import CardInstance
 from ..permanent_composition import _validate_identity
 from ..replacement.immutable import FrozenMap,thaw_value
@@ -58,6 +58,20 @@ def _component_characteristic_view(card,*,is_token):
     return card
 
 
+def allows_transform_destination(host, type_line: str) -> bool:
+    """Shared destination check for ordinary and retained physical faces."""
+    types, _, _ = host._type_parts(type_line)
+    return not {"instant", "sorcery"}.intersection(types)
+
+
+def allows_token_transform(host, definition: DefinedTransformingToken) -> bool:
+    # Version 1 already rejects nonpermanent faces when decoding the definition.
+    return definition.schema_version == 1 or all(
+        allows_transform_destination(host, face.type_line)
+        for face in (definition.front, definition.back)
+    )
+
+
 def _next_physical_face(host,card,*,is_token):
     if card.face_down:return None
     definition=defined_token_definition(_component_characteristic_view(card,is_token=is_token))
@@ -70,8 +84,8 @@ def _next_physical_face(host,card,*,is_token):
             return None
         current=definition.current_face(card.active_face)
         other=definition.other_face(current.name)
-        if any({'instant','sorcery'}.intersection(host._type_parts(face.type_line)[0])
-                for face in (definition.front,definition.back)):return None
+        if not allows_token_transform(host, definition):
+            return None
         return other.name
     record=host.card_db.by_oracle_id(card.oracle_id)
     if record is None or record.layout not in {'transform','modal_dfc'} or len(record.faces)!=2:return None
@@ -80,7 +94,8 @@ def _next_physical_face(host,card,*,is_token):
     if not all(names) or len(set(names))!=2 or current not in names:
         raise ValueError('Stored physical face does not match the pinned card definition')
     index=1 if current==names[0] else 0
-    if {'instant','sorcery'}.intersection(host._type_parts(str(record.faces[index].get('type_line') or ''))[0]):return None
+    if not allows_transform_destination(host, str(record.faces[index].get("type_line") or "")):
+        return None
     return names[index]
 
 

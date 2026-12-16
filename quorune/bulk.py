@@ -5,7 +5,9 @@ import sqlite3
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import closing
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -49,6 +51,43 @@ class ScryfallBulkItem:
     updated_at: str
     download_uri: str
     compressed_size: int | None = None
+
+
+DATABASE_SOURCES = {"oracle_cards": "oracle", "rulings": "rulings"}
+
+
+def source_timestamp(value: str | None) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        result = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return result if result.utcoffset() is not None else None
+
+
+def database_metadata(path: Path) -> dict[str, str]:
+    uri = path.resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as connection:
+        return dict(connection.execute("SELECT key, value FROM metadata"))
+
+
+def compare_database_sources(
+    metadata: Mapping[str, str], items: Mapping[str, ScryfallBulkItem]
+) -> dict[str, dict]:
+    checks = {}
+    for bulk_type, prefix in DATABASE_SOURCES.items():
+        item = items[bulk_type]
+        expected = {"updated_at": item.updated_at, "download_uri": item.download_uri}
+        actual = {key: metadata.get(f"scryfall_{prefix}_{key}") for key in expected}
+        expected_time = source_timestamp(expected["updated_at"])
+        timestamp_matches = expected_time is not None and expected_time == source_timestamp(actual["updated_at"])
+        url_matches = actual["download_uri"] == expected["download_uri"]
+        checks[bulk_type] = {
+            "expected": expected, "actual": actual,
+            "timestamp_matches": timestamp_matches, "download_uri_matches": url_matches,
+        }
+    return checks
 
 
 def parse_bulk_manifest(payload: Mapping[str, Any]) -> dict[str, ScryfallBulkItem]:
@@ -164,7 +203,24 @@ def refresh_scryfall_database(
     Running games continue to use only the resulting local database.
     """
 
-    items, manifest_payload = fetch_bulk_manifest(url=manifest_url, timeout=timeout)
+    _, manifest_payload = fetch_bulk_manifest(url=manifest_url, timeout=timeout)
+    return build_discovered_database(
+        output_path, manifest_payload, download_dir=download_dir, manifest_url=manifest_url,
+        timeout=timeout, force_download=force_download,
+    )
+
+
+def build_discovered_database(
+    output_path: str | Path,
+    manifest_payload: Mapping[str, Any],
+    *,
+    download_dir: str | Path,
+    manifest_url: str = SCRYFALL_BULK_DATA_URL,
+    timeout: float = 60,
+    force_download: bool = False,
+) -> dict[str, Any]:
+    """Import exactly one discovery response without a second network lookup."""
+    items = parse_bulk_manifest(manifest_payload)
     missing = [item_type for item_type in ("oracle_cards", "rulings") if item_type not in items]
     if missing:
         raise ScryfallBulkDataError(

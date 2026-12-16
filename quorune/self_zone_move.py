@@ -267,8 +267,14 @@ class SelfZoneMoveIntent:
     aura_target_ref: str | None = None
     effect_entry_counters: tuple[EffectEntryCounter, ...] = ()
     aura_target_logical_object_id: str | None = None
+    effect_face_down: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.effect_face_down) is not bool or self.effect_face_down and (
+            (self.origin, self.destination, self.source_form, self.tapped) != ("graveyard", "battlefield", "card", False)
+            or self.effect_entry_counters or self.aura_target_ref is not None
+        ):
+            raise SelfZoneMoveError("Face-down return requires a plain graveyard source")
         if (not isinstance(self.effect_entry_counters, tuple)
                 or any(not isinstance(counter, EffectEntryCounter) for counter in self.effect_entry_counters)
                 or self.effect_entry_counters and (
@@ -376,6 +382,16 @@ def resolve_self_zone_move(
             effect_entry_counters=intent.effect_entry_counters,
             replacement_selections=intent.replacement_selections))
         return card.ref if card.zone == intent.destination else None
+    if intent.effect_face_down:
+        from .zone_transitions import ZoneTransitionOwner
+        if card.owner != intent.actor:
+            return None
+        ZoneTransitionOwner(host).move_card(
+            card.object_id, "battlefield", controller=intent.actor, putting_player=intent.actor,
+            tapped=False, effect_face_down=True, semantic_events=True,
+            reason="Return face down", replacement_selections=intent.replacement_selections,
+        )
+        return card.ref if card.zone == "battlefield" else None
     host.move_card(
         card.object_id,
         intent.destination,

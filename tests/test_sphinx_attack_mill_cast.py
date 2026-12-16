@@ -77,26 +77,38 @@ class SphinxAttackMillCastTests(InheritedNativeFixture,unittest.TestCase):
         expected={}
         for seat in 'ABCD':
             life=self.add(game.engine,'Milled Life Spell',seat=seat,zone='library',ref=f'sphinx-milled-spell-{seat}')
-            land=self.add(game.engine,'Generic Bound Plains',seat=seat,zone='library',ref=f'sphinx-milled-land-{seat}')
-            expected[seat]=(life.object_id,land.object_id)
+            second = self.add(game.engine, 'Milled Life Spell' if seat == 'C' else 'Generic Bound Plains',
+                              seat=seat, zone='library', ref=f'sphinx-second-{seat}')
+            expected[seat]=(life.object_id,second.object_id)
         self.assert_closed(game,source);self.prepare(game);self.checkpoint(game)
         self.attack(game,[(source,'B'),(other,'C'),(bystander,'D')]);self.assertEqual(1,self.trigger_count(game,source))
         pending=self.resolve(game);self.assertEqual('semantic.choice',pending.kind)
-        for seat in 'ABCD':
-            packet=game.packet('pilot:A',full=True);options=packet['decision']['ctx']['cast_options']
-            self.assertTrue(options);self.assertTrue(all(row['card']==f'sphinx-milled-spell-{seat}' for row in options))
-            self.assertEqual('graveyard',game.state.cards[expected[seat][1]].zone)
+        # C before A exercises controller-chosen ordering independent of APNAP.
+        remaining = set('ABCD')
+        for seat in ('C', 'A', None):
+            options = game.packet('pilot:A', full=True)['decision']['ctx']['cast_options']
+            offered = {f'sphinx-milled-spell-{owner}' for owner in remaining}
+            if 'C' in remaining:
+                offered.add('sphinx-second-C')
+            self.assertEqual(offered, {row['card'] for row in options})
             game=self.replay(game,load=True);before=authoritative_state_hash(game.state)
             bad=game.act('pilot:B',{'action_id':'choose','choice':'cast','cast':{'cost_option':options[0]['id']}})
             self.assertFalse(bad.ok);self.assertEqual(before,authoritative_state_hash(game.state))
-            answer={'action_id':'choose','choice':'cast','cast':{'cost_option':options[0]['id']}} if seat in 'AC' else {'action_id':'choose','choice':'decline'}
+            answer = {'action_id':'choose','choice':'decline'}
+            if seat is not None:
+                self.assertEqual('graveyard',game.state.cards[expected[seat][1]].zone)
+                option = next(row for row in options if row['card'] == f'sphinx-milled-spell-{seat}')
+                answer = {'action_id':'choose','choice':'cast','cast':{'cost_option':option['id']}}
+                remaining.remove(seat)
             result=game.act('pilot:A',answer);self.assertTrue(result.ok,result.summary)
-            if seat!='D':self.assertEqual('semantic.choice',game.state.pending_decision.kind)
+            if seat is not None:
+                self.assertEqual('semantic.choice',game.state.pending_decision.kind)
         for principal in ('pilot:A','pilot:B','pilot:C','spectator'):
             self.assertNotIn(private.ref,json.dumps(game.packet(principal,full=True)))
         self.assertEqual('stack',game.state.cards[expected['A'][0]].zone)
         self.assertEqual('graveyard',game.state.cards[expected['B'][0]].zone)
         self.assertEqual('stack',game.state.cards[expected['C'][0]].zone)
+        self.assertEqual('graveyard',game.state.cards[expected['C'][1]].zone)
         self.assertEqual('graveyard',game.state.cards[expected['D'][0]].zone)
         self.assertIsNone(self.resolve(game));self.replay(game,load=True)
 

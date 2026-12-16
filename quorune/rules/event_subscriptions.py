@@ -1251,6 +1251,10 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
     from .increment_condition import recheck_paid_cast_power
 
     try:
+        from .spell_cast_events import shortfall_dependencies, bind_current_shortfall
+
+        if program.event == "spell.cast" and shortfall_dependencies(program):
+            return bind_current_shortfall(host, context, controller)
         power_comparison = recheck_paid_cast_power(host, program, context, source_object_id=source_object_id)
         if power_comparison is not None:
             return power_comparison
@@ -1346,6 +1350,7 @@ def _recheck_attack_or_entry_occurrence(host, program, *, context, controller, s
             return source_entry_cast_value(host, context, controller=controller,
                 source=ContinuousObjectIdentity(source_object_id, context.get('source_logical_object_id')),
                 spent_color=program.event_condition.get("spent_color"),
+                minimum_other_creatures=program.event_condition.get("minimum_other_creatures"),
                 origin=program.event_condition.get('origin'), any_caster=program.event_condition.get('caster')=='any')
         except (ValueError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc

@@ -205,7 +205,9 @@ def expire_temporary_cast_ability_grants(stats):
     from .target_graveyard_flashback import GRAVEYARD_FLASHBACK_STATS_FIELD
 
     from .resolved_graveyard_creature_cast import STATS_FIELD as GRAVEYARD_CREATURE_CAST_FIELD
+    from .linked_death_cast import STATS_FIELD as LINKED_CREATURE_CAST_FIELD
 
+    stats.pop(LINKED_CREATURE_CAST_FIELD, None)
     stats.pop(GRAVEYARD_CREATURE_CAST_FIELD, None)
     stats.pop(TEMPORARY_ESCAPE_STATS_FIELD, None)
     stats.pop(GRAVEYARD_FLASHBACK_STATS_FIELD, None)

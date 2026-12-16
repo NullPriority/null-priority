@@ -231,20 +231,14 @@ class CommanderDuelTurnStateTests(unittest.TestCase):
 
     def test_duel_first_player_skips_only_turn_one_draw(self):
         session = self.make_duel()
-        self.advance_until(
-            session,
-            lambda state: state.turn_sequence == 1
-            and state.step == "draw"
-            and state.priority_player == "A",
-        )
-        self.assertEqual(7, self.hand_count(session, "A"))
 
-        self.advance_until(
-            session,
-            lambda state: state.turn_sequence == 1
-            and state.phase == "precombat_main"
-            and state.priority_player == "A",
-        )
+        def first_main(state):
+            self.assertEqual(1, state.turn_sequence)
+            self.assertNotEqual("draw", state.step)
+            return state.phase == "precombat_main" and state.priority_player == "A"
+
+        self.advance_until(session, first_main)
+        self.assertEqual(7, self.hand_count(session, "A"))
         self.play_first_land(session, "A")
         self.advance_until(
             session,
@@ -292,6 +286,31 @@ class CommanderDuelTurnStateTests(unittest.TestCase):
             and state.priority_player == "A",
         )
         self.assertEqual(8, self.hand_count(session, "A"))
+
+    def test_every_multiplayer_seat_draws_on_its_first_turn(self):
+        deck = DeckDefinition(
+            name="Opening rotation", commanders=["Mishra, Eminent One"],
+            entries=[DeckEntry("Mishra, Eminent One", 1, "commander"), DeckEntry("Island", 99)],
+        )
+        session = CommanderSession.create(
+            self.db, {seat: deck for seat in "ABC"}, first_player="C", seed=1038,
+            config=GameConfig(seed=1038, auto_pass_empty_priority=False),
+        )
+        keep_all(session)
+        for turn, seat in enumerate("CAB", 1):
+            with self.subTest(seat=seat):
+                self.advance_until(
+                    session, lambda state: state.turn_sequence == turn and state.step == "upkeep",
+                )
+                self.assertEqual(seat, session.state.active_player)
+                self.assertEqual(7, self.hand_count(session, seat))
+                self.advance_until(
+                    session, lambda state: state.turn_sequence == turn and state.step == "draw",
+                )
+                self.assertEqual(seat, session.state.priority_player)
+                self.assertEqual(8, self.hand_count(session, seat))
+                self.advance_until(session, lambda state: state.phase == "precombat_main")
+                self.play_first_land(session, seat)
 
     def test_multiplayer_draw_cannot_be_disabled_by_duel_profile_or_override(self):
         config = GameConfig(

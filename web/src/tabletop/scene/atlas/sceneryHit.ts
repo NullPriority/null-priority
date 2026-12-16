@@ -10,6 +10,11 @@ export function sceneryAt(canvas: HTMLCanvasElement, x: number, y: number) {
   if (contains(residentBox)) return "resident";
   if (contains(stagBox)) return "stag";
   if (contains(relicBox)) return "relic";
+  for(const bank of [canvas.dataset.livingBox,canvas.dataset.westBank]) {
+    if(!bank)continue;
+    const [cx,cy,r,extent] = JSON.parse(bank) as number[];
+    if (Math.abs(x-cx)<r && Math.abs(y-cy)<extent) return "relic";
+  }
 }
 
 export function sceneryGesture(event: Event) {

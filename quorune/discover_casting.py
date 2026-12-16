@@ -11,6 +11,7 @@ from .fixed_top_exile import (CHOSEN_IMPULSE_SCOPES, OPPONENT_CHOSEN_IMPULSE_SCO
     FIXED_TOP_EXILE_OPERATION, FIXED_TOP_EXILE_OFFER_OPERATION,
     ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE, DAMAGE_WINDOW_CAST_SCOPE, RESOLVING_TOP_PLAY_SCOPE,
     RESOLVING_TOP_PLAY_SCOPES, fixed_top_exile_result_rows, validate_fixed_top_exile)
+from .fixed_top_exile import ANNOUNCED_SUBSET, announced_spell_subset
 from .land_exile_source_return_model import LAND_EXILE_RETURN_SCOPE
 from .rules.bargain_search import was_search_spell_bargained
 from .targeted_exile_land_entry import TARGETED_EXILE_LAND_ENTRY_SCOPE, uses_targeted_exile_land_entry
@@ -205,7 +206,7 @@ def _discover_cast_option_pairs(host,*,item,actor,effect):
             host, item=item, actor=actor, card=card,
         )
         return _fixed_top_cast_option_pairs(host, actor=actor, card=card, progress=progress,
-                                            authorized_face_down=hideaway)
+                                            authorized_face_down=hideaway, limit=_subset_limit(host, item))
     options=host._one_shot_exile_cast_options(actor=actor,card=card,maximum_mana_value=None)
     result=[]
     if progress.private_search_parent is not None:
@@ -216,8 +217,17 @@ def _discover_cast_option_pairs(host,*,item,actor,effect):
         prefix = 'exile-until-instant-or-sorcery:'
     else:
         prefix = 'exile-until-nonland:' if progress.amount is None else 'discover:'
+    from .semantic_choices.energy_entry import scan_price, SCAN
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if program is not None and SCAN in program.capability_dependencies:
+        prefix = "energy-nonland:"
     limit = progress.amount if progress.nonland_cast_limit is None else progress.nonland_cast_limit
     for option in options:
+        if prefix == "energy-nonland:":
+            try:
+                scan_price(host, item, actor, option)
+            except ValueError:
+                continue
         if limit is not None and not discover_spell_qualifies(limit, mana_value=option['mana_value']):
             continue
         face_name=option.get('face')
@@ -247,7 +257,8 @@ def fixed_top_exile_cast_options(host, *, item, actor, effect):
         if validate_nonland_election_offer(offered)[0] != "cast":
             return ()
     require_discover_resolution(host, actor=actor, stack_ref=item.ref)
-    if uses_targeted_exile_land_entry(effect.get("instruction")):
+    from .fixed_top_exile import uses_type_grant
+    if uses_targeted_exile_land_entry(effect.get("instruction")) or uses_type_grant(effect.get("instruction")):
         return ()
     fields = {"op", "instruction", "results"}
     if election:
@@ -279,6 +290,11 @@ def fixed_top_exile_cast_options(host, *, item, actor, effect):
             raise GameRuleError(str(exc)) from exc
     if scope in CHOSEN_IMPULSE_SCOPES or scope == LAND_EXILE_RETURN_SCOPE:
         return ()
+    limit = None
+    if scope == ANNOUNCED_SUBSET:
+        limit = _subset_limit(host, item)
+        if limit is None or limit != instruction["count"]:
+            raise GameRuleError("Exile subset lost its announced X")
     foreign = scope == ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE
     if foreign:
         require_announced_opponent_resolution(host, item, supplier=instruction["supplier"], count=instruction["count"])
@@ -300,7 +316,8 @@ def fixed_top_exile_cast_options(host, *, item, actor, effect):
             if "land" in host._type_parts(front_type)[0]:
                 continue
         progress = ExileCastProgress(None, (identity,), identity.ref, owner, payment)
-        options.extend(public for public, _ in _fixed_top_cast_option_pairs(host, actor=actor, card=card, progress=progress))
+        options.extend(public for public, _ in _fixed_top_cast_option_pairs(
+            host, actor=actor, card=card, progress=progress, limit=limit))
         if scope in RESOLVING_TOP_PLAY_SCOPES:
             options.extend(resolving_exile_land_play_options(host, actor, card, supplier=owner if foreign else None))
     return tuple(options)
@@ -318,18 +335,37 @@ def require_announced_opponent_resolution(host, item, *, supplier, count):
         raise GameRuleError("Announced opponent exile lost its original resolution")
 
 
+def _subset_limit(host, item):
+    program = host.semantics.get(item.semantic_key)
+    if program is None or tuple(program.effects) != (announced_spell_subset(),):
+        return None
+    if (item.kind not in {"spell", "spell_copy"} or type(item.x_value) is not int or item.x_value < 0
+            or not host.semantic_program_is_current_trusted(program)):
+        raise GameRuleError("Announced exile requires a trusted resolving spell")
+    return item.x_value
+
+
 def copy_producer(card):
     return LINKED_EXILE_CAST_PRODUCER if LINKED_EXILE_COPY_AUTHORITY in card.annotations else "graveyard-copy"
 
 
 @characteristic_read_method
-def _fixed_top_cast_option_pairs(host, *, actor, card, progress, authorized_face_down=False):
+def _fixed_top_cast_option_pairs(host, *, actor, card, progress, authorized_face_down=False, limit=None):
     if card.face_down and not authorized_face_down:
         return ()
     prefix = (f"{copy_producer(card)}:{card.ref}:" if progress.copy_parent_ref is not None
               else f"fixed-top:{progress.fixed_top_payment}:{card.ref}:")
     pairs = []
     for method, face in offered_cast_methods(host, card):
+        if limit is not None:
+            from .public_quantity_reductions import public_mana_value
+
+            if method is not None:
+                continue
+            effective = host._effective_card_data(prospective_cast_card(host, card, face))
+            if (host._type_parts(effective["type_line"])[0].isdisjoint({"instant", "sorcery"})
+                    or not discover_spell_qualifies(limit, mana_value=public_mana_value(effective))):
+                continue
         if progress.copy_parent_ref is not None and method is not None:
             continue
         result = build_cast_offer(host, actor, card, cast_method=method, face_name=face,
@@ -390,7 +426,12 @@ def execute_discover_cast(host,intent):
 
     reveal = (card.face_down and intent.progress.fixed_top_payment == "free"
               and authorized_hideaway_exile(host, item=item, actor=intent.actor, card=card))
-    with host.transaction() if reveal else nullcontext():
+    from .semantic_choices.energy_entry import scan_price
+    from .energy_payment import execute_energy_payment
+    price = scan_price(host, item, intent.actor, option) if producer == "exile-until-nonland" else ()
+    with host.transaction() if reveal or price else nullcontext():
+        for payment in price:
+            execute_energy_payment(host, payment)
         if reveal:
             from .zone_object_state import reveal_exiled_card
 

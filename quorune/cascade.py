@@ -18,7 +18,7 @@ from .selection.exile_cast import (
     mana_value_of_cost,
 )
 from .rules.cast_cascade_grants import announced_cascade_instances
-from .semantic_runtime.ability_fragments import fragments_from_descriptors
+from .compiled_ability_fragments import compiled_stack_keyword_specs
 from .semantic_runtime.battlefield_cascade_grants import (
     CASCADE_GRANT_EVENT, conditional_stack_cascade_programs, first_exile_cascade_specs_after_payment,
     first_controller_cast_cascade_specs_after_payment, first_treasure_cascade_specs_after_payment,
@@ -53,40 +53,13 @@ class CascadeHost(Protocol):
     def _finish_one_shot_exile_cast_resolution(self, **kwargs: Any) -> None: ...
 
 
-def _selected_face_id(record: Any, card: CardInstance) -> str:
-    if card.active_face:
-        return str(card.active_face)
-    if record.faces:
-        return str(record.faces[0].get("name") or "front")
-    return "front"
-
-
 def compiled_cascade_specs(
     host: CascadeHost,
     card: CardInstance,
 ) -> tuple[SpellCastKeywordTriggerSpec, ...]:
     """Return every trusted printed Cascade instance on the selected spell face."""
 
-    record = host.card_record(card)
-    if record is None:
-        return ()
-    expected_face = _selected_face_id(record, card)
-    result: list[SpellCastKeywordTriggerSpec] = []
-    for program in host.semantics.programs_for_oracle(
-        record.oracle_id,
-        active_zone="stack",
-    ):
-        if not host.semantic_program_is_current_trusted(program):
-            continue
-        if str(program.provenance.get("face_id") or "") != expected_face:
-            continue
-        result.extend(
-            fragment
-            for fragment in fragments_from_descriptors(program.handlers)
-            if isinstance(fragment, SpellCastKeywordTriggerSpec)
-            and fragment.kind is SpellCastKeywordTriggerKind.CASCADE
-        )
-    return tuple(result)
+    return compiled_stack_keyword_specs(host, card, SpellCastKeywordTriggerKind.CASCADE)
 
 
 def cascade_trigger_items(

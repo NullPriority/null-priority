@@ -645,6 +645,18 @@ test("@browser-lifecycle @T21 Meridian lists joinable and watchable tables in th
     .toBeLessThanOrEqual(1);
   const [narrowHost, narrowJoin] = await Promise.all([host.boundingBox(), join.boundingBox()]);
   expect(narrowHost!.y + narrowHost!.height).toBeLessThan(narrowJoin!.y);
+  await page.reload();
+  await expect(joinTable).toBeVisible();
+  await expect(host.getByTestId("create-room")).toBeHidden();
+  await expect(join.getByTestId("seat-select")).toBeHidden();
+  const fold = await joinTable.boundingBox();
+  expect(fold!.y + fold!.height).toBeLessThan(740);
+  if (folder) await page.screenshot({ path: folder + "/meridian-tables-phone.png", animations: "disabled" });
+  await join.getByTestId("invite-code").fill("a".repeat(32));
+  await expect(join.getByTestId("seat-select")).toBeVisible();
+  await host.locator("summary").click();
+  await host.getByLabel("Table visibility").selectOption("invite");
+  await expect(host.getByTestId("create-room")).toHaveText("Create invite-only table");
   await page.setViewportSize({ width: 1366, height: 768 });
 
   await watch.click();

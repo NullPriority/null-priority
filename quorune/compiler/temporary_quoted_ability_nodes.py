@@ -447,10 +447,105 @@ def _temporary_quoted_grant_subject(material_line, source_name):
     return quoted, stats, target, query
 
 
+def _revealed_return_nodes(
+    record, face_id, node_id, line, span, trusted_mechanics, capability_registry,
+    capability_profile, residuals, trigger_effect_template, material_line_for,
+):
+    from ..library_battlefield_model import RETURN_QUOTE, revealed_return_entry, library_battlefield_payload_dependencies
+
+    start = span.start + line.index(RETURN_QUOTE)
+    child_span = SourceSpan(start, start + len(RETURN_QUOTE), span.line)
+    scratch = []
+    from .fixed_counter_trigger_nodes import fixed_typed_event_effect_trigger_node
+
+    inner = fixed_typed_event_effect_trigger_node(node_id=node_id + ':granted', line=RETURN_QUOTE,
+        material_line=material_line_for(RETURN_QUOTE), span=child_span, card_name='Granted creature',
+        trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=scratch, effect_template=trigger_effect_template)
+    if inner is None or not inner.exact or scratch or inner.event != "step.begin":
+        return None
+    plan = attached_granted_ability_plan(node=inner, quoted_text=RETURN_QUOTE,
+        oracle_id=record.oracle_id, face_id=face_id, source_line=span.line,
+        card_name='Granted creature', keywords=())
+    if plan is None or plan.node_kind != "granted_triggered_ability":
+        return None
+    effect = revealed_return_entry(plan.fragment)
+    dependencies = library_battlefield_payload_dependencies(effect)
+    outer = _temporary_grant_outer_node(node_id=node_id, line=line, span=span, paid=False,
+        template="revealed-entry-self-return-v1", cost=None, effects=(effect,), schema=None,
+        mechanics=("fixed-library-selection",),
+        dependencies=tuple(sorted({*dependencies, *inner.capability_dependencies})),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
+    return outer, replace(inner, kind=plan.node_kind, active_zone="battlefield")
+
+
+def _compile_temporary_grant_child(
+    record, face_id, node_id, line, span, trusted_mechanics, capability_registry,
+    capability_profile, residuals, effect_template, trigger_effect_template,
+    trigger_node, material_line_for, quoted, target, stats, granted_span,
+    inner_compiler, form, life_loss,
+):
+    from .granted_death_role_return import compose_granted_death_role_inner, granted_death_role_base_text
+    from .granted_death_treasure import compose_granted_death_treasure, granted_death_treasure_base_text
+
+    death_role_base = granted_death_role_base_text(quoted)
+    death_treasure_base = granted_death_treasure_base_text(quoted)
+    if death_treasure_base is not None and (target is None or stats is None):
+        return None
+    inner_text = death_role_base or death_treasure_base or quoted
+    inner_residuals = []
+    inner = inner_compiler(node_id=node_id + ':granted', line=inner_text,
+        material_line=material_line_for(inner_text), span=granted_span, card_name='Granted creature',
+        type_line='Creature — Fixture', keywords=(), trusted_mechanics=trusted_mechanics,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=inner_residuals, effect_template=effect_template,
+        trigger_effect_template=trigger_effect_template)
+    if inner is None and not inner_residuals:
+        inner = trigger_node(node_id=node_id + ':granted', line=inner_text,
+            material_line=material_line_for(inner_text), span=span, card_name='Granted creature',
+            trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
+            capability_profile=capability_profile, residuals=inner_residuals,
+            effect_template=trigger_effect_template)
+    if inner is None or not inner.exact or inner_residuals:
+        if form is not None:
+            # A matched form has exactly one mandatory child. Retain its
+            # capability blockers even when no outer node can be emitted.
+            residuals.extend(inner_residuals)
+        return None
+    if life_loss is not None or death_treasure_base is not None:
+        inner = _life_loss_self_death_grant_inner(inner, capability_registry=capability_registry,
+                                                  capability_profile=capability_profile)
+        if inner is None:
+            return None
+    if death_treasure_base is not None:
+        inner = compose_granted_death_treasure(inner, capability_registry=capability_registry,
+                                              capability_profile=capability_profile)
+        if inner is None:
+            return None
+    role_children = ()
+    if death_role_base is not None:
+        composed = compose_granted_death_role_inner(inner, record=record, face_id=face_id,
+            node_id=node_id, source_text=line, span=span, capability_registry=capability_registry,
+            capability_profile=capability_profile)
+        if composed is None:
+            return None
+        inner, role_children = composed
+    return inner, role_children, death_treasure_base
+
+
 def temporary_quoted_ability_nodes(*, record, face_id, node_id, line, material_line,
         span, source_name, printed_card_types, trusted_mechanics, capability_registry,
         capability_profile, residuals, compile_inner, effect_template,
         trigger_effect_template, trigger_node, material_line_for):
+    from ..library_battlefield_model import RETURN_QUOTE
+
+    if line == ("Reveal the top four cards of your library. You may put a creature card from among "
+                f'them onto the battlefield. It gains "{RETURN_QUOTE}" Then put the rest of the cards '
+                "revealed this way on the bottom of your library in any order."):
+        return _revealed_return_nodes(
+            record, face_id, node_id, line, span, trusted_mechanics, capability_registry,
+            capability_profile, residuals, trigger_effect_template, material_line_for,
+        )
     if attack_keyword := _temporary_fixed_attack_keyword_nodes(
         record=record, face_id=face_id, node_id=node_id, line=line, material_line=material_line,
         span=span, source_name=source_name, capability_registry=capability_registry,
@@ -481,60 +576,50 @@ def temporary_quoted_ability_nodes(*, record, face_id, node_id, line, material_l
         if paid is not None:
             material_line = paid["grant"]
     material_line, granted_span, inner_compiler = _unquoted_temporary_grant(material_line, line, span, compile_inner)
-    parsed = _temporary_quoted_grant_subject(material_line, source_name)
+    from .retaining_attack_grant import attack_grant_match
+
+    from ..rules.temporary_land_forms import PUMP, match_form
+    form = match_form(material_line) if "land" in printed_card_types else None
+    if form is not None:
+        from functools import partial
+        from .temporary_land_forms import inner_node
+        inner_compiler = partial(inner_node, inner_compiler)
+    animation = {"quoted": form.quote} if form else attack_grant_match(material_line, printed_card_types)
+    parsed = ((animation["quoted"], None, None, None) if animation is not None
+              else _temporary_quoted_grant_subject(material_line, source_name))
     if parsed is None:
         return None
     quoted, stats, target, query = parsed
-    from .granted_death_role_return import compose_granted_death_role_inner, granted_death_role_base_text
-    from .granted_death_treasure import compose_granted_death_treasure, granted_death_treasure_base_text
-
-    death_role_base = granted_death_role_base_text(quoted)
-    death_treasure_base = granted_death_treasure_base_text(quoted)
-    if death_treasure_base is not None and (target is None or stats is None):
+    child = _compile_temporary_grant_child(
+        record, face_id, node_id, line, span, trusted_mechanics, capability_registry,
+        capability_profile, residuals, effect_template, trigger_effect_template,
+        trigger_node, material_line_for, quoted, target, stats, granted_span,
+        inner_compiler, form, life_loss,
+    )
+    if child is None:
         return None
-    inner_text = death_role_base or death_treasure_base or quoted
-    inner_residuals = []
-    inner = inner_compiler(node_id=node_id + ':granted', line=inner_text,
-        material_line=material_line_for(inner_text), span=granted_span, card_name='Granted creature',
-        type_line='Creature — Fixture', keywords=(), trusted_mechanics=trusted_mechanics,
-        capability_registry=capability_registry, capability_profile=capability_profile,
-        residuals=inner_residuals, effect_template=effect_template,
-        trigger_effect_template=trigger_effect_template)
-    if inner is None and not inner_residuals:
-        inner = trigger_node(node_id=node_id + ':granted', line=inner_text,
-            material_line=material_line_for(inner_text), span=span, card_name='Granted creature',
-            trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
-            capability_profile=capability_profile, residuals=inner_residuals,
-            effect_template=trigger_effect_template)
-    if inner is None or not inner.exact or inner_residuals:
-        return None
-    if life_loss is not None or death_treasure_base is not None:
-        inner = _life_loss_self_death_grant_inner(inner, capability_registry=capability_registry,
-                                                  capability_profile=capability_profile)
-        if inner is None:
-            return None
-    if death_treasure_base is not None:
-        inner = compose_granted_death_treasure(inner, capability_registry=capability_registry,
-                                              capability_profile=capability_profile)
-        if inner is None:
-            return None
-    role_children = ()
-    if death_role_base is not None:
-        composed = compose_granted_death_role_inner(inner, record=record, face_id=face_id,
-            node_id=node_id, source_text=line, span=span, capability_registry=capability_registry,
-            capability_profile=capability_profile)
-        if composed is None:
-            return None
-        inner, role_children = composed
+    inner, role_children, death_treasure_base = child
     if paid is not None:
         from ..rules.source_counter_kind_draw import source_counter_kind_draw_effect
         if inner.effects != (source_counter_kind_draw_effect(),):
             return None
     plan = attached_granted_ability_plan(node=inner, quoted_text=quoted,
         oracle_id=record.oracle_id, face_id=face_id, source_line=span.line,
-        card_name='Granted creature', keywords=())
-    if plan is None or plan.node_kind not in {'granted_activated_ability', 'granted_mana_ability', 'granted_triggered_ability'}:
+        card_name='Granted creature', keywords=(), allow_static_cost=form is not None)
+    if form is not None and form.quote == PUMP:
+        from .temporary_land_forms import pump_plan
+        plan = pump_plan(inner, record.oracle_id, face_id, span.line)
+    if plan is None or (form is None and plan.node_kind not in {
+            'granted_activated_ability', 'granted_mana_ability', 'granted_triggered_ability'}):
         return None
+    if animation is not None:
+        from .retaining_attack_grant import animation_nodes
+
+        return animation_nodes(
+            record=record, node_id=node_id, line=line, span=span, source_name=source_name,
+            quoted=quoted, inner=inner, plan=plan, capability_registry=capability_registry,
+            capability_profile=capability_profile, residuals=residuals,
+        )
     effect = _targeted_grant_effect(plan.fragment)
     if power_bounded is not None:
         effect["keywords"] = ["Trample"]

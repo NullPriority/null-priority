@@ -20,7 +20,8 @@ def created_token_counter_node_capabilities(*,effects,target_schema,mechanic_ids
             return ()
     if CREATED_TOKEN_COUNTER_MECHANIC not in mechanic_ids:
         return ()
-    if not isinstance(effects[0], Mapping) or effects[0].get('op') not in (CREATE_THEN_COUNTER, COUNTER_CREATED):
+    from .exiled_power import OP
+    if not isinstance(effects[0], Mapping) or effects[0].get('op') not in (CREATE_THEN_COUNTER, COUNTER_CREATED, OP):
         return ()
     try:dependencies = created_token_counter_payload_dependencies(effects[0])
     except (TypeError,ValueError,KeyError):return ()
@@ -54,6 +55,13 @@ def announced_x_token_wipe_runtime_dependencies(program):
     from .effect_shape_walkers import nested_effect_operations
 
     operations = nested_effect_operations((program.effects, program.handlers))
+    from .exiled_power import OP, validate
+    if OP in operations:
+        if (len(program.effects) != 1 or program.target_schema is not None or program.handlers
+                or program.event != 'resolve' or program.active_zone != 'stack'
+                or not program.ability_id.startswith('spell:')):
+            raise ValueError('Exiled power requires its untargeted spell')
+        return validate(program.effects[0])
     if DESTROY_EXCEPT_CREATED in operations:
         raise ValueError('Committed creation membership is not authored spell input')
     if ANNOUNCED_X_CREATE_AND_WIPE not in operations:

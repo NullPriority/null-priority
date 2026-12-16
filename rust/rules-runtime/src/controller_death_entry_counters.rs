@@ -128,6 +128,17 @@ fn native_external_entry_amount_text(
     source_reference: &Object<'_>,
     canonical_subtype: &Object<'_>,
 ) -> PyResult<Option<ParsedEntry>> {
+    let graveyard = matched(
+        regex,
+        r"As long as this creature is in your graveyard, each (?P<subtype>[A-Za-z][A-Za-z '’-]*) creature you control enters with an additional \+1/\+1 counter on it",
+        material,
+    )?;
+    if !graveyard.is_none() {
+        let subtype = canonical_subtype
+            .call1((graveyard.get_item("subtype")?,))?
+            .extract::<Option<String>>()?;
+        return Ok(subtype.map(|name| (7, "fixed_one".into(), Some(name), None, false)));
+    }
     if material.eq_ignore_ascii_case("each other creature you control of the chosen type enters with an additional +1/+1 counter on it") {
         return Ok(Some(fixed(2)));
     }

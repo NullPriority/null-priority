@@ -65,14 +65,21 @@ def fixed_kicked_entry_trigger_node(
     residuals: list[OracleResidual],
 ) -> OracleNode | None:
     material = material_line.strip()
+    from ..rules.multikicker_entry_return import TEXT, TEMPLATE, result
+    from ..multikicker_model import MULTIKICKER_CAPABILITY
+    entry_return = material == TEXT
     destruction = _KICKED_DESTRUCTION.fullmatch(material)
     match = destruction or _TRIGGER.fullmatch(material)
-    if match is None or not (
+    if not entry_return and (match is None or not (
         source_self_permanent_type(match['source']) is not None
         or SourceReferenceSpec(card_name).matches(match['source'])
-    ):
+    )):
         return None
-    if destruction is not None:
+    if entry_return:
+        effects, target_schema, result_mechanics = result()
+        event_condition = None
+        template_id = TEMPLATE
+    elif destruction is not None:
         spec = KickedEntryDestructionSpec(KickedEntryDestructionScope(destruction["subject"].casefold()))
         effects, target_schema, result_mechanics = (spec.effect(),), None, ("destroy", "destroy-fixed-set")
         event_condition = None
@@ -92,7 +99,9 @@ def fixed_kicked_entry_trigger_node(
         mechanics=mechanics, effects=effects, target_schema=target_schema,
         trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
         capability_profile=capability_profile,
-        explicit_capabilities=(KICKED_ENTRY_TRIGGER_CAPABILITY,),
+        explicit_capabilities=((KICKED_ENTRY_TRIGGER_CAPABILITY, MULTIKICKER_CAPABILITY,
+                                "trigger.event.normalized_zone_change", "target.revalidate_resolution")
+                               if entry_return else (KICKED_ENTRY_TRIGGER_CAPABILITY,)),
     )
     residual_ids = ()
     if gate.blockers:

@@ -12,7 +12,7 @@ import sqlite3
 from typing import Any, Callable, Iterator
 import uuid
 
-from quorune import DeckDefinition, deck_list_fingerprint
+from quorune import DeckDefinition, GameConfig, deck_list_fingerprint
 from quorune.persistence import initialize_sqlite
 
 from .codex_seat_config import CodexCallReservation, CodexSeatConfig
@@ -38,6 +38,7 @@ from .lobby_lifecycle import (
     removal_token,
 )
 from .replay_clips import ReplayClipRequest, active_replay_draft, create_replay_draft, preview_replay_draft
+from .room_table_maps import write_table_map
 from .room_projection import project_room, room_deck_editor_source, room_projection_row, room_seat_rows
 from .spectator_admission import (
     approved_spectator_games, require_spectator_access, initialize_spectator_admission,
@@ -478,7 +479,7 @@ class ServerStore(DeckLibraryStore):
         room_id = room_id or uuid.uuid4().hex
         invite_code = secrets.token_urlsafe(18)
         now = utc_now()
-        profile = "commander_duel" if player_count == 2 else "commander_multiplayer"
+        profile = GameConfig().effective_profile(player_count)
         connection.execute(
             """
             INSERT INTO rooms(
@@ -790,6 +791,10 @@ class ServerStore(DeckLibraryStore):
     def expire_lobbies(self) -> None:
         with self._connection(write=True) as connection:
             close_expired_lobbies(connection, lobby_time())
+
+    def set_table_map(self, room_id: str, guest_id: str, environment: str | None) -> None:
+        with self._connection(write=True) as connection:
+            write_table_map(connection, room_id, guest_id, environment)
 
     def room(self, room_id: str, guest_id: str) -> dict[str, Any]:
         now = lobby_time()
@@ -1382,6 +1387,8 @@ class ServerStore(DeckLibraryStore):
         occupied = [row for row in rows if row["guest_id"] is not None]
         if len(occupied) < minimum_players:
             raise StoreConflict(f"At least {minimum_players} players must join before the game can start")
+        if room["format_profile"] != GameConfig().effective_profile(len(occupied)):
+            raise StoreConflict("Room format profile does not match the occupied seats")
         if any(row["definition_json"] is None for row in occupied):
             raise StoreConflict("Every seated player must submit a deck")
         waiting = [row for row in occupied if not row["ready"]]
@@ -1769,7 +1776,8 @@ class ServerStore(DeckLibraryStore):
                 """
                 SELECT g.game_id, g.room_id, g.status, g.state_revision,
                        g.created_at, g.updated_at, r.owner_guest_id,
-                       r.format_profile, r.visibility, m.spectator, s.seat
+                       r.format_profile, r.visibility, m.spectator, s.seat,
+                       (SELECT environment FROM room_table_maps WHERE room_id = g.room_id) AS table_map
                 FROM games g
                 JOIN rooms r ON r.room_id = g.room_id
                 JOIN room_members m ON m.room_id = g.room_id
@@ -1789,6 +1797,7 @@ class ServerStore(DeckLibraryStore):
         return {
             "game_id": str(row["game_id"]),
             "room_id": str(row["room_id"]),
+            **({"table_map": row["table_map"]} if row["table_map"] else {}),
             "status": str(row["status"]),
             "state_revision": int(row["state_revision"]),
             "created_at": str(row["created_at"]),

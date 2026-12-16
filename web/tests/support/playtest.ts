@@ -83,6 +83,8 @@ export async function startPlaytestPod(
       const current = JSON.parse(localStorage.getItem(key) ?? "{}");
       localStorage.setItem(key, JSON.stringify({ ...current, scene: false }));
     })));
+    const compactHost = host.locator(".meridian-host-panel details:not([open]) summary");
+    if (await compactHost.isVisible()) await compactHost.click();
     await prepareHost?.(host);
     await host.getByTestId("room-size").selectOption(String(decks.length));
     await host.getByTestId("create-room").click();

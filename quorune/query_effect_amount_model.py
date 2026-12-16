@@ -10,6 +10,7 @@ from .characteristic_fragments import (
     CharacteristicQuantitySpec,
 )
 from .object_predicate import ObjectQueryError, ObjectQuerySpec, PermanentStatePredicateSpec
+from .attack_history_quantity import OpponentsAttacked, CAPABILITY as ATTACK_HISTORY_CAPABILITY
 from .live_battlefield_quantity_model import (
     HALF_CONTROLLED_SUBTYPE_COUNT_VERSION, LiveBattlefieldQuantitySpec, LIVE_BATTLEFIELD_QUANTITY_KIND,
     OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION,
@@ -124,6 +125,8 @@ ATTACK_SHARED_TYPE_AMOUNT_CAPABILITY = "quantity_expression.attack_shared_creatu
 SOURCE_SHARED_TYPE_AMOUNT_VERSION = 5
 SOURCE_SHARED_TYPE_AMOUNT_CAPABILITY = "quantity_expression.controlled_source_shared_creature_type_count"
 ENTRY_SHARED_TYPE_AMOUNT_VERSION = 6
+MAX_SHARED_TYPE_AMOUNT_VERSION = 7
+MAX_SHARED_TYPE_AMOUNT_CAPABILITY = "quantity_expression.controlled_creature_type_maximum"
 ENTRY_SHARED_TYPE_AMOUNT_CAPABILITY = "quantity_expression.controlled_entrant_shared_creature_type_count"
 
 _ATTACK_SHARED_TYPE_QUANTITY = LiveBattlefieldQuantitySpec(
@@ -145,7 +148,7 @@ _ENTRY_SHARED_TYPE_QUANTITY = replace(_SOURCE_SHARED_TYPE_QUANTITY, exclude_sour
 class PublicQueryAmountSpec:
     """One signed coefficient over a current public object-query count."""
 
-    quantity: CharacteristicQuantitySpec | LiveBattlefieldQuantitySpec | RoomDoorQuantity
+    quantity: CharacteristicQuantitySpec | LiveBattlefieldQuantitySpec | RoomDoorQuantity | OpponentsAttacked
     coefficient: int = 1
     schema_version: int = 1
     binding_id: str | None = None
@@ -153,7 +156,7 @@ class PublicQueryAmountSpec:
     def __post_init__(self) -> None:
         if type(self.schema_version) is not int or self.schema_version not in {
             1, 2, 3, ATTACK_SHARED_TYPE_AMOUNT_VERSION, SOURCE_SHARED_TYPE_AMOUNT_VERSION,
-            ENTRY_SHARED_TYPE_AMOUNT_VERSION,
+            ENTRY_SHARED_TYPE_AMOUNT_VERSION, MAX_SHARED_TYPE_AMOUNT_VERSION,
         }:
             raise PublicQueryAmountError(
                 "Unsupported public query effect amount schema version"
@@ -170,6 +173,10 @@ class PublicQueryAmountSpec:
             )
         if self.schema_version == 2 and self.coefficient not in {-1, 1}:
             raise PublicQueryAmountError("Declared result coefficients are exactly one or minus one")
+        if isinstance(self.quantity, OpponentsAttacked):
+            if self.schema_version != 2:
+                raise PublicQueryAmountError("Attack history requires an instruction binding")
+            return
         if not isinstance(self.quantity, (CharacteristicQuantitySpec, LiveBattlefieldQuantitySpec, RoomDoorQuantity)):
             raise PublicQueryAmountError(
                 "Public query effect amount requires a typed quantity"
@@ -187,6 +194,9 @@ class PublicQueryAmountSpec:
         elif self.schema_version == SOURCE_SHARED_TYPE_AMOUNT_VERSION:
             if self.quantity != _SOURCE_SHARED_TYPE_QUANTITY or self.coefficient != 1:
                 raise PublicQueryAmountError("Shared source type amounts require one controlled other-creature count")
+        elif self.schema_version == MAX_SHARED_TYPE_AMOUNT_VERSION:
+            if self.quantity != _ENTRY_SHARED_TYPE_QUANTITY or self.coefficient != 1:
+                raise PublicQueryAmountError("A type maximum requires all controlled creatures")
         elif self.schema_version == ENTRY_SHARED_TYPE_AMOUNT_VERSION:
             if self.quantity != _ENTRY_SHARED_TYPE_QUANTITY or self.coefficient != 1:
                 raise PublicQueryAmountError("Shared entrant type amounts require one controlled creature count")
@@ -237,7 +247,9 @@ class PublicQueryAmountSpec:
         try:
             raw = value['quantity']
             kind = raw.get('kind') if isinstance(raw, Mapping) else None
-            if kind == LIVE_BATTLEFIELD_QUANTITY_KIND:
+            if kind == "opponents_attacked_this_turn":
+                quantity = OpponentsAttacked.from_dict(raw)
+            elif kind == LIVE_BATTLEFIELD_QUANTITY_KIND:
                 quantity = LiveBattlefieldQuantitySpec.from_dict(raw)
             elif kind == ROOM_DOOR_AMOUNT_KIND:
                 quantity = RoomDoorQuantity.from_dict(raw)
@@ -269,12 +281,21 @@ def source_shared_type_amount_spec() -> PublicQueryAmountSpec:
     return PublicQueryAmountSpec(_SOURCE_SHARED_TYPE_QUANTITY, schema_version=SOURCE_SHARED_TYPE_AMOUNT_VERSION)
 
 
+def maximum_shared_type_amount_spec() -> PublicQueryAmountSpec:
+    return PublicQueryAmountSpec(_ENTRY_SHARED_TYPE_QUANTITY, schema_version=MAX_SHARED_TYPE_AMOUNT_VERSION)
+
+
 def entry_shared_type_amount_spec() -> PublicQueryAmountSpec:
     return PublicQueryAmountSpec(_ENTRY_SHARED_TYPE_QUANTITY, schema_version=ENTRY_SHARED_TYPE_AMOUNT_VERSION)
 
 
 def public_query_amount_runtime_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
     spec = PublicQueryAmountSpec.from_dict(value)
+    if isinstance(spec.quantity, OpponentsAttacked):
+        return (PUBLIC_QUERY_AMOUNT_CAPABILITY, DECLARED_AMOUNT_CAPABILITY, ATTACK_HISTORY_CAPABILITY)
+    if spec.schema_version == MAX_SHARED_TYPE_AMOUNT_VERSION:
+        return (PUBLIC_QUERY_AMOUNT_CAPABILITY, MAX_SHARED_TYPE_AMOUNT_CAPABILITY,
+                *spec.quantity.capability_dependencies)
     if spec.quantity == SOURCE_EQUIPMENT_COUNT_QUANTITY:
         return (PUBLIC_QUERY_AMOUNT_CAPABILITY, SOURCE_EQUIPMENT_COUNT_CAPABILITY)
     if isinstance(spec.quantity, RoomDoorQuantity):
@@ -450,6 +471,10 @@ def validate_query_bound_search_amount(amount, *, tapped_battlefield):
             reduction=CharacteristicQuantityReduction.DISTINCT_COLORS),
     )
     quantity = amount.quantity
+    from .live_battlefield_quantity_model import MORE_LANDS_QUANTITY
+
+    if not tapped_battlefield and quantity == MORE_LANDS_QUANTITY:
+        return
     if quantity not in allowed and not (isinstance(quantity, LiveBattlefieldQuantitySpec) and quantity.schema_version == 3):
         raise ValueError('Query-bounded search maximum is outside the closed public profiles')
 

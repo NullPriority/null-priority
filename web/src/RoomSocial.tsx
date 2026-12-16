@@ -318,10 +318,10 @@ export function InvitationAvailability() {
   const social = useContext(SocialContext);
   if (!social) return null;
   return <div className="meridian-invite-availability">
-    <button type="button" role="switch" className="meridian-invite-switch" aria-checked={social.available}
+    <button type="button" role="switch" aria-label="Available for invites" title="Available for invites" className="meridian-invite-switch" aria-checked={social.available}
       onClick={() => social.setAvailable(!social.available)}>
       <span className="meridian-invite-switch-track" aria-hidden="true" />
-      Available for invites
+      <span className="np-invite-label">Available for invites</span><span className="np-invite-short" aria-hidden="true">Invites</span>
     </button>
     {social.presenceFailed && <small role="status">Couldn’t refresh invites. Trying again shortly.</small>}
   </div>;

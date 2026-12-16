@@ -1,5 +1,5 @@
 {
-  "effective_date": "2026-08-07",
+  "effective_date": "2026-11-06",
   "mechanics": [
     {
       "category": "additional_rules",
@@ -286,6 +286,23 @@
       "official_name": "Battle Cry",
       "rule_references": [
         "702.91"
+      ],
+      "test_ids": [],
+      "trust_level": "untrusted"
+    },
+    {
+      "category": "additional_rules",
+      "contract_path": null,
+      "coverage_status": "unclassified",
+      "dependencies": [
+        "702"
+      ],
+      "implementation_component": null,
+      "kind": "keyword_ability",
+      "mechanic_id": "beam-me-up",
+      "official_name": "Beam me up",
+      "rule_references": [
+        "702.196"
       ],
       "test_ids": [],
       "trust_level": "untrusted"
@@ -3665,6 +3682,23 @@
       ],
       "implementation_component": null,
       "kind": "keyword_action",
+      "mechanic_id": "assimilate",
+      "official_name": "Assimilate",
+      "rule_references": [
+        "701.72"
+      ],
+      "test_ids": [],
+      "trust_level": "untrusted"
+    },
+    {
+      "category": "additional_rules",
+      "contract_path": null,
+      "coverage_status": "unclassified",
+      "dependencies": [
+        "701"
+      ],
+      "implementation_component": null,
+      "kind": "keyword_action",
       "mechanic_id": "attach",
       "official_name": "Attach",
       "rule_references": [
@@ -3975,6 +4009,23 @@
       "official_name": "Earthbend",
       "rule_references": [
         "701.66"
+      ],
+      "test_ids": [],
+      "trust_level": "untrusted"
+    },
+    {
+      "category": "additional_rules",
+      "contract_path": null,
+      "coverage_status": "unclassified",
+      "dependencies": [
+        "701"
+      ],
+      "implementation_component": null,
+      "kind": "keyword_action",
+      "mechanic_id": "empower-jace",
+      "official_name": "Empower Jace",
+      "rule_references": [
+        "701.71"
       ],
       "test_ids": [],
       "trust_level": "untrusted"
@@ -6422,8 +6473,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-713-substitute-cards",
-      "official_name": "Substitute Cards",
+      "mechanic_id": "cr-713-meld-cards",
+      "official_name": "Meld Cards",
       "rule_references": [
         "713"
       ],
@@ -6437,8 +6488,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-714-saga-cards",
-      "official_name": "Saga Cards",
+      "mechanic_id": "cr-714-substitute-cards",
+      "official_name": "Substitute Cards",
       "rule_references": [
         "714"
       ],
@@ -6452,10 +6503,25 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-715-adventurer-cards",
-      "official_name": "Adventurer Cards",
+      "mechanic_id": "cr-715-saga-cards",
+      "official_name": "Saga Cards",
       "rule_references": [
         "715"
+      ],
+      "test_ids": [],
+      "trust_level": "untrusted"
+    },
+    {
+      "category": "additional_rules",
+      "contract_path": null,
+      "coverage_status": "unclassified",
+      "dependencies": [],
+      "implementation_component": null,
+      "kind": "rules_section",
+      "mechanic_id": "cr-716-adventurer-cards",
+      "official_name": "Adventurer Cards",
+      "rule_references": [
+        "716"
       ],
       "test_ids": [],
       "trust_level": "untrusted"
@@ -6470,21 +6536,6 @@
       "mechanic_id": "cr-716-class-cards",
       "official_name": "Class Cards",
       "rule_references": [
-        "716"
-      ],
-      "test_ids": [],
-      "trust_level": "untrusted"
-    },
-    {
-      "category": "additional_rules",
-      "contract_path": null,
-      "coverage_status": "unclassified",
-      "dependencies": [],
-      "implementation_component": null,
-      "kind": "rules_section",
-      "mechanic_id": "cr-717-attraction-cards",
-      "official_name": "Attraction Cards",
-      "rule_references": [
         "717"
       ],
       "test_ids": [],
@@ -6497,8 +6548,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-718-prototype-cards",
-      "official_name": "Prototype Cards",
+      "mechanic_id": "cr-718-attraction-cards",
+      "official_name": "Attraction Cards",
       "rule_references": [
         "718"
       ],
@@ -6512,8 +6563,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-719-case-cards",
-      "official_name": "Case Cards",
+      "mechanic_id": "cr-719-prototype-cards",
+      "official_name": "Prototype Cards",
       "rule_references": [
         "719"
       ],
@@ -6527,10 +6578,25 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-720-omen-cards",
-      "official_name": "Omen Cards",
+      "mechanic_id": "cr-720-case-cards",
+      "official_name": "Case Cards",
       "rule_references": [
         "720"
+      ],
+      "test_ids": [],
+      "trust_level": "untrusted"
+    },
+    {
+      "category": "additional_rules",
+      "contract_path": null,
+      "coverage_status": "unclassified",
+      "dependencies": [],
+      "implementation_component": null,
+      "kind": "rules_section",
+      "mechanic_id": "cr-721-omen-cards",
+      "official_name": "Omen Cards",
+      "rule_references": [
+        "721"
       ],
       "test_ids": [],
       "trust_level": "untrusted"
@@ -6545,21 +6611,6 @@
       "mechanic_id": "cr-721-station-cards",
       "official_name": "Station Cards",
       "rule_references": [
-        "721"
-      ],
-      "test_ids": [],
-      "trust_level": "untrusted"
-    },
-    {
-      "category": "additional_rules",
-      "contract_path": null,
-      "coverage_status": "unclassified",
-      "dependencies": [],
-      "implementation_component": null,
-      "kind": "rules_section",
-      "mechanic_id": "cr-722-preparation-cards",
-      "official_name": "Preparation Cards",
-      "rule_references": [
         "722"
       ],
       "test_ids": [],
@@ -6572,8 +6623,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-723-controlling-another-player",
-      "official_name": "Controlling Another Player",
+      "mechanic_id": "cr-723-preparation-cards",
+      "official_name": "Preparation Cards",
       "rule_references": [
         "723"
       ],
@@ -6587,10 +6638,25 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-724-ending-turns-and-phases",
-      "official_name": "Ending Turns and Phases",
+      "mechanic_id": "cr-724-controlling-another-player",
+      "official_name": "Controlling Another Player",
       "rule_references": [
         "724"
+      ],
+      "test_ids": [],
+      "trust_level": "untrusted"
+    },
+    {
+      "category": "additional_rules",
+      "contract_path": null,
+      "coverage_status": "unclassified",
+      "dependencies": [],
+      "implementation_component": null,
+      "kind": "rules_section",
+      "mechanic_id": "cr-725-ending-turns-and-phases",
+      "official_name": "Ending Turns and Phases",
+      "rule_references": [
+        "725"
       ],
       "test_ids": [],
       "trust_level": "untrusted"
@@ -6605,7 +6671,7 @@
       "mechanic_id": "cr-725-the-monarch",
       "official_name": "The Monarch",
       "rule_references": [
-        "725"
+        "726"
       ],
       "test_ids": [],
       "trust_level": "untrusted"
@@ -6620,21 +6686,6 @@
       "mechanic_id": "cr-726-the-initiative",
       "official_name": "The Initiative",
       "rule_references": [
-        "726"
-      ],
-      "test_ids": [],
-      "trust_level": "untrusted"
-    },
-    {
-      "category": "additional_rules",
-      "contract_path": null,
-      "coverage_status": "unclassified",
-      "dependencies": [],
-      "implementation_component": null,
-      "kind": "rules_section",
-      "mechanic_id": "cr-727-restarting-the-game",
-      "official_name": "Restarting the Game",
-      "rule_references": [
         "727"
       ],
       "test_ids": [],
@@ -6647,8 +6698,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-728-rad-counters",
-      "official_name": "Rad Counters",
+      "mechanic_id": "cr-728-restarting-the-game",
+      "official_name": "Restarting the Game",
       "rule_references": [
         "728"
       ],
@@ -6662,8 +6713,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-729-subgames",
-      "official_name": "Subgames",
+      "mechanic_id": "cr-729-rad-counters",
+      "official_name": "Rad Counters",
       "rule_references": [
         "729"
       ],
@@ -6677,8 +6728,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-730-merging-with-permanents",
-      "official_name": "Merging with Permanents",
+      "mechanic_id": "cr-730-subgames",
+      "official_name": "Subgames",
       "rule_references": [
         "730"
       ],
@@ -6692,8 +6743,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-731-day-and-night",
-      "official_name": "Day and Night",
+      "mechanic_id": "cr-731-merging-with-permanents",
+      "official_name": "Merging with Permanents",
       "rule_references": [
         "731"
       ],
@@ -6707,8 +6758,8 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-732-taking-shortcuts",
-      "official_name": "Taking Shortcuts",
+      "mechanic_id": "cr-732-day-and-night",
+      "official_name": "Day and Night",
       "rule_references": [
         "732"
       ],
@@ -6722,10 +6773,25 @@
       "dependencies": [],
       "implementation_component": null,
       "kind": "rules_section",
-      "mechanic_id": "cr-733-handling-illegal-actions",
-      "official_name": "Handling Illegal Actions",
+      "mechanic_id": "cr-733-taking-shortcuts",
+      "official_name": "Taking Shortcuts",
       "rule_references": [
         "733"
+      ],
+      "test_ids": [],
+      "trust_level": "untrusted"
+    },
+    {
+      "category": "uncategorized",
+      "contract_path": null,
+      "coverage_status": "unclassified",
+      "dependencies": [],
+      "implementation_component": null,
+      "kind": "rules_section",
+      "mechanic_id": "cr-734-handling-illegal-actions",
+      "official_name": "Handling Illegal Actions",
+      "rule_references": [
+        "734"
       ],
       "test_ids": [],
       "trust_level": "untrusted"
@@ -7003,5 +7069,5 @@
   ],
   "parser_version": "cr-index-v2",
   "schema_version": 1,
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769"
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"
 }

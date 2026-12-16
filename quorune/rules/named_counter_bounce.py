@@ -29,6 +29,9 @@ def exact_named_counter_bounce_price(cost):
 def validate_named_counter_bounce_ability(ability):
     if announced_named_counter_cost(ability) is None:
         return
+    from .storage_mana import colors
+    if colors(ability):
+        return
     if (
         ability.zones != ("battlefield",) or ability.mana_ability or ability.sorcery_speed
         or ability.activation_conditions or ability.announced_x_symbols is not None or not ability.tap_source

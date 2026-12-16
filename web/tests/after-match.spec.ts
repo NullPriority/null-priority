@@ -40,7 +40,7 @@ test("@browser-lifecycle visually editing a saved deck keeps its tags and chosen
   const editor = page.getByRole("region", { name: "Visual deck editor" });
   await expect(editor).toBeVisible();
   await editor.getByLabel("Filter cards, types, and tags").fill("Ramp");
-  const tower = editor.getByRole("button", { name: /Command Tower/ });
+  const tower = editor.getByRole("button", { name: /^1 copies Command Tower / });
   await expect(tower).toHaveCount(1);
   await tower.click();
   const opener = editor.getByRole("button", { name: "Browse printings" });

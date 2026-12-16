@@ -56,6 +56,28 @@ def program_dependencies(program):
     effects = tuple(program.effects)
     handlers = tuple(getattr(program, "handlers", ()))
     cost = getattr(program, "cost_schema", None)
+    from ..activation_x import positive_animation_effect, exact_mana_only_x_activation_cost
+    if (isinstance(cost, Mapping) and cost.get("text") == "{X}{G}" and _MINIMUM_FIELD in cost
+            and not contains_nested_key((effects, handlers, cost), COPY_FIELD)
+            and CAPABILITY not in getattr(program, "capability_dependencies", ())):
+        mana = dict(cost["mana"])
+        green = mana.get("G")
+        mana["G"] = 0
+        ordinary = {key: value for key, value in cost.items() if key != _MINIMUM_FIELD}
+        if ((program.event, program.active_zone) != ("activate", "battlefield")
+                or program.event_condition is not None or program.target_schema is not None
+                or type(cost[_MINIMUM_FIELD]) is not int or cost[_MINIMUM_FIELD] != 1
+                or type(green) is not int or green != 1
+                or not exact_mana_only_x_activation_cost({**ordinary, "text": "{X}", "mana": mana})
+                or effects != (positive_animation_effect(),)):
+            raise ValueError("Positive land animation requires exact announced payment and result")
+        if handlers:
+            from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+            abilities = activated_abilities_from_descriptors(handlers)
+            if (len(handlers) != 1 or len(abilities) != 1 or abilities[0].announced_x_minimum != 1
+                    or abilities[0].cost_text != "{X}{G}"):
+                raise ValueError("Positive land animation descriptor changed")
+        return ()
     if (not contains_nested_key((effects, handlers, cost), COPY_FIELD)
             and not (isinstance(cost, Mapping) and _MINIMUM_FIELD in cost)
             and CAPABILITY not in getattr(program, "capability_dependencies", ())):

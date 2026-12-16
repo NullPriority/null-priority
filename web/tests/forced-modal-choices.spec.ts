@@ -3100,7 +3100,7 @@ test("@browser-lifecycle @T25 blocks unsupported choices and clears private disc
   const privateCard = form.getByTestId("choice-cards-A18");
   await privateCard.click();
   await expect(privateCard).toHaveAttribute("aria-pressed", "true");
-  await expect(form.getByRole("region", { name: "Card preview" })).toContainText("Private chord");
+  await expect(privateCard.getByRole("article")).toContainText("Private chord");
 
   fixture.watchAsConceded(true);
   await fixture.publish(null, "active");
@@ -7682,6 +7682,7 @@ for (const early of [false, true]) test("@browser-lifecycle @T35 remote land and
     return fixture.publish(null, "active", stack, [], []);
   };
   await publish(4, []);
+  await page.getByLabel("Card viewer contents").selectOption("both");
   const field = page.getByTestId("meridian-field"), canvas = field.locator("canvas");
   await expect(field).toHaveAttribute("data-field-renderer", "webgl");
   expect(reads).toEqual([]);
@@ -7716,7 +7717,8 @@ for (const early of [false, true]) test("@browser-lifecycle @T35 remote land and
     // a stalled compositor cannot erase evidence of the landing.
     const contacts = new MutationObserver(changes => {
       if (changes.some(change => [...change.addedNodes].some(node =>
-        node instanceof HTMLElement && node.dataset.landing === "C20"))) sample();
+        node instanceof HTMLElement && (node.dataset.landing === "C20"
+          || node.dataset.fanLand === "C20" || node.dataset.fanSleeve !== undefined)))) sample();
     });
     contacts.observe(document.body,{subtree:true,childList:true});
     function frame() {
@@ -8354,6 +8356,7 @@ test("@browser-lifecycle @T19 reuses the battlefield print in both Meridian insp
   await field.getByRole("button", { name: "Inspect Field print" }).focus();
   const print = /size=png&face=0&preview=true&preview_width=976$/;
   const viewer = page.getByRole("region", { name: "Card viewer", exact: true });
+  await viewer.getByLabel("Card viewer contents").selectOption("both");
   const preview = page.getByTestId("hover-card-preview");
   for (const inspection of [viewer, preview]) {
     const art = inspection.locator(".inspector-art > img");
@@ -8388,6 +8391,7 @@ test("@browser-lifecycle @T35 shares current and printed rules, counters, stat s
   await anchor.focus();
   const hover = page.locator(".floating-card-preview[data-full-print]");
   const viewer = page.getByRole("region", { name: "Card viewer", exact: true });
+  await viewer.getByLabel("Card viewer contents").selectOption("both");
   for (const inspection of [hover, viewer]) {
     await expect(inspection.getByLabel("Current rules text")).toContainText("When this attacks, draw a card.");
     await expect(inspection.getByText("Current 5/6", { exact: true })).toBeVisible();
@@ -9881,15 +9885,15 @@ test("@browser-lifecycle @T08 lays out and inspects equipment and linked exile o
   expect(below!.y + below!.height).toBeGreaterThan(base!.y + base!.height + 5);
   const viewer = page.getByRole("region", { name: "Card viewer", exact: true });
   await page.mouse.move(right!.x + right!.width * .75, right!.y + right!.height * .5);
-  await expect(viewer.getByText("Nettlecyst", { exact: true })).toBeVisible();
+  await expect(viewer.locator("[data-related-kind][data-current]").getByText("Nettlecyst", { exact: true })).toBeVisible();
   await page.mouse.move(below!.x + below!.width * .5, below!.y + below!.height - 5);
-  await expect(viewer.getByText("Linked public card", { exact: true })).toBeVisible();
+  await expect(viewer.locator("[data-related-kind][data-current]").getByText("Linked public card", { exact: true })).toBeVisible();
   await fixture.publish(null, "active", [], [{ ...creature, linked_exile: [] }, { ...equip, at: "" }], [], [], {
     lib_n: 32, gy: [], ex: [{ ...revealed, n: "?", fd: 1 }, hidden],
   });
   await expect(side).toHaveCount(0);
   await expect(under).toHaveCount(0);
-  await expect(viewer.getByText("Linked public card", { exact: true })).toBeHidden();
+  await expect(viewer.locator("[data-related-kind][data-current]").getByText("Linked public card", { exact: true })).toBeHidden();
   await expect(battlefield.getByRole("button", { name: "Inspect Nettlecyst" })).toBeVisible();
 });
 
@@ -9912,6 +9916,7 @@ test("@browser-lifecycle @T35 reads a host, its attachments and linked exile tog
   await fixture.publish(null, "active", [], [creature, equipment, ...extras], [aura, cloak], [], zones);
   const host = page.getByTestId("own-battlefield").getByRole("button", { name: "Inspect Host creature" });
   const viewer = page.getByRole("region", { name: "Card viewer", exact: true });
+  await viewer.getByLabel("Card viewer contents").selectOption("both");
   await host.focus();
   const list = viewer.getByRole("region", { name: "Related cards" });
   await expect(list.getByText("Host creature", { exact: true })).toBeVisible();

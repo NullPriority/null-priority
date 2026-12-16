@@ -99,7 +99,7 @@ test("uses a live Codex grant to generate artwork for the saved card face", asyn
 
   await artwork.click();
   const panel = page.getByTestId("deck-artwork");
-  await panel.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
   const code = panel.getByLabel("Codex pairing code");
   const generate = panel.getByRole("button", { name: "Generate with Codex", exact: true });
   const retry = panel.getByRole("button", { name: "Retry with Codex", exact: true });
@@ -124,9 +124,9 @@ test("uses a live Codex grant to generate artwork for the saved card face", asyn
   await expect(ready).toBeVisible();
   await expect(retry).toHaveCount(0);
   granted = true;
-  await panel.getByRole("button", { name: "← Return to " + deckName, exact: true }).click();
+  await panel.getByRole("link", { name: deckName, exact: true }).click();
   await artwork.click();
-  await panel.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
   await retry.click();
   await expect(image).toBeVisible();
   await expect(retry).toBeEnabled();
@@ -136,9 +136,9 @@ test("uses a live Codex grant to generate artwork for the saved card face", asyn
   expect(context.pages()).toHaveLength(1);
 
   provider = "openai";
-  await panel.getByRole("button", { name: "← Return to " + deckName, exact: true }).click();
+  await panel.getByRole("link", { name: deckName, exact: true }).click();
   await artwork.click();
-  await panel.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
   await expect(panel.getByRole("button", { name: "Generate with API credits", exact: true })).toBeVisible();
   const apiRetry = panel.getByRole("button", { name: "Retry with API credits", exact: true });
   await expect(apiRetry).toBeVisible();
@@ -181,7 +181,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   const commanderRow = rows.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Artwork for " + canonical, exact: true }) });
   const mountainRow = rows.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Artwork for " + otherCard, exact: true }) });
   await expect(commanderArtwork).toHaveCount(0);
-  await expect(workspace.getByRole("link", { name: "Alternate artwork", exact: true })).toHaveCount(0);
+  await expect(workspace.getByRole("link", { name: "Artwork", exact: true })).toHaveCount(0);
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(commanderArtwork).toBeVisible();
   const listed = (await owned(page, "/api/v1/me/decks")).body.decks.find((row: { name: string }) => row.name === deckName);
@@ -200,7 +200,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   await expect(panel.getByRole("heading", { name: "Alternate artwork" })).toBeFocused();
   await expect(rail.getByRole("button", { name: "Select " + canonical, exact: true }))
     .toHaveAttribute("aria-pressed", "true");
-  await panel.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
   await expect(panel.getByLabel("Card", { exact: true })).toHaveCount(0);
   await panel.getByLabel("Alternate display name (optional)").fill(alternate);
   if (realPortrait) {
@@ -236,11 +236,11 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   }
   await panel.getByRole("button", { name: "Approve for face", exact: true }).click();
   await expect(panel.getByRole("button", { name: "Undo approval", exact: true })).toBeEnabled();
-  await panel.getByRole("button", { name: "← Return to " + deckName, exact: true }).click();
+  await panel.getByRole("link", { name: deckName, exact: true }).click();
   await expect(commanderRow.getByText("Approved artwork available")).toBeVisible();
   await expect(mountainRow.getByText("Approved artwork available")).toHaveCount(0);
   await commanderArtwork.click();
-  await panel.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
   await panel.getByRole("checkbox", { name: realPortrait ? "Include " + alternate + " · complete card" : "Include " + alternate, exact: true }).check();
   await panel.getByLabel("Artwork revision name").fill(artRevisionName);
   await panel.getByRole("button", { name: "Save artwork revision", exact: true }).click();
@@ -248,7 +248,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   const readSelection = async () => (await owned(page, savedRoute + "/artwork")).body.selected_revision;
   await expect.poll(readSelection).toMatch(/^[0-9a-f]{32}$/);
   const active = await readSelection();
-  await panel.getByRole("button", { name: "← Return to " + deckName, exact: true }).click();
+  await panel.getByRole("link", { name: deckName, exact: true }).click();
   await expect(commanderArtwork).toBeFocused();
   await expect(panel).toHaveCount(0);
   await expect(commanderRow.locator(".deck-editor-card-label").getByText(alternate, { exact: true })).toBeVisible();
@@ -267,17 +267,17 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   await printings.getByRole("button", { name: "Manage custom artwork" }).click();
   await expect(rail.getByRole("button", { name: "Select " + canonical, exact: true }))
     .toHaveAttribute("aria-pressed", "true");
-  await panel.getByRole("button", { name: "← Return to " + deckName, exact: true }).click();
+  await panel.getByRole("link", { name: deckName, exact: true }).click();
 
   await mountainArtwork.click();
   await expect(rail.getByRole("button", { name: "Select " + otherCard, exact: true }))
     .toHaveAttribute("aria-pressed", "true");
-  await panel.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
   await expect(panel.getByRole("region", { name: "Selected artwork" })).toHaveCount(0);
   await expect(portrait).toHaveCount(0);
-  await panel.getByRole("button", { name: "← Return to " + deckName, exact: true }).click();
+  await panel.getByRole("link", { name: deckName, exact: true }).click();
   await commanderArtwork.click();
-  await panel.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
   const selected = panel.getByRole("region", { name: "Selected artwork", exact: true });
   await expect(selected.getByRole("heading", { name: alternate, exact: true })).toBeVisible();
   await expect(selected.getByTestId("artwork-card-face")).toBeVisible();
@@ -285,7 +285,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   expect((await owned(page, savedRoute)).body.deck).toEqual(original.body.deck);
   if (realPortrait) {
     await selected.screenshot({ path: info.outputPath("selected-alt-desktop.png") });
-    await panel.getByRole("button", { name: "← Return to " + deckName, exact: true }).click();
+    await panel.getByRole("link", { name: deckName, exact: true }).click();
     await commanderRow.screenshot({ path: info.outputPath("saved-row-desktop.png") });
     await page.setViewportSize({ width: 390, height: 780 });
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -301,7 +301,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     expect(phoneRow).toEqual({ readable: true, actionBelow: true });
     await commanderRow.screenshot({ path: info.outputPath("saved-row-phone.png") });
     await commanderArtwork.click();
-    await panel.getByRole("button", { name: "Advanced tools", exact: true }).click();
+    await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
     await selected.screenshot({ path: info.outputPath("selected-alt-phone.png") });
     await page.setViewportSize(desktop);
   }
@@ -319,7 +319,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     const staleArtwork = stale.getByRole("button", { name: "Artwork for " + canonical, exact: true });
     await expect(staleArtwork).toBeVisible();
 
-    await panel.getByRole("button", { name: "← Return to " + deckName, exact: true }).click();
+    await panel.getByRole("link", { name: deckName, exact: true }).click();
     const activeImage = new RegExp("/artwork/revisions/" + active + "/faces/[^/]+/0/image$");
     let awaitingPreview = false;
     let releasePreview = () => {};
@@ -341,7 +341,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     }
     await expect(panel).toHaveCount(0);
     await expect(commanderArtwork).toHaveCount(0);
-    await expect(workspace.getByRole("link", { name: "Alternate artwork" })).toBeVisible();
+    await expect(workspace.getByRole("link", { name: "Artwork" })).toBeVisible();
     const carry = workspace.getByRole("checkbox", { name: /Carry selected artwork when saving this draft/ });
     await expect(carry).toBeVisible();
     await expect(carry).not.toBeChecked();
@@ -381,7 +381,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     await workspace.getByRole("link", { name: "Back to Your decks", exact: true }).click();
     await page.getByRole("complementary", { name: "Your decks" }).getByRole("link", { name: new RegExp(deckName) }).click();
     await commanderArtwork.click();
-    await panel.getByRole("button", { name: "Advanced tools", exact: true }).click();
+    await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
     await expect(selected.getByRole("heading", { name: alternate, exact: true })).toBeVisible();
     if (realPortrait) await selected.screenshot({ path: info.outputPath("carried-artwork-reopened.png") });
 
@@ -396,7 +396,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     await expect(staleArtwork).toHaveCount(0);
     expect(oldImageReads).toEqual([]);
 
-    await panel.getByRole("button", { name: "← Return to " + deckName, exact: true }).click();
+    await panel.getByRole("link", { name: deckName, exact: true }).click();
     await workspace.getByLabel("Tags", { exact: true }).fill("Carry test tag");
     await expect(carry).toBeVisible();
     await expect(carry).not.toBeChecked();
@@ -434,7 +434,7 @@ test("@browser-lifecycle cancels remaining deck artwork and resumes with the app
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(workspace.getByRole("link", { name: "Alternate artwork" })).toBeVisible();
+  await expect(workspace.getByRole("link", { name: "Artwork" })).toBeVisible();
 
   const saved = (await owned(page, "/api/v1/me/decks")).body.decks.find((row: { name: string }) => row.name === deckName);
   const path = "/api/v1/me/decks/" + saved.id + "/artwork";
@@ -514,8 +514,8 @@ test("@browser-lifecycle cancels remaining deck artwork and resumes with the app
   });
 
   const artwork = page.getByTestId("deck-artwork");
-  await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
-  await artwork.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await workspace.getByRole("link", { name: "Artwork", exact: true }).click();
+  await artwork.getByRole("button", { name: "Edit & publish", exact: true }).click();
   await artwork.getByLabel("Theme brief", { exact: true }).fill(theme);
   await artwork.getByRole("button", { name: "Save theme", exact: true }).click();
   const themed = artwork.getByRole("region", { name: "Themed deck artwork", exact: true });
@@ -531,8 +531,8 @@ test("@browser-lifecycle cancels remaining deck artwork and resumes with the app
   expect(commands).toEqual(["sample", "approve"]);
   requestLimit = 4;
   await page.goBack();
-  await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
-  await artwork.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await workspace.getByRole("link", { name: "Artwork", exact: true }).click();
+  await artwork.getByRole("button", { name: "Edit & publish", exact: true }).click();
   await generateBulk.click();
   await themed.getByRole("button", { name: "Cancel remaining artwork", exact: true }).click();
   await expect(themed.getByRole("status")).toHaveText("2 of 3 faces ready or kept · Cancelling");
@@ -543,7 +543,7 @@ test("@browser-lifecycle cancels remaining deck artwork and resumes with the app
   await expect(themed.getByRole("status")).toHaveText("2 of 3 faces ready or kept · Cancelled");
 
   await page.reload();
-  await artwork.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await artwork.getByRole("button", { name: "Edit & publish", exact: true }).click();
   await expect(themed.getByRole("status")).toHaveText("2 of 3 faces ready or kept · Cancelled");
   await themed.getByRole("button", { name: "Resume deck generation with API credits", exact: true }).click();
   await expect(themed.getByRole("status")).toHaveText("3 of 3 faces ready or kept");
@@ -572,8 +572,8 @@ test("@browser-lifecycle uses the theme example and revises the commander sample
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
   const panel = page.getByTestId("deck-artwork");
-  await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
-  await panel.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await workspace.getByRole("link", { name: "Artwork", exact: true }).click();
+  await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
   const themeSection = panel.getByRole("region", { name: "Deck artwork theme", exact: true });
   const themeInput = themeSection.getByRole("textbox", { name: "Theme brief", exact: true });
   await themeSection.getByText("Theme template and example", { exact: true }).click();
@@ -830,7 +830,7 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
   await page.reload();
   await page.getByRole("button", { name: "Artwork for " + commander, exact: true }).click();
   const panel = page.getByTestId("deck-artwork");
-  await panel.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
   const revision = panel.getByRole("region", { name: "Selected artwork", exact: true });
   await revision.getByText("Print, lettering and restoration tools", { exact: true }).click();
   await revision.getByRole("button", { name: "Edit crop and title" }).click();
@@ -1026,7 +1026,7 @@ test("revises the same complete-card draft with Codex before allowing approval",
 
   await art.click();
   const panel = page.getByTestId("deck-artwork");
-  await panel.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
   await panel.getByLabel("Image format", { exact: true }).selectOption("illustration");
   await expect(panel.getByRole("link", { name: "Browse the YGOPRODeck card database" })).toHaveAttribute("href", "https://ygoprodeck.com/card-database/?num=24&offset=0");
   const jpeg = await page.evaluate(() => {

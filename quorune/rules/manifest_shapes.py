@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from ..manifest import (
+    MANIFEST_AURA_VERSION, MANIFEST_AURA_RESULT, MANIFEST_AURA_CAPABILITY, is_manifest_aura,
     MANIFEST_ATTACHMENT_CAPABILITY, MANIFEST_ATTACHMENT_RESULT, MANIFEST_ATTACHMENT_VERSION,
     MANIFEST_CAPABILITY, MANIFEST_COUNTERS_CAPABILITY, MANIFEST_COUNTERS_FIELD, MANIFEST_COUNTERS_OPERATION,
     MANIFEST_DREAD_CAPABILITY, MANIFEST_HAND_CAPABILITY, MANIFEST_TOP_TWO_CAPABILITY, is_manifested,
@@ -34,6 +35,11 @@ def death_manifest_context(source, program, event, occurrence):
 
 
 def validate_manifest_instruction(effect, actor, *, resolved=False):
+    if MANIFEST_AURA_VERSION in effect:
+        if (type(effect[MANIFEST_AURA_VERSION]) is not int or effect != {
+                "op": "manifest_card", "player": actor, "mode": "top", MANIFEST_AURA_VERSION: 1}):
+            raise ValueError("Manifest Aura requires one top card and the original enchantment")
+        return True
     if effect.get("mode") == DEATH_COUNT:
         count = effect.get("count")
         if (effect != {**death_manifest_effect(), "player": actor, "count": count}
@@ -71,6 +77,10 @@ def validate_manifest_instruction(effect, actor, *, resolved=False):
 
 
 def manifest_result_payload_dependencies(effect):
+    if MANIFEST_AURA_RESULT in effect:
+        raise ValueError("Manifest Aura binding requires a committed entry")
+    if MANIFEST_AURA_VERSION in effect:
+        return _manifest_effect_capabilities(effect)
     if effect.get("op") == "manifest_card" and effect.get("mode") == DEATH_COUNT:
         validate_manifest_instruction(effect, "$controller")
         return DEATH_MANIFEST_REQUIREMENTS
@@ -108,6 +118,14 @@ def validate_manifest_result_envelope(program):
             return field in value or any(contains(child, field) for child in value.values())
         return isinstance(value, (tuple, list)) and any(contains(child, field) for child in value)
 
+    if contains((program.effects, program.handlers), MANIFEST_AURA_VERSION) and (
+        program.event != "permanent.enter.self" or program.active_zone != "battlefield"
+        or program.target_schema is not None or program.event_condition or len(program.effects) != 1
+        or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+        or MANIFEST_AURA_VERSION not in program.effects[0]
+        or not validate_manifest_instruction(program.effects[0], "$controller")
+    ):
+        raise ValueError("Manifest Aura requires a single self-entry trigger")
     if contains(program.effects, MANIFEST_ATTACHMENT_VERSION) and (
         program.event != "permanent.enter.self" or program.active_zone != "battlefield"
         or program.target_schema is not None or program.event_condition or len(program.effects) != 1
@@ -127,9 +145,11 @@ def validate_manifest_result_envelope(program):
 
 
 def manifested_attachment_is_current(cards, effect):
-    binding = effect[MANIFEST_ATTACHMENT_RESULT]
-    if (set(effect) != {"op", "attachment_kind", "source", "target", MANIFEST_ATTACHMENT_RESULT}
-            or effect.get("op") != "attach" or effect.get("attachment_kind") != "equipment"
+    aura = MANIFEST_AURA_RESULT in effect
+    key = MANIFEST_AURA_RESULT if aura else MANIFEST_ATTACHMENT_RESULT
+    binding = effect[key]
+    if (set(effect) != {"op", "attachment_kind", "source", "target", key}
+            or effect.get("op") != "attach" or effect.get("attachment_kind") != ("aura" if aura else "equipment")
             or not isinstance(binding, dict) or set(binding) != {"source", "target"}):
         raise ValueError("Manifest attachment requires both exact object incarnations")
     for role in ("source", "target"):
@@ -139,6 +159,7 @@ def manifested_attachment_is_current(cards, effect):
             raise ValueError("Manifest attachment incarnation is malformed")
     source, target = cards.get(effect["source"]), cards.get(effect["target"])
     return (source is not None and target is not None and source.zone == "battlefield"
+            and (not aura or is_manifest_aura(source))
             and not source.phased_out and not target.phased_out and is_manifested(target)
             and source.logical_object_id == binding["source"] and target.logical_object_id == binding["target"])
 
@@ -147,7 +168,7 @@ def _manifest_effect_capabilities(effect):
     attaches = validate_manifest_instruction(effect, "$controller")
     deps = {MANIFEST_CAPABILITY}
     if attaches:
-        deps.add(MANIFEST_ATTACHMENT_CAPABILITY)
+        deps.add(MANIFEST_AURA_CAPABILITY if MANIFEST_AURA_VERSION in effect else MANIFEST_ATTACHMENT_CAPABILITY)
     if effect["mode"] == "dread":
         deps.add(MANIFEST_DREAD_CAPABILITY)
     if effect["mode"] == "top_two":
@@ -183,7 +204,7 @@ def manifest_node_capabilities(*, effects, target_schema, mechanics):
     except (TypeError, ValueError, KeyError):
         return ()
     if len(effects) != 1 and deps & {MANIFEST_ATTACHMENT_CAPABILITY, MANIFEST_COUNTERS_CAPABILITY, MANIFEST_TOP_TWO_CAPABILITY,
-                                     MANIFEST_HAND_CAPABILITY}:
+                                     MANIFEST_HAND_CAPABILITY, MANIFEST_AURA_CAPABILITY}:
         return ()
     if 'cr-603-handling-triggered-abilities' in mechanics:
         deps.add('trigger.placement.apnap')

@@ -13,6 +13,8 @@ FIELD='sphinx_attack_mill_cast_v1'
 COUNT='sphinx_declared_attack_count'
 RECEIPTS='sphinx_committed_mill_receipts'
 OFFER='sphinx_milled_card_cast_offer'
+ANY_RECEIPT='@remaining-mill-receipts'
+REMAINING='sphinx_remaining_mill_owners'
 MECHANIC='sphinx-attack-committed-mill-free-cast'
 DEPENDENCIES=(CAPABILITY,'trigger.event.qualified_attack_batch','trigger.placement.apnap','zone.mill.fixed',
               'zone.mill.committed_public_cards','zone.change.destination_replacement')
@@ -90,6 +92,10 @@ class SphinxMillFollowup:
             saved.append({'player':result.player,'cards':identities})
             if identities:follow.append(FrozenMap({'op':OFFER,'player':item.controller,'owner':result.player,'stack':item.ref}))
         item.context[RECEIPTS]=saved
+        # Mill in APNAP order, but the resolving controller chooses spell order (608.2g).
+        if len(follow) > 1:
+            item.context[REMAINING] = [offer['owner'] for offer in follow]
+            follow = [FrozenMap({**follow[0], 'owner': ANY_RECEIPT})]
         return CommittedQuantityFollowup(tuple(follow))
 
 
@@ -126,6 +132,20 @@ def receipt_cards(host,item,actor,owner):
     return tuple(found)
 
 
+def _available_cards(host, item, actor, owner):
+    # Outstanding single-owner continuations keep their original scope.
+    if REMAINING not in item.context:
+        yield from receipt_cards(host, item, actor, owner)
+        return
+    remaining = item.context[REMAINING]
+    if (owner != ANY_RECEIPT or not isinstance(remaining, (tuple, list))
+            or not all(type(value) is str and value for value in remaining)
+            or len(set(remaining)) != len(remaining)):
+        raise GameRuleError("Invalid remaining Mill receipt set")
+    for player in remaining:
+        yield from receipt_cards(host, item, actor, player)
+
+
 def cast_pairs(host,*,item,actor,effect):
     from ..discover_model import discover_options_fingerprint
     from .casting.face_queries import offered_cast_methods
@@ -134,7 +154,7 @@ def cast_pairs(host,*,item,actor,effect):
             or effect['player']!=actor or item is None or effect['stack']!=item.ref):
         raise GameRuleError('Sphinx cast offer lost its original owner and stack')
     rows=[]
-    for card in receipt_cards(host,item,actor,effect['owner']):
+    for card in _available_cards(host,item,actor,effect['owner']):
         for method,face in offered_cast_methods(host,card):
             if method is not None:continue
             proposal=build_cast_offer(host,actor,card,face_name=face,resolving_payment='free',resolving_origin=card.zone)
@@ -199,6 +219,8 @@ def execute_cast(host,intent):
     card=host.state.cards[object_id]
     if card.zone!='stack' or card.logical_object_id==identity or card.controller!=intent.actor:
         raise GameRuleError('The selected milled card did not become its expected spell')
+    if REMAINING in item.context:
+        item.context[REMAINING] = [owner for owner in item.context[REMAINING] if owner != card.owner]
 
 
 def node_capabilities(effects,target_schema,mechanics):

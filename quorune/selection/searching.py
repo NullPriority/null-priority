@@ -10,7 +10,7 @@ from ..errors import GameRuleError
 from ..public_library_piles_model import is_public_search_split
 from ..life_state import LifeStateError, prepare_life_payment
 from ..model import CardInstance, StackItem
-from ..object_predicate import ObjectQueryError, ObjectQuerySpec
+from ..object_predicate import ObjectQuerySpec
 from ..object_query import object_query_result
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..replacement_effects import ReplacementChoiceRequired
@@ -36,8 +36,8 @@ from ..library_search_model import (
     TARGET_OPPONENT_EXILE_LIFE_SEARCH_VERSION,
     semantic_search_maximum as _semantic_search_maximum,
     TARGET_PLAYER_BASIC_LAND_SEARCH_VERSION,
-    counted_search_colorless_qualifier, decode_fixed_tapped_battlefield_search,
-    SEARCH_ALTERNATIVES, SEARCH_SUBTYPES, EMPTY_SHARED_COLOR_SEARCH_FIELD, EMPTY_SOURCE_POWER_SEARCH_FIELD, is_counted_library_search, is_subtype_graveyard_search,
+    decode_fixed_tapped_battlefield_search,
+    SEARCH_ALTERNATIVES, EMPTY_SHARED_COLOR_SEARCH_FIELD, EMPTY_SOURCE_POWER_SEARCH_FIELD, is_counted_library_search, is_subtype_graveyard_search,
     is_ordered_creature_graveyard_search,
 )
 from ..rules.library_search_rules import library_search_constraint, library_search_object_ids, semantic_search_public_minimum
@@ -45,7 +45,7 @@ from ..rules.affected_library_search_batch import (
     advance_exile_land_search, is_exile_land_search, verify_exile_land_search,
 )
 from ..rules.library_search_rules import untap_search_result_after_shuffle
-from .search_predicates import search_leaf_matches, validate_search_excluded_types
+from .search_predicates import search_characteristic_query, search_leaf_matches, validate_search_excluded_types
 from .search_resolution import SemanticSearchCompletionContext, begin_exile_land_search
 from .controlled_search import resolve_controlled_finds, search_control_payload
 from .search_result_reporting import log_semantic_search_result
@@ -67,6 +67,7 @@ from ..rules.dragon_graveyard_search_copy import (
 )
 from .different_name_search import validate_search_different_names
 from ..rules.shared_land_type_search import validate_shared_land_type_search
+from ..rules.paired_land_search import validate_paired_land_search
 from .fetch_search_entry import (
     FETCH_OPERATION_ID, finish_fetch_selection, is_fetch_search_entry_resume,
     requires_private_land_entry_choice, resume_fetch_search_entry,
@@ -483,34 +484,7 @@ class HiddenSearchOwnerMixin:
     def _search_characteristic_query(
         selector: Mapping[str, Any], zone: str, *, entry_x_search: bool = False,
     ) -> ObjectQuerySpec:
-        validate_search_excluded_types(selector, (zone,))
-        excluded_subtypes = selector.get("excluded_subtypes", ())
-        if excluded_subtypes and (
-            not entry_x_search or not isinstance(excluded_subtypes, (list, tuple)) or tuple(excluded_subtypes) != ("human",)
-        ):
-            raise GameRuleError("The negative subtype selector requires the exact self-entry search")
-        subtypes_any = selector.get("subtypes_any", ())
-        if (
-            not isinstance(subtypes_any, (list, tuple))
-            or any(type(value) is not str or value not in SEARCH_SUBTYPES for value in subtypes_any)
-        ):
-            raise GameRuleError("Semantic search selector subtype is outside the closed vocabulary")
-        try:
-            return ObjectQuerySpec(
-                zones=(zone,),
-                types_all=tuple(selector.get("types") or ()),
-                types_any=tuple(selector.get("types_any") or ()),
-                excluded_types=tuple(selector.get("excluded_types") or ()),
-                subtypes_all=tuple(selector.get("subtypes") or ()),
-                subtypes_any=tuple(selector.get("subtypes_any") or ()),
-                excluded_subtypes=tuple(excluded_subtypes),
-                supertypes_all=tuple(selector.get("supertypes") or ()),
-                colors_all=tuple(selector.get("colors") or ()),
-                colors_any=tuple(selector.get("colors_any") or ()),
-                colorless=counted_search_colorless_qualifier(selector),
-            )
-        except (ObjectQueryError, TypeError, ValueError) as exc:
-            raise GameRuleError("Malformed semantic search selector") from exc
+        return search_characteristic_query(selector, zone, entry_x_search=entry_x_search)
 
     @staticmethod
     def _search_leaf_matches(row, record, query: ObjectQuerySpec, selector: Mapping[str, Any]) -> bool:
@@ -611,11 +585,18 @@ class HiddenSearchOwnerMixin:
         from ..library_search_model import is_repeat_plains_search
         from ..rules.library_search_rules import require_repeat_plains_search_resolution
 
+        if "land_surplus_opponent" in effect:
+            from ..semantic_choices.land_surplus import require_resolution
+            require_resolution(self, item, effect)
         if is_repeat_plains_search(effect):
             try:
                 require_repeat_plains_search_resolution(self, item, effect)
             except (ValueError, TypeError, KeyError) as exc:
                 raise GameRuleError(str(exc)) from exc
+        from ..rules.all_player_basic_search import FIELD as collective_field, initial_instruction
+
+        if collective_field in effect:
+            effect = initial_instruction(self, item, effect)
         if begin_exile_land_search(self, item, effect, remaining=remaining,
                                    destination=destination, note=note, instruction_pointer=instruction_pointer):
             return
@@ -1005,6 +986,7 @@ class HiddenSearchOwnerMixin:
             selected_cards.append(card)
         validate_search_different_names(self, effect, selected_cards)
         validate_shared_land_type_search(self, effect, selected_cards)
+        validate_paired_land_search(self, effect, selected_cards)
         owner = ZoneTransitionOwner(self)
         if is_colorless_nonland_exile_search(effect):
             if not selected_cards:
@@ -1026,6 +1008,10 @@ class HiddenSearchOwnerMixin:
                 for card in moved:
                     grant_private_library_search_play(card, viewer=seat)
             return moved
+        if "land_surplus_opponent" in effect:
+            from ..search_allocation import move_difference_results
+            return move_difference_results(self, context, selected_cards, replacement_selections,
+                                           opponent=effect["land_surplus_opponent"])
         if effect.get('schema_version') == 5:
             from ..search_allocation import move_allocated_search_results
             return move_allocated_search_results(self, context, selected_cards, replacement_selections)

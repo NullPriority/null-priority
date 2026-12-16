@@ -49,3 +49,5 @@ def settle_fight_excess_red(host, events, target, actor):
     excess = sum(event.dealt_amount for event in hits) - min((lethal, *target.other_thresholds))
     if excess > 0:
         host._add_mana_to_pool(actor, {"R": excess})
+        from ..triggered_mana import queue_resolution_mana
+        queue_resolution_mana(host, actor, {"R": excess})

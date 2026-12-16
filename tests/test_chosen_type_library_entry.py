@@ -41,6 +41,7 @@ class ChosenTypeLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "bound-effect-program-cards.json",
             fixtures / "activation-result-views-cards.json",
             fixtures / "chosen-type-library-entry-cards.json",
+            fixtures / "precons-wave3-cards.json",
         ], database)
         cls.use_database(database, "Generic Bound Plains")
 
@@ -64,6 +65,51 @@ class ChosenTypeLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
 
     def choose_type(self, session, value, *, actor="A"):
         return session.act(f"pilot:{actor}", {"action_id": "choose", "creature_type": value})
+
+    def test_counted_entry(self):
+        for count, available in ((2, 3), (2, 1), (0, 1)):
+            with self.subTest(count=count, available=available):
+                session = self.session(701241000 + count + available)
+                spell = self.add(session.engine, "Kindred Summons", zone="hand")
+                self.assert_closed(session, spell)
+                for index in range(count):
+                    self.add(session.engine, "Grizzly Bears", ref=f"controlled-{index}")
+                self.add(session.engine, "Grizzly Bears", seat="B", ref="opposing")
+                self.add(session.engine, "Ornithopter", ref="other")
+                bears = [self.add(session.engine, "Grizzly Bears", zone="library", ref=f"bear-{index}")
+                         for index in range(available)]
+                self.add(session.engine, "Ornithopter", zone="library", ref="skip")
+                size = len(session.state.players["A"].zones["library"])
+                self.prepare(session, mana={"G": 2, "C": 5})
+                self.checkpoint(session)
+                self.cast(session, "A", spell)
+                self.assertEqual("semantic.choice", self.resolve(session).kind)
+                before = authoritative_state_hash(session.state)
+                self.assertFalse(self.choose_type(session, "Bear", actor="B").ok)
+                self.assertFalse(self.choose_type(session, "not-a-type").ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                session = self.replay(session, load=True)
+                self.assertTrue(self.choose_type(session, "Bear").ok)
+                for index, bear in enumerate(reversed(bears)):
+                    self.assertEqual("battlefield" if index < count else "library",
+                                     session.state.cards[bear.object_id].zone)
+                event = next(row for row in reversed(session.state.events) if row.code == "library.selection")
+                self.assertEqual(size if count > available else count + int(bool(count)), event.details["looked_count"])
+                self.assertTrue(any(row.code == "library.shuffle" for row in session.state.events))
+                self.replay(session, load=True)
+
+    def test_counted_authority(self):
+        self.assert_requires_capability("b488e75f-af9c-43e2-8aca-f269fa2c720e", CHOSEN_TYPE_LIBRARY_ENTRY_CAPABILITY)
+        card = self.db.lookup("Kindred Summons", fuzzy=False)
+        changed = replace(card, oracle_text=card.oracle_text.replace("you control", "opponents control"))
+        self.assertNotEqual("exact", compile_oracle_card(changed, capability_registry=self.registry,
+                                                       capability_profile=self.profile).status)
+
+    def test_counted_mutation(self):
+        from quorune.rules.chosen_type_library_entry import chosen_type_library_entry_intents as original
+        with patch("quorune.rules.chosen_type_library_entry.chosen_type_library_entry_intents",
+                   side_effect=lambda *a, **kw: original(*a, **{**kw, "stop_count": 1})):
+            self.assert_mutation_detected(type(self)("test_counted_entry"), failures=3)
 
     def test_paid_source_stays_departed_while_the_first_match_enters_before_shuffle(self):
         session = self.session(701240801)

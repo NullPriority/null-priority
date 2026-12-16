@@ -13,6 +13,7 @@ from .keyword_abilities import normalized_characteristic_keywords
 
 import copy
 from collections.abc import Mapping, Sequence
+from .trigger_conditions import condition_mentions_field as _condition_mentions_field
 from typing import Any, Protocol, TYPE_CHECKING
 
 from .ability_fragments import (
@@ -392,29 +393,6 @@ def _semantic_condition_actual(
     return context.get(field)
 
 
-def _condition_mentions_field(
-    condition: Mapping[str, Any] | None,
-    field: str,
-) -> bool:
-    if not isinstance(condition, Mapping):
-        return False
-    if condition.get("field") == field:
-        return True
-    for key in ("all", "any"):
-        values = condition.get(key)
-        if isinstance(values, Sequence) and not isinstance(values, (str, bytes)):
-            if any(
-                _condition_mentions_field(value, field)
-                for value in values
-                if isinstance(value, Mapping)
-            ):
-                return True
-    nested = condition.get("not")
-    return isinstance(nested, Mapping) and _condition_mentions_field(
-        nested, field
-    )
-
-
 def _echo_control_context(
     source: Any,
     event_condition: Mapping[str, Any] | None,
@@ -657,6 +635,9 @@ def semantic_event_matches(
         if (not {COVERAGE, DEPARTURE_DRAW_COVERAGE}.intersection(program.coverage)
                 and not uses_distinct_turn_graveyard_modes(program.target_schema)):
             return False
+    if self_event and event == "permanent.enter" and "combat.attack.reselect_recipient" in program.capability_dependencies:
+        if host.state.step != "declare_attackers":
+            return False
     if self_event and str(context.get("card") or "") != source.ref:
         return False
     trigger_controller = (
@@ -670,6 +651,10 @@ def semantic_event_matches(
     )
     if trigger_controller not in host.active_seats:
         return False
+    if event == "damage.dealt" and self_event:
+        from .rules.combat_return_search import FIELD, qualifies
+        if any(FIELD in effect for effect in program.effects) and not qualifies(host, context, trigger_controller):
+            return False
     if event_condition is not None:
         return semantic_event_condition_matches(
             host,
@@ -998,6 +983,15 @@ def _semantic_trigger_context(
             else {}
         ),
     }
+    if program.target_schema and "attack_limit" in program.target_schema:
+        from .rules.opponents_attacked import opponents_attacked, OpponentsAttacked
+        from .target_cardinality import bind_any_number_target_schema
+
+        schema = dict(program.target_schema)
+        OpponentsAttacked.from_dict(schema.pop("attack_limit"))
+        stack_context["target_schema_override"] = bind_any_number_target_schema(
+            schema, opponents_attacked(host.state, _trigger_controller(program, source, event, context)),
+        )
     from .rules.departure_counter_copy import (
         DEPARTURE_COUNTER_COPY_MECHANIC, DEPARTURE_COUNTERS, DEPARTURE_HAS_COUNTERS,
         DEPARTURE_MUTAGEN_CAPABILITY, DEPARTURE_PLUS_COUNT,
@@ -1029,6 +1023,8 @@ def _semantic_trigger_context(
     from .rules.linked_exile_activations import linked_exile_activation_trigger_context
 
     stack_context.update(linked_exile_activation_trigger_context(source, program))
+    from .triggered_mana import land_ability_origin
+    stack_context.update(land_ability_origin(host, source))
     from .rules.source_death_delayed_hand_return import capture_controlled_death_observer
     stack_context.update(capture_controlled_death_observer(source, program))
     from .effect_runtime.temporary_ability_bundle import printed_backup_source_context
@@ -1250,6 +1246,8 @@ def _new_semantic_trigger_item(host, *, source, program, event, context, active_
         stack_context.update(opponent_graveyard_trigger_context(program.target_schema,
             controller=_trigger_controller(program, source, event, context), seats=host.active_seats))
         stack_context.update(bind_departure_artifact_return_target(program, context))
+        from .rules.multikicker_entry_return import bind_entry
+        stack_context.update(bind_entry(program, context))
         from .rules.death_toughness_return import bind_death_toughness_target
 
         from .rules.lesser_mana_value_death_return import bind_target as bind_lesser_mana_value_death_target
@@ -1446,6 +1444,12 @@ def _event_source_reader(host, event, discovery_context, *, source_zones, source
         skip_plain_live_observer = can_skip_plain_live_observer
 
     def read_programs(source):
+        if (event == "card.draw.miracle_revealed" and source.ref == discovery_context.get("card")
+                and "miracle_opportunity" in discovery_context):
+            from .drawing.miracle_discovery import granted_trigger
+            program = granted_trigger(host, source, discovery_context)
+            if program is not None:
+                return source.zone, host._effective_card_data(source), [(program, None)]
         if source_characteristics is None and source_zones is None and (
             (event != "intrinsic_ability" and plain_hand_card_has_no_trigger_program(host, source))
             or _unrelated_copied_token_enter_observer(host, source, event, discovery_context)

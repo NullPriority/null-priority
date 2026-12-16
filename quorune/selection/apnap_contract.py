@@ -102,6 +102,14 @@ def greatest_power_sacrifice_players(host, effect, continuation):
                 or item.context.get("targets_revalidated") is not True):
             raise GameRuleError("Greatest-power sacrifice lost its revalidated affected player")
         return [spec.target_player]
+    if spec.selected:
+        from ..rules.commander_mode_pairs import dependencies
+        program = host.semantics.get(item.semantic_key)
+        if (program is None or not host.semantic_program_is_current_trusted(program)
+                or not dependencies(program.target_schema) or item.context.get("targets_revalidated") is not True
+                or set(spec.selected) != {s for s in item.targets if s in host.active_seats and s != item.controller}):
+            raise GameRuleError("Expected exactly the revalidated opponent set")
+        return [s for s in host.apnap_order() if s in spec.selected]
     if item.targets:
         raise GameRuleError("Greatest-power sacrifice requires its current resolving source")
     opponents = [seat for seat in host.apnap_order() if seat != item.controller]
@@ -255,6 +263,7 @@ def sacrifice_life_commit_fields(effect, state, *, actor, selected_refs):
         return {}
     try:
         sacrificing_player = None
+        recipient = None
         draw_after_life = ENTRY_SACRIFICE_POWER_DRAW_FIELD in effect
         draw_then_lose_life = ATTACK_SACRIFICE_STAT_FIELD in effect
         create_treasure = ENTRY_SACRIFICE_POWER_TREASURE_FIELD in effect
@@ -291,6 +300,7 @@ def sacrifice_life_commit_fields(effect, state, *, actor, selected_refs):
             player, state[GREATEST_POWER_SACRIFICE_INCARNATIONS][ref], characteristic,
             draw_after_life=draw_after_life, draw_then_lose_life=draw_then_lose_life,
             sacrificing_player=sacrificing_player, create_treasure=create_treasure,
+            create_soldiers=recipient == "soldiers",
         )
         return {GREATEST_POWER_SACRIFICE_LIFE_RESULT: result.to_dict()}
     except (KeyError, TypeError, ValueError) as exc:

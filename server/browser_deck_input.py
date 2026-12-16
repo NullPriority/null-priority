@@ -24,6 +24,7 @@ class DeckRequest(StrictModel):
     name: str = Field(min_length=1, max_length=100)
     commander: str = Field(default="", max_length=200)
     decklist: str = Field(default="", max_length=100_000)
+    review_import: bool = Field(default=False, strict=True)
     source_url: str | None = Field(default=None, max_length=500)
     saved_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     followed_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
@@ -53,7 +54,7 @@ class DeckRequest(StrictModel):
 
 def _browser_deck_input(
     loader: DeckLoader, store: ServerStore, guest_id: str, body: DeckRequest,
-    *, followed_deck: DeckDefinition | None = None,
+    *, followed_deck: DeckDefinition | None = None, refresh: bool = False,
 ) -> DeckDefinition:
     if body.followed_deck_id is not None:
         if followed_deck is None:
@@ -81,7 +82,7 @@ def _browser_deck_input(
         if not is_moxfield_source(body.source_url.strip()) and not public_deck_source(body.source_url):
             raise ValueError("Enter a public Moxfield, Archidekt, or TappedOut deck link")
         return loader.load(
-            body.source_url.strip(), commander=body.commander.strip() or None, deck_name=body.name.strip(),
+            body.source_url.strip(), commander=body.commander.strip() or None, deck_name=body.name.strip(), force_refresh=refresh,
         )
     else:
         deck = parse_deck_text(

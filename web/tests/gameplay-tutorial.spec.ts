@@ -108,7 +108,8 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await capture("upkeep");
     await expect(coach).toHaveAttribute("data-lesson-cue","A4");
     await expect(page.getByTestId("action-pass")).toHaveCount(0);
-    await expect(coach).toHaveAttribute("data-lesson-cue","A5",{timeout:35000});
+    // Duel starters skip the draw step entirely. Multiplayer still teaches the draw.
+    await expect(coach).toHaveAttribute("data-lesson-cue",players===2?"B1":"A5",{timeout:35000});
     await stage("land");
     await capture("land");
     const forest=hand("Forest");
@@ -267,6 +268,7 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await expect(page.locator(".game-shell")).toHaveAttribute("data-step","combat_damage");
     await expect(newlyControlled.locator("[data-power-toughness]")).toHaveText("4/1");
     await expect(newlyControlled.locator("[data-remaining-toughness]")).toHaveText("1");
+    await viewer.getByLabel("Card viewer contents").selectOption("both");
     await newlyControlled.focus();
     await expect(viewer.locator(".card-inspector-marked-damage")).toHaveText("−2 combat · B");
     await expect(viewer.locator(".inspector-print-damage")).toHaveText("2 damage");

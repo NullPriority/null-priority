@@ -411,6 +411,20 @@ fn published_caps<'py>(effect: &Value<'py>) -> PyResult<Value<'py>> {
             None,
         );
     }
+    if v.eq(22)? {
+        let price = decode(&desc, true)?;
+        if !exact_int(&wrapper_version, 2)?
+            || !price
+                .getattr("predicate")?
+                .getattr("controller")?
+                .eq(get(effect, "player")?)?
+        {
+            return Err(invalid(
+                "Mandatory creature sacrifice requires the resolving controller",
+            ));
+        }
+        return price.getattr("capabilities");
+    }
     let mandatory = v.eq(8)?;
     if !mandatory && !kind.eq("mana_discard")? {
         return tuple(py, &[]);

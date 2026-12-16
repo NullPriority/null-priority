@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 405 — Stack",
   "cases": [
     {
@@ -71,7 +71,7 @@
         "GameState.stack",
         "CommanderEngine._cast",
         "CommanderEngine._activate",
-        "CommanderEngine._place_semantic_trigger_items"
+        "quorune.trigger_processing.place_trigger_items"
       ],
       "executable_test_ids": [
         "tests.test_stack_rules.StackRuleTests.test_stack_is_last_in_first_out_and_replays_exactly",
@@ -131,7 +131,7 @@
     },
     {
       "rule_id": "405.4",
-      "rule_text_sha256": "ef51b2f08998c1c5de420e2cc5b7b9abf2674139b290f576edcd45e18ca4e092",
+      "rule_text_sha256": "63d8db2c845761b94d9549b80ab7fcca8fda3507b50222f8eec3f062e4a4403d",
       "classification": "behavioral",
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
@@ -234,7 +234,8 @@
         "CommanderEngine.apply_effect",
         "CommanderEngine._continue_resolution",
         "DelayedTrigger",
-        "CommanderEngine._queue_delayed_trigger"
+        "quorune.trigger_processing.TriggerProcessingOwner.materialize_delayed_trigger",
+        "quorune.trigger_processing.enqueue_trigger_batch"
       ],
       "executable_test_ids": [
         "tests.test_stack_rules.StackRuleTests.test_effect_and_state_action_execute_without_stack_objects",
@@ -264,8 +265,8 @@
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._effective_card_data",
-        "CommanderEngine._controller_has_oracle_text",
-        "continuous_effects.apply_continuous_effects"
+        "quorune.card_programs.runtime.collect_card_program_continuous_effects",
+        "quorune.continuous_effects.evaluate_continuous_effects"
       ],
       "executable_test_ids": [
         "tests.test_static_abilities.StaticAbilityRuleTests.test_battlefield_static_effect_stops_when_source_leaves",
@@ -400,7 +401,8 @@
       "implementation_components": [
         "CommanderEngine._stabilize",
         "state_based_actions.evaluate_state_based_actions",
-        "CommanderEngine._apply_state_action_batch"
+        "quorune.engine.CommanderEngine._stabilize",
+        "quorune.state_based_execution.commit_state_based_zone_and_attachment_changes"
       ],
       "executable_test_ids": [
         "tests.test_stack_rules.StackRuleTests.test_effect_and_state_action_execute_without_stack_objects",

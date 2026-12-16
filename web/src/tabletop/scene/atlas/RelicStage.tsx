@@ -1,10 +1,11 @@
+import {bothBanks,livingPlacement} from "./livingPlacement";
 import {ShoulderLife} from "./ShoulderLife";
 import { SanctuaryBanks } from "./SanctuaryBanks";
 import {buildSkyRelic} from "./SkyRelics";
 import {buildWaterRelic} from "./WaterRelics";
 import {buildCanopyRelic} from "./CanopyRelics";
 import type {PointLight} from "three";
-import {useLayoutEffect,useMemo,useRef} from "react";
+import {useCallback,useLayoutEffect,useMemo,useRef} from "react";
 import {useFrame,useThree} from "@react-three/fiber";
 import {Group,Mesh,Material,Texture} from "three";
 import type {World} from "../worlds";
@@ -71,20 +72,29 @@ export function RelicStage({world,layout,size,perspective,enabled}:Props){
     if(!item || size.width<680 || size.height<430)return;
     const [u,v]=item.anchor??[1468,667];
     const obstacles=obstructions(layout,size,perspective);
-    const unit=Math.min(size.width/1600,size.height/1000);
-    const radius=(item.radius??75)*unit;
-    // Reserve additional clearance above and to the right of the feet.
-    // Perspective pushes raised roof lines toward the outside of the lens.
-    for(const dy of [0,-96,105,-181,170,-296,-399]){
-      const x=Math.min(size.width-1.4*radius,u/1600*size.width);
-      const y=(v+dy)*size.height/1000;
-      if(y<1.1*radius||y+radius>size.height*.92)continue;
-      const q={x,y};
-      if(!clearOf({x:x+radius*.18,y:y-radius*.15},obstacles,radius))continue;
-      const floor=perspective?unprojectPoint(q,size,0):q;
-      return {x,y,radius,unit,base:screenToWorld(floor,size,.02)};
+    const bank=livingPlacement(layout,size,perspective,bothBanks(world));
+    if(bank)obstacles.push({x:bank.x-62*bank.unit,y:bank.y-bank.extent,width:124*bank.unit,height:2*bank.extent});
+    // Fit the instrument on the opposite bank when its usual perch is
+    // occupied. Keep the projected crown, base and hit area together.
+    if(bank && bothBanks(world))obstacles.push({x:size.width-bank.x-62*bank.unit,y:bank.y-bank.extent,width:124*bank.unit,height:2*bank.extent});
+    const river=layout.guides.find(g=>g.river);
+    if(river)obstacles.push({x:0,y:river.from.y-size.height*.085,width:size.width,height:size.height*.17});
+    for(const scale of [1,.79,.61,.48,.39]){
+      const unit=Math.min(size.width/1600,size.height/1000)*scale;
+      const radius=(item.radius??75)*unit;
+      const preferred=Math.min(size.width-1.4*radius,u/1600*size.width);
+      const edge=1.42*radius;
+      for(const x of [preferred,edge,size.width-edge]){
+        for(const dy of [0,-96,105,-181,170,-296,-399,275]){
+          const y=(v+dy)*size.height/1000;
+          if(y<1.28*radius||y+radius>size.height*.92)continue;
+          if(!clearOf({x,y:y-radius*.1},obstacles,1.15*radius))continue;
+          const floor=perspective?unprojectPoint({x,y},size,0):{x,y};
+          return {x,y,radius,unit,base:screenToWorld(floor,size,.02)};
+        }
+      }
     }
-  },[size,layout,perspective,item]);
+  },[size,layout,perspective,item,world]);
   useLayoutEffect(()=>{if(item)return()=>disposeRelic(item.root);},[item]);
   const time=useRef(0),started=useRef(-1),last=useRef(0),duration=useRef(0);
   const location=useRef(place);
@@ -93,6 +103,12 @@ export function RelicStage({world,layout,size,perspective,enabled}:Props){
   const drifting=useRef(false);
   const lamp=useRef<PointLight>(null);
   const basePower=world==="maple"?390:world==="grove"?1370:560;
+  const resetPose=useCallback(()=>{
+    started.current=-1;drifting.current=false;time.current=0;
+    delete canvas.dataset.relicIdle;delete canvas.dataset.relicActive;
+    item?.pose(0,0);
+    if(lamp.current)lamp.current.intensity=basePower*(location.current?.unit??1)**2;
+  },[canvas,item,basePower]);
   useLayoutEffect(()=>{
     location.current=place;
     if(!place||!item)return;
@@ -106,14 +122,7 @@ export function RelicStage({world,layout,size,perspective,enabled}:Props){
     if(!item)return;
     const field=canvas.closest("#meridian-battlefield");
     let lastGesture=-10000;
-    const stop=()=>{
-      started.current=-1;drifting.current=false;
-      delete canvas.dataset.relicIdle;
-      item.pose(0,0);time.current=0;
-      if(lamp.current)lamp.current.intensity=basePower*(location.current?.unit??1)**2;
-      delete canvas.dataset.relicActive;
-      invalidate();
-    };
+    const stop=()=>{resetPose();invalidate();};
     if(!enabled)stop();
     const begin=(kind:string)=>{
       if(!enabled||!location.current||owner.document.hidden||media.matches)return;
@@ -159,11 +168,17 @@ export function RelicStage({world,layout,size,perspective,enabled}:Props){
       started.current=-1;delete canvas.dataset.relicActive;delete canvas.dataset.relicIdle;
       drifting.current=false;
     };
-  },[canvas,item,enabled,media,owner,invalidate]);
+  },[canvas,item,enabled,media,owner,invalidate,resetPose]);
 
   useFrame(()=>{
     const drift=visit(false);
-    if(!item||media.matches||owner.document.hidden||!enabled)return;
+    if(!item||owner.document.hidden||!enabled)return;
+    // A preference change can be observed before its change event arrives.
+    // Retire the active pose on this last demand frame too.
+    if(media.matches){
+      if(started.current>=0||drifting.current)resetPose();
+      return;
+    }
     if(!location.current){
       if(drifting.current){delete canvas.dataset.relicIdle;drifting.current=false;}
       if(started.current>=0){delete canvas.dataset.relicActive;started.current=-1;}

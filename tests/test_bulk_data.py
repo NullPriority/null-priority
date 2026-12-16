@@ -344,5 +344,154 @@ class PlaytestCatalogPreflightTests(unittest.TestCase):
         self.assertIn("all_cards", result["errors"][0])
 
 
+class SourceUpdateTests(unittest.TestCase):
+    def setUp(self):
+        from scripts import update_sources
+        from quorune import bulk
+
+        self.owner = update_sources
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name) / "stage"
+        self.rows = {
+            key: dict(type=key, updated_at="2026-12-15T00:00:00Z",
+                      download_uri=f"https://data.scryfall.io/{key}.jsonl.gz")
+            for key in ("oracle_cards", "rulings", "all_cards")
+        }
+        self.requests = []
+        self.validators = {"ETag": "one"}
+
+        def discover():
+            payload = {"object": "list", "data": list(self.rows.values())}
+            return parse_bulk_manifest(payload), payload
+
+        def fake_download(item, directory, *, timeout, force):
+            def open_response(request, timeout):
+                self.requests.append(item.type)
+                record = dict(oracle_id="00000000-0000-4000-8000-000000000001",
+                              name="Cache Fixture", type_line="Artifact", layout="normal",
+                              legalities={"commander": "legal"})
+                data = (json.dumps(record) + "\n").encode() if item.type != "rulings" else b""
+                return _Response(gzip.compress(data))
+            return _download_bulk_item(item, directory, timeout=timeout, force=force, urlopen=open_response)
+
+        for target, name, value in (
+            (update_sources, "fetch_bulk_manifest", discover),
+            (update_sources, "locate_official_rules_txt", lambda: "https://media.wizards.com/test.txt"),
+            (update_sources, "rules_version", lambda url: self.validators.copy()),
+            (update_sources, "_download", lambda url: (b"fixture", url)),
+            (update_sources, "parse_comprehensive_rules", lambda *a, **k: {
+                "effective_date": "2099-01-01", "rules": [{"rule_id": "100", "text_sha256": "test"}]}),
+            (bulk, "_download_bulk_item", fake_download),
+            (update_sources, "_download_bulk_item", fake_download),
+        ):
+            mocked = patch.object(target, name, value)
+            mocked.start()
+            self.addCleanup(mocked.stop)
+
+    def test_migration_impact_follows_old_new_and_capability_edges(self):
+        def row(key, *parents):
+            return dict(rule_id=key, text_sha256=key, dependency_ids=list(parents))
+
+        old = dict(rules=[row("gone"), row("b", "gone"), row("c", "b"), row("x")])
+        new = dict(rules=[row("a"), row("b", "a"), row("c", "b"), row("x")])
+        cases = [dict(rule_id=r["rule_id"], reviewed=True, dependency_rule_ids=[]) for r in old["rules"]]
+        caps = [
+            dict(id="root", official_rules=["gone"], dependencies=[]),
+            dict(id="child", official_rules=["c"], dependencies=["other"]),
+            dict(id="other", official_rules=["x"], dependencies=["child"]),
+            dict(id="unused", official_rules=["x"], dependencies=[]),
+        ]
+        impact = self.owner.migration_impact(old, new, cases, caps)
+        self.assertEqual(["a", "b", "gone"], impact["direct_rules"])
+        self.assertEqual(["b"], impact["changed_dependencies"])
+        self.assertEqual(["c"], impact["dependent_reviews"])
+        self.assertEqual(["root"], impact["direct_capabilities"])
+        self.assertEqual(["child", "other"], impact["dependent_capabilities"])
+        self.assertEqual(impact, self.owner.migration_impact(old, new, cases[::-1], caps[::-1]))
+        self.assertEqual([], self.owner.migration_impact(old, old, cases, caps)["direct_rules"])
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            self.owner.migration_impact(old, new, cases + cases, caps)
+        with self.assertRaisesRegex(ValueError, "differs"):
+            self.owner.migration_impact(old, new, cases[:-1], caps)
+        with self.assertRaisesRegex(ValueError, "invalid capability"):
+            self.owner.migration_impact(old, new, cases, [dict(caps[0], dependencies=["unknown"])])
+
+
+    def test_profile_migration_separates_semantic_changes_from_source_binding(self):
+        def proposal(key, parents, caps):
+            return dict(rule_id=key, dependencies=parents, capabilities=caps, predicate="always",
+                        scope="inherited", rationale="fixture", review=None)
+
+        old = dict(source_sha256="approved", rules=[
+            dict(rule_id=k, text_sha256=k) for k in ("a", "b", "c", "d", "e")
+        ])
+        entries = [proposal("b", ["a"], []), proposal("c", ["b"], []),
+                   proposal("d", ["e"], ["provider"]), proposal("e", ["d"], [])]
+        entries[0]["review"] = "old digest"
+        decisions = dict(profile="commander_review", source_sha256="approved", entries=entries)
+        change = dict(direct_rules=["a"], dependent_rules=[], direct_capabilities=[],
+                      dependent_capabilities=["provider"])
+
+        def report(pin="next"):
+            return self.owner.profile_impact(old, pin, [{"id": "provider"}], decisions, change)
+
+        self.assertEqual(["b", "c", "d", "e"], report()["affected_proposals"])
+        self.assertEqual(["d"], report()["affected_bindings"])
+        self.assertEqual([], report("approved")["reviews_requiring_rebinding"])
+        change.update(direct_rules=[], dependent_capabilities=[])
+        self.assertEqual([], report()["affected_proposals"])
+        self.assertEqual(["b"], report()["reviews_requiring_rebinding"])
+        for bad in (["unknown"], ["provider", "provider"], "provider"):
+            entries[2]["capabilities"] = bad
+            with self.assertRaisesRegex(ValueError, "invalid profile capability"):
+                report()
+        entries[2]["capabilities"] = ["provider"]
+        entries[0]["dependencies"] = ["a", "a"]
+        with self.assertRaisesRegex(ValueError, "duplicate profile dependency"):
+            report()
+
+    def test_source_update_fetches_only_stale_inputs_and_repairs_damage(self):
+        self.assertIn("rules", self.owner.run(self.root)["pending"])
+        self.assertFalse(self.root.exists())
+        self.owner.run(self.root, update=True)
+        self.assertEqual(["oracle_cards", "rulings"], self.requests)
+        self.requests.clear()
+        receipt = self.root / "current.json"
+        before = receipt.read_bytes()
+        with patch.object(self.owner, "_download", side_effect=AssertionError("unneeded GET")):
+            self.assertEqual([], self.owner.run(self.root, update=True)["updated"])
+        self.assertEqual(before, receipt.read_bytes())
+        self.rows["rulings"]["updated_at"] = "2026-12-16T00:00:00Z"
+        self.assertEqual(["rulings", "database"], self.owner.run(self.root, update=True)["updated"])
+        self.assertEqual(["rulings"], self.requests)
+        self.requests.clear()
+        saved = json.loads(receipt.read_bytes())
+        (self.root / saved["database"]["file"]).write_bytes(b"damaged")
+        self.assertEqual(["database"], self.owner.run(self.root, update=True)["updated"])
+        self.assertEqual([], self.requests)
+        self.validators["ETag"] = "two"
+        self.assertEqual(["rules"], self.owner.run(self.root, update=True)["updated"])
+        self.assertEqual(["all_cards"], self.owner.run(self.root, update=True, printings=True)["updated"])
+        self.assertEqual(["all_cards"], self.requests)
+
+    def test_failed_or_older_update_keeps_last_verified_receipt(self):
+        self.owner.run(self.root, update=True)
+        receipt = self.root / "current.json"
+        before = receipt.read_bytes()
+        self.rows["rulings"]["updated_at"] = "2026-12-16T00:00:00Z"
+        with patch.object(self.owner, "build_discovered_database", side_effect=OSError("interrupted")):
+            with self.assertRaises(OSError):
+                self.owner.run(self.root, update=True)
+        self.assertEqual(before, receipt.read_bytes())
+        self.rows["rulings"]["updated_at"] = "2026-12-14T00:00:00Z"
+        with self.assertRaisesRegex(ValueError, "older"):
+            self.owner.run(self.root, update=True)
+        del self.rows["oracle_cards"]
+        with self.assertRaisesRegex(ValueError, "missing"):
+            self.owner.run(self.root, update=True)
+        self.assertEqual(before, receipt.read_bytes())
+
+
 if __name__ == "__main__":
     unittest.main()

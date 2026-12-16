@@ -1111,6 +1111,46 @@ class ContinuousEffectModelTests(unittest.TestCase):
                 },
             )
 
+    def test_other_officers_anthem_scope(self):
+        descriptor = fixed_power_toughness_anthem_handler(
+            "Other Officers you control get +1/+1."
+        )
+        self.assertIsNotNone(descriptor)
+        self.assertEqual("continuous-fixed-query-anthem-v2", descriptor[0])
+        self.assertIsNone(fixed_power_toughness_anthem_handler(
+            "Other Officelings you control get +1/+1."
+        ))
+        effect = FixedQueryPowerToughnessAnthemHandler().lower(
+            descriptor[1],
+            ContinuousEffectSourceContext(
+                source_object_id="source",
+                source_ref="A01",
+                source_controller="A",
+                source_timestamp=2,
+                component_id="anthem",
+            ),
+        )[0]
+        for ref, controller, subtype, expected in (
+            ("A02", "A", "Officer", (3, 4)),
+            ("A01", "A", "Officer", (2, 3)),
+            ("A03", "B", "Officer", (2, 3)),
+            ("A04", "A", "Soldier", (2, 3)),
+        ):
+            with self.subTest(ref=ref):
+                result = evaluate_continuous_effects(
+                    CharacteristicState(
+                        name="Crew",
+                        controller=controller,
+                        card_types={"Creature"},
+                        subtypes={subtype},
+                        power=2,
+                        toughness=3,
+                    ),
+                    (effect,),
+                    context={"ref": ref, "owner": "A"},
+                ).characteristics
+                self.assertEqual(expected, (result["power"], result["toughness"]))
+
     def test_static_set_recomputes_and_source_presence_is_required(self):
         descriptor = fixed_power_toughness_anthem_handler(
             "Other Dragon creatures you control get +3/+3."

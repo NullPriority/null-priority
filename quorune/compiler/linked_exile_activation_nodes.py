@@ -130,5 +130,22 @@ def compile_linked_exile_activation_faces(faces, *, material_line_for, capabilit
         if _SELF_STATIC in text:
             face = _compile_self_pair(face, material_line_for=material_line_for,
                                       capability_registry=capability_registry, capability_profile=capability_profile)
+        from ..hideaway_model import LINKED_SPELL_CAPABILITY, LINKED_SPELL_PAIR, LINKED_SPELL_TEMPLATE
+        from ..rules.hideaway_play import linked_spell_producer
+
+        if any(n.template_id == LINKED_SPELL_TEMPLATE and n.exact for n in face.nodes):
+            candidates = [n for n in face.nodes if n.exact and n.kind == "activated_ability"
+                          and linked_spell_producer(n, marked=False)]
+            if len(candidates) == 1:
+                producer, = candidates
+                gate = explicit_capabilities_gate(
+                    (*producer.capability_dependencies, LINKED_SPELL_CAPABILITY, "zone.exile.linked_ability_pair"),
+                    capability_registry=capability_registry, capability_profile=capability_profile,
+                )
+                if gate.closure and not gate.blockers:
+                    marked = replace(producer, effects=({**producer.effects[0], "spell_pair": LINKED_SPELL_PAIR},),
+                                     capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
+                                     capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint)
+                    face = replace(face, nodes=tuple(marked if n is producer else n for n in face.nodes))
         updated.append(face)
     return tuple(updated)

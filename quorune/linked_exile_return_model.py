@@ -38,6 +38,7 @@ CONDITIONAL_EXILE_CAST_VERSION = 20
 LINKED_FRONT_FACE_UP_RETURN_VERSION = 21
 OWNER_NEXT_END_STEP_VERSION = 22
 OWNER_FRONT_FACE_UP_RETURN_VERSION = 23
+OPPONENT_MONARCH_VERSION = 24
 OWNER_NEXT_END_STEP_TIMING = "owner_next_end_step"
 OWNER_NEXT_END_STEP_CAPABILITY = "zone.linked_exile_return.owner_next_end_step"
 OWNER_NEXT_END_STEP_TEMPLATE = "linked-owner-next-end-step-return-v1"
@@ -267,12 +268,14 @@ class LinkedExileReturnSpec:
             LINKED_TRANSFORMED_OWNER_RETURN_VERSION,
             LINKED_RETURN_SUBTYPE_COUNTER_VERSION,
             CONDITIONAL_EXILE_CAST_VERSION, LINKED_FRONT_FACE_UP_RETURN_VERSION, OWNER_NEXT_END_STEP_VERSION,
+            OPPONENT_MONARCH_VERSION,
             LINKED_BEHOLD_HAND_RETURN_VERSION, OWNER_FRONT_FACE_UP_RETURN_VERSION,
         }:
             raise ValueError("Unsupported linked exile/return schema")
         if type(self.transformed) is not bool:
             raise ValueError("Linked transformed entry must be a boolean")
         if self.timing not in {"immediate", "next_end_step", "controller_next_end_step", "next_combat",
+                               "opponent_monarch",
                                "source_departure", LINKED_ABILITY_TIMING, OWNER_NEXT_END_STEP_TIMING}:
             raise ValueError("Unsupported linked return timing")
         if type(self.announced_opponents) is not bool:
@@ -288,6 +291,10 @@ class LinkedExileReturnSpec:
             ):
                 raise ValueError("Private library exile requires the controller's next end step and own hand")
             version = CONTROLLER_LIBRARY_TOP_HAND_VERSION
+        elif self.timing == "opponent_monarch":
+            if self.controller != "owner" or self._has_return_riders_or_other_scopes():
+                raise ValueError("Monarch exile requires the unmodified owner return")
+            version = OPPONENT_MONARCH_VERSION
         elif self.timing == OWNER_NEXT_END_STEP_TIMING:
             if self.controller != "owner" or self._has_return_riders_or_other_scopes():
                 raise ValueError("The owner's next end step requires its exact ordinary owner return")

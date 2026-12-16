@@ -1,3 +1,8 @@
+import { ArtworkBatchReview } from "./ArtworkBatchReview";
+import { findArtworkPreset } from "./artworkCuratedRecipes";
+import { artworkGalleryImage } from "./artworkGalleryImages";
+import { studioPrintingSource } from "./ArtworkBaseSource";
+import { ArtworkRenderTime } from "./ArtworkRenderTime";
 import { useEffect, useState } from "react";
 import { request } from "./api";
 import type { ArtworkCard } from "./deckArtworkWorkspace";
@@ -276,13 +281,30 @@ export function ArtworkRecipeShelf({ library, brief, onUse, onIngredient, readPn
   </section>;
 }
 
-export function ArtworkDeckRun({ library, cards, recipe, name, onDraft }: {
+function groupContains(scope: Scope, card: ArtworkCard) {
+  if (scope === "all") return true;
+  return card.type_lines?.some(line => {
+    const words = line.split("—")[0].toLowerCase().split(/\s+/);
+    const token = words.includes("token") || card.boards?.includes("tokens");
+    const creature = words.includes("creature");
+    if (scope === "tokens") return token;
+    if (scope === "lands") return words.includes("land");
+    if (scope === "creatures") return creature && !token;
+    if (scope === "spells") return words.includes("instant") || words.includes("sorcery");
+    return !token && !creature && words.includes(scope === "artifacts" ? "artifact" : "enchantment");
+  });
+}
+
+export function ArtworkDeckRun({ library, cards, recipe, name, onDraft, onChooseTemplate }: {
+  onChooseTemplate: () => void;
   library: Library; cards: ArtworkCard[]; recipe: string; name: string;
   onDraft: (oracle: string, face: number, candidate: string) => void;
 }) {
   const [scope, setScope] = useState<Scope>("all");
   const [useSaved, setUseSaved] = useState(false);
   const { run, pending } = library;
+  const [reviewBatch, setReviewBatch] = useState(false);
+  const [filter, setFilter] = useState<RunFace["state"] | "">("");
   const skipped = run?.counts.skipped ?? 0;
   const total = Object.values(run?.counts ?? {}).reduce((sum, count) => sum + count, 0) - skipped;
   const ready = run?.counts.ready ?? 0;
@@ -291,9 +313,27 @@ export function ArtworkDeckRun({ library, cards, recipe, name, onDraft }: {
   const busy = Boolean(pending || run?.active || run?.stopping);
   const brief = useSaved || !recipe ? "" : recipe;
   const title = brief ? name : assignment?.name;
-  return <section className="workbench-box" aria-label="Deck-wide artwork run">
-    <h3>Deck-wide artwork run</h3>
-    <p>Generate a draft for each card in the group. Review and apply individual drafts when they’re ready.</p>
+  const example = title && findArtworkPreset(title);
+  const thumbnail = example && artworkGalleryImage(example.id);
+  const matches = cards.filter(card => groupContains(scope, card));
+  return <section className="workbench-box studio-batch" aria-label="Deck-wide artwork run">
+    {reviewBatch && <ArtworkBatchReview title="Generate group drafts?" scope={scopes[scope]}
+      items={matches.map(card => card.name)} disabled={busy || !(brief || assignment)}
+      detail={`${title} · Each eligible face may use a render. ${brief ? "This saves the template for this group." : "This uses the saved group template."} You'll review drafts before applying them.`}
+      action="Generate group drafts" onCancel={() => setReviewBatch(false)} onConfirm={() => {
+        setReviewBatch(false);
+        setFilter("");
+        void library.startDeckRun(scope, title || "Studio recipe", brief);
+      }} />}
+    <div className="studio-batch-setup">
+    {thumbnail && <img className="studio-example" src={thumbnail} alt={title + " template example"} />}
+    <div className="studio-batch-controls">
+    <h3>Generate artwork for a group</h3>
+    <p>Choose a card group, then review the scope before rendering.</p>
+    <div className="workbench-toolbar">
+      <strong>{title || "No template selected"}</strong>
+      <button className="quiet-button" type="button" onClick={onChooseTemplate}>{title ? "Change template" : "Choose template"}</button>
+    </div>
     <div className="workbench-toolbar">
       <label>Card group<select value={scope} disabled={busy} onChange={event => { setScope(event.currentTarget.value as Scope); setUseSaved(false); }}>
         {Object.entries(scopes).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
@@ -302,21 +342,39 @@ export function ArtworkDeckRun({ library, cards, recipe, name, onDraft }: {
         onChange={event => setUseSaved(event.currentTarget.checked)} /> Use saved group recipe</label>}
       {run?.active
         ? <button type="button" className="secondary-button" disabled={pending} onClick={() => void library.stop()}>Stop after current card</button>
-        : <button type="button" disabled={busy || !(brief || assignment)} onClick={() => void library.startDeckRun(scope, title || "Studio recipe", brief)}>
-          {run?.stopping ? "Stopping…" : "Generate deck drafts"}</button>}
+        : <button type="button" disabled={busy || !matches.length || !(brief || assignment)} onClick={() => setReviewBatch(true)}>
+          {run?.stopping ? "Stopping…" : "Review group"}</button>}
     </div>
-    {title ? <p>Recipe · {title}</p> : <p>Choose a template in the card workspace to start a run.</p>}
+
+    </div>
+    <div className="studio-batch-cards">
+      <h3>{scopes[scope]} · {matches.length}</h3>
+      <div>{matches.slice(0, 5).map(card => {
+        const src = studioPrintingSource(card.name, card.oracle, 0, card.printing, "small");
+        return src ? <img key={card.oracle} src={src} alt={card.name} title={card.name} /> : <small key={card.oracle}>{card.name}</small>;
+      })}</div>
+      {matches.length > 5 && <small>+ {matches.length - 5} more</small>}
+    </div>
+    </div>
     {library.problem && <p className="error-banner" role="alert">{library.problem}</p>}
     {run && <>
       {total > 0 && <label>{ready} of {total} ready{failed ? " · " + failed + " failed" : ""}<progress value={ready} max={total} /></label>}
       {skipped > 0 && <p role="status">{skipped} {skipped === 1 ? "face already uses" : "faces already use"} this recipe.</p>}
       {run.stopping && <p role="status">Finishing the current render. Remaining cards will stay queued.</p>}
+      <div className="workbench-toolbar" role="group" aria-label="Filter batch by status">
+        {([["", "All"], ["working", "Rendering"], ["waiting", "Queued"], ["ready", "Ready"], ["failed", "Failed"], ["skipped", "Skipped"]] as const)
+          .map(([key, label]) => <button key={key} type="button" className="secondary-button" aria-pressed={filter === key}
+            onClick={() => setFilter(key)}>{label} · {key ? run.counts[key] ?? 0 : total + skipped}</button>)}
+      </div>
+      {filter && !run.counts[filter] && <p role="status">No cards with this status.</p>}
       <ul className="workbench-render-list">
-        {run.faces?.map(row => {
+        {run.faces?.filter(row => !filter || row.state === filter).map(row => {
           const card = cards.find(item => item.oracle === row.oracle);
           return <li key={row.oracle + "/" + row.face}>
             <strong>{card?.faces[row.face] ?? "Card face"}</strong>
-            <span>{row.state === "working" ? "Rendering" : row.state === "ready" ? "Ready" : row.state === "failed" ? "Needs attention" : row.state === "skipped" ? "Already applied" : "Waiting"}</span>
+            <span>{row.state === "working"
+              ? <ArtworkRenderTime key={run.id} name={card?.faces[row.face] ?? "Card face"} />
+              : row.state === "ready" ? "Ready" : row.state === "failed" ? "Needs attention" : row.state === "skipped" ? "Already applied" : "Waiting"}</span>
             {row.candidate && row.state === "ready" && <button type="button" className="quiet-button"
               onClick={() => onDraft(row.oracle, row.face, row.candidate!)}>Review draft</button>}
           </li>;

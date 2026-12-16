@@ -158,10 +158,10 @@ def _trusted_https_url(url: str) -> str:
     )
 
 
-def _download(url: str, *, timeout: float = 30.0) -> tuple[bytes, str]:
+def _rules_response(url: str, *, timeout: float, method: str):
     url = _trusted_https_url(url)
     request = urllib.request.Request(
-        url,
+        url, method=method,
         headers={
             "Accept": "text/plain,text/html;q=0.9,*/*;q=0.1",
             "User-Agent": (
@@ -172,9 +172,7 @@ def _download(url: str, *, timeout: float = 30.0) -> tuple[bytes, str]:
     )
     try:
         opener = urllib.request.build_opener(_TrustedRedirectHandler())
-        with opener.open(request, timeout=timeout) as response:
-            final_url = _trusted_https_url(str(response.geturl()))
-            payload = response.read(12 * 1024 * 1024 + 1)
+        return opener.open(request, timeout=timeout)
     except (
         OSError,
         urllib.error.HTTPError,
@@ -183,6 +181,23 @@ def _download(url: str, *, timeout: float = 30.0) -> tuple[bytes, str]:
         raise RulesCorpusError(
             f"Unable to download official rules source {url}: {exc}"
         ) from exc
+
+
+def rules_version(url: str, *, timeout: float = 30.0) -> dict[str, str]:
+    """Check for same-URL revisions without downloading the document."""
+    with _rules_response(url, method="HEAD", timeout=timeout) as response:
+        _trusted_https_url(str(response.geturl()))
+        return {field: response.headers[field] for field in ("ETag", "Last-Modified")
+                if response.headers.get(field)}
+
+
+def _download(url: str, *, timeout: float = 30.0) -> tuple[bytes, str]:
+    try:
+        with _rules_response(url, method="GET", timeout=timeout) as response:
+            final_url = _trusted_https_url(str(response.geturl()))
+            payload = response.read(12 * 1024 * 1024 + 1)
+    except OSError as exc:
+        raise RulesCorpusError(f"Unable to read official rules source {url}: {exc}") from exc
     if len(payload) > 12 * 1024 * 1024:
         raise RulesCorpusError("Comprehensive Rules download is unexpectedly large")
     return payload, final_url
@@ -500,6 +515,16 @@ def _parse_glossary(
     return entries
 
 
+# Persisted program and contract identities survive section renumbering.
+# Actual citations below always use the current source's rule ID.
+_SECTION_MECHANIC_IDENTITIES = {
+    "class-cards": "cr-716-class-cards",
+    "station-cards": "cr-721-station-cards",
+    "the-monarch": "cr-725-the-monarch",
+    "the-initiative": "cr-726-the-initiative",
+}
+
+
 def _mechanic_index(rules: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     mechanics: list[dict[str, Any]] = []
     for rule in rules:
@@ -521,7 +546,9 @@ def _mechanic_index(rules: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
             str(heading).casefold(),
         ).strip("-")
         if kind == "rules_section":
-            mechanic_id = f"cr-{rule_id}-{mechanic_id}"
+            mechanic_id = _SECTION_MECHANIC_IDENTITIES.get(
+                mechanic_id, f"cr-{rule_id}-{mechanic_id}"
+            )
         mechanics.append(
             {
                 "mechanic_id": mechanic_id,

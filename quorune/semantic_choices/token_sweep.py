@@ -57,6 +57,8 @@ def prepare_token_sweep(effect, context):
 
         gift = data["schema_version"] == SWEEP_RESULT_VERSION
         followup = DestructionFollowup.owned_creature_return() if gift and data["return_one"] else None
+        if data["schema_version"] == 3:
+            followup = DestructionFollowup.zombie_return()
         return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
             auto_continue=AutoContinue(reason="finish the ordered destruction" if gift else "finish the committed token sweep",
                                       committed_effects_from_result=0 if followup is not None else None), preparation_intents=(DestroyPermanentSetIntent(

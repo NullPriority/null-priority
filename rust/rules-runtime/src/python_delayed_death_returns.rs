@@ -336,6 +336,30 @@ fn death_arrival_card_matches(row: &Bound<'_, PyAny>, card: &Bound<'_, PyAny>) -
         && !card.getattr("is_token")?.is_truthy()?)
 }
 
+/// Keep the physical arrival order of a merged permanent. A same-reference
+/// graveyard reentry, a token and a departed owner's card all miss the link.
+#[pyfunction]
+pub(crate) fn current_death_arrival_cards<'py>(
+    host: &Bound<'py, PyAny>,
+    arrivals: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyTuple>> {
+    let cards = host.getattr("state")?.getattr("cards")?;
+    let active = host.getattr("active_seats")?;
+    let mut current = Vec::new();
+    for row in arrivals.try_iter()? {
+        let row = row?;
+        let id = row.getattr("object_id")?;
+        let card = cards.call_method1("get", (&id,))?;
+        if death_arrival_card_matches(&row, &card)?
+            && card.getattr("object_id")?.eq(&id)?
+            && active.contains(row.getattr("owner")?)?
+        {
+            current.push(card);
+        }
+    }
+    PyTuple::new(host.py(), current)
+}
+
 #[pyfunction]
 fn decode_death_arrival_rows<'py>(
     value: &Bound<'py, PyAny>,

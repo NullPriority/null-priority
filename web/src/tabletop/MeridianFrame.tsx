@@ -46,7 +46,8 @@ import { OpponentHand } from "./OpponentHand";
 import { evolves, sleevesFor, stockSleeve, type Sleeve, type SleeveStyle } from "./sleeveArt";
 import { useLibraryHistory } from "./LibraryWitness";
 import { dropOutline } from "./handDrop";
-import { guideHeight, laneLabelHeight, layoutBoard, layoutPlayerBoard, layoutWatchBoard, perspectiveBounds, perspectivePoint, placementFace, type CardPlacement, type Rect, type SceneCard, type SceneSeat } from "./scene/boardLayout";
+import {crossTable} from "./scene/atlas/livingPlacement";
+import { guideHeight, laneLabelHeight, layoutBoard, mapPlayWidth, layoutPlayerBoard, layoutWatchBoard, perspectiveBounds, perspectivePoint, placementFace, type CardPlacement, type Rect, type SceneCard, type SceneSeat } from "./scene/boardLayout";
 import styles from "./meridianFrame.module.css";
 import "./boardGallery.css";
 import feedback from "./seatFeedback.module.css";
@@ -316,9 +317,9 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
           ? { ...card, tapped: true, attackPreview: true } : card) },
     }) : shown;
     if (compact && !watching) return layoutPlayerBoard(size, visible, present.local, visiblePages, perspective, handClearance, pair, navigation);
-    return layoutBoard(size, visible, present.local, visiblePages, perspective, ultrawide ? 2100 : undefined,
-      handClearance, 0, navigation);
-  }, [size, present, visiblePages, navigation, perspective, compact, ultrawide, opponent?.id, handClearance, pair, watching, followed, grid, combatGuide?.kind, combatSelection?.selected]);
+    return layoutBoard(size, visible, present.local, visiblePages, perspective, mapPlayWidth(size,ultrawide,!!world&&!flat),
+      handClearance, 0, navigation, !!world && crossTable(world) && !flat);
+  }, [world, flat, size, present, visiblePages, navigation, perspective, compact, ultrawide, opponent?.id, handClearance, pair, watching, followed, grid, combatGuide?.kind, combatSelection?.selected]);
   const survivors = useSeatReflow(settledLayout,animatedMotion,size,!flat && !captured && !preview && !compact);
   const stableLayout = useRemovalLayout(survivors, animatedMotion, !flat && !captured && !preview);
   const layout = useAttachmentPeek(stableLayout,field,hovered,choiceFocus,cardTargets,motionEnabled && !captured);

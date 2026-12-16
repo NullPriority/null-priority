@@ -24,6 +24,18 @@ def kicked_target_capabilities(*,effects,target_schema,mechanic_ids,cost_schema=
     groups={g['id']:g for g in binding['groups']};prefix=effects[:-1]
     if bool(prefix)!=bool(wrapper['prefix_mechanic_ids']) or not set((*wrapper['mechanic_ids'],*wrapper['prefix_mechanic_ids']))<=mechanics:return ()
     if target_roles(prefix) and ('target_0' not in groups or target_roles(prefix)!={'$target_group.target_0.0'}):return ()
+    from ..kicked_target_model import fixed_damage_projection
+    projected = fixed_damage_projection(children)
+    if projected is not children:
+        if (thaw_value(prefix) != [{'op':'destroy','card':'$target_group.target_0.0'}]
+                or set(groups) != {'target_0','target_1'}
+                or thaw_value(groups['target_0']['schema']) != {'count':1,'zones':['battlefield'],
+                    'categories':['permanent'],'types_any':['artifact','enchantment']}
+                or thaw_value(groups['target_1']['schema']) != {'count':1,'zones':['battlefield'],
+                    'categories':['permanent'],'types_any':['creature']}
+                or groups['target_1']['different_from_groups']):
+            return ()
+        children = projected
     requirements={KICKED_TARGET_CAPABILITY,'resolution.effect.public_condition','resolution.effect.fixed_cast_fact'}
     for branch,role,ids in [(prefix,'target_0',wrapper['prefix_mechanic_ids']),(children,'target_1',wrapper['mechanic_ids'])]:
         if not branch:continue

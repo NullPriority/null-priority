@@ -31,6 +31,9 @@ SAME_NAME_ANCHORED_DESTRUCTION_DEPENDENCIES = (
 )
 SOURCE_INCARNATION_EXCLUSION_FIELD = "source_incarnation_exclusion_version"
 SOURCE_INCARNATION_EXCLUDING_SET = AffectedPermanentSetSpec(query=ObjectQuerySpec(zones=("battlefield",)), exclude_source=True)
+OTHER_CREATURES_SET = AffectedPermanentSetSpec(
+    query=ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)), exclude_source=True
+)
 
 _rules = native.QualifiedDestruction
 

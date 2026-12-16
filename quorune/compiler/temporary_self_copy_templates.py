@@ -17,6 +17,13 @@ _TARGET_TYPES = "artifact, creature, enchantment, or land"
 def temporary_self_copy_template(text, *, source_name):
     if "becomes a copy of target" not in text.casefold():
         return None
+    if " ".join(text.split()).replace("’", "'").casefold() == (
+        "this land becomes a copy of target creature you control until end of turn, "
+        "except it isn't legendary and it's a robot artifact in addition to its other types."
+    ):
+        from ..rules.temporary_self_copy import controlled_robot_copy
+        effect, schema = controlled_robot_copy()
+        return "temporary-controlled-robot-copy-v1", (effect,), schema, ("cr-115-targets",)
     source = SourceReferenceSpec(source_name).regex_pattern
     match = re.fullmatch(
         rf"(?:{source}|{source_self_permanent_pattern()}) becomes a copy of target "

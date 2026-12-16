@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
 from datetime import datetime, timezone
 from hashlib import file_digest
 import json
@@ -17,49 +16,26 @@ if str(ROOT) not in sys.path:
 
 from quorune.bulk import (
     SCRYFALL_BULK_DATA_URL,
+    DATABASE_SOURCES,
+    compare_database_sources,
+    database_metadata,
+    source_timestamp,
     ScryfallBulkDataError,
     ScryfallBulkItem,
     fetch_bulk_manifest,
 )
 
 
-DATABASE_SOURCES = {"oracle_cards": "oracle", "rulings": "rulings"}
-
-
-def _aware_timestamp(value: str | None) -> datetime | None:
-    if not isinstance(value, str) or not value:
-        return None
-    try:
-        result = datetime.fromisoformat(value)
-    except ValueError:
-        return None
-    return result if result.utcoffset() is not None else None
-
-
-def _database_metadata(path: Path) -> dict[str, str]:
-    uri = path.resolve().as_uri() + "?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True)) as connection:
-        return dict(connection.execute("SELECT key, value FROM metadata"))
-
-
 def _check_database_sources(
     metadata: dict[str, str], items: dict[str, ScryfallBulkItem], errors: list[str]
 ) -> dict[str, dict]:
-    checks = {}
-    for bulk_type, prefix in DATABASE_SOURCES.items():
+    checks = compare_database_sources(metadata, items)
+    for bulk_type, check in checks.items():
         item = items[bulk_type]
-        expected = {"updated_at": item.updated_at, "download_uri": item.download_uri}
-        actual = {key: metadata.get(f"scryfall_{prefix}_{key}") for key in expected}
-        expected_time = _aware_timestamp(expected["updated_at"])
-        timestamp_matches = expected_time is not None and expected_time == _aware_timestamp(actual["updated_at"])
-        url_matches = actual["download_uri"] == expected["download_uri"]
-        checks[bulk_type] = {
-            "expected": expected, "actual": actual,
-            "timestamp_matches": timestamp_matches, "download_uri_matches": url_matches,
-        }
+        expected_time = source_timestamp(item.updated_at)
         if expected_time is None:
             errors.append(f"Scryfall returned an invalid {item.name} timestamp. Retry the bulk metadata check.")
-        elif not (timestamp_matches and url_matches):
+        elif not (check["timestamp_matches"] and check["download_uri_matches"]):
             errors.append(
                 f"The staged SQLite {item.name} provenance differs from Scryfall. Rebuild it from "
                 f"the current {item.name} export at {item.download_uri} and rerun the check."
@@ -77,7 +53,7 @@ def _check_print_archive(
         "expected_size_bytes": item.compressed_size, "expected_sha256": expected_sha256,
     }
     valid_size = item.compressed_size is not None and item.compressed_size > 0
-    if _aware_timestamp(item.updated_at) is None or not expected_name or not valid_size:
+    if source_timestamp(item.updated_at) is None or not expected_name or not valid_size:
         errors.append("Scryfall returned incomplete All Cards metadata. Retry the bulk metadata check.")
     try:
         size = path.stat().st_size
@@ -131,7 +107,7 @@ def verify_playtest_catalog(
         return report
 
     try:
-        metadata = _database_metadata(database)
+        metadata = database_metadata(database)
     except (OSError, sqlite3.Error) as exc:
         errors.append(f"Cannot read staged SQLite catalog {database}. Supply a managed Scryfall database. {exc}")
     else:

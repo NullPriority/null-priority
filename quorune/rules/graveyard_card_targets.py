@@ -708,6 +708,14 @@ def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechani
         validate_graveyard_cast_effect(effect)
         from ..targeted_graveyard_cast_model import OWNED_TRIGGER_CAST_FIELD, owned_trigger_cast_schema
 
+        if "per_opponent_cast" in effect:
+            from .opponent_graveyard_trigger_return import is_opponent_spell_schema
+            from ..targeted_graveyard_cast_model import OPPONENT_CAST_CAPABILITY
+
+            if not is_opponent_spell_schema(target_schema):
+                return ()
+            return (GRAVEYARD_CAST_CAPABILITY, OPPONENT_CAST_CAPABILITY,
+                    "target.set.one_per_player", "target.revalidate_resolution")
         if OWNED_TRIGGER_CAST_FIELD in effect:
             expected = owned_trigger_cast_schema(effect[OWNED_TRIGGER_CAST_FIELD])
             if (thaw_value(FrozenMap(target_schema)) != expected or type(target_schema.get("count")) is not int
@@ -752,6 +760,15 @@ def targeted_graveyard_cast_runtime_dependencies(program):
         return subtype_play
 
     effects = tuple(effect for effect in program.effects if effect.get("op") == GRAVEYARD_CAST_OPERATION)
+    from ..targeted_graveyard_cast_model import OPPONENT_CAST_CAPABILITY
+
+    if (OPPONENT_CAST_CAPABILITY in getattr(program, "capability_dependencies", ())
+            or contains_nested_key((program.effects, getattr(program, "handlers", ())), "per_opponent_cast")):
+        if (len(program.effects) != 1 or len(effects) != 1 or "per_opponent_cast" not in effects[0]
+                or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+                or program.event_condition is not None or program.cost_schema is not None
+                or program.handlers or program.trigger_limit is not None):
+            raise GraveyardCardTargetError("Opponent graveyard casts require an unmodified entry trigger")
     marked_paid = (FIRST_PAID_GRAVEYARD_CAST_CAPABILITY in getattr(program, "capability_dependencies", ())
                    or contains_nested_key((program.effects, getattr(program, "handlers", ())), FIRST_PAID_GRAVEYARD_CAST_FIELD))
     if marked_paid and (len(effects) != 1 or not first_paid_graveyard_cast(effects[0])):

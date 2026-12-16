@@ -1258,6 +1258,42 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
         self.assertEqual(5, defender.marked_damage)
 
 
+    def test_reversing_damage_order_mutant_changes_the_prevention_result(self):
+        from unittest.mock import patch
+        from quorune.replacement import ordering
+
+        engine = self.session(120461501).engine
+        _, defender, source = self.stage_sources(engine)
+        proposal = self.proposal(engine, source=source, target=defender)
+        with self.assertRaises(ReplacementChoiceRequired) as required:
+            prepare_damage_batch(engine, (proposal,))
+        choice = required.exception.pending.choice
+        self.assertEqual("B", choice.chooser)
+        prevention, = (option for option in choice.options if "fixed" in option)
+        multiplier, = (option for option in choice.options if "quantity" in option)
+        original = ordering.apply_batch_replacement
+        substitutions = []
+
+        def reverse(batch, effects, pending, selected, **kwargs):
+            if selected == prevention and multiplier in pending.choice.options:
+                substitutions.append((pending.choice.chooser, selected))
+                selected = multiplier
+            return original(batch, effects, pending, selected, **kwargs)
+
+        def prepare():
+            return prepare_damage_batch(engine, (proposal,), selections=(prevention,))
+
+        control = prepare()
+        with patch.object(ordering, "apply_batch_replacement", reverse):
+            mutant = prepare()
+        self.assertEqual([("B", prevention)], substitutions)
+        self.assertEqual(0, defender.marked_damage)
+        result = commit_prepared_damage_batch(engine, control)
+        self.assertEqual((4, 1), (result.events[0].dealt_amount, result.events[0].prevented_amount))
+        defender.marked_damage = 0
+        changed = commit_prepared_damage_batch(engine, mutant)
+        self.assertEqual((5, 1), (changed.events[0].dealt_amount, changed.events[0].prevented_amount))
+
     def test_static_prevention_applies_to_each_simultaneous_event(self):
         session = self.session(120461502)
         engine = session.engine

@@ -153,7 +153,14 @@ fn entry_copy<'py>(
 }
 
 fn resolving_spell_suspend_source(text: &str) -> Option<(&'static str, String)> {
-    const BODY_PREFIXES: [(&str, &str); 2] = [
+    const BODY_PREFIXES: [(&str, &str); 3] = [
+        (
+            "opponent_hand_red",
+            concat!(
+                "add {r} for each card in target opponent's hand. ",
+                "until end of turn, you don't lose this mana as steps and phases end. exile ",
+            ),
+        ),
         ("draw_two", "draw two cards. exile "),
         (
             "destroy_opponent_creature",

@@ -76,7 +76,8 @@ class OwnTurnCreatureArrivalNativeTests(InheritedNativeFixture, unittest.TestCas
         mill_fixture = folder / "mill.json"
         mill_fixture.write_text(json.dumps({**base, "cards": [mill], "rulings": []}), encoding="utf-8")
         path = folder / "own-turn-arrival.sqlite3"
-        build_fixture_database([standard, FIXTURES / "crawling-infestation-cards.json", mill_fixture], path)
+        build_fixture_database([standard, FIXTURES / "crawling-infestation-cards.json", mill_fixture,
+                                FIXTURES / "precons-wave4-cards.json"], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Own-turn arrivals", [

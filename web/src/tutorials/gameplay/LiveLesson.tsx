@@ -3,7 +3,7 @@ import type {LegalAction} from "../../generated/protocol";
 import type {ProjectedView} from "../../protocol";
 import {record} from "../../choices";
 import {ManaText} from "../../ManaText";
-import {complete} from "../TutorialHub";
+import {complete} from "../courseProgress";
 import {startPosition,preparePosition} from "../board/positions";
 import {instructions, type LessonCue} from "./guideText";
 import {Narration} from "../Narration";

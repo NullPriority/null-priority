@@ -251,6 +251,14 @@ def _represented_effect(
 
 
 def _validate_search_or_replacement_option(effect, actor, operation, query):
+    from ..rules.other_attacker_power import FIELD as BONUS_FIELD, validate_child
+
+    if BONUS_FIELD in effect:
+        try:
+            validate_child(effect)
+        except ValueError as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        return
     if operation == "search" and is_counted_library_search(effect):
         try:
             (SubtypeGraveyardSearchSpec if is_subtype_graveyard_search(effect) else FixedCountedLibrarySearchTemplate).from_effect(effect)
@@ -320,6 +328,10 @@ def _validated_effects(
 
     from ..rules.combat_opponent_count_draw_discard import uses_result, validate_bound_effect
 
+    from ..rules.graveyard_self_return import face_return
+    from ..rules.graveyard_self_return import graveyard_self_return_dependencies
+    if (len(effect.get("effects") or ()) == 1 and isinstance(effect["effects"][0], Mapping) and effect["effects"][0].get("entry_face") == "choose" and set(effect) == {"op", "player", "effects"} and effect["player"] == actor and effect["op"] == "offer_optional_effect" and dict(effect["effects"][0]) == face_return() and actor in query.active_seats):
+        return actor, (FrozenMap(face_return()),)
     if uses_result(effect):
         try:
             return actor, tuple(FrozenMap(child) for child in validate_bound_effect(effect, actor))
@@ -435,6 +447,11 @@ def _validated_effects(
         raise SemanticChoiceError(
             "Optional effect requires one represented instruction"
         )
+    from ..rules.linked_death_token_copy import LinkedDeathCopy
+
+    if len(values) == 1 and LinkedDeathCopy.is_stat_copy(values[0]):
+        return player, (FrozenMap(values[0]),)
+
     frozen: list[FrozenMap] = []
     for value in values:
         _represented_effect(value, actor=player, query=query)
@@ -678,15 +695,18 @@ class OptionalEffectHandler:
                 request=None, continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue("The original entry controller cannot lose life"),
             )
+        faces = len(effects) == 1 and effects[0].get("entry_face") == "choose"
+        if faces and context.actor != context.stack_controller:
+            raise SemanticChoiceError("The resolving controller chooses the entry face")
         prompt = "Reveal the top card of your library?" if cast_reveal else "Apply the optional effect?"
         if uses_opponent_creature_entry_loss(effect):
             prompt = f"Have {effects[0]['player']} lose 1 life?"
         return SemanticChoicePreparation(
             request=SemanticChoiceRequest(
-                prompt=prompt,
+                prompt="Return face up, face down, or leave in graveyard?" if faces else prompt,
                 choice=ScalarChoice(
                     field_name="choice",
-                    legal_values=("apply", "decline"),
+                    legal_values=("up", "down", "decline") if faces else ("apply", "decline"),
                 ),
                 public_context=FrozenMap(
                     {
@@ -739,6 +759,12 @@ class OptionalEffectHandler:
             query=query,
         )
         choice = response.get("choice")
+        if len(effects) == 1 and effects[0].get("entry_face") == "choose":
+            if actor != continuation.semantic_frame.controller or choice not in ("up", "down", "decline"):
+                raise SemanticChoiceError("Invalid graveyard return selection")
+            return SemanticChoiceCompletion(prepend_effects=(
+                () if choice == "decline" else (FrozenMap(dict(effects[0], entry_face=choice)),)
+            ))
         if type(choice) is not str or choice not in {"apply", "decline"}:
             raise SemanticChoiceError("Choose apply or decline")
         if uses_cycled_optional_prevention(continuation.effect):

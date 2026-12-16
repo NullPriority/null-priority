@@ -1,0 +1,213 @@
+/* Meridian uses a single deck directory and one contextual panel next to the list. */
+[data-meridian-lobby] .deck-library-workspace[data-focus="false"] {
+  grid-template-columns: clamp(16.5rem, 19vw, 21rem) minmax(0, 1fr);
+  gap: 1rem;
+}
+[data-meridian-lobby] .deck-rail-library-tabs,
+.deck-start-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .3rem;
+}
+[data-meridian-lobby] .deck-library-rail .deck-discover-rail {
+  align-self: stretch;
+  width: 100%;
+  container-type: normal;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  position: static;
+  border: 0;
+  padding: 0;
+  max-height: none;
+  box-shadow: none;
+  background: none;
+}
+[data-meridian-lobby] .deck-library-rail .deck-discover-rail header {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.deck-gallery-shortcut {
+  color: var(--accent);
+  font-size: .9rem;
+  padding-block: .6rem;
+  border-top: 1px solid var(--line);
+  text-underline-offset: .2rem;
+}
+[data-meridian-lobby] .deck-library-rail header a { font-size: .9rem; }
+[data-meridian-lobby] .deck-library-rail .deck-rail-library-tabs button,
+[data-meridian-lobby] .deck-start-options button,
+[data-meridian-lobby] .deck-inspector-tabs button {
+  min-width: 0;
+  min-height: 2.45rem;
+  padding: .45rem .25rem;
+  font-size: .85rem;
+  text-transform: none;
+  letter-spacing: 0;
+}
+[data-meridian-lobby] .deck-library-rail .deck-rail-library-tabs button[aria-pressed="true"],
+[data-meridian-lobby] .deck-start-options button[aria-pressed="true"],
+[data-meridian-lobby] .deck-inspector-tabs button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+[data-meridian-lobby] .deck-rail-filters :is(input, select) { font-size: .9rem; min-height: 2.4rem; }
+[data-meridian-lobby] .deck-workspace[data-starting] { width: min(100%, 47rem); justify-self: center; }
+[data-meridian-lobby] .deck-workspace .deck-new-name { display: grid; gap: .3rem; }
+[data-meridian-lobby] .deck-workspace .deck-new-name + .deck-properties .deck-workspace-name-settings {
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr));
+}
+[data-meridian-lobby] .deck-workspace .deck-new-name + .deck-properties .deck-workspace-name-settings > * {
+  grid-column: auto;
+  grid-row: auto;
+}
+[data-meridian-lobby] .deck-workspace .deck-new-name + .deck-properties .deck-workspace-name-settings > :is(.deck-workspace-creator-note, .deck-workspace-visibility-desc) {
+  grid-column: 1 / -1;
+}
+[data-meridian-lobby] .deck-properties summary { min-height: 2.3rem; padding-block: .45rem; }
+[data-meridian-lobby] .deck-workspace .workspace-actions { justify-content: start; }
+[data-meridian-lobby] .deck-workspace[data-starting] .deck-workspace-transfer { padding: 0; background: none; border: 0; gap: .8rem; }
+[data-meridian-lobby] .deck-workspace .deck-workspace-sharing small { color: var(--muted); }
+[data-meridian-lobby] .deck-workspace .deck-workspace-content[data-overview="false"] { grid-template-columns: minmax(0, 1fr); }
+[data-meridian-lobby] .deck-workspace .deck-workspace-content .deck-editor-body {
+  grid-template-columns: minmax(0, 1fr) clamp(17rem, 33%, 24rem);
+  align-items: start;
+}
+.deck-inspector-tabs { display: flex; gap: .25rem; margin-inline-start: auto; }
+[data-meridian-lobby] .deck-inspector-tabs button { padding-inline: .7rem; }
+.deck-back-to-list { display: none; }
+[data-meridian-lobby] .deck-workspace .deck-workspace-overview :is(small, p, li, dt) { font-size: .85rem; }
+[data-meridian-lobby] .deck-workspace .deck-editor-body > * { min-width: 0; scroll-margin-top: 4rem; }
+[data-meridian-lobby] .deck-workspace .deck-editor-body .deck-entry-editor:focus-visible { outline: 2px solid var(--accent); }
+@media (max-width: 68rem) {
+  [data-meridian-lobby] .deck-library-workspace[data-focus="false"] { grid-template-columns: minmax(0, 1fr); }
+  [data-meridian-lobby] .deck-library-workspace[data-pane="discover"] .deck-library-rail { display:flex; }
+  [data-meridian-lobby] .deck-library-workspace[data-pane="library"] .deck-discover-rail { display:flex; }
+  [data-meridian-lobby] .deck-library-workspace[data-focus="true"] > .deck-library-rail { display:none; }
+  [data-meridian-lobby] .deck-library-workspace[data-focus="false"] .deck-focus-control { display:none; }
+  [data-meridian-lobby] .deck-library-rail .deck-rail-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); }
+}
+@media (max-width: 48rem) {
+  [data-meridian-lobby] .deck-workspace .deck-workspace-content .deck-editor-body { grid-template-columns: minmax(0, 1fr); }
+  [data-meridian-lobby] .deck-library-workspace .deck-back-to-list { display: block; justify-self: start; }
+  [data-meridian-lobby] .deck-library-workspace :is(.deck-rail-library-tabs, .deck-start-options, .deck-inspector-tabs, .workspace-actions, .deck-workspace-mobile-navigation, .deck-workspace-view) button { min-height: 44px; }
+  [data-meridian-lobby] .deck-library-workspace :is(input, textarea, select) { font-size: 1rem; }
+  .deck-inspector-tabs { margin-inline-start: 0; }
+}
+
+.deck-distribution > summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: .9rem;
+  font-weight: 600;
+  padding-block: .45rem;
+}
+.deck-distribution[open] > summary { margin-bottom: .4rem; }
+@media (max-width: 68rem) {
+  [data-meridian-lobby] .deck-workspace-library-link { display: none; }
+}
+@media (max-width: 48rem) {
+  [data-meridian-lobby] .deck-workspace .deck-workspace-header,
+  [data-meridian-lobby] .deck-library-workspace .deck-workspace { gap: .45rem; }
+  [data-meridian-lobby] .deck-workspace .deck-workspace-header { padding-bottom: .5rem; }
+}
+
+/* Browse collections at full width. The same library becomes an optional rail while editing. */
+[data-meridian-lobby] .deck-directory {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-meridian-lobby] .deck-directory .deck-rail {
+  position: static;
+  max-block-size: none;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  gap: 1rem;
+}
+[data-meridian-lobby] .deck-directory .deck-rail-scroll { overflow: visible; }
+[data-meridian-lobby] .deck-directory .deck-library-rail > header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .85rem;
+  align-items: center;
+}
+[data-meridian-lobby] .deck-directory .deck-gallery-shortcut { border: 0; }
+[data-meridian-lobby] .deck-directory .deck-library-rail .deck-create {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  border-radius: .55rem;
+  background: var(--accent);
+  color: var(--accent-ink);
+  padding: .5rem 1rem;
+  text-decoration: none;
+  font-weight: 700;
+}
+[data-meridian-lobby] .deck-directory .deck-library-rail .deck-create:hover { background: var(--accent-strong); }
+[data-meridian-lobby] .deck-directory .deck-rail-library-tabs { max-width: 31rem; gap: .45rem; }
+[data-meridian-lobby] .deck-directory .deck-rail-library-tabs button { min-height: 44px; font-size: .95rem; }
+[data-meridian-lobby] .deck-directory .deck-rail-library-tabs span { margin-left: .4rem; font-variant-numeric: tabular-nums; }
+[data-meridian-lobby] .deck-directory .deck-rail-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  align-items: end;
+  max-width: 80rem;
+}
+[data-meridian-lobby] .deck-directory .deck-rail-filters > label { flex: 1 1 11rem; }
+[data-meridian-lobby] .deck-directory .deck-rail-filters > .deck-rail-search { flex: 2 1 18rem; }
+[data-meridian-lobby] .deck-directory .deck-rail-list {
+  display: grid;
+  gap: .9rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem),1fr));
+}
+[data-meridian-lobby] .deck-directory .deck-rail-tile {
+  height: 100%;
+  min-height: 13rem;
+  padding: 1rem;
+  gap: 2rem;
+  border-radius: .85rem;
+}
+[data-meridian-lobby] .deck-directory .deck-rail-tile::before {
+  background: linear-gradient(180deg,#08131738 5%, #08131728 22%, #081317ce 72%, #081317f7 100%);
+}
+[data-meridian-lobby] .deck-directory .deck-rail-tile:hover { border-color: var(--accent); }
+[data-meridian-lobby] .deck-directory .deck-rail-tile-copy strong { font-size: 1.2rem; line-height: 1.35; }
+[data-meridian-lobby] .deck-directory .deck-rail-tile-copy span { font-size: .85rem; color: var(--ink); }
+[data-meridian-lobby] .deck-directory .deck-rail-tile-copy .deck-rail-bracket { color: var(--accent); }
+.deck-tile-meta { display: flex; justify-content: space-between; align-self: start; }
+.deck-tile-meta span { font-size: .8rem; border-radius: .4rem; padding: .3rem .55rem; background: #0a181deb; }
+.deck-breadcrumb, .deck-empty-actions { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; }
+.deck-empty-actions { margin-top: 1rem; }
+.deck-breadcrumb { color: var(--muted); font-size: .9rem; }
+.deck-breadcrumb a { color: var(--accent); text-underline-offset: .18em; }
+.deck-breadcrumb button { display: inline-flex; gap: .5rem; align-items: center; font-size: .85rem; }
+.deck-inline-style { min-width: 0; }
+.deck-inline-style summary { cursor: pointer; padding-block: .45rem; font-weight: 650; color: var(--accent); }
+.deck-inline-style[open] > summary { margin-bottom: .55rem; }
+[data-meridian-lobby] .deck-library-workspace .deck-workspace-header:has(.deck-inline-style) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55rem 1rem;
+}
+[data-meridian-lobby] .deck-library-workspace .deck-workspace-header > :is(.deck-workspace-heading, details[open]) { flex-basis: 100%; min-inline-size: 0; }
+[data-meridian-lobby] .deck-library-workspace .deck-workspace-header .workspace-actions { margin-inline-start: auto; }
+@media (max-width: 68rem) {
+  [data-meridian-lobby] .deck-breadcrumb button { display: none; }
+  [data-meridian-lobby] .deck-directory .deck-library-rail { display: flex; }
+}
+@media (max-width: 38rem) {
+  [data-meridian-lobby] .deck-directory .deck-library-rail > header { justify-content: space-between; gap: .35rem; }
+  [data-meridian-lobby] .deck-directory .deck-rail-library-tabs button { font-size: .84rem; }
+  [data-meridian-lobby] .deck-directory .deck-rail-filters > label { flex: 1 1 7rem; }
+  [data-meridian-lobby] .deck-directory .deck-rail-filters > .deck-rail-search { flex-basis: 100%; }
+  [data-meridian-lobby] .deck-directory .deck-rail-tile { min-height: 11rem; }
+  [data-meridian-lobby] .deck-library-workspace .deck-workspace-header .workspace-actions { width: 100%; }
+}

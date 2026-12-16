@@ -5,6 +5,44 @@ use pyo3::types::{PyBool, PyInt, PyModule};
 
 use crate::python_scalar_bridge::{Value, get, map};
 
+#[pyfunction]
+fn native_cast_x_nonland_clause(text: &str) -> bool {
+    text == concat!(
+        "reveal the top X cards of your library. You may put a nonland permanent card with mana value ",
+        "X or less from among them onto the battlefield. Then shuffle the rest into your library."
+    )
+}
+
+#[pyfunction]
+fn native_cast_x_nonland_eligible(types: Vec<String>, mana_value: f64, x: u64) -> bool {
+    mana_value <= x as f64
+        && !types.iter().any(|t| t == "land")
+        && types.iter().any(|t| {
+            matches!(
+                t.as_str(),
+                "artifact" | "battle" | "creature" | "enchantment" | "planeswalker"
+            )
+        })
+}
+
+#[test]
+fn nonland_prefix_excludes_land_creatures_and_expensive_cards() {
+    assert!(native_cast_x_nonland_eligible(vec!["battle".into()], 2., 2));
+    assert!(!native_cast_x_nonland_eligible(
+        vec!["creature".into(), "land".into()],
+        0.,
+        2
+    ));
+    assert!(!native_cast_x_nonland_eligible(
+        vec!["artifact".into()],
+        3.,
+        2
+    ));
+    assert!(!native_cast_x_nonland_clause(
+        "reveal the top X cards of your library."
+    ));
+}
+
 fn matches_nonzero_mana(mana: &Value<'_>, expected: Vec<(String, i64)>) -> PyResult<bool> {
     if !map(mana)? {
         return Ok(false);
@@ -344,6 +382,8 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         native_red_green_mana_token_outputs,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(native_cast_x_nonland_clause, module)?)?;
+    module.add_function(wrap_pyfunction!(native_cast_x_nonland_eligible, module)?)?;
     module.add_function(wrap_pyfunction!(native_reveal_until_count, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_reveal_until_creatures_clause,

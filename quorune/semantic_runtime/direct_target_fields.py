@@ -35,6 +35,9 @@ _MUTATING_TARGET_FIELDS = {
 
 def bound_mutation_target_overrides(host, effect, item, resolve_reference):
     """Omit mutations of a bound incarnation lost during earlier instructions."""
+    if effect.get("op") == "choose_option" and "reselect_attack" in effect:
+        return ({"reselect_attack": None}
+                if _bound_target_departed(host, effect["reselect_attack"], item, resolve_reference) else {})
     if effect.get("op") == PERMANENT_CONTROL_EXCHANGE_OPERATION:
         if any(_bound_target_departed(host, effect.get(role), item, resolve_reference) for role in ("left", "right")):
             return {"left": None, "right": None}

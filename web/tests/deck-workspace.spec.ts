@@ -758,8 +758,8 @@ test("@browser-lifecycle explicitly shares and revokes selected artwork on one p
   expect(deck.public).toBe(true);
   const publicPath = "/api/v1/public/decks/" + deck.id + "/artwork";
   const panel = page.getByTestId("deck-artwork");
-  await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
-  await panel.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await workspace.getByRole("link", { name: "Artwork", exact: true }).click();
+  await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
   await panel.getByLabel("Image format").selectOption("illustration");
   await panel.getByLabel("Original image", { exact: true }).setInputFiles({
     name: "original.png", mimeType: "image/png", buffer: Buffer.from(
@@ -820,19 +820,21 @@ test("@browser-lifecycle explicitly shares and revokes selected artwork on one p
     await share.click();
     await expect(revoke).toBeVisible();
     await page.goBack();
+    await workspace.locator(".deck-properties:not([open]) summary").click();
     await listed.uncheck();
     await saveButton.click();
     await expect(workspace).toHaveAttribute("aria-busy", "false");
-    await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
-    await panel.getByRole("button", { name: "Advanced tools", exact: true }).click();
+    await workspace.getByRole("link", { name: "Artwork", exact: true }).click();
+    await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
     await expect(sharing).toContainText("Make this saved revision public to share the selected artwork.");
     expect((await visitor.request.get(publicPath)).status()).toBe(404);
     await page.goBack();
+    await workspace.locator(".deck-properties:not([open]) summary").click();
     await listed.check();
     await saveButton.click();
     await expect(workspace).toHaveAttribute("aria-busy", "false");
-    await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
-    await panel.getByRole("button", { name: "Advanced tools", exact: true }).click();
+    await workspace.getByRole("link", { name: "Artwork", exact: true }).click();
+    await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
     await expect(share).toBeVisible();
     expect(await (await visitor.request.get(publicPath)).json()).toEqual({ faces: [] });
   } finally {
@@ -901,8 +903,8 @@ test("@browser-lifecycle reviews and saves a complete portrait artwork card", as
   await workspace.getByRole("searchbox", { name: "Find a card" }).fill("Krenko, Tin Street Kingpin");
   await workspace.getByRole("button", { name: "Add Krenko, Tin Street Kingpin to Mainboard", exact: true }).click();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
-  await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
-  await artwork.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await workspace.getByRole("link", { name: "Artwork", exact: true }).click();
+  await artwork.getByRole("button", { name: "Edit & publish", exact: true }).click();
 
   const sample = process.env.QUORUNE_ARTWORK_PROOF_SAMPLE;
   // Public CI creates a tiny original illustration locally; visual QA can supply a larger one.
@@ -954,12 +956,13 @@ test("@browser-lifecycle reviews and saves a complete portrait artwork card", as
   await artwork.getByRole("button", { name: "Preview selected artwork", exact: true }).click();
   await expect(frame.getByTestId("artwork-card-rules")).toContainText("Whenever Krenko");
   await page.goBack();
+  await workspace.locator(".deck-properties:not([open]) summary").click();
   await workspace.getByLabel("Deck name", { exact: true }).fill("Different saved deck revision");
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(workspace.getByText("Saved draft · revision 2", { exact: true })).toBeVisible();
   await expect(artwork).toHaveCount(0);
-  await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
-  await artwork.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await workspace.getByRole("link", { name: "Artwork", exact: true }).click();
+  await artwork.getByRole("button", { name: "Edit & publish", exact: true }).click();
   await expect(artwork.getByText("No candidates for this face.", { exact: true })).toBeVisible();
   await expect(artwork.getByRole("button", { name: "Preview selected artwork", exact: true })).toHaveCount(0);
 });

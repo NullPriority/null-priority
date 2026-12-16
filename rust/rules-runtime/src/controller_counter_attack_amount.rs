@@ -887,6 +887,22 @@ fn native_attached_gold_body<'py>(
 }
 
 #[pyfunction]
+fn native_attached_attack_offer(body: &str) -> bool {
+    body.eq_ignore_ascii_case(
+        "that attacking player may create a tapped 2/2 black Zombie creature token.",
+    )
+}
+
+#[test]
+fn attached_attack_offer_requires_tapped_and_optional() {
+    let body = "that attacking player may create a tapped 2/2 black Zombie creature token.";
+    assert!(native_attached_attack_offer(body));
+    for word in ["tapped ", "may ", "black ", "attacking "] {
+        assert!(!native_attached_attack_offer(&body.replace(word, "")));
+    }
+}
+
+#[pyfunction]
 fn native_attached_zombie_body(body: &str) -> bool {
     body.split_whitespace()
         .collect::<Vec<_>>()
@@ -895,6 +911,34 @@ fn native_attached_zombie_body(body: &str) -> bool {
             "create a 2/2 black Zombie creature token. ",
             "Each opponent attacking that player does the same."
         ))
+}
+
+#[pyfunction]
+fn native_attached_player_attack_untap_body(body: &str) -> bool {
+    body.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .eq_ignore_ascii_case(concat!(
+            "untap all nonland permanents you control. ",
+            "Each opponent attacking that player untaps all nonland permanents they control."
+        ))
+}
+
+#[test]
+fn attached_player_untap_clause() {
+    let body = concat!(
+        "Untap all nonland permanents you control. ",
+        "Each opponent attacking that player untaps all nonland permanents they control."
+    );
+    assert!(native_attached_player_attack_untap_body(body));
+    for changed in [
+        body.replace("nonland ", ""),
+        body.replace("opponent", "player"),
+        body.replace("that player", "you"),
+        format!("{body} Draw a card."),
+    ] {
+        assert!(!native_attached_player_attack_untap_body(&changed));
+    }
 }
 
 #[pyfunction]
@@ -925,7 +969,36 @@ fn native_direct_player_attack_token<'py>(
             symbolic_caps(py, &["cr-111-tokens"])?,
         )?));
     }
+    if variant.eq(host.get("ATTACHED_PLAYER_ATTACK_VARIANT")?)?
+        && binding
+            .getattr("event")?
+            .getattr("value")?
+            .eq(host.get("DIRECT_PLAYER_ATTACK_EVENT")?)?
+        && native_attached_attack_offer(&body.extract::<String>()?)
+    {
+        return Ok(Some(compiler_output(
+            py,
+            "attached-player-attack-token-v1",
+            tuple(&host_schema(&host, "attacker_offer_effects")?)?,
+            py.None().into_bound(py),
+            symbolic_caps(py, &["cr-111-tokens", "fixed-optional-effect-choice"])?,
+        )?));
+    }
     let event = binding.getattr("event")?.getattr("value")?;
+    if event.eq(host.get("DIRECT_PLAYER_ATTACK_EVENT")?)?
+        && variant.eq(host.get("ATTACHED_PLAYER_ATTACK_VARIANT")?)?
+        && body.extract::<String>()?.eq_ignore_ascii_case(
+            "that attacking player may discard a card. If the player does, they draw a card.",
+        )
+    {
+        return Ok(Some(compiler_output(
+            py,
+            "attached-player-attack-discard-draw-v1",
+            tuple(&host_schema(&host, "_attack_discard_effects")?)?,
+            py.None().into_bound(py),
+            symbolic_caps(py, &["cr-402-hand", "cr-121-drawing-a-card"])?,
+        )?));
+    }
     if event.eq(host.get("DIRECT_PLAYER_ATTACK_EVENT")?)?
         && variant.eq(host.get("ATTACHED_PLAYER_ATTACK_VARIANT")?)?
         && native_attached_zombie_body(&body.extract::<String>()?)
@@ -936,6 +1009,18 @@ fn native_direct_player_attack_token<'py>(
             tuple(&host_schema(&host, "_attacking_opponent_zombie_effects")?)?,
             py.None().into_bound(py),
             symbolic_caps(py, &["cr-111-tokens"])?,
+        )?));
+    }
+    if event.eq(host.get("DIRECT_PLAYER_ATTACK_EVENT")?)?
+        && variant.eq(host.get("ATTACHED_PLAYER_ATTACK_VARIANT")?)?
+        && native_attached_player_attack_untap_body(&body.extract::<String>()?)
+    {
+        return Ok(Some(compiler_output(
+            py,
+            "attached-player-attack-untap-v1",
+            tuple(&host_schema(&host, "_attacking_opponent_untap_effects")?)?,
+            py.None().into_bound(py),
+            symbolic_caps(py, &["tap-and-untap", "fixed-public-tap-state-set"])?,
         )?));
     }
     if event.eq(host.get("DIRECT_PLAYER_ATTACK_EVENT")?)?
@@ -1365,9 +1450,14 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_other_attack_draw_binding, module)?)?;
     module.add_function(wrap_pyfunction!(native_other_attack_draw_result, module)?)?;
     module.add_function(wrap_pyfunction!(native_attached_gold_body, module)?)?;
+    module.add_function(wrap_pyfunction!(native_attached_attack_offer, module)?)?;
     module.add_function(wrap_pyfunction!(native_attached_zombie_body, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_attached_player_attack_draw_body,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        native_attached_player_attack_untap_body,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(native_direct_player_attack_token, module)?)?;

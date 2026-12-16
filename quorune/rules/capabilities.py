@@ -68,6 +68,7 @@ from ..resolution_characteristic_model import FIXED_TARGET_COLOR_CAPABILITY, FIX
 from ..block_capacity_rule_model import REQUIRED_BLOCK_CAPACITY, REQUIRED_BLOCK_CAPACITY_MECHANIC
 from ..fixed_top_exile import FIXED_TOP_EXILE_MECHANIC_CAPABILITIES
 from .departing_x_reflexive import (
+    COUNTER_CAPABILITY as PAID_COUNTER_CAPABILITY, COUNTER_MECHANIC as PAID_COUNTER_MECHANIC,
     CAPABILITY as DEPARTURE_X_CAPABILITY, MECHANIC as DEPARTURE_X_MECHANIC,
     RED_DEATH_CAPABILITY, RED_DEATH_MECHANIC,
 )
@@ -186,6 +187,7 @@ from ..util import stable_json
 from .. import util
 from . import component_resolution
 from .capability_mechanic_gates import (
+    additional_cost_covered_mechanics,
     _shape_gated_covered_mechanics,
     _fixed_modal_covered_mechanics,
     _return_to_hand_covered_mechanics,
@@ -389,6 +391,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     'cast-event-spell-copy': ('stack.copy.cast_event_spell',),
     'second-cast-copy-and-suspend': ('stack.copy.second_cast_suspend_original',),
     'draw-then-self-suspend': ('stack.exile.resolving_spell_suspend',),
+    'opponent-hand-retained-red-self-suspend': ('mana.production.opponent_hand_self_suspend',),
     'controlled-subtype-opponents-damage-batch': ('trigger.event.controlled_subtype_damaged_opponents',),
     'controlled-subtype-combat-player-damage-batch': ('trigger.event.controlled_subtype_combat_damage_player',),
     'controlled-trample-combat-player-damage-total': ('trigger.event.controlled_trample_combat_damage_player_total',),
@@ -457,6 +460,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     **FIXED_TOP_EXILE_MECHANIC_CAPABILITIES,
     DEPARTURE_X_MECHANIC: (DEPARTURE_X_CAPABILITY,),
     RED_DEATH_MECHANIC: (RED_DEATH_CAPABILITY,),
+    PAID_COUNTER_MECHANIC: (PAID_COUNTER_CAPABILITY,),
     DEPARTURE_X_MECHANIC: (DEPARTURE_X_CAPABILITY,),
     NAME_STICKER_MECHANIC: (NAME_STICKER_CAPABILITY,),
     BUDGETED_CAST_MECHANIC: (BUDGETED_CAST_CAPABILITY,),
@@ -553,6 +557,10 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "cr-121-drawing-a-card": ("zone.draw.library_to_hand",),
     "distinct-opponent-draw-result": ("zone.draw.distinct_opponents_committed_followup", "zone.draw.library_to_hand"),
     "targeted-return-land-sacrifice-copy": ("stack.copy.targeted_return_land_sacrifice",),
+    "combat-greatest-discard-loss": (
+        "choice.affected_player.fixed_discard", "zone.change.destination_replacement",
+        "life.change.effect", "trigger.event.normalized_damage", "trigger.placement.apnap",
+    ),
     "selected-opponent-discard-draw-result": (
         "zone.discard.opponent_choice_committed_draw", "choice.affected_player.fixed_discard",
         "zone.change.destination_replacement", "zone.draw.library_to_hand",
@@ -652,7 +660,9 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "fixed-temporary-block-capacity": ("combat.block.capacity.temporary",),
     REQUIRED_BLOCK_CAPACITY_MECHANIC: (REQUIRED_BLOCK_CAPACITY,),
     "fixed-temporary-keyword-removal": ("continuous.resolution.fixed_keyword_removal",),
+    "temporary-opponent-keyword-prohibition": ("continuous.ability.opponent_keyword_prohibition",),
     "apnap-counter-payment-attack-truce": ("choice.apnap.optional_counter_attack_truce",),
+    "apnap-counter-payment-goad": ("choice.apnap.optional_counter_goad",),
     "temporary-as-unblocked-assignment": ("combat.damage.assignment.as_unblocked",),
     "temporary-toughness-assignment": ("combat.damage.assignment.toughness",),
     _FIXED_CONTROLLER_SEQUENCE_MECHANIC: (
@@ -1550,30 +1560,7 @@ def capability_covered_mechanics(
     if 'trigger.keyword.exploit.creature_sacrifice' in supplied:covered.update({'exploit','fixed-exploit-result'})
     if "counter.producer.fixed_player_effect" in supplied:
         covered.add("cr-122-counters")
-    if "casting.additional_cost.fixed_counter_placement" in supplied:
-        covered.update({"cr-601-casting-spells", "cr-122-counters"})
-    if "casting.additional_cost.fixed_sacrifice" in supplied:
-        covered.add("cr-601-casting-spells")
-    if PAYMENT_COMPOSITION_CAPABILITY in supplied:covered.add(PAYMENT_COMPOSITION_MECHANIC)
-    from ..waterbend import WATERBEND_COMPOSITION_CAPABILITY,WATERBEND_COMPOSITION_MECHANIC
-    if WATERBEND_COMPOSITION_CAPABILITY in supplied:covered.add(WATERBEND_COMPOSITION_MECHANIC)
-    if supplied.intersection(
-        {
-            "casting.additional_cost.fixed_alternative",
-            "casting.additional_cost.fixed_life_payment",
-            "casting.additional_cost.fixed_tap",
-            "cost.waterbend.fixed",
-        }
-    ):
-        covered.add("cr-601-casting-spells")
-    if supplied.intersection(
-        {
-            "casting.additional_cost.zone_change.fixed_discard",
-            "casting.additional_cost.zone_change.fixed_exile",
-            "casting.additional_cost.zone_change.fixed_return_to_owner_hand",
-        }
-    ):
-        covered.add("cr-601-casting-spells")
+    covered.update(additional_cost_covered_mechanics(supplied))
     from .cumulative_upkeep_capability_shapes import cumulative_upkeep_covered_mechanics
     covered.update(cumulative_upkeep_covered_mechanics(supplied))
     if supplied.intersection({"trigger.keyword.echo.fixed_mana", "trigger.keyword.echo.discard_one"}):

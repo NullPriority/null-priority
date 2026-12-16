@@ -3,12 +3,13 @@ from __future__ import annotations
 from typing import Any, Protocol
 from dataclasses import replace
 
+from .card_program_faces import printed_face_id
 from .cast_timing import (
     CAST_PERMISSION_ACTIVE_ZONE,
     CAST_PERMISSION_EVENT,
     COMMANDER_TARGET_FLASH_HANDLER,
     CastTimingPermission,
-    ControllerCombatCastWindow, OpponentUpkeepCastWindow,
+    CombatCastWindow, ControllerCombatCastWindow, OpponentUpkeepCastWindow,
     canonical_cast_timing_permissions,
 )
 from .semantic_runtime.cast_permissions import (
@@ -28,14 +29,6 @@ class CompiledCastTimingHost(Protocol):
         *, require_available: bool = False) -> bool: ...
 
 
-def _face_id(record: Any, face_name: str | None) -> str:
-    if face_name:
-        return str(face_name)
-    if getattr(record, "faces", ()):
-        return str(record.faces[0].get("name") or "front")
-    return "front"
-
-
 def compiled_cast_timing_permissions(
     host: CompiledCastTimingHost,
     card: Any,
@@ -49,7 +42,7 @@ def compiled_cast_timing_permissions(
     record = host.card_record(card)
     if record is None:
         return ()
-    expected_face = _face_id(record, face_name)
+    expected_face = printed_face_id(record, face_name=face_name)
     registry = default_cast_permission_registry()
     result: list[CastTimingPermission] = []
     for program in host.semantics.runtime_handler_programs_for_oracle(
@@ -114,7 +107,7 @@ def compiled_self_cast_restriction_reason(host, actor, card, *, face_name=None):
     record = host.card_record(card)
     if record is None:
         return None
-    expected_face = _face_id(record, face_name)
+    expected_face = printed_face_id(record, face_name=face_name)
     for program in host.semantics.runtime_handler_programs_for_oracle(record.oracle_id,
             active_zone=CAST_PERMISSION_ACTIVE_ZONE, event=SELF_CAST_RESTRICTION_EVENT):
         if (not host.semantic_program_is_current_trusted(program)
@@ -133,7 +126,7 @@ def compiled_self_cast_restriction_reason(host, actor, card, *, face_name=None):
             if actor not in host.state.players:
                 raise SemanticNodeError('Intrinsic cast restriction requires the authenticated caster')
             condition, = default_cast_permission_registry().lower(descriptor, None)
-            if isinstance(condition, (OpponentUpkeepCastWindow, ControllerCombatCastWindow)):
+            if isinstance(condition, (OpponentUpkeepCastWindow, ControllerCombatCastWindow, CombatCastWindow)):
                 if not condition.permits(host.state, actor):
                     return "self_cast_condition"
                 continue

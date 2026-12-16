@@ -35,6 +35,8 @@ def initial_cast_base_authority(host, seat, card, alternative_base, *, force_wit
     ordinary_private_authority = bool(
         temporary_permission and temporary_permission.get("without_mana_cost")
         and (controller_private_top_exile_play_permission(host, seat, card) is not None
+             or temporary_permission.get("conditional_impulse_incarnation") == card.logical_object_id
+             and temporary_permission.get("allows_other_spell_costs") is True
              or linked_emblem_play_source_for_view(host.state, seat, card) is not None)
     )
     cast_without_mana, separately_payable = opponent_library_exile_cast_mode(

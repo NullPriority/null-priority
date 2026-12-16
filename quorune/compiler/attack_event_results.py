@@ -8,6 +8,7 @@ from ..attack_batch_model import ATTACHED_PLAYER_ATTACK_VARIANT, DIRECT_PLAYER_A
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS
 from ..qualified_attack_model import QUALIFIED_ATTACK_VARIANT
 from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND, PublicQueryAmountSpec, attack_shared_type_amount_spec
+from ..rules.attack_batches import attacker_offer_effects
 from ..rules.attack_batches import OTHER_ATTACK_DRAW_DEPENDENCIES, OTHER_ATTACK_DRAW_VARIANT
 from ..rules.attacking_token_results import ATTACKER_CONTROLLER_TOKEN_VERSION
 from ..rules.blocking_requirements import ATTACK_BLOCK_REQUIREMENT_CONDITION, attack_block_requirement_result
@@ -53,6 +54,21 @@ def _attacking_opponent_zombie_effects():
     from ..rules.attack_batches import attacking_opponent_token_effects
 
     return attacking_opponent_token_effects(2)
+
+
+def attached_player_attack_untap_body_is_closed(body):
+    return _native.native_attached_player_attack_untap_body(body)
+
+
+def _attacking_opponent_untap_effects():
+    from ..rules.attacking_opponent_untap import untap_effects
+
+    return untap_effects()
+
+
+def _attack_discard_effects():
+    from ..rules.attack_discard import effects
+    return effects()
 
 
 def _attacking_opponent_draw_effects():
@@ -147,6 +163,24 @@ def _equipped_first_combat_result(body):
 
 
 def qualified_attack_characteristic_result(binding, body, *, effect_template, card_name):
+    from .. import attached_defender as attached
+
+    if binding.variant in (attached.SINGLE, attached.GROUP):
+        if binding.active_zone != "battlefield" or binding.event_condition != attached.condition() or body != binding.body:
+            return None
+        if binding.variant == attached.GROUP:
+            if binding.event.value == DIRECT_PLAYER_ATTACK_EVENT and body.casefold() == attached.TAP:
+                return attached.tap_result(), True
+            return None
+        if binding.event.value == "creature.attacks" and body.casefold() == attached.SINGLE_RESULTS[1]:
+            from ..target_controller_information import occurrence_controller_reference
+
+            effect = {"op": "life", "player": occurrence_controller_reference(), "delta": 1}
+            return ("fixed-event-player-result-v1", (effect,), None, ("fixed-event-player-result", "cr-119-life")), False
+        if binding.event.value == "creature.attacks" and body.casefold() == attached.SINGLE_RESULTS[0]:
+            from .event_counter_results import entry_event_counter_result
+
+            return entry_event_counter_result(binding, body, effect_template=effect_template, card_name=card_name)
     from ..extra_combat_model import (
         EXTRA_COMBAT_MECHANIC, MODIFIED_ATTACK_EXTRA_COMBAT_TEMPLATE, ExtraCombatUntap,
         extra_combat_effect, modified_attack_extra_combat_condition,
@@ -184,6 +218,10 @@ def qualified_attack_characteristic_result(binding, body, *, effect_template, ca
 
     if (binding.variant == QUALIFIED_ATTACK_BATCH_VARIANT and binding.event.value == "creature.attacks"
             and binding.active_zone == "battlefield" and body == binding.body):
+        from ..rules.declared_attack_stats import menace_condition, menace_instruction
+        if (binding.event_condition == menace_condition()
+                and body.casefold() == "those creatures gain menace until end of turn."):
+            return (DECLARED_STATS_TEMPLATE, (menace_instruction(),), None, ("cr-611-continuous-effects",)), True
         specs = attack_batch_conditions(binding.event_condition)
         result = re.fullmatch(r"Those creatures get \+([1-9][0-9]*)/\+([1-9][0-9]*) until end of turn\.", body, re.I)
         if len(specs) == 1 and result is not None and binding.event_condition == condition_for(specs[0].minimum):

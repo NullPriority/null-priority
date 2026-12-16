@@ -1085,6 +1085,7 @@ _CONFIG_VERSION_ERRORS = {
     "token_attack_history_version": "Unsupported token attack history version",
     "connive_occurrence_type_version": "Unsupported Connive occurrence type version",
     "mulligan_bottom_on_keep_version": "Unsupported mulligan timing version",
+    "opening_draw_step_version": "Unsupported opening draw step version",
 }
 
 
@@ -1118,6 +1119,7 @@ class GameConfig:
     token_attack_history_version: int | None = 1
     connive_occurrence_type_version: int | None = 1
     mulligan_bottom_on_keep_version: int | None = None
+    opening_draw_step_version: int | None = 1
 
     def effective_profile(self, player_count: int) -> str:
         if self.profile != "auto":
@@ -1136,9 +1138,7 @@ class GameConfig:
         # player's draw in a multiplayer game.
         if player_count >= 3:
             return True
-        if self.first_player_draws_on_turn_one is not None:
-            return self.first_player_draws_on_turn_one
-        return False
+        return self.first_player_draws_on_turn_one if self.first_player_draws_on_turn_one is not None else False
 
     def to_dict(self) -> dict[str, Any]:
         return {name: value for name, value in asdict(self).items()
@@ -1175,11 +1175,9 @@ def land_entry_payment_validation_fields(value: Any) -> dict[str, int]:
 
 
 def upkeep_completion_version(value: bool | None) -> int | None:
-    if value is None:
-        return None
-    if type(value) is not bool:
+    if value is not None and type(value) is not bool:
         raise ValueError("Upkeep completion must be a Boolean")
-    return 1
+    return None if value is None else 1
 
 
 def read_upkeep_completion(data: dict[str, Any]) -> bool | None:
@@ -1288,6 +1286,7 @@ class GameState:
     spell_resolution_name_ledger: SpellResolutionNameLedger | None = None
     # CR 725 designation. ``None`` means no player has become the monarch.
     monarch: str | None = None
+    monarch_exiles: list[dict[str, Any]] = field(default_factory=list)
     initiative: str | None = None
     # CR 731 public game designation. ``None`` is the initial state and also
     # preserves historical Game Record v3 payloads that predate day/night.
@@ -1643,6 +1642,7 @@ class GameState:
             ),
             **resolution_name_state_fields(self.spell_resolution_name_ledger),
             "monarch": self.monarch,
+            **({"monarch_exiles": copy.deepcopy(self.monarch_exiles)} if self.monarch_exiles else {}),
             **({"initiative": self.initiative} if self.initiative is not None else {}),
             **(
                 {"day_night": self.day_night}
@@ -1786,6 +1786,7 @@ class GameState:
             ),
             spell_resolution_name_ledger=read_resolution_name_ledger(data),
             monarch=data.get("monarch"),
+            monarch_exiles=copy.deepcopy(data.get("monarch_exiles", [])),
             initiative=data.get("initiative"),
             day_night=data.get("day_night"),
             pending_trigger_batches=cls._pending_trigger_batches_from_dict(

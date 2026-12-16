@@ -83,6 +83,9 @@ def _life_mode():
 
 
 def uses_announced_x_modal(schema):
+    from .commander_mode_pairs import marked
+    if marked(schema):
+        return True
     if uses_ordered_x_modal(schema):
         return True
     modes = schema.get("modes") if isinstance(schema, Mapping) else None
@@ -93,6 +96,16 @@ def uses_announced_x_modal(schema):
 
 
 def validate_announced_x_modal_schema(schema):
+    from .commander_mode_pairs import marked, check, x_schema
+    if marked(schema):
+        check(schema, x_schema())
+        mode = schema["modes"]["mode_2"]
+        AnnouncedTargetCardinality.from_dict(mode["groups"][0]["count_parameter"])
+        CastXAmountSpec.from_dict(mode["effects"][0]["maximum_targets"])
+        CastXAmountSpec.from_dict(schema["modes"]["mode_1"]["effects"][0]["amount"])
+        if mode["effects"][0]["announced_target_count"] is not True:
+            raise ValueError("Expected announced upper bound")
+        return
     if uses_ordered_x_modal(schema):
         return validate_ordered_x_modal_schema(schema)
     modes = schema.get("modes") if isinstance(schema, Mapping) else None
@@ -111,6 +124,14 @@ def validate_announced_x_modal_schema(schema):
 
 def announced_x_modal_dependencies(schema):
     validate_announced_x_modal_schema(schema)
+    from .commander_mode_pairs import marked
+    if marked(schema):
+        from .announced_x_damage_sets import announced_x_damage_set_dependencies
+        return ("choice.modal.fixed_nonrepeating", "choice.modal.commander_cast_both",
+                ANNOUNCED_TARGET_SET_CAPABILITY, "resolution.effect.fixed_homogeneous_target_set",
+                "permanent.destroy.effect", "target.permanent.characteristic_predicate",
+                "target.revalidate_resolution",
+                *announced_x_damage_set_dependencies(schema["modes"]["mode_1"]["effects"][0]))
     return ORDERED_X_MODAL_DEPENDENCIES if uses_ordered_x_modal(schema) else DEPENDENCIES
 
 
@@ -132,6 +153,11 @@ def bind_announced_x_modal_targets(schema, declared_x):
         return bind_ordered_x_modal_targets(schema, declared_x)
     validate_announced_x_modal_schema(schema)
     bound = thaw_value(FrozenMap(schema))
+    from .commander_mode_pairs import marked
+    if marked(schema):
+        groups = bound["modes"]["mode_2"]["groups"]
+        groups[0] = bind_announced_target_schema(groups[0], declared_x)
+        return bound
     bound["modes"][DESTROY_MODE] = bind_announced_target_schema(bound["modes"][DESTROY_MODE], declared_x)
     return bound
 

@@ -53,6 +53,20 @@ class RoomPresenceTests(unittest.TestCase):
         room, code = self.store.create_room(owner, seed=1, player_count=seats, visibility="public" if public else "invite")
         return room["room_id"], code
 
+    def test_table_map_is_host_only_and_locked_after_lobby(self):
+        owner, _ = self.player("Host")
+        other, _ = self.player("Visitor")
+        room_id, _ = self.room(owner)
+        self.store.set_table_map(room_id, owner, "tide")
+        with self.assertRaises(StoreForbidden):
+            self.store.set_table_map(room_id, other, "forge")
+        self.assertEqual(self.store.room(room_id, owner)["table_map"], "tide")
+        self.store.set_table_map(room_id, owner, None)
+        self.assertNotIn("table_map", self.store.room(room_id, owner))
+        self.store.leave_room(room_id, owner)
+        with self.assertRaises(StoreConflict):
+            self.store.set_table_map(room_id, owner, "grove")
+
     def presence(self, client, available=True, *, allow_private_profile=False, **changes):
         response = client.post(PRESENCE, headers=BROWSER, json={
             "available": available, "allow_private_profile": allow_private_profile, **changes,

@@ -1,0 +1,31 @@
+.admin-page .admin-categories { gap: .25rem; }
+.admin-page .admin-categories:has(+ .admin-context) { margin-bottom: .4rem; }
+.admin-page .admin-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; font-size: .93rem; }
+.admin-page .admin-categories a[aria-current] { color: var(--accent); border-bottom-color: var(--accent); }
+.admin-page .admin-context { border: none; gap: .35rem; }
+.admin-page .admin-context a { padding: .45rem .75rem; border: 1px solid transparent; border-radius: var(--radius-sm); }
+.admin-page .admin-context a[aria-current] { color: var(--accent); border-color: var(--line-strong); background: var(--surface-soft, var(--admin-panel)); }
+.admin-page .admin-action-target {
+  overflow-wrap: anywhere;
+  margin: .4rem 0;
+  color: var(--muted);
+  font-size: .9rem;
+}
+.admin-page .admin-action-target strong { color: var(--ink); }
+.admin-page .admin-panel.admin-site-controls { border-inline-start: 3px solid var(--line-strong); }
+.admin-page .admin-panel.admin-site-controls[data-restricted=true] { border-inline-start-color: #ffbb7b; }
+.admin-site-controls .admin-actions { margin-top: .65rem; }
+.admin-page #site-control-actions { margin-top: .65rem; padding-top: .4rem; border-top: 1px solid var(--admin-border); }
+[data-meridian-lobby] .admin-monitor .monitor-totals > div { border-color: var(--line); color: var(--muted); background: var(--surface); }
+[data-meridian-lobby] .admin-monitor .monitor-totals strong { color: var(--accent); }
+@media (max-width: 760px) {
+  .admin-page .admin-detail:has(> .admin-selection-hint:only-child) { display: none; }
+  .admin-page .admin-nav a { font-size: .86rem; padding-inline: .55rem; }
+  .admin-page .admin-operator > span { display: none; }
+  .admin-page .admin-masthead h1 { font-size: 1.75rem; }
+  .admin-page .admin-site-controls .admin-actions button { flex: 1 1 auto; min-height: 2.75rem; }
+}
+
+.admin-monitor .monitor-heading label:has(input[type="checkbox"]) { white-space: nowrap; }
+.admin-monitor .monitor-heading input[type="checkbox"] { flex: none; width: 1.1rem; height: 1.1rem; margin: 0; }
+[data-meridian-lobby] .admin-monitor .monitor-scroll th { background: var(--surface-raised); }

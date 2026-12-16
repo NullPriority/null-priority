@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..rules.time_travel import TimeTravelIntent, execute_time_travel
 from ..rules.opponent_blight import OpponentBlightBatchIntent
 from .token_creation_intents import execute_controlled_token_copy_intent, execute_token_creation_intent
 from ..semantic_runtime.stack_execution import execute_stack_copy, execute_stack_counter
@@ -30,6 +31,7 @@ from ..counter_placement_targets import (
     resolve_counter_placement_targets,
 )
 from ..counter_removal import (
+    FateCleanup,
     AllPermanentCountersThenTokenExileIntent,
     RemoveAllOpponentCountersIntent,
     commit_all_counter_removal_effect,
@@ -122,7 +124,7 @@ from ..zone_object_keyword_grants import (
     commit_zone_object_keyword_grant,
 )
 from .public_zone_move_intent import commit_public_zone_move_intent
-from .chosen_counter_removal import commit_chosen_counter_batch, commit_loyalty_for_impulse
+from .chosen_counter_removal import record_counter_removal, commit_chosen_counter_batch, commit_loyalty_for_impulse
 from .saga_lore_reward import commit_saga_lore_reward
 from ..zone_object_subtype_grants import (
     ZoneObjectSubtypeGrantError,
@@ -302,6 +304,11 @@ class SemanticChoiceIntentHostMixin:
                     "color": intent.color,
                     "amount": intent.amount,
                     "source": intent.source_ref,
+                    **({"retain_until": "end_of_turn",
+                        "_runtime_source": ResolutionEffectSource(
+                            stack_ref=intent.retained_stack_ref, card_ref=intent.source_ref,
+                        ).to_dict()}
+                       if intent.retained_stack_ref is not None else {}),
                     **({"spend_restriction": intent.spend_restriction} if intent.spend_restriction is not None else {}),
                 },
                 actor=intent.actor,
@@ -508,6 +515,16 @@ class SemanticChoiceIntentHostMixin:
                 replacement_selections=replacement_selections, resolution_entry_enchantment=intent.entry_enchantment,
             )
             return card.ref if card.zone == "battlefield" else ""
+        from ..rules.artifact_entry import ArtifactReturnIntent, ArtifactSetting
+        if isinstance(intent, ArtifactReturnIntent):
+            from ..zone_transitions import ZoneTransitionOwner
+            if not card.is_card_object or card.is_token:
+                return ""
+            moved = ZoneTransitionOwner(self).move_card(
+                card.object_id, "battlefield", controller=intent.actor, reason=intent.reason,
+                semantic_events=True, putting_player=intent.actor, replacement_selections=replacement_selections,
+                resolution_entry_enchantment=ArtifactSetting(intent.entry_source_ref))
+            return moved.ref if moved.zone == "battlefield" else ""
         from ..semantic_runtime.borg_return_intent import BorgReturnIntent
         if isinstance(intent, BorgReturnIntent):
             from ..rules.borg_assimilation import commit_assimilation_return
@@ -534,6 +551,9 @@ class SemanticChoiceIntentHostMixin:
                 resolution_entry_enchantment=EntryEnchantmentSetting(intent.entry_source_ref),
             )
             return moved.ref if moved.zone == "battlefield" else ""
+        if intent.suspend_source is not None:
+            from ..rules.targeted_time import suspend_selected
+            return suspend_selected(self, card, intent, types, replacement_selections)
         if intent.transformed_entry:
             from ..linked_exile_return import return_tapped_transformed_graveyard_card
 
@@ -921,7 +941,9 @@ class SemanticChoiceIntentHostMixin:
         intent: SurveilLibraryIntent,
     ) -> object:
         try:
-            return commit_surveil_arrangement(
+            from ..rules.surveil_reflexive import resolving_parent
+            bound = resolving_parent(self, intent)
+            result = commit_surveil_arrangement(
                 self,
                 actor=intent.actor,
                 player=intent.player,
@@ -930,6 +952,10 @@ class SemanticChoiceIntentHostMixin:
                 reason=intent.reason,
                 replacement_selections=intent.replacement_selections,
             )
+            if bound is not None:
+                from ..rules.reflexive_triggers import enqueue_resolving_reflexive
+                enqueue_resolving_reflexive(self, *bound)
+            return result
         except SurveilError as exc:
             raise GameRuleError(str(exc)) from exc
 
@@ -1109,31 +1135,7 @@ class SemanticChoiceIntentHostMixin:
             result = commit_counter_removal_effect(self, plan)
         except CounterRemovalError as exc:
             raise GameRuleError(str(exc)) from exc
-        self._log(
-            intent.actor,
-            "permanent.counter",
-            (
-                f"{card.ref} {result.counter_name} changed by "
-                f"{-result.removed}."
-            ),
-            {
-                "object": card.ref,
-                "counter": result.counter_name,
-                "requested_delta": -result.requested,
-                "delta": -result.removed,
-                "before": result.before,
-                "after": result.after,
-                "source": intent.source_ref,
-            },
-            importance=1,
-            changed_objects=([card.object_id] if result.removed else []),
-        )
-        if (
-            result.counter_name == "defense"
-            and result.before > 0
-            and result.after == 0
-        ):
-            self._queue_siege_defeated_trigger(card)
+        record_counter_removal(self, intent, card, result)
         return result
 
     remove_counter_batch_intent = commit_chosen_counter_batch
@@ -1142,7 +1144,7 @@ class SemanticChoiceIntentHostMixin:
 
     def remove_all_counters_intent(
         self,
-        intent: RemoveAllCountersIntent | AllPermanentCountersThenTokenExileIntent | RemoveAllOpponentCountersIntent,
+        intent: RemoveAllCountersIntent | AllPermanentCountersThenTokenExileIntent | RemoveAllOpponentCountersIntent | FateCleanup,
     ) -> AllCounterRemovalResult | tuple[AllCounterRemovalResult, ...] | tuple[CounterTransition, ...]:
         if isinstance(intent, RemoveAllOpponentCountersIntent):
             from ..counter_removal import commit_all_opponent_counter_removals
@@ -1157,6 +1159,17 @@ class SemanticChoiceIntentHostMixin:
                           {"player": result.subject_id, "counter": result.counter_name,
                            "amount": -result.applied_delta, "source": intent.source_ref, "reason": intent.reason},
                           importance=1, changed_players=[result.subject_id])
+            return results
+        if isinstance(intent, FateCleanup):
+            from ..counter_removal import commit_all_permanent_counter_removals
+            try:
+                results = commit_all_permanent_counter_removals(self, counter_name="fate")
+            except CounterRemovalError as exc:
+                raise GameRuleError(str(exc)) from exc
+            for result in results:
+                self._record_all_removed_counters(
+                    result, self.state.cards[result.object_id], actor=intent.actor, source_ref=intent.source_ref,
+                )
             return results
         if isinstance(intent, AllPermanentCountersThenTokenExileIntent):
             from ..counter_removal import commit_all_permanent_counter_removals
@@ -1469,6 +1482,9 @@ class SemanticChoiceIntentHostMixin:
             changed_objects=[card.object_id],
         )
         return card.ref
+
+    def time_travel_intent(self, intent: TimeTravelIntent) -> None:
+        execute_time_travel(self, intent)
 
     def proliferate_intent(self, intent: ProliferateIntent) -> CommittedQuantityFollowup | None:
         requests: list[CounterPlacementRequest] = []

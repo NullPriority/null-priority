@@ -36,6 +36,7 @@ class GreatestPowerSacrificeSpec:
     mana_value: bool = False
     opponent_only: bool = False
     greatest_life: bool = False
+    selected: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if type(self.greatest_life) is not bool or self.greatest_life and (
@@ -81,6 +82,13 @@ class GreatestPowerSacrificeSpec:
         }
         if self.greatest_life:
             value[GREATEST_POWER_SACRIFICE_FIELD] = {"schema_version": 6, "gain_maximum": True}
+        if self.selected:
+            if (self.target_player or self.greatest_life or self.lost_life_only or self.mana_value
+                    or actor.startswith("$") or actor in self.selected or len(set(self.selected)) != len(self.selected)
+                    or any(type(s) is not str or not s or s.startswith("$") for s in self.selected)):
+                raise ValueError("Selected sacrifice requires distinct announced opponents")
+            value.update(players=list(self.selected))
+            value[GREATEST_POWER_SACRIFICE_FIELD] = {"schema_version": 7, "selected_opponents": True}
         if self.mana_value:
             value.update(prompt="Choose a creature or planeswalker you control with the greatest mana value to sacrifice.")
             value[GREATEST_POWER_SACRIFICE_FIELD] = {"schema_version": 3, "metric": "mana_value"}
@@ -112,6 +120,8 @@ class GreatestPowerSacrificeSpec:
             spec = cls(target_player=target, opponent_only=raw["schema_version"] == 4)
         elif raw["schema_version"] == 6 and raw.get("gain_maximum") is True:
             spec = cls(greatest_life=True)
+        elif raw["schema_version"] == 7 and raw.get("selected_opponents") is True and effect.get("players"):
+            spec = cls(selected=tuple(effect["players"]))
         elif thaw_value(raw) == {"schema_version": 3, "metric": "mana_value"}:
             spec = cls(mana_value=True)
         else:
@@ -239,9 +249,12 @@ class GreatestPowerSacrificeLifeResult:
     sacrificing_player: str | None = None
     create_treasure: bool = False
     opposing_incarnations: tuple[str, ...] = ()
+    create_soldiers: bool = False
 
     def __post_init__(self) -> None:
         group = self.opposing_incarnations
+        if type(self.create_soldiers) is not bool or self.create_soldiers and self.sacrificing_player is None:
+            raise ValueError("Soldiers require a targeted toughness sacrifice")
         if type(group) is not tuple or group and (
                 any(type(v) is not str or not v or v.startswith("$") for v in group)
                 or len(group) != len(set(group)) or group[0] != self.incarnation
@@ -273,6 +286,8 @@ class GreatestPowerSacrificeLifeResult:
         return self.sacrificing_player if self.sacrificing_player is not None else self.player
 
     def has_valid_actor(self, actor):
+        if self.create_soldiers:
+            return actor == self.player
         if self.opposing_incarnations:
             return self.player == actor
         if self.sacrificing_player is not None:
@@ -283,6 +298,8 @@ class GreatestPowerSacrificeLifeResult:
 
     def to_dict(self) -> dict[str, Any]:
         fields = {"player": self.player, "incarnation": self.incarnation}
+        if self.create_soldiers:
+            return {"schema_version": 8, **fields, "sacrificing_player": self.sacrificing_player, "create_soldiers": True}
         if self.opposing_incarnations:
             return {"schema_version": 7, **fields, "opposing_incarnations": list(self.opposing_incarnations)}
         if self.create_treasure:
@@ -301,6 +318,10 @@ class GreatestPowerSacrificeLifeResult:
     def from_dict(cls, raw: Mapping[str, Any]) -> "GreatestPowerSacrificeLifeResult":
         fields = {"schema_version", "player", "incarnation"}
         if isinstance(raw, Mapping) and type(raw.get("schema_version")) is int:
+            if (raw["schema_version"] == 8 and set(raw) == fields | {"sacrificing_player", "create_soldiers"}
+                    and raw["create_soldiers"] is True):
+                return cls(raw["player"], raw["incarnation"], "toughness",
+                           sacrificing_player=raw["sacrificing_player"], create_soldiers=True)
             if (raw["schema_version"] == 7 and set(raw) == fields | {"opposing_incarnations"}
                     and isinstance(raw["opposing_incarnations"], (list, tuple)) and raw["opposing_incarnations"]):
                 return cls(raw["player"], raw["incarnation"], opposing_incarnations=tuple(raw["opposing_incarnations"]))

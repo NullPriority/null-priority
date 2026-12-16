@@ -85,6 +85,9 @@ def is_versioned_end_turn(effect):
 
 
 def validate_versioned_end_turn(effect):
+    if (type(effect.get(END_TURN_VERSION_FIELD)) is int
+            and effect == {"op": "end_turn", END_TURN_VERSION_FIELD: 2}):
+        return ("turn.phase.end_combat", FIXED_END_TURN_CAPABILITY)
     if (set(effect) != {"op", END_TURN_VERSION_FIELD} or effect.get("op") != "end_turn"
             or type(effect[END_TURN_VERSION_FIELD]) is not int or effect[END_TURN_VERSION_FIELD] != 1):
         raise ValueError("Ending the turn requires the exact versioned instruction")
@@ -102,6 +105,8 @@ def fixed_end_turn_node_capabilities(*, effects, target_schema, mechanic_ids):
 
 def is_closed_fixed_end_turn_program(program):
     event_zone = (program.event, program.active_zone)
+    if any(e.get(END_TURN_VERSION_FIELD) == 2 for e in program.effects) and event_zone != ("resolve", "stack"):
+        return False
     if event_zone not in {("resolve", "stack"), ("activate", "battlefield")} or program.target_schema is not None:
         return False
     expected = () if program.event == "resolve" else ("activation.catalog.pinned.v1",)

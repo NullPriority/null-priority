@@ -6,6 +6,7 @@ import nullMark from "../../docs/design/tabletop-ui-v2/null-mark.svg";
 
 export function SetupScreen({ initial, onReady, meridian = false }: { initial: SystemStatus; onReady: () => void; meridian?: boolean }) {
   const [status, setStatus] = useState(initial);
+  const [disconnected, setDisconnected] = useState(false);
 
   useEffect(() => {
     let stopped = false;
@@ -13,10 +14,11 @@ export function SetupScreen({ initial, onReady, meridian = false }: { initial: S
       try {
         const next = await api.system();
         if (stopped) return;
+        setDisconnected(false);
         setStatus(next);
         if (next.card_data.ready) onReady();
       } catch {
-        // Keep the last actionable setup status visible while the server restarts.
+        if (!stopped) setDisconnected(true);
       }
     };
     const timer = window.setInterval(poll, 1000);
@@ -45,8 +47,14 @@ export function SetupScreen({ initial, onReady, meridian = false }: { initial: S
             ? "Ask the host to check the server’s network connection and retry setup."
             : "Ask the host to restore the local card database and restart Null Priority."}</p>}
         </div>
+        {meridian && <div className="np-setup-status">
+          {disconnected ? <p>Reconnecting to the server…</p> : data.phase !== "error" &&
+            <progress aria-label={stage[data.phase] ?? "Preparing the card library"} />}
+          {data.phase === "error" && <button type="button" className="secondary-button"
+            onClick={() => window.location.reload()}>Check again</button>}
+        </div>}
         <dl className="setup-facts">
-          <div><dt>Server</dt><dd><span className="status-dot" /> Running</dd></div>
+          <div><dt>Server</dt><dd>{disconnected ? "Reconnecting" : <><span className="status-dot" /> Running</>}</dd></div>
           <div><dt>Card data</dt><dd>{data.phase === "error" ? "Needs attention" : "Setting up"}</dd></div>
         </dl>
         <details><summary>Setup details</summary>

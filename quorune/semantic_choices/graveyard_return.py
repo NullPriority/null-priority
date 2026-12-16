@@ -17,10 +17,12 @@ class GraveyardReturnChoiceHandler:
     rule_references: tuple[str, ...] = ('109.5', '115.10a', '400.3', '400.7', '608.2c', '608.2d')
     capability_dependencies: tuple[str, ...] = (CAPABILITY, 'card.return.own_graveyard_to_owner_hand')
     continuation_fields: tuple[str, ...] = ('player', 'selection', '_choice_actor', '_legal_refs',
-        '_legal_logical_ids', '_stack_label', "graveyard_owner", "defender", "defender_chosen")
-    private_data: tuple[str, ...] = ()
+        '_legal_logical_ids', '_stack_label', "graveyard_owner", "defender", "defender_chosen",
+        "opponent_hand_return", "_pair_prompt", "_pair_options")
+    private_data: tuple[str, ...] = ('drawn card',)
     projected_fields: tuple[str, ...] = ('prompt', 'objects', 'legal_actions.choice_schema.legal_refs')
-    mutation_path: tuple[str, ...] = ('ReturnGraveyardCardToOwnerHandIntent', 'return_to_hand')
+    mutation_path: tuple[str, ...] = ('ReturnGraveyardCardToOwnerHandIntent', 'return_to_hand',
+                                      'DrawCardsIntent', 'drawing.begin_draw_sequence')
     replay_fixture: str = 'optional-own-graveyard-return'
     test_modules: tuple[str, ...] = ('tests.test_graveyard_return_choices',)
 

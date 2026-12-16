@@ -36,6 +36,11 @@ def source_entry_cast_condition(*,origin=None,any_caster=False,spent_color=None)
 
 
 def validate_source_entry_cast_condition(value):
+    if isinstance(value, Mapping) and "minimum_other_creatures" in value:
+        count = value["minimum_other_creatures"]
+        if type(count) is not int or count != 5 or value.get("origin") != "hand":
+            raise ValueError("Only the hand-cast five-other-creatures condition is supported")
+        value = {k: v for k, v in value.items() if k != "minimum_other_creatures"}
     if isinstance(value, Mapping) and "spent_color" in value:
         color = value["spent_color"]
         if type(color) is not str or len(color) != 1 or color not in MANA_TYPES:

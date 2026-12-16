@@ -391,6 +391,12 @@ export class Instruments {
     this.play(source, channel, at, seconds, level, pan, attack, seconds * .63);
   }
 
+  ambientHit(at:number, clip:AudioBuffer, level:number, pan:number) {
+    const source=this.ctx.createBufferSource();
+    source.buffer=clip;
+    this.play(source,"ambience",at,clip.duration,level,pan,.0008,clip.duration-.008);
+  }
+
   recorded(channel: "cards" | "combat" | "spells", at: number, key: Take, level: number,
     pan: number, rate = 1, delay = leadIn(key), group?: symbol) {
     const clip = take(key);

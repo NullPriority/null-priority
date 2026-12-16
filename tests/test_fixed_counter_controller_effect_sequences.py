@@ -318,6 +318,7 @@ class EntrantCounterDrawRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                 fixtures / "aggregated-zone-event-triggers.json",
                 fixtures / "counter-replacement-cards.json",
                 fixtures / "fixed-counter-controller-sequences.json",
+                fixtures / "precons-wave3-cards.json",
                 fixtures / "entrant-counter-draw-cards.json",
             ],
             path,
@@ -410,6 +411,63 @@ class EntrantCounterDrawRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         for seat in "BCD":
             self.assertNotIn(hidden, json.dumps(session.packet(f"pilot:{seat}", full=True)))
         self.replay(session)
+
+    def test_ranger_independent_counter_recipients(self):
+        for index, leave in enumerate((None, "source", "entrant")):
+            session = self.session(11270800 + index)
+            source = self.add(session.engine, "Juniper Order Ranger", zone="hand")
+            self.assert_closed(session, source)
+            entrant = self.add(session.engine, "Grizzly Bears", zone="hand")
+            bounce = self.add(session.engine, "Unsummon", seat="B", zone="hand")
+            self.prepare(session, mana={"C": 4, "G": 2, "W": 1})
+            session.state.players["B"].mana_pool.update({"U": 1})
+            self.checkpoint(session)
+            before = authoritative_state_hash(session.state)
+            denied = session.act("pilot:B", {"action_id": f"cast:{source.ref}", "pay": "auto"})
+            self.assertFalse(denied.ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+            self.cast_for(session, "A", source)
+            self.resolve_top(session)
+            self.assertEqual(0, self.trigger_count(session, source))
+            self.cast_for(session, "A", entrant)
+            self.resolve_top(session)
+            self.assertEqual(1, self.trigger_count(session, source))
+            cards = {"source": source, "entrant": entrant}
+            for card in cards.values():
+                self.assertFalse(session.state.cards[card.object_id].counters)
+            if leave:
+                self.cast_for(session, "B", bounce, [session.state.cards[cards[leave].object_id].ref])
+                self.resolve_top(session)
+                self.assertEqual("hand", session.state.cards[cards[leave].object_id].zone)
+            session = self.replay(session, load=True)
+            self.resolve_top(session)
+            for role, card in cards.items():
+                self.assertEqual({} if role == leave else {"+1/+1": 1},
+                                 session.state.cards[card.object_id].counters)
+            self.replay(session, load=True)
+
+    def test_ranger_binding_mutations_and_withdrawal(self):
+        session = self.session(11270803)
+        source = self.add(session.engine, "Juniper Order Ranger")
+        program, = session.engine.semantics.programs_for_oracle(source.oracle_id)
+        for changed in (replace(program, effects=tuple(reversed(program.effects))),
+                        replace(program, event_condition=None),
+                        replace(program, effects=({**program.effects[0], "amount": True}, program.effects[1]))):
+            binding = bind_semantic_program_runtime(changed, capability_registry=self.registry,
+                                                    profile="commander_review")
+            self.assertFalse(binding["strict"], binding)
+        from test_bound_effect_programs import record
+        text = ("Whenever another creature you control enters, put a +1/+1 counter on that creature "
+                "and a +1/+1 counter on this creature.")
+        for owner in (ENTRY_COUNTER_CAPABILITY, "counter.producer.fixed_public_source_event"):
+            raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            next(c for c in raw["capabilities"] if c["id"] == owner).update(status="blocked", blockers=["withdrawn"])
+            ir = compile_oracle_card(record(text, "Creature — Ranger"), capability_registry=CapabilityRegistry(raw),
+                                     capability_profile="commander_review")
+            self.assertNotEqual("exact", ir.status)
+        ir = compile_oracle_card(record(text.replace("that creature", "each creature"), "Creature — Ranger"),
+                                 capability_registry=self.registry, capability_profile="commander_review")
+        self.assertNotEqual("exact", ir.status)
 
     def test_actual_henge_draws_for_departed_entrant_after_reentry_and_source_removal(self):
         session = self.session(11270234)

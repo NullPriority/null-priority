@@ -20,6 +20,15 @@ def graveyard_self_return_binding(text,*,card_name,compile_binding):
     split=re.fullmatch(r'(?P<head>.+?), (?P<body>.+)',text,re.I)
     if split is None:return None
     body=split['body']
+    if (split["head"].casefold() == "whenever a permanent you control is turned face up"
+            and body.casefold() == "you may return this card from your graveyard to the battlefield face up or face down."):
+        from ..face_up_effect_model import TURN_FACE_UP_EVENT
+        base = compile_binding(split["head"] + ", draw a card.")
+        if base is None or base.event.value != TURN_FACE_UP_EVENT:
+            return None
+        return replace(base, body=body, public_active_zone="graveyard",
+                       public_condition={"field": "controller", "op": "eq", "value": "$source.owner"},
+                       public_capabilities=(*base.explicit_capabilities, GRAVEYARD_SELF_ENTRY_CAPABILITY))
     paid=re.fullmatch(r'you may pay (?P<mana>(?:\{(?:0|[1-9][0-9]*|[WUBRGC])\})+)\. If you do, (?P<result>return .+)',body,re.I)
     result = _return_body(paid['result'] if paid else body,card_name,optional=paid is None)
     if result is None:return None
@@ -41,9 +50,15 @@ def graveyard_self_return_binding(text,*,card_name,compile_binding):
     if 'one or more' in split['head'].casefold():return None
     base=compile_binding(split['head']+', draw a card.')
     if base is None or not battlefield and base.public_state_condition is not None:return None
-    if base.event.value == 'creature.dies':
+    if base.event.value == 'card.enter_graveyard':
+        from ..rules.graveyard_self_return import land_arrival_condition
+        from ..replacement.immutable import thaw_value
+        if (battlefield or paid is None or paid['mana'].upper() != '{G}{G}'
+                or thaw_value(base.event_condition) != land_arrival_condition()):
+            return None
+    elif base.event.value == 'creature.dies':
         return None
-    if base.event.value not in (GRAVEYARD_SELF_ENTRY_EVENTS if battlefield else GRAVEYARD_SELF_RETURN_EVENTS):
+    elif base.event.value not in (GRAVEYARD_SELF_ENTRY_EVENTS if battlefield else GRAVEYARD_SELF_RETURN_EVENTS):
         return None
     if any(word in split['head'].casefold() for word in ('enchanted','equipped','this creature','this artifact','this enchantment')):return None
     condition=base.event_condition
@@ -61,6 +76,12 @@ def graveyard_self_return_binding(text,*,card_name,compile_binding):
 def graveyard_self_return_result(binding,body,*,card_name):
     if binding.active_zone != "graveyard":
         return None
+    from ..rules.graveyard_self_return import face_return
+    if (binding.event.value == "permanent.turned_face_up"
+            and GRAVEYARD_SELF_ENTRY_CAPABILITY in binding.explicit_capabilities
+            and body.casefold().rstrip(".") == "return this card from your graveyard to the battlefield face up or face down"):
+        return ("source-graveyard-face-choice-v1", (face_return(),), None,
+                (GRAVEYARD_SELF_ENTRY_MECHANIC,)), False
     if binding.event.value == "creature.attacks":
         from .attacking_card_entry_templates import fixed_source_graveyard_attacking_entry_template
 

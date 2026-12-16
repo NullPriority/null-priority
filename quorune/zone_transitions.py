@@ -34,7 +34,8 @@ from .entry_counters import (
 from . import entry_results
 from .errors import GameRuleError, StateInvariantError
 from .library_order_model import LibraryArrivalOrder
-from .rules.graveyard_arrival_order import place_ordered_graveyard_arrivals, validate_prepared_graveyard_orders
+from .zone_arrival_order import commit_zone_arrival_order
+from .rules.graveyard_arrival_order import validate_prepared_graveyard_orders
 from .rules.entry_subtype_grants import EntrySubtypeGrant
 from .rules.entry_enchantment_setting import (
     EntryEnchantmentSetting, plan_resolution_entry_characteristics,
@@ -328,6 +329,9 @@ class ZoneTransitionOwner:
         )
         if not creates_new_object:
             return
+        if origin == "hand" and self.state.stack:
+            from .rules.casting.reveal_costs import pin_paid_reveals
+            pin_paid_reveals(self.host, (card,))
         stack_to_battlefield = origin == "stack" and destination == "battlefield"
         if origin in {"battlefield", "stack"} and not stack_to_battlefield:
             expire_zone_departure_effects(self.state, card)
@@ -382,6 +386,7 @@ class ZoneTransitionOwner:
         defer_control_sync: bool = False,
         manifest_entry: bool = False,
         cloak_entry: bool = False,
+        effect_face_down: bool = False,
         _devour_batch: bool = False,
         discard_effect_origin: DiscardEffectOrigin | None = None,
         putting_player: str | None = None,
@@ -421,6 +426,11 @@ class ZoneTransitionOwner:
                 replacement_selections=replacement_selections,transition_kind=transition_kind,
                 prepared_replacement=prepared_replacement)
             return next((member for member in moved if member.object_id==object_id),card)
+        if type(effect_face_down) is not bool or effect_face_down and (
+            card.zone != "graveyard" or destination != "battlefield" or card.owner != controller
+            or card.object_kind != "card" or manifest_entry or cloak_entry or enter_face is not None
+        ):
+            raise ValueError("Effect-only face-down entry requires its owner's graveyard card")
         validate_face_down_library_entry(card, destination, manifest_entry, cloak_entry)
         plan_or_card = self._prepare_move(
             card,
@@ -441,6 +451,7 @@ class ZoneTransitionOwner:
             transition_kind=transition_kind,
             manifest_entry=manifest_entry,
             cloak_entry=cloak_entry,
+            effect_face_down=effect_face_down,
             discard_effect_origin=discard_effect_origin,
             resolution_entry_enchantment=resolution_entry_enchantment,
         )
@@ -522,13 +533,14 @@ class ZoneTransitionOwner:
         transition_kind: ZoneTransitionKind,
         manifest_entry: bool = False,
         cloak_entry: bool = False,
+        effect_face_down: bool = False,
         discard_effect_origin: DiscardEffectOrigin | None = None,
         resolution_entry_enchantment: EntryEnchantmentSetting | None = None,
         meld_entry: Any = None,
     ) -> ZoneMovePlan | CardInstance:
         requested_destination = destination
         origin = card.zone
-        library_face_down_entry = manifest_entry or cloak_entry
+        library_face_down_entry = manifest_entry or cloak_entry or effect_face_down
         if destination == "battlefield" and not library_face_down_entry:
             record = self.host.card_record(card)
             if (
@@ -644,6 +656,7 @@ class ZoneTransitionOwner:
             aura_entry_plan=aura_move.entry_plan,
             manifest_entry=manifest_entry,
             cloak_entry=cloak_entry,
+            effect_face_down=effect_face_down,
             reveal_face_down_departure=reveals_face_down_owner_hand_departure(self.state, card, aura_move.destination),
             meld_entry=meld_entry,
         )
@@ -749,6 +762,9 @@ class ZoneTransitionOwner:
         card.shared_type_doors = shared_type_doors
         if plan.library_face_down_entry and plan.destination == 'battlefield':
             mark_card_manifested(card, controller=controller or card.owner, cloaked=plan.cloak_entry)
+            if plan.effect_face_down:
+                from .manifest import MANIFEST_MARKER
+                card.annotations.pop(MANIFEST_MARKER, None)
         if enter_face is not None and plan.destination == "battlefield":
             card.active_face = enter_face
         if plan.destination == "battlefield":
@@ -1227,15 +1243,8 @@ class ZoneTransitionOwner:
             source_snapshot,reason=reason,log=log,entry_players=entry_players,private_top_exile=private_top_exile,
             battle_protectors=battle_protectors, counter_results=committed_counters,
             discard_effect_origin=discard_effect_origin, equipment_entry_targets=equipment_entry_targets)
-        if library_order is not None:
-            commit_ordered_library_arrivals(
-                self.state.players[library_owner].zones["library"], library_order,
-                (card for card, _ in snapshots),
-            )
-        if graveyard_orders is not None:
-            for group, refs in zip(graveyard_orders.groups, graveyard_orders.choices, strict=True):
-                graveyard = self.state.players[group.owner].zones["graveyard"]
-                graveyard[:] = place_ordered_graveyard_arrivals(graveyard, group, refs)
+        commit_zone_arrival_order(self.state, snapshots, library_order, library_owner, graveyard_orders,
+                                  commit_library=commit_ordered_library_arrivals)
         entry_results.commit_entry_characteristic_additions(self.host, entry_additions)
         return self._publish_simultaneous_zone_batch(snapshots,prepared,kinds,reason=reason,
             publish_events=publish_events,attacking_entries=attacking_entries, discard_effect_origin=discard_effect_origin,

@@ -30,6 +30,7 @@ from .deck_artwork import ArtworkCarry, ArtworkConflict, ArtworkNotFound
 from .deck_discovery import (
     PORTABLE_DECK_MAX_BYTES, PUBLIC_DECK_MAX_PAGE, PUBLICATION_NOTE_LIMIT, DeckPublicationKind, add_commander_art,
 )
+from .deck_import_match import matching_imports
 from .deck_primers import PrimerVisibility
 from .deck_readiness import assess_deck, compact_deck_preflight, queue_checked_cards
 from .deck_tokens import artwork_deck_definition, deck_tokens, resolve_saved_deck_card
@@ -192,7 +193,7 @@ def _import_origin(origin: WorkspaceOrigin, metadata: dict) -> str:
     return source or "browser-editor"
 
 
-def _import_definition(runtime, body: WorkspaceImport) -> DeckDefinition:
+def _import_definition(runtime, body: WorkspaceImport, *, refresh: bool = False) -> DeckDefinition:
     if body.entries is not None:
         deck, _ = _draft_definition(runtime, "", WorkspaceDraft(name=body.name, entries=body.entries, origin=body.origin))
         return deck
@@ -200,9 +201,9 @@ def _import_definition(runtime, body: WorkspaceImport) -> DeckDefinition:
     name, url = body.name.strip(), body.source_url.strip()
     if url:
         if is_moxfield_source(url):
-            deck = deck_sources.fetch_moxfield_deck(url, cache_dir=loader.cache_dir)
+            deck = deck_sources.fetch_moxfield_deck(url, cache_dir=loader.cache_dir, force_refresh=refresh)
         elif public_deck_source(url):
-            deck = fetch_public_deck(url, cache_dir=loader.cache_dir)
+            deck = fetch_public_deck(url, cache_dir=loader.cache_dir, force_refresh=refresh)
         else:
             raise ValueError("Enter a public Moxfield, Archidekt, or TappedOut deck link")
         deck.name = deck.name.strip()[:100] or name
@@ -446,9 +447,14 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
     async def import_list(body: WorkspaceImport, _guest_session=Depends(_guest), runtime=Depends(_runtime)):
         try:
             def load():
-                deck = _import_definition(runtime, body)
+                owner = _guest_session["guest_id"]
+                source = body.source_url.strip() or (body.origin.source_url if body.origin else None)
+                matches = matching_imports(runtime.store, owner, source=source) if source else []
+                deck = _import_definition(runtime, body, refresh=bool(matches))
+                if not source:
+                    matches = matching_imports(runtime.store, owner, deck=deck)
                 details = catalog_card_details(runtime.card_db, (entry.name for entry in deck.entries))
-                return {"deck": deck.to_dict(), "card_details": details}
+                return {"deck": deck.to_dict(), "card_details": details, **({"matches": matches} if matches else {})}
 
             return await asyncio.to_thread(load)
         except (KeyError, ValueError, MoxfieldFetchError, DeckImportError) as exc:
@@ -751,9 +757,14 @@ def _register_public_deck_routes(app: FastAPI, catalog_card_details) -> None:
         bracket: int | None = Query(default=None, ge=1, le=5),
         creator: str = Query(default="", max_length=200),
         facets: bool = Query(default=False),
+        commander: str = Query(default="", max_length=200),
+        alphabetical: bool = Query(default=False),
         runtime=Depends(_runtime),
     ):
-        result = runtime.store.public_decks(query, page, bracket=bracket, creator=creator, facets=facets)
+        result = runtime.store.public_decks(
+            query, page, bracket=bracket, creator=creator, facets=facets, commander=commander,
+            alphabetical=alphabetical,
+        )
         add_commander_art(result["decks"], runtime.card_db)
         return result
 

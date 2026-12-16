@@ -300,6 +300,7 @@ class ExactRepeatableModeTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database([fixtures / name for name in (
             "bound-effect-program-cards.json", "pawprint-mode-cards.json", "event-spell-copy-cards.json",
             "ability-source-counter-cards.json", "announced-destruction-controller-tokens-cards.json",
+            "precons-wave2-cards.json",
         )], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -310,6 +311,147 @@ class ExactRepeatableModeTests(InheritedNativeFixture, unittest.TestCase):
 
     accept = PawprintModeTests.accept
     reject = PawprintModeTests.reject
+
+    def test_modes_native_parity(self):
+        from quorune.native_rules import native
+        from quorune.pawprint_modes import FixedRepeatableModeChoices
+
+        for name, count in (("Unite the Coalition", 5), ("Obscura Confluence", 3),
+                            ("Riveteers Confluence", 3), ("Maestros Confluence", 3)):
+            with self.subTest(name=name):
+                header, *rows = self.db.lookup(name, fuzzy=False).oracle_text.splitlines()
+                budget = native.OutcomeTemplates.fixed_repeatable_modal_budget
+                version, ids = budget(header, len(rows))
+                model = FixedRepeatableModeChoices(ids, count, version)
+                self.assertEqual(126 if count == 5 else 10, len(model.available_choices()))
+                self.assertIsNone(budget(header.replace("may", "must"), len(rows)))
+                with self.assertRaises(ValueError):
+                    replace(model, count=count - 1)
+                with self.assertRaises(ValueError):
+                    model.selection(["mode_1"] * (count - 1))
+
+    def _coalition(self):
+        game = self.session(75181245)
+        source = self.add(game.engine, "Unite the Coalition", zone="hand")
+        self.assert_closed(game, source)
+        land = self.add(game.engine, "Plains", seat="B", ref="coalition-land")
+        self.prepare(game, mana={"C": 2, "W": 1, "U": 1, "B": 1, "R": 1, "G": 1})
+        self.checkpoint(game)
+        return game, source, land
+
+    def test_modes_normal_action(self):
+        game, source, land = self._coalition()
+        self._cast_ordered(game, source, ["mode_1", "mode_4", "mode_4_repeat_2",
+                                          "mode_4_repeat_3", "mode_4_repeat_4"],
+                           [land.ref, "B", "C", "D", "B"])
+        self.settle(game)
+        self.assertTrue(game.state.cards[land.object_id].phased_out)
+        self.assertEqual([36, 38, 38], [game.state.players[s].life for s in "BCD"])
+        self.replay(game, load=True)
+
+    def test_modes_rejection(self):
+        game, source, _ = self._coalition()
+        offer = self.action(game, "A", source)
+        modes = ["mode_2"] + [f"mode_2_repeat_{i}" for i in range(2, 6)]
+        option = self._option(offer, modes)
+        self.reject(game, "A", {"action_id": offer["id"], "cost_option": option["id"],
+                                "modes": modes[:-1], "targets": [], "pay": "auto"})
+
+    def test_modes_rollback_replay(self):
+        game, source, _ = self._coalition()
+        modes = ["mode_2"] + [f"mode_2_repeat_{i}" for i in range(2, 6)]
+        self._cast_ordered(game, source, modes, ["B"] * 5)
+        before = len(game.state.players["B"].zones["hand"])
+        game = self.replay(game, load=True)
+        self.settle(game)
+        self.assertEqual(before + 5, len(game.state.players["B"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_modes_withdrawal(self):
+        from quorune.pawprint_modes import REPEATABLE_MODE_CAPABILITY
+
+        card = self.db.lookup("Unite the Coalition", fuzzy=False)
+        self.assert_requires_capability(card.oracle_id, REPEATABLE_MODE_CAPABILITY)
+
+    def test_modes_mutation(self):
+        card = self.db.lookup("Unite the Coalition", fuzzy=False)
+        for old, new in (("Choose five", "Choose three"), ("Target permanent", "Target player")):
+            changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
+            self.assertNotEqual("exact", compile_oracle_card(changed, capability_registry=self.registry).status)
+
+    def _confluence(self, name, seed):
+        from quorune.pawprint_modes import REPEATABLE_MODE_CAPABILITY
+
+        card = self.db.lookup(name, fuzzy=False)
+        self.assert_requires_capability(card.oracle_id, REPEATABLE_MODE_CAPABILITY)
+        changed = replace(card, oracle_text=card.oracle_text.replace("Choose three.", "Choose four."))
+        self.assertNotEqual("exact", compile_oracle_card(changed, capability_registry=self.registry).status)
+        game = self.session(seed)
+        source = self.add(game.engine, name, zone="hand")
+        self.assert_closed(game, source)
+        return game, source
+
+    def test_obscura_target_chooses_own_creature_replay(self):
+        game, source = self._confluence("Obscura Confluence", 7608001)
+        body = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard")
+        land = self.add(game.engine, "Plains", seat="B", zone="graveyard")
+        self.prepare(game, mana={"C": 1, "W": 1, "U": 1, "B": 1})
+        self.checkpoint(game)
+        self._cast_ordered(game, source, ["mode_3", "mode_3_repeat_2", "mode_3_repeat_3"], ["B"] * 3)
+        self.assertEqual(["B"], self.resolve(game).actors)
+        game = self.replay(game, load=True)
+        choice = {"action_id": "choose", "choice": body.ref}
+        self.reject(game, "A", choice)
+        self.reject(game, "B", {**choice, "choice": land.ref})
+        self.accept(game, "B", choice)
+        self.assertEqual("hand", game.state.cards[body.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_riveteers_private_tapped_land_replay(self):
+        game, source = self._confluence("Riveteers Confluence", 7608002)
+        land = self.add(game.engine, "Plains", zone="graveyard")
+        foreign = self.add(game.engine, "Plains", seat="B", zone="graveyard", ref="riveteers-foreign-plains")
+        bear = self.add(game.engine, "Grizzly Bears", seat="C")
+        self.prepare(game, mana={"C": 2, "B": 1, "R": 1, "G": 1})
+        self.checkpoint(game)
+        self._cast_ordered(game, source, ["mode_1", "mode_2", "mode_3"])
+        self.assertEqual(["A"], self.resolve(game).actors)
+        self.assertEqual(39, game.state.players["A"].life)
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+        game = self.replay(game, load=True)
+        choice = {"action_id": "choose", "card": land.ref}
+        self.reject(game, "B", choice)
+        self.reject(game, "A", {**choice, "card": foreign.ref})
+        self.accept(game, "A", choice)
+        self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
+        self.assertTrue(game.state.cards[land.object_id].tapped)
+        self.assertEqual(1, game.state.cards[bear.object_id].marked_damage)
+        self.replay(game, load=True)
+
+    def test_maestros_monocolored_return_replay(self):
+        game, source = self._confluence("Maestros Confluence", 7608003)
+        spell = self.add(game.engine, "Unsummon", zone="graveyard")
+        multi = self.add(game.engine, "Obscura Confluence", zone="graveyard")
+        bear = self.add(game.engine, "Grizzly Bears", seat="B")
+        self.prepare(game, mana={"C": 3, "U": 1, "B": 1, "R": 1})
+        self.checkpoint(game)
+        modes = ["mode_1", "mode_2", "mode_3"]
+        self.priority(game, "A")
+        offer = self.action(game, "A", source)
+        option = self._option(offer, modes)
+        groups = [group for mode in modes for group in option["target_schema"]["mode_schemas"][mode]["groups"]]
+        invalid = [{"group": group["id"], "ref": ref}
+                   for group, ref in zip(groups, [multi.ref, bear.ref, "B"], strict=True)]
+        self.reject(game, "A", {"action_id": offer["id"], "cost_option": option["id"],
+                                "modes": modes, "targets": invalid, "pay": "auto"})
+        self._cast_ordered(game, source, modes, [spell.ref, bear.ref, "B"])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[spell.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[bear.object_id].zone)
+        self.replay(game, load=True)
 
     def _mystic(self, seed):
         game = self.session(seed)

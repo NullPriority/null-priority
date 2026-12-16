@@ -72,6 +72,21 @@ class PublicCostSubjectCompilerTests(unittest.TestCase):
                 self.assertEqual(list(types), modifier['predicates_any'][0]['types_any'])
                 self.assertEqual([], modifier['predicates_any'][0]['types_all'])
 
+    def test_relative_subtype_union_is_one_discount(self):
+        registry = load_default_capability_registry()
+        text = "Each spell you cast that's a Demon, Horror, or Nightmare costs {1} less to cast."
+        ir = compile_oracle_card(record(text, 'Enchantment Creature — Horror'),
+            capability_registry=registry, capability_profile='commander_review')
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        modifier = ir.faces[0].nodes[0].handlers[0]['modifier']
+        self.assertEqual({'GENERIC': -1}, modifier['mana_adjustment'])
+        predicate, = modifier['predicates_any']
+        self.assertCountEqual(['demon', 'horror', 'nightmare'], predicate['subtypes_any'])
+        for invalid in ('chosen', 'artifact', 'Horror and Wizard'):
+            near = compile_oracle_card(record(text.replace('Nightmare', invalid), 'Artifact'),
+                capability_registry=registry, capability_profile='commander_review')
+            self.assertTrue(near.material_residuals)
+
     def test_relative_color_union_is_one_discount_and_open_subjects_remain_residual(self):
         registry = load_default_capability_registry()
         text = "Each spell you cast that's red or green costs {1} less to cast."

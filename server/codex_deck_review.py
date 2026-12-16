@@ -11,8 +11,7 @@ from pydantic import Field, StringConstraints
 from quorune import CardDatabase, DeckLoader
 from quorune.carddb import CardRecord
 from quorune.commander_pairing import validated_commander_counts
-from quorune.compiler.deck_copy_limits import compiled_deck_copy_limit
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.deck import CommanderDeckConstraints, DeckDefinition, DeckEntry
 
 from .request_auth import StrictModel
 
@@ -423,7 +422,9 @@ def _add_rows(
     if package.adds and not commanders:
         raise ValueError("Select the commander configuration before checking additions.")
     try:
-        colors = {color for name in commanders for color in loader.card_db.lookup(name, fuzzy=False).color_identity}
+        constraints = CommanderDeckConstraints.from_commanders(
+            loader.card_db.lookup(name, fuzzy=False) for name in commanders
+        )
     except KeyError as exc:
         raise ValueError("The commander configuration is incomplete in the pinned catalog.") from exc
     added = {}
@@ -435,14 +436,12 @@ def _add_rows(
             raise ValueError(f"{addition.name} is unavailable in the pinned catalog.") from exc
         if card.legalities.get("commander") != "legal":
             raise ValueError(f"The pinned catalog does not list {card.name} as Commander-legal.")
-        if not set(card.color_identity).issubset(colors):
+        if not constraints.permits_identity(card):
             raise ValueError(f"{card.name} is outside the designated commanders’ color identity.")
         quantity = added.get(card.name, 0) + addition.quantity
         total = counts[card.name] + quantity
-        if total > 1 and "Basic" not in card.type_line:
-            limit = compiled_deck_copy_limit(card)
-            if limit is None or limit.maximum is not None and total > limit.maximum:
-                raise ValueError(f"Adding {card.name} would exceed its permitted copy count.")
+        if constraints.copy_issue(card, total):
+            raise ValueError(f"Adding {card.name} would exceed its permitted copy count.")
         added[card.name] = quantity
         catalog[card.name] = _card_facts(card)
     return [DeckEntry(name, quantity) for name, quantity in added.items()], catalog

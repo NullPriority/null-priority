@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "cards": [{
+    "oracle_id": "83914a83-4de2-4d64-9770-f68a12014167",
+    "name": "Spirit-Sister's Call",
+    "mana_cost": "{3}{W}{B}",
+    "cmc": 5.0,
+    "type_line": "Enchantment",
+    "oracle_text": "At the beginning of your end step, choose target permanent card in your graveyard. You may sacrifice a permanent that shares a card type with the chosen card. If you do, return the chosen card from your graveyard to the battlefield and it gains \"If this permanent would leave the battlefield, exile it instead of putting it anywhere else.\"",
+    "layout": "normal",
+    "colors": ["B", "W"],
+    "color_identity": ["B", "W"],
+    "keywords": [],
+    "produced_mana": [],
+    "legalities": {"commander": "legal"}
+  }],
+  "rulings": []
+}

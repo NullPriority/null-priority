@@ -32,8 +32,25 @@ def is_opponent_graveyard_return(effect):
     return isinstance(effect, Mapping) and FIELD in effect
 
 
+SPELL_SCHEMA = "opponent_graveyard_spell_groups"
+
+
+def opponent_spell_target_schema():
+    group = {**_graveyard_group(), "types_any": ["instant", "sorcery"]}
+    return {SPELL_SCHEMA: True, "globally_distinct": True, "groups": [group]}
+
+
+def is_opponent_spell_schema(schema):
+    if (not isinstance(schema, Mapping) or schema.get(SPELL_SCHEMA) is not True
+            or schema.get("globally_distinct") is not True
+            or FrozenMap(schema) != FrozenMap(opponent_spell_target_schema())):
+        return False
+    group, = schema["groups"]
+    return type(group["min"]) is int and type(group["max"]) is int and group["token"] is False
+
+
 def _uses_role_template(schema):
-    return isinstance(schema, Mapping) and SCHEMA_FIELD in schema
+    return isinstance(schema, Mapping) and (SCHEMA_FIELD in schema or SPELL_SCHEMA in schema)
 
 
 def _is_role_template(schema):
@@ -48,7 +65,7 @@ def _is_role_template(schema):
 def opponent_graveyard_trigger_context(schema, *, controller, seats):
     if not _uses_role_template(schema):
         return {}
-    if not _is_role_template(schema):
+    if not (_is_role_template(schema) or is_opponent_spell_schema(schema)):
         raise ValueError("Malformed opponent graveyard target groups")
     return {ROLE_SEATS: [seat for seat in seats if seat != controller]}
 
@@ -57,12 +74,14 @@ def bind_opponent_graveyard_target_schema(schema, context, seats):
     if not _uses_role_template(schema):
         return schema
     roles = context.get(ROLE_SEATS)
-    if (not _is_role_template(schema) or not isinstance(roles, (list, tuple)) or not roles
+    if (not (_is_role_template(schema) or is_opponent_spell_schema(schema))
+            or not isinstance(roles, (list, tuple)) or not roles
             or any(type(seat) is not str or seat not in seats for seat in roles)
             or len(set(roles)) != len(roles)):
         raise ValueError("Opponent graveyard targeting lost its original role seats")
     return {"globally_distinct": True,
-            "groups": [{**_graveyard_group(), "id": f"seat_{seat.casefold()}", "owner_seat": seat} for seat in roles]}
+            "groups": [{**schema["groups"][0], "id": f"seat_{seat.casefold()}", "owner_seat": seat}
+                       for seat in roles]}
 
 
 def opponent_graveyard_return_node_capabilities(effects, target_schema, mechanic_ids):
@@ -76,7 +95,8 @@ def opponent_graveyard_return_node_capabilities(effects, target_schema, mechanic
 def opponent_graveyard_return_program_dependencies(program):
     from .effect_shape_walkers import nested_effects
 
-    if (not _uses_role_template(program.target_schema) and CAPABILITY not in program.capability_dependencies
+    if (not (isinstance(program.target_schema, Mapping) and SCHEMA_FIELD in program.target_schema)
+            and CAPABILITY not in program.capability_dependencies
             and not any(is_opponent_graveyard_return(effect) for effect in nested_effects((program.effects, program.handlers)))):
         return ()
     required = opponent_graveyard_return_node_capabilities(program.effects, program.target_schema, program.coverage)

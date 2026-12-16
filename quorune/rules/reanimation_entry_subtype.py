@@ -73,6 +73,12 @@ def entry_subtype_reanimation_node_capabilities(effects, target_schema):
         return ()
     effect = effects[0]
     if uses_colored_entry_reanimation(effect):
+        if (thaw_value(target_schema) == {**TARGET, "owner_relation": "any"}
+                and type(target_schema.get("count")) is int and type(effect.get("schema_version")) is int
+                and effect.get("tapped") is False and thaw_value(effect) == black_zombie_reanimation_effect()):
+            from .reanimation_followup import QUALITY_CAPABILITY
+
+            return (*COLORED_DEPENDENCIES, QUALITY_CAPABILITY)
         if (thaw_value(target_schema) == OWN_CREATURE_TARGET and type(effect.get("schema_version")) is int
                 and effect.get("tapped") is False and thaw_value(effect) == black_zombie_reanimation_effect()):
             return COLORED_DEPENDENCIES
@@ -92,6 +98,11 @@ def entry_subtype_reanimation_program_dependencies(program):
     if not any(uses_entry_subtype_reanimation(effect) for effect in nested_effects((program.effects, program.handlers))):
         return ()
     required = entry_subtype_reanimation_node_capabilities(program.effects, program.target_schema)
+    from .reanimation_followup import QUALITY_CAPABILITY
+    if QUALITY_CAPABILITY in required:
+        if program.event != "resolve" or program.handlers or program.cost_schema is not None or program.event_condition:
+            raise ValueError("An unrestricted colored return requires an unconditional resolving spell")
+        return required
     if required == COLORED_DEPENDENCIES:
         from .loyalty_spell_results import is_closed_loyalty_spell_result_program
 
@@ -116,7 +127,7 @@ def _require_original_source(host, effect, actor, *, colored):
             or tuple(item.targets) != (effect["card"],)):
         raise GameRuleError("The subtype return lost its original resolving target")
     if colored:
-        if item.kind not in {"activated_ability", "activated_ability_copy"}:
+        if item.kind not in {"activated_ability", "activated_ability_copy", "spell", "spell_copy"}:
             raise GameRuleError("A colored entry requires its original resolving loyalty ability")
     elif (item.kind != "triggered_ability" or item.context.get("event") != "step.begin"
           or item.context.get("step") != "upkeep" or item.context.get("player") != actor):
@@ -126,6 +137,10 @@ def _require_original_source(host, effect, actor, *, colored):
     if (program is None or not host.semantic_program_is_current_trusted(program)
             or capability not in program.capability_dependencies or program.effects[0][FIELD] != effect[FIELD]):
         raise GameRuleError("The subtype return requires its original complete program")
+    if colored:
+        from .reanimation_followup import QUALITY_CAPABILITY
+        if (item.kind in {"spell", "spell_copy"}) != (QUALITY_CAPABILITY in entry_subtype_reanimation_program_dependencies(program)):
+            raise GameRuleError("Colored return source does not match the original target scope")
     return source
 
 
@@ -144,7 +159,8 @@ def apply_entry_subtype_reanimation(host, effect, *, actor, reason):
     source = _require_original_source(host, effect, actor, colored=colored)
     card = host._resolve_object(actor, effect["card"], zones={"graveyard"})
     types, _, _ = host._type_parts(host._effective_card_data(card)["type_line"])
-    if "creature" not in types or not card.is_card_object or (colored and card.owner != actor):
+    own_only = colored and host.state.stack[-1].kind in {"activated_ability", "activated_ability_copy"}
+    if "creature" not in types or not card.is_card_object or (own_only and card.owner != actor):
         raise GameRuleError("The subtype return requires its current eligible creature card")
     addition = EntryCharacteristicAddition(
         source, colors=(effect[COLOR_FIELD],) if colored else (), creature_subtypes=(effect[FIELD],),

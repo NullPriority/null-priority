@@ -53,6 +53,11 @@ def _split_two_target_schema_is_closed(schema, *, allows_zero_targets):
 def validate_quantified_counter_target_effect(effect,*,resolved=False):
     required={'op','schema_version','cards','maximum_targets','counter','amount','source'}
     optional={'announced_target_count'}|({'reason','_replacement_selections',BOUND_COUNTER_SHARES} if resolved else set())
+    if (resolved and isinstance(effect, Mapping) and BOUND_COUNTER_SHARES in effect
+            and effect.get("announced_target_count") is True
+            and type(effect.get("resolution_allocation_version")) is int
+            and effect["resolution_allocation_version"] == 3):
+        optional.add("resolution_allocation_version")
     if not isinstance(effect,Mapping) or not required<=set(effect) or set(effect)-required-optional:
         raise ValueError('Quantified counter target fields are malformed')
     if effect['op']!='place_counters_on_targets' or type(effect['schema_version']) is not int or effect['schema_version']!=2:
@@ -71,6 +76,7 @@ def validate_quantified_counter_target_effect(effect,*,resolved=False):
         validate_bound_counter_shares(
             effect[BOUND_COUNTER_SHARES], refs=effect["cards"], counter_name=name,
             amount=amount, maximum_targets=maximum,
+            resolution_allocation_version=effect.get("resolution_allocation_version"),
         )
     elif uses_announced_counter_amount(effect):
         if resolved:

@@ -124,6 +124,41 @@ database-backed finalizer arguments for the detected environment. Run it
 without `--install-hook` for a read-only recheck. A compact test database is
 not a substitute for the pinned corpus database.
 
+## Check upstream data before updating
+
+Use the installed development environment at the repository root. Check the
+staging cache without downloading bulk data or writing files.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.update_sources --check
+```
+
+Exit 0 means the selected staged files match upstream metadata and local
+digests. Exit 1 means an update is available or staged data is missing or
+damaged. Exit 2 means discovery or staging failed. To fetch changes, run
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.update_sources --update
+```
+
+Both commands accept `--printings` for the much larger All Cards export
+and `--directory PATH` for a dedicated cache. The default is ignored
+`local/source-updates/`. Check its `current.json` for paths relative to the
+cache, digests, effective date and added, removed and changed rule IDs.
+The report distinguishes pending cache work from approved snapshot drift.
+
+The checker compares Scryfall Oracle and rulings URLs and timezone-aware
+timestamps. It checks the official Wizards TXT link and available HTTP
+validators. Changed archives rebuild staged SQLite from one discovery
+response. Unchanged inputs are reused. A rules-only update leaves the
+database alone. A successful batch switches the receipt after validation
+and retains earlier content-addressed files. Keep the cache local.
+
+The updater does not change running games, the configured card database,
+tracked manifests, rule reviews or evidence. A new release needs a separate
+pin migration and review of affected citations before certification.
+
+
 ## Verify and finalize
 
 As the default development policy, do not run broad behavioral suites, broad

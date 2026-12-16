@@ -146,6 +146,7 @@ class TokenCopyBatchKind(str, Enum):
     CONTROLLER_ARTIFACT_CREATURES = "controller_artifact_creatures"
     ANNOUNCED_OPPONENT_CREATURES = "announced_opponent_creatures"
     ANNOUNCED_HASTY_COPIES = "announced_hasty_copies"
+    BOUNDED_OPPOSING_COPIES = "bounded_opposing_copies"
     ANNOUNCED_PERMANENT_MULTICOPIES = "announced_permanent_multicopies"
     CONTROLLER_ENTERED_CHOSEN_TOKENS = "controller_entered_chosen_tokens"
     CONTROLLER_ENTERED_TOKENS = "controller_entered_tokens"

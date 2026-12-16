@@ -142,6 +142,15 @@ class AllCounterRemovalHandler:
         effect: Mapping[str, Any],
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
+        from ..rules.fate_sweep import FIELD, effects
+        from ..counter_removal import FateCleanup
+        if FIELD in effect:
+            source = context.source and (context.source.card_ref or context.source.stack_ref)
+            if (not source or type(effect[FIELD]) is not int
+                    or effect != {**effects()[1], "source": source}):
+                raise SemanticNodeError("Invalid named battlefield cleanup")
+            intent = FateCleanup(context.actor, source, context.default_reason)
+            return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(intent,))
         if ALL_OPPONENT_COUNTERS_FIELD in effect:
             try:
                 source = validate_all_opponent_counter_removal(effect, resolved=True)

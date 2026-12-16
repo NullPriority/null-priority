@@ -36,13 +36,14 @@ from .deck_artwork import (
 )
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT, BatchFace, DeckArtworkBatches, batch_faces
 from .deck_artwork_direction_routes import register_artwork_direction_routes
+from .artwork_template_management import deck_frame_reference
 from .deck_artwork_feedback import FeedbackRender
 from .deck_artwork_faces import _artwork_image, _face_fields, apply_artwork_presentation, artwork_creation_fields
 from .deck_artwork_media import (
     DISPLAY_NAME_LIMIT, FULL_CARD_KIND, MAX_ARTWORK_BYTES, PRINT_TRIM_PROMPT, PortraitReader, artwork_preview_webp,
     PortraitLayoutMismatch, PortraitVerificationUnavailable, checked_display_name, clean_artwork_png, fit_generated_portrait,
     portrait_face_digest, portrait_mana_symbols, portrait_prompt, portrait_review_faces, portrait_rules_symbols,
-    portrait_size, portrait_text_matches, printed_layout,
+    portrait_retry_canvas, portrait_size, portrait_text_matches, printed_layout,
     windows_portrait_reader,
 )
 from .deck_artwork_queue import ArtworkRenderQueue, run_recipe_workers
@@ -562,7 +563,17 @@ def _generate_candidate(
                     "\nUse only the pinned game fields above. The source may include flavor text, a set mark, "
                     "or credits outside those fields."
                 )
-                rendered = edit_portrait(image=original, prompt=prompt)
+                edit_pair = getattr(provider, "edit_template_card", None)
+                example = deck_frame_reference(store, direction) if callable(edit_pair) else None
+                if example:
+                    prompt += (
+                        "\nImage 1 supplies the subject according to creative distance. Image 2 is the fixed frame "
+                        "and typography sample only. Match its band shapes, fills, title treatment, ornament and "
+                        "alignment, subject to explicit overrides. Ignore its scene, words, symbols and stats."
+                    )
+                    rendered = edit_pair(image=original, style=example, prompt=prompt)
+                else:
+                    rendered = edit_portrait(image=original, prompt=prompt)
             else:
                 rendered = generate_portrait(prompt=prompt)
             authorize()
@@ -573,12 +584,13 @@ def _generate_candidate(
             except PortraitLayoutMismatch:
                 failure = "portrait_out_of_ratio"
                 correction = (
-                    "The previous image used the wrong canvas. Recompose the entire illustration and printed fields into one "
-                    "edge-to-edge 63:88 trading card. Widen the composition, preserving the complete card text and symbols. "
-                    "Use 1512 by 2112 as the target canvas. Do not center the old tall card on a new background.\n\n" + prompt
+                    "The previous image used the wrong canvas. Recompose the whole card at the specified dimensions. "
+                    + ("Keep the attached canvas size. Replace all gray margins by extending the artwork and "
+                       "reflowing the frame and text to the outer edges. " if edit_portrait else "")
+                    + "Preserve the complete card text and symbols.\n\n" + prompt
                 )
                 authorize()
-                repaired = edit_portrait(image=draft, prompt=correction) if edit_portrait else generate_portrait(prompt=correction)
+                repaired = edit_portrait(image=portrait_retry_canvas(draft), prompt=correction) if edit_portrait else generate_portrait(prompt=correction)
                 authorize()
                 draft = clean_artwork_png(repaired)
                 png = fit_generated_portrait(draft)

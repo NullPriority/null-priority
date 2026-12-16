@@ -296,6 +296,14 @@ class RoomRequest(StrictModel):
     visibility: Literal["invite", "public"] = "public"
 
 
+class TableMapRequest(StrictModel):
+    table_map: Literal[
+        "forge", "tide", "grove", "orrery", "glacier", "rose", "dune", "storm", "reef", "sakura",
+        "clock", "library", "fen", "maple", "voyage", "jade", "crypt", "paper", "hive", "eclipse",
+        "lido", "transit", "quiet",
+    ] | None
+
+
 class RoomStartRequest(StrictModel):
     use_reviewed_card_data: bool = Field(default=False, strict=True)
     first_player: Literal["random", "A", "B", "C", "D"] = "random"
@@ -1474,6 +1482,19 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
         except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
             raise _translate_store_error(exc) from exc
         return {"invite_code": invite_code}
+
+    @app.put("/api/v1/rooms/{room_id}/table-map", dependencies=[Depends(_csrf)])
+    async def set_table_map(
+        room_id: str,
+        body: TableMapRequest,
+        guest: dict[str, Any] = Depends(_guest),
+        runtime: ServerRuntime = Depends(_runtime),
+    ) -> dict[str, Any]:
+        try:
+            await asyncio.to_thread(runtime.store.set_table_map, room_id, guest["guest_id"], body.table_map)
+        except (StoreForbidden, StoreConflict) as exc:
+            raise _translate_store_error(exc) from exc
+        return {"table_map": body.table_map}
 
     @app.post(
         "/api/v1/rooms/{room_id}/replace",

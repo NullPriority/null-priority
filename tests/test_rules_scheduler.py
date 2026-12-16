@@ -356,6 +356,72 @@ class BundleFingerprintBatchTests(unittest.TestCase):
 
 
 class RuleCapabilityIndexTests(unittest.TestCase):
+    def test_registration_evidence_separates_citations_candidates_and_stale_ids(self):
+        from scripts.audit_format_readiness import registration_evidence
+
+        row = dict(capabilities=["direct"], joint_candidates=["lead"], owners=["owner"],
+                   tests=["a.test", "b.test", "removed.test"])
+        caps = {"lead": {"owners": ["owner"]}, "direct": {"owners": ["other"]}}
+        bindings = {"direct": {"positive": {"other.test", "removed.test"}},
+                    "lead": {"positive": {"a.test", "else.test"}, "replay": {"a.test"}}}
+        known = {"a.test", "b.test", "other.test", "else.test"}
+        result = registration_evidence(row, caps, bindings, known)
+        self.assertEqual("cited", result["direct"]["relationship"])
+        self.assertEqual([], result["direct"]["shared_tests"])
+        self.assertEqual([], result["direct"]["shared_owners"])
+        self.assertEqual(["removed.test"], result["direct"]["unresolved_tests"])
+        self.assertEqual("candidate", result["lead"]["relationship"])
+        self.assertEqual(["owner"], result["lead"]["shared_owners"])
+        self.assertEqual(["a.test"], result["lead"]["shared_tests"])
+        self.assertEqual({"positive": ["a.test"], "replay": ["a.test"]},
+                         result["lead"]["shared_by_class"])
+        self.assertEqual(["b.test", "removed.test"], result["lead"]["case_tests_without_binding"])
+        self.assertEqual(3, result["lead"]["declaration_count"])
+        self.assertEqual(1, result["lead"]["other_declared_test_count"])
+        self.assertEqual(["direct"], row["capabilities"])
+        self.assertEqual(result, registration_evidence(
+            {**row, "tests": row["tests"][::-1]}, caps, bindings, known))
+        self.assertFalse(registration_evidence(row, caps, {}, known)["direct"]["shared_tests"])
+        self.assertEqual({}, registration_evidence(
+            {**row, "capabilities": [], "joint_candidates": []}, caps, bindings, known))
+
+    def test_scheduler_rejects_helper_or_duplicate_test_identity(self):
+        from quorune.rules_scheduler import _test_id_resolves
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root / "tests/test_gate.py"
+            path.parent.mkdir()
+            source = (
+                "def test_module(): pass\n"
+                "class Case:\n"
+                "    def helper(self): pass\n"
+                "    async def test_async(self): pass\n"
+            )
+            path.write_text(source, encoding="utf-8")
+            self.assertTrue(_test_id_resolves("tests.test_gate.test_module", root))
+            key = "tests.test_gate.Case.test_async"
+            self.assertTrue(_test_id_resolves(key, root))
+            for bad in ("tests.test_gate.Case.helper", "tests..Case.test_async", key + ".other"):
+                self.assertFalse(_test_id_resolves(bad, root))
+            path.write_text(source + "    def test_async(self): pass\n", encoding="utf-8")
+            self.assertFalse(_test_id_resolves(key, root))
+
+    def test_registration_triage(self):
+        from scripts.audit_format_readiness import registration_triage
+        for o,t,r,label,j,a in [
+            ("ba","ab","abc","same_capability","ab","c"),
+            ("a","b","ab","disjoint","",""),
+            ("","","ba","related_only","","ab"),
+            ("a","","","owner_only","",""),
+            ("","b","","test_only","",""),
+            ("","","","unmapped","",""),
+        ]:
+            self.assertEqual(registration_triage(dict(shared_owner_candidates=list(o),
+                shared_test_candidates=list(t), related_rule_candidates=list(r))),
+                dict(registration_lead=label, joint_candidates=list(j),
+                     ancestry_only_candidates=list(a)))
+
     def test_rule_mapping_preserves_dotted_ancestry_duplicates_and_current_inputs(self):
         import quorune.rules_scheduler as owner
         rules = ['100', '100.1', '100.1a', '100.1.a', '100.10', '200', '200.1', 'other']
@@ -1215,6 +1281,15 @@ class WorkSelectionFixtureIsolationTests(unittest.TestCase):
         self.assertEqual("current", separate["harvest_outcome_history"]["semantic_outcome_status"])
 
 
+def _cohort_environment(**values):
+    # Restoring the process environment can drop empty Git configuration
+    # values on Windows. Isolate this module without mutating os.environ.
+    return mock.patch(
+        "scripts.update_work_selection_cohort_measurements.os",
+        SimpleNamespace(environ=values),
+    )
+
+
 class RulesSchedulerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -1288,7 +1363,15 @@ class RulesSchedulerTests(unittest.TestCase):
             for subsystem in self.queue["subsystems"]
             for section_id in subsystem["section_ids"]
         ]
-        self.assertEqual(147, len(scheduled_sections))
+        self.assertEqual(148, len(scheduled_sections))
+        owners = {section: row["subsystem_id"] for row in self.queue["subsystems"]
+                  for section in row["section_ids"]}
+        for section, subsystem in {
+            "713": "alternate-card-forms", "723": "alternate-card-forms",
+            "726": "designations-variants", "727": "designations-variants",
+            "731": "alternate-card-forms", "734": "game-actions-state",
+        }.items():
+            self.assertEqual(subsystem, owners[section])
         self.assertEqual(
             len(scheduled_sections), len(set(scheduled_sections))
         )
@@ -4717,9 +4800,9 @@ class RulesSchedulerTests(unittest.TestCase):
     def test_prior_frontier_main_comparison_uses_exact_blob_identity(self):
         import scripts.update_work_selection_cohort_measurements as owner
         prior = {'head_receipt': {'blobs': {'coverage/card-unlock-frontier.json.gz': {'git_blob_oid': 'b' * 40}}}}
-        with mock.patch.dict(owner.os.environ, {'GITHUB_EVENT_PATH': ''}), mock.patch.object(owner.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=('b' * 40 + '\n').encode())):
+        with _cohort_environment(GITHUB_EVENT_PATH=''), mock.patch.object(owner.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=('b' * 40 + '\n').encode())):
             self.assertTrue(owner._prior_frontier_is_current_main(prior))
-        with mock.patch.dict(owner.os.environ, {'GITHUB_EVENT_PATH': ''}), mock.patch.object(owner.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=('c' * 40 + '\n').encode())):
+        with _cohort_environment(GITHUB_EVENT_PATH=''), mock.patch.object(owner.subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=('c' * 40 + '\n').encode())):
             self.assertFalse(owner._prior_frontier_is_current_main(prior))
 
     def test_completed_batch_main_identity_is_recovered_in_shallow_pr_checkout(self):
@@ -4730,7 +4813,7 @@ class RulesSchedulerTests(unittest.TestCase):
             event.write_text(json.dumps({'pull_request': {'base': {'sha': 'a' * 40}}}), encoding='utf-8')
             results = [SimpleNamespace(returncode=1, stdout=b''), SimpleNamespace(returncode=0, stdout=b''),
                        SimpleNamespace(returncode=0, stdout=('b' * 40 + '\n').encode())]
-            with mock.patch.dict(owner.os.environ, {'GITHUB_EVENT_PATH': str(event)}), mock.patch.object(owner.subprocess, 'run', side_effect=results) as git:
+            with _cohort_environment(GITHUB_EVENT_PATH=str(event)), mock.patch.object(owner.subprocess, 'run', side_effect=results) as git:
                 self.assertTrue(owner._prior_frontier_is_current_main(prior))
             self.assertEqual(['git', 'fetch', '--no-tags', '--depth=1', 'origin', 'a' * 40], git.call_args_list[1].args[0])
 
@@ -4775,8 +4858,16 @@ class RulesSchedulerTests(unittest.TestCase):
             recovered["fingerprint"],
         )
 
+    def test_cohort_environment_is_local_to_the_measurement_owner(self):
+        import scripts.update_work_selection_cohort_measurements as owner
+
+        with _cohort_environment(GITHUB_EVENT_PATH="isolated-event"):
+            self.assertIsNot(owner.os, os)
+            self.assertEqual({"GITHUB_EVENT_PATH": "isolated-event"}, owner.os.environ)
+        self.assertIs(owner.os, os)
+
     def test_remote_receipt_blob_rejects_untrusted_context(self):
-        with mock.patch.dict(os.environ, {}, clear=True):
+        with _cohort_environment():
             self.assertIsNone(_remote_git_blob("a" * 40))
 
     def test_transition_probe_recovers_exact_durable_main_frontier(self):
@@ -4833,12 +4924,7 @@ class RulesSchedulerTests(unittest.TestCase):
                     "subprocess.run",
                     side_effect=shallow_run,
                 ),
-                mock.patch.dict(
-                    "scripts.update_work_selection_cohort_measurements."
-                    "os.environ",
-                    {"GITHUB_EVENT_PATH": str(event_path)},
-                    clear=True,
-                ),
+                _cohort_environment(GITHUB_EVENT_PATH=str(event_path)),
             ):
                 recovered = _durable_main_frontier(
                     expected_fingerprint=expected,

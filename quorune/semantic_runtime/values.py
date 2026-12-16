@@ -319,6 +319,14 @@ def _bind_condition_cast_fact(host, value, item):
             fact = resolve_semantic_value(host, value["cast_fact"], item)
     except (TypeError, ValueError) as exc:
         raise SemanticNodeError(str(exc)) from exc
+    if value["schema_version"] == 10:
+        from ..kicked_target_model import PREFIX_MANA
+        child = value["effects"][0]
+        if child.get("amount") == PREFIX_MANA:
+            amount = item.context.get("kicked_prefix_mana_value")
+            if type(amount) is not int or amount < 0:
+                raise SemanticNodeError("Invalid original target mana value")
+            value = {**value, "effects": [{**child, "amount": amount}]}
     return {**value, "player": resolve_semantic_value(host, value["player"], item), "cast_fact": fact}
 
 
@@ -477,6 +485,13 @@ def _bind_target_damage(host, value, item):
     )
     from ..rules.announced_x_damage_sets import SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD, bind_scaled_announced_target_damage
 
+    from ..rules import controlled_creature_damage
+
+    if controlled_creature_damage.FIELD in value:
+        return controlled_creature_damage.bind(host, value, item)
+    if "shared_creature_type_damage" in value:
+        from ..rules.targeted_time import bind_damage
+        return bind_damage(host, value, item)
     if "fixed_target_role_damage" in value:
         from ..rules.fixed_damage_roles import bind_fixed_damage_roles
 
@@ -487,7 +502,8 @@ def _bind_target_damage(host, value, item):
         value = {**value, "fixed_target_controller_damage": bind_fixed_dual_damage(host, value, item)}
     if SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD in value:
         value = bind_scaled_announced_target_damage(
-            host, value, item, amount=resolve_cast_x_amount(value["amount"], item),
+            host, value, item, amount=(value["amount"] if value[SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD] == 2
+                                       else resolve_cast_x_amount(value["amount"], item)),
         )
     if value.get(ANNOUNCED_DAMAGE_EFFECT_FIELD) is True:
         total, recipients = bind_announced_damage_recipients(host, value, item)
@@ -650,6 +666,12 @@ def _resolve_effect_mapping(host, value, item):
         'destroy', 'destroy_targets', 'destroy_all', 'mill', 'move_public_zone_set', REVEAL_TOP_OPERATION, *result_operations,
     ):
         return _resolve_deferred_effect_mapping(host, value, item, deferred_field)
+    if value.get('op') == 'exile_creatures_then_power_tokens':
+        from ..rules.exiled_power import validate
+        validate(value)
+        return {**value, 'controller': resolve_semantic_value(host, value['controller'], item),
+                'source': resolve_semantic_value(host, value['source'], item),
+                'token': resolve_semantic_value(host, value['token'], item)}
     if value.get('op')=='create_token_then_counters':
         from ..created_token_counter_model import validate_created_token_counter
         try:validate_created_token_counter(value)

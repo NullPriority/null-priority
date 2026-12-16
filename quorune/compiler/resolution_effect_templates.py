@@ -154,6 +154,13 @@ def _attachment_or_zone_result(
 
             return ("fixed-equipped-creature-phase-out-v1", (equipped_creature_phase_out_effect(),),
                     None, (PHASE_OUT_MECHANIC,))
+    if text.strip().casefold().removesuffix(".") == (
+        "gain control of target equipment, then create a 0/0 black phyrexian germ "
+        "creature token and attach that equipment to it"
+    ):
+        from .fixed_attachment_templates import controlled_equipment_creation
+
+        return controlled_equipment_creation()
     created_attachment = created_token_attachment_effect_template(
         text, source_attachment_relation=source_attachment_relation,
     )
@@ -458,6 +465,11 @@ def _source_context_resolution_template(
     ) or fixed_control_set_effect_template(text)
     if control is not None:
         return control.compiled()
+    from .monarch_exile import monarch_exile_pair
+    if source_is_permanent and text.strip().casefold() == (
+        "exile target creature an opponent controls until an opponent becomes the monarch."
+    ):
+        return monarch_exile_pair()
     conditional=conditional_source_exile_template(text,card_name=card_name,source_is_permanent=source_is_permanent)
     if conditional is not None:return conditional.compiled()
     from ..rules.graveyard_exchange_model import graveyard_exchange_effects
@@ -732,10 +744,13 @@ def _fixed_phase_out_template(text, *, card_name, source_is_permanent):
         return None
     subject = match["subject"]
     if subject.casefold().replace("’", "'") in (
-        "target creature", "target creature you control", "target creature you don't control", "target artifact, creature, or land",
+        "target permanent", "target creature", "target creature you control",
+        "target creature you don't control", "target artifact, creature, or land",
     ):
         subject = subject.replace("’", "'")
         target = direct_permanent_target_spec(subject)
+        if target is None:
+            return None
         return ("fixed-target-phase-out-v1", (phase_out_effect(targeted=True),),
                 target.to_target_schema(), (PHASE_OUT_MECHANIC, "cr-115-targets"))
     if source_is_permanent is True and (
@@ -865,6 +880,19 @@ def typed_resolution_effect_template(
     source_attachment_relation: AttachmentReferenceKind | None = None,
 ) -> CompiledEffectTemplate | None:
     """Lower closed typed resolution-effect families."""
+    if source_is_permanent is not True and "next end step" in text.casefold():
+        from ..rules.combat_departure import template as combat_departure_template
+
+        if departure := combat_departure_template(text):
+            return departure.compiled()
+    if source_is_permanent is False and ("gain suspend" in text or "becomes a Coward" in text
+                                         or "shares a creature type with it" in text):
+        from .time_travel import targeted_time_template
+        if result := targeted_time_template(text, card_name):
+            return result
+    if source_is_permanent is False and text.startswith("Time travel"):
+        from .time_travel import time_travel_template
+        return time_travel_template(text)
     if source_is_permanent is False and text.casefold().endswith("untap them."):
         from .fixed_public_characteristic_sets import controller_subtype_stat_untap_template
 
@@ -898,6 +926,23 @@ def typed_resolution_effect_template(
     suspect = suspect_effect_template(text, source_is_permanent=source_is_permanent, source_attachment_relation=source_attachment_relation)
     if suspect is not None:
         return suspect
+    return _typed_zone_and_action_effect(
+        text,
+        card_name=card_name,
+        source_is_permanent=source_is_permanent,
+        source_card_types=source_card_types,
+        source_attachment_relation=source_attachment_relation,
+    )
+
+
+def _typed_zone_and_action_effect(
+    text: str,
+    *,
+    card_name: str,
+    source_is_permanent: bool | None = None,
+    source_card_types: Sequence[str] = (),
+    source_attachment_relation: AttachmentReferenceKind | None = None,
+) -> CompiledEffectTemplate | None:
     from .targeted_graveyard_exile_templates import targeted_graveyard_exile_template
     exile_choice = targeted_graveyard_exile_template(text)
     if exile_choice is not None:return exile_choice

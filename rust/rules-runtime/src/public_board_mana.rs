@@ -57,6 +57,31 @@ fn native_board_mana_colors(fact: &str, names: Vec<String>) -> PyResult<&'static
 }
 
 #[pyfunction]
+fn native_shared_maximum_life_clause(text: &str) -> Option<&'static str> {
+    let normalized = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    match normalized.strip_suffix(" x life, where x is the greatest number of creatures you control that have a creature type in common.")? {
+        "you gain" => Some("You gain 2 life."),
+        "each opponent loses" => Some("Each opponent loses 2 life."),
+        _ => None,
+    }
+}
+
+#[pyfunction]
+fn native_shared_creature_maximum(members: Vec<Vec<String>>) -> usize {
+    let mut counts = BTreeMap::new();
+    for row in members {
+        for subtype in row.into_iter().collect::<BTreeSet<_>>() {
+            *counts.entry(subtype).or_insert(0usize) += 1;
+        }
+    }
+    counts.values().copied().max().unwrap_or(0)
+}
+
+#[pyfunction]
 fn native_board_mana_amount(
     fact: &str,
     names: Vec<String>,
@@ -96,15 +121,7 @@ fn native_board_mana_amount(
             }
             if pair { 3 } else { 1 }
         }
-        "shared_creature_maximum" => {
-            let mut counts = BTreeMap::new();
-            for row in members {
-                for subtype in row.into_iter().collect::<BTreeSet<_>>() {
-                    *counts.entry(subtype).or_insert(0usize) += 1;
-                }
-            }
-            counts.values().copied().max().unwrap_or(0)
-        }
+        "shared_creature_maximum" => native_shared_creature_maximum(members),
         _ => unreachable!(),
     })
 }
@@ -181,5 +198,7 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_board_mana_clause, module)?)?;
     module.add_function(wrap_pyfunction!(native_board_mana_colors, module)?)?;
     module.add_function(wrap_pyfunction!(native_board_mana_amount, module)?)?;
+    module.add_function(wrap_pyfunction!(native_shared_creature_maximum, module)?)?;
+    module.add_function(wrap_pyfunction!(native_shared_maximum_life_clause, module)?)?;
     Ok(())
 }

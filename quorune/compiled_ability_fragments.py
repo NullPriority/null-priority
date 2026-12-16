@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from types import MethodType
-from typing import Any, Protocol
+from typing import Any, Iterator, Protocol
 
 from .ability_fragments import (
     AbilityFragmentError,
@@ -9,6 +9,8 @@ from .ability_fragments import (
     StaticComponentScopeSpec,
     StaticComponentSpec,
     StaticAbilityFragment,
+    SpellCastKeywordTriggerKind,
+    SpellCastKeywordTriggerSpec,
     _compiled_fragment_wire_hint,
     canonical_ability_fragment_dicts,
     canonical_ability_fragments,
@@ -24,7 +26,7 @@ from .characteristic_read_frames import _ORACLE_SCOPE_READERS, read_oracle_progr
 from .discard_effect_origin import PUBLIC_DISCARD_DESTINATION_SCOPE
 from .event_card_return import GRAVEYARD_SOURCE_ARRIVAL_EVENT
 from .zone_transition_model import PUBLIC_ZONES
-from .card_program_faces import current_shared_type_doors, room_program_face_is_active
+from .card_program_faces import current_shared_type_doors, printed_face_id, room_program_face_is_active
 from .native_rules import native
 from .off_battlefield_creatures import OFF_BATTLEFIELD_SELF_CREATURE_HANDLER
 from .semantic_runtime.ability_fragments import fragments_from_descriptors
@@ -66,14 +68,30 @@ def _custom_fragments(card: Any) -> list[Any] | tuple[Any, ...]:
     return raw
 
 
-def _face_id(record: Any, card: Any, face_name: str | None) -> str:
-    if face_name:
-        return str(face_name)
-    if getattr(card, "active_face", None):
-        return str(card.active_face)
-    if getattr(record, "faces", ()):
-        return str(record.faces[0].get("name") or "front")
-    return "front"
+def trusted_printed_stack_programs(
+    host: CompiledAbilityFragmentHost, record: Any, card: Any,
+) -> Iterator[SemanticProgram]:
+    """Select current trusted stack programs for one physical spell face."""
+    expected = printed_face_id(record, card)
+    for program in host.semantics.programs_for_oracle(record.oracle_id, active_zone="stack"):
+        if (host.semantic_program_is_current_trusted(program)
+                and str(program.provenance.get("face_id") or "") == expected):
+            yield program
+
+
+def compiled_stack_keyword_specs(
+    host: CompiledAbilityFragmentHost, card: Any, kind: SpellCastKeywordTriggerKind,
+) -> tuple[SpellCastKeywordTriggerSpec, ...]:
+    """Read trusted printed instances on the cast face in declaration order."""
+    record = host.card_record(card)
+    if record is None:
+        return ()
+    return tuple(
+        fragment
+        for program in trusted_printed_stack_programs(host, record, card)
+        for fragment in fragments_from_descriptors(program.handlers)
+        if isinstance(fragment, SpellCastKeywordTriggerSpec) and fragment.kind is kind
+    )
 
 
 def compiled_static_ability_fragments(
@@ -149,7 +167,7 @@ def _collect_static_fragments(
         record = host.card_record(card)
     if record is None:
         return _custom_fragments(card)
-    expected_face = _face_id(record, card, face_name)
+    expected_face = printed_face_id(record, card, face_name=face_name)
     doors = current_shared_type_doors(card)
     fragments: list[StaticAbilityFragment] = []
     semantics = host.semantics
@@ -241,6 +259,9 @@ def compiled_enchant_spec(
 ) -> EnchantSpec | None:
     """Return the trusted compiled or resolution-created Enchant descriptor."""
     from .rules.linked_enchantment_entry import linked_enchantment_current_spec
+    from .manifest import is_manifest_aura
+    if face_name is None and is_manifest_aura(card):
+        return SimpleEnchantSpec("creature")
 
     current = linked_enchantment_current_spec(host, card) if face_name is None else None
     if current is not None:
@@ -317,6 +338,8 @@ _STOCK_FRAGMENT_WIRE_CODE = canonical_ability_fragment_dicts.__code__
 
 
 __all__ = [
+    "trusted_printed_stack_programs",
+    "compiled_stack_keyword_specs",
     "CompiledAbilityFragmentHost",
     "compiled_ability_fragment_dicts",
     "compiled_enchant_spec",

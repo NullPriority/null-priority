@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+from .counter_trigger_results import (
+    accepts_counter_bearing_event_result as accepts_counter_bearing_event_result,
+    accepts_counter_binding_result as accepts_counter_binding_result,
+    accepts_closed_typed_counter_result as accepts_closed_typed_counter_result,
+    bound_attack_reflexive_result_is_closed as bound_attack_reflexive_result_is_closed,
+)
 from .opponent_event_mana_templates import opponent_event_mana_result
 
 """Existing typed result leaves bound to one normalized trigger occurrence."""
@@ -77,9 +83,39 @@ def _controller_end_step_hand_refill_result(binding, body):
 
 
 def bound_trigger_effect_template(binding, body, *, card_name, effect_template, source_counter_variants):
+    if ((binding.event.value, binding.variant, binding.active_zone) ==
+            ("step.begin", "your end step", "battlefield") and body == binding.body
+            and body.casefold().removesuffix(".") == "return this creature to its owner's hand"):
+        from .self_return_templates import FIXED_SELF_RETURN_MECHANIC
+        result = fixed_entry_return_effect_template(body)
+        if result[0] is not None:
+            return ("controller-end-step-self-return-v1", result[1], None,
+                    (FIXED_SELF_RETURN_MECHANIC,)), False
+    if (binding.variant == "source_or_equipped_attack_power" and body == binding.body
+            and " ".join(body.replace("’", "'").split()).casefold() ==
+            "add an amount of {g} equal to its power. until end of turn, you don't lose this mana as steps and phases end."):
+        from ..rules.turn_retained_resolution_mana import attacker_effect
+        from .fixed_resolution_mana import FIXED_RESOLUTION_MANA_MECHANIC
+
+        return ("original-attacker-power-mana-v1", (attacker_effect(),), None, (FIXED_RESOLUTION_MANA_MECHANIC,)), False
+    if (binding.variant == "source_combat_damage_player_or_planeswalker"
+            and binding.event.value == "damage.dealt" and binding.active_zone == "battlefield"
+            and body == binding.body and " ".join(body.replace("’", "'").split()).casefold() == (
+                "you may discard any number of cards. if you do, draw that many cards and add that much {r}. "
+                "until end of turn, you don't lose this mana as steps and phases end.")):
+        from .fixed_public_action_event_bindings import fixed_source_combat_damage_recipient_condition
+        from ..discard_result_model import VARIABLE_SUBSET_DISCARD_DRAW_MECHANIC, retained_discard_effect
+
+        if binding.event_condition == fixed_source_combat_damage_recipient_condition("planeswalker"):
+            return ("retained-discard-draw-v1", (retained_discard_effect(),), None,
+                    (VARIABLE_SUBSET_DISCARD_DRAW_MECHANIC,)), False
     from .fixed_resolution_mana import retained_event_mana_result
 
-    if (binding.active_zone == "battlefield" and body == binding.body and binding.event.value == "step.begin"
+    if (binding.active_zone == "battlefield" and body == binding.body
+            and (binding.event.value == "step.begin" or (binding.event.value, binding.variant) in {
+                ("creature.attacks", "source_attacks"), ("permanent.turned_face_up", "source_turned_face_up"),
+                ("damage.dealt.self", "source_combat_damage_player"),
+            })
             and (mana := retained_event_mana_result(body, binding.event.value, binding.event_condition))):
         return mana, False
     from ..rules.graveyard_threshold_transform import compile_result as graveyard_transform_result
@@ -146,6 +182,16 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
         ):
             return ("source-night-counter-threshold-token-release-v1", release_effects(),
                     None, (MECHANIC, SCALAR_AMOUNT_MECHANIC, "cr-122-counters", "cr-111-tokens")), True
+    return _bound_cast_and_library_result(
+        binding,
+        body,
+        card_name=card_name,
+        effect_template=effect_template,
+        source_counter_variants=source_counter_variants,
+    )
+
+
+def _bound_cast_and_library_result(binding, body, *, card_name, effect_template, source_counter_variants):
     from .owned_graveyard_turn_play import owned_graveyard_turn_cast_door_template
 
     if graveyard_cast := owned_graveyard_turn_cast_door_template(binding, body):
@@ -154,6 +200,12 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
 
     if impulse := power_counted_impulse_trigger(binding, body, card_name=card_name):
         return impulse, False
+    if binding.variant == "source_enters_or_deals_combat_damage_to_a_player":
+        from ..rules.owner_cast_exile import owner_cast_result
+
+        if result := owner_cast_result(body):
+            return result, False
+
     from ..rules.cast_or_attack_source_exile import VARIANT as CAST_OR_ATTACK_EXILE_VARIANT
 
     if binding.variant == CAST_OR_ATTACK_EXILE_VARIANT:
@@ -367,7 +419,10 @@ def _bound_payment_result(binding, body, *, card_name, effect_template, source_c
                 (FIXED_EFFECT_PAYMENT_MECHANIC,)), True
     from .shared_type_sacrifice import shared_type_sacrifice_binding_result
     from .optional_sacrifice_stat_results import optional_sacrifice_stat_binding_result
+    from ..rules.shared_return_shapes import shared_return_binding
 
+    if allow_optional and (shared_return := shared_return_binding(binding, body)):
+        return shared_return
     if allow_optional and (shared := shared_type_sacrifice_binding_result(binding, body)):
         return shared
     paid_stat = optional_sacrifice_stat_binding_result(binding, body, compile_fixed=lambda text: effect_template(text, card_name=card_name)) if allow_optional else None
@@ -822,18 +877,6 @@ def _binding_reflexive_payment_fallback(binding, _allow_payment, body, card_name
     ) or result
 
 
-def bound_attack_reflexive_result_is_closed(binding, effects, target_schema, mechanics):
-    if binding.variant != 'controller_attack_batch':
-        return False
-    from ..rules.reflexive_payment_shapes import (
-        BOUND_DISCARD_ATTACK_CAPABILITY, BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY, reflexive_payment_node_capabilities,
-    )
-
-    return bool({BOUND_DISCARD_ATTACK_CAPABILITY, BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY}.intersection(
-        reflexive_payment_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics),
-    ))
-
-
 def _temporary_occurrence_copy_result(binding, body):
     from ..rules.temporary_occurrence_copy import (
         TEMPORARY_OCCURRENCE_COPY_MECHANIC, temporary_occurrence_copy_condition_matches,
@@ -1111,126 +1154,6 @@ def opponent_source_power_mana_result(binding, body, *, card_name):
     )
 
 
-def accepts_counter_bearing_event_result(
-    binding, template, effects, target_schema, mechanics, *, grouped_departure,
-):
-    from .public_event_closure_variants import fixed_public_event_allows_counter_placement
-    if (binding.variant == "source_enters_or_attacks" and binding.event.value == "permanent.enter"
-            and binding.active_zone == "battlefield" and template == "public-query-controller-energy-amount-v1"
-            and target_schema is None and len(effects) == 1):
-        from .public_query_effect_amounts import public_query_amount_shape_context
-
-        context = public_query_amount_shape_context(effects, set(mechanics))
-        return context is not None and fixed_public_event_allows_counter_placement(
-            binding, context[0], target_schema, grouped_departure=grouped_departure,
-        )
-    from ..rules.upkeep_player_loss_counter import (
-        TEMPLATE as UPKEEP_LOSS, upkeep_player_loss_node_capabilities,
-    )
-
-    if binding.active_zone == "battlefield" and binding.event.value == "creature.attacks":
-        scope = dict(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
-        if binding.variant == "controller_attack_batch" and [e.get("op") for e in effects] == ["place_counters", "untap"]:
-            from ..rules.bound_effect_program_shapes import bound_effect_program_node_capabilities
-
-            return bool(bound_effect_program_node_capabilities(**scope))
-        if binding.variant == "one_or_more_qualified_attack" and target_schema and target_schema.get("combat_state") == "attacking":
-            from ..rules.counter_target_set_shapes import quantified_counter_target_capabilities
-
-            return bool(quantified_counter_target_capabilities(**scope))
-    if template == "combat-damaged-creature-counter-v1":
-        from ..damage_recipient_model import DAMAGE_PERMANENT_VARIANT
-        from ..rules.damage_permanent_recipients import (
-            damaged_creature_counter_dependencies, is_source_combat_damage_to_creature,
-        )
-
-        return (binding.active_zone == "battlefield" and binding.event.value == "damage.dealt"
-                and binding.variant == DAMAGE_PERMANENT_VARIANT
-                and is_source_combat_damage_to_creature(binding.event_condition)
-                and bool(damaged_creature_counter_dependencies(effects, target_schema, mechanics)))
-    if (binding.variant == "source_enters_or_attacks" and binding.active_zone == "battlefield"
-            and len(effects) == 1 and effects[0].get("op") == "offer_optional_mana_payment"
-            and (effects[0].get("payment") or {}).get("kind") == "sacrifice"):
-        from ..rules.reflexive_payment_shapes import reflexive_payment_node_capabilities
-
-        return bool(reflexive_payment_node_capabilities(
-            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
-        ))
-    if template == UPKEEP_LOSS and binding.variant == "each_opponent_upkeep":
-        return bool(upkeep_player_loss_node_capabilities(effects, target_schema, mechanics))
-    if (binding.event.value == "spell.cast" and binding.active_zone == "battlefield"
-            and binding.variant in {"noncreature", "source_controller:any_spell:and:spell_number_2"}
-            and template == "fixed-source-counter-characteristics-sequence-v1"):
-        from ..rules.node_capability_shapes import fixed_source_effect_sequence_node_capabilities
-
-        return bool(fixed_source_effect_sequence_node_capabilities(
-            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
-        ))
-
-    return (
-        fixed_public_event_allows_counter_placement(
-            binding, effects, target_schema, grouped_departure=grouped_departure,
-        )
-        or bound_attack_reflexive_result_is_closed(binding, effects, target_schema, mechanics)
-        or accepts_closed_typed_counter_result(binding, template, effects)
-    )
-
-
-def accepts_closed_typed_counter_result(binding, template, effects):
-    from ..rules import opponent_death_exile_counters
-
-    if template == opponent_death_exile_counters.TEMPLATE:
-        return bool(opponent_death_exile_counters.node_capabilities(effects, None))
-    from ..rules.exile_origin_creature_counters import is_exile_origin_counter_result
-    from ..rules.equipped_death_counters import TEMPLATE, VARIANT, equipped_death_counter_node_dependencies
-    from ..unblocked_attacker_model import UNBLOCKED_ATTACKER_EVENT, unblocked_defender_poison_effect
-
-    return (
-        (binding.event.value == UNBLOCKED_ATTACKER_EVENT and tuple(effects) == (unblocked_defender_poison_effect(),))
-        or is_exile_origin_counter_result(template, effects)
-        or (binding.variant == VARIANT and template == TEMPLATE and equipped_death_counter_node_dependencies(effects, None))
-        or (len(effects) == 1 and effects[0].get("op") == "look_top_shared_type_reveal")
-    )
-
-
-def accepts_counter_binding_result(
-    binding, body_mechanics, *, effects, target_schema, noncounter_variants, public_action_variants,
-):
-    from ..discard_effect_origin import DISCARD_BATCH_EVENT
-    from ..rules.event_subscriptions import NONDEATH_EXPERIENCE_CAPABILITY
-    from ..rules.experience_attack_death import CAPABILITY as SUBTYPE_ATTACK_DEATH_EXPERIENCE, is_single_experience_reward
-    from ..rules.source_counter_attacking_tokens import source_counter_attacking_tokens_node_capabilities
-    from .room_bindings import OWN_DOOR_VARIANT
-
-    if {NONDEATH_EXPERIENCE_CAPABILITY, SUBTYPE_ATTACK_DEATH_EXPERIENCE}.intersection(binding.public_capabilities):
-        return is_single_experience_reward(effects, target_schema)
-    if binding.event.value == DISCARD_BATCH_EVENT:
-        from ..rules.discarded_card_exile import discard_batch_counter_capabilities, discard_batch_damage_capabilities
-
-        return bool(discard_batch_counter_capabilities(effects, target_schema, body_mechanics)
-                    or discard_batch_damage_capabilities(effects, target_schema, body_mechanics))
-    if binding.variant == "one_or_more_qualified_attack":
-        if (tokens := source_counter_attacking_tokens_node_capabilities(effects, target_schema)) is not None:
-            return bool(tokens)
-    if binding.variant == OWN_DOOR_VARIANT:
-        from ..rules.node_capability_shapes import fixed_counter_placement_target_set_node_capabilities
-
-        if fixed_counter_placement_target_set_node_capabilities(
-            effects=effects, target_schema=target_schema, mechanic_ids=body_mechanics,
-        ):
-            return True
-    from ..rules.aggregated_arrival_counters import MATCHED_ARRIVAL_MECHANIC
-
-    counter_mechanics = {
-        "fixed-entry-event-object-counter", "fixed-public-event-source-counter",
-        "fixed-public-event-target-counter", "fixed-public-event-set-counter", MATCHED_ARRIVAL_MECHANIC,
-    }
-    return (
-        bool(counter_mechanics.intersection(body_mechanics)) or binding.variant not in noncounter_variants
-        or binding.event.value in {"permanent.sacrificed", "card.discarded"} and binding.variant in public_action_variants
-    )
-
-
 def _mana_value_revealed_cast_result(binding, body):
     from ..replacement.immutable import FrozenMap
     from ..rules.revealed_library_cast import HAND_CAST_CONDITION, mana_value_cast_instruction
@@ -1303,6 +1226,9 @@ def _end_step_counter_reward_result(binding, body):
 
 
 def _bound_source_specific_result(binding, body, *, card_name, effect_template):
+    from .opponents_attacked import attack_amount_result
+    if result := attack_amount_result(binding, body, card_name=card_name, effect_template=effect_template):
+        return result, False
     if (binding.event.value, binding.variant, binding.active_zone) == ("land.enter", "controlled_land", "battlefield"):
         from ..native_rules import native
 
@@ -1326,12 +1252,19 @@ def _bound_source_specific_result(binding, body, *, card_name, effect_template):
             return result, False
     if binding.variant == "source_attacks":
         from .attacking_token_results import experience_attacking_tokens_template
+        from ..rules.graveyard_attack_tokens import result_for
+        if result := result_for(body):
+            return result, False
 
         if result := experience_attacking_tokens_template(body):
             return result, True
     if revealed_cast := (_mana_value_revealed_cast_result(binding, body)
                          or _attacking_power_library_look_result(binding, body)):
         return revealed_cast, False
+    return _bound_control_and_counter_result(binding, body, card_name=card_name, effect_template=effect_template)
+
+
+def _bound_control_and_counter_result(binding, body, *, card_name, effect_template):
     from .counter_movement_templates import fixed_counter_movement_trigger_result
     from .opponent_top_exile_templates import opponent_top_exile_trigger_result
     from .fixed_control_templates import attached_temporary_control_trigger_result
@@ -1366,6 +1299,10 @@ def _bound_source_specific_result(binding, body, *, card_name, effect_template):
 
     if paid_mill := food_paid_mill_result(binding, body):
         return paid_mill, False
+    from ..rules.other_attacker_power import compile_attack
+
+    if bonus := compile_attack(binding, body):
+        return bonus, True
     if attack_food := attack_food_stats_trigger_result(binding, body):
         return attack_food, True
     from ..rules.defender_land_reveal import attack_template
@@ -1571,6 +1508,17 @@ def _binding_result_template(binding, body: str, *, card_name: str, effect_templ
     from .target_artifact_animation import reviewed_target_artifact_animation
     from .replacing_linked_exile import replacing_linked_exile_result
     from .discard_result_templates import attack_discard_shortfall_result
+
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            == ("damage.dealt.self", "source_combat_damage_player", "battlefield")
+            and body == binding.body and " ".join(body.lower().split()) == (
+                "each opponent discards a card. each player who discarded a card with the greatest "
+                "mana value among cards discarded this way loses life equal to that mana value.")):
+        from ..rules.selected_discard_draw import GREATEST_DISCARD_VERSION, selected_discard_draw_choice
+
+        return (("combat-greatest-discard-loss-v1",
+                 (selected_discard_draw_choice(version=GREATEST_DISCARD_VERSION),),
+                 None, ("combat-greatest-discard-loss",)), False)
 
     if discard_shortfall := attack_discard_shortfall_result(binding, body):
         return discard_shortfall, False

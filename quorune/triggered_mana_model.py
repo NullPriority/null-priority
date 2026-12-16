@@ -200,7 +200,9 @@ class FixedTriggeredManaSpec:
             raise ValueError("The monarch condition belongs to the producing controller")
 
     def _validate_source_chosen_output(self) -> None:
-        if ((self.scope, self.subject, self.basic_only) not in {("attached", "forest", False), ("any", "land", True)}
+        if ((self.scope, self.subject, self.basic_only) not in {
+                ("attached", "forest", False), ("any", "land", True), ("controller", "land", False),
+                }
                 or self.produced_color is not None or self.subtypes_any or self.requires_monarch
                 or self.output.amount != 1 or self.output.fixed_alternative is not None
                 or self.output.restriction is not None):

@@ -141,7 +141,7 @@ def public_game_rows(connection: sqlite3.Connection, game_id: str | None, viewer
     rows = connection.execute("""
         WITH scoped AS (
             SELECT g.game_id, g.created_at, g.updated_at, g.status, r.format_profile, r.seat_count, r.visibility,
-                   CASE WHEN r.visibility = 'public' THEN host.display_name ELSE '' END AS host,
+                   CASE WHEN r.visibility = 'public' AND host.is_system_account = 0 THEN host.display_name ELSE '' END AS host,
                    CASE WHEN r.owner_guest_id = viewer.guest_id
                        OR (viewer.spectator = 0 AND seat.seat IS NOT NULL) THEN 1 ELSE 0 END AS can_rejoin,
                    delay.delay_seconds AS spectator_delay_seconds, release.game_id IS NULL AS unreleased

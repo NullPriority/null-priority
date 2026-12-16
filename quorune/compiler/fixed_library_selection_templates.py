@@ -581,15 +581,42 @@ def private_reveal_to_top_template(text):
             None, (FIXED_LIBRARY_SELECTION_MECHANIC,))
 
 
+@dataclass(frozen=True, slots=True)
+class RevealedPermanentCounterTemplate:
+    def compiled(self):
+        from ..rules.library_selection_capability_shapes import revealed_permanent_counter_effect
+
+        return ("revealed-permanent-counter-hand-v1", (revealed_permanent_counter_effect(),),
+                None, (FIXED_LIBRARY_SELECTION_MECHANIC,))
+
+
 def fixed_library_selection_effect_template(
     text: str,
 ) -> (FixedLibrarySelectionEffectTemplate | ChosenTypeLibrarySelectionEffectTemplate
       | ChosenTypeTopSelectionEffectTemplate | PrivateTopLandEntryEffectTemplate | PrivateTopLandOrHandEffectTemplate
       | PrivateTopLandOrGoblinEffectTemplate | RevealedTopHandLifeEffectTemplate
       | PrivateFixedTopTakeOrGraveyardEffectTemplate | PrivateHandBottomExileEffectTemplate
-      | RevealedLegendaryTreasureTemplate | RevealedTopCreatureOrGraveyardTemplate | None):
+      | RevealedLegendaryTreasureTemplate | RevealedTopCreatureOrGraveyardTemplate
+      | RevealedPermanentCounterTemplate | None):
     """Lower one complete fixed self-library hand/remainder instruction."""
     from ..native_rules import native
+
+    normalized = " ".join(text.split())
+    if normalized[:20].casefold().startswith("reveal the top six "):
+        role = native.native_top_six_graveyard(normalized)
+        if role == "enchantment_hand":
+            return FixedLibrarySelectionEffectTemplate(
+                6, True, False, "up_to_matching", 0, 3,
+                ((_query(types_any=("enchantment",)),),), "graveyard", "chosen",
+            )
+        if role == "permanent_entry_then_hand":
+            return RevealedPermanentCounterTemplate()
+
+    if partition := native.private_hand_top_text(normalized):
+        count, destination = partition
+        return FixedLibrarySelectionEffectTemplate(
+            count, False, False, "fixed_any", 1, 1, (), destination, "chosen",
+        )
 
     if native.native_revealed_top_creature_or_graveyard_text(" ".join(text.split())):
         return RevealedTopCreatureOrGraveyardTemplate()
@@ -619,6 +646,17 @@ def fixed_library_selection_effect_template(
         "put the rest on the bottom of your library in a random order."
     ):
         return ChosenTypeLibrarySelectionEffectTemplate()
+    return _normalized_top_selection(normalized)
+
+
+def _normalized_top_selection(
+    normalized: str,
+) -> (FixedLibrarySelectionEffectTemplate | ChosenTypeLibrarySelectionEffectTemplate
+      | ChosenTypeTopSelectionEffectTemplate | PrivateTopLandEntryEffectTemplate | PrivateTopLandOrHandEffectTemplate
+      | PrivateTopLandOrGoblinEffectTemplate | RevealedTopHandLifeEffectTemplate
+      | PrivateFixedTopTakeOrGraveyardEffectTemplate | PrivateHandBottomExileEffectTemplate
+      | RevealedLegendaryTreasureTemplate | RevealedTopCreatureOrGraveyardTemplate
+      | RevealedPermanentCounterTemplate | None):
     top = normalized.casefold()
     top_land = "look at the top card of your library. if it's a land card, you may put it onto the battlefield tapped."
     normalized_top = top.replace("’", "'")

@@ -1102,6 +1102,160 @@ fn own_choice<'py>(
     .map_err(|err| wrap(err, py))
 }
 
+const OPPONENT_HAND: &str = "opponent_hand_return";
+
+fn valid_return_role(step: &str, same_player: bool) -> bool {
+    matches!(
+        (step, same_player),
+        ("opponent", true) | ("card", false) | ("target_creature_card", _)
+    )
+}
+
+#[test]
+fn skull_kernel() {
+    assert!(valid_return_role("opponent", true));
+    assert!(valid_return_role("card", false));
+    assert!(!valid_return_role("opponent", false));
+    assert!(!valid_return_role("card", true));
+    assert!(!valid_return_role("decline", false));
+    assert!(valid_return_role("target_creature_card", true));
+    assert!(valid_return_role("target_creature_card", false));
+}
+
+fn return_role<'py>(
+    effect: &Value<'py>,
+    actor: &Value<'py>,
+    controller: &Value<'py>,
+    query: &Value<'py>,
+) -> PyResult<String> {
+    let step: String = get(effect, OPPONENT_HAND)?.extract()?;
+    let active = active_seats(query)?;
+    if !get(effect, "op")?.eq("choose_own_graveyard_return")?
+        || !get(effect, "player")?.eq(actor)?
+        || !active.contains(actor)?
+        || !active.contains(controller)?
+        || !valid_return_role(&step, actor.eq(controller)?)
+    {
+        return Err(error(effect.py(), "Invalid graveyard return chooser"));
+    }
+    Ok(step)
+}
+
+fn prepare_opponent_hand<'py>(effect: &Value<'py>, context: &Value<'py>) -> PyResult<Value<'py>> {
+    let py = effect.py();
+    let actor = context.getattr("actor")?;
+    let controller = context.getattr("stack_controller")?;
+    let query = context.getattr("query")?;
+    if !exact_fields(effect, &["op", "player", OPPONENT_HAND])? {
+        return Err(error(py, "Malformed opponent return"));
+    }
+    let step = return_role(effect, &actor, &controller, &query)?;
+    let (prompt, options) = if step == "opponent" {
+        let seats = opposing_seats(&active_seats(&query)?, &controller)?;
+        (
+            "Choose an opponent.",
+            values(&seats)?
+                .into_iter()
+                .map(|seat| (seat.clone(), seat, py.None().into_bound(py)))
+                .collect(),
+        )
+    } else {
+        let refs = candidate_refs(&query)?;
+        let mut rows = Vec::new();
+        for row in graveyard_rows(&query)?.try_iter()? {
+            let row = row?;
+            if row.getattr("owner")?.eq(&actor)?
+                && !attr_bool(&row, "token")?
+                && (step != "target_creature_card" || row.getattr("types")?.contains("creature")?)
+                && refs.contains(row_ref(&row)?)?
+            {
+                rows.push(row);
+            }
+        }
+        (
+            if step == "target_creature_card" {
+                "Return a creature card from your graveyard to your hand."
+            } else {
+                "Return a card from your graveyard to your hand."
+            },
+            paired_options(&sorted_rows(rows)?)?,
+        )
+    };
+    if options.is_empty() {
+        return automatic(effect, "No available choice", &[], &[]);
+    }
+    paired_request(effect, context, prompt, &step, options)
+}
+
+fn complete_opponent_hand<'py>(
+    continuation: &Value<'py>,
+    response: &Value<'py>,
+    query: &Value<'py>,
+) -> PyResult<Value<'py>> {
+    let py = response.py();
+    let effect = continuation.getattr("effect")?;
+    let actor = get(&effect, "_choice_actor")?;
+    let controller = continuation
+        .getattr("semantic_frame")?
+        .getattr("controller")?;
+    let step = return_role(&effect, &actor, &controller, query)?;
+    let options = get(&effect, "_pair_options")?;
+    let selected = get(response, "choice")?;
+    if !exact_fields(
+        &effect,
+        &[
+            "op",
+            "player",
+            OPPONENT_HAND,
+            "_choice_actor",
+            "_pair_options",
+            "_pair_prompt",
+        ],
+    )? || !get(&effect, "_pair_prompt")?.eq(step.as_str())?
+        || !strict_text(&selected, false)?
+        || !map(&options)?
+        || !options.contains(&selected)?
+    {
+        return Err(error(py, "Select an offered graveyard return option"));
+    }
+    let offered = options.get_item(&selected)?;
+    if step == "opponent" {
+        if !offered.is_none()
+            || !opposing_seats(&active_seats(query)?, &controller)?.contains(&selected)?
+        {
+            return Err(error(py, "Choose an active opponent"));
+        }
+        let next = fields!(py, "op" => get(&effect, "op")?, "player" => &selected, "opponent_hand_return" => "card");
+        let details =
+            fields!(py, "stack" => continuation.getattr("stack_ref")?, "choice" => &selected);
+        let record = call(
+            py,
+            INTENTS,
+            "RecordChoiceIntent",
+            (),
+            Some(&fields!(py,
+            "actor" => &actor, "event_code" => "semantic.option.chosen",
+            "message" => format!("{} chose {}.", actor.str()?, selected.str()?),
+            "details" => freeze(details.as_any())?)),
+        )?;
+        return complete(py, &[record], &[], Some(freeze(next.as_any())?));
+    }
+    let identity = public_move_decoder(&offered)?;
+    let row = graveyard_row(query, &selected)?;
+    if row.is_none()
+        || !row_ref(&identity)?.eq(&selected)?
+        || !candidate_refs(query)?.contains(&selected)?
+        || !row.getattr("owner")?.eq(&actor)?
+        || (step == "target_creature_card" && !row.getattr("types")?.contains("creature")?)
+        || attr_bool(&row, "token")?
+        || !truth(&identity.call_method1("matches_row", (&row,))?)?
+    {
+        return Err(error(py, "Chosen card left its graveyard"));
+    }
+    let label = PyString::new(py, "Opponent graveyard return").into_any();
+    complete(py, &[return_to_hand(&row, &actor, &label)?], &[], None)
+}
+
 fn prepare_owned<'py>(
     effect: &Value<'py>,
     context: &Value<'py>,
@@ -1111,6 +1265,9 @@ fn prepare_owned<'py>(
     let actor = context.getattr("actor")?;
     let controller = context.getattr("stack_controller")?;
     let query = context.getattr("query")?;
+    if effect.contains(OPPONENT_HAND)? {
+        return prepare_opponent_hand(effect, context);
+    }
     let selection = own_choice(effect, &actor, false)?;
     let defending = attr_bool(&selection, "defending_nonland")?;
     let grouped = attr_bool(&selection, "returns_after_group_sacrifice")?;
@@ -1147,7 +1304,18 @@ fn prepare_owned<'py>(
         ));
     }
     let mut rows = eligible_owned(&query, &owner, &selection)?;
+    let alternate = selection.getattr("alternate_subtype")?;
     if rows.is_empty() {
+        if !alternate.is_none() {
+            let draw = call(
+                py,
+                INTENTS,
+                "DrawCardsIntent",
+                (&actor, 1, context.getattr("stack_label")?),
+                Some(&fields!(py, "private" => true)),
+            )?;
+            return automatic(effect, "No eligible card to return", &[draw], &[]);
+        }
         return automatic(effect, "No eligible card in your graveyard", &[], &[]);
     }
     if defending && !truth(&get(effect, "defender_chosen")?)? {
@@ -1240,6 +1408,8 @@ fn prepare_owned<'py>(
             "You may return a creature card from your graveyard to the battlefield."
         } else if greatest {
             "Choose a tied greatest-power creature card to return to your hand."
+        } else if !alternate.is_none() {
+            "Choose a qualifying card from your graveyard to return to your hand."
         } else if attr_bool(&selection, "mandatory_hand_return")? {
             "Choose a creature or planeswalker card to return to your hand."
         } else {
@@ -1340,6 +1510,9 @@ fn complete_owned<'py>(
     let py = response.py();
     let effect = continuation.getattr("effect")?;
     let actor = get(&effect, "_choice_actor")?;
+    if effect.contains(OPPONENT_HAND)? {
+        return complete_opponent_hand(continuation, response, query);
+    }
     let selection = own_choice(&effect, &actor, true)?;
     let refs = effect.get_item("_legal_refs")?;
     let identities = effect.get_item("_legal_logical_ids")?;

@@ -46,6 +46,18 @@ def room_source_material(text: str) -> str:
     return re.sub(r"\bthis Room\b", "this enchantment", text, flags=re.IGNORECASE)
 
 
+def door_excess_life_result(binding, body):
+    if binding.variant != OWN_DOOR_VARIANT or body != binding.body:
+        return None
+    from _quorune_rules_native import DamageEventBindings
+    from ..rules.door_excess_life import MECHANICS, damage_result, target_schema
+
+    amount = DamageEventBindings.own_door_excess_life_amount(" ".join(body.split()))
+    if amount is None:
+        return None
+    return "own-door-damage-excess-life-v1", (damage_result(amount),), target_schema(), MECHANICS
+
+
 def own_door_binding_spec(text: str, face: str):
     match = _DOOR.fullmatch(text)
     if match is None:

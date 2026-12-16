@@ -71,6 +71,15 @@ class DrawHandler:
 
         if ROLL_FIELD in effect or OTHER_ATTACK_DRAW_FIELD in effect:
             raise SemanticNodeError("A contextual draw must be bound by its resolving instruction")
+        actions = ()
+        if "controller_draw_observer" in effect:
+            from ..drawing.model import CountControllerDraw
+            if context.source is None or effect.get("player") != context.actor or effect.get("private") is not True:
+                raise SemanticNodeError("A linked controller draw requires its private resolving source")
+            observer = CountControllerDraw(context.source.stack_ref, context.actor)
+            if effect["controller_draw_observer"] != observer.to_dict():
+                raise SemanticNodeError("Controller draw observer does not match its resolving spell")
+            actions = (observer,)
         node = DrawNode(
             player=context.query.require_known_seat(
                 str(effect.get("player") or context.actor)
@@ -88,6 +97,7 @@ class DrawHandler:
                     count=node.count,
                     reason=node.reason,
                     private=node.private,
+                    post_draw_actions=actions,
                 ),
             ),
         )

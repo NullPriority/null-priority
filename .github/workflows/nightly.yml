@@ -310,10 +310,59 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  rules-analysis:
+    name: Nightly / Rules coverage (100%)
+    runs-on: ubuntu-latest
+    env:
+      MTG_CARD_DB: data/nightly-rules.sqlite3
+      PYTHONPATH: tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+          cache: pip
+      - name: Install and prepare rules witnesses
+        run: |
+          python -m pip install -e . -r requirements-dev.txt
+          python scripts/build_test_database.py validate-ci-dependencies
+          python scripts/build_test_database.py build-ci --output "$MTG_CARD_DB"
+      - uses: actions/cache/restore@v4
+        with:
+          path: local/nightly-rules/counts.json
+          key: rule-counts-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: rule-counts-
+      - name: Check every pinned rule and profile obligation
+        run: python -m scripts.nightly_rules
+      - name: Publish rules summary even on failure
+        if: always()
+        run: |
+          mkdir -p local/nightly-rules
+          cd local/nightly-rules
+          if [ ! -s summary.md ] || [ ! -s gaps.json ]; then
+            echo '# Rules analysis failed before completion' > summary.md
+            echo '{"ok":false,"errors":["analysis incomplete, inspect job logs"]}' > gaps.json
+            cat summary.md >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nightly-rules-${{ github.run_id }}-${{ github.run_attempt }}
+          path: local/nightly-rules/
+          if-no-files-found: error
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('local/nightly-rules/counts.json') != ''
+        with:
+          path: local/nightly-rules/counts.json
+          key: rule-counts-${{ github.run_id }}-${{ github.run_attempt }}
+
   certification:
     name: Nightly / Certification
     if: always()
-    needs: [plan, python, browser, properties, mutation-and-soak, corpus, security, loop-performance]
+    needs: [plan, python, browser, properties, mutation-and-soak, corpus, security, loop-performance, rules-analysis]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

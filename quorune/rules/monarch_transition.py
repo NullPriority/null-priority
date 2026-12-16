@@ -12,14 +12,51 @@ MONARCH_BECAME_VARIANT = "controller_became_monarch"
 MONARCH_CONTROLLER_CONDITION = FrozenMap({"field": "player", "op": "eq", "value": "$source.controller"})
 
 
+def retain_monarch_exile(host, actor, objects):
+    from ..linked_exile_return_model import ExiledObjectIdentity
+
+    if not objects:
+        return
+    if len(objects) != 1 or actor not in host.active_seats:
+        raise GameRuleError("Monarch exile requires one creature and a resolving controller")
+    identity = ExiledObjectIdentity.from_dict(objects[0])
+    if identity.matches_exiled_card(host.state.cards.get(identity.object_id)):
+        host.state.monarch_exiles.append({"actor": actor, "identity": identity.to_dict()})
+
+
+def _release_monarch_exiles(host, player):
+    from ..linked_exile_return import ZoneTransitionOwner, _eligible_exiled
+
+    pending = host.state.monarch_exiles
+    if any(set(row) != {"actor", "identity"} or row["actor"] not in host.state.players for row in pending):
+        raise GameRuleError("Invalid monarch exile binding")
+    due = [row for row in pending if row["actor"] != player]
+    due = [row for row in due if _eligible_exiled(host, [row["identity"]])]
+    cards = _eligible_exiled(host, [row["identity"] for row in due])
+    pending[:] = [row for row in pending if row["actor"] == player]
+    if cards:
+        actors = {row["identity"]["object_id"]: row["actor"] for row in due}
+        ZoneTransitionOwner(host).move_cards_simultaneously(
+            tuple((card.object_id, "battlefield") for card in cards),
+            reason="An opponent became the monarch",
+            destination_controllers={card.object_id: card.owner for card in cards},
+            putting_players={card.object_id: actors[card.object_id] for card in cards},
+        )
+
+
+
 def dispatch_committed_monarch_transition(host, player, previous):
-    if not host.semantics.programs_for_event(MONARCH_BECAME_EVENT):
+    listening = host.semantics.programs_for_event(MONARCH_BECAME_EVENT)
+    if not listening and not host.state.monarch_exiles:
         return
     if player == previous or host.state.monarch != player or player not in host.active_seats:
         raise GameRuleError("A monarch transition requires its newly committed active player")
     if previous is not None and previous not in host.state.players:
         raise GameRuleError("A monarch transition has an unknown previous player")
-    host._dispatch_semantic_event(MONARCH_BECAME_EVENT, {"player": player, "previous": previous})
+    if listening:
+        host._dispatch_semantic_event(MONARCH_BECAME_EVENT, {"player": player, "previous": previous})
+    if host.state.monarch_exiles:
+        _release_monarch_exiles(host, player)
 
 
 def monarch_became_runtime_dependencies(program):

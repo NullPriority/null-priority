@@ -129,8 +129,11 @@ class CreatedTokenAttachmentHandler:
         except (ValueError, TypeError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
         actor = context.actor
-        source = _battlefield_object(context.query, context.source_ref)
-        if source is not None and (
+        targeted = effect["schema_version"] == 3
+        source = _battlefield_object(context.query, effect["source"] if targeted else context.source_ref)
+        if targeted and (actor != context.stack_controller or source is None):
+            raise SemanticChoiceError("Targeted Equipment requires the resolving controller and target")
+        if not targeted and source is not None and (
             source.object_id != context.source_object_id
             or source.logical_object_id != context.source_logical_object_id
         ):
@@ -141,7 +144,8 @@ class CreatedTokenAttachmentHandler:
             raise SemanticChoiceError("Attached-token creation controller or source changed")
         optional = is_optional_created_token_attachment(effect)
         follow = FrozenMap({
-            "op": ATTACH_CREATED_TOKEN, "player": actor if optional else "$source.controller",
+            "op": ATTACH_CREATED_TOKEN, "player": actor if optional or targeted else "$source.controller",
+            **({"schema_version": 3} if targeted else {}),
             "source": source.ref, "source_identity": _object_identity(source), "cards": [],
             **({"optional": True} if optional else {}),
         }) if source is not None else None
@@ -164,10 +168,17 @@ class CreatedTokenAttachmentHandler:
         }
         optional = self.operation == ATTACH_CREATED_TOKEN and effect.get("optional") is True
         fields = _ATTACH_FIELDS | ({"optional"} if optional else set())
+        targeted = self.operation == ATTACH_CREATED_TOKEN and effect.get("schema_version") == 3
+        if targeted:
+            fields = fields | {"schema_version"}
+            if optional or context.actor != context.stack_controller:
+                raise SemanticChoiceError("Targeted attachment requires the resolving controller")
         if (
             set(effect) != fields or effect["op"] != self.operation
             or type(effect["player"]) is not str or effect["player"] != context.actor
-            or effect["source"] != context.source_ref or effect["source_identity"] != parent_identity
+            or (not targeted and (
+                effect["source"] != context.source_ref or effect["source_identity"] != parent_identity
+            ))
         ):
             raise SemanticChoiceError("Created attachment instruction has a closed source binding")
         source = _battlefield_object(context.query, effect["source"])
@@ -176,7 +187,7 @@ class CreatedTokenAttachmentHandler:
                 request=None, continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue(reason="The Equipment is unavailable."),
             )
-        if ((not optional and source.controller != context.actor) or context.actor not in context.query.active_seats
+        if ((not optional and not targeted and source.controller != context.actor) or context.actor not in context.query.active_seats
                 or optional and context.actor != context.stack_controller):
             raise SemanticChoiceError("Equipment choice requires its original authorized controller")
         offered = _attachment_offer(effect, context.query, token_result=self.token_result)
@@ -205,17 +216,24 @@ class CreatedTokenAttachmentHandler:
         effect = continuation.effect
         optional = self.operation == ATTACH_CREATED_TOKEN and effect.get("optional") is True
         fields = _ATTACH_FIELDS | ({"_offered", "optional"} if optional else {"_offered"})
+        targeted = self.operation == ATTACH_CREATED_TOKEN and effect.get("schema_version") == 3
+        if targeted:
+            fields = fields | {"schema_version"}
+            if optional or continuation.semantic_frame.controller != effect.get("player"):
+                raise SemanticChoiceError("Targeted attachment requires the resolving controller")
         if (self.operation not in {ATTACH_CREATED_TOKEN, ATTACH_RETURNED_WITH_EQUIPMENT}
                 or effect.get("op") != self.operation or set(effect) != fields):
             raise SemanticChoiceError("Created attachment choice has a closed continuation")
         source = _battlefield_object(query, effect["source"])
         parent = query.resolution_source
         if (
-            source is None or parent is None
-            or source.object_id != parent.object_id or source.logical_object_id != parent.logical_object_id
+            source is None or (not targeted and (
+                parent is None or source.object_id != parent.object_id
+                or source.logical_object_id != parent.logical_object_id
+            ))
             or _object_identity(source) != effect["source_identity"]
             or effect["player"] not in query.active_seats
-            or (not optional and source.controller != effect["player"])
+            or (not targeted and not optional and source.controller != effect["player"])
             or (optional and continuation.semantic_frame.controller != effect["player"])
         ):
             raise SemanticChoiceError("Equipment identity or controller changed")
@@ -314,7 +332,33 @@ class AnnouncedXCreatedTokenWipeHandler:
         raise SemanticChoiceError('The creating spell and destruction require no player-selected targets')
 
 
+from ..rules.exiled_power import OP, DEPS, PowerExile, followup, validate
+
+
+class ExiledPowerHandler(CreatedTokenCounterHandler):
+    def prepare(self, effect, context):
+        try:
+            validate(effect, context.actor, context.source_ref)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        refs = tuple(row.ref for row in context.query.objects(zones=('battlefield',))
+                     if not row.phased_out and 'creature' in row.types)
+        token = FrozenMap(effect['token'])
+        if refs:
+            intents = (PowerExile(context.actor, refs, ('battlefield',), 'exile', context.stack_label,
+                                   definition=token),)
+            auto = AutoContinue(reason='Count committed exiles', committed_effects_from_result=0)
+        else:
+            intents = ()
+            auto = AutoContinue(reason='Each player creates a token',
+                                prepend_effects=followup(context.query.active_seats, token).effects)
+        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
+            preparation_intents=intents, auto_continue=auto)
+
+
 CREATED_TOKEN_COUNTER_HANDLERS = (
+    ExiledPowerHandler(OP, 'choice.token.exiled-power.v1', capability_dependencies=DEPS,
+                       mutation_path=('MoveObjectsSimultaneouslyIntent', 'DistributedTokenCreationIntent', 'PlaceCountersIntent')),
     CreatedTokenCounterHandler(CREATE_THEN_COUNTER, 'choice.token.create-then-counters.v1'),
     CreatedTokenCounterHandler(COUNTER_CREATED, 'choice.token.counter-created-results.v1'),
     AnnouncedXCreatedTokenWipeHandler(ANNOUNCED_X_CREATE_AND_WIPE, 'choice.token.announced-x-create-and-wipe.v1'),

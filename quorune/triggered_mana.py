@@ -39,6 +39,7 @@ class TapManaSource:
     types: frozenset[str]
     subtypes: frozenset[str]
     supertypes: frozenset[str]
+    paid_tap: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +93,71 @@ def tap_mana_source(host: Any, card: Any, *, tap_source: bool) -> TapManaSource 
     types, subtypes, supertypes = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))
     return TapManaSource(card.object_id, card.logical_object_id, card.ref,
                          frozenset(types), frozenset(subtypes), frozenset(supertypes))
+
+
+def ability_mana_source(host, card, *, tap_source):
+    """Preserve the producer even for abilities that do not cost a tap."""
+    if not tap_source and not host.semantics.programs_for_event(FIXED_TRIGGERED_MANA_EVENT):
+        return None
+    snapshot = tap_mana_source(host, card, tap_source=True)
+    if tap_source or snapshot is None:
+        return snapshot
+    return replace(snapshot, paid_tap=False)
+
+
+def land_ability_origin(host, source):
+    """Remember the original incarnation before payment can consume it."""
+    if not host.semantics.programs_for_event(FIXED_TRIGGERED_MANA_EVENT):
+        return {}
+    data = host._effective_card_data(source)
+    types, _, _ = host._type_parts(str(data.get("type_line") or ""))
+    return {"mana_origin_identity": source.logical_object_id, "mana_origin_land": "land" in types}
+
+
+def queue_resolution_mana(host, seat, bundle):
+    """Ordinary land abilities resolve on the stack. Their observers do too."""
+    from .model import StackItem
+    from .trigger_processing import enqueue_trigger_batch
+
+    stack = getattr(host.state, "stack", ())
+    if not stack or not any(bundle.values()):
+        return
+    item = stack[-1]
+    if item.kind not in {"activated_ability", "activated_ability_copy",
+                         "triggered_ability", "triggered_ability_copy"}:
+        return
+    context = item.context
+    identity = context.get("mana_origin_identity")
+    if not identity or context.get("currently_resolving") is not True:
+        return
+    source = host.state.cards.get(item.source_object_id)
+    if source is None:
+        return
+    if source.logical_object_id == identity:
+        if not land_ability_origin(host, source).get("mana_origin_land"):
+            return
+    elif context.get("mana_origin_land") is not True:
+        return
+    producer = TapManaSource(source.object_id, identity, source.ref, frozenset({"land"}),
+                             frozenset(), frozenset(), paid_tap=False)
+    pending = []
+    for provider in fixed_mana_providers(host):
+        if not _matching_outputs((provider,), producer, seat, bundle):
+            continue
+        card = host.state.cards[provider.provider_id]
+        ref = host._next_ref("S")
+        pending.append(StackItem(
+            stack_id=host._stable_runtime_id("stack", ref), ref=ref, kind="triggered_ability",
+            controller=seat, label=f"{card.ref} — Add {provider.chosen_color}",
+            source_object_id=card.object_id, semantic_key="builtin:land-ability-mana",
+            visibility=list(host.seats),
+            context={"event": "mana.land_ability", "source_logical_object_id": card.logical_object_id,
+                     **land_ability_origin(host, card),
+                     "dynamic_effects": [{"op": "mana", "player": "$controller", "amount": 1,
+                                          "source": card.ref, "color": provider.chosen_color}]},
+        ))
+    if pending:
+        enqueue_trigger_batch(host, pending)
 
 
 def _observes_mana_taps(host, event):
@@ -203,6 +269,11 @@ def fixed_mana_providers(host: Any) -> tuple[_ManaProvider, ...]:
 
 
 def _subject_matches(spec: FixedTriggeredManaSpec, source: TapManaSource) -> bool:
+    if not source.paid_tap and not (
+        spec.scope == "controller" and spec.subject == "land"
+        and spec.capability == SOURCE_CHOSEN_TRIGGERED_MANA_CAPABILITY
+    ):
+        return False
     if spec.subject == NONLAND_MANA_SUBJECT:
         return _quorune_rules_native.is_nonland_mana_permanent(source.types)
     if spec.basic_only and "basic" not in source.supertypes:
@@ -285,12 +356,10 @@ def modes_with_triggered_mana(host: Any, actor: str, card: Any, modes: tuple, pr
                               *, departures: frozenset[str] = frozenset()) -> tuple:
     if not providers:
         return modes
-    source = tap_mana_source(host, card, tap_source=any(mode.tap_source for mode in modes))
+    snapshot = ability_mana_source(host, card, tap_source=True)
     result = []
     for mode in modes:
-        if not mode.tap_source:
-            result.append(mode)
-            continue
+        source = snapshot if mode.tap_source or snapshot is None else replace(snapshot, paid_tap=False)
         rows = _matching_outputs(providers, source, actor, mode.bundle, source_departs=mode.consumes_source)
         result.extend(replace(mode, triggered_mana=outputs) for outputs in _output_variants(rows, departures))
     return tuple(result)

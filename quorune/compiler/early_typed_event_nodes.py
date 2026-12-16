@@ -53,6 +53,37 @@ def _creature_growth_cast_node(*, node_id, line, material_line, span, card_name,
     )
 
 
+def _paid_counter_combat_node(*, node_id, line, material_line, span,
+                              capability_registry, capability_profile, residuals):
+    if " ".join(material_line.casefold().split()) != (
+        "at the beginning of combat on your turn, you may pay {x}{x}. "
+        "when you do, distribute x +1/+1 counters among any number of target elves."
+    ):
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.departing_x_reflexive import COUNTER_DEPENDENCIES, COUNTER_MECHANIC, COUNTER_VERSION, instruction
+    from ..rules.temporary_attack_requirements import created_token_combat_attack_condition
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    gate = explicit_capabilities_gate(COUNTER_DEPENDENCIES, capability_registry=capability_registry,
+                                      capability_profile=capability_profile)
+    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
+        reason="Paid counter distribution requires announced shares and a bound reflexive source",
+        blockers=gate.blockers),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="step.begin", event_condition=created_token_combat_attack_condition(),
+        effects=(instruction(COUNTER_VERSION),), mechanics=(COUNTER_MECHANIC,),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), template_id="combat-paid-counter-allocation-v1",
+        lowerable=True, exact=not blocked, residual_ids=blocked,
+        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
 def _created_token_combat_attack_node(*, node_id, line, material_line, span,
                                       capability_registry, capability_profile, residuals):
     match = re.fullmatch(
@@ -247,6 +278,12 @@ def _artifact_counter_choice_node(*, node_id, line, material_line, span,
 
 def early_typed_event_node(*, node_id, line, material_line, span, card_name,
                            capability_registry, capability_profile, residuals):
+    if "reselect" in material_line.casefold():
+        from .attack_reselection import reselection_node
+        node = reselection_node(node_id=node_id, line=line, material_line=material_line, span=span,
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
+        if node is not None:
+            return node
     from .linked_damage_nodes import linked_damage_node
     from .active_turn_ordinal_nodes import active_turn_second_action_node
     from .affected_player_discard_templates import casting_player_discard_node
@@ -254,6 +291,8 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
     from .cast_spell_color_counter_nodes import cast_spell_color_counter_node
     from .class_context_nodes import treasure_paid_cast_node
     from .conditional_search_templates import repeat_plains_search_entry_node
+    from ..rules.combat_return_search import source_return_search_node
+    from .departure_land_search import departure_search_node
     from .counter_threshold_reset import counter_threshold_reset_node
     from .damage_templates import off_turn_cast_damage_node
     from .death_toughness_return import death_toughness_return_node
@@ -266,6 +305,7 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
     from ..rules.grouped_tapped_merfolk import grouped_tap_node
     from .night_shift_dice import night_shift_token_node
     from .noncombat_damage_impulse import noncombat_damage_impulse_node
+    from ..rules.combat_hit_results import combat_hit_node
     from .off_turn_opponent_cast_token import off_turn_opponent_token_node
     from .one_or_more_combat_proliferate import one_or_more_combat_proliferate_node
     from .opponent_land_prefix import opponent_land_prefix_node
@@ -293,12 +333,14 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (_noncombat_opponent_draw_node, False),
         (one_or_more_combat_proliferate_node, False),
         (noncombat_damage_impulse_node, False),
+        (combat_hit_node, False),
         (grouped_tap_node, False),
         (target_announcing_player_damage_node, False),
         (_affected_player_damage_multiplier_node, True),
         (blocked_extra_combat_node, True),
         (opposing_hand_creature_exile_node, True),
         (_artifact_counter_choice_node, False),
+        (_paid_counter_combat_node, False),
         (_created_token_combat_attack_node, False),
         (active_turn_second_action_node, False),
         (casting_player_discard_node, False),
@@ -330,6 +372,8 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         (source_departure_land_bounded_hand_node, True),
         (night_shift_token_node, False),
         (repeat_plains_search_entry_node, True),
+        (source_return_search_node, False),
+        (departure_search_node, True),
         (owned_commander_page_node, True),
         (controlled_commander_proliferate_node, True),
         (_modified_aura_cast_node, False),

@@ -15,16 +15,29 @@ from .zone_transitions import ZoneTransitionOwner
 
 def move_allocated_search_results(host, context, selected_cards, replacement_selections):
     spec = SearchAllocationSpec.from_effect(context.effect)
+    return _move_groups(host, context, selected_cards, replacement_selections,
+                        spec.destinations(selected_cards), spec.search.reveal, spec.first_tapped)
+
+
+def move_difference_results(host, context, selected_cards, replacement_selections, *, opponent):
+    from .selection.land_difference_search import plains_search_destinations
+    groups = plains_search_destinations(host, context.seat, opponent, selected_cards, context.options)
+    if not groups:
+        return []
+    return _move_groups(host, context, selected_cards, replacement_selections, groups, True, True)
+
+
+def _move_groups(host, context, selected_cards, replacement_selections, groups, reveal, tapped):
     owner = ZoneTransitionOwner(host);seat = context.seat
     object_ids = tuple(card.object_id for card in selected_cards)
-    changes = tuple(zip(object_ids, spec.destinations(selected_cards), strict=True))
-    owner.reveal_library_search_results(seat, object_ids, public=spec.search.reveal)
+    changes = tuple(zip(object_ids, groups, strict=True))
+    owner.reveal_library_search_results(seat, object_ids, public=reveal)
     entrants = {oid: seat for oid, dest in changes if dest == 'battlefield'}
     moved = owner.move_cards_simultaneously(changes, reason=f'{context.item.label} search', log=False,
         destination_controllers=entrants, putting_players=entrants,
-        tapped_by_object={oid: spec.first_tapped for oid, dest in changes if dest == 'battlefield'},
+        tapped_by_object={oid: tapped for oid, dest in changes if dest == 'battlefield'},
         replacement_selections=replacement_selections)
-    if spec.search.reveal:
+    if reveal:
         owner.reveal_library_search_results(seat, tuple(c.object_id for c in moved if c.zone == 'hand'), public=True, expected_zone='hand')
     return moved
 
@@ -97,6 +110,8 @@ def stage_public_search_split(host, context, values, *, choice_id):
 
 
 def allocated_search_result_details(effect, moved):
+    if "land_surplus_opponent" in effect:
+        return {"destinations": {card.ref: card.zone for card in moved}}
     if effect.get('schema_version') != 5:return {}
     SearchAllocationSpec.from_effect(effect)
     return {'destinations': {card.ref: card.zone for card in moved}}

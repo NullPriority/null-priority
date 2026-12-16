@@ -262,6 +262,18 @@ def entry_event_counter_result(binding,body,*,effect_template,card_name):
     received = binding.event.value == "damage.received" and binding.variant == "received_controlled_creature"
     if not (entry or action or tap or transform or turn_up or received):return None
     if binding.variant.startswith('one_or_more') or binding.variant in {'aggregated_zone_event','independent_dual_event'}:return None
+    if body == binding.body and body.casefold() == (
+        "put a +1/+1 counter on that creature and a +1/+1 counter on this creature."
+    ):
+        from ..rules.entrant_x_reflexive import entrant_x_condition
+        from ..rules.counter_placement_capability_shapes import entrant_source_counters
+
+        if (binding.event.value, binding.active_zone) != ("creature.enter", "battlefield"):
+            return None
+        if binding.event_condition != entrant_x_condition():
+            return None
+        return ("fixed-entrant-source-counters-v1", entrant_source_counters(), None,
+                ("cr-122-counters", EVENT_COUNTER_MECHANIC, PUBLIC_SOURCE_COUNTER_MECHANIC)), True
     operation = r'Put .+? counters? on'
     if binding.variant in ATTACHED_CREATURE_ATTACK_VARIANTS:
         operation += r'|Double the number of .+? counters on'

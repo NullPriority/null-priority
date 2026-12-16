@@ -147,7 +147,7 @@ export function WorldVisitors({size,world,layout,motion,gaze,perspective,explori
     const dt=owner.performance.now()-origin, t=dt/length;
     if(t>=1||media.matches||owner.document.hidden || (!flight.edge &&
       (canvas.dataset.resolution||canvas.dataset.physicalDrop||canvas.dataset.impactRef||canvas.dataset.tableauRef))){end();return;}
-    const kind=companion(world),water=kind==="koi"||world==="reef",r=path.radius;
+    const kind=companion(world),water=world==="reef",r=path.radius;
     const leg=(time:number)=>flight.edge?Math.min(1,Math.max(0,time+Math.sin(time*Math.PI*2)*.025)):depart?1-ease((time-.17)/.79):ease(time/.72);
     const position=(time:number)=>sample(flight.course,leg(time));
     const p=position(t);

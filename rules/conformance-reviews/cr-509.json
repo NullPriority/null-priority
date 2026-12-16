@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 509 — Declare Blockers Step",
   "cases": [
     {
@@ -20,7 +20,7 @@
     },
     {
       "rule_id": "509.1",
-      "rule_text_sha256": "35cfca82aad4c314f04e12ca5c06e37f4d411fd590e5b18cc0634b232a3d0a28",
+      "rule_text_sha256": "e452f7187c67896705b38cb9b3069f5c3191e6803e028ba064cd3a403ab813ee",
       "classification": "behavioral",
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",

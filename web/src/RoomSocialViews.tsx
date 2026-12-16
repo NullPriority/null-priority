@@ -55,12 +55,12 @@ export function PublicRooms({ onRoom, embedded = false }: { onRoom: (room: Room)
   }
 
   return <section className={embedded ? "meridian-directory-list" : "panel community-tables"} aria-labelledby="open-tables">
-    {embedded ? <h3 id="open-tables">Open lobbies</h3> : <h2 id="open-tables">Open tables</h2>}
+    {embedded ? <h3 id="open-tables">Open tables {rooms && <span>{rooms.length}</span>}</h3> : <h2 id="open-tables">Open tables</h2>}
     {problem && <p role="alert">{problem}</p>}
     {listFailed && <p role={embedded ? "status" : "alert"}>Couldn’t load open tables.</p>}
     {notice && <p role="status">{notice}</p>}
     {!rooms && !listFailed && <p role="status">Finding open tables…</p>}
-    {rooms?.length === 0 && !listFailed && <p>No open tables.</p>}
+    {rooms?.length === 0 && !listFailed && <p>No open tables.{embedded && " Host a table or join with an invite."}</p>}
     {rooms && rooms.length > 0 && <ul className="community-table-list">{rooms.map((room) => <li key={room.room_id}>
       <div><strong>{roomFormat(room.format_profile)}</strong>
         <small>{room.visibility === "invite" ? "Invite only" : "Hosted by " + room.host_name} · {room.occupied} of {room.seat_count} seats occupied
@@ -69,7 +69,7 @@ export function PublicRooms({ onRoom, embedded = false }: { onRoom: (room: Room)
       {room.visibility === "public" && (room.joinable ?? room.occupied < room.seat_count) &&
         <button type="button" className="secondary-button" disabled={Boolean(opening)}
           aria-label={"Join table hosted by " + room.host_name}
-          onClick={() => void join(room)}>{opening === room.room_id ? "Joining…" : "Join table"}</button>}
+          onClick={() => void join(room)}>{opening === room.room_id ? "Joining…" : embedded ? "Join" : "Join table"}</button>}
     </li>)}</ul>}
     {!embedded && (rooms !== undefined || problem || listFailed) ? <button type="button" className="quiet-button" disabled={Boolean(opening)}
       onClick={() => { setProblem(""); setRefresh((value) => value + 1); }}>Refresh open tables</button> : null}

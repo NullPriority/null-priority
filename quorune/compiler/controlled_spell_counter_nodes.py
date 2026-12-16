@@ -50,7 +50,47 @@ def _controlled_spell_counter_node(match, *, node_id, line, span, trusted_mechan
     )
 
 
+def _shortfall_node(*, node_id, line, span, trusted_mechanics, capability_registry,
+                    capability_profile, residuals, **_):
+    from ..rules.spell_cast_events import (
+        SHORTFALL_DEPENDENCIES, SHORTFALL_TEMPLATE, shortfall_condition, shortfall_effect,
+    )
+    from .life_templates import _player_target_schema
+
+    target = _player_target_schema("opponent")
+    effects = (shortfall_effect(),)
+    mechanics = ("cr-603-handling-triggered-abilities", "trigger-event-normalized-spell-cast",
+                 "cr-119-life", "cr-115-targets")
+    gate = dependency_gate(
+        mechanics=mechanics, effects=effects, target_schema=target,
+        trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
+        capability_profile=capability_profile, explicit_capabilities=SHORTFALL_DEPENDENCIES,
+    )
+    residual_ids = ()
+    if gate.blockers:
+        residual_ids = (append_residual(
+            residuals, kind="dependency_contract", text=line, span=span, blockers=gate.blockers,
+            reason="Cast shortfall requires committed payment and a targeted intervening life loss",
+        ),)
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="spell.cast", event_condition=shortfall_condition(), target_schema=target,
+        lowerable=True, exact=not residual_ids, template_id=SHORTFALL_TEMPLATE,
+        effects=effects, mechanics=mechanics,
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
+        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
 def fixed_typed_or_controlled_spell_counter_trigger_node(*, material_line, binding, **kwargs):
+    if binding is None and material_line.casefold() == (
+        "whenever you cast a spell, if the amount of mana spent to cast it was less than its mana value, "
+        "target opponent loses life equal to the difference."
+    ):
+        return _shortfall_node(**kwargs)
     from .source_self_effect_templates import named_creature_trigger_material
 
     if binding is None and kwargs.get("card_name"):

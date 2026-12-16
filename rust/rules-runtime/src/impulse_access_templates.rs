@@ -5,6 +5,24 @@ pub(crate) const END_OF_TURN: &str = "until_end_of_turn";
 pub(crate) const END_OF_NEXT_TURN: &str = "until_end_of_next_turn";
 pub(crate) const NEXT_END_STEP: &str = "until_next_end_step";
 
+const GRAVEYARD_PRICE: &str = concat!(
+    "exile the top three cards of your library. ",
+    "until the end of your next turn, you may play those cards. ",
+    "if this spell was cast from a graveyard, you may play cards this way ",
+    "without paying their mana costs."
+);
+
+pub(crate) fn graveyard_price_impulse(normalized: &str) -> Option<(u8, &'static str)> {
+    (normalized == GRAVEYARD_PRICE).then_some((3, END_OF_NEXT_TURN))
+}
+
+#[test]
+fn conditional_impulse_origin_and_scope() {
+    let parse = graveyard_price_impulse;
+    assert_eq!(parse(GRAVEYARD_PRICE), Some((3, END_OF_NEXT_TURN)));
+    assert_eq!(parse(&GRAVEYARD_PRICE.replace("three", "four")), None);
+}
+
 pub(crate) fn opponent_top_three_next_turn(normalized: &str) -> bool {
     normalized.eq_ignore_ascii_case(concat!(
         "Target opponent exiles the top three cards of their library. ",

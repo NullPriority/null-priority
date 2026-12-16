@@ -53,7 +53,13 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/transaction_snapshot.py",
     }:
         return "domain"
-    if relative == "quorune/shortcut_priority.py":
+    if relative in {"quorune/attack_history_quantity.py", "quorune/departure_grant.py"}:
+        return "domain"
+    if relative in {
+        "quorune/attached_defender.py", "quorune/attack_reselection.py",
+        "quorune/trigger_conditions.py", "quorune/zone_arrival_order.py",
+        "quorune/shortcut_priority.py",
+    }:
         return "rules"
     if relative in {"quorune/continuous_native.py", "quorune/native_observer_interest.py"}:
         return "rules"
@@ -831,6 +837,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/target_history.py",
         "quorune/target_predicates.py",
         "quorune/targets.py",
+        "quorune/runtime_alias.py",
         "quorune/token_creation.py",
         "quorune/turn_history.py",
         "quorune/loyalty_usage.py",

@@ -863,6 +863,7 @@ runpy.run_path(path, run_name='__main__')
             "properties",
             "mutation-and-soak",
             "loop-performance",
+            "rules-analysis",
             "corpus",
             "security",
         }
@@ -1290,6 +1291,12 @@ runpy.run_path(path, run_name='__main__')
         self.assertIn('npx playwright test --grep "$MTG_BROWSER_GROUP_GREP"', broad)
         self.assertNotIn("test_*.py", main)
         self.assertIn("schedule:", nightly)
+        rules = nightly.split("  rules-analysis:", 1)[1].split("  certification:", 1)[0]
+        self.assertIn("python -m scripts.nightly_rules", rules)
+        self.assertNotIn("continue-on-error", rules)
+        self.assertIn("actions/upload-artifact@v4", rules)
+        self.assertIn("if: always()", rules)
+        self.assertIn("rules-analysis]", nightly.split("  certification:", 1)[1])
         self.assertIn("python scripts/nightly_ci.py", nightly)
         self.assertIn("python scripts/verify_nightly_ci.py", nightly)
         self.assertIn("needs.plan.outputs.python_max_parallel", nightly)

@@ -85,6 +85,16 @@ class ReducedDiscardResultNativeTests(InheritedNativeFixture,unittest.TestCase):
             "mana_cost": "{2}{B}", "cmc": 3, "type_line": "Creature — Scout", "oracle_text": _ATTACK_DISCARD_SHORTFALL,
             "power": "2", "toughness": "3", "colors": ["B"], "color_identity": ["B"], "layout": "normal",
             "released_at": "2026-01-01", "legalities": {"commander": "legal"}})
+        basic["cards"].append({
+            "oracle_id": "529ace49-c50e-4d3e-ac29-91e08af57fdc", "name": "Scythe Specter",
+            "mana_cost": "{4}{B}{B}", "cmc": 6, "type_line": "Creature — Specter",
+            "oracle_text": "Flying\nWhenever this creature deals combat damage to a player, each opponent "
+                           "discards a card. Each player who discarded a card with the greatest mana value "
+                           "among cards discarded this way loses life equal to that mana value.",
+            "power": "4", "toughness": "4", "colors": ["B"], "keywords": ["Flying"],
+            "color_identity": ["B"], "layout": "normal", "released_at": "2011-06-17",
+            "legalities": {"commander": "legal"},
+        })
         path=folder/'basic.json';path.write_text(json.dumps(basic),encoding='utf-8')
         build_fixture_database([path,FIXTURE],folder/'reduced-discard.sqlite3')
         cls.db=CardDatabase(folder/'reduced-discard.sqlite3');cls.registry=load_default_capability_registry()
@@ -315,6 +325,43 @@ class ReducedDiscardResultNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual([1, 0, 0, 0], [len(game.state.players[seat].zones["hand"]) for seat in "ABCD"])
         self.assertFalse(tuple(game.engine._current_turn_history("card_discarded")))
         self.replay(game, load=True)
+
+    def test_scythe_specter_combat_ties_and_private_commit(self):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(7151350)
+        self.hands(game, {"B": 1, "C": 1})
+        self.add(game.engine, "Lightning Bolt", seat="D", zone="hand")
+        source = self.add(game.engine, "Scythe Specter")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(source, "B")])
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.until(game, lambda current: self.trigger_count(current, source) == 1)
+        self.assertEqual("choice.apnap", self.resolve(game).kind)
+        selected = []
+        for seat in "BCD":
+            oid, = game.state.players[seat].zones["hand"]
+            selected.append(oid)
+            cmd = {"action_id": "choose", "cards": [game.state.cards[oid].ref]}
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:A", cmd).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            self.assertTrue(all(game.state.cards[key].zone == "hand" for key in selected))
+            chosen = game.act("pilot:" + seat, cmd)
+            self.assertTrue(chosen.ok, chosen.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(all(game.state.cards[key].zone == "graveyard" for key in selected))
+        self.assertEqual([40, 33, 37, 40], [game.state.players[p].life for p in "ABCD"])
+        self.private_replay(game)
+
+    def test_scythe_specter_rejects_least_and_optional(self):
+        card = self.db.lookup("Scythe Specter")
+        for token, change in (("greatest", "least"), ("discards", "may discard")):
+            mutant = replace(card, oracle_text=card.oracle_text.replace(token, change))
+            ir = compile_oracle_card(mutant, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertNotEqual("exact", ir.status)
 
     def test_attack_draw_counts_the_unfulfilled_opponents_after_simultaneous_discards(self):
         from quorune.record import authoritative_state_hash

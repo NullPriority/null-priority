@@ -36,6 +36,9 @@ fn native_chosen_creature_type_result(
         "choose a creature type. create a treasure token for each creature you control of that type." => {
             "controlled_creature_treasure"
         }
+        "choose a creature type. reveal cards from the top of your library until you reveal x creature cards of the chosen type, where x is the number of creatures you control of that type. put those cards onto the battlefield, then shuffle the rest of the revealed cards into your library." => {
+            "controlled_count_reveal_entry"
+        }
         "choose a creature type. reveal cards from the top of your library until you reveal a creature card of that type. put that card onto the battlefield and shuffle the rest into your library." => {
             "reveal_until_entry"
         }

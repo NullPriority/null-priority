@@ -134,6 +134,12 @@ def each_opponent_library_top_exile_result(
     if _active_zone(binding) != "battlefield" or body != getattr(binding, "body", None):
         return None
     printed = _normalized_body(body).replace("’", "'")
+    from _quorune_rules_native import native_private_bottom_body
+    from ..opponent_library_exile_model import private_bottom_effect
+    from ..rules.poison_private_exile import MECHANIC
+    if (event == 'step.begin' and is_controller_end_step_schedule(condition)
+            and native_private_bottom_body(' '.join(body.split()))):
+        return 'end-step-private-bottom-permanent-v1', (private_bottom_effect(),), None, (MECHANIC,)
     if (event == DAMAGED_PLAYER_PRIVATE_TOP_EVENT
             and condition == damaged_player_private_top_condition()
             and getattr(binding, "variant", None) == DAMAGED_PLAYER_PRIVATE_TOP_VARIANT

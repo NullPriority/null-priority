@@ -161,6 +161,36 @@ def selected_player_result_node_capabilities(*, effects, target_schema, mechanic
 
 
 def any_number_target_node_capabilities(*, effects, target_schema, mechanic_ids):
+    if isinstance(target_schema, Mapping) and "attack_limit" in target_schema:
+        from ..compiler.opponents_attacked import battle_target_result
+        from ..goad_instruction import GOAD_CAPABILITY
+        from ..replacement.immutable import thaw_value
+        from .opponents_attacked import CAPABILITY, OpponentsAttacked
+
+        if len(effects) != 1 or not isinstance(target_schema["attack_limit"], Mapping):
+            return ()
+        try:
+            OpponentsAttacked.from_dict(target_schema["attack_limit"])
+        except ValueError:
+            return ()
+        goad = effects[0].get("op") == "goad"
+        _, expected, schema, mechanics = battle_target_result(goad=goad)
+        if (thaw_value(target_schema) != schema or thaw_value(effects[0]) != expected[0]
+                or not set(mechanics) <= set(mechanic_ids)):
+            return ()
+        if goad:
+            if type(effects[0].get("attack_history_targets")) is not int:
+                return ()
+            return (CAPABILITY, ANY_NUMBER_TARGET_CAPABILITY, GOAD_CAPABILITY, "target.revalidate_resolution")
+        schema.pop("attack_limit")
+        required = any_number_target_node_capabilities(
+            effects=effects, target_schema=schema, mechanic_ids=mechanic_ids)
+        return (*required, CAPABILITY) if required else ()
+    if len(effects) == 1 and effects[0].get("op") == "offer_optional_effect":
+        from .attachment_action_capability_shapes import equipment_set_dependencies
+        required = equipment_set_dependencies(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
+        if required:
+            return required
     from .selected_opponent_creature_tokens import (
         opponent_creature_token_dependencies, uses_opponent_creature_token_count,
     )
@@ -257,6 +287,16 @@ def any_number_target_node_capabilities(*, effects, target_schema, mechanic_ids)
         if effect.pop("announced_target_count") is not True:
             return ()
         effect["maximum_targets"] = 2
+        if effect.get("op") == "reanimate_targets" and effect.get("schema_version") == 5:
+            from .multikicker_entry_return import result
+            from ..replacement.immutable import thaw_value
+            from ..util import stable_json
+            expected, schema, _ = result()
+            if (stable_json(thaw_value(effects)) != stable_json(expected)
+                    or stable_json(thaw_value(target_schema)) != stable_json(schema)
+                    or "fixed-kicked-entry-trigger" not in mechanic_ids):
+                return ()
+            effect["schema_version"] = 1
         schema = bind_any_number_target_schema(target_schema, 2)
     except (KeyError, TypeError, ValueError):
         return ()

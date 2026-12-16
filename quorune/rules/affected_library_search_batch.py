@@ -106,7 +106,8 @@ class ExileLandSearchBatch:
         if any(type(value) is not str or not value for value in (self.stack_ref, self.controller)):
             raise GameRuleError("The compensation batch requires its resolving source")
         seats = tuple(seat for seat, _, _ in self.quotas)
-        if (not seats or len(set(seats)) != len(seats) or self.controller in seats
+        if (not seats or len(set(seats)) != len(seats)
+                or (self.all_players and any(count != 1 for _, count, _ in self.quotas))
                 or any(type(seat) is not str or not seat or type(count) is not int or count < 1
                        or type(fingerprint) is not str or len(fingerprint) != 64
                        for seat, count, fingerprint in self.quotas)):
@@ -137,6 +138,12 @@ class ExileLandSearchBatch:
         except (ValueError, TypeError, KeyError) as exc:
             raise GameRuleError("The compensation search continuation is malformed") from exc
 
+    @property
+    def all_players(self):
+        # The original spell batch always excludes its controller. Only a
+        # verified activation may include them, with every APNAP seat present.
+        return any(seat == self.controller for seat, _, _ in self.quotas)
+
     def next_instruction(self):
         state = {SEARCH_BATCH_FIELD: self.to_dict()}
         if len(self.chosen) == len(self.quotas):
@@ -145,7 +152,7 @@ class ExileLandSearchBatch:
         return {"op": "search", "schema_version": SEARCH_BATCH_VERSION, "searching_player": seat,
                 "zone": "library", "selector": {"types": ["land"], "supertypes": ["basic"]},
                 "count": {"minimum": 0, "maximum": count}, "destination": "battlefield",
-                "reveal": False, "tapped": True, "optional": False, "shuffle_after": False, **state}
+                "reveal": False, "tapped": not self.all_players, "optional": False, "shuffle_after": False, **state}
 
     def add_choice(self, seat, cards):
         return ExileLandSearchBatch(self.stack_ref, self.controller, self.quotas, (*self.chosen, (seat, tuple(cards))))
@@ -186,7 +193,14 @@ def validate_exile_land_search(effect):
 
 def verify_exile_land_search(host, item, effect):
     batch = validate_exile_land_search(effect)
-    _require_batch_item(host, item, batch.controller)
+    if batch.all_players:
+        from .all_player_basic_search import require_activation
+
+        require_activation(host, item, batch.controller)
+        if tuple(seat for seat, _, _ in batch.quotas) != tuple(host.apnap_order()):
+            raise GameRuleError("All-player search requires every APNAP participant")
+    else:
+        _require_batch_item(host, item, batch.controller)
     if (batch.stack_ref != item.ref or tuple(seat for seat, _, _ in batch.quotas) !=
             tuple(seat for seat in host.apnap_order() if seat in {row[0] for row in batch.quotas})):
         raise GameRuleError("The compensation batch lost its APNAP participants")
@@ -231,7 +245,7 @@ def commit_exile_land_search(host, item, effect, batch):
     if entrants:
         owner.move_cards_simultaneously(
             tuple((object_id, "battlefield") for object_id in entrants), reason=item.label,
-            tapped=True, destination_controllers=entrants, putting_players=entrants,
+            tapped=not batch.all_players, destination_controllers=entrants, putting_players=entrants,
             replacement_selections=selections,
         )
     elif selections:

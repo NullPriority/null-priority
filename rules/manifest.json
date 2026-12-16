@@ -1,41 +1,41 @@
 {
-  "cached_filename": "MagicCompRules-2026-08-07-68dab840bfb2.txt",
+  "cached_filename": "MagicCompRules-2026-11-06-524f5195a1e5.txt",
   "card_data_snapshot": {
     "available": true,
     "database_schema_version": "2",
     "oracle_bulk": {
-      "download_uri": "https://data.scryfall.io/oracle-cards/oracle-cards-20261127220159.jsonl.gz",
-      "oracle_id_count": 39412,
-      "sha256": "f641b253b3cdfd294af4fbeb9b2bc1218cf70b32521127d61f5cf56a7c254139",
-      "source_filename": "oracle-cards-20261127220159.jsonl.gz",
-      "updated_at": "2026-11-27T22:01:59.609+00:00"
+      "download_uri": "https://data.scryfall.io/oracle-cards/oracle-cards-20261215220157.jsonl.gz",
+      "oracle_id_count": 39415,
+      "sha256": "0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
+      "source_filename": "oracle-cards-20261215220157.jsonl.gz",
+      "updated_at": "2026-12-15T22:01:57.660+00:00"
     },
     "rulings_bulk": {
-      "download_uri": "https://data.scryfall.io/rulings/rulings-20261127220032.jsonl.gz",
-      "ruling_count": 80928,
-      "sha256": "72ff5bb5e01bbabb28d9aeab750de99b7476a93a546fee6a81901d2730e23721",
-      "source_filename": "rulings-20261127220032.jsonl.gz",
-      "updated_at": "2026-11-27T22:00:32.181+00:00"
+      "download_uri": "https://data.scryfall.io/rulings/rulings-20261215220032.jsonl.gz",
+      "ruling_count": 80941,
+      "sha256": "d17efb7e398585dc3e7316d509ef5b462591cd13f0e580f3b555ce0feb1c60ea",
+      "source_filename": "rulings-20261215220032.jsonl.gz",
+      "updated_at": "2026-12-15T22:00:32.554+00:00"
     }
   },
   "derived_hashes": {
-    "conformance-cases.json": "9320538c3e4261fe1e1eb6301a27c49041b4c1b32b1da324a9aeaf436dcc69ac",
-    "dependency-graph.json": "08ea3e62913cc3bb3b360c105cb16fa1025f748af58fcf6aa82e1925204a9125",
-    "glossary-index.json": "b87b5c802a2dacbeb13905694a97b0a92510f85fdb31cd81dabb5c814adfded5",
-    "mechanic-index.json": "3dd6bf575e133dae74b0cc31ec67662e3ae844040937a3a081a978ee88f4836d",
-    "mechanics/registry.json": "0816ef19d258c7cb2ae1c885ed5a34987782636f0209120003d5bf681a652630",
-    "rule-index.json": "6fa1bae159223d5f2c6cf2340e6780a73c0323de35e99875460ecaa96467a40f"
+    "conformance-cases.json": "8b4878ea4a2206e9fc2b5bc0ab925220723eea9aac2c4a2349d6c22704397c93",
+    "dependency-graph.json": "ba8ac8015ba02e8602c9d8e3a03e17a287c961906beabc3a8443e226779193e1",
+    "glossary-index.json": "ba079777c4a118a20665a467a8000975b99c09e2f26aa84f5ee001599169fdd4",
+    "mechanic-index.json": "436479d2b1ba8477b3f4a50c1ca4e4a723233a40029d56231dbc2cb7a6ed0f4c",
+    "mechanics/registry.json": "4c5a1b3cc662b22a79d5ccbb76269ece371b14b48c1becb01bca49d69be548a0",
+    "rule-index.json": "f27388f5a1d882dc21d4ffbe7beaae3cb6c6fb21cbb2359917b8c60166910198"
   },
-  "effective_date": "2026-08-07",
-  "generated_at": "2026-08-18T04:45:47.797391+00:00",
-  "glossary_count": 737,
-  "mechanic_count": 429,
+  "effective_date": "2026-11-06",
+  "generated_at": "2026-12-15T22:10:12.511339+00:00",
+  "glossary_count": 742,
+  "mechanic_count": 433,
   "parser_version": "cr-index-v2",
-  "rule_count": 3309,
+  "rule_count": 3331,
   "schema_version": 1,
-  "section_count": 156,
+  "section_count": 157,
   "source_page_url": "https://magic.wizards.com/en/rules",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
-  "source_size_bytes": 977819,
-  "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260808.txt"
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "source_size_bytes": 985613,
+  "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020261106.txt"
 }

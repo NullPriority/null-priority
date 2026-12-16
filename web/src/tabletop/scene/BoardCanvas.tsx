@@ -24,6 +24,8 @@ import {useSlabDrop} from "./useSlabDrop";
 import { GroveWatcher } from "./atlas/GroveWatcher";
 import { FoxWalker } from "./atlas/FoxWalker";
 import { ResidentWatcher } from "./atlas/ResidentWatcher";
+import { JadeRiver } from "./atlas/JadeRiver";
+import { LivingStage } from "./atlas/LivingStage";
 import { RelicStage } from "./atlas/RelicStage";
 import { WorldVisitors } from "./atlas/WorldVisitors";
 import type { Visit } from "./atlas/visitPath";
@@ -298,6 +300,7 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
     const positions: number[] = [];
     const colors: number[] = [];
     for (const guide of layout.guides) {
+      if(guide.river)continue;
       const color = new Color(guide.tone === "brass" ? "#edc88b" : "#a2b9bd");
       for (const point of [guide.from, guide.to]) {
         positions.push(...screenToWorld(point, size, guideHeight));
@@ -334,6 +337,9 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
     {(world==="library"||world==="transit")&&floor.image&&size.width>=750&&
       <ResidentWatcher key={"resident:"+world} world={world} size={size} layout={layout} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)}/>}
     {world==="grove" && floor.image && size.width>=750 && <GroveWatcher size={size} layout={layout} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)} />}
+    {world==="jade" && floor.image && <JadeRiver perspective={Boolean(perspective)} size={size} layout={layout} enabled={!!boardMotion} signal={floor.splash} />}
+    {world && floor.image && <LivingStage key={"living:"+world} world={world} layout={layout} size={size}
+      enabled={Boolean(boardMotion)} motion={boardMotion} perspective={Boolean(perspective)} />}
     {world && floor.image && <RelicStage key={"relic:"+world} world={world} layout={layout} size={size} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)}/>}
     {world==="maple" && floor.image && <FoxWalker size={size} layout={layout} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)}/>}
     {world && floor.image && <WorldVisitors exploring={Boolean(exploring)} gaze={gaze} size={size} world={world} layout={layout} motion={boardMotion} perspective={Boolean(perspective)} />}

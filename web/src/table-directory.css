@@ -1,0 +1,138 @@
+.table-visually-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+
+[data-meridian-lobby] .meridian-tables-panel {
+  min-block-size: 0;
+  align-content: start;
+  gap: 1.1rem;
+}
+
+[data-meridian-lobby] .meridian-directory-list + .meridian-directory-list {
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--line);
+}
+
+[data-meridian-lobby] .meridian-directory-list h3,
+[data-meridian-lobby] .meridian-table-actions :is(summary, h2) {
+  margin: 0 0 .55rem;
+  font: 700 1.2rem/1.25 Georgia, serif;
+  color: var(--ink);
+}
+
+[data-meridian-lobby] .meridian-directory-list h3 span {
+  font: 650 .9rem/1.5 system-ui;
+  padding: .15rem .55rem;
+  border-radius: 1rem;
+  background: var(--surface-soft);
+  color: var(--accent);
+}
+
+[data-meridian-lobby] .meridian-directory-list > p {
+  font-size: .95rem;
+  color: var(--muted);
+}
+
+[data-meridian-lobby] .meridian-table-actions summary {
+  cursor: pointer;
+  color: var(--accent);
+  padding-block: .35rem;
+}
+
+[data-meridian-lobby] .meridian-table-actions details:not([open]) summary {
+  margin: 0;
+}
+
+[data-meridian-lobby] .meridian-table-actions :is(details, label, input, select) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+[data-meridian-lobby] .meridian-table-actions .stack-form:not(:has(select)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+[data-meridian-lobby] .meridian-table-actions .lobby-field-help {
+  margin: .15rem 0;
+  color: var(--muted);
+  font-size: .875rem;
+}
+
+[data-meridian-lobby] .meridian-resume {
+  background: linear-gradient(105deg, #183936, var(--surface));
+}
+
+.room-ready-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .4rem 1rem;
+  color: var(--muted);
+}
+
+.room-ready-summary strong { color: var(--accent); }
+.room-management { position: relative; }
+.room-management summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--muted);
+}
+
+.room-management-body {
+  position: absolute;
+  z-index: 12;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + .35rem);
+  display: grid;
+  gap: .75rem;
+  width: min(19rem, 86vw);
+  border: 1px solid var(--line-strong);
+  border-radius: .75rem;
+  padding: .8rem;
+  background: var(--surface-raised);
+  box-shadow: 0 8px 26px #0007;
+}
+
+.room-management-body .new-room-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .4rem;
+}
+
+.room-management-body .new-room-control [data-testid="close-room"] {
+  grid-column: 1 / -1;
+  border-block-start: 1px solid var(--line);
+  color: #ffb6ab;
+}
+
+@media (max-width: 799px) {
+  [data-meridian-lobby] .meridian-table-directory .meridian-table-actions > .lobby-entry-panel {
+    padding: .65rem .85rem;
+  }
+  [data-meridian-lobby] .meridian-table-actions .stack-form { gap: .55rem; }
+  [data-meridian-lobby] .meridian-table-actions :is(input, select, button, summary),
+  [data-meridian-lobby] .room-header-actions :is(button, select, summary) {
+    min-block-size: 44px;
+    font-size: 1rem;
+  }
+  [data-meridian-lobby] .meridian-table-actions summary { line-height: 2; }
+  .room-management[open] { flex-basis: 100%; }
+  .room-management-body { position: static; width: 100%; }
+}
+
+[data-meridian-lobby] .meridian-directory-list .community-table-list li {
+  flex-direction: row;
+  align-items: center;
+  gap: .6rem;
+}
+
+.meridian-directory-list .community-table-list li > :first-child { min-inline-size: 0; }
+.meridian-directory-list .community-table-list :is(.community-table-actions, button) { flex-shrink: 0; }
+.meridian-directory-list .community-table-list button { min-block-size: 44px; }
+[data-meridian-lobby] .meridian-table-actions .meridian-host-panel:has(details:not([open])) {
+  padding-block: .25rem;
+}

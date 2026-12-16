@@ -3,7 +3,7 @@ from __future__ import annotations
 """Fixed resolution output through the existing mana choice and intent owners."""
 
 from typing import Mapping
-from ..resolution_mana_model import ResolutionManaChoiceSpec
+from ..resolution_mana_model import RETAINED_CHOICE_VERSION, ResolutionManaChoiceSpec, RetainedColorChoice
 from ..variable_resolution_mana_model import (
     OPTIONAL_TARGET_MANA_CHOICE_VERSION, VariableResolutionManaChoiceSpec, is_optional_target_mana_choice,
 )
@@ -14,7 +14,9 @@ from .model import (ManaBundleChoice,ScalarChoice,SemanticChoiceError,SemanticCh
 
 
 def _validated(effect,query,*,continuation=False):
-    try:spec=(VariableResolutionManaChoiceSpec.from_effect(effect,continuation=continuation,resolved=True)
+    try:spec=(RetainedColorChoice.decode(effect, resolved=True, continuation=continuation)
+        if effect.get("schema_version") == RETAINED_CHOICE_VERSION
+        else VariableResolutionManaChoiceSpec.from_effect(effect,continuation=continuation,resolved=True)
         if effect.get('schema_version') in {3, OPTIONAL_TARGET_MANA_CHOICE_VERSION}
         else ResolutionManaChoiceSpec.from_effect(effect,continuation=continuation))
     except (TypeError,ValueError,KeyError) as exc:raise SemanticChoiceError(str(exc)) from exc
@@ -27,7 +29,7 @@ def _validated(effect,query,*,continuation=False):
 def prepare_resolution_mana(effect,context):
     spec,actor=_validated(effect,context.query)
     source_ref = context.source_ref
-    if source_ref is None and isinstance(spec, VariableResolutionManaChoiceSpec):
+    if source_ref is None and isinstance(spec, (VariableResolutionManaChoiceSpec, RetainedColorChoice)):
         source_ref = context.stack_ref
     if actor!=context.actor or effect['source']!=source_ref:
         raise SemanticChoiceError('Resolution mana controller or source does not match its parent')
@@ -36,13 +38,14 @@ def prepare_resolution_mana(effect,context):
     optional = isinstance(spec, VariableResolutionManaChoiceSpec) and spec.optional
     scalar_values = (*colors, "decline") if optional else colors
     choice=(ScalarChoice(field_name='choice',legal_values=scalar_values) if spec.selection=='one_color'
-        else ManaBundleChoice(field_name='mana',colors=colors,amount=spec.amount,schema_version=2 if isinstance(spec,VariableResolutionManaChoiceSpec) else 1))
+        else ManaBundleChoice(field_name='mana',colors=colors,amount=spec.amount,schema_version=2 if isinstance(spec,(VariableResolutionManaChoiceSpec, RetainedColorChoice)) else 1))
     return SemanticChoicePreparation(request=SemanticChoiceRequest(
         prompt=('Choose a color to add the mana or decline.' if optional else
             'Choose the color of the mana.' if spec.selection=='one_color' else 'Choose how to divide the mana among colors.'),
         choice=choice,public_context=FrozenMap({'stack':context.stack_ref,'operation':'choose_mana',
             'selection':spec.selection,'amount':spec.amount,'colors':colors})),
-        continuation_effect=FrozenMap({**dict(effect),'_choice_actor':actor,'_source_ref':source_ref}))
+        continuation_effect=FrozenMap({**dict(effect),'_choice_actor':actor,'_source_ref':source_ref,
+            **({"_retained_stack": context.stack_ref} if isinstance(spec, RetainedColorChoice) else {})}))
 
 
 def record_optional_target_mana_committed(host, item, actor, effect, intent, result):
@@ -78,5 +81,6 @@ def complete_resolution_mana(continuation,response,query):
         bundle=value
     return SemanticChoiceCompletion(intents=tuple(AddManaIntent(player=actor,color=color,amount=bundle[color],
         actor=actor,reason='Fixed resolution mana choice',source_ref=effect['source'],
-        spend_restriction=spec.spend_restriction if isinstance(spec, ResolutionManaChoiceSpec) else None)
+        retained_stack_ref=effect.get("_retained_stack"),
+        spend_restriction=spec.spend_restriction if isinstance(spec, (ResolutionManaChoiceSpec, RetainedColorChoice)) else None)
         for color in colors if bundle.get(color,0)))

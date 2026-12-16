@@ -393,6 +393,15 @@ fn complete<'py>(
             (host, card, &event),
             None,
         )?;
+        if payload.contains("resolution_entry_artifact")? {
+            call(
+                py,
+                "quorune.rules.artifact_entry",
+                "commit_entry",
+                (host, card, &event),
+                None,
+            )?;
+        }
         if payload.contains("resolution_borg_assimilation")? {
             call(
                 py,

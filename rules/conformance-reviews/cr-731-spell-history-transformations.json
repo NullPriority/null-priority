@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
-  "family": "CR 502.2, 603.4, 701.27, 702.145, 712, and 731 \u2014 Spell-History Transformations",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 502.2, 603.4, 701.27, 702.145, 712, and 732 — Spell-History Transformations",
   "cases": [
     {
       "rule_id": "701.27",
@@ -56,8 +56,8 @@
       ]
     },
     {
-      "rule_id": "701.27c",
-      "rule_text_sha256": "863555647f874777524ff472ebc15bc8a60b9afe06570e0a3bbc06ebd32ce2cc",
+      "rule_id": "701.27d",
+      "rule_text_sha256": "2c901af45a9140375fafef31f92c53fafeba0b06ffb50828ca73603064e3ac72",
       "classification": "behavioral",
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
@@ -82,33 +82,7 @@
       ]
     },
     {
-      "rule_id": "701.27d",
-      "rule_text_sha256": "3f73c8a8b74dd13e4a618695b04b732d3c9645019f2bb93f7968f18df7cd1fcd",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [
-        "quorune.permanent_transform.transform_permanent"
-      ],
-      "executable_test_ids": [
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_and_transform_grammar_exclusions_fail_closed"
-      ],
-      "required_scenarios": [
-        "negative"
-      ],
-      "covered_scenarios": [
-        "negative"
-      ],
-      "blockers": [
-        "aggregate variants outside the declared bounded grammar remain unsupported"
-      ],
-      "notes": [
-        "Instant and sorcery destination faces are rejected."
-      ]
-    },
-    {
-      "rule_id": "701.27f",
+      "rule_id": "701.27g",
       "rule_text_sha256": "428b864fb6cd388e91d05b98a8412b5ac6f54007fa74395e3dd5c6a6db40605b",
       "classification": "behavioral",
       "status": "blocked",
@@ -191,7 +165,7 @@
     },
     {
       "rule_id": "702.145b",
-      "rule_text_sha256": "17e02cd5b16c85f080f08dc36ecbc6e3ce0136d3899b0e5ffeba601b14e2f285",
+      "rule_text_sha256": "e2219cbef65cc5f9628915fbb7594d8f9c7090319af78e086166812666a4627d",
       "classification": "behavioral",
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
@@ -360,89 +334,7 @@
       ]
     },
     {
-      "rule_id": "712.9",
-      "rule_text_sha256": "b1a5fafbbbf076ad3926dc052a8e59f248e32d4ed36d23ff1e9acc8b1110c0c7",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [
-        "quorune.permanent_transform.transform_permanent"
-      ],
-      "executable_test_ids": [
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_and_transform_grammar_exclusions_fail_closed"
-      ],
-      "required_scenarios": [
-        "negative"
-      ],
-      "covered_scenarios": [
-        "negative"
-      ],
-      "blockers": [
-        "double-faced tokens remain outside the represented transform owner"
-      ],
-      "notes": [
-        "Ordinary non-double-faced permanents ignore transform instructions."
-      ]
-    },
-    {
-      "rule_id": "712.10",
-      "rule_text_sha256": "e86c235bc2b90ae0ce1e2cfd7ee3e98d815bed2f160ef73e97c49692bce600a3",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [
-        "quorune.permanent_transform.transform_permanent"
-      ],
-      "executable_test_ids": [
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_and_transform_grammar_exclusions_fail_closed"
-      ],
-      "required_scenarios": [
-        "negative"
-      ],
-      "covered_scenarios": [
-        "negative"
-      ],
-      "blockers": [
-        "aggregate variants outside the declared bounded grammar remain unsupported"
-      ],
-      "notes": [
-        "A destination instant or sorcery face prevents the face change."
-      ]
-    },
-    {
-      "rule_id": "712.18",
-      "rule_text_sha256": "dcbe53fafa9f2748d9f52c5b601816b3a4252c95f9bde596fb2e0a337ec15ddf",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [
-        "quorune.permanent_transform.transform_permanent"
-      ],
-      "executable_test_ids": [
-        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_simultaneous_transform_apnap_state_and_replay"
-      ],
-      "required_scenarios": [
-        "positive",
-        "interaction",
-        "replay"
-      ],
-      "covered_scenarios": [
-        "positive",
-        "interaction",
-        "replay"
-      ],
-      "blockers": [
-        "aggregate variants outside the declared bounded grammar remain unsupported"
-      ],
-      "notes": [
-        "Controller, logical identity, counters, damage, attachments, and timestamp survive transformation."
-      ]
-    },
-    {
-      "rule_id": "731",
+      "rule_id": "732",
       "rule_text_sha256": "ad37830d1feec79a1f5ac1dd952695a057350081776b423f7288974700a829d3",
       "classification": "definition_only",
       "status": "definition_only",
@@ -462,7 +354,7 @@
       ]
     },
     {
-      "rule_id": "731.1",
+      "rule_id": "732.1",
       "rule_text_sha256": "b06799110cb3b8dff5ebc2b2c8939d50b471c621b453ced88317143cb5a91505",
       "classification": "behavioral",
       "status": "blocked",
@@ -496,7 +388,7 @@
       ]
     },
     {
-      "rule_id": "731.2",
+      "rule_id": "732.2",
       "rule_text_sha256": "f55d1ad910e181c23ab97b888f4bad693f3149af438a6c132bfb37c4a4db4558",
       "classification": "behavioral",
       "status": "blocked",
@@ -527,7 +419,7 @@
       ]
     },
     {
-      "rule_id": "731.2a",
+      "rule_id": "732.2a",
       "rule_text_sha256": "34b2afd9d52e1527cf5d0272c6a0170cc5dedb0d61bdaa81f7dc9c4cd4817279",
       "classification": "behavioral",
       "status": "blocked",
@@ -557,7 +449,7 @@
       ]
     },
     {
-      "rule_id": "731.2b",
+      "rule_id": "732.2b",
       "rule_text_sha256": "e870b4f1abfdfc7146a33830a8e86c27be8b21a46511e3fceb93ae381d35f48b",
       "classification": "behavioral",
       "status": "blocked",
@@ -587,7 +479,7 @@
       ]
     },
     {
-      "rule_id": "731.2c",
+      "rule_id": "732.2c",
       "rule_text_sha256": "bc2867a1a2805fb6a4ddb9e26d6f6c05b908397abceb4a4368b8ad474921a7a8",
       "classification": "behavioral",
       "status": "blocked",

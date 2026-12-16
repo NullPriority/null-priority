@@ -11,7 +11,8 @@ export function companion(world:World) {
   if(world==="jade")return "damselfly";
   if(world==="hive")return "bee";
   if(world==="crypt"||world==="fen")return "wisp";
-  if(world==="lido"||world==="tide")return "koi";
+  if(world==="lido")return "swift";
+  if(world==="tide")return "moonmoth";
   if(world==="forge"||world==="storm")return "phoenix";
   if(world==="glacier")return "drake";
   if(world==="orrery"||world==="clock")return "astrolabe";
@@ -101,32 +102,6 @@ export function sculptVisitor(stage:Stage,world:World,seconds:number,rest:number
       }
       if(fungus)part("light",-22,y,z,1.42,1.17,1.17,pearl);
     }
-    return;
-  }
-  if(kind==="koi"){
-    const wave=sin(t*9);
-    const crown=world==="tide"?"#4da0e1":"#ff6c35";
-    const fin=world==="tide"?"#8bdaef":"#ffac52";
-    part("pearl",3,1,0,15,7,7.7,pearl);
-    part("pearl",10,3,0,7.3,5.8,6.7,crown);
-    part("pearl",1,6,-2,6,2.4,4.6,ink,.14);
-    part("pearl",-6,5,2,5,1.9,4.3,crown);
-    part("prism",-3,8,0,8,3.5,1.4,pearl,0,0,.17);
-    for(const side of sides){
-      part("pearl",13,5,side*5,1.9,1.4,1.65,ink);
-      part("light",14,5.7,side*5,.7,.8,.8,gold);
-      compose(2,0,side*6,side*(-.45-.18*wave),1,()=>{
-        part("pearl",-3,1,side*4,6.6,1.3,4,fin);
-        bar(-1,1.8,0,-6,2,side*6,.6,gold);
-      },side*.25*wave);
-    }
-    compose(-7,0,0,wave*.31,1,()=>{
-      part("pearl",-4,.5,0,9,4.7,4.7,pearl);
-      part("pearl",-6,3,0,4,2,3,crown);
-      compose(-11,0,0,sin(t*9-.85)*.59,1,()=>{
-        for(const s of sides)part("prism",-5,1,s*3,8,2.3,3.8,fin,s*.54);
-      });
-    });
     return;
   }
   if(kind==="astrolabe"){

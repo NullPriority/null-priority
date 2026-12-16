@@ -31,6 +31,14 @@ class FixedImpulseAccessTemplate:
         )
 
 
+class GraveyardPriceImpulseTemplate(FixedImpulseAccessTemplate):
+    def compiled(self):
+        from ..impulse_access_model import graveyard_price_effect
+
+        return ("graveyard-price-impulse-v1", (graveyard_price_effect(),), None, (IMPULSE_ACCESS_MECHANIC_ID,))
+
+
+
 class ShuffledSpellImpulseTemplate:
     count = 1
     duration = "until_end_of_turn"
@@ -48,6 +56,9 @@ def fixed_impulse_access_effect_template(text: str) -> FixedImpulseAccessTemplat
     if normalized.startswith("shuffle your library. then exile the top card"):
         if native.OutcomeTemplates.shuffled_top_free_spell_text(normalized):
             return ShuffledSpellImpulseTemplate()
+    if normalized.startswith("exile the top three cards of your library."):
+        if parsed := native.graveyard_price_impulse(normalized):
+            return GraveyardPriceImpulseTemplate(*parsed)
     owner = native.parse_impulse_access_template(normalized, fixed_number)
     return None if owner is None else FixedImpulseAccessTemplate(*owner)
 

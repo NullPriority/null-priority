@@ -171,12 +171,28 @@ impl TemurSultaiFaction {
 #[pyfunction]
 fn native_paired_faction_entry_kind(text: &str) -> Option<&'static str> {
     match text {
+        "as this creature enters, choose believe or doubt." => Some("believe_doubt_faction"),
         "as this enchantment enters, choose khans or dragons." => Some("khans_dragons_faction"),
         "as this enchantment enters, choose mirran or phyrexian." => {
             Some("mirran_phyrexian_faction")
         }
         _ => None,
     }
+}
+
+#[pyfunction]
+fn native_matches_believe_doubt_pair(lines: Vec<String>) -> bool {
+    lines.iter().map(String::as_str).eq([
+        "as this creature enters, choose believe or doubt.",
+        concat!(
+            "• believe — whenever a nontoken creature you control dies, ",
+            "create a 2/2 black horror enchantment creature token."
+        ),
+        concat!(
+            "• doubt — at the beginning of your end step, you may return a nonland permanent ",
+            "you own to your hand. if you do, draw a card."
+        ),
+    ])
 }
 
 #[pyfunction]
@@ -196,6 +212,7 @@ fn native_matches_khans_dragons_pair(lines: Vec<String>) -> bool {
 
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(native_paired_faction_entry_kind, module)?)?;
+    module.add_function(wrap_pyfunction!(native_matches_believe_doubt_pair, module)?)?;
     module.add_function(wrap_pyfunction!(native_matches_khans_dragons_pair, module)?)?;
     module.add_class::<TemurSultaiFaction>()
 }

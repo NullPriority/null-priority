@@ -490,46 +490,27 @@ def validated_commander_counts(
     deck: "DeckDefinition",
     *,
     strict_profile: str | None = None,
+    mainboard_only: bool = False,
 ) -> dict[str, int]:
-    """Validate one deck's physical and typed Commander designations."""
+    """Validate all designations, optionally returning only unallocated mainboard counts."""
 
-    board_names = tuple(
-        entry.name
-        for entry in deck.entries
-        if entry.board == "commander"
-        for _ in range(entry.quantity)
-    )
-    commander_names = tuple(deck.commanders) or board_names
-    if len(commander_names) > 2:
-        raise ValueError(
-            "Commander setup permits at most two designated commanders"
-        )
-    commander_records = tuple(
-        card_db.lookup(name) for name in commander_names
-    )
+    from .deck import CommanderDeckInventory
+
+    if issue := deck.commander_format_issue():
+        raise ValueError(issue)
+    inventory = CommanderDeckInventory.resolve(card_db, deck)
+    commander_records = inventory.commanders(required=strict_profile is not None)
     commander_counts = Counter(record.name for record in commander_records)
-    available_counts = Counter(
-        card_db.lookup(entry.name).name
-        for entry in deck.entries
-        if entry.board in {"mainboard", "commander"}
-        for _ in range(entry.quantity)
-    )
-    if commander_counts - available_counts:
-        raise ValueError(
-            "Every designated commander must exist in the submitted deck"
-        )
-    if deck.commanders:
-        board_counts = Counter(card_db.lookup(name).name for name in board_names)
-        if board_counts - commander_counts:
-            raise ValueError(
-                "Commander-board entries must match the designated commander list"
-            )
     if len(commander_records) == 2:
         validate_commander_pair(
             card_db, registry, commander_records, capability_profile=strict_profile or "commander_review",
         )
     if len(commander_records) == 1 and strict_profile is not None:
         _validate_single_commander(card_db, registry, commander_records[0], strict_profile)
+    if mainboard_only:
+        # Inventory validation already proved that every board copy is designated.
+        # Reserve those exact copies before walking the submitted entry order.
+        commander_counts -= inventory.board
     return dict(commander_counts)
 
 

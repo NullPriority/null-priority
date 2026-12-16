@@ -55,7 +55,13 @@ def fixed_repeatable_mode_template(material_rows, *, compile_effect):
         return None
     version, ids = budget
     rows = ((raw, "Choose one or more —", span), *material_rows[1:])
-    body = fixed_nonrepeating_modal_template(rows, compile_effect=compile_effect)
+    from ..rules.modal_zone_choices import modal_zone_choice
+
+    def lower(text):
+        return modal_zone_choice(text) or compile_effect(text)
+
+    body = fixed_nonrepeating_modal_template(rows, compile_effect=lower)
     if body is None or body.context_prefix:
         return None
-    return FixedRepeatableModalTemplate(body, FixedRepeatableModeChoices(mode_ids=ids, schema_version=version))
+    count, _ = native.OutcomeTemplates.fixed_repeatable_shape(version)
+    return FixedRepeatableModalTemplate(body, FixedRepeatableModeChoices(ids, count, version))

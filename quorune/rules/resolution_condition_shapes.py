@@ -654,6 +654,17 @@ def _ordinary_resolution_condition_node_capabilities(effects, target_schema, mec
     from ..counter_placement_targets import CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD
 
     for branch,branch_mechanics in branches:
+        if (wrapper.get("schema_version") == 9 and branch is conditional and len(branch) == 2
+                and branch[0].get("op") == "destroy_all" and branch[1].get("op") == "create_token"):
+            normal_ids = tuple(wrapper["otherwise_mechanic_ids"])
+            token_ids = tuple(branch_mechanics[len(normal_ids):])
+            if (prefix or tuple(otherwise) != (branch[0],) or target_schema is not None
+                    or token_ids not in (("cr-111-tokens",), ("cr-111-tokens", "flying"))
+                    or tuple(branch_mechanics[:len(normal_ids)]) != normal_ids):
+                return ()
+            # The identical destruction is independently validated in the otherwise branch.
+            branch = branch[1:]
+            branch_mechanics = token_ids
         if any(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD in child for child in branch):
             if branch is not otherwise or "cr-122-counters" not in branch_mechanics:
                 return ()

@@ -1,3 +1,4 @@
+import { ArtworkBatchReview } from "./ArtworkBatchReview";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { request, requestImage } from "./api";
 import ArtworkTemplateEditor from "./ArtworkTemplateEditor";
@@ -35,7 +36,7 @@ function downloadTemplates(presets: readonly Preset[], rows: ReadonlyMap<string,
 }
 
 const statusChoices = [
-  ["all", "All templates"], ["drafts", "Drafts"], ["running", "In progress"], ["attention", "Needs attention"],
+  ["all", "All templates"], ["drafts", "Drafts"], ["published", "Published"], ["running", "In progress"], ["attention", "Needs attention"],
 ] as const;
 type StatusFilter = typeof statusChoices[number][0];
 type Review = { id: string; order: string[] };
@@ -102,6 +103,7 @@ export default function ArtworkTemplateManagement() {
   const [query, setQuery] = useState("");
   const [collection, setCollection] = useState<TemplateCollection>("");
   const [filter, setFilter] = useState<StatusFilter>("all");
+  const [bulkAction, setBulkAction] = useState<"generate" | "publish" | "discard" | "retry">();
   const [review, setReview] = useState<Review>();
   const [editorState, setEditorState] = useState({dirty:false, busy:false});
   const [error, setError] = useState("");
@@ -139,7 +141,10 @@ export default function ArtworkTemplateManagement() {
   }, [active, refreshKey]);
 
   useEffect(() => {
-    if (review && dialog.current && !dialog.current.open) dialog.current.showModal();
+    if (review && dialog.current && !dialog.current.open) {
+      dialog.current.showModal();
+      dialog.current.querySelector<HTMLElement>("#managed-template-title")?.focus();
+    }
   }, [review]);
 
   function saveRow(next: ManagedTemplate, message: string) {
@@ -183,7 +188,7 @@ export default function ArtworkTemplateManagement() {
   }
 
   async function discardAllDrafts() {
-    if (writing.current || !window.confirm("Stop generation and discard every draft? Current and previous approvals are kept.")) return;
+    if (writing.current) return;
     writing.current = true;
     setDispatching(true);
     setError("");
@@ -245,6 +250,7 @@ export default function ArtworkTemplateManagement() {
   const visible = matching.filter(({preset}) => {
     if (filter === "all") return true;
     const row = rows?.get(preset.id);
+    if (filter === "published") return Boolean(row?.published);
     return filter === "drafts" ? Boolean(row?.draft) : templateStatus(row, states.get(preset.id)) === filter;
   });
   const selected = review && presets.find(({preset}) => preset.id === review.id);
@@ -265,21 +271,40 @@ export default function ArtworkTemplateManagement() {
     setError("");
   }
 
+  const bulkNames = bulkAction === "publish" ? pendingApproval.map(row => row.template)
+    : bulkAction === "discard" ? presets.filter(({preset}) => rows?.get(preset.id)?.draft || ["working", "waiting"].includes(states.get(preset.id) ?? "")).map(({preset}) => preset.id)
+    : (bulkAction === "retry" ? failed : selectableArtworkRecipes).map(preset => preset.id);
   return <section className="admin-panel artwork-template-management" aria-label="Artwork templates">
+    {bulkAction && <ArtworkBatchReview key={bulkAction + JSON.stringify(pendingApproval)}
+      title={{ generate:"Generate all template drafts?", retry:"Retry failed drafts?", publish:"Publish reviewed previews?", discard:"Discard drafts?" }[bulkAction]}
+      scope="Templates" items={bulkNames.map(id => presets.find(({preset}) => preset.id === id)?.display.name ?? id)}
+      detail={bulkAction === "publish" ? "These previews will become public. Drafts with outdated recipes are excluded."
+        : bulkAction === "discard" ? "Generation will stop and all drafts will be discarded. Current and previous approvals are kept."
+        : "This uses generation requests for the listed templates, including any outside your current filters."}
+      acknowledge={bulkAction === "publish" ? "I reviewed these drafts for publication." : undefined}
+      action={{generate:"Generate drafts", retry:"Retry drafts", publish:"Publish previews", discard:"Discard all drafts"}[bulkAction]}
+      disabled={dispatching || (bulkAction !== "discard" && active)}
+      onCancel={() => setBulkAction(undefined)} onConfirm={() => {
+        setBulkAction(undefined);
+        if (bulkAction === "publish") void approveAllDrafts();
+        else if (bulkAction === "discard") void discardAllDrafts();
+        else if (bulkAction === "retry" && run) void dispatch(failed, false, run.id);
+        else if (bulkAction === "generate") void dispatch(selectableArtworkRecipes, true);
+      }} />}
     <div className="artwork-template-toolbar">
       <h2>Artwork templates</h2>
       <div className="artwork-template-batch-actions" role="group" aria-label="Batch actions">
         <button type="button" disabled={!available || active || dispatching || !rows}
-          onClick={() => void dispatch(selectableArtworkRecipes, true)}>Generate all drafts</button>
+          onClick={() => setBulkAction("generate")}>Generate all drafts</button>
         {run && failed.length > 0 && <button type="button" className="secondary-button"
           disabled={!available || dispatching || run.stopping}
-          onClick={() => void dispatch(failed, false, run.id)}>Retry failed ({failed.length})</button>}
+          onClick={() => setBulkAction("retry")}>Retry failed ({failed.length})</button>}
         {active && <button type="button" className="secondary-button" disabled={dispatching || run?.stopping}
           onClick={() => void dispatch()}>Cancel generation</button>}
         {(hasDrafts || active) && <button type="button" className="secondary-button" disabled={dispatching}
-          onClick={() => void discardAllDrafts()}>Abandon and discard all drafts</button>}
+          onClick={() => setBulkAction("discard")}>Abandon and discard all drafts</button>}
         {pendingApproval.length > 0 && <button type="button" className="secondary-button" disabled={active || dispatching}
-          onClick={() => void approveAllDrafts()}>Approve all drafts ({pendingApproval.length})</button>}
+          onClick={() => setBulkAction("publish")}>Approve all drafts ({pendingApproval.length})</button>}
         <button type="button" className="secondary-button" disabled={!rows}
           onClick={() => rows && downloadTemplates(selectableArtworkRecipes, rows)}>Export recipes</button>
       </div>
@@ -314,7 +339,7 @@ export default function ArtworkTemplateManagement() {
         return {
           id: preset.id, name: display.name, example,
           image: row?.draft ? <DraftThumbnail key={row.draft} id={preset.id} digest={row.draft} name={display.name} />
-            : <ArtworkTemplateImage src={templateImage(preset.id, row?.published)}
+            : <ArtworkTemplateImage id={preset.id} published={row?.published}
                 alt={publicExample + " rendered as " + display.name} />,
           status: <span className="artwork-template-status" data-status={status}>{status === "all" && !row?.published && templateImage(preset.id)
               ? "Gallery preview" : templateStatusLabel(row, job)}</span>,
@@ -331,7 +356,7 @@ export default function ArtworkTemplateManagement() {
         <div className="artwork-template-dialog-heading">
           <div>
             <p className="artwork-template-muted">{selected.display.family}</p>
-            <h3 id="managed-template-title">{selected.display.name}</h3>
+            <h3 id="managed-template-title" tabIndex={-1}>{selected.display.name}</h3>
           </div>
           <div className="artwork-template-dialog-nav" aria-label="Template navigation" role="group">
             <button type="button" className="secondary-button" disabled={editorState.dirty || editorState.busy || ordinal <= 0}
@@ -340,7 +365,7 @@ export default function ArtworkTemplateManagement() {
               disabled={editorState.dirty || editorState.busy || ordinal + 1 >= review.order.length}
               onClick={() => navigate(1)}>Next</button>
             <button type="button" className="secondary-button" disabled={editorState.busy}
-              onClick={() => dialog.current?.close()} autoFocus>{editorState.dirty ? "Discard edits and close" : "Close"}</button>
+              onClick={() => dialog.current?.close()}>{editorState.dirty ? "Discard edits and close" : "Close"}</button>
           </div>
         </div>
         {notice && <p role="status">{notice}</p>}

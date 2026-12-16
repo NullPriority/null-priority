@@ -838,6 +838,23 @@ def _information(context, reference):
 
 
 def event_damage_source_context(host, program, event, context):
+    if any(effect.get("amount") == "original_attacker_power" for effect in program.effects):
+        from .turn_retained_resolution_mana import ATTACKER_POWER, program_dependencies
+        from ..attack_transition_model import AttackTransitionEvent
+
+        if ATTACKER_POWER not in program_dependencies(program):
+            raise ValueError("Original attacker mana lost its trigger")
+        info = event_damage_source_information(host, EventDamageSourceReference("creature.attacks"), event, context)
+        snapshot = info.source_snapshot
+        transition = AttackTransitionEvent.from_dict(context.get("attack_transition"))
+        if snapshot.logical_object_id != context.get("source_logical_object_id"):
+            if context.get("source_attachment_snapshot") is None:
+                raise ValueError("Original attacker is neither source nor equipped creature")
+            _equipped_attack_facts(context, snapshot)
+        power, recipient = _read_live_equipped_attacker(host, host.state.cards[snapshot.object_id], transition)
+        return {EVENT_DAMAGE_SOURCE_CONTEXT: replace(info, schema_version=3, dealer_power=power,
+                                                    attack_recipient=recipient).to_dict(),
+                "original_attacker_mana": True}
     leaves = tuple(event_damage_leaves(program.effects))
     if not leaves:
         if any(LEGENDARY_ATTACK_TOKEN_FIELD in effect for effect in program.effects):
@@ -938,7 +955,12 @@ def event_damage_departure_updates(host, frames, departing, *, phase_out=False):
                 info = replace(info, source_snapshot=updated,
                                dealer_toughness=_combat_dealer_toughness(host, card, characteristics=characteristics))
             elif info.schema_version == 3:
-                _, transition, _ = _equipped_attack_facts(context, snapshot)
+                if context.get("original_attacker_mana") is True:
+                    from ..attack_transition_model import AttackTransitionEvent
+
+                    transition = AttackTransitionEvent.from_dict(context.get("attack_transition"))
+                else:
+                    _, transition, _ = _equipped_attack_facts(context, snapshot)
                 characteristics = host._effective_card_data(card)
                 updated = _public_source_snapshot(host, card, characteristics=characteristics)
                 power, recipient = _read_live_equipped_attacker(host, card, transition, characteristics=characteristics)

@@ -164,6 +164,13 @@ def _announced_zone_activation_checks():
 def _library_search_runtime_requirements(program, required, blockers):
     from ..rules.affected_library_search_batch import exile_land_search_runtime_dependencies
     from ..rules.search_random_discard import private_search_random_discard_runtime_dependencies
+    from ..rules.all_player_basic_search import runtime_dependencies as collective_search_dependencies
+
+    try:
+        required.update(collective_search_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_all_player_basic_search:invalid:{exc}")
+
     from ..rules.targeted_search_round import target_player_search_runtime_dependencies
 
     try:
@@ -213,6 +220,10 @@ def _linked_zone_move_requirements(program, required, blockers):
         from ..rules.linked_graveyard_mana import linked_graveyard_mana_program_dependencies
 
         required.update(library_imprint_program_dependencies(program))
+        from ..rules import artifact_model_activation as model
+        required.update(model.requirements(program))
+        from ..rules.imprint_tokens import requirements as imprint_requirements
+        required.update(imprint_requirements(program))
         required.update(linked_hand_copy_requirements(program))
         required.update(linked_hand_mana_program_dependencies(program))
         required.update(nonland_imprint_cost_program_dependencies(program))

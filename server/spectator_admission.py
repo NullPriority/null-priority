@@ -162,7 +162,7 @@ def host_spectator_requests(store: ServerStore, game_id: str, host_id: str) -> l
     with store._connection() as connection:
         _require_host(_private_game(connection, game_id), host_id)
         rows = connection.execute(
-            "SELECT watch.request_id AS id, guest.display_name, watch.status " + _REQUESTS
+            "SELECT watch.request_id AS id, CASE WHEN guest.is_system_account THEN 'Viewer' ELSE guest.display_name END AS display_name, watch.status " + _REQUESTS
             + " AND watch.game_id = ? AND (watch.status = 'pending' OR member.guest_id IS NOT NULL) "
             "ORDER BY watch.status DESC, guest.display_name COLLATE NOCASE, watch.request_id",
             (game_id,),

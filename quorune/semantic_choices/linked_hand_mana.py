@@ -95,6 +95,36 @@ class LinkedHandImprintChoice:
 
 
 @dataclass(frozen=True, slots=True)
+class TokenImprintChoice(LinkedHandImprintChoice):
+    from ..rules.imprint_tokens import FIELD, REQ
+    operation: str = "choose_artifact_imprint"
+    handler_id: str = "choice.hand.artifact-imprint.v1"
+    capability_dependencies: tuple[str, ...] = REQ
+    continuation_fields: tuple[str, ...] = ("op", "schema_version", "player", FIELD, "_hand")
+    replay_fixture: str = "imprint-tokens"
+    test_modules: tuple[str, ...] = ("tests.test_imprint_tokens",)
+
+    @property
+    def pair_field(self):
+        return self.FIELD
+
+    def pair(self, effect, actor):
+        from ..rules.imprint_tokens import pair_of
+        if effect.get("op") != self.operation:
+            raise ValueError("Changed imprint kind")
+        return pair_of(effect, actor)
+
+    def eligible(self, row):
+        from ..rules.imprint_tokens import KINDS
+        return row.physical_card and KINDS[self.operation] in row.types
+
+    @property
+    def prompt(self):
+        from ..rules.imprint_tokens import KINDS
+        return f"You may exile one {KINDS[self.operation]} card from your hand."
+
+
+@dataclass(frozen=True, slots=True)
 class LinkedInstantImprintChoice(LinkedHandImprintChoice):
     operation: str = IMPRINT_CHOICE
     handler_id: str = "choice.hand.linked-instant-imprint.v1"

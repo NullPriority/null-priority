@@ -267,6 +267,21 @@ def target_recipient_result_runtime_dependencies(program):
             fixed_owner_zone_move_node_capabilities,
         )
 
+        from .public_zone_move_capability_shapes import creature_owner_shuffle_is_closed
+        if creature_owner_shuffle_is_closed(program.effects[0], program.target_schema):
+            from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+            if ((program.event, program.active_zone) != ("activate", "battlefield")
+                    or program.cost_schema is None or program.event_condition is not None
+                    or program.trigger_limit is not None or len(handlers) != 1):
+                raise ValueError("Creature owner shuffle requires a paid battlefield activation")
+            ability = ActivatedAbilityCatalogHandler().validate(handlers[0])
+            required = fixed_owner_zone_move_node_capabilities(
+                effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+            )
+            if not required or ability.mana_ability or ability.builtin_semantic_key != program.key:
+                raise ValueError("Creature owner shuffle requires its original nonmana activation")
+            return required
         if artifact_enchantment_owner_shuffle_is_closed(program.effects[0], program.target_schema):
             if ((program.event, program.active_zone) != ("resolve", "stack")
                     or program.cost_schema is not None or program.event_condition is not None or handlers

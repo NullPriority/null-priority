@@ -136,6 +136,7 @@ def list_library_decks(connection: sqlite3.Connection, guest_id: str) -> list[di
 def list_public_decks(
     connection: sqlite3.Connection, query: str, page: int, *,
     bracket: int | None = None, creator: str = "", facets: bool = False,
+    commander: str = "", alphabetical: bool = False,
 ) -> dict[str, Any]:
     connection.create_function("unicode_casefold", 1, str.casefold, deterministic=True)
     query = query.strip().casefold()
@@ -146,18 +147,22 @@ def list_public_decks(
                json_extract(preflight_json, '$.library_publication.kind') AS publication_kind,
                json_extract(preflight_json, '$.library_bracket') AS bracket,
                g.display_name AS creator
-        FROM decks JOIN guest_sessions g ON g.guest_id = decks.owner_guest_id WHERE {_ACTIVE_PUBLIC_DRAFT}
+        FROM decks JOIN guest_sessions g ON g.guest_id = decks.owner_guest_id WHERE {_ACTIVE_PUBLIC_DRAFT} AND g.is_system_account = 0
         AND (? IS NULL OR json_extract(preflight_json, '$.library_bracket') = ?)
         AND (? = '' OR g.display_name = ?)
+        AND (? = '' OR EXISTS (
+            SELECT 1 FROM json_each(definition_json, '$.commanders') lead
+            WHERE unicode_casefold(lead.value) = ?
+        ))
         AND (
             ? = '' OR instr(unicode_casefold(name), ?) > 0 OR EXISTS (
                 SELECT 1 FROM json_each(definition_json, '$.commanders') AS commander
                 WHERE instr(unicode_casefold(commander.value), ?) > 0
             )
         )
-        ORDER BY decks.created_at DESC, deck_id DESC LIMIT ? OFFSET ?
+        ORDER BY CASE WHEN ? THEN unicode_casefold(name) END, decks.created_at DESC, deck_id DESC LIMIT ? OFFSET ?
         """,
-        (bracket, bracket, creator, creator, query, query, query,
+        (bracket, bracket, creator, creator, commander, commander.strip().casefold(), query, query, query, alphabetical,
          PUBLIC_DECK_PAGE_SIZE + 1, (page - 1) * PUBLIC_DECK_PAGE_SIZE),
     ).fetchall()
     result = {
@@ -175,15 +180,18 @@ def list_public_decks(
     }
     if facets:
         directory = connection.execute(f"""
-            SELECT DISTINCT g.display_name AS creator, json_extract(preflight_json, '$.library_bracket') AS bracket
-            FROM decks JOIN guest_sessions g ON g.guest_id = decks.owner_guest_id WHERE {_ACTIVE_PUBLIC_DRAFT}
+            SELECT DISTINCT g.display_name AS creator, json_extract(preflight_json, '$.library_bracket') AS bracket,
+                            json_extract(definition_json, '$.commanders') AS commanders
+            FROM decks JOIN guest_sessions g ON g.guest_id = decks.owner_guest_id WHERE {_ACTIVE_PUBLIC_DRAFT} AND g.is_system_account = 0
         """)
-        creators, brackets = set(), set()
+        creators, brackets, commanders = set(), set(), set()
         for row in directory:
             creators.add(row["creator"])
+            commanders.update(json.loads(row["commanders"] or "[]"))
             if row["bracket"] is not None:
                 brackets.add(row["bracket"])
-        result["filters"] = {"creators": sorted(creators, key=str.casefold), "brackets": sorted(brackets)}
+        result["filters"] = {"creators": sorted(creators, key=str.casefold), "brackets": sorted(brackets),
+                             "commanders": sorted(commanders, key=str.casefold)}
     return result
 
 

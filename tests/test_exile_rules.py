@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 import unittest
 from pathlib import Path
 
@@ -344,27 +343,25 @@ class ExileRuleTests(unittest.TestCase):
             engine.state.players["A"].zones["exile"],
         )
 
-    def test_pinned_oracle_data_uses_exile_not_legacy_removed_terms(self):
-        fixture = (
-            Path(__file__).resolve().parent
-            / "fixtures"
-            / "scryfall-exact-lists.json"
-        )
-        cards = json.loads(
-            fixture.read_text(encoding="utf-8")
-        )["cards"]
-        legacy = re.compile(
-            r"\b(?:remove(?:d|s)? from the game|set(?:s|ting)? aside)\b",
-            re.IGNORECASE,
-        )
+    def test_wording_trace_rejects_incomplete_and_stale_evidence(self):
+        from oracle_wording_support import check_catalog_wording, check_wording, exact_list_cards
 
-        self.assertFalse(
-            [
-                card["name"]
-                for card in cards
-                if legacy.search(str(card.get("oracle_text") or ""))
-            ]
-        )
+        good = {"name": "control", "oracle_text": "Exile a card."}
+        blank = {"name": "blank", "oracle_text": ""}
+        legacy = {"name": "face", "oracle_text": "Remove that permanent from the game."}
+        check_wording([good, blank], "exile")
+        for rows in ([], [blank], [good, {}], [good, legacy]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                check_wording(rows, "exile")
+        cards = exact_list_cards()
+        for changed in (cards[:-1], [{**cards[0], "oracle_text": "Changed"}, *cards[1:]]):
+            with self.assertRaisesRegex(ValueError, "Unreviewed fixture"):
+                check_catalog_wording(self.db, "exile", changed)
+
+    def test_pinned_oracle_data_uses_exile_not_legacy_removed_terms(self):
+        from oracle_wording_support import check_catalog_wording, exact_list_cards
+
+        check_catalog_wording(self.db, "exile", exact_list_cards())
 
 
 if __name__ == "__main__":

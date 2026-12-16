@@ -67,6 +67,11 @@ def announce_counter_allocation(schema, targets, response, *, trigger_creation):
         if COUNTER_ALLOCATION_FIELD in response:
             raise ValueError("This ability does not announce a counter allocation")
         return {}
+    allocation = schema[COUNTER_ALLOCATION_FIELD]
+    if isinstance(allocation, Mapping) and allocation.get("schema_version") == 2:
+        from .rules.paid_counter_slots import announce_paid_shares
+
+        return announce_paid_shares(schema, targets, response, trigger_creation=trigger_creation)
     validate_announced_counter_schema(schema)
     if not trigger_creation:
         raise ValueError("This counter allocation must be announced when the trigger is placed")
@@ -112,6 +117,22 @@ def public_target_allocation_shares(item):
 
 
 def bind_announced_counter_allocation(effect, item):
+    amount = effect.get("amount")
+    if isinstance(amount, Mapping) and amount.get("kind") == "paid_x_counter_slots":
+        from .rules.paid_counter_slots import counter_child, surviving_shares
+
+        total = effect.get("maximum_targets")
+        if (FrozenMap(effect) != counter_child(total).effects[0]
+                or type(effect["schema_version"]) is not int or type(amount["schema_version"]) is not int
+                or item.context.get("event") != "trigger.reflexive" or not item.context.get("reflexive_parent")
+                or type(item.context.get("paid_counter_x")) is not int or item.context["paid_counter_x"] != total):
+            raise ValueError("Paid counters require the original bound consequence")
+        if total == 0:
+            if item.targets or ANNOUNCED_COUNTER_CONTEXT in item.context:
+                raise ValueError("A zero counter payment cannot target")
+            return {**effect, "amount": 1, "announced_target_count": True, "cards": []}
+        return {**effect, "amount": 1, "announced_target_count": True,
+                BOUND_COUNTER_SHARES: surviving_shares(item, total), "resolution_allocation_version": 3}
     if not uses_announced_counter_amount(effect):
         return effect
     validate_announced_counter_effect(effect)
@@ -127,6 +148,15 @@ def bind_announced_counter_allocation(effect, item):
 def validate_bound_counter_shares(
     shares, *, refs, counter_name, amount, maximum_targets, resolution_allocation_version=None,
 ):
+    if type(resolution_allocation_version) is int and resolution_allocation_version == 3:
+        if (type(maximum_targets) is not int or not 1 <= maximum_targets <= 0x7fffffff
+                or counter_name != "+1/+1" or type(amount) is not int or amount != 1
+                or not isinstance(shares, Mapping) or set(shares) != set(refs) or len(shares) != len(refs)
+                or any(type(ref) is not str or not ref for ref in shares)
+                or any(type(value) is not int or value <= 0 for value in shares.values())
+                or sum(shares.values()) > maximum_targets):
+            raise ValueError("Invalid surviving paid counter shares")
+        return FrozenMap(shares)
     if type(resolution_allocation_version) is int and resolution_allocation_version == 2:
         from .rules.current_base_power_counters import validate_current_base_power_shares
 

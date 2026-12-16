@@ -259,6 +259,21 @@ def _execute_source_and_samurai_combat(sink, intent):
 
 
 def execute_extra_combat_intent(sink: Any, intent: ScheduleExtraCombatIntent) -> None:
+    if intent.untap is ExtraCombatUntap.GOAD_ATTACKERS:
+        from ..continuous_effect_state import matching_battlefield_objects
+        from ..effect_runtime.state_and_permissions import _apply_goad
+
+        sink.turn_steps.require_current_combat()
+        attackers = matching_battlefield_objects(sink, _ATTACKING_CREATURES.query)
+        resolve_public_tap_state_set(
+            sink, actor=intent.actor, spec=_ATTACKING_CREATURES, tapped=False,
+            reason=intent.reason, source_ref=intent.source_ref,
+        )
+        for attacker in attackers:
+            _apply_goad(sink, {"op": "goad", "card": attacker.ref},
+                        actor=intent.actor, operation="goad", reason=intent.reason)
+        sink.turn_steps.schedule_extra_combat(intent.actor, source=intent.source_ref)
+        return
     if intent.untap is ExtraCombatUntap.SOURCE_AND_CONTROLLED_SAMURAI:
         _execute_source_and_samurai_combat(sink, intent)
         return

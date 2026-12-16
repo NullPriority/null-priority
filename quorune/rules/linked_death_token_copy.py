@@ -19,6 +19,7 @@ DEPENDENCIES = (
     CAPABILITY, "trigger.event.qualified_zone_change", "trigger.placement.apnap",
     "token.creation.fixed_copy", "zone.change.destination_replacement",
 )
+OPTIONAL_COPY_DEPENDENCIES = (*DEPENDENCIES, "effect.choice.optional_fixed")
 SOURCE_DEATH_COPY_CAPABILITY = "token.creation.nontoken_source_death_artifact_copy"
 SOURCE_DEATH_COPY_EVENT = "creature.dies.self"
 SOURCE_DEATH_COPY_TEMPLATE = "nontoken-source-death-artifact-copy-v1"

@@ -274,6 +274,28 @@ class DamageReplacementMultiplayerTests(DamageReplacementPipelineBase):
 
 
     def test_noncombat_damage_dispatches_final_damage_event(self):
+        self._assert_single_noncombat_damage_event()
+
+    def test_noncombat_dispatch_omission_mutant_is_killed(self):
+        from unittest.mock import patch
+        from quorune import damage
+
+        self._assert_single_noncombat_damage_event()
+        original = damage._collect_dealt_damage_triggers
+        suppressed = []
+
+        def omit_noncombat(host, context, **kwargs):
+            if context["combat"] is False and context["target"] == "B":
+                suppressed.append(context["amount"])
+                return
+            return original(host, context, **kwargs)
+
+        with patch.object(damage, "_collect_dealt_damage_triggers", omit_noncombat):
+            with self.assertRaisesRegex(AssertionError, "expected exactly one noncombat observer"):
+                self._assert_single_noncombat_damage_event()
+        self.assertEqual([3], suppressed)
+
+    def _assert_single_noncombat_damage_event(self):
         session = self.session(120461508)
         engine = session.engine
         monitor_ref = engine.create_token(
@@ -323,13 +345,15 @@ class DamageReplacementMultiplayerTests(DamageReplacementPipelineBase):
         )
 
         self.assertEqual(3, dealt)
-        trigger = next(
+        triggers = [
             item
             for batch in engine.state.pending_trigger_batches
             for group in batch["groups"]
             for item in group["items"]
             if item["label"] == "Noncombat damage happened"
-        )
+        ]
+        self.assertEqual(1, len(triggers), "expected exactly one noncombat observer")
+        trigger = triggers[0]
         self.assertEqual(3, trigger["context"]["amount"])
         self.assertEqual(source.ref, trigger["context"]["source"])
         self.assertEqual("B", trigger["context"]["target"])

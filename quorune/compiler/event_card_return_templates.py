@@ -206,6 +206,15 @@ def _source_death_exile_then_owned_return(body):
     from .return_to_hand_templates import targeted_own_graveyard_return_to_hand_effect_template
     from .reanimation_templates import fixed_target_reanimation_effect_template
 
+    from ..native_rules import native
+    if native.death_exile_arrival_batch(" ".join(body.casefold().split())):
+        from ..rules.graveyard_arrival_batch import owned_permanent_arrivals
+        from .public_zone_move_templates import PublicZoneMoveSetTemplate
+
+        batch = PublicZoneMoveSetTemplate(owned_permanent_arrivals())
+        return ("fixed-death-source-exile-then-arrivals-v1",
+                (death_source_exile_effect(), *batch.effects), None, (*batch.mechanics, "exile"))
+
     battlefield = re.fullmatch(
         r"Exile it and (return target creature card from your graveyard to the battlefield\.)", body.strip(), re.I,
     )

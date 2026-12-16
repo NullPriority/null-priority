@@ -666,11 +666,13 @@ class DeclarationSharedSubtypeCondition:
 @dataclass(frozen=True, slots=True)
 class DeclarationPlayerStateCondition:
     player: DeclarationConditionPlayer
-    state: Literal["monarch", "poisoned", "rad_counter"]
+    state: Literal["monarch", "poisoned", "rad_counter", "most_creatures"]
 
     def __post_init__(self) -> None:
         _validate_condition_player(self.player)
-        if self.state not in {"monarch", "poisoned", "rad_counter"}:
+        if self.state == "most_creatures" and self.player != "defending_player":
+            raise ValueError("Creature leadership requires the defending player")
+        if self.state not in {"monarch", "poisoned", "rad_counter", "most_creatures"}:
             raise ValueError("Unknown declaration player state")
         if self.state == "rad_counter" and self.player != "defending_player":
             raise ValueError("The rad restriction requires the actual defending player")
@@ -912,6 +914,13 @@ class DeclarationRestrictionTemplate:
                 or self.includes_planeswalkers
             ):
                 raise ValueError("Hand size requires the complete global power restriction")
+        most = isinstance(self.condition, DeclarationPlayerStateCondition) and self.condition.state == "most_creatures"
+        if most or self.template_id == "intrinsic-defender-most-creatures-v1":
+            if (not most or self.template_id != "intrinsic-defender-most-creatures-v1"
+                    or (self.declarations, self.scope, self.mode, self.count) != (("block",), "source_option", "prohibit", 0)
+                    or not self.applies_when_condition or self.option_relation is not None or self.includes_planeswalkers
+                    or any(predicate != DeclarationObjectPredicate() for predicate in (self.subject, self.opposing, self.matching))):
+                raise ValueError("Creature leadership requires the complete intrinsic blocker prohibition")
         rad = isinstance(self.condition, DeclarationPlayerStateCondition) and self.condition.state == "rad_counter"
         if rad or self.template_id == DEFENDING_PLAYER_RAD_BLOCK_TEMPLATE:
             if (not rad or self.template_id != DEFENDING_PLAYER_RAD_BLOCK_TEMPLATE

@@ -205,6 +205,11 @@ def activation_zone_change_cost_reference(
 
     choices = cost_summary.get("choose_cost")
     raw_refs = response.get("cost_objects") or response.get("cost_cards")
+    if isinstance(choices, (list, tuple)) and len(choices) == 2:
+        from .artifact_model_activation import payment_replay_ref
+        if response.get("from") != "battlefield" or ("cost_objects" in response and "cost_cards" in response):
+            return None
+        return payment_replay_ref(choices, raw_refs, object_ref, origin, destination)
     if (
         not isinstance(choices, (list, tuple))
         or len(choices) != 1

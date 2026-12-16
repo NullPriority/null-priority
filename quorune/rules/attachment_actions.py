@@ -13,6 +13,16 @@ from ..event_counter_reference import EVENT_ENTRY_OBJECT
 FIXED_SOURCE_ATTACHMENT_CAPABILITY = "attachment.action.fixed_source"
 TARGETED_EQUIPMENT_CAPABILITY = "attachment.action.targeted_equipment"
 TARGETED_EQUIPMENT_VERSION = "targeted_equipment_version"
+EQUIPMENT_SET_VERSION = 3
+EQUIPMENT_SET_CAPABILITY = "attachment.action.optional_equipment_set"
+
+
+def equipment_set_effect():
+    return {"op": "attach", "attachment_kind": "equipment", "source": "$targets",
+            "target": "$source.zone_object", TARGETED_EQUIPMENT_VERSION: EQUIPMENT_SET_VERSION}
+
+
+
 CONTROLLED_ATTACHMENT_PAIR_VERSION = 2
 CONTROLLED_ATTACHMENT_PAIR_CAPABILITY = "attachment.action.controlled_aura_or_equipment"
 TARGETED_EQUIPMENT_SOURCE = "$target_group.target_0"
@@ -132,6 +142,18 @@ def created_entry_aura_attachment_runtime_dependencies(program):
     if (OPTIONAL_CREATED_TOKEN_ATTACHMENT_CAPABILITY in program.capability_dependencies
             or any(is_optional_created_token_attachment(effect) for effect in nested_effects(program.effects))):
         return optional_created_token_attachment_runtime_dependencies(program)
+    if any(effect.get("op") == CREATE_AND_ATTACH and effect.get("schema_version") == 3
+           for effect in nested_effects((program.effects, program.handlers))):
+        from .control_capability_shapes import fixed_control_node_capabilities
+
+        required = fixed_control_node_capabilities(
+            effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+        )
+        if (not required or (program.event, program.active_zone) != ("resolve", "stack")
+                or program.handlers or len(program.effects) != 2
+                or program.effects[1].get("op") != CREATE_AND_ATTACH):
+            raise ValueError("Targeted token attachment requires the complete control spell")
+        return required
     if not any(effect.get("op") == CREATE_AND_OFFER_ENTRY_AURA for effect in nested_effects(program.effects)):
         return ()
     if (
@@ -151,7 +173,7 @@ def validate_created_token_attachment(effect: Mapping[str, Any], *, resolved: bo
     if (
         set(effect) != fields or effect.get("op") != CREATE_AND_ATTACH
         or type(effect.get("schema_version")) is not int
-        or effect["schema_version"] not in {1, OPTIONAL_CREATED_TOKEN_ATTACHMENT_VERSION}
+        or effect["schema_version"] not in {1, OPTIONAL_CREATED_TOKEN_ATTACHMENT_VERSION, 3}
     ):
         raise ValueError("Attached-token creation has a closed schema")
     controller, source = effect["controller"], effect["source"]
@@ -160,7 +182,9 @@ def validate_created_token_attachment(effect: Mapping[str, Any], *, resolved: bo
             source is not None and (type(source) is not str or not source)
         ):
             raise ValueError("Attached-token creation controller or source is malformed")
-    elif controller != "$controller" or source != "$source.zone_object":
+    elif controller != "$controller" or source != (
+        "$target.0" if effect["schema_version"] == 3 else "$source.zone_object"
+    ):
         raise ValueError("Attached-token creation must bind its controller and source")
     token = effect["token"]
     if not isinstance(token, Mapping):
@@ -283,6 +307,20 @@ def validate_targeted_equipment_attachment(
     effect: Mapping[str, Any], *, resolved: bool = False,
 ) -> tuple[str | None, str | None] | None:
     fields = set(effect) - ({"_runtime_source"} if resolved else set())
+    if effect.get(TARGETED_EQUIPMENT_VERSION) == EQUIPMENT_SET_VERSION:
+        expected = equipment_set_effect()
+        if type(effect[TARGETED_EQUIPMENT_VERSION]) is not int or fields != set(expected):
+            raise ValueError("Malformed Equipment set")
+        if resolved:
+            refs = effect["source"]
+            if not isinstance(refs, (tuple, list)) or any(
+                type(ref) is not str or not ref or ref.startswith("$") for ref in refs
+            ) or len(set(refs)) != len(refs):
+                raise ValueError("Expected distinct Equipment references")
+            expected.update(source=refs, target=_resolved_attachment_role(effect["target"]))
+        if any(effect[key] != value for key, value in expected.items()):
+            raise ValueError("Unexpected Equipment set role")
+        return (tuple(refs), expected["target"]) if resolved else None
     paired = uses_controlled_attachment_pair(effect)
     expected_kind = "aura_or_equipment" if paired else "equipment"
     version = CONTROLLED_ATTACHMENT_PAIR_VERSION if paired else 1
@@ -455,6 +493,12 @@ def unavailable_optional_attachment(host, raw_effect, effect) -> bool:
         validate_entry_attachment(resolved, resolved=True)
         equipment_ref, creature_ref = resolved["source"], resolved["target"]
     cards = {card.ref: card for card in host.state.cards.values() if card.zone == "battlefield" and not card.phased_out}
+    if isinstance(equipment_ref, tuple):
+        creature = cards.get(creature_ref)
+        return creature is None or not any(
+            ref in cards and equipment_attachment_is_legal(host, cards[ref], creature)
+            for ref in equipment_ref
+        )
     attachment, creature = cards.get(equipment_ref), cards.get(creature_ref)
     if attachment is None or creature is None:
         return True

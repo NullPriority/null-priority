@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..manifest import (
+    MANIFEST_AURA_VERSION, MANIFEST_AURA_RESULT,
     MANIFEST_ATTACHMENT_RESULT, MANIFEST_ATTACHMENT_VERSION, MANIFEST_CAPABILITY, MANIFEST_COUNTERS_CAPABILITY,
     MANIFEST_COUNTERS_FIELD, MANIFEST_COUNTERS_OPERATION,
 )
@@ -52,6 +53,27 @@ def _manifest_counter_effects(effect, row, intent):
         "card": row.ref, "incarnation": _manifest_result_incarnation(row, intent),
         "count": effect[MANIFEST_COUNTERS_FIELD]["count"],
     }),)
+
+
+def _manifest_aura_intents(context, rows):
+    source = context.source_logical_object_id
+    if source is not None:
+        original, _, counter = source.rpartition("@") if type(source) is str else ("", "", "")
+        if not original or not counter.isdecimal():
+            raise SemanticChoiceError("Manifest Aura source incarnation is malformed")
+        yield DomainEffectIntent(actor=context.actor, operation="attach", reason=context.stack_label,
+            effect=FrozenMap({"op": "attach", "source": original, "attachment_kind": "aura",
+                              MANIFEST_AURA_RESULT: {"source": source}}))
+    if rows:
+        row, = rows
+        move = _manifest_intent(row.ref, row.logical_object_id, context.actor, context.stack_label)
+        yield move
+        if source is not None:
+            yield DomainEffectIntent(actor=context.actor, operation="attach", reason=context.stack_label,
+                effect=FrozenMap({"op": "attach", "source": original, "attachment_kind": "aura",
+                                  "target": row.logical_object_id.rpartition("@")[0],
+                                  MANIFEST_AURA_RESULT: {"source": source,
+                                                         "target": _manifest_result_incarnation(row, move)}}))
 
 
 def _prepare_top_cards(effect, context):
@@ -139,6 +161,7 @@ class ManifestChoiceHandler:
     continuation_fields: tuple[str, ...] = (
         'player', 'mode', '_choice_actor', '_looked_refs', '_looked_incarnations',
         MANIFEST_ATTACHMENT_VERSION, '_equipment_incarnation', MANIFEST_COUNTERS_FIELD, '_manifest_top_entries',
+        MANIFEST_AURA_VERSION,
     )
     private_data: tuple[str, ...] = ('actor top library and selected hand identities',)
     projected_fields: tuple[str, ...] = ('prompt', 'objects', 'legal_actions.choice_schema.legal_refs')
@@ -158,6 +181,13 @@ class ManifestChoiceHandler:
         if effect["mode"] == "hand":
             return _prepare_hand_manifest(effect, context)
         refs = context.query.library_refs(context.actor, top_first=True)[:2 if effect['mode'] == 'dread' else 1]
+        if MANIFEST_AURA_VERSION in effect:
+            rows = tuple(context.query.object(ref, zones=("library",)) for ref in refs)
+            if any(row is None for row in rows):
+                raise SemanticChoiceError("Manifest Aura library snapshot is unavailable")
+            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
+                preparation_intents=tuple(_manifest_aura_intents(context, rows)),
+                auto_continue=AutoContinue(reason="Manifest the top card and attach the original Aura."))
         if not refs:
             return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue(reason='empty library manifests no card'))

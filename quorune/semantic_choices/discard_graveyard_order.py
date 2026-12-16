@@ -25,7 +25,7 @@ def prepare_discard_graveyard_order(host, continuation, intent, required, *, ind
             or not intent.require_graveyard_order or intent.graveyard_orders is not None or group is None
             or (not ordered_group and (len(required.orders.groups) != 1 or intent.players != (group.owner,)))
             or (ordered_group and any(member.owner not in intent.players for member in required.orders.groups))
-            or version not in (EVENT_PLAYER_DISCARD_RESULT_VERSION, SELECTED_LAND_DISCARD_RESULT_VERSION,
+            or version not in (9, EVENT_PLAYER_DISCARD_RESULT_VERSION, SELECTED_LAND_DISCARD_RESULT_VERSION,
                                ORDERED_OPPONENTS_DISCARD_VERSION, ORDERED_SELECTED_HAND_DISCARD_VERSION)
             or intent.selected_lands != (version == SELECTED_LAND_DISCARD_RESULT_VERSION)
             or continuation.semantic_frame.controller != intent.actor):
@@ -91,7 +91,7 @@ def complete_discard_graveyard_order(continuation, response, query):
         effect.pop("player", None)
     try:
         validate_discard_draw(effect)
-        if (effect["schema_version"] not in (EVENT_PLAYER_DISCARD_RESULT_VERSION, SELECTED_LAND_DISCARD_RESULT_VERSION,
+        if (effect["schema_version"] not in (9, EVENT_PLAYER_DISCARD_RESULT_VERSION, SELECTED_LAND_DISCARD_RESULT_VERSION,
                                               ORDERED_OPPONENTS_DISCARD_VERSION, ORDERED_SELECTED_HAND_DISCARD_VERSION)
                 or not isinstance(retained, Mapping)
                 or set(retained) != {"intent", "orders", "replacement_selections"}):

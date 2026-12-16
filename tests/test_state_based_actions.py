@@ -99,6 +99,37 @@ class StateBasedActionPrimitiveTests(unittest.TestCase):
         self.assertEqual((("old-world", "departed"), ("new-world",)),
                          native.world_timestamp_changes(host, single_pass=True))
 
+    def _check_role_selection(self, evaluate):
+        def role(name, stamp):
+            return PermanentSnapshot(
+                object_id=name, controller="A", timestamp=stamp,
+                card_types=frozenset({"enchantment"}),
+                subtypes=frozenset({"aura", "role"}),
+                attached_to="first", attachment_legal=True,
+            )
+
+        middle, latest, earliest = role("z", 6), role("m", 9), role("a", 2)
+        for candidate, removed in (
+            (latest, ("a", "z")),
+            (replace(latest, controller="B"), ("a",)),
+            (replace(latest, attached_to="second"), ("a",)),
+            (replace(latest, timestamp=4), ("a", "m")),
+        ):
+            facts = (middle, candidate, earliest)
+            for rows in (facts, facts[::-1]):
+                with self.subTest(candidate=candidate, first=rows[0].object_id):
+                    batch = evaluate(rows)
+                    self.assertIsNotNone(batch, "Native evaluator unavailable or declined facts")
+                    self.assertCountEqual(removed, batch.put_in_graveyard)
+
+    def test_python_role_selection(self):
+        self._check_role_selection(evaluate_permanent_state_based_actions)
+
+    def test_native_role_selection_without_fallback(self):
+        from quorune import state_based_actions as sba
+
+        self._check_role_selection(lambda rows: sba._native_state_based_batch(rows, ()))
+
     def test_role_rule_keeps_latest_per_controller_and_attachment(self):
         from dataclasses import asdict
         # Constructed public facts isolate CR 303.7a/704.5z; no token/card
@@ -2786,6 +2817,59 @@ class StateBasedActionEngineTests(unittest.TestCase):
         self.assertNotIn(
             colorless_equipment.object_id, land.attachments
         )
+
+    def test_superseded_role_uses_owner_graveyard_and_groups_by_controller(self):
+        from quorune.attachments import attach_objects
+        from quorune.model import CardInstance
+        from quorune.state_based_execution import (
+            commit_state_based_zone_and_attachment_changes,
+            prepare_state_based_pass,
+        )
+
+        engine = self.make_engine(704538)
+        state = engine.state
+        state.pending_decision = None
+        state.priority_passes = []
+        body = self.card(engine, engine.create_token(
+            "A", name="Bear",
+            characteristics={"type_line": "Token Creature — Bear", "power": "2", "toughness": "2"},
+        )[0])
+
+        def role(key, owner, controller):
+            card = CardInstance(
+                key, key, "custom-token:" + key, "Role", owner, controller, "battlefield",
+                is_token=True, zone_timestamp=engine._next_zone_timestamp(),
+                annotations={"token_characteristics": {
+                    "type_line": "Token Enchantment — Aura Role", "colors": [],
+                    "ability_fragments": [ability_fragment_to_dict(SimpleEnchantSpec("creature"))],
+                }},
+            )
+            state.cards[key] = card
+            state.players[controller].zones["battlefield"].append(key)
+            attach_objects(state.cards, card, body, source_timestamp=engine._next_zone_timestamp(),
+                           players=state.players)
+            self.assertTrue(engine._attachment_is_legal(card, subtypes={"aura", "role"}))
+            return card
+
+        independent = role("independent", "B", "B")
+        old = role("old", "B", "A")
+        latest = role("latest", "A", "A")
+        batch, plan = prepare_state_based_pass(engine)
+        self.assertIsNotNone(plan)
+        self.assertEqual((old.object_id,), batch.put_in_graveyard)
+        self.assertEqual((), batch.detach)
+        # Stop before the following pass makes the off-battlefield token cease.
+        commit_state_based_zone_and_attachment_changes(engine, plan, batch.detach)
+        self.assertEqual("graveyard", state.cards["old"].zone)
+        self.assertIsNone(state.cards["old"].attached_to)
+        for seat, player in state.players.items():
+            self.assertEqual(int(seat == "B"), player.zones["graveyard"].count("old"))
+            self.assertNotIn("old", player.zones["battlefield"])
+        for survivor, seat in ((latest, "A"), (independent, "B")):
+            current = state.cards[survivor.object_id]
+            self.assertEqual(("battlefield", seat, body.object_id),
+                             (current.zone, current.controller, current.attached_to))
+            self.assertIn(current.object_id, state.players[seat].zones["battlefield"])
 
     def test_fixed_point_moves_aura_after_enchanted_creature_dies(self):
         engine = self.make_engine(7044)

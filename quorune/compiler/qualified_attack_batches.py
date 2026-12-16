@@ -44,6 +44,15 @@ def _batch_query(subject):
 def qualified_attack_batch_binding_spec(text):
     from .fixed_public_event_trigger_bindings import _spec,_all_conditions
 
+    opponent = re.fullmatch(
+        r"Whenever one or more creatures attack one of your opponents or a planeswalker they control, "
+        r"(those creatures gain menace until end of turn\.)", text, re.I,
+    )
+    if opponent:
+        from ..rules.declared_attack_stats import menace_condition
+        return _spec("creature.attacks", QUALIFIED_ATTACK_BATCH_VARIANT, opponent[1],
+                     "fixed-counter-public-attack-trigger-v1", "trigger-event-normalized-public-action",
+                     condition=menace_condition(), capabilities=(QUALIFIED_ATTACK_BATCH_CAPABILITY,))
     any_attack = re.fullmatch(
         r"Whenever one or more creatures attack, "
         r"(?P<body>you may have target attacking creature gain double strike until end of turn\.)",

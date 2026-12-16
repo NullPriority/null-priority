@@ -3,8 +3,8 @@
   "contract_version": 3,
   "mechanic_id": "cr-614-replacement-effects",
   "official_name": "Replacement Effects",
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "rule_references": [
     "614",
     "614.1",
@@ -35,7 +35,6 @@
     "614.13",
     "614.13a",
     "614.13b",
-    "614.13c",
     "614.14",
     "614.15",
     "614.16",
