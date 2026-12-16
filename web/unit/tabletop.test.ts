@@ -1,3 +1,4 @@
+import { boardPixelRatio } from "../src/tabletop/scene/cardTextures.ts";
 import {castingAge,crucibleCharge} from "../src/tabletop/scene/atlas/foundryCycle.ts";
 import { canVisit, resolvedScenery } from "../src/tabletop/motion/livingCues.ts";
 import { timedFocus, nextPause } from "../src/tutorials/guideClock.ts";
@@ -1913,4 +1914,12 @@ test("each cart fills a three-pour crucible, with the belt still running on its 
     }
     assert.equal(crucibleCharge(t+47.99),0);
   }
+});
+
+test("hardware keeps 4K native and software preserves the scene pixel budget", () => {
+  assert.equal(boardPixelRatio(3840, 2160, false), 1);
+  assert.equal(boardPixelRatio(3840, 2160, true), .625);
+  assert.equal(boardPixelRatio(1280, 720, false), 1.5);
+  assert.equal(boardPixelRatio(1280, 720, true), Math.sqrt(640_000 / (1280 * 720)));
+  assert.equal(boardPixelRatio(360, 560, true), 1.5);
 });

@@ -42,6 +42,20 @@ export async function projectedState(page: Page) {
   return (await projectedPacket(page)).state;
 }
 
+// Keep WebGL, card motion, pointer picking and the normal camera enabled.
+// Scenery has its own journeys. Incidental random maps can otherwise cost
+// several seconds per pointer event on a software rasterizer.
+export async function useQuietTable(page: Page) {
+  await page.evaluate(async () => {
+    const response = await fetch("/api/v1/me");
+    if (!response.ok) throw new Error("A signed-in player is required to set a table preference");
+    const { guest } = await response.json();
+    const key = "np:tabletop:v1:" + guest.guest_id;
+    const settings = JSON.parse(localStorage.getItem(key) ?? "{}");
+    localStorage.setItem(key, JSON.stringify({ ...settings, environment: "quiet" }));
+  });
+}
+
 export async function startPlaytestPod(
   browser: Browser, decks: readonly PlaytestDeck[], seed: number,
   viewport = { width: 1366, height: 650 },

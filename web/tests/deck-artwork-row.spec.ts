@@ -149,7 +149,7 @@ test("uses a live Codex grant to generate artwork for the saved card face", asyn
   expect(workspaceReads).toBe(readsBeforeApiRetry);
 });
 
-test("@browser-lifecycle opens the exact saved row and carries approved artwork only by request", async ({ page, context }, info) => {
+test("@browser-lifecycle opens the exact saved row and carries selected artwork unless declined", async ({ page, context }, info) => {
   test.setTimeout(150_000);
   const realPortrait = process.env.QUORUNE_ROW_ARTWORK_PNG;
   const desktop = { width: 1440, height: 900 };
@@ -344,10 +344,12 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     await expect(workspace.getByRole("link", { name: "Artwork" })).toBeVisible();
     const carry = workspace.getByRole("checkbox", { name: /Carry selected artwork when saving this draft/ });
     await expect(carry).toBeVisible();
-    await expect(carry).not.toBeChecked();
+    await expect(carry).toBeChecked();
     if (realPortrait) await workspace.locator(".deck-artwork-carry").screenshot({ path: info.outputPath("carry-option.png") });
     await carry.focus();
     await expect(carry).toBeFocused();
+    await carry.press("Space");
+    await expect(carry).not.toBeChecked();
     await carry.press("Space");
     await expect(carry).toBeChecked();
     const copied = page.waitForResponse((response) => response.url().endsWith("/api/v1/me/decks/draft")
@@ -399,6 +401,8 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     await panel.getByRole("link", { name: deckName, exact: true }).click();
     await workspace.getByLabel("Tags", { exact: true }).fill("Carry test tag");
     await expect(carry).toBeVisible();
+    await expect(carry).toBeChecked();
+    await carry.uncheck();
     await expect(carry).not.toBeChecked();
     const plainSave = page.waitForResponse((response) => response.url().endsWith("/api/v1/me/decks/draft")
       && response.request().method() === "POST");
@@ -410,6 +414,14 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     await expect(commanderArtwork).toBeVisible();
     await expect(commanderRow.locator(".deck-editor-card-label").getByText(alternate, { exact: true })).toHaveCount(0);
     await expect(workspace.getByLabel("Tags", { exact: true })).toHaveValue("Carry test tag");
+    await workspace.getByRole("link", { name: "Artwork", exact: true }).click();
+    const restore = panel.getByRole("button", { name: "Restore previous artwork" });
+    await expect(restore).toBeEnabled();
+    await restore.click();
+    await expect(panel.getByRole("status").filter({ hasText: "Restored 1 face" })).toBeVisible();
+    await expect(restore).toHaveCount(0);
+    await panel.getByRole("link", { name: deckName, exact: true }).click();
+    await expect(commanderRow.locator(".deck-editor-card-label").getByText(alternate, { exact: true })).toBeVisible();
   } finally {
     await stale.close();
   }

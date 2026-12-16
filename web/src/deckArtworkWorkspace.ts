@@ -28,6 +28,7 @@ type ArtworkPublication = { deck_public: boolean; shared_revision: string | null
 export type ArtworkWorkspace = {
   deck_revision: string; theme: string; reference: string; cards: ArtworkCard[]; generation_available: boolean;
   unresolved_tokens?: string[];
+  previous_selection?: string;
   editing_available?: boolean; style_analysis_available?: boolean;
   full_card_editing_available?: boolean;
   overart_editing_available?: boolean;

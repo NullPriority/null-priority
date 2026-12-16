@@ -16,7 +16,7 @@ function retiringSeat(seat: PublicSeat): SceneSeat {
 
 export function useSeatDepartures(
   field: RefObject<HTMLDivElement | null>, motion: BoardMotion | undefined, seats: readonly SceneSeat[], local: string,
-  renderer: "scene" | "flat", motionEnabled: boolean,
+  motionEnabled: boolean,
 ) {
   const previous = useRef<Presented>(undefined);
   const lastFocus = useRef<{ seat?: string; privateControls: boolean }>(undefined);
@@ -59,7 +59,9 @@ export function useSeatDepartures(
       expiry.current = undefined;
       previous.current = undefined;
     };
-  }, [field, renderer, motionEnabled]);
+  // A flat-to-WebGL handoff keeps the same seat controls. Resetting the
+  // cursor there loses an elimination received on the first painted frame.
+  }, [field, motionEnabled]);
 
   useLayoutEffect(() => {
     const root = field.current;
@@ -102,7 +104,7 @@ export function useSeatDepartures(
       expiry.current = undefined;
       setRetiring(undefined);
     }, seatDimDuration);
-  }, [field, motion, seats, local, renderer, motionEnabled, retiring]);
+  }, [field, motion, seats, local, motionEnabled, retiring]);
 
   return useMemo(() => {
     if (!retiring || !motionEnabled) return { seats, local };

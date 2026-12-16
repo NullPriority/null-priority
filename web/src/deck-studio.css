@@ -23,7 +23,7 @@
 .deck-artwork-page .workbench-deck-toolbar > .workbench-card-actions { flex: 1 1 auto; }
 .studio-cards > .workbench-toolbar > span { color: var(--muted); font-size: .84rem; }
 .studio-design .artwork-template-lab { padding: 0; border: 0; background: transparent; }
-.studio-design .artwork-template-lab .artwork-recipe-gallery { max-height: 15rem; }
+.studio-design .artwork-template-lab .artwork-recipe-gallery { max-height: clamp(14rem, 40dvh, 28rem); scrollbar-gutter: stable; }
 .studio-design .artwork-template-lab .artwork-template-finder-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
 .studio-design .artwork-template-finder-fields label:last-child { grid-column: 1/-1; }
 .studio-design .artwork-recipe-overview dl[hidden] { display: none; }

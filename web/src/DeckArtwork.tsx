@@ -215,7 +215,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
   const fileInput = useRef<HTMLInputElement>(null);
   const [checked, setChecked] = useState<string[]>([]);
   const [revisionName, setRevisionName] = useState("");
-  const [publishSelection, setPublishSelection] = useState(false);
+  const [recovered, setRecovered] = useState("");
   const [preview, setPreview] = useState<Preview>();
   const [placement, setPlacement] = useState<{ key: number; title: string; crop: ArtworkCrop }>();
   const [feedback, setFeedback] = useState("");
@@ -744,26 +744,12 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
     }
   }
 
-  async function publishNewSelection(revision: string | null) {
-    setPublishSelection(false);
-    if (revision && publishSelection && data?.publication?.deck_public && !data.publication.shared_revision) {
-      try {
-        await write("/publication", "PUT", { revision });
-      } catch (caught) {
-        const latest = await request<ArtworkWorkspace>(path, { cache: "no-store" }).catch(() => undefined);
-        if (latest) updateWorkspace(latest);
-        throw caught;
-      }
-    }
-  }
-
   function selectArtworkForFace(choice: Face, candidate: string | null) {
     if (!data) return;
     void run(async () => {
       const { revision } = await write<{ revision: string | null }>("/selection/face", "PUT", {
         ...choice, source: data.selected_revision, candidate,
       });
-      await publishNewSelection(candidate ? revision : null);
       setPreview(undefined);
       if (revision && candidate) {
         await readPreview(selectedImage(revision, choice.oracle, choice.face), {
@@ -816,7 +802,6 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
   function changeSelectedRevision(revision: string | null) {
     void run(async () => {
       await write("/selection", "PUT", { revision });
-      await publishNewSelection(revision);
       setData((current) => current && { ...current, selected_revision: revision });
       setPreview(undefined);
       const chosen = data && focusedOracle && selectedFace(data, focusedOracle, revision);
@@ -1102,6 +1087,18 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
     {!data && !error && <p role="status">Loading artwork…</p>}
     {error && <p role="alert" className="error-banner">{error}</p>}
     {data && <>
+      {!data.selected_revision && <small>Applying approved art shows it to deck viewers. Unapplied drafts stay private.</small>}
+      {data.previous_selection && <div className="deck-artwork-actions">
+        <button type="button" className="secondary-button" disabled={busy}
+          onClick={() => void run(async () => {
+            const result = await write<{ carried: number; off_deck: number; unverified: number }>(
+              "/recover-previous", "POST", { previous_selection: data.previous_selection });
+            setRecovered("Restored " + result.carried + (result.carried === 1 ? " face. " : " faces. ") + (result.off_deck + result.unverified)
+              + " skipped because cards or face details changed.");
+          })}>Restore previous artwork</button>
+        <small>Use approved artwork on matching cards. People who can view this deck will see it.</small>
+      </div>}
+      {recovered && <p role="status">{recovered}</p>}
       {studioPage === "upload" && <ArtworkUpload cards={data.cards} onDirty={setUnimportedCrop} initialOracle={designOracle ?? focusedOracle ?? oracle} busy={busy}
         onImport={(id, index, png) => run(async () => {
           const target = data.cards.find(item => item.oracle === id);
@@ -1487,13 +1484,9 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
         </>}
       </section>}
 
-      {data.publication?.deck_public && !sharingArtwork && <label className="deck-artwork-check">
-        <input type="checkbox" checked={publishSelection} disabled={busy}
-          onChange={(event) => setPublishSelection(event.target.checked)} /> Share newly selected artwork on this public deck
-      </label>}
       <section className="deck-artwork-group" aria-label="Artwork revisions">
         <h3 tabIndex={-1} id="deck-artwork-revisions">Artwork revisions</h3>
-        <p>{deckName} · {data.publication?.deck_public ? (sharingArtwork ? "Artwork shared on this public deck" : "Public deck · Artwork private") : "Private deck"}</p>
+        <p>{deckName} · {data.publication?.deck_public ? (sharingArtwork ? "Artwork shared on this public deck" : "Public deck · No artwork shared") : "Private deck"}</p>
         {approved.map((row) => <label key={row.id} className="deck-artwork-check">
           <input type="checkbox" checked={checked.includes(row.id)} disabled={busy}
             onChange={(event) => {
@@ -1538,7 +1531,6 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
             <button type="button" className="secondary-button" disabled={busy}
               onClick={() => void run(async () => {
                 await write("/publication", "PUT", { revision: sharingArtwork ? null : selected.id });
-                setPublishSelection(false);
               })}>
               {sharingArtwork ? "Stop sharing artwork" : "Share selected artwork"}
             </button>

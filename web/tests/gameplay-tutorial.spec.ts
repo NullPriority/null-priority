@@ -1,3 +1,4 @@
+import { useQuietTable } from "./support/playtest";
 import { serveOfflinePrints } from "./support/offlinePrints";
 import {expect, test} from "@playwright/test";
 
@@ -25,7 +26,10 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await page.goto("/tabletop#/tutorials");
     await page.getByTestId("display-name").fill("New player");
     await page.getByTestId("create-guest").click();
-    await page.getByRole("link",{name:"Learn to play",exact:true}).click();
+    const learn = page.getByRole("link",{name:"Learn to play",exact:true});
+    await expect(learn).toBeVisible();
+    await useQuietTable(page);
+    await learn.click();
     const opened=page.waitForResponse(r=>r.url().endsWith("/practice/learn/"+(players===2?"duel":"table")),{timeout:105000});
     // Capture the first playback even if rendering the initial board outlasts the clip.
     await page.evaluate(() => {

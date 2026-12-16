@@ -5,6 +5,8 @@ const printCardIds = {
   "Mountain": "a3fb7228",
   "Faithless Looting": "3d6fa57a",
   "Sol Ring": "6ad8011d",
+  "Yargle and Multani": "980e1721",
+  "Swamp": "56719f6a",
 };
 // Synthetic 488 × 680 WebP for print layout checks with the compact CI database.
 const offlinePrint = Buffer.from(

@@ -282,6 +282,40 @@ class RoomPresenceTests(unittest.TestCase):
         self.assertEqual(before["seats"], reopened["seats"])
         self.assertEqual("open", reopened["status"])
 
+    def test_long_lobby_requests_keep_a_human_seat_live_only_until_the_request_ends(self):
+        import asyncio
+        from server.room_deck_routes import occupied_lobby_request
+        from server.lobby_lifecycle import lobby_is_active
+
+        owner, _ = self.player("Waiting on validation")
+        room, _ = self.room(owner)
+        now = datetime.now(timezone.utc)
+        runtime = self.app.state.runtime
+        refreshed = asyncio.Event()
+
+        async def exercise():
+            future = now + timedelta(seconds=90)
+            calls = 0
+
+            async def tick(seconds):
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    return
+                refreshed.set()
+                await asyncio.Future()
+
+            with patch("server.room_deck_routes.lobby_time", side_effect=[now, future]), patch("asyncio.sleep", tick):
+                request = occupied_lobby_request(room, {"guest_id": owner}, runtime)
+                await anext(request)
+                await asyncio.wait_for(refreshed.wait(), timeout=5)
+                await request.aclose()
+            with self.store._connection() as db:
+                self.assertTrue(lobby_is_active(db, room, now + timedelta(seconds=155)))
+                self.assertFalse(lobby_is_active(db, room, now + timedelta(seconds=211)))
+
+        asyncio.run(exercise())
+
     def test_lease_renews_for_seated_humans_and_closes_only_unstarted_rooms(self):
         host_id, host = self.player("Host")
         watcher_id, _ = self.player("Watcher")

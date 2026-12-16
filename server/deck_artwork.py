@@ -158,11 +158,14 @@ CREATE TABLE IF NOT EXISTS art_publication_tokens (
   FOREIGN KEY (owner, deck, digest) REFERENCES art_profiles(owner, deck, digest) ON DELETE CASCADE
 );
 DROP TRIGGER IF EXISTS clear_public_artwork_when_selection_changes;
-CREATE TRIGGER IF NOT EXISTS clear_public_artwork_when_selection_cleared
-AFTER UPDATE OF selected ON art_profiles
+DROP TRIGGER IF EXISTS clear_public_artwork_when_selection_cleared;
+CREATE TRIGGER IF NOT EXISTS block_implicit_sharing_on_clear
+BEFORE UPDATE OF selected ON art_profiles
 WHEN OLD.selected IS NOT NULL AND NEW.selected IS NULL
 BEGIN
-  DELETE FROM art_publication_tokens WHERE (owner,deck,digest)=(OLD.owner,OLD.deck,OLD.digest);
+    INSERT INTO art_publication_tokens(owner,deck,digest,token)
+    VALUES(OLD.owner,OLD.deck,OLD.digest,'withdrawn')
+    ON CONFLICT(owner,deck,digest) DO UPDATE SET token='withdrawn';
 END;
 CREATE TABLE IF NOT EXISTS art_assets (hash TEXT PRIMARY KEY, png BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS art_theme_direction (
@@ -1482,6 +1485,13 @@ class ArtworkStore:
         revision = uuid4().hex if retained or copies else None
         if revision:
             db.execute("INSERT INTO deck_artwork.art_revisions VALUES(?,?,?,?,?)", (revision, *target.key, selected["name"]))
+            # Carrying a selection must never reverse an explicit withdrawal.
+            db.execute("""
+                INSERT OR IGNORE INTO deck_artwork_opt_out(deck_id)
+                SELECT ? WHERE EXISTS (SELECT 1 FROM deck_artwork_opt_out WHERE deck_id=?)
+                  OR EXISTS (SELECT 1 FROM deck_artwork.art_publication_tokens
+                             WHERE (owner,deck,digest)=(?,?,?) AND token='withdrawn')
+            """, (target.deck_id, source.deck_id, *source.key))
             db.execute("""
                 INSERT INTO deck_artwork.art_revision_frames(revision, specification)
                 SELECT ?, specification FROM deck_artwork.art_revision_frames WHERE revision=?
@@ -1512,7 +1522,8 @@ class ArtworkStore:
             db.executemany("INSERT INTO deck_artwork.art_revision_copy_faces VALUES(?,?,?,?,?,?,?,?,?,?)",
                            [(revision, *tuple(row)[1:]) for row in copies])
             db.execute(
-                "INSERT INTO deck_artwork.art_profiles(owner, deck, digest, selected) VALUES(?,?,?,?)",
+                """INSERT INTO deck_artwork.art_profiles(owner, deck, digest, selected) VALUES(?,?,?,?)
+                   ON CONFLICT(owner, deck, digest) DO UPDATE SET selected=excluded.selected""",
                 (*target.key, revision),
             )
         return {"revision": revision, "carried": len(retained) + len(copies), "off_deck": off_deck, "unverified": unverified}

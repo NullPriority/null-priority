@@ -5242,7 +5242,6 @@ class ServerApplicationTests(unittest.TestCase):
         runtime = self.client.app.state.runtime
         host_id = runtime.store.authenticate(tokens[0])["guest_id"]
         spec = runtime.store.start_spec(room_id, host_id)
-        ordinary = CommanderSession.prepare_rules(runtime.card_db, spec.decks, review_profile="commander_review")
         with patch("quorune.session._compile_session_rules", side_effect=AssertionError("Deck rules were recompiled")) as compiler:
             started = self.client.post(
                 f"/api/v1/rooms/{room_id}/start", headers=self.auth(tokens[0]), json={"first_player": "D"},
@@ -5250,6 +5249,9 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual(200, started.status_code, started.text)
         compiler.assert_not_called()
 
+        # Compare only after exercising the no-poll start. Building a second
+        # complete ruleset first can consume the real lobby lifetime on CI.
+        ordinary = CommanderSession.prepare_rules(runtime.card_db, spec.decks, review_profile="commander_review")
         game_id = started.json()["game_id"]
         self.assertTrue((self.settings.game_root / game_id / "manifest.json").is_file())
         actual = runtime.manager.get(game_id).service.session.engine.semantics

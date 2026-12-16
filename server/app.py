@@ -87,7 +87,7 @@ from .match_profile_metrics import PROFILE_METRIC_KEYS
 from .profile_metrics import ProfileMetrics
 from .profile_social import initialize_profile_social, register_profile_social_routes
 from .lobby_lifecycle import APPROVAL_REQUIRED
-from .room_deck_routes import register_room_deck_routes
+from .room_deck_routes import occupied_lobby_request, register_room_deck_routes
 from .room_presence import initialize_room_presence, maintain_lobby_leases, register_room_presence_routes
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT
 from .deck_artwork import ArtworkStore
@@ -1554,7 +1554,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
 
     @app.post(
         "/api/v1/rooms/{room_id}/start",
-        dependencies=[Depends(_csrf)],
+        dependencies=[Depends(_csrf), Depends(occupied_lobby_request)],
     )
     async def start_game(
         room_id: str,

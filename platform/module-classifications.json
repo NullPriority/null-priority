@@ -57469,6 +57469,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/deck_artwork_recovery.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/deck_artwork_routes.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -58812,5 +58829,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "fe7830194657c167b86cfad526f8c000b2b96ce3cbda97afab6e2899b948289e"
+  "fingerprint": "bf0b0e410e13c64ae8a7c1d58924e11d6d01fce2d9610f051f679c67cfdbe526"
 }

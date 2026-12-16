@@ -1301,6 +1301,7 @@ class ServerStore(DeckLibraryStore):
             ).fetchone()
             if seat is None:
                 raise StoreForbidden("Guest does not occupy a room seat")
+            refresh_lobby_lease(connection, room_id, guest_id, lobby_time())
             if followed_source is not None:
                 followed = followed_deck_rows(connection, guest_id, followed_source.lineage_id, liked=followed_source.liked)
                 if not followed or followed[0]["deck_id"] is None or followed[0]["creator"] is None:

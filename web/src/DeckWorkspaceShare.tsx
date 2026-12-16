@@ -71,7 +71,7 @@ export function DeckWorkspaceShare({ deckId, archived, publicDeck, revision, vis
         onClick={() => void copy(revisionAddress(savedDeckPath(deckId)), "Saved deck URL copied.")}>{!publicDeck ? "Copy owner URL" : "Copy deck URL"}</button>
     </div>
     {!archived && <div className="deck-share-settings">
-      <p>Anyone with a read-only link can view this saved card list.
+      <p>Anyone with a read-only link can view this saved list and its selected artwork.
         {active && " Rotating the link disables the previous one."}</p>
       <div className="deck-workspace-tools">
         <button type="button" className="secondary-button" disabled={working || active === undefined}

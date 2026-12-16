@@ -237,7 +237,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
   const animatedMotion = motionEnabled ? boardMotion : undefined;
   const libraries = useLibraryHistory(preview ? undefined : boardMotion);
   useHitReadout(field,flat || preview ? undefined : animatedMotion);
-  const present = useSeatDepartures(watching ? watchArea : field, boardMotion, seats, ownSeat, renderer, motionEnabled);
+  const present = useSeatDepartures(watching ? watchArea : field, boardMotion, seats, ownSeat, motionEnabled);
   useLayoutEffect(() => {
     if (!flatOnly) return;
     setSceneReady(false);

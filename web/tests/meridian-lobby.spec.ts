@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { clickMove, projectedPacket, startPlaytestPod } from "./support/playtest";
 import { startRoomGame } from "./support/startup";
+import { serveOfflinePrints } from "./support/offlinePrints";
 
 const names = ["Meridian host", "Meridian pilot B", "Meridian pilot C", "Classic pilot D"];
 
@@ -40,6 +41,9 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
   const observed = new Map<Page, string[]>();
   async function openPage() {
     const page = await context.newPage();
+    // Exercise the actual texture decoder without requiring the image CDN
+    // to unblock the first painted frame on every seat and the spectator.
+    await serveOfflinePrints(page, "Yargle and Multani", "Swamp");
     const requests: string[] = [];
     observed.set(page, requests);
     page.on("request", request => {
@@ -147,7 +151,10 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await host.setViewportSize({ width: 1366, height: 768 });
 
     await startRoomGame(host);
-    await expect(pilot.getByTestId("meridian-field").locator("canvas[data-environment=tide]")).toBeVisible();
+    await pilot.bringToFront();
+    const pilotBoard = pilot.getByTestId("meridian-field").locator("canvas[data-environment=tide]");
+    await expect(pilotBoard).toBeVisible({ timeout: 55_000 });
+    await expect(pilotBoard).toHaveAttribute("data-texture-ready", /^[1-9]\d*$/);
     for (const page of pages) await clickMove(page, page.getByTestId("action-keep"));
     const oldGame = await host.locator(".game-shell").getAttribute("data-game-id");
     expect(oldGame).toBeTruthy();
@@ -176,7 +183,7 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await resume.getByRole("button", { name: "Resume game", exact: true }).click();
     await expect(host.locator(".game-shell")).toHaveAttribute("data-game-id", oldGame!);
     await expect(host.getByTestId("tabletop-hand")).toBeVisible();
-    await expect(host.getByTestId("meridian-field").locator("canvas[data-environment=tide]")).toBeVisible();
+    await expect(host.getByTestId("meridian-field").locator("canvas[data-environment=tide]")).toBeVisible({ timeout: 55_000 });
     expect((await projectedPacket(host)).principal).toBe("pilot:A");
     expect(observed.get(classic)).toEqual([]);
   } finally {

@@ -129,16 +129,12 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   const conceptShelf = studio.getByLabel("Print and optics card previews");
   await expect(conceptShelf.getByRole("img")).toHaveCount(9);
   const conceptRail = conceptShelf.locator(".artwork-template-rail");
-  await conceptRail.hover();
-  await page.mouse.wheel(0, 325);
-  await expect.poll(() => conceptRail.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
-  await conceptRail.evaluate(element => element.dispatchEvent(new WheelEvent("wheel", {
-    deltaY: -element.scrollWidth, bubbles: true, cancelable: true,
-  })));
-  await expect.poll(() => conceptRail.evaluate(element => element.scrollLeft)).toBe(0);
-  expect(await conceptRail.evaluate(element => element.dispatchEvent(new WheelEvent("wheel", {
-    deltaY: -100, bubbles: true, cancelable: true,
-  })))).toBe(true);
+  await expect.poll(() => conceptRail.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  const last = conceptRail.getByRole("button").last();
+  await last.focus();
+  await expect(last).toBeInViewport();
+  expect(await conceptRail.evaluate(element => element.scrollLeft)).toBe(0);
+  await conceptShelf.evaluate(element => { element.scrollTop = 0; });
   await conceptShelf.getByRole("button", { name: /High-Contrast Wave Photography/ }).click();
   await expect(studio.getByLabel("Illustration ingredient")).toHaveValue("schlieren-current-medium");
   await expect(studio.getByLabel("Frame ingredient")).toHaveValue("borderless");
@@ -181,16 +177,12 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   await collections.selectOption("Material studies");
   const previewShelf = studio.getByLabel("Material studies card previews");
   const materialRail = previewShelf.locator(".artwork-template-rail");
-  await materialRail.hover();
+  await materialRail.getByRole("button").first().hover();
   await page.mouse.wheel(0, 250);
-  await expect.poll(() => materialRail.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
-  expect(await materialRail.evaluate(element => {
-    element.scrollLeft = element.scrollWidth;
-    return element.dispatchEvent(new WheelEvent("wheel", {
-      deltaY: 100, bubbles: true, cancelable: true,
-    }));
-  })).toBe(true);
-  await materialRail.evaluate(element => { element.scrollLeft = 0; });
+  await expect.poll(() => previewShelf.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  expect(await materialRail.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await materialRail.evaluate(element => element.scrollLeft)).toBe(0);
+  await previewShelf.evaluate(element => { element.scrollTop = 0; });
   const wovenPreview = previewShelf.getByRole("button", { name: /Indigo Tapestry/ });
   await expect(wovenPreview.getByRole("img")).toBeVisible();
   await wovenPreview.hover();

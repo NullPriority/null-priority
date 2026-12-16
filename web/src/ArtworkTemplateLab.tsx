@@ -112,17 +112,6 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
     if (!shelf) return;
     shelf.scrollTop = 0;
     setHover(undefined);
-    const scrollShelf = (event: WheelEvent) => {
-      const rail = event.target instanceof Element ? event.target.closest<HTMLElement>(".artwork-template-rail") : null;
-      if (!rail || event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
-      const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16
-        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? rail.clientWidth : 1;
-      const previous = rail.scrollLeft;
-      rail.scrollLeft += event.deltaY * unit;
-      if (rail.scrollLeft !== previous) event.preventDefault();
-    };
-    shelf.addEventListener("wheel", scrollShelf, { passive: false });
-    return () => shelf.removeEventListener("wheel", scrollShelf);
   }, [family, recipeQuery]);
 
   function loadPreset(id: string) {

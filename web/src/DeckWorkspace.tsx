@@ -167,7 +167,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
   const visibilityDescription = useId();
   const publicationDescription = useId();
   const [artwork, setArtwork] = useState(initialArtwork?.selection ? initialArtwork : undefined);
-  const [carry, setCarry] = useState<string>();
+  const [excludedArtwork, setExcludedArtwork] = useState<string>();
   const snapshot = identity(name, entries, origin);
   const currentSnapshot = useRef(snapshot);
   useLayoutEffect(() => { currentSnapshot.current = snapshot; }, [snapshot]);
@@ -207,7 +207,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
 
   const artworkDeckId = !archived ? revision?.id : undefined;
   const carryChoice = contentDirty && artwork?.deckId === artworkDeckId ? artwork?.selection : undefined;
-  const carryEnabled = Boolean(carryChoice && carry === carryChoice.artwork_revision);
+  const carryEnabled = Boolean(carryChoice && excludedArtwork !== carryChoice.artwork_revision);
   const rowArtwork = useMemo(() => {
     const rows = new Map<number, DeckArtworkRow>();
     if (!artworkDeckId || artwork?.deckId !== artworkDeckId) return rows;
@@ -256,8 +256,8 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
   }, [artworkDeckId]);
 
   useEffect(() => {
-    if (!carryChoice || carryChoice.artwork_revision !== carry) setCarry(undefined);
-  }, [carry, carryChoice]);
+    if (!carryChoice || carryChoice.artwork_revision !== excludedArtwork) setExcludedArtwork(undefined);
+  }, [excludedArtwork, carryChoice]);
 
   function openRowArtwork(oracle: string) {
     if (artworkDeckId) navigate(artworkPath(artworkDeckId, oracle));
@@ -302,9 +302,13 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
     return () => controller.abort();
   }, [importCheck, snapshot]);
 
-  async function save(explicitSave: boolean) {
+  async function save() {
     if (revision && !editsDirty) return revision;
-    const selection = explicitSave && carryEnabled ? carryChoice : undefined;
+    // An early save can win the race with the initial artwork read. Never
+    // mistake an unresolved selection for the user choosing original prints.
+    const selection = carryEnabled ? carryChoice : contentDirty && artworkDeckId
+      && (artwork?.deckId !== artworkDeckId || !artwork?.deckRevision)
+      ? (await readDeckArtworkRows(artworkDeckId, new AbortController().signal)).selection : undefined;
     const { deck, definition, artwork_carry } = await api.saveDeckDraft({
       ...draft,
       ...(!revision || visibilityDirty ? { public: publicDraft } : {}),
@@ -336,7 +340,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
     setBracket(deck.bracket ?? null);
     setPublicDraft(deck.public ?? publicDraft);
     setPublicationDraft(deck.publication ?? { kind: null, note: "" });
-    setCarry(undefined);
+    setExcludedArtwork(undefined);
     setStatus(message);
     return deck;
   }
@@ -355,7 +359,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
         setOpenedCheck({ snapshot, result });
         setStatus("Deck checks updated.");
       } else {
-        const deck = await save(action === "save");
+        const deck = await save();
         if (action === "submit") {
           if (revision?.id !== deck.id) navigate(savedDeckPath(deck.id), true);
           await onSubmit(deck);
@@ -431,7 +435,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
       setBusy("save");
       setProblem("");
       try {
-        const deck = await save(true);
+        const deck = await save();
         setLeave(undefined);
         leave(savedDeckPath(deck.id));
       } catch (caught) {
@@ -454,7 +458,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
       setPublicationDraft(revision?.publication ?? { kind: null, note: "" });
       setPrimer(savedPrimer);
       setTransfer(blankDeckImport(Boolean(revision)));
-      setCarry(undefined);
+      setExcludedArtwork(undefined);
       setStatus("");
     }
     setLeave(undefined);
@@ -544,7 +548,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
               {meridian ? "List publicly in Discover" : "List in Public decks"}
             </label>
             <span id={visibilityDescription} className="deck-workspace-visibility-desc">
-              {meridian && !publicDraft ? "Only you can browse this deck. Read-only links stay active until revoked." : "Listed decks can be viewed and copied in Discover."}
+              {meridian && !publicDraft ? "Only you can browse this deck. Read-only links stay active until revoked." : "Discover shows your list and selected artwork. Visitors can copy the list."}
             </span>
             {(!meridian || publicDraft) && <label className="deck-workspace-listing">Discover label
               <select value={publicationDraft.kind ?? ""} disabled={locked} onChange={(event) => {
@@ -602,9 +606,9 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
     </dialog>
     {!sharing && carryChoice && <label className="deck-artwork-check deck-artwork-carry">
       <input type="checkbox" checked={carryEnabled} disabled={locked} onChange={(event) => {
-        setCarry(event.target.checked ? carryChoice.artwork_revision : undefined);
+        setExcludedArtwork(event.target.checked ? undefined : carryChoice.artwork_revision);
       }} />
-      <span>Carry selected artwork when saving this draft <small>{carryChoice.name}</small></span>
+      <span>Carry selected artwork when saving this draft <small>{carryChoice.name} · Approved faces on matching cards only. Uncheck to keep original printings.</small></span>
     </label>}
     <dialog ref={leaveDialog} className="deck-removal-dialog deck-navigation-dialog" aria-labelledby={leaveTitle}
       onCancel={(event) => { event.preventDefault(); if (!running.current) setLeave(undefined); }}>
@@ -706,7 +710,6 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
       bracket={bracket}
       onStage={({ entries: next, card_details, target_bracket }, expected) => {
         if (currentSnapshot.current !== expected) return false;
-        if (artwork?.deckId === revision?.id && artwork?.selection) setCarry(artwork.selection.artwork_revision);
         setEntries(next);
         if (target_bracket !== undefined) setBracket(target_bracket);
         setDetails((current) => ({ ...current, ...card_details }));

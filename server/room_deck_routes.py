@@ -18,6 +18,7 @@ from .data import CardImageCache
 from .deck_import_match import matching_imports
 from .deck_library_routes import deck_editor_payload
 from .deck_readiness import compact_deck_preflight, has_integrity_blocker
+from .lobby_lifecycle import LEASE_RENEWAL, lobby_time, refresh_lobby_lease
 from .request_auth import _csrf, _guest, _runtime, _translate_store_error
 from .store import StoreConflict, StoreForbidden, StoreNotFound
 
@@ -47,6 +48,32 @@ def _validate_upload(loader: DeckLoader, deck: DeckDefinition) -> list[dict[str,
     return legality_issues
 
 
+def _renew_occupied_lobby(store, room_id: str, guest_id: str) -> None:
+    # Preserve the ordinary poll policy, including expiry, human membership
+    # and observer restrictions. Never hold a write transaction during setup.
+    with store._connection(write=True) as db:
+        refresh_lobby_lease(db, room_id, guest_id, lobby_time())
+
+
+async def occupied_lobby_request(room_id: str, guest=Depends(_guest), runtime=Depends(_runtime)):
+    """A human waiting on validation or a game start may have no lobby poll."""
+    async def renew():
+        await asyncio.to_thread(_renew_occupied_lobby, runtime.store, room_id, guest["guest_id"])
+
+    async def heartbeat():
+        while True:
+            await asyncio.sleep(LEASE_RENEWAL.total_seconds() / 2)
+            await renew()
+
+    await renew()
+    pending = asyncio.create_task(heartbeat())
+    try:
+        yield
+    finally:
+        pending.cancel()
+        await asyncio.gather(pending, return_exceptions=True)
+
+
 def register_room_deck_routes(app: FastAPI) -> None:
     def editor(runtime, submitted: tuple[str, DeckDefinition]) -> dict[str, Any]:
         source_id, definition = submitted
@@ -67,7 +94,7 @@ def register_room_deck_routes(app: FastAPI) -> None:
 
     @app.put(
         "/api/v1/rooms/{room_id}/deck",
-        dependencies=[Depends(_csrf)],
+        dependencies=[Depends(_csrf), Depends(occupied_lobby_request)],
     )
     async def upload_deck(
         room_id: str,

@@ -31,7 +31,7 @@ from .artwork_studio_direction import ARTWORK_DIRECTION_PRIORITY, ArtworkDirecti
 from .artwork_studio_layers import LAYER_ROLES, apply_registered_lettering, render_layered_card
 from .codex_artwork_auth import CodexArtworkPairing, _codex_authorizer
 from .deck_artwork import (
-    ARTWORK_REFERENCE_LIMIT, ARTWORK_TEXT_LIMIT, ARTWORK_THEME_LENGTH_LIMIT, ArtworkConflict, ArtworkDeck, ArtworkImage,
+    ARTWORK_REFERENCE_LIMIT, ARTWORK_TEXT_LIMIT, ARTWORK_THEME_LENGTH_LIMIT, ArtworkCarry, ArtworkConflict, ArtworkDeck, ArtworkImage,
     ArtworkNotFound, ArtworkPresentation, ArtworkQueueFull, ArtworkStorageBusy, ArtworkStore, checked_theme_brief,
 )
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT, BatchFace, DeckArtworkBatches, batch_faces
@@ -47,6 +47,7 @@ from .deck_artwork_media import (
     windows_portrait_reader,
 )
 from .deck_artwork_queue import ArtworkRenderQueue, run_recipe_workers
+from .deck_artwork_recovery import previous_artwork, recover_previous
 from .deck_artwork_publication import (
     artwork_publication_status, public_artwork_faces, public_artwork_image, set_artwork_publication,
 )
@@ -79,6 +80,10 @@ class ArtworkRuntime(RequestRuntime, Protocol):
 
 class RevisionCheck(StrictModel):
     deck_revision: _DECK_REVISION
+
+
+class RestoreArtwork(RevisionCheck):
+    previous_selection: _ID
 
 
 class RemoveUnusedArtwork(RevisionCheck):
@@ -1562,7 +1567,27 @@ def register_deck_artwork_routes(
             workspace["full_card_editing_available"] and workspace["full_card_generation_available"]
         )
         workspace["style_analysis_available"] = workspace["generation_available"] and callable(getattr(provider, "analyze_artwork_style", None))
+        if not data["revisions"] and (prior := previous_artwork(runtime.store, owned.key)):
+            workspace["previous_selection"] = prior.selected
         return _private(workspace)
+
+    @router.post("/recover-previous", dependencies=write)
+    async def recover(
+        body: RestoreArtwork, request: Request, owned: OwnedArtworkDeck = Depends(owned_deck),
+        runtime: ArtworkRuntime = Depends(_runtime),
+    ) -> JSONResponse:
+        owned.check_revision(body)
+        prior = await run_in_threadpool(previous_artwork, runtime.store, owned.key)
+        if not prior or prior.selected != body.previous_selection:
+            raise ArtworkConflict("The previous selection is unavailable. Reopen the artwork studio.")
+        source = prior.definition
+        images = getattr(request.app.state, "images", None)
+        if images is not None:
+            bulk = getattr(getattr(request.app.state, "data", None), "download_dir", None)
+            source = await artwork_deck_definition(runtime.card_db, source, images, bulk)
+        plan = await run_in_threadpool(ArtworkCarry.from_decks, prior.source.digest, prior.selected,
+                                       runtime.card_db, source, owned.definition)
+        return _private(await run_in_threadpool(recover_previous, runtime.store, owned.key, plan))
 
     @router.get("/faces/{oracle}/{face}")
     def read_face(

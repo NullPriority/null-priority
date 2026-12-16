@@ -153,6 +153,6 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   await workspace.getByLabel("Quantity", { exact: true }).fill("2");
   await expect(artwork).toHaveCount(0);
   await expect(artworkLink).toBeVisible();
-  await expect(workspace.getByRole("checkbox", { name: /Carry selected artwork when saving/ })).not.toBeChecked();
+  await expect(workspace.getByRole("checkbox", { name: /Carry selected artwork when saving/ })).toBeChecked();
   expect(writeRequests).toEqual(["POST /api/v1/me/decks/draft", "POST " + bulkPath]);
 });

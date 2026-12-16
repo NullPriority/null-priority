@@ -736,7 +736,7 @@ test("@browser-lifecycle creates and revokes a read-only share of the settled re
   }
 });
 
-test("@browser-lifecycle explicitly shares and revokes selected artwork on one public revision", async ({ page, browser }) => {
+test("@browser-lifecycle automatically shares and revokes selected artwork on one public revision", async ({ page, browser }) => {
   await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
   await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
   await page.goto("/");
@@ -772,7 +772,7 @@ test("@browser-lifecycle explicitly shares and revokes selected artwork on one p
   await panel.getByRole("checkbox", { name: "Include Mountain", exact: true }).check();
   await panel.getByLabel("Artwork revision name").fill("Private artwork revision name");
   await panel.getByRole("button", { name: "Save artwork revision", exact: true }).click();
-  await expect(panel.getByRole("checkbox", { name: "Share newly selected artwork on this public deck" })).not.toBeChecked();
+  await expect(panel.getByText(/Applying approved art shows it to deck viewers/)).toBeVisible();
   await panel.getByRole("button", { name: "Use this artwork revision", exact: true }).click();
   const sharing = panel.getByRole("region", { name: "Public artwork", exact: true });
   const share = sharing.getByRole("button", { name: "Share selected artwork", exact: true });
@@ -788,10 +788,7 @@ test("@browser-lifecycle explicitly shares and revokes selected artwork on one p
     await expect(reader.getByRole("link", { name: "Decks", exact: true })).toBeVisible();
     await reader.goto("/#/decks/" + deck.id);
     await expect(reader.getByRole("heading", { name: title, exact: true })).toBeVisible();
-    expect(await (await visitor.request.get(publicPath)).json()).toEqual({ faces: [] });
-    await expect(reader.getByText("Shared artwork", { exact: false })).toHaveCount(0);
-
-    await share.click();
+    await expect(reader.getByText("Shared artwork (1)", { exact: true })).toBeVisible();
     await expect(revoke).toBeVisible();
     const mediaReads: string[] = [];
     reader.on("request", (request) => {

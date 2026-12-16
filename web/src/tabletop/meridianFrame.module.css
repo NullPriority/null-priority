@@ -1419,10 +1419,36 @@
   align-items: stretch;
 }
 
+/* The inline draft wraps its controls, but the target list already occupies a
+   second grid cell. Keep the source and its actions in one vertical track. */
+:global(.game-shell[data-tabletop]) :global(.decision-dock[data-decision-presentation="wide-dock"])
+  :global(.decision-panel):has(> :global(.meridian-target-list)) > :global(.public-action-draft.x-target-draft) {
+  flex-wrap: nowrap;
+  align-items: stretch;
+  min-width: 0;
+  & > :global(.x-target-draft-fields) {
+    flex: 0 1 auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  & :global(.meridian-draft-source) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    & > img { grid-row: 1 / 3; }
+    & > :global(.seat-label), & > h2 { grid-column: 2; }
+    & > p { grid-column: 3; grid-row: 1 / 3; max-width: 7em; }
+  }
+}
+
 @container meridian-choice (max-width: 470px) {
   :global(.game-shell[data-tabletop]) :global(.decision-dock[data-decision-presentation="wide-dock"])
     :global(.decision-panel):has(> :global(.meridian-target-list)) {
     grid-template: fit-content(55%) minmax(0, 1fr) / minmax(0, 1fr);
+    /* A spell preview, target summary and two payment rows need more
+       than half of a phone dock. Keep the list independently scrollable. */
+    &:has(> :global(.x-target-draft .meridian-draft-source)) {
+      grid-template-rows: fit-content(65%) minmax(0, 1fr);
+    }
   }
 
   :global(.game-shell[data-tabletop]) :global(.decision-dock[data-decision-presentation="wide-dock"])
