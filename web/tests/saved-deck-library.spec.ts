@@ -280,6 +280,7 @@ test("Commander bracket advice explains a mismatch and respects an override", as
   const bracket = editor.getByLabel("Commander bracket");
   if (!await bracket.isVisible()) await editor.locator(".deck-properties > summary").click();
   await bracket.selectOption("3");
+  await editor.getByRole("button", {name: "Explain this deck’s bracket"}).click();
   const advice = editor.getByRole("region", {name: "Bracket guidance"});
   await expect(advice.getByText(/Mana Vault · Permanent Fast Mana/)).toBeVisible();
   await expect(advice.getByText(/Check bracket 3/)).toBeVisible();

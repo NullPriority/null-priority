@@ -24,19 +24,20 @@ export function CommanderBracketAdvice({ report, selected, disabled, onSelect }:
   const uncertain = review > suggestion;
   const broad = suggestion === 1 && !style;
   const flag = mismatch || (selected && selected < review);
-  return <section className="bracket-advice" aria-label="Bracket guidance" data-flag={flag || undefined}>
+  return <CommanderBracketGuide selected={selected ?? suggestion} warning={!!flag}>
+    <div className="bracket-advice" data-flag={flag || undefined}>
     <div className="bracket-verdict">
-      <strong aria-live="polite">{mismatch ? "Check bracket " + selected + " · " : ""}
-        {broad ? "Brackets 1 and 2 share these card limits" :
+      <strong aria-live="polite">{mismatch ? "Check bracket " + selected :
+        broad ? "Brackets 1 and 2 share these card limits" :
           (style ? "Suggested bracket " : "At least bracket ") + suggestion + " · " + bracketNames[suggestion]}
       </strong>
       {!broad && selected !== suggestion && <button className="secondary-button" type="button" disabled={disabled}
         onClick={() => onSelect(suggestion)}>Use bracket {suggestion}</button>}
     </div>
-    <p>{report.partial ? "Partial list · " : ""}{report.size} cards · {total} Game Changers · {fastCount} permanent fast mana</p>
+    <p>{report.partial ? "Partial list · " : ""}{report.size} cards · {total} Game Changer{total === 1 ? "" : "s"} · {fastCount} permanent fast mana</p>
     {total > 0 && <>
-      {selected && selected < minimum && selected <= 2 && minimum > 3 && <p>Brackets 1 and 2 allow no Game Changers.</p>}
-      <p>{total > 6 || fastCount > 3 ? "Bracket 4 allows six Game Changers, including up to three permanent fast mana cards."
+      <p>{selected && selected <= 2 ? "Brackets 1 and 2 allow no Game Changers."
+        : total > 6 || fastCount > 3 ? "Bracket 4 allows six Game Changers, including up to three permanent fast mana cards."
         : minimum === 4 ? "Bracket 3 allows three Game Changers and none from Permanent Fast Mana."
         : "Brackets 1 and 2 allow no Game Changers."}</p>
       <ul>{report.hits.map(({name, category, quantity}, i) => <li key={i}>
@@ -63,8 +64,7 @@ export function CommanderBracketAdvice({ report, selected, disabled, onSelect }:
         I plan to deny lands on a large scale (5).</label>
       <p>Only your chosen bracket is saved. A higher bracket can fit a fast deck even without Game Changers.</p>
     </details>
-    <p>Checks commander and mainboard names. Combo, turn and land checks cover examples only.
-      Choose any bracket above to override.</p>
-    <CommanderBracketGuide selected={selected ?? suggestion} />
-  </section>;
+    <small>Includes commanders. Confirm unusual interactions with your group.</small>
+    </div>
+  </CommanderBracketGuide>;
 }

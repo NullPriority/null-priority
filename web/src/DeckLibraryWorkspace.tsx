@@ -93,12 +93,12 @@ function DeckFilters({ label, options, value, onChange, onSearch }: {
         {options.commanders?.map(name => <option key={name}>{name}</option>)}
       </select>
     </label>}
-    <label>Bracket
+    <div className="bracket-field"><label>Bracket
       <select value={value.bracket} onChange={(event) => onChange({ ...value, bracket: event.target.value })}>
         <option value="">All brackets</option>
         {options.brackets.map((bracket) => <option key={bracket} value={bracket}>Bracket {bracket}</option>)}
       </select>
-    </label>
+    </label><CommanderBracketGuide selected={Number(value.bracket)} /></div>
     {options.creators.length > 0 && <label>Creator
       <select value={value.creator} onChange={(event) => onChange({ ...value, creator: event.target.value })}>
         <option value="">All creators</option>
@@ -269,11 +269,6 @@ function LibraryRail({ discover, browsing, section, onSection, decks, followed, 
         }}>{value}{browsing && value !== "Discover" && (value === "Saved" ? decks : followed) &&
           <span aria-hidden="true">{value === "Saved" ? decks?.length : followed?.length}</span>}</button>)}
     </div>
-    {browsing && <details className="library-bracket-guide">
-      <summary>Compare Commander brackets</summary>
-      <CommanderBracketGuide selected={Number(currentFilters.bracket)} />
-      <p>Saved deck alerts check Game Changer limits, including commanders. Open Deck settings for named cards and playstyle checks. Your chosen bracket stays in place.</p>
-    </details>}
     {section === "Discover" ? discover : <>
     <DeckFilters label={showFollowed ? "Followed decks" : "Saved decks"} options={options} value={currentFilters} onChange={setFilters} />
     <div className="deck-rail-scroll">

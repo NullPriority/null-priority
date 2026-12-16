@@ -517,13 +517,15 @@ export function DeckWorkspace({ meridian = false, initial, guestId, navigate, fo
             {Object.entries(deckFormats).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
-        {commanderFormat && <label>Commander bracket
+        {commanderFormat && <div className="bracket-field"><label>Commander bracket
           <select value={bracket ?? ""} disabled={locked}
             onChange={(event) => setBracket(event.target.value ? Number(event.target.value) as DeckBracket : null)}>
             <option value="">Unset</option>
             {([1, 2, 3, 4, 5] as const).map((value) => <option key={value} value={value}>{bracketLabel(value)}</option>)}
           </select>
-        </label>}
+        </label>
+          <CommanderBracketAdvice report={guidance} selected={bracket} disabled={locked} onSelect={setBracket} />
+        </div>}
         <label className="deck-workspace-visibility">
           <input type="checkbox" checked={publicDraft} disabled={locked} aria-describedby={visibilityDescription}
             onChange={(event) => setPublicDraft(event.target.checked)} />
@@ -554,7 +556,6 @@ export function DeckWorkspace({ meridian = false, initial, guestId, navigate, fo
           <small id={publicationDescription}>This note is visible when the deck is listed publicly.</small>
         </>}
       </div>
-      {commanderFormat && <CommanderBracketAdvice report={guidance} selected={bracket} disabled={locked} onSelect={setBracket} />}
       </details>
       {meridian && artworkDeckId && <InlineDeckStyle key={"style-" + artworkDeckId} deck={artworkDeckId} name={name} guest={guestId} />}
       {!archived && !creating && <div className="deck-workspace-tools workspace-actions">
