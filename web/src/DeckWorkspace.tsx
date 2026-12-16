@@ -23,7 +23,9 @@ import { artworkPath, savedDeckPath, type LobbyNavigationGuard } from "./lobbyRo
 import "./deck-workspace.css";
 import "./deck-discovery.css";
 
-const bracketNames = ["", "Exhibition", "Core", "Upgraded", "Optimized", "cEDH"];
+import { assessBracket, bracketNames } from "./commanderBracket";
+import { CommanderBracketAdvice } from "./CommanderBracketAdvice";
+
 export const bracketLabel = (bracket: DeckBracket) => "Bracket " + bracket + " · " + bracketNames[bracket];
 const deckFormats: Record<string, string> = { commander: "Commander", standard: "Standard", pioneer: "Pioneer",
   modern: "Modern", legacy: "Legacy", vintage: "Vintage", pauper: "Pauper", brawl: "Brawl", oathbreaker: "Oathbreaker" };
@@ -158,6 +160,7 @@ export function DeckWorkspace({ meridian = false, initial, guestId, navigate, fo
   useLayoutEffect(() => { currentSnapshot.current = snapshot; }, [snapshot]);
   const format = origin?.format || "commander";
   const commanderFormat = format === "commander";
+  const guidance = useMemo(() => assessBracket(entries), [entries]);
   const contentDirty = snapshot !== saved;
   const assignedTags = useMemo(() => contentDirty || reviewRoles?.revision !== revision?.id ? undefined
     : new Map(reviewRoles?.rows.map(({ row, tags }) => [row, tags])), [contentDirty, reviewRoles, revision?.id]);
@@ -497,7 +500,10 @@ export function DeckWorkspace({ meridian = false, initial, guestId, navigate, fo
       </label>}
       <details className="deck-properties" key={revision?.id ?? "new"} open={!revision && !meridian}>
         <summary>Deck settings <span>{deckFormats[format as keyof typeof deckFormats] ?? format}
-          {meridian && commanderFormat && bracket ? " · " + bracketLabel(bracket) : ""} · {publicDraft ? "Public" : "Private"}</span></summary>
+          {meridian && commanderFormat && bracket ? " · " + bracketLabel(bracket) : ""} · {publicDraft ? "Public" : "Private"}</span>
+          {commanderFormat && bracket && bracket < Math.max(guidance.minimum, guidance.review) &&
+            <span className="bracket-warning">{bracket < guidance.minimum ? "Outside bracket limits" : "Review bracket fit"}</span>}
+        </summary>
         <div className="deck-workspace-name-settings">
         {(!meridian || revision) && <label>Deck name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={100}
           disabled={locked} /></label>}
@@ -548,6 +554,7 @@ export function DeckWorkspace({ meridian = false, initial, guestId, navigate, fo
           <small id={publicationDescription}>This note is visible when the deck is listed publicly.</small>
         </>}
       </div>
+      {commanderFormat && <CommanderBracketAdvice report={guidance} selected={bracket} disabled={locked} onSelect={setBracket} />}
       </details>
       {meridian && artworkDeckId && <InlineDeckStyle key={"style-" + artworkDeckId} deck={artworkDeckId} name={name} guest={guestId} />}
       {!archived && !creating && <div className="deck-workspace-tools workspace-actions">

@@ -21,6 +21,7 @@ from quorune.deck_imports import DeckImportError, fetch_public_deck, public_deck
 from quorune.record import database_fingerprint
 
 from .card_name_search import suggest_card_names
+from .review_brackets import review_target
 from .codex_deck_review import (
     commander_build_issues, commander_only_review, complete_deck_primer, deck_advice_prompt, deck_build_prompt,
     resolve_deck_build, resolve_deck_review,
@@ -687,7 +688,7 @@ def _register_deck_advice_job_routes(app: FastAPI, catalog_card_details) -> None
                 loader, deck, body.brief.strip(), purpose, saved_bracket, body.replacement_row,
                 review_bracket=body.review_bracket, playstyle=body.playstyle.strip(),
             )
-            return deck, prompt, matches_saved, body.review_bracket or saved_bracket
+            return deck, prompt, matches_saved, review_target(body.review_bracket, body.brief, saved_bracket)
 
         try:
             deck, prompt, matches_saved, target_bracket = await asyncio.to_thread(prompt_for_deck)

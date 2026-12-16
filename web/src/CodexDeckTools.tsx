@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { bracketNames } from "./commanderBracket";
 import type { DeckAdviceAccess } from "./useDeckAdviceAccess";
 import { CodexDeckReviewView } from "./CodexDeckReview";
 import { api, type CodexDeckReview, type DeckAdviceModels, type DeckAdvicePurpose, type DeckAdviceSettings,
@@ -103,7 +104,9 @@ export function CodexDeckTools({
   const commanderHint = useId();
   const hasCommander = draft.entries.some(({ board, name }) => board === "commander" && Boolean(name.trim()));
   const commanderOnly = hasCommander && !replacement && draft.entries.every(({ board }) => board !== "mainboard");
-  const requestSnapshot = JSON.stringify([snapshot, brief.trim(), replacement?.row, reviewBracket ?? bracket, playstyle.trim()]);
+  const requested = /^\s*bracket\s*([1-5])\b/i.exec(brief);
+  const target = reviewBracket ?? (requested ? Number(requested[1]) as DeckBracket : bracket);
+  const requestSnapshot = JSON.stringify([snapshot, brief.trim(), replacement?.row, target, playstyle.trim()]);
   const primerCanAutoSave = Boolean(savedRevision && !primerDirty && !primerMarkdown.trim());
   const restorePrimer = useEffectEvent(async (result: GeneratedDeckPrimer, key: string | undefined, signal: AbortSignal) => {
     if (result.saved_primer) {
@@ -223,7 +226,7 @@ export function CodexDeckTools({
     try {
       if (purpose === "review") {
         const result = await api.requestDeckReview({
-          ...input, review_bracket: reviewBracket ?? bracket ?? undefined, playstyle: playstyle.trim() || undefined,
+          ...input, review_bracket: target ?? undefined, playstyle: playstyle.trim() || undefined,
           ...(replacement ? { replacement_row: replacement.row } : { review_revision: savedRevision }),
         }, controller.signal);
         if (controller.signal.aborted) return;
@@ -359,8 +362,8 @@ export function CodexDeckTools({
                 <label>Target bracket<select value={reviewBracket ?? ""} onChange={(event) => {
                   setReviewBracket(event.currentTarget.value ? Number(event.currentTarget.value) as DeckBracket : undefined);
                 }}>
-                  <option value="">{bracket ? "Deck bracket " + bracket : "No target bracket"}</option>
-                  {[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>Bracket {value}</option>)}
+                  <option value="">{requested ? "Brief · Bracket " + requested[1] : bracket ? "Deck bracket " + bracket : "No target bracket"}</option>
+                  {[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>Bracket {value} · {bracketNames[value]}</option>)}
                 </select></label>
                 <label>Playstyle (optional)<input value={playstyle} maxLength={300}
                   placeholder="e.g. creature combat with few tutors" onChange={(event) => setPlaystyle(event.currentTarget.value)} /></label>

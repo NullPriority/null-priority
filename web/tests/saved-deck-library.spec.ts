@@ -75,7 +75,7 @@ test("@browser-lifecycle keeps saved deck rows readable and actionable at deskto
   const row = library.getByRole("listitem").filter({ hasText: name });
   const edit = row.getByRole("link", { name: new RegExp(name) });
   await expect(row.getByText(commanders, { exact: true })).toBeVisible();
-  await expect(row.getByText("Bracket 3 · Upgraded")).toBeVisible();
+  await expect(row.getByText("Bracket 3 · Clash")).toBeVisible();
   await expect(discovery).toBeVisible();
   await expect(workspace).toBeVisible();
   await expect(library.getByText(/revision\s+\d+/i)).toHaveCount(0);
@@ -264,4 +264,27 @@ test("@browser-lifecycle restores local drafts and keeps the focused grid select
   await expect(name).toHaveValue("Committed name");
   if (!await workspace.getByLabel("Deck name", { exact: true }).isVisible()) await workspace.locator(".deck-properties summary").click();
   await expect(visibility).not.toBeChecked();
+});
+
+test("Commander bracket advice explains a mismatch and respects an override", async ({page}) => {
+  await page.goto("/");
+  await page.getByTestId("display-name").fill("Bracket editor");
+  await page.getByTestId("create-guest").click();
+  await page.getByRole("link", {name: "Decks", exact: true}).click();
+  const editor = page.getByRole("region", {name: "Deck workspace", exact: true});
+  await editor.getByRole("button", {name: "Text and import", exact: true}).click();
+  await editor.getByRole("button", {name: "Deck text or JSON", exact: true}).click();
+  await editor.getByLabel("Deck text or Null Priority JSON").fill("Commander:\n1 Yargle and Multani\nMainboard:\n98 Swamp\n1 Mana Vault");
+  await editor.getByRole("button", {name: "Review import", exact: true}).click();
+  await editor.getByRole("button", {name: "Replace draft contents", exact: true}).click();
+  const bracket = editor.getByLabel("Commander bracket");
+  if (!await bracket.isVisible()) await editor.locator(".deck-properties > summary").click();
+  await bracket.selectOption("3");
+  const advice = editor.getByRole("region", {name: "Bracket guidance"});
+  await expect(advice.getByText(/Mana Vault · Permanent Fast Mana/)).toBeVisible();
+  await expect(advice.getByText(/Check bracket 3/)).toBeVisible();
+  await advice.getByRole("button", {name: "Use bracket 4"}).click();
+  await expect(bracket).toHaveValue("4");
+  await bracket.selectOption("3");
+  await expect(bracket).toHaveValue("3");
 });
