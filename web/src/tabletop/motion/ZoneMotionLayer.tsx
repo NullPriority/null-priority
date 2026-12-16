@@ -614,7 +614,7 @@ export function ZoneMotionLayer({ motion, ownSeat, followed, viewpoint, renderer
   }, [motion, ownSeat, followed, viewpoint, prints, renderer, onLands, sleeves, matched, arrivalStyle, edition]);
 
   return <>
-    <div ref={surface} className={styles.layer} aria-hidden={!inspectSpell || undefined}
+    <div ref={surface} data-zone-motion="" className={styles.layer} aria-hidden={!inspectSpell || undefined}
       data-inspect-spells={inspectSpell ? "true" : undefined}
       onClick={event => {
         const id = (event.target as HTMLElement).closest<HTMLElement>("[data-tableau-ref]")?.dataset.tableauRef;

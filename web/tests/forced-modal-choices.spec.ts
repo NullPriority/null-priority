@@ -10271,6 +10271,7 @@ test("@browser-rules @T09 returns a pending spell to hand on cancel or rejection
   const dock = page.getByTestId("adaptive-decision");
   await slot.press("Enter");
   await expect(preview).toBeVisible();
+  await expect(preview).toHaveCSS("z-index", "8");
   await expect(face).toHaveCSS("opacity", "0");
   await dock.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(preview).toHaveCount(0);

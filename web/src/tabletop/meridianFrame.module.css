@@ -176,6 +176,11 @@
   color: var(--seat);
   background: transparent;
   border: 0;
+  /* Keep the avatar and name clickable without swallowing the first row of cards. */
+  clip-path: polygon(0 0, var(--seat-avatar-width) 0,
+    var(--seat-avatar-width) calc(50% - var(--seat-name-half)), 100% calc(50% - var(--seat-name-half)),
+    100% calc(50% + var(--seat-name-half)), var(--seat-avatar-width) calc(50% + var(--seat-name-half)),
+    var(--seat-avatar-width) 100%, 0 100%);
   margin-inline-start: calc(0px - var(--seat-target-left));
   padding: 0 3px 0 calc(var(--seat-target-left) + 3px);
   font: 650 14px system-ui, sans-serif;

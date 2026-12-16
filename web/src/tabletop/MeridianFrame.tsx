@@ -709,6 +709,8 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
         const headerCenter = visibleHeader.y + visibleHeader.height / 2;
         const hitArea = {
           "--seat-target-left": Math.max(0, visibleHeader.x - visibleAvatar.x) + "px",
+          "--seat-avatar-width": visibleAvatar.width + "px",
+          "--seat-name-half": Math.max(14, visibleHeader.height / 2) + "px",
           minHeight: visibleAvatar.height + 2 * Math.abs(avatarCenter - headerCenter),
         } as CSSProperties;
         const choice = seatObservation?.figures?.[seat.id];

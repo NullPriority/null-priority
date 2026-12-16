@@ -72,6 +72,8 @@
   outline: 1px solid #ffda97ce;
   container-type: inline-size;
 }
+/* A response is lifted above the existing pile while its targets are chosen. */
+.held[data-hand-departure] { z-index: 8; }
 .held img {
   display: block;
   width: 100%;

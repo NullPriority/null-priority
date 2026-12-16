@@ -259,7 +259,8 @@ function Piece({
       }
     }
   });
-  usePrintOcclusion(group, !mark);
+  const airborne = !mark || interrupted;
+  usePrintOcclusion(group, airborne);
   return (
     <group ref={group} visible={false}>
       <mesh ref={back} position={[0, 0, -0.58]} raycast={skip}>
@@ -274,7 +275,7 @@ function Piece({
       </mesh>
       {/* Compose the suspended face after the additive halo. Intersecting
           glow planes otherwise leave a hard diagonal across the print. */}
-      <mesh geometry={sheet} raycast={skip} frustumCulled={false} renderOrder={mark ? 3 : 12}
+      <mesh geometry={sheet} raycast={skip} frustumCulled={false} renderOrder={airborne ? (mark ? 11 : 12) : 3}
         onAfterRender={renderer => {
           if (mark || handedOff.current) return;
           handedOff.current = true;
@@ -289,6 +290,7 @@ function Piece({
           uniforms={uniforms}
           side={DoubleSide}
           transparent
+          depthTest={!airborne}
           depthWrite={false}
           toneMapped={false}
         />
