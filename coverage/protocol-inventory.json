@@ -36,6 +36,17 @@
     },
     {
       "method": "GET",
+      "operation_id": "admin_analytics_api_v1_admin_analytics_get",
+      "path": "/api/v1/admin/analytics",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Admin Analytics"
+    },
+    {
+      "method": "GET",
       "operation_id": "list_managed_templates_api_v1_admin_artwork_templates_get",
       "path": "/api/v1/admin/artwork/templates",
       "request_schema": null,
@@ -1220,6 +1231,16 @@
     },
     {
       "method": "GET",
+      "operation_id": "liked_decks_api_v1_me_deck_likes_get",
+      "path": "/api/v1/me/deck-likes",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Liked Decks"
+    },
+    {
+      "method": "GET",
       "operation_id": "saved_decks_api_v1_me_decks_get",
       "path": "/api/v1/me/decks",
       "request_schema": null,
@@ -1375,7 +1396,7 @@
       "method": "POST",
       "operation_id": "discard_card_drafts_api_v1_me_decks__deck_id__artwork_candidates_discard_drafts_post",
       "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/discard-drafts",
-      "request_schema": "#/components/schemas/RevisionCheck",
+      "request_schema": "#/components/schemas/DiscardDrafts",
       "response_statuses": [
         "200",
         "422"
@@ -1645,6 +1666,17 @@
         "422"
       ],
       "summary": "Remove Item"
+    },
+    {
+      "method": "POST",
+      "operation_id": "recover_api_v1_me_decks__deck_id__artwork_recover_previous_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/recover-previous",
+      "request_schema": "#/components/schemas/RestoreArtwork",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Recover"
     },
     {
       "method": "POST",
@@ -2354,6 +2386,28 @@
         "422"
       ],
       "summary": "Follow Public Deck"
+    },
+    {
+      "method": "DELETE",
+      "operation_id": "unlike_public_deck_api_v1_public_decks__deck_id__like_delete",
+      "path": "/api/v1/public/decks/{deck_id}/like",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Unlike Public Deck"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "like_public_deck_api_v1_public_decks__deck_id__like_put",
+      "path": "/api/v1/public/decks/{deck_id}/like",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Like Public Deck"
     },
     {
       "method": "GET",
@@ -3355,7 +3409,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "310979b9f7b33f40ec7cf05b2e34b79cdec4b9216cb9a49876d0bc44b680cd0d",
+  "source_fingerprint": "202dfbfc3f0597f090b2f3ba81fd9818759b0605b7e0e03656cde1e5779e3327",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

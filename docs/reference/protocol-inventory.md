@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "55e3fbae4837aa24f33fa5e6086776f936b4b005a954dbaf841ea957ae54eb70"
+verified: "d9d2b8491e2b20d630a7fa55247beab9f797dec0eef30c03cc54c19e4359da15"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `310979b9f7b33f40ec7cf05b2e34b79cdec4b9216cb9a49876d0bc44b680cd0d`
+Source fingerprint: `202dfbfc3f0597f090b2f3ba81fd9818759b0605b7e0e03656cde1e5779e3327`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `249`
+- HTTP operations: `254`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -32,6 +32,7 @@ Source fingerprint: `310979b9f7b33f40ec7cf05b2e34b79cdec4b9216cb9a49876d0bc44b68
 | `GET` | `/api/v1/admin` | `administration_api_v1_admin_get` |
 | `GET` | `/api/v1/admin/accounts/{account_id}/grants` | `read_grants_api_v1_admin_accounts__account_id__grants_get` |
 | `POST` | `/api/v1/admin/accounts/{account_id}/{action}` | `administer_account_api_v1_admin_accounts__account_id___action__post` |
+| `GET` | `/api/v1/admin/analytics` | `admin_analytics_api_v1_admin_analytics_get` |
 | `GET` | `/api/v1/admin/artwork/templates` | `list_managed_templates_api_v1_admin_artwork_templates_get` |
 | `POST` | `/api/v1/admin/artwork/templates/approve` | `approve_collection_api_v1_admin_artwork_templates_approve_post` |
 | `POST` | `/api/v1/admin/artwork/templates/discard-all` | `discard_collection_api_v1_admin_artwork_templates_discard_all_post` |
@@ -141,6 +142,7 @@ Source fingerprint: `310979b9f7b33f40ec7cf05b2e34b79cdec4b9216cb9a49876d0bc44b68
 | `GET` | `/api/v1/me/deck-follows` | `followed_decks_api_v1_me_deck_follows_get` |
 | `GET` | `/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}` | `followed_revision_api_v1_me_deck_follows__lineage_id__revisions__revision_id__get` |
 | `POST` | `/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}/copy` | `copy_followed_revision_api_v1_me_deck_follows__lineage_id__revisions__revision_id__copy_post` |
+| `GET` | `/api/v1/me/deck-likes` | `liked_decks_api_v1_me_deck_likes_get` |
 | `GET` | `/api/v1/me/decks` | `saved_decks_api_v1_me_decks_get` |
 | `POST` | `/api/v1/me/decks/draft` | `save_draft_api_v1_me_decks_draft_post` |
 | `DELETE` | `/api/v1/me/decks/{deck_id}` | `delete_saved_deck_api_v1_me_decks__deck_id__delete` |
@@ -180,6 +182,7 @@ Source fingerprint: `310979b9f7b33f40ec7cf05b2e34b79cdec4b9216cb9a49876d0bc44b68
 | `POST` | `/api/v1/me/decks/{deck_id}/artwork/recipes/queue/stop` | `stop_recipe_queue_api_v1_me_decks__deck_id__artwork_recipes_queue_stop_post` |
 | `POST` | `/api/v1/me/decks/{deck_id}/artwork/recipes/saved` | `save_recipe_api_v1_me_decks__deck_id__artwork_recipes_saved_post` |
 | `DELETE` | `/api/v1/me/decks/{deck_id}/artwork/recipes/{kind}/{item}` | `remove_item_api_v1_me_decks__deck_id__artwork_recipes__kind___item__delete` |
+| `POST` | `/api/v1/me/decks/{deck_id}/artwork/recover-previous` | `recover_api_v1_me_decks__deck_id__artwork_recover_previous_post` |
 | `POST` | `/api/v1/me/decks/{deck_id}/artwork/revisions` | `create_revision_api_v1_me_decks__deck_id__artwork_revisions_post` |
 | `GET` | `/api/v1/me/decks/{deck_id}/artwork/revisions/{revision}/faces/{oracle}/{face}/image` | `revision_image_api_v1_me_decks__deck_id__artwork_revisions__revision__faces__oracle___face__image_get` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/selection` | `select_revision_api_v1_me_decks__deck_id__artwork_selection_put` |
@@ -245,6 +248,8 @@ Source fingerprint: `310979b9f7b33f40ec7cf05b2e34b79cdec4b9216cb9a49876d0bc44b68
 | `GET` | `/api/v1/public/decks/{deck_id}/export` | `export_deck_api_v1_public_decks__deck_id__export_get` |
 | `DELETE` | `/api/v1/public/decks/{deck_id}/follow` | `unfollow_public_deck_api_v1_public_decks__deck_id__follow_delete` |
 | `PUT` | `/api/v1/public/decks/{deck_id}/follow` | `follow_public_deck_api_v1_public_decks__deck_id__follow_put` |
+| `DELETE` | `/api/v1/public/decks/{deck_id}/like` | `unlike_public_deck_api_v1_public_decks__deck_id__like_delete` |
+| `PUT` | `/api/v1/public/decks/{deck_id}/like` | `like_public_deck_api_v1_public_decks__deck_id__like_put` |
 | `GET` | `/api/v1/public/games` | `browse_public_games_api_v1_public_games_get` |
 | `GET` | `/api/v1/public/games/{game_id}` | `view_public_game_api_v1_public_games__game_id__get` |
 | `POST` | `/api/v1/public/games/{game_id}/watch` | `watch_public_game_api_v1_public_games__game_id__watch_post` |
