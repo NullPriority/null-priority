@@ -1560,7 +1560,7 @@ def register_deck_artwork_routes(
     def read(
         request: Request, owned: OwnedArtworkDeck = Depends(owned_deck), runtime: ArtworkRuntime = Depends(_runtime),
     ) -> JSONResponse:
-        data = store.read(owned.key)
+        data = store.read(owned.key, include_recipes=True)
         cards = owned.artwork_card_choices()
         represented = {index for card in cards for index in card["entry_indices"]}
         unresolved_tokens = [entry.name for index, entry in enumerate(owned.definition.entries)

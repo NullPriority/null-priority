@@ -575,6 +575,9 @@ test("deck rail keeps independent renders across navigation and applies the revi
           ...(!ready && { queue_state: index < 2 ? "rendering" : "queued", queued_at: 1700000000 + index,
             started_at: index < 2 ? 1700000100 + index : undefined }),
         } as object))],
+        printing_recipes: selected === originalRevision ? {
+          briefs: ["Template recipe:\nCreative distance: new-scene"], keys: { [thalia.oracle + "/0"]: 0 },
+        } : undefined,
         selected_revision: selected, revisions: selected ? [{ id: selected, name: "Applied", faces: [{ oracle: appliedOracle, face: 0 }] }] : [],
         publication: { deck_public: false, shared_revision: null },
       });
@@ -633,6 +636,11 @@ test("deck rail keeps independent renders across navigation and applies the revi
   const pick = studio.getByRole("combobox", { name: "Recipe preset" });
   const names = rail.locator(".workbench-card-tile").getByRole("button", { name: /^Select / });
   await expect(names).toHaveText([thalia.name, "Sol Ring", vivi.name, "Counterspell", "Forest", "Swamp"]);
+  await expect(studio.getByText("Using the recipe from " + thalia.name, {exact:false})).toBeVisible();
+  await rail.getByRole("button", {name:"Select Forest"}).click();
+  await expect(studio.getByText("Using the recipe from " + thalia.name, {exact:false})).toBeVisible();
+  await expect(studio.getByRole("button", {name:"Test recipe"})).toBeEnabled();
+  await rail.getByRole("button", {name:"Select " + thalia.name}).click();
   await rail.getByLabel("Show board").selectOption("sideboard");
   await expect(names).toHaveText(["Sol Ring"]);
   await rail.getByLabel("Show board").selectOption("");

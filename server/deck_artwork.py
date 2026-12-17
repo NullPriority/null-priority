@@ -579,7 +579,25 @@ class ArtworkStore:
             face["image_key"] = sha256(json.dumps(rendered, separators=(",", ":")).encode()).hexdigest()
         return face
 
-    def read(self, deck: ArtworkDeck) -> dict:
+    @staticmethod
+    def _printing_recipes(db: sqlite3.Connection, deck: ArtworkDeck, selected: str | None) -> dict:
+        # Only the owner workspace requests this index. Store the original directions
+        # once even when every printing in the deck uses the same recipe.
+        briefs = {}
+        keys = {}
+        for key, brief in db.execute(
+            """SELECT oracle || '/' || face, brief FROM art_revision_face_recipes WHERE revision=?
+               UNION ALL SELECT oracle || '/' || face || '/' || copy_number, recipe_brief
+                 FROM art_revision_copy_faces WHERE revision=?
+               UNION ALL SELECT id, theme FROM art_candidates
+                 WHERE (owner,deck,digest)=(?,?,?) AND status='ready' AND NOT approved""",
+            (selected, selected, *deck.key),
+        ):
+            if brief:
+                keys[key] = briefs.setdefault(brief, len(briefs))
+        return {"briefs": list(briefs), "keys": keys}
+
+    def read(self, deck: ArtworkDeck, *, include_recipes: bool = False) -> dict:
         with self.connection() as db:
             profile = self._profile(db, deck)
             candidates = []
@@ -668,7 +686,11 @@ class ArtworkStore:
                     **self._workspace_face(row, selected=bool(profile and profile["selected"] == row["revision"])),
                     "copy_number": row["copy_number"],
                 })
+            extra = {}
+            if include_recipes:
+                extra["printing_recipes"] = self._printing_recipes(db, deck, profile["selected"] if profile else None)
         return {
+            **extra,
             "deck_revision": deck.digest, "theme": profile["theme"] if profile else "",
             "reference": profile["reference"] if profile else "",
             "selected_revision": profile["selected"] if profile else None,

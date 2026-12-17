@@ -140,6 +140,11 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         store.select_revision(deck, store.create_revision(deck, "Installed art", [current, other]))
         # The selected asset retains its provenance even after its original draft is removed.
         store.remove(deck, current)
+        self.assertNotIn("printing_recipes", store.read(deck))
+        index = store.read(deck, include_recipes=True)["printing_recipes"]
+        self.assertEqual(recipe, index["briefs"][index["keys"]["commander/0"]])
+        self.assertEqual(index["keys"][ready], index["keys"]["commander/0"])
+        self.assertEqual("Other recipe", index["briefs"][index["keys"]["different/0"]])
         faces = [("commander", 0), ("different", 0), ("new-draft", 0), ("different-printing", 0), ("pinned", 0)]
         reference = {"set_code": "m20", "collector_number": "280"}
         printing = CardPrinting.from_dict(reference)

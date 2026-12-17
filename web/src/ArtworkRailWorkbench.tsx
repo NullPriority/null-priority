@@ -14,7 +14,7 @@ import { ManaText } from "./ManaText";
 import { request, type DeckBoard, type DeckPrinting } from "./api";
 import { deckBoardLabels } from "./DeckEditor";
 import { printingLabel } from "./CardSurface";
-import { applyArtworkIngredient, artworkUsesIntegratedLettering, combineArtworkBrief, emptyArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
+import { applyArtworkIngredient, artworkUsesIntegratedLettering, combineArtworkBrief, readArtworkRecipe, emptyArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
 import { selectedImage, type ArtworkCard, type ArtworkRevision, type ArtworkWorkspace } from "./deckArtworkWorkspace";
 import { artworkGenerationErrors, artworkSubmissionId, submitArtworkGeneration, transientArtworkError, type ArtworkGenerationStatus } from "./artworkGeneration";
 import { type ArtworkFrameSpec, type ArtworkCrop } from "./artwork-frame";
@@ -248,9 +248,7 @@ export function ArtworkRailWorkbench({
   const rail = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const focused = faces.find(face => face.key === work.selected) ?? [...faces].sort((a, b) => orderFaces(a, b, "default"))[0];
-  const settings = focused ? work.cards[focused.key] : undefined;
-  const selectedRecipe = settings?.recipe ?? emptyArtworkRecipe;
-  const selectedBrief = settings?.recipe ? combineArtworkBrief(workspace.theme, settings.recipe) : "";
+  const revisions = workspace.revisions.find(row => row.id === workspace.selected_revision);
   const savedDrafts = new Map<string, Job>();
   const latestCompleteFaces = new Set<string>();
   const pendingByFace = new Map<string, Job>();
@@ -274,6 +272,22 @@ export function ArtworkRailWorkbench({
       }
     }
   }
+  const sourceJob = focused ? cardJob(focused.key) : undefined;
+  const [reuse, setReuse] = useState<{key: string; brief: string; from: string; preset?: string}>();
+  const [edited, setEdited] = useState<Set<string>>(new Set());
+  const sourceFace = currentArtwork(revisions, focused);
+  const copy = focused && copyArtwork(revisions, focused).find(row => row.copy_number === shownCopies[focused.key]);
+  const sourceKey = copy ? copy.oracle + "/" + copy.face + "/" + copy.copy_number
+    : sourceJob?.status === "ready" && !sourceJob.applied ? sourceJob.id
+    : sourceFace ? sourceFace.oracle + "/" + sourceFace.face : "";
+  const index = workspace.printing_recipes;
+  const original = index?.briefs[index.keys[sourceKey]];
+  const local = focused ? work.cards[focused.key] : undefined;
+  const carried = reuse?.key === focused?.key ? reuse : undefined;
+  const exact = carried?.brief ?? (focused && !edited.has(focused.key) ? original : undefined);
+  const settings = exact ? { ...local, recipe: readArtworkRecipe(exact), preset: carried?.preset } : local;
+  const selectedRecipe = settings?.recipe ?? emptyArtworkRecipe;
+  const selectedBrief = exact ?? (settings?.recipe ? combineArtworkBrief(workspace.theme, settings.recipe) : "");
   if (reused?.brief === selectedBrief) {
     for (const row of candidateRows) {
       const key = row.oracle + "/" + row.face;
@@ -303,7 +317,6 @@ export function ArtworkRailWorkbench({
   const focusedJob = focused ? cardJob(focused.key) : undefined;
   const activeJobs = jobs.filter(({ job }) => isPending(job)).length;
   const limit = workspace.parallel_artwork_limit === undefined ? 5 : workspace.parallel_artwork_limit;
-  const revisions = workspace.revisions.find(row => row.id === workspace.selected_revision);
   function railPriority(face: WorkFace): number {
     const job = cardJob(face.key);
     if (isPending(job)) return 3;
@@ -437,13 +450,17 @@ export function ArtworkRailWorkbench({
   }, [path, activeJobs, discardingAll, queue?.active]);
 
   function choose(key: string) {
-    update(old => {
-      const target = old.cards[key] ?? {};
-      const pastArtwork = cardJob(key)?.status === "ready" || currentArtworkPath(path, revisions, facesByKey.get(key));
-      const carry = settings?.recipe && !target.recipe && !pastArtwork && !cardJob(key)
-        ? { ...target, recipe: settings.recipe, preset: settings.preset } : undefined;
-      return { ...old, selected: key, cards: carry ? { ...old.cards, [key]: carry } : old.cards };
-    });
+    if (focused?.key === key) return;
+    const blank = !currentArtworkPath(path, revisions, facesByKey.get(key)) && !cardJob(key);
+    setReuse(blank && selectedBrief && !edited.has(key)
+      ? { key, brief: selectedBrief, preset: settings?.preset, from: carried?.from ?? focused?.name ?? "selected card" } : undefined);
+    update(old => ({ ...old, selected: key }));
+  }
+
+  function editRecipe(key: string, recipe: ArtworkRecipe, preset?: string) {
+    setReuse(undefined);
+    setEdited(old => new Set(old).add(key));
+    updateFace(key, card => ({ ...card, recipe, preset }));
   }
 
   function openPrinting(face: WorkFace, opener: HTMLButtonElement) {
@@ -475,7 +492,7 @@ export function ArtworkRailWorkbench({
       job: { id: identifier, started: Date.now(), status: "submitting" } }));
     void submitArtworkGeneration(path, identifier, {
       deck_revision: workspace.deck_revision, oracle: target.oracle, face: target.index,
-      kind: "full_card", art_direction: combineArtworkBrief(workspace.theme, recipe),
+      kind: "full_card", art_direction: selectedBrief,
       ...source,
     }).then(result => {
       updateFace(printKey, old => old.job?.id !== identifier || !isPending(old.job) ? old : { ...old,
@@ -750,7 +767,7 @@ export function ArtworkRailWorkbench({
     { name: "Cards", items: shown.filter(face => !face.boards.includes("tokens")) },
     { name: "Tokens", items: shown.filter(face => face.boards.includes("tokens")) },
   ].filter(group => group.items.length);
-  const templateName = findArtworkPreset(settings?.preset)?.name ?? settings?.preset ?? "Custom recipe";
+  const templateName = exact && !settings?.preset ? "Saved recipe" : findArtworkPreset(settings?.preset)?.name ?? settings?.preset ?? "Custom recipe";
   const draftNames = readyDrafts.map(item => {
     const row = candidateRows.find(candidate => candidate.id === item.candidate)!;
     const face = facesByKey.get(row.oracle + "/" + row.face);
@@ -787,13 +804,14 @@ export function ArtworkRailWorkbench({
           onClick={() => generate(focused)} title={"Generate one draft for " + focused.name}>Test recipe</button>}
         <button type="button" className="quiet-button" onClick={() => onAdvanced(focused.oracle, focused.index, focusedJob?.status === "ready" ? focusedJob.id : undefined, settings?.recipe)}>Edit card</button>
       </div>
+      {exact ? <small role="status">Using the recipe from {carried?.from ?? focused.name}. Select unprinted cards to reuse it.</small>
+        : original && <button type="button" className="quiet-button"
+          onClick={() => setReuse({key:focused.key, brief:original, from:focused.name})}>Restore printing recipe</button>}
       <ArtworkTemplateLab compact recipe={selectedRecipe} presetName={settings?.preset ?? ""} disabled={false} canSave={false}
         savedIngredients={ingredients} saveIngredient={saveIngredient}
-        onApplyIngredient={ingredient => updateFace(focused.key, card => ({
-          ...card, recipe: applyArtworkIngredient(card.recipe ?? emptyArtworkRecipe, ingredient),
-        }))}
-        onChange={value => updateFace(focused.key, card => ({ ...card, recipe: value }))}
-        onSelectPreset={(value, preset) => updateFace(focused.key, card => ({ ...card, recipe: value, preset }))} />
+        onApplyIngredient={ingredient => editRecipe(focused.key, applyArtworkIngredient(selectedRecipe, ingredient))}
+        onChange={value => editRecipe(focused.key, value, settings?.preset)}
+        onSelectPreset={(value, preset) => editRecipe(focused.key, value, preset)} />
       <button type="button" className="studio-toggle-tools" onClick={() => {
         setToolsOpen(false);
         document.querySelector<HTMLButtonElement>(".studio-toggle-tools")?.focus();
