@@ -649,6 +649,8 @@ def _special_fields(
                 ),
             }
         ]
+    if decision_kind == "combat.block_entry" and action_name == "choose":
+        return [_ref_field("attacker", context["attacker_refs"], context, minimum=1, maximum=1)]
     if decision_kind == 'combat.block_payment' and action_name == 'choose':
         return [{'name':'pay','label':'Pay the selected blocking costs','control':'boolean','required':True}]
     if decision_kind == "combat.damage" and action_name == "assign_damage":

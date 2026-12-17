@@ -201,7 +201,8 @@ def begin_opening_hand_reveal(host,selection):
 def begin_scoped_hand_reveal(host, selection, *, summary):
     card=validate_entry_hand_reveal(host,selection)
     if card is None:raise GameRuleError('Opening reveal requires its selected hand card')
-    prior=tuple(card.revealed_to)
+    active = _pending_reveal_baselines(host, None)
+    prior = _disclosure_baseline(card, active)
     commit_selected_hand_reveal(host,selection,source_ref=card.ref,summary=summary)
     card.revealed_to=sorted(set(card.revealed_to).union(host.seats))
     return prior
@@ -213,14 +214,54 @@ def end_opening_hand_reveal(host,*,object_id,logical_object_id,prior_revealed_to
 
 
 def end_scoped_hand_reveal(host, *, object_id, logical_object_id, prior_revealed_to):
-    card=host.state.cards.get(object_id)
-    if card is not None and card.zone=='hand' and card.logical_object_id==logical_object_id:
-        card.revealed_to=list(prior_revealed_to)
+    # Forecast still owns its annotation here. Only another stack duration
+    # may prevent this caller from restoring the original audience.
+    key = _HandIncarnation(object_id, logical_object_id)
+    card = _release_candidate(host, key, _pending_reveal_baselines(host, None))
+    if card is not None:
+        card.revealed_to = list(prior_revealed_to)
 
 
 class _HandIncarnation(NamedTuple):
     object_id: str
     logical_object_id: str
+
+
+def _release_candidate(
+    host, key: _HandIncarnation, pending: Mapping[_HandIncarnation, tuple[str, ...]],
+):
+    """Restore only a current hand incarnation without a surviving stack owner."""
+    card = host.state.cards.get(key.object_id)
+    if (key in pending or card is None or card.zone != "hand"
+            or card.logical_object_id != key.logical_object_id):
+        return None
+    return card
+
+
+def _forecast_baseline(card) -> tuple[str, ...] | None:
+    """Read the existing upkeep duration without making a second lifetime token."""
+    from ..forecast_model import FORECAST_REVEAL_FIELD, ForecastRevealFrame
+
+    annotations = getattr(card, "annotations", {})
+    if FORECAST_REVEAL_FIELD not in annotations:
+        return None
+    try:
+        frame = ForecastRevealFrame.from_dict(annotations[FORECAST_REVEAL_FIELD])
+    except ValueError as exc:
+        raise GameRuleError("Malformed Forecast disclosure") from exc
+    if (frame.subject.object_id != card.object_id or frame.owner != card.owner
+            or frame.subject.logical_object_id != card.logical_object_id):
+        raise GameRuleError("Forecast disclosure lost its hand identity")
+    return frame.prior_revealed_to
+
+
+def _disclosure_baseline(
+    card, active: Mapping[_HandIncarnation, tuple[str, ...]],
+) -> tuple[str, ...]:
+    """The first disclosure saves the audience. Later ones inherit even an empty one."""
+    forecast = _forecast_baseline(card)
+    key = _HandIncarnation(card.object_id, card.logical_object_id)
+    return active.get(key, tuple(card.revealed_to) if forecast is None else forecast)
 
 
 def _valid_reveal_audience(value: Any) -> bool:
@@ -303,7 +344,8 @@ def _reveal_baselines(
 def _pending_reveal_baselines(host, item) -> dict[_HandIncarnation, tuple[str, ...]]:
     """Validate every other frame before publishing or ending any disclosure."""
     active: dict[_HandIncarnation, tuple[str, ...]] = {}
-    for pending in host.state.stack:
+    stack = getattr(host.state, "stack", ()) if item is None else host.state.stack
+    for pending in stack:
         if pending is item:
             continue
         rows = _stack_cost_reveal_rows(pending, host.state.cards)
@@ -329,13 +371,13 @@ def _begin_stack_hand_reveals(host, selections, *, item, source_ref, summary):
     # baseline, even when empty, and validate the whole stack in either case.
     own = _reveal_baselines(item, rows)
     pending = _pending_reveal_baselines(host, item)
+    pending.update(own)
     additions = []
     for selection in selections:
         card = validate_entry_hand_reveal(host, selection)
         if card is None:
             raise GameRuleError("Stack reveal requires its selected hand card and audience")
-        key = _HandIncarnation(card.object_id, card.logical_object_id)
-        prior = own.get(key, pending.get(key, tuple(card.revealed_to)))
+        prior = _disclosure_baseline(card, pending)
         row = {"selection": dict(selection), "previous_revealed_to": list(prior), "stack_ref": item.ref}
         additions.append((card, row))
 
@@ -361,13 +403,15 @@ def cleanup_stack_cost_hand_reveals(host, item):
     _require_reveal_writer(item)
     departing = _reveal_baselines(item, rows)
     pending = _pending_reveal_baselines(host, item)
-    item.context.pop("casting_hand_reveals")
+    # Validate every remaining duration before consuming even one row.
+    restores = []
     for key, audience in departing.items():
-        if key not in pending:
-            end_scoped_hand_reveal(
-                host, object_id=key.object_id, logical_object_id=key.logical_object_id,
-                prior_revealed_to=audience,
-            )
+        card = _release_candidate(host, key, pending)
+        if card is not None and _forecast_baseline(card) is None:
+            restores.append((card, audience))
+    item.context.pop("casting_hand_reveals")
+    for card, audience in restores:
+        card.revealed_to = list(audience)
 
 
 __all__ = ["commit_hand_inspection"]

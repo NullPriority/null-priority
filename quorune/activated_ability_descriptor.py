@@ -104,7 +104,7 @@ ACTIVATED_ABILITY_DESCRIPTOR_FIELDS = frozenset(
         "mana_spend_restriction",
     }
 )
-_OPTIONAL_DESCRIPTOR_FIELDS = frozenset({"exert_source", "discard_hand", "linked_exile_mana_value"}) | frozenset(
+_OPTIONAL_DESCRIPTOR_FIELDS = frozenset({"exert_source", "discard_hand", "linked_exile_mana_value", "ticket_payment"}) | frozenset(
     {ABILITY_LOCAL_MANA_REDUCTION_FIELD, "announced_energy_reanimation", "activation_grantor", SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_HAND_RETURN_FIELD, "variable_colored_reveal_price", "announced_x_symbols", "announced_x_minimum", "loyalty_x", "boast", "forecast", "fixed_mana_result", "granting_attachment_payment", "mana_cost_options", "mill_library_cost", TOP_LIBRARY_EXILE_FIELD, "power_up", "random_discard_payment", "reconfigure", "saddle_threshold", SOURCE_COUNTER_PLACEMENT_FIELD, "source_counter_removal_cost", "waterbend"}
 )
 
@@ -142,7 +142,11 @@ def validate_activated_ability_descriptor(value: Any) -> Mapping[str, Any]:
         raise ValueError("activated abilities use a closed schema")
     if "linked_exile_mana_value" in value and value["linked_exile_mana_value"] is not True:
         raise ValueError("A linked-exile mana price must be marked true")
-    if value["schema_version"] != 1:
+    if "ticket_payment" in value and (
+        type(value["ticket_payment"]) is not int or value["ticket_payment"] <= 0
+    ):
+        raise ValueError("Numbered ticket costs require a positive integer")
+    if type(value["schema_version"]) is not int or value["schema_version"] != 1:
         raise ValueError("unsupported activated ability schema version")
     if "announced_energy_reanimation" in value and value["announced_energy_reanimation"] is not True:
         raise ValueError("The optional announced energy reanimation marker must be true")

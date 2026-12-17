@@ -11,6 +11,14 @@ TURN_PLAYER_COLOR_HEXPROOF = "player_hexproof_from_colors_until_end"
 
 QUALIFIED_HEXPROOF_CAPABILITY='target.protection.hexproof_qualified'
 HEXPROOF_COLORS={'white':'W','blue':'U','black':'B','red':'R','green':'G'}
+OBJECT_COLORS = frozenset(HEXPROOF_COLORS.values())
+
+
+def object_colors(symbols) -> frozenset[str]:
+    """CR 105.2 counts distinct colors. Colorless mana is not a sixth color."""
+    return OBJECT_COLORS.intersection(symbols)
+
+
 HEXPROOF_TYPES={'artifacts':'artifact','battles':'battle','creatures':'creature','enchantments':'enchantment',
     'instants':'instant','lands':'land','planeswalkers':'planeswalker','sorceries':'sorcery'}
 ABILITY_HEXPROOF_QUALITY = "activated and triggered abilities"
@@ -52,8 +60,15 @@ def keyword_is_removed(actual,requested):
     return actual==requested or requested=='hexproof' and actual in QUALIFIED_HEXPROOF_KEYWORDS
 
 
+def checked_hexproof_variants(keywords):
+    variants = {value for value in keywords if value.startswith("hexproof from ")}
+    if not variants.issubset(QUALIFIED_HEXPROOF_KEYWORDS):
+        raise ValueError("Unsupported hexproof source quality")
+    return variants
+
+
 def qualified_hexproof_prohibits(keywords,source):
-    variants=set(keywords).intersection(QUALIFIED_HEXPROOF_KEYWORDS)
+    variants = checked_hexproof_variants(keywords)
     if not variants:return False
     if source is None:return True
     for keyword in variants:
@@ -66,8 +81,10 @@ def qualified_hexproof_prohibits(keywords,source):
         elif source.colors is None:return True
         elif quality in HEXPROOF_COLORS:
             if HEXPROOF_COLORS[quality] in source.colors:return True
-        elif quality=='monocolored' and len(source.colors)==1:return True
-        elif quality=='multicolored' and len(source.colors)>=2:return True
+        elif quality == "monocolored" and len(object_colors(source.colors)) == 1:
+            return True
+        elif quality == "multicolored" and len(object_colors(source.colors)) >= 2:
+            return True
     return False
 
 

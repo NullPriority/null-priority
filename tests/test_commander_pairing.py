@@ -21,6 +21,11 @@ from quorune.commander_pairing import (
     PARTNER_WITH_SEARCH_CAPABILITY_ID,
     PARTNER_WITH_SEARCH_MECHANIC_ID,
     PARTNER_WITH_SEARCH_TEMPLATE_ID,
+    CommanderPairingDeclaration,
+    PAIRING_CAPABILITY_BY_KIND,
+    PartnerReference,
+    partner_effect_matches,
+    printed_partner_effect_matches,
     CommanderPairingError,
     CommanderPairingKind,
     commander_pairing_declaration,
@@ -477,6 +482,63 @@ class CommanderPairingTests(unittest.TestCase):
         # Compatibility sessions can still construct fixtures without a canonical catalog.
         result = initial_commander_state(self.db, {"A": deck, "B": deck}, semantics=registry)
         self.assertEqual(result.commander_oracle_ids["A"], [oracle_id])
+
+    def test_partner_effect_matrix_is_distinct_from_pair_permission(self):
+        kind = CommanderPairingKind
+        generic = (
+            kind.PARTNER, kind.PARTNER_WITH, kind.PARTNER_CHARACTER_SELECT,
+            kind.PARTNER_FATHER_AND_SON, kind.PARTNER_FRIENDS_FOREVER,
+            kind.PARTNER_SURVIVORS,
+        )
+        for actual in kind:
+            declaration = CommanderPairingDeclaration(
+                actual, PAIRING_CAPABILITY_BY_KIND[actual], "fixture",
+                "Named Partner Beta" if actual is kind.PARTNER_WITH else None,
+            )
+            with self.subTest(actual=actual):
+                self.assertEqual(
+                    actual in generic, partner_effect_matches(PartnerReference(), declaration)
+                )
+                for requested in kind:
+                    self.assertEqual(
+                        actual is requested,
+                        partner_effect_matches(PartnerReference(requested), declaration),
+                        requested,
+                    )
+        names = ("Thrasios, Triton Hero", "Bjorna, Nightfall Alchemist")
+        registry = self.registry_for(*names)
+        cards = tuple(self.db.lookup(name) for name in names)
+        for card in cards:
+            self.assertTrue(printed_partner_effect_matches(
+                self.db, registry, card, PartnerReference()
+            ))
+        with self.assertRaises(CommanderPairingError):
+            validate_commander_pair(self.db, registry, cards)
+        for card in reversed(cards):
+            self.assertTrue(printed_partner_effect_matches(
+                self.db, registry, card, PartnerReference()
+            ))
+
+    def test_partner_effect_with_name_and_missing_authority(self):
+        kind = CommanderPairingKind.PARTNER_WITH
+        names = ("Named Partner Alpha", "Named Partner Beta")
+        registry = self.registry_for(*names)
+        card = self.db.lookup(names[0])
+        reference = PartnerReference(kind, names[1].lower())
+        self.assertTrue(printed_partner_effect_matches(self.db, registry, card, reference))
+        self.assertFalse(printed_partner_effect_matches(self.db, None, card, reference))
+        self.assertFalse(printed_partner_effect_matches(
+            self.db, registry, card, PartnerReference(kind, names[0])
+        ))
+        self.assertFalse(partner_effect_matches(
+            PartnerReference(), CommanderPairingDeclaration(
+                kind, PAIRING_CAPABILITY_BY_KIND[kind], "fixture"
+            )
+        ))
+        with self.assertRaises(ValueError):
+            PartnerReference("partner")
+        with self.assertRaises(ValueError):
+            PartnerReference(CommanderPairingKind.PARTNER, names[0])
 
     def test_pairing_keywords_compile_as_exact_typed_setup_declarations(self):
         expected = {

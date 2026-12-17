@@ -13,11 +13,11 @@ from .continuous_effect_state import (
 from .carddb_characteristics import public_object_rules_names
 from .entry_counter_model import EffectEntryCounter
 from .characteristic_evaluation import type_parts
-from .external_entry_state_model import PERMANENT_CARD_TYPES
+from .entry_results import plan_entry_face
+from .permanent_transform import _physical_record
 from .errors import GameRuleError
 from .rules.linked_loyalty_exile_model import LINKED_LOYALTY_EXILE_FIELD
 from .linked_exile_return_model import (
-    LINKED_FRONT_FACE_UP_RETURN_BINDING,
     CONTROLLER_LIBRARY_TOP_HAND_BINDING, CONTROLLER_LIBRARY_TOP_HAND_VERSION,
     EXILED_TARGET_SEARCH_BINDING, ExiledObjectIdentity, LinkedExileReturnSpec, LINKED_ABILITY_TIMING, LINKED_RETURN_OPERATION,
     LINKED_TYPE_ENTRY_COUNTERS_VERSION, LINKED_TYPE_ENTRY_COUNTER_VERSIONS,
@@ -80,43 +80,57 @@ def owner_linked_return_occurrence(trigger, item, event_context):
     return {"linked_owner_end_step_occurrence": required}
 
 
+def _linked_identities(cards):
+    """Use the continuation decoder for both live subjects and committed arrivals."""
+    try:
+        return ExiledObjectIdentity.decode_batch([
+            ExiledObjectIdentity(card.object_id, card.ref, card.logical_object_id).to_dict()
+            for card in cards
+        ])
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
+def require_linked_subjects(host, cards):
+    cards = tuple(cards)
+    identities = _linked_identities(cards)
+    if any(host.state.cards.get(identity.object_id) is not card
+           for identity, card in zip(identities, cards)):
+        raise GameRuleError("A linked move requires distinct registered subjects")
+
+
+def linked_arrivals(moved):
+    return _linked_identities(card for card in moved
+                              if card.zone == "exile" and not card.is_token and not card.is_spell_copy)
+
+
+def _decode_arrivals(objects):
+    try:
+        return ExiledObjectIdentity.decode_batch(objects)
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
 def _eligible_exiled(host: LinkedExileReturnHost, objects: Any) -> tuple[Any, ...]:
-    if not isinstance(objects, (list, tuple)):
-        raise GameRuleError("Linked exile identities must be an array")
+    identities = _decode_arrivals(objects)
     result = []
-    seen = set()
-    for identity in objects:
-        try:
-            retained = ExiledObjectIdentity.from_dict(identity)
-        except ValueError as exc:
-            raise GameRuleError(str(exc)) from exc
-        if retained.object_id in seen:
-            raise GameRuleError("Linked exile identities must be unique")
-        seen.add(retained.object_id)
+    for retained in identities:
         card = host.state.cards.get(retained.object_id)
         if retained.matches_exiled_card(card):
             result.append(card)
     return tuple(result)
 
 
-def transformed_return_face(record: Any) -> str | None:
-    """Resolve physical face eligibility for CR 712.14a/b, not copy text."""
-    if record is None or record.layout not in {"transform", "modal_dfc"} or len(record.faces) != 2:
-        return None
-    front, back = record.faces
-    if record.layout == "modal_dfc" and not type_parts(str(front.get("type_line") or ""))[0] & PERMANENT_CARD_TYPES:
-        return None
-    if not type_parts(str(back.get("type_line") or ""))[0] & PERMANENT_CARD_TYPES:
-        return None
-    name = back.get("name")
-    return name if type(name) is str and name else None
+def transformed_return_face(record: Any, *, origin: str = "exile") -> str | None:
+    """Resolve an instructed back without applying source restrictions to the front."""
+    return plan_entry_face(record, origin=origin, instruction="transformed").face
 
 
 def return_tapped_transformed_graveyard_card(host, card, intent, selections):
     """Return the physical owner's admitted back face using the normal entry transaction."""
     if not card.is_card_object or card.is_token or card.owner != intent.new_controller:
         return ""
-    face = transformed_return_face(host.card_db.by_oracle_id(card.oracle_id))
+    face = transformed_return_face(host.card_db.by_oracle_id(card.oracle_id), origin="graveyard")
     if face is None:
         return ""
     moved = host.move_card(
@@ -131,12 +145,11 @@ def owner_front_return_entries(host, cards):
     """Resolve the original default permanent face for each eligible returned card."""
     allowed, faces = [], {}
     for card in cards:
-        record = host.card_record(card)
-        if record is not None and record.layout in {"transform", "modal_dfc"} and len(record.faces) == 2:
-            front = record.faces[0]
-            if not PERMANENT_CARD_TYPES.intersection(type_parts(front.get("type_line") or "")[0]):
-                continue
-            faces[card.object_id] = front["name"]
+        plan = plan_entry_face(_physical_record(host, card), origin=card.zone)
+        if plan.destination != "battlefield":
+            continue
+        if plan.face is not None:
+            faces[card.object_id] = plan.face
         allowed.append(card)
     return tuple(allowed), faces
 
@@ -209,20 +222,12 @@ def return_linked_exiled_objects(
                 replacement_selections=tuple(effect.get("_replacement_selections") or ()),
             )
             return [moved.ref] if moved.zone == "hand" else []
-    from .linked_exile_return_model import OWNER_FRONT_FACE_UP_RETURN_VERSION
-
-    entry_faces = {}
-    if spec.schema_version == OWNER_FRONT_FACE_UP_RETURN_VERSION:
-        cards, entry_faces = owner_front_return_entries(host, cards)
-    elif spec.transformed:
+    if spec.transformed:
         entry_faces = {card.object_id: face for card in cards
-                       if (face := transformed_return_face(host.card_record(card))) is not None}
+                       if (face := transformed_return_face(_physical_record(host, card))) is not None}
         cards = tuple(card for card in cards if card.object_id in entry_faces)
-    elif spec.front_face_up:
-        for card in cards:
-            record = host.card_record(card)
-            if record is not None and record.layout in {"transform", "modal_dfc"} and len(record.faces) == 2:
-                entry_faces[card.object_id] = record.faces[0]["name"]
+    else:
+        cards, entry_faces = owner_front_return_entries(host, cards)
     if not cards:
         return []
     source = resolution_effect_source(host, effect)
@@ -380,10 +385,18 @@ def committed_conditional_exile_count(item, binding_id):
     if (binding_id != scope.binding_id or not isinstance(entry, Mapping)
             or set(entry) != {"spec", "objects", "completed", "committed_exile_count"}
             or entry["completed"] is not True
-            or LinkedExileReturnSpec.from_dict(entry["spec"]).selected_departure_scope is not scope
-            or type(entry["committed_exile_count"]) is not int or entry["committed_exile_count"] < 0):
+            or LinkedExileReturnSpec.from_dict(entry["spec"]).selected_departure_scope is not scope):
         raise ValueError("A token result requires its own completed conditional exile")
+    _validate_selected_result(entry)
     return entry["committed_exile_count"]
+
+
+def _validate_selected_result(entry):
+    # Tokens contribute to the committed total but have no return identity.
+    retained = ExiledObjectIdentity.decode_batch(entry["objects"])
+    count = entry["committed_exile_count"]
+    if type(count) is not int or count < len(retained):
+        raise ValueError("Conditional exile count contradicts its retained objects")
 
 
 _UNRESOLVED_LINKED_EXILE_DISPATCH = object()
@@ -454,32 +467,40 @@ def resolve_linked_exile_return(
     if resolved is not _UNRESOLVED_LINKED_EXILE_DISPATCH:
         return resolved
     spec = _spec(effect)
+    instruction = {key: value for key, value in effect.items() if key != "_runtime_source"}
+    try:
+        validate_linked_instruction(instruction)
+    except (TypeError, ValueError) as exc:
+        raise GameRuleError(str(exc)) from exc
     if spec.timing == LINKED_ABILITY_TIMING:
         from .linked_ability_exile_state import resolve_linked_ability_instruction
-        instruction = {key: value for key, value in effect.items() if key != "_runtime_source"}
-        try:
-            validate_linked_instruction(instruction)
-        except ValueError as exc:
-            raise GameRuleError(str(exc)) from exc
+
         return resolve_linked_ability_instruction(
             host, _source_item(host, effect), instruction, actor=actor, reason=reason, spec=spec,
         )
-    phase = effect.get("phase")
-    required = {"op", "phase", "binding_id", "spec", *(("cards",) if phase == "exile" else ())}
-    permitted = {"_runtime_source", "_replacement_selections"}
-    binding_id = effect.get("binding_id")
-    if spec.front_face_up and binding_id != LINKED_FRONT_FACE_UP_RETURN_BINDING:
-        raise GameRuleError("Front-face return requires its original linked pair")
+    phase = instruction["phase"]
+    binding_id = instruction["binding_id"]
     combined_entry = binding_id == EXILED_TARGET_SEARCH_BINDING
-    if phase == "return" and (combined_entry or spec.timing == "immediate"):
-        permitted.add("_aura_target_refs")
     subtype_counter = spec.returns_with_subtype_counter
-    phases = {"exile", "return", LINKED_RETURN_SUBTYPE_COUNTER_PHASE} if subtype_counter else {"exile", "return"}
-    if phase not in phases or set(effect) - (required | permitted) or not required.issubset(effect):
-        raise GameRuleError("Linked exile/return instruction is malformed")
-    if type(binding_id) is not str or not binding_id.startswith("blink:"):
-        raise GameRuleError("Linked exile/return binding is malformed")
     return _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_entry, phase, reason, spec, subtype_counter)
+
+
+def _exclusive_arrivals(journal, binding_id, binding):
+    if not isinstance(binding, Mapping) or "objects" not in binding:
+        raise GameRuleError("Linked continuation lost its producing instruction")
+    arrivals = _decode_arrivals(binding["objects"])
+    if arrivals:
+        # Two distinct blink instructions cannot both have produced the
+        # very same incarnation. A later blink has a new logical ID.
+        incarnations = {arrival.logical_object_id for arrival in arrivals}
+        for sibling_id, sibling in journal.items():
+            if sibling_id == binding_id:
+                continue
+            if not isinstance(sibling, Mapping) or any(
+                row.logical_object_id in incarnations for row in _decode_arrivals(sibling.get("objects"))
+            ):
+                raise GameRuleError("Linked return has an ambiguous producing instruction")
+    return arrivals
 
 
 def _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_entry, phase, reason, spec, subtype_counter):
@@ -490,6 +511,8 @@ def _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_ent
                 or phase == "exile" and (item.context.get("targets_revalidated") is not True
                     or len(item.targets) != 1 or tuple(effect["cards"] or ()) != tuple(item.targets))):
             raise GameRuleError("Monarch exile requires its original revalidated opposing creature")
+    if actor != item.controller:
+        raise GameRuleError("Linked exile must resolve for its stack controller")
     library_top = spec.schema_version == CONTROLLER_LIBRARY_TOP_HAND_VERSION
     from .rules.linked_return_subtype_draw import (
         record_linked_subtype_draw_arrivals, require_linked_subtype_draw_source, uses_linked_subtype_draw,
@@ -518,7 +541,16 @@ def _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_ent
         targets = [target for target in item.targets if target is not None]
         if actor != item.controller or (phase == "exile" and effect["cards"] != targets):
             raise GameRuleError("Combined entry changed its original linked exile targets")
-    journal = item.context.setdefault("linked_exile_returns", {})
+    if spec.timing == "source_departure":
+        from .conditional_exile_return import conditional_exile_source
+
+        source = conditional_exile_source(effect)
+        if (item.kind in ("spell", "activated_ability") or "source_logical_object_id" in item.context) and (
+            item.source_object_id != source.object_id
+            or item.context.get("source_logical_object_id") != source.logical_object_id
+        ):
+            raise GameRuleError("Conditional exile lost its original stack source")
+    journal = item.context.get("linked_exile_returns", {})
     if not isinstance(journal, dict):
         raise GameRuleError("Linked exile/return continuation is malformed")
     selected_scope = spec.selected_departure_scope
@@ -528,13 +560,12 @@ def _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_ent
         if binding_id in journal:
             raise GameRuleError("Linked exile instruction has already committed")
         if spec.timing == 'source_departure':
-            from .conditional_exile_return import conditional_exile_source
             from .conditional_exile_model import conditional_source_remains
-            source = conditional_exile_source(effect)
             if not conditional_source_remains(source, host.state.cards):
                 journal[binding_id] = {"spec": spec.to_dict(), "objects": [], "completed": False}
                 if selected_scope is not None:
                     journal[binding_id]["committed_exile_count"] = 0
+                item.context["linked_exile_returns"] = journal
                 return []
         if library_top:
             moved = _move_controller_library_top_to_exile(host, actor, effect, reason)
@@ -547,6 +578,7 @@ def _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_ent
                 cards = _same_name_exile_cards(host, cards, actor=actor, scope=spec.same_name_scope)
             from .semantic_runtime.triggered_token_movement import capture_triggered_token_move_cause
 
+            require_linked_subjects(host, cards)
             cause = capture_triggered_token_move_cause(host, item, actor)
             moved = (
                 ZoneTransitionOwner(host).move_cards_simultaneously(
@@ -556,22 +588,32 @@ def _commit_linked_exile_or_return(effect, host, actor, binding_id, combined_ent
                 )
                 if cards else ()
             )
-        objects = [{"object_id": card.object_id, "ref": card.ref, "logical_object_id": card.logical_object_id} for card in moved if card.zone == "exile" and not card.is_token and not card.is_spell_copy]
+        objects = [identity.to_dict() for identity in linked_arrivals(moved)]
         journal[binding_id] = {"spec": spec.to_dict(), "objects": objects, "completed": False}
         if selected_scope is not None:
             journal[binding_id]["committed_exile_count"] = sum(card.zone == "exile" for card in moved)
+        item.context["linked_exile_returns"] = journal
         return [] if library_top else [card.ref for card in moved]
     binding = journal.get(binding_id)
     if subtype_counter and phase == LINKED_RETURN_SUBTYPE_COUNTER_PHASE:
         from .rules.linked_return_subtype_counter import commit_linked_subtype_counter
 
+        _exclusive_arrivals(journal, binding_id, binding)
         return commit_linked_subtype_counter(host, item, effect, binding, actor=actor, reason=reason)
     expected_fields = {"spec", "objects", "completed"}
     if selected_scope is not None:
         expected_fields.add("committed_exile_count")
-    if not isinstance(binding, Mapping) or set(binding) != expected_fields or binding["spec"] != spec.to_dict() or binding["completed"] is not False:
+    if not isinstance(binding, dict) or set(binding) != expected_fields or binding["spec"] != spec.to_dict() or binding["completed"] is not False:
         raise GameRuleError("Linked return continuation changed or already completed")
-    objects = binding["objects"]
+    # Delayed continuations must validate and detach the exact same identities
+    # as immediate returns before publishing any trigger or closing this slot.
+    arrivals = _exclusive_arrivals(journal, binding_id, binding)
+    objects = [identity.to_dict() for identity in arrivals]
+    if selected_scope is not None:
+        try:
+            _validate_selected_result(binding)
+        except ValueError as exc:
+            raise GameRuleError(str(exc)) from exc
     if spec.timing == "opponent_monarch":
         from .rules.monarch_transition import retain_monarch_exile
 

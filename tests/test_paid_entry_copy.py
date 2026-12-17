@@ -172,6 +172,26 @@ class PaidEntryCopyRuntimeTests(unittest.TestCase):
         return [card for card in session.state.cards.values()
             if card.zone == 'battlefield' and card.is_token and card.oracle_id == source.oracle_id]
 
+    def test_client_cannot_supply_offspring_fact_for_an_unpaid_cast(self):
+        session = self.session(421075)
+        source = self.add(session.engine, 'Rust-Shield Rampager', zone='hand', ref='paid-copy-forged')
+        self.prepare(session, mana={'C': 5, 'G': 1})
+        self.checkpoint(session)
+        rows = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
+        action = next(row for row in rows if row.get('card') == source.ref and row['id'].startswith('cast:'))
+        paid = next(row for row in action['cost_options'] if '+offspring:' in row['id'])
+        unpaid = next(row for row in action['cost_options'] if '+offspring:' not in row['id'])
+        forged = {'schema_version': 1, 'instance_id': paid['id'].split('+offspring:')[1],
+                  'keyword': 'offspring', 'count': 1}
+        before = authoritative_state_hash(session.state)
+        command = {'action_id': action['id'], 'cost_option': unpaid['id'], 'pay': 'auto'}
+        self.assertFalse(session.act('pilot:A', {**command, 'paid_entry_copy': forged}).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.cast_offspring(session, source, paid=False)
+        self.resolve(session)
+        self.assertFalse(self.tokens(session, source))
+        self.replay(session, load=True)
+
     def test_actual_rampager_paid_and_unpaid_total_price_copy_values_and_replay(self):
         for paid in (False, True):
             with self.subTest(paid=paid):

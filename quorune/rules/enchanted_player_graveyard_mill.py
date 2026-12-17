@@ -53,7 +53,7 @@ def capture_enchanted_player_mill_context(state, source, program):
 def _attachment_receipt(state, source):
     return {
         "schema_version": 1, "source_id": source.object_id, "source_incarnation": source.logical_object_id,
-        "player": current_attached_player_seat(source, state.players),
+        "player": current_attached_player_seat(source, state.players, cards=state.cards),
     }
 
 
@@ -90,7 +90,7 @@ def bind_enchanted_player_graveyard_mill(host, item, effect):
         raise ValueError("Graveyard-arrival Mill cannot change to another Aura")
     source = state.cards.get(receipt["source_id"])
     if source is not None and source.logical_object_id == receipt["source_incarnation"]:
-        player = current_attached_player_seat(source, state.players)
+        player = current_attached_player_seat(source, state.players, cards=state.cards)
     else:
         player = receipt["player"]
     if player is None or not state.players[player].in_game:

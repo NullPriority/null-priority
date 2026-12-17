@@ -68,6 +68,8 @@ class ExactMishraClosureTests(unittest.TestCase):
 
     @staticmethod
     def prepare_main(engine, seat: str = "A"):
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine.state.active_player = seat
         engine.state.phase = "precombat_main"
         engine.state.step = "main"

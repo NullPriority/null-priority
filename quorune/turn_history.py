@@ -30,6 +30,7 @@ def reset_turn_history(history: TurnHistory, turn_sequence: int) -> TurnHistory:
         permanent_entry_token_history_version=history.permanent_entry_token_history_version,
         entry_creature_subtype_history_version=history.entry_creature_subtype_history_version,
         combat_phase_history_version=history.combat_phase_history_version,
+        first_combat_progress="pending" if history.first_combat_progress is not None else None,
         combat_phases_begun=0 if history.combat_phase_history_version is not None else None,
         creature_spell_counter_history_version=history.creature_spell_counter_history_version,
         graveyard_type_history_version=history.graveyard_type_history_version,
@@ -376,22 +377,80 @@ def opponent_was_dealt_damage_this_turn(
 ) -> bool:
     """Return the immutable CR 702.54a look-back fact for ``player``."""
 
+    return opponent_damage_total_this_turn(
+        history, turn_sequence=turn_sequence, player=player, active_players=active_players,
+    ) > 0
+
+
+def opponent_damage_total_this_turn(
+    history: TurnHistory | None,
+    *,
+    turn_sequence: int,
+    player: str,
+    active_players: Iterable[str],
+) -> int:
+    """Sum actual damage to current opponents once per public damage occurrence."""
+
     opponents = frozenset(active_players) - {player}
-    return any(
-        event.target in opponents and event.amount > 0
+    return sum(
+        event.amount
         for event in current_turn_history_events(
             history,
             turn_sequence=turn_sequence,
             kind="player_damaged",
         )
+        if event.target in opponents and event.amount > 0
     )
 
 
 __all__ = [
     "current_turn_history_events",
+    "opponent_damage_total_this_turn",
     "opponent_was_dealt_damage_this_turn",
     "previous_turn_spell_cast_counts",
     "record_creature_attack_history",
     "roll_turn_history",
     "reset_turn_history",
 ]
+
+
+# Keep a bounded summary in checkpointed seat stats. Only public action
+# kinds are counted, never hand identities or private choice payloads.
+_LAST_ACTIONS = "last_active_turn_actions"
+_PUBLIC_ACTIONS = ("spell_cast", "creature_attacked", LAND_PLAY_HISTORY_EVENT,
+                   EXERTED_PERMANENT_EVENT, FIRST_EQUIP_ACTIVATION, "first_venture",
+                   "spell_warped", "card_milled_graveyard", "first_life_gain")
+
+
+def remember_active_actions(state, seat: str | None) -> None:
+    history = state.turn_history
+    if (seat is None or history is None or not state.players[seat].in_game
+            or state.departed_turn_boundary_version != 1):
+        return
+    counts = Counter(event.kind for event in history.events
+                     if event.kind in _PUBLIC_ACTIONS
+                     and (event.target if event.kind == "first_life_gain" else event.actor) == seat)
+    stats = state.players[seat].stats
+    if counts:
+        stats[_LAST_ACTIONS] = dict(sorted(counts.items()))
+    else:
+        stats.pop(_LAST_ACTIONS, None)
+
+
+def last_turn_action_count(state, seat: str, kind: str) -> int:
+    if kind not in _PUBLIC_ACTIONS:
+        raise ValueError("Unsupported last-turn action")
+    count = state.players[seat].stats.get(_LAST_ACTIONS, {}).get(kind, 0)
+    if type(count) is not int or count < 0:
+        raise ValueError("Invalid last-turn action count")
+    return count
+
+
+def departed_last_turn_players(state) -> frozenset[str]:
+    return frozenset(seat for seat, player in state.players.items()
+                     if not player.in_game and _LAST_ACTIONS in player.stats)
+
+
+def expire_last_turn(state, seat: str) -> None:
+    if not state.players[seat].in_game:
+        state.players[seat].stats.pop(_LAST_ACTIONS, None)

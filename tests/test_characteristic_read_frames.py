@@ -435,7 +435,10 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             patch("quorune.mana_activation._commit_plan_mode", side_effect=commit),
         ):
             step = {"source": card.ref, "bundle": {"C": 1}}
-            complete_mana_plan_activations(host, "A", [step, step])
+            from quorune.cost_payments import _requested_cost_plan
+
+            with _requested_cost_plan(host, "A", None, [step, step]):
+                complete_mana_plan_activations(host, "A", [step, step])
 
         self.assertEqual(["Snow Land", "Land"], reads)
         self.assertEqual([True, False], committed_snow_flags)

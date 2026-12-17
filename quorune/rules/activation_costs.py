@@ -345,7 +345,7 @@ def fixed_tap_cost_candidates(
     )
 
 
-def _submitted_tap_refs(
+def _submitted_cost_refs(
     response: Mapping[str, Any], *, count: int
 ) -> tuple[str, ...]:
     has_cards = "cost_cards" in response
@@ -399,7 +399,7 @@ def prepare_fixed_tap_cost(
         raise FixedTapActivationCostError(
             "Activation source is no longer available for its tap cost"
         )
-    submitted = _submitted_tap_refs(response, count=cost.count)
+    submitted = _submitted_cost_refs(response, count=cost.count)
     available = {
         candidate.object_ref: candidate
         for candidate in _fixed_tap_candidates(
@@ -507,6 +507,62 @@ def pay_fixed_tap_cost(
     )
 
 
+def valid_craft_route(ability, source=None):
+    """Bind ordered slots and their source exclusions to the printed craft route."""
+    if not ability.ability_id.startswith("craft_"):
+        return True
+    from ..abilities import _craft_keyword_abilities
+
+    # A registered program binds the compiled route to its physical source.
+    # Parsing the printed line alone cannot supply this registration key.
+    if ability.builtin_semantic_key is not None:
+        if source is None or ability.builtin_semantic_key != f"{source.oracle_id}:ability:{ability.ability_id}":
+            return False
+        ability = replace(ability, builtin_semantic_key=None)
+
+    if (ability.exile_source is not True or ability.sorcery_speed is not True
+            or ability.mana_ability or ability.zones != ("battlefield",)
+            or not ability.choices or type(ability.oracle_line) is not str
+            or any(type(choice.count) is not int or type(choice.another) is not bool
+                   for choice in ability.choices)):
+        return False
+    return any(
+        # Only source line numbering changes when compiling a line in isolation.
+        # Compare the original declaration before ordinary payment modifiers.
+        replace(route, line_index=ability.line_index) == ability
+        and all(type(amount) is int for amount in ability.mana.values())
+        for route in _craft_keyword_abilities(ability.oracle_line, 0)
+    )
+
+
+def craft_materials(host, actor, source, ability, response):
+    """Pin ordered materials before any payment using the ordinary cost query."""
+    if not ability.ability_id.startswith("craft_"):
+        return ()
+    from .activation.model import ActivationProposalError
+
+    if not valid_craft_route(ability, source) or "exile_cards" in response:
+        raise ActivationProposalError("Invalid craft payment route", reason="invalid_craft_materials")
+    try:
+        refs = _submitted_cost_refs(response, count=len(ability.choices))
+    except FixedTapActivationCostError as exc:
+        raise ActivationProposalError("Choose distinct craft materials", reason="invalid_craft_materials") from exc
+    if not refs:
+        raise ActivationProposalError("Missing craft materials", reason="invalid_craft_materials")
+    materials = []
+    used = {source.object_id}
+    for choice, ref in zip(ability.choices, refs):
+        if ref not in activation_choice_candidates(host, actor, source, choice):
+            raise ActivationProposalError("Ineligible craft material", reason="invalid_craft_materials")
+        card = host._resolve_object(actor, ref, zones={choice.zone},
+                                    controlled_only=choice.zone == "battlefield", owned_only=choice.zone == "graveyard")
+        if card.object_id in used or not card.logical_object_id:
+            raise ActivationProposalError("Invalid craft identity", reason="invalid_craft_materials")
+        used.add(card.object_id)
+        materials.append((card.object_id, card.logical_object_id))
+    return tuple(materials)
+
+
 def activation_choice_candidates(
     host: ActivationCostHost,
     actor: str,
@@ -568,10 +624,11 @@ def activation_choice_candidates(
         if choice.another and card.object_id == source.object_id:
             continue
         if choice.card_type:
-            type_line = str(
-                host._effective_card_data(card).get("type_line") or ""
-            ).casefold()
-            if choice.card_type not in type_line:
+            types, subtypes, _ = host._type_parts(
+                str(host._effective_card_data(card).get("type_line") or "")
+            )
+            required = choice.card_type.casefold()
+            if required not in types and required not in subtypes:
                 continue
         candidates.append(card.ref)
     return tuple(candidates)
@@ -628,7 +685,14 @@ def fixed_combat_return_cost_context(
         raise FixedTapActivationCostError(
             "The selected attacker has no current attack recipient"
         )
-    return FrozenMap(dict(target))
+    # The combat ledger also tracks a Battle's controller for influence.
+    # Only its protector and incarnation belong to the paid attack target.
+    target = dict(target)
+    if target.get("kind") == "battle" and "battle_controller" in target:
+        if target["battle_controller"] not in host.state.players:
+            raise FixedTapActivationCostError("Invalid Battle controller")
+        target.pop("battle_controller")
+    return FrozenMap(target)
 
 
 __all__ = [

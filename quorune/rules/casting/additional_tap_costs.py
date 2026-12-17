@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from ...object_predicate import ObjectQuerySpec
 from ...object_query import object_query_result,query_objects
 from ..activation_costs import FixedTapCostCandidate
@@ -48,7 +48,59 @@ def _fact(cost,cards):
     return {'schema_version':1,'cost':cost.to_descriptor(),'objects':[asdict(FixedTapCostCandidate(c.object_id,c.ref,c.logical_object_id)) for c in cards]}
 
 
+def reject_unbound_cast_declarations(option):
+    # Fixed reservations (including convoke) cannot establish a declaration.
+    # Until a separate admitted producer exists, reject imitation receipts.
+    pending = [option]
+    seen = set()
+    while pending:
+        row = pending.pop()
+        if id(row) in seen:
+            continue
+        if isinstance(row, Mapping):
+            seen.add(id(row))
+            # Scalar discriminator values carry the same authority as keys.
+            # Never inspect free text, labels or arbitrary target values.
+            for name in (*row.keys(), *(row.get(k) for k in (
+                    "kind", "type", "field", "purpose", "cast_method", "mechanic", "id",
+                    "cost_option", "payment", "condition", "requires", "count_parameter",
+                    "alternative_cost", "additional_cost", "cast_condition",
+                    "mechanic_id", "ability_id", "handler_id", "cost_id",
+                    "capability_id", "choice_field", "base_cost_option"))):
+                if not isinstance(name, str):
+                    continue
+                # Composite option IDs encode additions after '+' and instance
+                # IDs after ':'. Inspect the mechanic of each addition only.
+                for component in name.split("+"):
+                    # Capability and handler IDs use dotted namespaces. Strip
+                    # instance data before splitting so refs remain opaque.
+                    parts = component.partition(":")[0].split(".")
+                    for part in parts:
+                        _reject_unbound_mechanic(part)
+            pending.extend(row.values())
+        elif isinstance(row, (list, tuple)):
+            seen.add(id(row))
+            pending.extend(row)
+
+
+def _reject_unbound_mechanic(part):
+    token = "_".join(part.casefold().replace("-", " ").split())
+    for keyword in ("teamwork", "using_teamwork", "used_teamwork",
+                    "beam_me_up", "sticker_kicker"):
+        if token == keyword or token.startswith(keyword + "_"):
+            if keyword == "beam_me_up":
+                raise ValueError("Beam me up requires an admitted alternative price")
+            if keyword == "sticker_kicker":
+                raise ValueError("Sticker kicker requires a conditional ticket cost")
+            raise ValueError("Teamwork requires a linked additional cost")
+
+
+# Proposal imports the historical name.
+reject_unbound_teamwork = reject_unbound_cast_declarations
+
+
 def validate_fixed_tap_payment(host,seat,source,option):
+    reject_unbound_cast_declarations(option)
     cost=_tap_cost(option);raw=option.get('fixed_additional_tap_payment')
     if cost is None:
         if raw is not None:raise ValueError('Fixed tap payment has no current casting price')
@@ -61,15 +113,56 @@ def validate_fixed_tap_payment(host,seat,source,option):
     for row in raw['objects']:
         if not isinstance(row,Mapping) or set(row)!={'object_id','object_ref','logical_object_id'}:raise ValueError('Fixed tap object identity is malformed')
         identities.append(FixedTapCostCandidate(**row))
-    if (len({v.object_id for v in identities})!=cost.count or len({v.object_ref for v in identities})!=cost.count
-            or len({v.logical_object_id for v in identities})!=cost.count):raise ValueError('Fixed tap payment repeats an object')
-    current={c.object_id:c for c in _option_candidates(host,seat,cost,source,option)};result=[]
+    return _resolve_tap_identities(source, identities, _option_candidates(host, seat, cost, source, option))
+
+
+def _resolve_tap_identities(source, identities, candidates):
+    """Require distinct live incarnations in declaration order for any tap cost."""
+    for field in ("object_id", "object_ref", "logical_object_id"):
+        if len({getattr(row, field) for row in identities}) != len(identities):
+            raise ValueError("Fixed tap payment repeats an object")
+    current = {card.object_id: card for card in candidates}
+    result = []
     for identity in identities:
-        card=current.get(identity.object_id)
-        if (card is None or card.object_id==source.object_id or card.ref!=identity.object_ref
-                or card.logical_object_id!=identity.logical_object_id):raise ValueError('Fixed tap cost source changed since its proposal')
+        card = current.get(identity.object_id)
+        if (card is None or card.object_id == source.object_id or card.ref != identity.object_ref
+                or card.logical_object_id != identity.logical_object_id):
+            raise ValueError("Fixed tap cost source changed since its proposal")
         result.append(card)
     return tuple(result)
+
+
+@dataclass(frozen=True, slots=True)
+class TeamworkDeclaration:
+    """Immutable announcement. Only payment, never later effects, checks live power."""
+    threshold: int
+    declared: bool
+    identities: tuple[FixedTapCostCandidate, ...]
+
+    def __post_init__(self):
+        if (type(self.threshold) is not int or self.threshold < 0 or type(self.declared) is not bool
+                or type(self.identities) is not tuple
+                or any(not isinstance(row, FixedTapCostCandidate) for row in self.identities)
+                or (not self.declared and self.identities)):
+            raise ValueError("Invalid teamwork declaration")
+
+    def conditional_targets(self, targets, *, required):
+        if not isinstance(targets, (list, tuple)) or type(required) is not int or required < 0 or len(targets) != (required if self.declared else 0):
+            raise ValueError("Teamwork targets disagree with the declaration")
+        return tuple(targets)
+
+    def payment(self, host, seat, source):
+        if not self.declared:
+            return ()
+        from .source_placement import prospective_sacrifice_read_host
+
+        view = prospective_sacrifice_read_host(host, seat, source.object_id)
+        # Only the predicate is shared with fixed tap. Teamwork has no fixed count.
+        candidates = _candidates(view, seat, FixedTapAdditionalCost(1, ("creature",)), source.object_id)
+        selected = _resolve_tap_identities(source, self.identities, candidates)
+        if sum(view._numeric_stat(card.object_id, "power") for card in selected) < self.threshold:
+            raise ValueError("Insufficient total power for teamwork")
+        return selected
 
 
 def _partial_payment_possible(host,seat,option,mechanics,response,*,spend_context,selected):

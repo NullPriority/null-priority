@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from ..copy_value_types import CopySnapshot
 from ..entry_results import record_persistent_copy
 from ..errors import GameRuleError
 from ..rules.persistent_public_copy import (
@@ -17,13 +18,32 @@ from .persistent_copy import resolving_persistent_copy_item
 
 def original_copy_permanent(host, item, ref):
     card = host._resolve_object(item.controller, ref, zones={"battlefield"})
-    snapshot = item.context.get("target_snapshots", {}).get(ref)
+    targets = item.context.get("target_snapshots")
+    snapshot = targets.get(ref) if isinstance(targets, Mapping) else None
     if (not isinstance(snapshot, Mapping) or snapshot.get("object_id") != card.object_id
+            or type(card.zone_change_counter) is not int or card.zone_change_counter < 0
+            or getattr(card, "zone", "battlefield") != "battlefield"
+            or getattr(card, "ref", ref) != ref
+            or snapshot.get("ref", ref) != ref
             or type(snapshot.get("zone_change_counter")) is not int
             or snapshot["zone_change_counter"] != card.zone_change_counter
+            or snapshot.get("logical_object_id", card.logical_object_id) != card.logical_object_id
             or card.phased_out):
         raise GameRuleError("Persistent copy requires the original target incarnation")
     return card
+
+
+def _capture_targets(host, item, recipient_ref, model_ref, *, exception=None):
+    recipient = original_copy_permanent(host, item, recipient_ref)
+    model = original_copy_permanent(host, item, model_ref)
+    if recipient.object_id == model.object_id:
+        raise GameRuleError("Copy roles require distinct physical objects")
+    projected = persistent_public_copy_values(host, model, recipient=recipient, exception=exception)
+    try:
+        snapshot = CopySnapshot(projected)
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
+    return recipient, model.ref, snapshot
 
 
 def apply_controlled_artifact_copy(host, effect, *, actor, reason):
@@ -47,15 +67,17 @@ def apply_controlled_artifact_copy(host, effect, *, actor, reason):
         raise GameRuleError("Controlled artifact copy requires its original revalidated target roles")
     if recipient_ref is None or model_ref is None:
         return None
-    recipient = original_copy_permanent(host, item, recipient_ref)
-    model = original_copy_permanent(host, item, model_ref)
     exception = (
         TokenCopyExceptionSpec(add_card_types=("artifact",))
         if effect[CONTROLLED_ARTIFACT_COPY_VERSION] == ARTIFACT_RETAINING_COPY_VERSION
         else TokenCopyExceptionSpec(remove_legendary=True)
     )
-    values = persistent_public_copy_values(host, model, recipient=recipient, exception=exception)
-    result, = _commit_temporary_creature_copies(host, actor, model.ref, (recipient,), values, reason)
+    recipient, target, snapshot = _capture_targets(
+        host, item, recipient_ref, model_ref, exception=exception,
+    )
+    result, = _commit_temporary_creature_copies(
+        host, actor, target, (recipient,), snapshot.materialize(), reason,
+    )
     return result
 
 
@@ -77,11 +99,9 @@ def apply_persistent_public_copy(host, effect, *, actor, reason):
         raise GameRuleError("Persistent copy requires its revalidated target roles in order")
     if recipient_ref is None or model_ref is None:
         return None
-    recipient = original_copy_permanent(host, item, recipient_ref)
-    model = original_copy_permanent(host, item, model_ref)
-    values = persistent_public_copy_values(host, model, recipient=recipient)
-    record_persistent_copy(recipient, values, host=host)
-    host._log(actor, "permanent.copy", f"{recipient.ref} became a copy of {model.ref}.",
-              {"source": recipient.ref, "target": model.ref, "reason": reason},
+    recipient, target, snapshot = _capture_targets(host, item, recipient_ref, model_ref)
+    record_persistent_copy(recipient, snapshot.materialize(), host=host)
+    host._log(actor, "permanent.copy", f"{recipient.ref} became a copy of {target}.",
+              {"source": recipient.ref, "target": target, "reason": reason},
               importance=2, changed_objects=[recipient.object_id])
     return recipient.ref

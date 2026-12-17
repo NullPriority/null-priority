@@ -169,3 +169,42 @@ class CombatKeywordShareTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(set(), self.keywords(game, recipient))
         self.assertEqual({"flash", "flying"}, self.keywords(game, flying))
         self.replay(game, load=True)
+
+    def test_dual_hexproof_donors_share_exact_counter_abilities_once_and_replay(self):
+        game = self.session(8440403)
+        source = self.add(game.engine, CARD)
+        donor = self.add(game.engine, "Knight of Grace")
+        donor.counters.update({"hexproof from white": 2, "hexproof from black": 1, "shadow": 1})
+        recipient = self.add(game.engine, "Grizzly Bears")
+        other = self.add(game.engine, "Spectral Sailor", seat="C")
+        other.counters["hexproof from red"] = 1
+        private = self.add(game.engine, "Unsummon", seat="D", zone="hand")
+        murder = self.add(game.engine, "Murder", seat="B", zone="hand")
+        for idx in range(3):
+            self.add(game.engine, "Swamp", seat="B", ref=f"dual-swamp-{idx}")
+        self.prepare(game, actor="B", active="B")
+        self.checkpoint(game)
+        self.start_queued_combat(game, source)
+        shared = {"first strike", "hexproof from black", "hexproof from white"}
+        self.assertEqual(shared | {"shadow"}, self.keywords(game, donor))
+        self.assertEqual(set(), self.keywords(game, recipient))
+        self.resolve_top(game)
+        self.assertEqual(shared, self.keywords(game, recipient))
+        self.assertEqual(shared, self.keywords(game, source))
+        self.assertFalse(game.state.cards[recipient.object_id].counters)
+        self.assertEqual({"flash", "flying", "hexproof from red"}, self.keywords(game, other))
+        self.priority(game, "B")
+        before = authoritative_state_hash(game.state)
+        rejected = game.act("pilot:B", {
+            "action_id": "cast:" + murder.ref, "targets": [recipient.ref], "pay": "auto",
+        })
+        self.assertFalse(rejected.ok, rejected.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(private.ref, json.dumps(game.packet(principal, full=True)))
+        game = self.replay(game, load=True)
+        self.assertEqual(shared, self.keywords(game, recipient))
+        self.finish_turn(game)
+        self.assertEqual(set(), self.keywords(game, recipient))
+        self.assertEqual(shared | {"shadow"}, self.keywords(game, donor))
+        self.replay(game, load=True)

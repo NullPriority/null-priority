@@ -46,7 +46,9 @@ class CompositionDepartureSubject:
         card_ids=({row.identity.object_id for row in storage.topology.components if not row.is_token}
             if storage is not None and card.is_token else set())
         scoped={oid for oid,destination in redirects.items() if destination!='command'}
-        if (scoped and scoped!=card_ids or set(actors)!=scoped
+        # CR 903.9c command returns form a separate owner group.
+        returned = {oid for oid, destination in redirects.items() if destination == 'command'}
+        if (scoped != card_ids - returned or set(actors)!=scoped
                 or len({redirects[oid] for oid in scoped})>1 or len(set(actors.values()))>1):
             raise ValueError('Physical card destinations and actors require the complete token-parent card scope')
         for oid,destination in redirects.items():
@@ -140,6 +142,52 @@ class CompositionDepartureBatchRequest:
                     for group, refs in self.groups if group[1] in {"graveyard", "library"})
         return tuple((group, refs) for group, refs in sortable if len(refs) > 1)
 
+    @property
+    def decisions(self):
+        """Physical permutations followed by independent, owner-only sticker picks."""
+        from .rules.name_stickers import PLACEMENTS, placements
+        from .zone_transition_model import PUBLIC_ZONES
+
+        picks = []
+        for subject in self.subjects:
+            if PLACEMENTS not in subject.card_state.get("annotations", {}):
+                continue
+            root = CardInstance.from_dict(thaw_value(subject.card_state))
+            if root.permanent_composition is None or not placements(root):
+                continue
+            refs = tuple(state["ref"] for state in subject.physical_states
+                         if subject.group_for(state)[1] in PUBLIC_ZONES)
+            if len(refs) > 1:
+                if root.owner not in self.apnap_order:
+                    raise ValueError("Sticker allocation requires a surviving owner")
+                picks.append(((root.owner, "stickers", root.logical_object_id), refs))
+        return self.choices + tuple(pick for seat in self.apnap_order for pick in picks if pick[0][0] == seat)
+
+    def validate_responses(self, responses, *, complete=False):
+        decisions = self.decisions
+        if (not isinstance(responses, (tuple, list)) or len(responses) > len(decisions)
+                or complete and len(responses) != len(decisions)):
+            raise ValueError("Expected the issued physical decisions")
+        for ((_, kind, _), refs), response in zip(decisions, responses):
+            if (not isinstance(response, (tuple, list)) or any(type(ref) is not str for ref in response)
+                    or len(response) != (1 if kind == "stickers" else len(refs))
+                    or len(set(response)) != len(response) or not set(response).issubset(refs)):
+                raise ValueError("Invalid physical order or sticker allocation")
+
+    def split_responses(self, responses):
+        from .composition_departure_commit import StickerSuccessor
+        self.validate_responses(responses, complete=True)
+        count = len(self.choices)
+        picks = []
+        if len(responses) > count:
+            identities = {part.card_state["ref"]: part.identity.logical_object_id
+                          for subject in self.subjects
+                          if (root := CardInstance.from_dict(thaw_value(subject.card_state))).permanent_composition
+                          for part in root.permanent_composition.parts}
+            for ((owner, _, parent), _refs), (ref,) in zip(self.decisions[count:], responses[count:], strict=True):
+                picks.append(StickerSuccessor(owner, parent, identities[ref]))
+        return responses[:count], tuple(picks)
+
     def ordered_ids(self,orders):
         if not isinstance(orders,(list,tuple)) or len(orders)!=len(self.choices):
             raise ValueError('Every simultaneous physical ordering choice is required')
@@ -185,7 +233,7 @@ class CompositionStateBasedOrderContinuation:
         if (type(self.schema_version) is not int or self.schema_version!=1
                 or not isinstance(self.request,CompositionDepartureBatchRequest) or self.request.schema_version != 1
                 or not isinstance(self.state_based_frame,Mapping) or set(self.state_based_frame) not in (fields,fields|{'legend_choices'})
-                or not isinstance(self.orders,tuple) or len(self.orders)>len(self.request.choices)):
+                or not isinstance(self.orders,tuple) or len(self.orders)>len(self.request.decisions)):
             raise ValueError('Composition state-based continuation fields are malformed')
         frame=FrozenMap(self.state_based_frame)
         from .state_based_legend_model import legend_choices_from_frame
@@ -213,15 +261,14 @@ class CompositionStateBasedOrderContinuation:
             if not isinstance(values,tuple) or any(not isinstance(value,(str,Mapping)) for value in values):
                 raise ValueError('Composition replacement selections are malformed')
             object.__setattr__(self,field,tuple(FrozenMap(value) if isinstance(value,Mapping) else value for value in values))
-        for (_group,refs),order in zip(self.request.choices,self.orders):
-            if (not isinstance(order,tuple) or any(type(ref) is not str for ref in order)
-                    or len(order)!=len(refs) or len(set(order))!=len(order) or set(order)!=set(refs)):
-                raise ValueError('Collected composition orders must be exact permutations')
+        if any(not isinstance(row, tuple) for row in self.orders):
+            raise ValueError("Expected immutable responses")
+        self.request.validate_responses(self.orders)
         object.__setattr__(self,'state_based_frame',frame)
 
     @property
     def current_choice(self):
-        return self.request.choices[len(self.orders)] if len(self.orders)<len(self.request.choices) else None
+        return self.request.decisions[len(self.orders)] if len(self.orders)<len(self.request.decisions) else None
 
     def with_order(self,refs):
         if self.current_choice is None or not isinstance(refs,(list,tuple)):

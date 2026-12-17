@@ -26,6 +26,7 @@ from .counter_removal import (
     validate_counter_removal_plan,
 )
 from .counter_state import CounterStatePlan, apply_counter_changes
+from .team import TeamLedger
 from .damage_source import DAMAGE_PREVENTION_RESULT_VERSION_FIELD
 from .life_state import (
     apply_life_changes,
@@ -159,12 +160,52 @@ class _DamageFacts:
     toxic_value: Any
     combat: bool
 
+    @property
+    def source_logical_object_id(self) -> str:
+        return self.source_logical
+
+    @property
+    def dealt_amount(self) -> int:
+        return self.amount
+
+
+class DealtDamage(Protocol):
+    """Final components from result materialization or committed DamageEvents."""
+
+    @property
+    def source_logical_object_id(self) -> str: ...
+
+    @property
+    def dealt_amount(self) -> int: ...
+
+
+def damage_dealt_by_sources(
+    events: Sequence[DealtDamage], *, source_logical_object_ids: Sequence[str],
+) -> int:
+    """CR 120.9. Restrict one simultaneous occurrence to its specified sources."""
+    if (not isinstance(source_logical_object_ids, Sequence)
+            or isinstance(source_logical_object_ids, (str, bytes))):
+        raise DamageResultError("Expected a collection of damage source identities")
+    identities = tuple(source_logical_object_ids)
+    if not identities or any(type(key) is not str or not key.strip() for key in identities):
+        raise DamageResultError("Expected nonempty logical damage source identities")
+    selected = frozenset(identities)
+    total = 0
+    for event in events:
+        identity = event.source_logical_object_id
+        if type(identity) is not str or not identity.strip():
+            raise DamageResultError("Damage component has no logical source")
+        amount = _integer(event.dealt_amount, field="dealt amount")
+        if identity in selected:
+            total += amount
+    return total
+
 
 @dataclass(slots=True)
 class _MaterializationState:
     accumulators: dict[tuple[str, str], _ResultAccumulator]
     life_losses: dict[str, tuple[int, list[str]]]
-    life_gains: dict[tuple[str, str, str], tuple[int, list[str]]]
+    life_gains: dict[tuple[str, str, str], list[_DamageFacts]]
     player_counters: dict[
         tuple[str, str, str, str], tuple[int, list[str]]
     ]
@@ -670,11 +711,8 @@ def _accumulate_damage_event(
             facts.source_logical,
             facts.source,
         )
-        prior, event_ids = state.life_gains.get(key, (0, []))
-        state.life_gains[key] = (
-            prior + facts.amount,
-            [*event_ids, facts.event_id],
-        )
+        # Keep occurrence order for replacement provenance across recipients.
+        state.life_gains.setdefault(key, []).append(facts)
     _append_nested_results(state.accumulators, damage_event)
 
 
@@ -699,11 +737,12 @@ def _append_accumulated_player_results(
             cause="damage",
             damage_event_ids=event_ids,
         )
-    for (player, source_logical, source), (amount, event_ids) in sorted(
-        state.life_gains.items()
-    ):
+    for (player, source_logical, source), hits in sorted(state.life_gains.items()):
         if not gain_permissions.allows_gain(player):
             continue
+        amount = damage_dealt_by_sources(
+            hits, source_logical_object_ids=(source_logical,),
+        )
         _append_player_life(
             state.accumulators,
             event_id=f"damage.result:lifelink:{player}:{source_logical}",
@@ -713,7 +752,7 @@ def _append_accumulated_player_results(
             source=source,
             source_controller=player,
             cause="lifelink",
-            damage_event_ids=event_ids,
+            damage_event_ids=tuple(hit.event_id for hit in hits),
         )
     for (player, placing, source_logical, cause), (
         amount,
@@ -837,7 +876,11 @@ def _materialized_root(
         ].logical_object_id
     if accumulator.affected_player is not None:
         player = accumulator.affected_player
-        life_before = int(host.state.players[player].life)
+        ledger = TeamLedger.read(host.state)
+        life_before = ledger.value(host.state, player, "life")
+        if ledger.shared_life:
+            payload["life_pool"] = ledger.members(player)
+            payload["poison_pool"] = ledger.poison_members(player)
         payload.update(
             {
                 "player": player,
@@ -883,7 +926,8 @@ def materialize_damage_results(
     state = _new_materialization_state()
     for damage_event in damage_events:
         _accumulate_damage_event(host, state, damage_event)
-    _append_accumulated_player_results(state, gain_permissions)
+    ledger = TeamLedger.read(host.state)
+    _append_accumulated_player_results(state, ledger.life_permissions(gain_permissions))
     _append_accumulated_permanent_results(state)
     for leaf in prevention_results:
         if (
@@ -900,7 +944,8 @@ def materialize_damage_results(
     )
     from .counter_permission_events import apply_counter_permissions_tree
     try:
-        return tuple(apply_counter_permissions_tree(root, counter_permissions) for root in roots)
+        return tuple(apply_counter_permissions_tree(root, counter_permissions, ledger=ledger)
+                     for root in roots)
     except CounterPermissionError as exc:
         raise DamageResultError(str(exc)) from exc
 def prepare_damage_results(
@@ -1148,6 +1193,15 @@ def _accumulate_result_root(
 ) -> None:
     if root.kind != "damage.results":
         raise DamageResultError("Damage result roots must be damage.results")
+    player = root.affected_player
+    if player is not None:
+        ledger = TeamLedger.read(host.state)
+        if ledger.shared_life or "life_pool" in root.payload or "poison_pool" in root.payload:
+            if (not ledger.shared_life
+                    or root.payload.get("life_pool") != ledger.members(player)
+                    or root.payload.get("poison_pool") != ledger.poison_members(player)
+                    or root.payload.get("life_before") != ledger.value(host.state, player, "life")):
+                raise DamageResultError("Stale shared damage result")
     for child in root.children:
         record = _validate_result_leaf(root, child, deltas)
         deltas.records.append(record)
@@ -1408,13 +1462,19 @@ def project_damage_result_host(
     removals = plan.counter_removals.counter_plan
     for transition in (*placements.transitions, *removals.transitions):
         if transition.subject_kind == "player":
-            player = players[transition.subject_id]
-            players[transition.subject_id] = replace(player, counters=dict(player.counters))
+            # Counter commits write every poison projection. Detach all
+            # affected copies, including teammates with no damage event.
+            seats = (placements.ledger.poison_members(transition.subject_id)
+                     if transition.counter_name == "poison" else (transition.subject_id,))
+            for seat in seats:
+                player = players[seat]
+                players[seat] = replace(player, counters=dict(player.counters))
         else:
             card = cards[transition.subject_id]
             cards[transition.subject_id] = replace(card, counters=dict(card.counters))
     for transition in plan.life.transitions:
-        players[transition.player] = replace(players[transition.player], life=transition.after)
+        for seat in plan.life.ledger.members(transition.player):
+            players[seat] = replace(players[seat], life=transition.after)
     for permanent in plan.permanents:
         cards[permanent.object_id] = replace(
             cards[permanent.object_id],
@@ -1512,20 +1572,24 @@ def clear_damage_for_permanents(
         clear_permanent_damage(host, object_id, logical_object_id=logical_object_id)
 
 
+def _remove_marked_damage(card) -> int:
+    removed = card.marked_damage
+    card.marked_damage = 0
+    return removed
+
+
 def reset_damage_marks(card) -> None:
     """Reset both fields after the caller has validated its lifecycle transition."""
-    card.marked_damage = 0
+    _remove_marked_damage(card)
     card.deathtouch_damage = False
 
 
-def clear_permanent_damage(
+def _damage_subject(
     host: DamageMarkerHost,
     object_id: str,
     *,
     logical_object_id: str,
-) -> bool:
-    """Clear represented damage from one exact battlefield incarnation."""
-
+) -> Any:
     if any(
         type(value) is not str or not value
         for value in (object_id, logical_object_id)
@@ -1547,6 +1611,55 @@ def clear_permanent_damage(
         raise DamageResultError("Marked-damage state is malformed")
     if type(card.deathtouch_damage) is not bool:
         raise DamageResultError("Deathtouch-damage state is malformed")
+    return card
+
+
+def clear_permanent_damage(
+    host: DamageMarkerHost,
+    object_id: str,
+    *,
+    logical_object_id: str,
+) -> bool:
+    """Clear both fields for lifecycle actions such as regeneration."""
+    card = _damage_subject(host, object_id, logical_object_id=logical_object_id)
     changed = bool(card.marked_damage or card.deathtouch_damage)
     reset_damage_marks(card)
     return changed
+
+
+@dataclass(frozen=True, slots=True)
+class HealIntent:
+    """CR 701.69a. None binds the passive actor at resolution."""
+
+    object_id: str
+    logical_object_id: str
+    actor: str | None = None
+
+
+class HealHost(DamageMarkerHost, Protocol):
+    active_seats: list[str]
+
+    def _log(
+        self, actor: str, code: str, summary: str, details: Mapping[str, Any],
+        *, changed_objects: Sequence[str],
+    ) -> Any: ...
+
+
+def heal_permanent(host: HealHost, intent: HealIntent) -> int:
+    """Remove marks without erasing the separate CR 702.2b pending check."""
+    if not isinstance(intent, HealIntent):
+        raise DamageResultError("Healing requires a typed intent")
+    card = _damage_subject(
+        host, intent.object_id, logical_object_id=intent.logical_object_id,
+    )
+    actor = card.controller if intent.actor is None else intent.actor
+    if type(actor) is not str or actor not in host.active_seats:
+        raise DamageResultError("Healing requires an active player")
+    removed = _remove_marked_damage(card)
+    if removed:
+        host._log(
+            actor, "damage.healed", f"{actor} healed {removed} damage on {card.ref}.",
+            {"target": card.ref, "amount": removed},
+            changed_objects=(intent.object_id,),
+        )
+    return removed

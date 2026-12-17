@@ -14,10 +14,15 @@ TEMPLATE = "combat-creature-keyword-share-v1"
 OPERATION = "modify_all_matching_permanents_until_end_of_turn"
 VERSION = "combat_keyword_share_version"
 CONDITION = FrozenMap({"all": [{"field": "step", "op": "eq", "value": "beginning_combat"}]})
-_KEYWORDS = (
+# Ordered as printed. The compiler and dependency walk must agree with
+# resolution about which families this one instruction actually directs.
+DIRECTED_KEYWORDS = (
     "First Strike", "Flying", "Deathtouch", "Double Strike", "Haste", "Hexproof",
     "Indestructible", "Lifelink", "Menace", "Reach", "Skulk", "Trample", "Vigilance",
-    *(keyword.title() for keyword in sorted(QUALIFIED_HEXPROOF_KEYWORDS)),
+)
+_KEYWORDS = DIRECTED_KEYWORDS + tuple(
+    keyword.title() for keyword in sorted(QUALIFIED_HEXPROOF_KEYWORDS)
+    if "Hexproof" in DIRECTED_KEYWORDS
 )
 
 
@@ -63,4 +68,9 @@ def shared_creature_keywords(host, creatures):
     current = set().union(*(normalized_effective_keywords(host, creature) for creature in creatures))
     if "trample over planeswalkers" in current:
         raise ValueError("Trample over planeswalkers needs its own admitted combat assignment owner")
+    if any(label.startswith("hexproof from ") and label not in QUALIFIED_HEXPROOF_KEYWORDS
+           for label in current):
+        raise ValueError("Unsupported Hexproof variant in combat keyword share")
+    # The query expansion includes 'hexproof' for qualified labels. It must
+    # never be used as the grant set, which consists only of actual labels.
     return tuple(keyword for keyword in _KEYWORDS if keyword.casefold() in current)

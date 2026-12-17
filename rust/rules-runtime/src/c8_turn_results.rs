@@ -335,21 +335,24 @@ fn native_class_level_candidate(effect: &str) -> bool {
 }
 
 #[pyfunction]
+#[pyo3(signature = (ability, expected, types=None, subtypes=None))]
 fn native_class_payment_profile(
     ability: &Value<'_>,
     expected: &Value<'_>,
-    types: Vec<String>,
-    subtypes: Vec<String>,
+    types: Option<Vec<String>>,
+    subtypes: Option<Vec<String>>,
 ) -> PyResult<bool> {
-    if !types.iter().any(|value| value == "enchantment")
-        || !subtypes.iter().any(|value| value == "class")
-    {
-        return Ok(false);
-    }
+    // CR 717.2c identifies the bar at activation. Accept legacy type
+    // arguments for older callers even when the permanent changed type.
+    let _ = (types, subtypes);
     for field in [
         "ability_id",
+        "line_index",
         "oracle_line",
         "cost_text",
+        "effect_text",
+        "zones",
+        "sorcery_speed",
         "mana",
         "activation_conditions",
     ] {

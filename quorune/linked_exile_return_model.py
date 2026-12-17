@@ -95,6 +95,16 @@ class ExiledObjectIdentity:
             raise ValueError('Linked exile identity is malformed')
         return cls(**value)
 
+    @classmethod
+    def decode_batch(cls, objects):
+        if not isinstance(objects, (list, tuple)):
+            raise ValueError("Linked exile identities must be an array")
+        identities = tuple(cls.from_dict(value) for value in objects)
+        for field in ("object_id", "ref", "logical_object_id"):
+            if len({getattr(identity, field) for identity in identities}) != len(identities):
+                raise ValueError("Linked exile identities must be unique")
+        return identities
+
     def matches_exiled_card(self, card: Any) -> bool:
         return bool(card is not None and card.object_id == self.object_id
             and card.ref == self.ref and card.logical_object_id == self.logical_object_id

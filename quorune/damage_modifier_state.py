@@ -212,6 +212,16 @@ def _normalize_chosen_source(source: ChosenDamageSource) -> None:
     )
 
 
+def chosen_permanent_successor(object_id: str, logical_id: str) -> str:
+    """CR 400.7c carries only this spell's prevention to its immediate successor."""
+    from .stack_resolution_authority_model import permanent_entry_counter
+    oid, separator, raw = logical_id.rpartition("@")
+    if (not separator or oid != object_id or not raw.isascii() or not raw.isdecimal()
+            or raw != str(int(raw))):
+        raise DamageModifierError("Invalid permanent spell identity")
+    return f"{oid}@{permanent_entry_counter(int(raw), 1)}"
+
+
 def _expected_chosen_source_identity_keys(
     source: ChosenDamageSource,
 ) -> set[str]:
@@ -219,13 +229,17 @@ def _expected_chosen_source_identity_keys(
     if source.zone == "stack" and set(source.types).intersection(
         _PERMANENT_SPELL_TYPES
     ):
-        expected.add(f"{source.logical_object_id}|battlefield")
+        arrival = (chosen_permanent_successor(source.object_id, source.logical_object_id)
+                   if source.snapshot_version == 4 else source.logical_object_id)
+        expected.add(f"{arrival}|battlefield")
+    elif source.snapshot_version == 4:
+        raise DamageModifierError("A successor binding requires a permanent spell")
     return expected
 
 
 def _validate_chosen_source(source: ChosenDamageSource) -> None:
     version = source.snapshot_version
-    if type(version) is not int or version not in {0, 1, 2, 3}:
+    if type(version) is not int or version not in {0, 1, 2, 3, 4}:
         raise DamageModifierError(
             "A chosen damage source has an unsupported snapshot version"
         )
@@ -257,21 +271,21 @@ def _validate_chosen_source(source: ChosenDamageSource) -> None:
         raise DamageModifierError(
             "A versioned chosen source requires a complete identity snapshot"
         )
-    if version in {2, 3} and not source.identity_keys:
+    if version in {2, 3, 4} and not source.identity_keys:
         raise DamageModifierError(
             "An incarnation-safe chosen source requires identity keys"
         )
-    if version in {2, 3} and set(source.identity_keys) != (
+    if version in {2, 3, 4} and set(source.identity_keys) != (
         _expected_chosen_source_identity_keys(source)
     ):
         raise DamageModifierError(
             "Chosen source identity keys do not match its snapshot"
         )
-    if version not in {2, 3} and source.identity_keys:
+    if version not in {2, 3, 4} and source.identity_keys:
         raise DamageModifierError(
             "Only incarnation-safe chosen sources carry identity keys"
         )
-    if version not in {2, 3} and any(
+    if version not in {2, 3, 4} and any(
         (
             source.predicate.subtypes_all,
             source.predicate.supertypes_all,
@@ -433,7 +447,7 @@ class ChosenDamageSource:
     def event_conditions(self) -> dict[str, Any]:
         result: dict[str, Any] = (
             {"source_identity_key": {"in": list(self.identity_keys)}}
-            if self.snapshot_version in {2, 3}
+            if self.snapshot_version in {2, 3, 4}
             else {"source_object_id": {"eq": self.object_id}}
         )
         color_conditions: dict[str, Any] = {}
@@ -468,7 +482,7 @@ class ChosenDamageSource:
         return result
 
     def to_dict(self) -> dict[str, Any]:
-        if self.snapshot_version == 3:
+        if self.snapshot_version in {3, 4}:
             return {
                 "ref": self.ref,
                 "object_id": self.object_id,
@@ -578,14 +592,14 @@ class ChosenDamageSource:
             value,
             (
                 canonical
-                if snapshot_version == 3
+                if snapshot_version in {3, 4}
                 else incarnation_safe
                 if snapshot_version == 2
                 else (versioned if "snapshot_version" in value else legacy)
             ),
             label="Chosen damage source",
         )
-        if snapshot_version == 3:
+        if snapshot_version in {3, 4}:
             raw_predicate = value["predicate"]
             try:
                 predicate = ObjectQuerySpec.from_dict(raw_predicate)
@@ -1014,8 +1028,11 @@ class DamagePreventionShield:
     aftermath: tuple[PreventionAftermath, ...] = ()
     triggered_ability: PreventionTriggeredAbility | None = None
     source_next_instance_batch_version: int | None = None
+    planar_origin: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.planar_origin) is not bool:
+            raise DamageModifierError("A prevention origin requires a boolean")
         if not all((self.shield_id, self.source_id, self.controller)):
             raise DamageModifierError(
                 "A prevention shield requires stable identity and controller"
@@ -1181,6 +1198,8 @@ class DamagePreventionShield:
             result["triggered_ability"] = self.triggered_ability.to_dict()
         if self.source_next_instance_batch_version is not None:
             result[SOURCE_NEXT_INSTANCE_BATCH_FIELD] = self.source_next_instance_batch_version
+        if self.planar_origin:
+            result["planar_origin"] = True
         return result
 
     @classmethod
@@ -1209,6 +1228,7 @@ class DamagePreventionShield:
                 "triggered_ability",
                 "scope",
                 SOURCE_NEXT_INSTANCE_BATCH_FIELD,
+                "planar_origin",
             )
             if field in value
         }
@@ -1284,6 +1304,7 @@ class DamagePreventionShield:
                 for item in value.get("aftermath", ())
             ),
             triggered_ability=triggered_ability,
+            planar_origin=value.get('planar_origin', False),
             source_next_instance_batch_version=(
                 validate_source_next_instance_batch_version(value[SOURCE_NEXT_INSTANCE_BATCH_FIELD])
                 if SOURCE_NEXT_INSTANCE_BATCH_FIELD in value else None
@@ -1365,7 +1386,7 @@ class DamageRedirectionEffect:
                 raise DamageModifierError("Controller-scope redirection requires one permanent and cleanup expiry")
         if self.chosen_source_scope_version is not None and (
             type(self.chosen_source_scope_version) is not int or self.chosen_source_scope_version != 1
-            or not isinstance(self.chosen_source, ChosenDamageSource) or self.chosen_source.snapshot_version != 3
+            or not isinstance(self.chosen_source, ChosenDamageSource) or self.chosen_source.snapshot_version not in {3, 4}
             or self.maximum_damage is not None or not self.consume_on_application
             or self.duration is not DamageModifierDuration.UNTIL_END_OF_TURN
             or self.subject.kind != "permanent" or self.destination.kind != "permanent"

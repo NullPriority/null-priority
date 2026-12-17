@@ -86,10 +86,10 @@ def prepare_zone_side_effects(host, prepared):
     return reveals
 
 
-def finish_self_graveyard_shuffles(owner, obligations, *, physical_components=None):
+def finish_self_graveyard_shuffles(owner, obligations, *, physical_components=None, fixed_arrivals=()):
     if not obligations:
         return
-    shuffles = []
+    shuffles = {}
     for obligation in obligations:
         members = _self_shuffle_members(owner.host, obligation, physical_components)
         players = {obligation.owner}
@@ -99,12 +99,16 @@ def finish_self_graveyard_shuffles(owner, obligations, *, physical_components=No
                 if card.zone == LIBRARY_ZONE:
                     # CR 701.20d gives a revealed library object a fresh incarnation on reorder.
                     owner.reset_zone_change(card, LIBRARY_ZONE, revealed_library_reorder=True)
-        shuffles.extend(sorted(players))
+        for seat in players:
+            shuffles[seat] = shuffles.get(seat, 0) + 1
     order = {seat: index for index, seat in enumerate(owner.host.apnap_order())}
     for player in sorted(shuffles, key=order.__getitem__):
         library = owner.state.players[player].zones[LIBRARY_ZONE]
-        copies = tuple(object_id for object_id in library if not owner.state.cards[object_id].is_card_object)
-        owner.shuffle_library(player, reason="self graveyard replacement", excluded_object_ids=copies)
+        # CR 701.24g. Preserve slots for this event only, including repeated shuffles.
+        copies = tuple(object_id for object_id in library
+                       if object_id in fixed_arrivals or not owner.state.cards[object_id].is_card_object)
+        owner.shuffle_library(player, reason="self graveyard replacement", excluded_object_ids=copies,
+                              occurrences=shuffles[player])
 
 
 def journal_prevented_token_move(
@@ -193,6 +197,18 @@ def _named_discard(details: dict, card: CardInstance, **extra) -> dict:
     return {"discard": {**details, "card": _journal_card(card), **extra}} if details else {}
 
 
+def journal_face_down_departure(host: ZoneTransitionHost, plan: ZoneMovePlan) -> None:
+    card = plan.card
+    if plan.reveal_face_down_departure:
+        movement = "returned to hand" if plan.destination == "hand" else "left the battlefield"
+        host._log(
+            card.owner, "card.reveal", f"{card.owner} revealed {card.printed_name} as it {movement}.",
+            {"player": card.owner, "object": card.ref, "card": card.printed_name,
+             JOURNAL_REASON_FIELD: "face_down_battlefield_departure"},
+            changed_objects=[card.object_id], changed_players=[card.owner],
+        )
+
+
 def journal_zone_move(
     host: ZoneTransitionHost,
     plan: ZoneMovePlan,
@@ -206,13 +222,7 @@ def journal_zone_move(
     discard_was_revealed: bool = False,
 ) -> None:
     card = plan.card
-    if plan.reveal_face_down_departure:
-        host._log(
-            card.owner, "card.reveal", f"{card.owner} revealed {card.printed_name} as it returned to hand.",
-            {"player": card.owner, "object": card.ref, "card": card.printed_name,
-             JOURNAL_REASON_FIELD: "face_down_battlefield_departure"},
-            changed_objects=[card.object_id], changed_players=[card.owner],
-        )
+    journal_face_down_departure(host, plan)
     journal_discard = (
         getattr(host.state, "discard_event_journal_version", None) == DISCARD_EVENT_JOURNAL_VERSION
         and plan.prepared_replacement.transition_kind is ZoneTransitionKind.DISCARD
@@ -297,3 +307,23 @@ def journal_zone_move(
 
 
 __all__ = ["journal_zone_move"]
+
+
+def journal_entry_timestamps(host, stamps, *, destination="battlefield"):
+    """Journal entry order independently of later attachment stamps and physical list order."""
+    rows = []
+    for oid, stamp in stamps.items():
+        card = host.state.cards[oid]
+        if destination not in ("battlefield", "graveyard") or card.zone != destination:
+            raise GameRuleError("An ordered entrant failed to reach its destination")
+        rows.append({"object": card.ref, "logical_object_id": card.logical_object_id,
+                     "controller": card.controller if destination == "battlefield" else None, "timestamp": stamp})
+    if destination == "graveyard":
+        owners = list(dict.fromkeys(host.state.cards[oid].owner for oid in stamps))
+        host._log(None, "zone.graveyard_timestamps", "Simultaneous graveyard arrival order.",
+                  {"version": 1, "entries": rows}, visibility=["analyst"],
+                  changed_objects=list(stamps), changed_players=owners)
+        return
+    host._log(None, "zone.entry_timestamps", "Simultaneous battlefield entry order.",
+              {"version": 1, "entries": rows}, visibility=["analyst"],
+              changed_objects=list(stamps), changed_players=list(dict.fromkeys(row["controller"] for row in rows)))

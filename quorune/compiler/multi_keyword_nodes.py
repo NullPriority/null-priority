@@ -59,8 +59,23 @@ def multi_keyword_nodes(**values: Any):
             nodes.append(node)
         return tuple(nodes)
     if values['mechanics'] and set(values['mechanics'])=={'enlist'} and len(values['mechanics'])>1:
-        if any(part.strip().casefold()!='enlist' for part in values['material_line'].rstrip('.').split(',')):return None
-        return tuple(node for i in range(len(values['mechanics'])) for node in multi_keyword_nodes(**{**values,'node_id':values['node_id']+f':enlist-instance:{i+1}','material_line':'Enlist','mechanics':('enlist',)}))
+        from .generated_program_identity import enlist_instance_suffix
+
+        clauses = values["material_line"].removesuffix(".").split(",")
+        if len(clauses) != len(values["mechanics"]) or any(
+            clause.strip().casefold() != "enlist" for clause in clauses
+        ):
+            return None
+        return tuple(
+            node
+            for index in range(1, len(clauses) + 1)
+            for node in multi_keyword_nodes(**{
+                **values,
+                "node_id": values["node_id"] + enlist_instance_suffix(str(index)),
+                "material_line": "Enlist",
+                "mechanics": ("enlist",),
+            })
+        )
     enlist=enlist_keyword_node(**values)
     if enlist is not None:return (enlist,enlist_reflexive_node(**values))
     prototype=prototype_keyword_node(**values)

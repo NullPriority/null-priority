@@ -109,7 +109,7 @@ from .commander_zones import (
     CommanderZoneError,
     pending_commander_zone_state_choices,
 )
-from .declaration_costs import DeclarationCost, lock_declaration_payment
+from .declaration_costs import DeclarationCost
 from .declaration_condition_runtime import fixed_declaration_condition_verdict
 from .declaration_requirement_runtime import (
     typed_attacker_requirements,
@@ -198,7 +198,6 @@ from .entry_counter_coordination import (
 )
 from .deck import DeckDefinition
 from .commander_cast_counts import command_zone_tax
-from .designated_construction import commander_identity
 from .mana import (
     ManaMode,
     ManaPlanError,
@@ -263,7 +262,6 @@ from .protection import (
     ProtectionSource,
     ProtectionVerdict,
     protection_verdict,
-    protection_verdict_for_ref,
     source_characteristics_for_ref,
 )
 from .target_protection import TargetProtectionVerdict
@@ -300,7 +298,7 @@ from .rules.protected_attack_payments import (
     protected_attack_payment_costs,
     source_controls_planeswalker,
     offered_attack_declaration_costs,
-    pay_attack_declaration_costs,
+    LockedDeclarationPayment, pay_locked_declaration,
 )
 from .cast_event_type_model import physical_card_event_context
 from .rules.event_subscriptions import LAND_PLAY_EVENT
@@ -389,7 +387,7 @@ from .state_based_execution import (
     commit_game_win,
     prepare_state_based_pass,
     invalidate_state_based_object_candidates, state_based_object_candidates, state_based_object_read_scope,
-    commit_state_based_principal_changes,
+    synchronize_principal_state, commit_principal_pass,
     commit_state_based_counter_removals,
     commit_state_based_zone_and_attachment_changes,
     prepare_state_based_execution,
@@ -569,20 +567,29 @@ class CommanderEngine(
         player_names: Mapping[str, str] | None = None,
         config: GameConfig | None = None,
         semantics: SemanticRegistry | None = None,
+        decision=None,
+        operations=(),
     ) -> "CommanderEngine":
         state = initial_commander_state(
             card_db,
             decks,
             first_player=first_player,
             player_names=player_names,
-            config=config, semantics=semantics,
+            config=config, semantics=semantics, decision=decision, operations=operations,
         )
-        engine = cls(card_db, state, semantics)
+        return cls._open_initialized_game(card_db, state, semantics, "Commander")
+
+    @classmethod
+    def _open_initialized_game(cls, card_db, state: GameState, semantics, label: str, **engine_options):
+        """Publish validated setup to the same opening and mulligan sequence."""
+        from .opening_hand_model import OpeningOrder
+        starters = OpeningOrder.read(state).blocks[0]
+        engine = cls(card_db, state, semantics, **engine_options)
         engine._log(
             None,
             "game.created",
-            f"Created {len(state.turn_order)}-player Commander game; "
-            f"{state.turn_order[0]} starts.",
+            f"Created {len(state.turn_order)}-player {label} game; "
+            + (f"{starters[0]} starts." if len(starters) == 1 else f"{' and '.join(starters)} to start."),
             {
                 "decks": state.deck_names,
                 "turn_order": state.turn_order,
@@ -598,16 +605,21 @@ class CommanderEngine(
             if sheets is not None:
                 names = {key: [NAME_STICKER_SHEETS[sheet][0] for sheet in sheets[key]]
                          for key in ("registered", "chosen")}
+                if sheets["schema_version"] == 1:
+                    engine._log(seat, "sticker.registered", f"{seat} revealed all sticker sheets.",
+                                {"registered": names["registered"]}, importance=2)
                 engine._log(seat, "sticker.sheets", f"{seat} revealed their sticker sheets.", names, importance=2)
-        for seat in state.turn_order:
-            engine.draw(
-                seat,
-                state.config.opening_hand_size,
-                reason="opening hand",
-                private=True,
-            )
-        engine._issue_mulligan_declaration()
+        engine._deal_opening_hands()
         return engine
+
+    def _opening_hand_size(self, seat: str) -> int:
+        from .opening_hand_model import starting_size
+        return starting_size(self.state, seat)
+
+    def _deal_opening_hands(self) -> None:
+        for seat in self.state.turn_order:
+            self.draw(seat, self._opening_hand_size(seat), reason="opening hand", private=True)
+        self._issue_mulligan_declaration()
 
     @classmethod
     def load(
@@ -624,6 +636,7 @@ class CommanderEngine(
     @contextmanager
     def transaction(self) -> Iterator[None]:
         snapshot = None
+        private_setup = getattr(self, "main_action_setup", None)
         try:
             with self.state.rollback_snapshot() as snapshot:
                 yield
@@ -632,6 +645,12 @@ class CommanderEngine(
             if snapshot is not None:
                 self.state = snapshot
                 self.permissions = CapabilityManager(self.state)
+                # The immutable supplemental binding is deliberately outside
+                # public GameState. Roll it back with its physical objects.
+                if private_setup is None:
+                    self.__dict__.pop("main_action_setup", None)
+                else:
+                    self.main_action_setup = private_setup
             raise
 
     # ------------------------------------------------------------------
@@ -1038,7 +1057,7 @@ class CommanderEngine(
         if not active:
             raise GameRuleError("No active players remain")
         if seat not in self.state.turn_order:
-            return active[0]
+            raise GameRuleError("Unknown turn order anchor")
         index = self.state.turn_order.index(seat)
         for offset in range(1, len(self.state.turn_order) + 1):
             candidate = self.state.turn_order[(index + offset) % len(self.state.turn_order)]
@@ -1477,19 +1496,8 @@ class CommanderEngine(
         one APNAP/order batch so neither source kind can preempt the draw.
         """
 
-        context = {
-            "phase": self.state.phase,
-            "step": self.state.step,
-            "player": active,
-        }
-        trigger_batch = collect_trigger_items(
-            self,
-            "step.begin",
-            context,
-        )
         if self._semantic_pause_annotation() is not None:
             return
-        enqueue_trigger_batch(self, trigger_batch)
         if self._stabilize():
             return
         self._grant_priority(active)
@@ -1505,6 +1513,8 @@ class CommanderEngine(
         action: str,
         payload: Mapping[str, Any] | None = None,
     ) -> ActionResult:
+        if self.state.game_over:
+            raise PermissionDenied("Game has ended")
         payload_dict = dict(payload or {})
         start_event = self.state.event_sequence
         repeat_owns_rollback = observed_repeat_owns_rollback(self)
@@ -1516,6 +1526,16 @@ class CommanderEngine(
                 payload=payload_dict,
             )
             self.state.revision += 1
+            # A prior private response may make the union illegal. An
+            # unanswered teammate can reopen the batch without exposing it.
+            pending = authorized.decision
+            if (pending.kind in {"combat.attackers", "combat.blockers"}
+                    and pending.simultaneous and pending.responses
+                    and payload_dict == {"restart_team_declaration": True}
+                    and self._combat_sides().shared):
+                pending.responses.clear()
+                self.permissions.reissue_pending()
+                return ActionResult(True, "Reopened team declaration", [])
             self.permissions.record_response(authorized)
             actor = authorized.capability.actor
             self._log(
@@ -1548,6 +1568,10 @@ class CommanderEngine(
             return ActionResult(False, str(exc), [], state_changed=False, warnings=["State was rolled back."])
 
     def _dispatch_completed_decision(self, decision: Any) -> None:
+        if decision.kind == "trigger.nominate":
+            from .trigger_targeting import complete_exchange_nomination
+            complete_exchange_nomination(self, decision)
+            return
         from .decision_completion import dispatch_completed_decision
         dispatch_completed_decision(self,decision)
 
@@ -1636,12 +1660,15 @@ class CommanderEngine(
             "free_mulligans": free,
             "signals": self._opening_hand_signals(seat),
             "if_mulligan": {
-                "draw": self.state.config.opening_hand_size,
+                "draw": self._opening_hand_size(seat),
                 "bottom": next_penalty,
-                "resulting_hand_size": self.state.config.opening_hand_size - next_penalty,
+                "resulting_hand_size": self._opening_hand_size(seat) - next_penalty,
             },
-            "decision_policy": mulligan_policy(self.state.config, after_free, next_penalty),
+            "decision_policy": mulligan_policy(self.state.config, after_free, next_penalty, self._opening_hand_size(seat)),
         }
+
+    def _mulligan_limit_reached(self, seat: str) -> bool:
+        return self.state.players[seat].mulligan_penalty >= self._opening_hand_size(seat)
 
     def _issue_mulligan_declaration(
         self,
@@ -1659,7 +1686,8 @@ class CommanderEngine(
         """
 
         if actors is None:
-            actors = [seat for seat in self.state.turn_order if not self.state.players[seat].kept_hand]
+            from .opening_hand_model import OpeningOrder
+            actors = [seat for seat in OpeningOrder.read(self.state).seats if not self.state.players[seat].kept_hand]
             if not actors:
                 self._start_game()
                 return
@@ -1683,8 +1711,7 @@ class CommanderEngine(
 
         seat = actor_list[index]
         actions = ["keep", "mulligan"]
-        if (self.state.config.mulligan_bottom_on_keep_version
-                and self.state.players[seat].mulligan_penalty >= self.state.config.opening_hand_size):
+        if self._mulligan_limit_reached(seat):
             actions = ["keep"]
         continuation = {
             "round": round_no,
@@ -1749,6 +1776,10 @@ class CommanderEngine(
                 importance=1,
             )
         elif action == "mulligan":
+            # Legacy prompts are part of recorded command hashes. Enforce CR 103.5
+            # here too, before another seat can be asked or a redraw committed.
+            if self._mulligan_limit_reached(seat):
+                raise GameRuleError("No further mulligans are permitted at zero cards")
             free = self.state.config.effective_free_mulligans(len(self.seats))
             signals = self._opening_hand_signals(seat)
             if (
@@ -1793,13 +1824,14 @@ class CommanderEngine(
             self.shuffle_library(seat, reason="mulligan")
             player.mulligans_taken += 1
             player.mulligan_penalty = max(0, player.mulligans_taken - free)
-            self.draw(seat, self.state.config.opening_hand_size, reason="mulligan", private=True)
+            draw_count = self._opening_hand_size(seat)
+            self.draw(seat, draw_count, reason="mulligan", private=True)
             bottom_now = player.mulligan_penalty and not self.state.config.mulligan_bottom_on_keep_version
             player.mulligan_status = "bottoming" if bottom_now else "pending"
             self._log(
                 seat,
                 "mulligan.redraw",
-                f"{seat} redrew seven; penalty is {player.mulligan_penalty} bottom card(s).",
+                f"{seat} redrew {'seven' if draw_count == 7 else draw_count}; penalty is {player.mulligan_penalty} bottom card(s).",
                 {"mulligans": player.mulligans_taken, "bottom": player.mulligan_penalty},
                 importance=2,
                 changed_players=[seat],
@@ -1861,6 +1893,14 @@ class CommanderEngine(
     def schedule_extra_turn(self, seat: str, *, source: str | None = None) -> TurnEntry:
         return self.turn_steps.schedule_extra_turn(seat, source=source)
 
+    def schedule_extra_turns(
+        self, seats: Sequence[str], *, source: str | None = None,
+        after_turn_id: str | None = None,
+    ) -> tuple[TurnEntry, ...]:
+        return self.turn_steps.schedule_extra_turns(
+            seats, source=source, after_turn_id=after_turn_id,
+        )
+
     def _next_normal_player(self) -> str:
         return self.turn_steps.next_normal_player()
 
@@ -1907,14 +1947,14 @@ class CommanderEngine(
                 changed_objects=changed,
             )
 
-    def _clear_mana(self, *, reason: str) -> None:
+    def _clear_mana(self, *, reason: str, ending_combat: bool = False) -> None:
         from .rules.step_mana_retention import current_mana_retention
 
         retention, converting = current_mana_retention(self)
         for seat, player in self.state.players.items():
             clear_mana_undo_stack(player.stats)
             lost = clear_step_mana(
-                player, phase=self.state.phase, step=self.state.step, convert_loss=seat in converting,
+                player, phase=self.state.phase, step="end_combat" if ending_combat else self.state.step, convert_loss=seat in converting,
                 preserve_colors=retention.get(seat, ()), turn_sequence=self.state.turn_sequence,
             )
             if lost:
@@ -1965,6 +2005,7 @@ class CommanderEngine(
                 self,
                 "step.begin",
                 {"phase": phase, "step": step, "player": active},
+                held_triggers=waiting_at_priority,
             )
             enqueue_trigger_batch(self, cleanup_triggers)
             hand = self.state.players[active].zones["hand"]
@@ -1995,20 +2036,22 @@ class CommanderEngine(
             self._finish_cleanup()
             return
 
-        if step in {"beginning_combat", "end_step", "end_combat"}:
-            # None of these supported-profile boundaries has a turn-based
-            # choice. Collect both permanent-based and delayed beginning-of-
-            # step triggers before granting priority. A delayed trigger must
-            # not cause semantic event dispatch to be skipped.
-            context = {
-                "phase": phase,
-                "step": step,
-                "player": active,
-            }
+        if step in {"upkeep", "beginning_combat", "end_step", "end_combat"}:
+            # CR 502.4, 503.1a. A skipped boundary may carry untap occurrences
+            # into a later phase. Discover all new occurrences before ordering.
+            context = (
+                control_history.upkeep_trigger_context(self.state, phase, step, active)
+                if step == "upkeep"
+                else {"phase": phase, "step": step, "player": active}
+            )
             if step == "end_step" and self.state.additional_end_steps is not None:
                 from .additional_end_step_model import END_STEP_INSTANCE_FIELD
 
                 context[END_STEP_INSTANCE_FIELD] = self.state.additional_end_steps.current.to_dict()
+            if step == "beginning_combat" and active in self.active_seats:
+                sides = self._combat_sides()
+                if sides.shared or getattr(self.state.config, "multiplayer", None) is not None:
+                    context["combat_sides"] = sides.snapshot()
             queue = self.state.main_phase_extra_combats
             if step == "beginning_combat" and queue is not None and queue.combat_grant is not None:
                 from .extra_combat_model import MAIN_PHASE_COMBAT_GRANT_FIELD
@@ -2018,8 +2061,10 @@ class CommanderEngine(
                 self,
                 "step.begin",
                 context,
+                held_triggers=waiting_at_priority,
             )
-            if step == "end_step" and self.state.monarch == active:
+            from .turn_priority_model import priority_members
+            if step == "end_step" and self.state.monarch in priority_members(self.state, active):
                 monarch = str(self.state.monarch)
                 waiting_triggers.append(
                     self._monarch_trigger(
@@ -2038,7 +2083,7 @@ class CommanderEngine(
                             "event": "step.begin",
                             "phase": phase,
                             "step": step,
-                            "player": active,
+                            "player": monarch,
                             "monarch_at_trigger": monarch,
                             "inherent_rule": "CR 725.2a",
                         },
@@ -2048,26 +2093,18 @@ class CommanderEngine(
             self._grant_priority(active)
             return
 
-        if step == "upkeep":
-            # All abilities that triggered since the last priority window,
-            # including during untap, form one APNAP/controller-order batch.
-            # A delayed trigger must not suppress permanent-based upkeep
-            # triggers, and trigger time within the no-priority interval must
-            # not determine stack order.
-            context = control_history.upkeep_trigger_context(
-                self.state, phase, step, active
-            )
-            waiting_triggers = collect_trigger_items(
-                self,
-                "step.begin",
-                context,
-                held_triggers=held_triggers,
-            )
-            enqueue_trigger_batch(self, waiting_triggers)
-            self._grant_priority(active)
-            return
-
         if step == "draw":
+            # Draw choices can suspend and reload. Retain these occurrences
+            # in the existing pending batch, with no placement or priority
+            # until _complete_draw_step_entry stabilizes. Snapshot watchers
+            # now, before the draw can change their characteristics or zone.
+            occurrences = collect_trigger_items(
+                self, "step.begin", {"phase": phase, "step": step, "player": active},
+                held_triggers=waiting_at_priority,
+            )
+            if self._semantic_pause_annotation() is not None:
+                return
+            enqueue_trigger_batch(self, occurrences)
             self.turn_steps.enter_draw_step(active)
             return
 
@@ -2134,6 +2171,9 @@ class CommanderEngine(
     ) -> bool:
         """Clear one object's represented CR 506.4 combat relationships."""
 
+        previous = (block_triggers.live_counterparts(self.state.combat)
+                    if self.state.combat.blockers and not getattr(self, "_combat_removal_batch", False)
+                    else None)
         removal = remove_combat_relationships(
             self.state.combat,
             card.object_id,
@@ -2161,12 +2201,32 @@ class CommanderEngine(
             changed_objects=[card.object_id],
             changed_players=[card.controller],
         )
+        if previous is not None:
+            block_triggers.dispatch_count_changes(self, previous)
         return True
 
     @characteristic_read_method
     def _remove_invalid_combat_objects(self) -> bool:
         """Remove represented combatants invalidated by CR 506.4 state."""
 
+        if not self.state.combat.blockers:
+            return CommanderEngine._remove_invalid_combat_batch(self)
+        previous = block_triggers.live_counterparts(self.state.combat)
+        outer = getattr(self, "_combat_removal_batch", False)
+        self._combat_removal_batch = True
+        try:
+            changed = CommanderEngine._remove_invalid_combat_batch(self)
+        finally:
+            if outer:
+                self._combat_removal_batch = True
+            else:
+                del self._combat_removal_batch
+        if changed and not outer and previous.neighbors:
+            with release_characteristic_reads(self):
+                block_triggers.dispatch_count_changes(self, previous)
+        return changed
+
+    def _remove_invalid_combat_batch(self) -> bool:
         candidates: list[CardInstance] = []
         candidate_ids: set[str] = set()
         for object_id in self.state.combat.attackers:
@@ -2180,7 +2240,9 @@ class CommanderEngine(
                 candidates.append(card)
                 candidate_ids.add(object_id)
 
-        changed = False
+        from .rules.team_combat import TeamCombat
+        from .combat_relationship_state import stabilize_attack_recipients
+        changed = stabilize_attack_recipients(self)
         for card in candidates:
             card_types, _, _ = self._effective_type_parts(card)
             invalid_reason: str | None = None
@@ -2194,7 +2256,7 @@ class CommanderEngine(
                 invalid_reason = "became a Battle"
             elif (
                 card.object_id in self.state.combat.attackers
-                and card.controller != self.state.active_player
+                and card.controller not in TeamCombat.read(self).attacking
             ):
                 invalid_reason = "attacker control changed"
             if invalid_reason is not None:
@@ -2388,9 +2450,12 @@ class CommanderEngine(
     # ------------------------------------------------------------------
     # Mana, land plays, spells, and abilities
     # ------------------------------------------------------------------
+    def _registered_commander_identity(self, seat: str) -> frozenset[str] | None:
+        from .designated_construction import registered_identity
+        return registered_identity(self.state, self.card_db, seat)
+
     def _commander_identity(self, seat: str) -> set[str]:
-        return set(commander_identity(self.card_db.by_oracle_id(oracle_id)
-                                      for oracle_id in self.state.commander_oracle_ids[seat]))
+        return set(self._registered_commander_identity(seat) or ())
 
     @staticmethod
     def _mana_restriction_allows(
@@ -2454,7 +2519,8 @@ class CommanderEngine(
             unavailable_for_reply=unavailable_for_reply)
 
     def _check_priority(self, seat: str) -> None:
-        if self.state.priority_player != seat:
+        from .turn_priority_model import priority_members
+        if seat not in priority_members(self.state, self.state.priority_player):
             raise GameRuleError(f"{seat} does not have priority")
 
     def _is_main_phase(self) -> bool:
@@ -2466,7 +2532,8 @@ class CommanderEngine(
         }
 
     def _sorcery_timing(self, seat: str) -> None:
-        if seat != self.state.active_player:
+        from .turn_priority_model import priority_members
+        if seat not in priority_members(self.state, self.state.active_player):
             raise GameRuleError("Sorcery-speed action requires the active player")
         if not self._is_main_phase():
             raise GameRuleError("Sorcery-speed action requires a main phase")
@@ -2511,18 +2578,28 @@ class CommanderEngine(
     def _land_play_faces(record: CardRecord) -> list[dict[str, Any] | None]:
         """Return the faces a player may choose for an ordinary land play."""
 
+        def playable(face):
+            # CR 604.6. Only an unconditional standalone self restriction
+            # on the prospective face applies to this attempted play.
+            name = face.get("name") if face else getattr(record, "name", None)
+            text = face.get("oracle_text") if face else getattr(record, "oracle_text", "")
+            forbidden = {"You can't play this card.", "You can't play this land."}
+            if name:
+                forbidden.add(f"You can't play {name}.")
+            return forbidden.isdisjoint(str(text or "").splitlines())
+
         if record.layout == "modal_dfc" and record.faces:
             return [
                 dict(face)
                 for face in record.faces
-                if "land" in str(face.get("type_line") or "").casefold()
+                if "land" in str(face.get("type_line") or "").casefold() and playable(face)
             ]
         if record.faces:
             front = dict(record.faces[0])
-            if "land" in str(front.get("type_line") or "").casefold():
+            if "land" in str(front.get("type_line") or "").casefold() and playable(front):
                 return [front]
             return []
-        return [None] if record.is_land else []
+        return [None] if record.is_land and playable(None) else []
 
     def _land_entry_life_amount(
         self,
@@ -2541,6 +2618,12 @@ class CommanderEngine(
             raise GameRuleError(str(exc)) from exc
 
     def _play_land(self, seat: str, response: Mapping[str, Any], *, resolving=None) -> None:
+        from .object_query import ObjectQueryError, require_attempting_player
+
+        try:
+            seat = require_attempting_player(seat, self.state)
+        except ObjectQueryError as exc:
+            raise GameRuleError("Invalid land player") from exc
         if resolving is None:
             self._check_priority(seat)
             timing = land_play_timing_window(self.state, seat)
@@ -2557,6 +2640,8 @@ class CommanderEngine(
             zones={raw_from},
             owned_only=False,
         )
+        from .object_query import contextual_you
+        seat = contextual_you(card, attempting_player=seat)
         record = self.card_record(card)
         if not record:
             raise GameRuleError(f"{card.printed_name} is not a land")
@@ -2654,11 +2739,7 @@ class CommanderEngine(
         # special action.  Without this boundary, an enters trigger created by
         # a land play could remain queued while the player cast another spell
         # or even advanced to the next step.
-        self.state.priority_player = None
-        self.state.priority_passes = []
-        if self._stabilize():
-            return
-        self.turn_priority.retain_priority_after_action(seat)
+        self.turn_priority.complete_special_action(seat)
 
     def _select_cast_face(self, record: CardRecord, face_name: str | None) -> dict[str, Any] | None:
         if not record.faces:
@@ -2796,10 +2877,8 @@ class CommanderEngine(
                     raise GameRuleError("The same object cannot pay the same activation cost twice")
                 if choice.another and card.object_id == source.object_id:
                     raise GameRuleError("An 'another' cost cannot use the ability source")
-                if choice.card_type:
-                    type_line = str(read_characteristic_field(self, card, "type_line") or "").casefold()
-                    if choice.card_type not in type_line:
-                        raise GameRuleError(f"{card.ref} is not a {choice.card_type}")
+                # activation_choice_candidates already checked the effective
+                # type and zone for this exact reference before resolution.
                 used.append(card.object_id)
                 typed_cost = choice.fixed_zone_change_cost()
                 destination = (
@@ -3062,20 +3141,19 @@ class CommanderEngine(
         }
 
     def _controls_commander(self, seat: str) -> bool:
-        return any(
-            self.state.cards[object_id].controller == seat
-            and self.state.cards[object_id].is_commander
-            for object_id in self.state.players[seat].zones["battlefield"]
-        )
+        from .commander import current_commander_objects
+
+        return any(current_commander_objects(self.state, None, controller=seat))
 
     def _alternate_cost_condition_met(
         self,
         seat: str,
         condition: Mapping[str, Any],
     ) -> bool:
-        if condition.get("not_your_turn") and self.state.active_player == seat:
+        from .turn_priority_model import priority_members
+        if condition.get("not_your_turn") and seat in priority_members(self.state, self.state.active_player):
             return False
-        if condition.get("your_turn") and self.state.active_player != seat:
+        if condition.get("your_turn") and seat not in priority_members(self.state, self.state.active_player):
             return False
         if condition.get("control_commander") and not self._controls_commander(
             seat
@@ -3157,6 +3235,12 @@ class CommanderEngine(
         cost_version = getattr(self.state, PRINTED_MANA_COST_VERSION_FIELD, None)
         if cost_version is not None and not mana_cost.strip():
             return [], False
+        if cost_version == PHYREXIAN_MANA_COST_VERSION:
+            from .printed_mana_cost_model import PrintedSymbol
+            try:
+                PrintedSymbol.parse_cost(mana_cost)
+            except ValueError:
+                return [], False
         symbols = parse_mana_symbols(mana_cost)
         if cost_version == PHYREXIAN_MANA_COST_VERSION and any(symbol.endswith("/P") for symbol in symbols):
             has_x = "X" in symbols
@@ -3377,6 +3461,20 @@ class CommanderEngine(
         from .rules.state_triggers import observe_public_state_triggers
         from .state_trigger_model import STATE_TRIGGER_EVENT
 
+        from .player_result_events import (
+            FIRST_LIFE_GAIN_EVENT, FIRST_OWN_TURN_LIFE_LOSS_EVENT, LIFE_LOSS_EVENT,
+        )
+        from .rules.event_subscriptions import DRAW_EXCEPT_FIRST_OWN_STEP_EVENT
+        if event in {"card.drawn", "card.second_draw", DRAW_EXCEPT_FIRST_OWN_STEP_EVENT,
+                     "life.gained", FIRST_LIFE_GAIN_EVENT, LIFE_LOSS_EVENT,
+                     FIRST_OWN_TURN_LIFE_LOSS_EVENT}:
+            from .rules.influence import trigger_observers
+            from .rules.influence_snapshot import influence_snapshot
+
+            if influence_snapshot(self.state) is not None:
+                roster = self._semantic_event_sources() if sources is None else sources
+                sources = trigger_observers(self, roster, context["player"], source_zones=source_zones)
+
         def discover(*, shared_reads=False):
             return dispatch_semantic_event(
                 self, event, context, sources=sources, source_zones=source_zones,
@@ -3384,7 +3482,6 @@ class CommanderEngine(
                 target_announcement_subtypes=target_announcement_subtypes, shared_reads=shared_reads,
             )
 
-        from .rules.event_subscriptions import DRAW_EXCEPT_FIRST_OWN_STEP_EVENT
         if event not in {"card.drawn", "card.second_draw", DRAW_EXCEPT_FIRST_OWN_STEP_EVENT}:
             with characteristic_read_frame(self):
                 triggered = discover(shared_reads=True)
@@ -3496,6 +3593,9 @@ class CommanderEngine(
                 self._begin_fetch_search(item)
                 return
             self._resolve_fetch_land(item)
+            return
+        if item.semantic_key == "planechase.planeswalk":
+            self._begin_resolve_item(item, (), None)
             return
         if item.semantic_key == "builtin:sacrifice-source":
             self._begin_resolve_item(
@@ -3836,6 +3936,11 @@ class CommanderEngine(
     ) -> StackItem:
         """Create a stack copy with inherited choices and no new payment."""
 
+        from .trigger_processing import validate_delayed_receipt
+        # Ability copies have no backing card to validate their controller.
+        # Check both forms before consuming even the stack reference.
+        self._require_seat(controller, in_game=True)
+        validate_delayed_receipt(self.state, target)
         ref = self._next_ref("S")
         original_card = self.state.cards.get(target.card_object_id or "")
         original_data = (
@@ -3972,7 +4077,17 @@ class CommanderEngine(
             raise GameRuleError(
                 "Only the top object of the stack can begin resolving"
             )
+        from .stack_resolution import require_live_resolution_item
+        require_live_resolution_item(self, item)
         if not self._revalidate_resolution_targets(item):
+            return
+        if item.semantic_key == "planechase.planeswalk":
+            if getattr(self.state, "planar_table", None) is None:
+                raise GameRuleError("Planeswalking requires a planar table")
+            from .stack_resolution import dispatch_resolution_completed
+
+            self.state.planar_table.commit_walk(self, item)
+            dispatch_resolution_completed(self, item)
             return
         from .spell_resolution_names import begin_spell_resolution_names
         begin_spell_resolution_names(self, item)
@@ -4011,6 +4126,8 @@ class CommanderEngine(
         frame: Mapping[str, Any],
         item: StackItem,
     ) -> None:
+        if frame.get("controller") != item.controller:
+            raise GameRuleError("Semantic continuation controller changed")
         if str(frame.get("stack_object") or "") != item.ref:
             raise GameRuleError("Semantic continuation stack object changed")
         if str(frame.get("semantic_program_id") or "") != str(
@@ -4037,9 +4154,8 @@ class CommanderEngine(
             str | Mapping[str, Any]
         ] = (),
     ) -> None:
-        item = next((candidate for candidate in self.state.stack if candidate.ref == stack_ref), None)
-        if item is None:
-            raise GameRuleError(f"Stack object {stack_ref} no longer exists")
+        from .stack_resolution import live_resolution_item
+        item = live_resolution_item(self, stack_ref)
         item.context["currently_resolving"] = True
         index = 0
         while index < len(effects):
@@ -4110,6 +4226,13 @@ class CommanderEngine(
                     )
                     return
                 if not apply_effect_with_replacement_choice(self, item, effect, replacement_frame, plan=typed_plan):
+                    # Departure can remove the resolving object itself. There
+                    # is then no terminal move to reopen the priority window.
+                    if (effect.get("op") == "simultaneous_result"
+                            and not self.state.game_over and item not in self.state.stack
+                            and self.state.pending_decision is None
+                            and self._semantic_pause_annotation() is None):
+                        self._grant_priority(self.state.active_player)
                     return
                 index += 1
                 continue
@@ -5087,15 +5210,34 @@ class CommanderEngine(
             (),
         )
 
-    def _selected_declaration_mana(
-        self,
-        costs: Sequence[DeclarationCost],
-        declaration: Mapping[str, str],
-        *,
-        payer: str,
-    ) -> tuple[dict[str, int], tuple[DeclarationCost, ...]]:
-        requirements, selected, _, _ = lock_declaration_payment(costs, declaration, payer=payer)
-        return requirements, selected
+    def _combat_sides(self):
+        from .rules.team_combat import TeamCombat
+        return TeamCombat.read(self)
+
+    def _combat_targets(self, seat, sides):
+        from .rules.next_turn_attack_restrictions import attack_declaration_targets
+
+        walkers = self._attackable_planeswalkers(seat)
+        battles = self._attackable_battles(seat)
+        if sides.shared or getattr(self.state.config, "multiplayer", None) is not None:
+            walkers = [row for row in walkers if row["controller"] in sides.defending]
+            battles = [row for row in battles if row["protector"] in sides.defending]
+        targets = attack_declaration_targets(self, seat, walkers, battles)
+        return walkers, battles, [ref for ref in targets
+                                  if ref not in self.state.players or ref in sides.defending]
+
+    def _current_attack_requirements(self, card):
+        return typed_attacker_requirements(
+            self, card, active_seats=self.active_seats, error_type=GameRuleError,
+            goading_players=active_goading_players(self, card),
+        )
+
+    def _required_attackers(self, sides):
+        """CR 506.7. Snapshot effects after payment, independent of legality."""
+        from .combat_relationship_state import eligible_combat_role
+
+        return sorted(card.ref for _, card in sides.controllers(self, sides.attacking)
+                      if eligible_combat_role(self, card) and self._current_attack_requirements(card))
 
     @characteristic_read_method
     def _attack_declaration_components(
@@ -5106,34 +5248,23 @@ class CommanderEngine(
         tuple[DeclarationCost, ...],
         tuple[tuple[CardInstance, str, str], ...],
     ]:
-        from .rules.next_turn_attack_restrictions import attack_declaration_targets
         from .rules.counter_bound_attack import counter_bound_attack_options
 
-        planeswalkers = self._attackable_planeswalkers(active)
-        defenders = attack_declaration_targets(self, active, planeswalkers, self._attackable_battles(active))
+        sides = self._combat_sides()
+        seats = sides.attacking if sides.shared else (active,)
+        targets = {seat: self._combat_targets(seat, sides) for seat in seats}
         domains: dict[str, tuple[str, ...]] = {}
         requirements: list[DeclarationRequirement] = []
-        for object_id in self.state.players[active].zones["battlefield"]:
-            card = self.state.cards[object_id]
-            if self._attack_declaration_error(card, active) is not None:
+        for seat, card in sides.controllers(self, seats):
+            if self._attack_declaration_error(card, seat) is not None:
                 continue
+            planeswalkers, _, defenders = targets[seat]
             domains[card.ref] = counter_bound_attack_options(self.state, card, defenders, planeswalkers)
-            requirements.extend(
-                typed_attacker_requirements(
-                    self,
-                    card,
-                    active_seats=self.active_seats,
-                    error_type=GameRuleError,
-                    goading_players=active_goading_players(self, card),
-                )
-            )
+            requirements.extend(self._current_attack_requirements(card))
         domains, restrictions, restriction_gaps = (
             self._declaration_restrictions("attack", domains)
         )
-        costs, cost_gaps = self._attack_declaration_costs(
-            active,
-            domains,
-        )
+        costs, cost_gaps = sides.costs(self, seats, domains, self._attack_declaration_costs)
         problem = DeclarationProblem(
             domains=domains,
             requirements=tuple(requirements),
@@ -5171,19 +5302,15 @@ class CommanderEngine(
         tuple[tuple[CardInstance, str, str], ...],
         tuple[menace.MenaceBlockRestriction, ...],
     ]:
+        sides = self._combat_sides()
+        eligible = sides.blockable_attackers(self, defender)
         attacker_cards = [
-            card
-            for card in self._current_attacker_cards()
-            if self._defending_player_for_attacker(
-                card.object_id,
-                self.state.combat.attackers[card.object_id],
-            )
-            == defender
+            card for card in self._current_attacker_cards() if card.object_id in eligible
         ]
         domains: dict[str, tuple[str, ...]] = {}
         blockers_by_ref: dict[str, CardInstance] = {}
-        for object_id in self.state.players[defender].zones["battlefield"]:
-            blocker = self.state.cards[object_id]
+        seats = sides.defense(defender)
+        for seat, blocker in sides.controllers(self, seats):
             blocker_types, _, _ = self._type_parts(
                 str(
                     read_characteristic_field(self, blocker, "type_line")
@@ -5191,8 +5318,7 @@ class CommanderEngine(
                 )
             )
             if (
-                blocker.controller != defender
-                or not blocker_tap_allows_block(self,blocker)
+                not blocker_tap_allows_block(self,blocker)
                 or blocker.phased_out
                 or "creature" not in blocker_types
                 or "battle" in blocker_types
@@ -5242,10 +5368,7 @@ class CommanderEngine(
             self._declaration_restrictions("block", domains)
         )
         restrictions.extend(static_restrictions)
-        costs, cost_gaps = self._block_declaration_costs(
-            defender,
-            domains,
-        )
+        costs, cost_gaps = sides.costs(self, seats, domains, self._block_declaration_costs)
         from .rules.block_capacity import current_block_capacity
         problem = DeclarationProblem(
             domains=domains,
@@ -5293,47 +5416,37 @@ class CommanderEngine(
             self._advance_step()
             return
         from .rules.banding import banding_offer
-        from .rules.next_turn_attack_restrictions import attack_declaration_targets
-
+        sides = self._combat_sides()
+        offers = {}
         with characteristic_read_frame(self):
             problem, costs, unresolved = self._attack_declaration_components(active)
-            candidates = []
             if not unresolved and problem.domains:
-                cards = {card.ref: card for card in (
-                    self.state.cards[oid] for oid in self.state.players[active].zones["battlefield"]
-                )}
-                candidates = [
-                    {
-                        "id": ref,
-                        "name": self.display_name(card.object_id),
-                        "sick": haste.is_summoning_sick(self, card),
-                        "haste": haste.has_effective_haste(self, card),
+                for seat in sides.attacking:
+                    cards = {card.ref: card for _, card in sides.controllers(self, (seat,))}
+                    candidates = [
+                        {"id": ref, "name": self.display_name(card.object_id),
+                         "sick": haste.is_summoning_sick(self, card),
+                         "haste": haste.has_effective_haste(self, card)}
+                        for ref in problem.domains if (card := cards.get(ref)) is not None
+                    ]
+                    planeswalkers, battles, defenders = self._combat_targets(seat, sides)
+                    defender_refs = set(defenders)
+                    attack_banding = banding_offer(self, candidates)
+                    own_costs = tuple(cost for cost in costs if cost.payer == seat)
+                    offers[seat] = {
+                        "candidates": candidates,
+                        **({"banding": attack_banding} if attack_banding else {}),
+                        **({"enlist": rows} if (rows := enlist_offer_rows(self, seat, candidates)) else {}),
+                        **({"exert": rows} if (rows := exert_offer_rows(self, seat, candidates)) else {}),
+                        "defenders": defenders,
+                        "planeswalker_defenders": [row for row in planeswalkers if row["id"] in defender_refs],
+                        "battle_defenders": [row for row in battles if row["id"] in defender_refs],
+                        "declaration_constraints": problem.projection(),
+                        "declaration_costs": offered_attack_declaration_costs(self, seat, own_costs),
+                        "payment": {"default": "auto", "manual_fields": ["mana", "payment"],
+                                    "spend_context": "combat_declaration"},
+                        **({"restart_team_declaration": True} if len(sides.attacking) > 1 else {}),
                     }
-                    for ref in problem.domains
-                    if (card := cards.get(ref)) is not None
-                ]
-            if candidates:
-                planeswalkers = self._attackable_planeswalkers(active)
-                battles = self._attackable_battles(active)
-                defenders = attack_declaration_targets(self, active, planeswalkers, battles)
-                defender_refs = set(defenders)
-                attack_banding = banding_offer(self, candidates)
-                offer = {
-                    "candidates": candidates,
-                    **({"banding": attack_banding} if attack_banding else {}),
-                    **({"enlist": rows} if (rows := enlist_offer_rows(self, active, candidates)) else {}),
-                    **({"exert": rows} if (rows := exert_offer_rows(self, active, candidates)) else {}),
-                    "defenders": defenders,
-                    "planeswalker_defenders": [row for row in planeswalkers if row["id"] in defender_refs],
-                    "battle_defenders": [row for row in battles if row["id"] in defender_refs],
-                    "declaration_constraints": problem.projection(),
-                    "declaration_costs": offered_attack_declaration_costs(self, active, costs),
-                    "payment": {
-                        "default": "auto",
-                        "manual_fields": ["mana", "payment"],
-                        "spend_context": "combat_declaration",
-                    },
-                }
         if unresolved:
             source, line, category = unresolved[0]
             self._pause_for_unsupported_semantic(
@@ -5341,21 +5454,18 @@ class CommanderEngine(
                 source=source,
             )
             return
-        if not candidates:
-            self.state.combat.attackers_declared = True
-            self.state.combat.defending_players = [
-                seat
-                for seat in self.active_seats
-                if seat != active
-            ]
+        if not offers:
+            self._finish_attack_declaration(sides, (), {}, self._required_attackers(sides))
             self._grant_priority(active)
             return
         self.permissions.issue(
             kind="combat.attackers",
             role="pilot",
-            actors=[active],
+            actors=list(offers),
+            simultaneous=len(offers) > 1,
             allowed_actions=["attack"],
-            payload_by_actor={active: offer},
+            payload_by_actor=offers,
+            continuation={"combat_sides": sides.snapshot()} if sides.shared else None,
         )
 
     def _attackable_planeswalkers(
@@ -5377,14 +5487,14 @@ class CommanderEngine(
                     or ""
                 )
             )
-            if "planeswalker" not in card_types:
+            if "planeswalker" not in card_types or "battle" in card_types:
                 continue
             planeswalkers.append(
                 {
                     "id": card.ref,
                     "name": self.display_name(card.object_id),
                     "controller": card.controller,
-                    "loyalty": int(card.counters.get("loyalty", 0)),
+                    "loyalty": int(read_characteristic_field(self, card, "loyalty")),
                 }
             )
         return sorted(planeswalkers, key=lambda value: value["id"])
@@ -5413,124 +5523,90 @@ class CommanderEngine(
                     "name": self.display_name(card.object_id),
                     "controller": card.controller,
                     "protector": card.battle_protector,
-                    "defense": int(
-                        card.counters.get("defense", 0)
-                    ),
+                    "defense": int(read_characteristic_field(self, card, "defense")),
                 }
             )
         return sorted(battles, key=lambda value: value["id"])
 
-    def _battle_for_attack_target(
-        self,
-        value: str,
-    ) -> CardInstance | None:
-        battle = next(
-            (
-                card
-                for card in self.state.cards.values()
-                if card.ref == value
-                and card.zone == "battlefield"
-                and not card.phased_out
-            ),
-            None,
-        )
-        if battle is None:
-            return None
-        card_types, _, _ = self._type_parts(
-            str(
-                read_characteristic_field(self, battle, "type_line")
-                or ""
-            )
-        )
-        return battle if "battle" in card_types else None
+    def _attack_permanent(self, value: str):
+        card = next((card for card in self.state.cards.values()
+                     if card.ref == value and card.zone == "battlefield" and not card.phased_out), None)
+        if card is None:
+            return None, ()
+        types = self._type_parts(str(read_characteristic_field(self, card, "type_line") or ""))[0]
+        return card, types
 
-    def _planeswalker_for_attack_target(
-        self,
-        value: str,
-    ) -> CardInstance | None:
-        planeswalker = next(
-            (
-                card
-                for card in self.state.cards.values()
-                if card.ref == value
-                and card.zone == "battlefield"
-                and not card.phased_out
-            ),
-            None,
-        )
-        if planeswalker is None:
-            return None
-        card_types, _, _ = self._type_parts(
-            str(
-                read_characteristic_field(self, planeswalker, "type_line")
-                or ""
-            )
-        )
-        return planeswalker if "planeswalker" in card_types else None
+    def _battle_for_attack_target(self, value: str) -> CardInstance | None:
+        card, types = self._attack_permanent(value)
+        return card if "battle" in types else None
+
+    def _planeswalker_for_attack_target(self, value: str) -> CardInstance | None:
+        card, types = self._attack_permanent(value)
+        return card if "planeswalker" in types else None
 
     def _attack_target_details(
         self,
         attacker: str,
         value: str,
     ) -> dict[str, str] | None:
-        if value in self.active_seats and value != attacker:
+        from .team import TeamLedger
+
+        if attacker not in self.active_seats:
+            return None
+        ledger = TeamLedger.read(self.state)
+
+        def opponent(seat):
+            return seat in self.active_seats and ledger.are_opponents(attacker, seat)
+
+        if opponent(value):
             return {
                 "target": value,
                 "kind": "player",
                 "defending_player": value,
             }
-        planeswalker = self._planeswalker_for_attack_target(value)
-        if (
-            planeswalker is not None
-            and planeswalker.controller in self.active_seats
-            and planeswalker.controller != attacker
-        ):
-            return {
-                "target": planeswalker.ref,
-                "kind": "planeswalker",
-                "defending_player": planeswalker.controller,
-                "logical_object_id": planeswalker.logical_object_id,
-            }
-        battle = self._battle_for_attack_target(value)
-        if (
-            battle is not None
-            and battle.battle_protector in self.active_seats
-            and battle.battle_protector != attacker
-        ):
-            return {
-                "target": battle.ref,
-                "kind": "battle",
-                "defending_player": str(battle.battle_protector),
-                "logical_object_id": battle.logical_object_id,
-            }
-        return None
+        card, types = self._attack_permanent(value)
+        if "battle" in types:
+            kind, defender = "battle", card.battle_protector
+        elif "planeswalker" in types:
+            kind, defender = "planeswalker", card.controller
+        else:
+            return None
+        if not opponent(defender):
+            return None
+        return {"target": card.ref, "kind": kind, "defending_player": defender,
+                "logical_object_id": card.logical_object_id}
 
-    def _defending_player_for_attack_target(
-        self,
-        value: str,
-    ) -> str | None:
+    def _defending_player_for_attack_target(self, value: str) -> str | None:
         if value in self.active_seats:
             return value
-        planeswalker = self._planeswalker_for_attack_target(value)
-        if planeswalker is not None:
-            return planeswalker.controller
-        battle = self._battle_for_attack_target(value)
-        return battle.battle_protector if battle is not None else None
+        card, types = self._attack_permanent(value)
+        if "battle" in types:
+            return card.battle_protector
+        return card.controller if "planeswalker" in types else None
 
     def _defending_player_for_attacker(
         self,
         attacker_id: str,
         target: str,
     ) -> str | None:
-        context = self.state.combat.attack_target_context.get(attacker_id)
+        combat = self.state.combat
+        if attacker_id in combat.attackers and combat.attackers[attacker_id] != target:
+            return None
+        context = combat.attack_target_context.get(attacker_id)
         if context is not None:
+            from .combat_relationship_state import sealed_attack_recipient
+            if not sealed_attack_recipient(self, attacker_id, target, context):
+                return None
             defender = context.get("defending_player")
+            if target in self.state.players and target != defender:
+                return None
             return defender if defender in self.state.players else None
+        if attacker_id not in self.state.combat.attackers:
+            from .combat_relationship_state import previous_defender
+            return previous_defender(self, attacker_id, target)
         return self._defending_player_for_attack_target(target)
 
-    def _complete_attackers(self, decision: Any) -> None:
-        active = decision.actors[0]
-        response = decision.responses[active]
+    def _attack_submission(self, active, response):
         declarations = response.get("attackers")
         if declarations is None:
             declarations = response.get("attacks")
@@ -5554,6 +5630,8 @@ class CommanderEngine(
                 declarations = normalized
             else:
                 default_defender = response.get("defender")
+                if len({str(value) for value in declarations}) != len(declarations):
+                    raise GameRuleError("A creature cannot be declared twice")
                 declarations = {
                     str(value): default_defender for value in declarations
                 }
@@ -5589,7 +5667,23 @@ class CommanderEngine(
             canonical[card.ref] = defender
             used.add(card.object_id)
 
-        problem, locked_costs, unresolved = self._attack_declaration_components(
+        chosen.sort(key=lambda pair: (pair[0].ref, pair[0].object_id))
+        return chosen, canonical
+
+    def _complete_attackers(self, decision: Any) -> None:
+        active = self.state.active_player
+        sides = self._combat_sides()
+        sides.validate_declaration(decision)
+        if tuple(decision.actors) != sides.attacking:
+            raise GameRuleError("Attacking side changed")
+        submissions = {seat: self._attack_submission(seat, decision.responses[seat])
+                       for seat in sides.attacking}
+        chosen = [pair for pairs, _ in submissions.values() for pair in pairs]
+        canonical = {ref: target for _, mapping in submissions.values() for ref, target in mapping.items()}
+        if len(canonical) != len(chosen) or any(details["defending_player"] not in sides.defending
+                                               for _, details in chosen):
+            raise GameRuleError("Invalid team attack")
+        problem, _offered_costs, unresolved = self._attack_declaration_components(
             active
         )
         if unresolved:
@@ -5599,18 +5693,32 @@ class CommanderEngine(
         self._validate_declaration_requirements(problem, canonical)
         chosen.sort(key=lambda pair:(pair[0].ref,pair[0].object_id))
         from .rules.banding import prepare_attack_bands
-        bands = prepare_attack_bands(self, chosen, response.get('bands'))
-        enlist_plans=prepare_enlist_costs(self,active,chosen,response.get('enlist'))
-        exert_plans=prepare_exert_costs(self,active,chosen,response.get('exert'))
+        bands = tuple(band for seat, (pairs, _) in submissions.items()
+                      for band in prepare_attack_bands(self, pairs, decision.responses[seat].get("bands")))
         attack_triggers: list[StackItem] = []
         tap_declared_attackers(self, (card for card, _details in chosen))
-        commit_enlist_costs(self,enlist_plans)
-        commit_exert_costs(self,exert_plans,trigger_batch=attack_triggers)
-        payment_details = pay_attack_declaration_costs(
-            self, payer=active, costs=locked_costs, declaration=canonical, response=response,
-        )
+        # CR 508.1f-h. Offers were for checking requirements. Choose optional
+        # costs after tapping, then lock this declaration before paying any.
+        plans = {}
+        for seat, (pairs, mapping) in submissions.items():
+            response = decision.responses[seat]
+            enlist = prepare_enlist_costs(self, seat, pairs, response.get("enlist"))
+            exert = prepare_exert_costs(self, seat, pairs, response.get("exert"))
+            locked, gaps = self._attack_declaration_costs(
+                seat, {ref: (target,) for ref, target in mapping.items()}
+            )
+            if gaps:
+                raise GameRuleError("The selected attack has unresolved cost semantics")
+            plans[seat] = enlist, exert, LockedDeclarationPayment.capture(seat, locked, mapping, response)
+        payments = {}
+        for seat, (enlist, exert, locked) in plans.items():
+            commit_enlist_costs(self, enlist)
+            commit_exert_costs(self, exert, trigger_batch=attack_triggers)
+            payments[seat] = pay_locked_declaration(self, locked, decision.responses[seat])
+        payment_details = {"team_payments": payments} if sides.shared else payments[active]
+        required = self._required_attackers(sides)
         committed = attack_transitions.commit_engine_attack_declaration(
-            self, controller=active, chosen=chosen, bands=bands
+            self, controller=sides if sides.shared else active, chosen=chosen, bands=bands
         )
         surviving_attackers = [
             (self.state.cards[value.attacker_object_id], value.target_context)
@@ -5618,36 +5726,41 @@ class CommanderEngine(
         ]
         for card, target_details in surviving_attackers:
             record_creature_attack_history(self, card, target_details)
-        used = {card.object_id for card, _ in surviving_attackers}
-        self.state.combat.attackers_declared = True
-        if used:
-            self.state.combat.had_attacking_creature = True
-        self.state.combat.defending_players = [
-            seat
-            for seat in self.active_seats
-            if seat != active
-        ]
-        self._log(
-            active,
-            "combat.attack",
-            f"{active} attacked with {len(used)} creature(s).",
-            {
-                "attackers": {
-                    self.state.cards[oid].ref: defender
-                    for oid, defender in self.state.combat.attackers.items()
-                },
-                **payment_details,
-            },
-            importance=2,
-            changed_objects=list(used),
-            changed_players=[active],
-        )
-        attack_triggers.extend(enlist_trigger_items(self,enlist_plans))
+        self._finish_attack_declaration(sides, committed, payment_details, required)
+        for enlist, _, _ in plans.values():
+            attack_triggers.extend(enlist_trigger_items(self, enlist))
         attack_triggers.extend(
             attack_transitions.attack_transition_stack_items(self)
         )
         enqueue_trigger_batch(self, attack_triggers)
         self._grant_priority(active)
+
+    def _finish_attack_declaration(self, sides, committed, payments, required):
+        from .combat_relationship_state import CombatCounts
+
+        combat = self.state.combat
+        counts = CombatCounts.from_assignments(committed, ())
+        combat.attackers_declared = True
+        combat.defending_players = list(sides.defending)
+        if counts.attackers:
+            combat.had_attacking_creature = True
+        if not payments and not required and not committed:
+            return  # Preserve the event-free automatic pass.
+        active = self.state.active_player
+        self._log(
+            active, "combat.attack",
+            f"{active} attacked with {counts.attackers} creature(s).",
+            {
+                "attackers": {self.state.cards[row.attacker_object_id].ref: row.target
+                              for row in committed},
+                "declared_attackers": counts.attackers,
+                **payments,
+                **({"required_attackers": required} if required else {}),
+            },
+            importance=2,
+            changed_objects=sorted(row.attacker_object_id for row in committed),
+            changed_players=list(sides.attacking),
+        )
 
     def _attacked_defending_players(self) -> list[str]:
         """Return only defenders whose player or permanent is attacked."""
@@ -5669,7 +5782,7 @@ class CommanderEngine(
             if (
                 card is None
                 or card.zone != "battlefield"
-                or card.controller != self.state.active_player
+                or card.controller not in self._combat_sides().attacking
                 or card.phased_out
             ):
                 continue
@@ -5691,22 +5804,39 @@ class CommanderEngine(
         self.state.combat.blocker_cursor = 0
         self._issue_next_blocker()
 
+    def _declared_blocker_count(self, committed):
+        """Cumulative CR 506.5 count, final on the last defending seat's event."""
+        from .combat_relationship_state import CombatCounts
+
+        # The cursor counts completed decisions including automatic passes.
+        # Use immutable declaration events, never live (possibly removed) edges.
+        remaining = self.state.combat.blocker_cursor
+        previous = set()
+        if remaining:
+            for event in reversed(self.state.events):
+                if event.code == "combat.block":
+                    previous.update(event.changed_objects)
+                    remaining -= 1
+                    if not remaining:
+                        break
+                elif event.code in {"combat.attack", "combat.end", "step.begin"}:
+                    break
+        return CombatCounts.from_assignments((), committed, previous_blockers=previous).blockers
+
     def _issue_next_blocker(self) -> None:
         defenders = self._attacked_defending_players()
+        if self._combat_sides().shared:
+            defenders = defenders[:1]
         if self.state.combat.blocker_cursor >= len(defenders):
             self.state.combat.blockers_declared = True
             block_triggers.enqueue_block_transition_triggers(self)
             self._grant_priority(self.state.active_player)
             return
         defender = defenders[self.state.combat.blocker_cursor]
+        sides = self._combat_sides()
+        eligible = sides.blockable_attackers(self, defender)
         attacker_cards = [
-            card
-            for card in self._current_attacker_cards()
-            if self._defending_player_for_attacker(
-                card.object_id,
-                self.state.combat.attackers[card.object_id],
-            )
-            == defender
+            card for card in self._current_attacker_cards() if card.object_id in eligible
         ]
         attackers = [card.ref for card in attacker_cards]
         problem, costs, unresolved, menace_restrictions = (
@@ -5729,6 +5859,7 @@ class CommanderEngine(
                 "combat.block",
                 f"{defender} had no legal blockers.",
                 {
+                    "declared_blockers_so_far": self._declared_blocker_count(()),
                     "blocks": {},
                     "costs": [],
                     "requirements": {},
@@ -5751,6 +5882,12 @@ class CommanderEngine(
         from .rules.opponent_block_control import chooser as block_control_chooser
         block_chooser=block_control_chooser(self.state,defender)
         bands = projected_attack_bands(self.state.combat, self.state.cards)
+        if sides.shared:
+            offers, frame = sides.block_offers(self, attackers, bands, blockers, legal_blocks, minimum_blockers, problem, costs)
+            self.permissions.issue(kind="combat.blockers", role="pilot", actors=list(offers),
+                                   simultaneous=len(offers) > 1, allowed_actions=["block"],
+                                   payload_by_actor=offers, continuation=frame)
+            return
         self.permissions.issue(
             kind="combat.blockers",
             role="pilot",
@@ -5778,50 +5915,80 @@ class CommanderEngine(
             **({'continuation':{'delegated_blocker_defender':defender}} if block_chooser!=defender else {}),
         )
 
-    def _complete_blockers(self, decision: Any) -> None:
-        block_chooser = decision.actors[0]
-        defender = decision.continuation.get('delegated_blocker_defender',block_chooser)
-        response = decision.responses[block_chooser]
-        if defender!=block_chooser:
-            from .rules.opponent_block_control import chooser as block_control_chooser
-            if block_control_chooser(self.state,defender)!=block_chooser:
-                raise GameRuleError('The delegated blocker chooser changed')
+    def _complete_blockers(self, decision: Any, *, accepted_plan: LockedDeclarationPayment | None = None) -> None:
         from .rules.block_declaration import validate_block_assignments, committed_block_mapping
+        from .rules.opponent_block_control import chooser as block_control_chooser
+
+        sides = self._combat_sides()
+        sides.validate_declaration(decision)
+        block_chooser = decision.actors[0]
+        responses = decision.responses
+        delegate = None
+        if sides.shared:
+            seats = sides.defending
+            defender = seats[0]
+            responses, delegate = sides.block_responses(self, decision)
+        else:
+            defender = decision.continuation.get("delegated_blocker_defender", block_chooser)
+            seats = sides.defense(defender)
+            if accepted_plan is None and block_control_chooser(self.state, defender) != block_chooser:
+                raise GameRuleError("The delegated blocker chooser changed")
         with characteristic_read_frame(self):
-            chosen, canonical = validate_block_assignments(
-                self, defender, response.get("blocks"),
-            )
-            problem, costs, unresolved, _ = self._block_declaration_components(
-                defender
-            )
+            submissions = {}
+            chosen, canonical = [], {}
+            for seat in seats:
+                response = responses[seat if sides.shared else block_chooser]
+                pairs, mapping = validate_block_assignments(self, seat, response.get("blocks"))
+                if canonical.keys() & mapping.keys():
+                    raise GameRuleError("Duplicate team blocker")
+                submissions[seat] = mapping, response
+                canonical.update(mapping)
+                chosen.extend(pairs)
+            problem, costs, unresolved, _ = self._block_declaration_components(defender)
         if unresolved:
             raise GameRuleError(
                 "The block declaration has unresolved restriction or cost semantics"
             )
         self._validate_declaration_requirements(problem, canonical)
-        requirements, selected_costs = self._selected_declaration_mana(
-            costs,
-            canonical,
-            payer=defender,
-        )
-        if defender!=block_chooser and sum(requirements.values()):
-            from .rules.opponent_block_control import issue_block_payment
-            issue_block_payment(self,defender=defender,chooser=block_chooser,blocks=canonical,
-                                requirements=requirements,selected_costs=selected_costs)
-            return
-        spent = normalize_mana_bundle(None)
-        activations: list[dict[str, Any]] = []
-        if sum(requirements.values()):
-            mana_payment = self._pay_for_cost(
-                defender,
-                requirements,
-                response,
-                spend_context="combat_declaration",
-            )
-            spent, activations = mana_payment.spent, mana_payment.activations
+        if accepted_plan is not None:
+            if sides.shared or defender != block_chooser or accepted_plan.payer != defender:
+                raise GameRuleError("The locked block payer changed")
+            # The physical edges and declaration restrictions were revalidated above.
+            # CR 509.1d preserves the cost quoted before mana abilities.
+            if LockedDeclarationPayment.capture(
+                defender, accepted_plan.selected, canonical, {}
+            ) != accepted_plan:
+                raise GameRuleError("The locked block selection changed")
+            plans = {defender: accepted_plan}
+        else:
+            plans = {
+                seat: LockedDeclarationPayment.capture(
+                    seat, tuple(cost for cost in costs if cost.payer == seat), mapping, response
+                )
+                for seat, (mapping, response) in submissions.items()
+            }
+        for payer, plan in plans.items():
+            if len({cost.cost_id for cost in plan.selected}) != len(plan.selected):
+                raise GameRuleError("Duplicate locked block cost")
+            if delegate and payer in delegate and (plan.life or any(dict(plan.mana).values())):
+                raise GameRuleError("Joint chooser cannot authorize defender payments")
+        if not sides.shared and defender != block_chooser:
+            plan = plans[defender]
+            if plan.methods:
+                raise GameRuleError("Only the defender may select a block payment method")
+            if any(dict(plan.mana).values()):
+                from .rules.opponent_block_control import issue_block_payment
+                issue_block_payment(self, defender=defender, chooser=block_chooser, blocks=canonical,
+                                    requirements=dict(plan.mana), selected_costs=plan.selected)
+                return
+        payments = {
+            seat: pay_locked_declaration(self, plan, submissions[seat][1])
+            for seat, plan in plans.items()
+        }
+        payment_details = {"team_payments": payments} if sides.shared else payments[defender]
         committed = block_triggers.commit_engine_block_declaration(
             self,
-            controller=defender,
+            controller=sides if sides.shared else defender,
             chosen=chosen,
         )
         used_blockers = {
@@ -5832,37 +5999,30 @@ class CommanderEngine(
             "combat.block",
             f"{defender} declared {len(used_blockers)} blocker(s).",
             {
-                "blocks": committed_block_mapping(self,committed),
-                "costs": [cost.cost_id for cost in selected_costs],
-                "requirements": {
-                    key: value
-                    for key, value in requirements.items()
-                    if value
-                },
-                "payment": {
-                    key: value for key, value in spent.items() if value
-                },
-                "mana_sources": [
-                    {
-                        "source": activation.get("source_ref")
-                        or activation.get("source"),
-                        "bundle": activation.get("bundle"),
-                    }
-                    for activation in activations
-                ],
+                "blocks": committed_block_mapping(self, committed),
+                "declared_blockers_so_far": self._declared_blocker_count(committed),
+                **payment_details,
             },
             importance=2,
-            changed_objects=list(used_blockers),
-            changed_players=[defender],
+            changed_objects=sorted(used_blockers),
+            changed_players=list(seats),
         )
         self.state.combat.blocker_cursor += 1
         self._issue_next_blocker()
 
+    def _damage_actors(self, snapshot):
+        actors = current_combat_damage_actors(self, snapshot=snapshot)
+        sides = snapshot.shared_combat
+        return actors if sides is None else sides.damage_order(actors)
+
     def _begin_combat_damage(self) -> None:
         self._initialize_combat_damage_steps()
+        self._start_damage_assignments()
+
+    def _start_damage_assignments(self) -> None:
         snapshot = current_combat_damage_snapshot(self)
         self._continue_combat_damage_assignments(
-            CombatDamageAssignmentSequence(actors=current_combat_damage_actors(self, snapshot=snapshot)),
+            CombatDamageAssignmentSequence(actors=self._damage_actors(snapshot)),
             snapshot=snapshot,
         )
 
@@ -5878,15 +6038,10 @@ class CommanderEngine(
             raise GameRuleError(
                 "Combat damage sequencing requires typed immutable state"
             )
-        ordered_actors = tuple(
-            seat for seat in sequence.actors if seat in self.active_seats
-        )
-        if ordered_actors != sequence.actors:
-            raise GameRuleError(
-                "Combat damage assignment order became stale"
-            )
         if snapshot is None:
             snapshot = current_combat_damage_snapshot(self)
+        if sequence.actors != self._damage_actors(snapshot):
+            raise GameRuleError("Combat damage assignment order became stale")
         for announcement in sequence.announcements:
             current_proposal = build_combat_damage_assignment_proposal(
                 seat=announcement.actor, snapshot=snapshot,
@@ -5969,6 +6124,9 @@ class CommanderEngine(
             "combat_damage_sequence"
         )
         if serialized_sequence is None:
+            # Pre-v2 checkpoints cannot authenticate a shared announcement sequence.
+            if self._combat_sides().shared:
+                raise GameRuleError("Shared combat requires a damage announcement sequence")
             # Backward-compatible completion for a pending pre-v2 checkpoint.
             assignments: list[dict[str, Any]] = []
             for seat in decision.actors:
@@ -5997,10 +6155,13 @@ class CommanderEngine(
             raise GameRuleError(
                 "Only the current APNAP player may assign combat damage"
             )
-        proposal = current_combat_damage_proposal(self, seat)
+        snapshot = current_combat_damage_snapshot(self)
+        if sequence.actors != self._damage_actors(snapshot):
+            raise GameRuleError("Combat damage assignment order became stale")
+        proposal = build_combat_damage_assignment_proposal(seat=seat, snapshot=snapshot)
         try:
-            assignments = proposal.validate(
-                decision.responses[seat].get("assignments") or []
+            assignments = proposal.validate_after(
+                decision.responses[seat].get("assignments") or [], sequence, snapshot
             )
             sequence = sequence.announce(
                 actor=seat,
@@ -6013,7 +6174,7 @@ class CommanderEngine(
         self._record_combat_damage_announcement(
             sequence.announcements[-1]
         )
-        self._continue_combat_damage_assignments(sequence)
+        self._continue_combat_damage_assignments(sequence, snapshot=snapshot)
 
     def _validated_combat_damage_assignments(
         self,
@@ -6068,37 +6229,8 @@ class CommanderEngine(
         defender = context.get("defending_player")
         if kind == "player":
             return target == defender and target in self.active_seats
-        card = next(
-            (
-                candidate
-                for candidate in self.state.cards.values()
-                if candidate.ref == target
-                and candidate.zone == "battlefield"
-                and not candidate.phased_out
-                and (
-                    context.get("logical_object_id") is None
-                    or candidate.logical_object_id
-                    == context["logical_object_id"]
-                )
-            ),
-            None,
-        )
-        if card is None or defender not in self.active_seats:
-            return False
-        card_types, _, _ = self._type_parts(
-            str(read_characteristic_field(self, card, "type_line") or "")
-        )
-        if kind == "planeswalker":
-            return (
-                "planeswalker" in card_types
-                and card.controller == defender
-            )
-        if kind == "battle":
-            return (
-                "battle" in card_types
-                and card.battle_protector == defender
-            )
-        return False
+        from .combat_relationship_state import permanent_recipient_kind
+        return permanent_recipient_kind(self, context) is not None
 
     def _combat_payload(
         self,
@@ -6278,56 +6410,16 @@ class CommanderEngine(
         if target is None or target.zone == "outside":
             return False
 
-        schema: dict[str, Any] | None
-        if "equipment" in subtypes:
-            schema = {
-                "zones": ["battlefield"],
-                "categories": ["permanent"],
-                "creature": True,
-                "count": 1,
-            }
-        elif "fortification" in subtypes:
-            schema = {
-                "zones": ["battlefield"],
-                "categories": ["permanent"],
-                "land": True,
-                "count": 1,
-            }
-        else:
+        if "equipment" not in subtypes and "fortification" not in subtypes:
             return target.zone == "battlefield"
-        if schema is None:
-            return None
-        try:
-            group = TargetGroup.from_mapping(schema)
-        except ValueError:
-            return None
-        row = next(
-            (
-                candidate
-                for candidate in self._target_candidate_rows(
-                    attachment.controller,
-                    group,
-                )
-                if str(candidate["ref"]) == target.ref
-            ),
-            None,
+        from .rules.attachment_actions import artifact_attachment_is_legal
+
+        equipment = "equipment" in subtypes
+        return artifact_attachment_is_legal(
+            self, attachment, target,
+            kind="equipment" if equipment else "fortification",
+            recipient_type="creature" if equipment else "land", retaining=True,
         )
-        if row is None or not self._target_row_matches(
-            attachment.controller,
-            group,
-            row,
-            source_ref=attachment.ref,
-            as_target=False,
-        ):
-            return False
-
-        from .attachments import current_protection_attachment
-
-        retention = (current_protection_attachment(self.state.cards, attachment, target)
-                     if "equipment" in subtypes else None)
-        return protection_verdict_for_ref(
-            self, self._effective_card_data(target), attachment.ref, retaining_attachment=retention,
-        ) is ProtectionVerdict.ALLOWED
 
     def _has_world_supertype(self, card: CardInstance) -> bool:
         type_line = str(read_characteristic_field(self, card, "type_line") or "")
@@ -6412,47 +6504,23 @@ class CommanderEngine(
     def _repair_battle_protectors(self) -> str | None:
         """Apply or request the represented CR 704.5x-y protector repair."""
 
-        attacked_targets = set(self.state.combat.attackers.values())
+        live = self.active_seats
         battlefield = (
             self.state.cards[object_id]
-            for seat in self.active_seats
+            for seat in live
             for object_id in self.state.players[seat].zones["battlefield"]
         )
         with characteristic_read_frame(self):
             for battle in battlefield:
                 if battle.zone != "battlefield" or battle.phased_out:
                     continue
-                card_types, subtypes, _ = self._effective_type_parts(battle)
-                if "battle" not in card_types:
-                    continue
-                if not subtypes:
-                    if battle.battle_protector != battle.controller:
-                        break
-                    continue
-                if "siege" not in subtypes:
-                    raise GameRuleError(
-                        "The protector predicate for Battle type(s) "
-                        f"{sorted(subtypes)} is not compiled"
-                    )
-                protector_valid = (
-                    battle.battle_protector in self.active_seats
-                    and battle.battle_protector != battle.controller
-                )
-                if protector_valid:
-                    continue
-                if (
-                    battle.battle_protector != battle.controller
-                    and battle.ref in attacked_targets
-                ):
-                    # CR 704.5x waits until no creature is attacking this
-                    # Battle. CR 704.5y has no such exception when a Siege's
-                    # controller is also its protector.
-                    continue
-                break
+                plan = self._battle_protector_plan(battle, entry=False)
+                if plan.action != "skip":
+                    break
             else:
                 return None
 
-        if not subtypes:
+        if plan.action == "automatic":
             battle.battle_protector = battle.controller
             self._log(
                 battle.controller,
@@ -6468,8 +6536,7 @@ class CommanderEngine(
                 changed_players=[battle.controller],
             )
             return "changed"
-        candidates = [opponent for opponent in self.active_seats if opponent != battle.controller]
-        if not candidates:
+        if plan.action == "graveyard":
             self._move_cards_simultaneously(
                 [(battle.object_id, "graveyard")], reason="no legal Battle protector", log=False,
             )
@@ -6482,7 +6549,7 @@ class CommanderEngine(
                 changed_objects=[battle.object_id],
             )
             return "changed"
-        self._begin_battle_protector_repair_choice(battle, candidates)
+        self._begin_battle_protector_repair_choice(battle, plan.candidates)
         return "waiting"
 
     @state_based_object_read_scope
@@ -6495,7 +6562,12 @@ class CommanderEngine(
         for _ in range(100):
             if self.state.game_over:
                 return True
-            if commit_state_based_principal_changes(self):
+            pending = self.turn_steps.pending_ending()
+            if pending is not None:
+                self.turn_steps.validate_pending_ending(pending)
+            if self.turn_steps.ending_choice_open(pending):
+                return True
+            if synchronize_principal_state(self):
                 continue
 
             if self._remove_invalid_combat_objects():
@@ -6521,6 +6593,11 @@ class CommanderEngine(
             sba_batch, execution = prepared
             if execution is None:
                 return True
+            # Freeze loss protection before a simultaneous destruction can
+            # remove its source. No departure can invalidate the object plan.
+            principal = execution.principal
+            from .rules.player_speed_state import start_player_speeds
+            speed_started = start_player_speeds(self)
             sba_batch = execution.resolved_batch or sba_batch
             consume_deathtouch_damage_checks(
                 self, sba_batch.deathtouch_checks
@@ -6711,6 +6788,10 @@ class CommanderEngine(
                             }
                         ),
                     )
+            departed = commit_principal_pass(self, principal)
+            if departed:
+                invalidate_state_based_object_candidates(self)
+            if execution.state_changed or departed or speed_started:
                 continue
 
             protector_repair = self._repair_battle_protectors()
@@ -6723,12 +6804,51 @@ class CommanderEngine(
                 return True
             if priority_check is not None:
                 priority_check.record_final_pass(self.state, sba_batch)
+            if self.turn_steps.pending_ending() is not None:
+                return False
+            # CR 117.5. Automatic placement can change the stack without
+            # opening a prompt. Repeat the full scan before offering priority.
+            placing = bool(self.state.pending_trigger_batches) or any(
+                item.context.get("trigger_target_selection_pending") for item in self.state.stack
+            )
             if begin_pending_trigger_batch(self):
                 return True
             if begin_trigger_target_selection(self):
                 return True
+            if placing:
+                continue
             return False
         raise StateInvariantError("State-based action loop did not stabilize")
+
+    def _concede_in_pending_window(self, seat: str, response: Mapping[str, Any]) -> None:
+        """Leave the continuation visible to its typed departure reconciler."""
+        from .turn_priority_owner import commit_confirmed_concession
+
+        decision = self.state.pending_decision
+        if decision is None or not self.permissions.supports_pending_concession(decision, seat):
+            raise GameRuleError("Unsupported concession window")
+        commit_confirmed_concession(self, seat, response)
+        if not self.state.game_over and self.state.pending_decision is decision:
+            if decision.kind in {"replacement.order", "semantic.choice", "state.legend"}:
+                # These prompts must be discarded or rebuilt, never reissued.
+                raise GameRuleError("Departure did not retire the old choice")
+            if any(actor not in self.active_seats for actor in decision.actors):
+                raise GameRuleError("Departure left a stale chooser")
+            if decision.kind == "combat.damage":
+                # Even a nonchooser may own a blocker or damage recipient.
+                sequence = CombatDamageAssignmentSequence.from_dict(
+                    decision.continuation["combat_damage_sequence"]
+                )
+                if decision.actors != [sequence.pending_actor]:
+                    raise GameRuleError("Damage assignment actor changed")
+                self.permissions.invalidate_current()
+                snapshot = current_combat_damage_snapshot(self)
+                if sequence.actors != self._damage_actors(snapshot):
+                    self._start_damage_assignments()
+                else:
+                    self._continue_combat_damage_assignments(sequence, snapshot=snapshot)
+            else:
+                self.permissions.reissue_pending()
 
     def _eliminate_players(self, seats: Sequence[str], *, reason: str) -> None:
         unique = [seat for seat in unique_preserving_order(seats) if seat in self.active_seats]
@@ -6741,6 +6861,24 @@ class CommanderEngine(
         )
         from .unattachment_triggers import prepare_player_departure_unattachments, dispatch_player_departure_unattachments
 
+        from .state_based_execution import OutcomeRoster
+
+        roster = OutcomeRoster.current(self)
+        if roster.giant or roster.emperors:
+            # Direct departures (especially concessions) bypass the SBA
+            # publisher. Expand before any object or trigger is captured.
+            unique = list(roster.resolve(losses=unique).losses)
+        from .team import TeamLedger
+        from .turn_history import remember_active_actions
+
+        ledger = TeamLedger.read(self.state)
+        life_before = {seat: ledger.value(self.state, seat, "life") for seat in unique}
+        from .turn_priority_model import priority_members
+        for member in priority_members(self.state, self.state.active_player):
+            if member in unique:
+                remember_active_actions(self.state, member)
+        if getattr(self.state, "planar_table", None) is not None:
+            self.state.planar_table.commit_departure(self, tuple(unique))
         pin_player_departure_trigger_facts(self, unique)
         owned_departures = prepare_player_elimination_departures(self, unique)
         attachment_departures = prepare_player_departure_unattachments(self, unique)
@@ -6752,7 +6890,13 @@ class CommanderEngine(
             player = self.state.players[seat]
             remove_departing_dungeon(self, seat)
             player.in_game = False
+            self.state.departed_life[seat] = life_before[seat]
+            clear_mana_undo_stack(player.stats)
             self.state.eliminated_players.append(seat)
+        # Every observer of an owned departure must see the same live roster.
+        # In particular a simultaneous loser cannot acquire another player's
+        # departing object or receive a token during the first seat's cleanup.
+        for seat in unique:
             # Remove owned objects before ending grants and synchronizing custody (CR 800.4a).
             # Checkpoints are serialized with sorted mapping keys, while a
             # continuously running game retains construction order. Zone
@@ -6787,14 +6931,9 @@ class CommanderEngine(
                             ]
                     else:
                         ZoneTransitionOwner(self).move_card(card.object_id, "outside", reason="owner left game", log=False, defer_control_sync=True)
-            control_effects.end_player_control_effects(self.state, seat)
-            expired_spell_copies = control_effects.end_player_stack_control_effects(self, unique)
-            control_effects.synchronize_control_effects(self, reason="control effect controller left game")
-            settle_still_controlled_permanents(self, seat, publish_departures=owned_departures is not None)
-            self.state.stack = [
-                item for item in self.state.stack
-                if (item.controller != seat or item.card_object_id is not None) and item.ref not in expired_spell_copies
-            ]
+        removed = control_effects.settle_departing_control(self, unique)
+        settle_still_controlled_permanents(self, tuple(unique), publish_departures=owned_departures is not None)
+        for seat in unique:
             self.turn_steps.retire_departed_turns(seat)
             self.state.priority_passes = [passed for passed in self.state.priority_passes if passed != seat]
             self._log(seat, "player.eliminated", f"{seat} left the game: {reason}.", {"reason": reason}, importance=3, changed_players=[seat])
@@ -6843,16 +6982,37 @@ class CommanderEngine(
             for seat in self.state.combat.defending_players
             if seat in remaining
         ]
-        if len(remaining) == 1:
+        if not remaining:
+            from .state_based_execution import current_draw_reason
+            commit_game_draw(self, reason=current_draw_reason() or "All remaining players lost simultaneously.")
+        elif OutcomeRoster.current(self).resolve().winners:
             commit_game_win(self, remaining[0])
-        elif not remaining:
-            commit_game_draw(self, reason="All remaining players lost simultaneously.")
         elif self.state.priority_player in unique:
-            self.state.priority_player = self._next_active_after(self.state.priority_player)
+            self.state.priority_player = self.turn_priority._live_recipient(self.state.priority_player)
+        from .mana_payment_continuations import reconcile_mana_offer
+        reconcile_mana_offer(self)
         from .transform_timestamp_order import reconcile_transform_timestamp_order_after_departure
         reconcile_transform_timestamp_order_after_departure(self)
         from .state_based_legend_choices import reconcile_legend_choices_after_departure
         reconcile_legend_choices_after_departure(self)
+        from .trigger_targeting import reconcile_trigger_departure
+        reconcile_trigger_departure(self, removed)
+        from .semantic_choices.cast_trigger_life_payment import reconcile_life_offer
+        reconcile_life_offer(self, removed)
+        decision = self.state.pending_decision
+        if (not self.state.game_over and decision is not None and decision.kind == "combat.damage"
+                and "combat_damage_sequence" in decision.continuation
+                and any(actor in unique for actor in decision.actors)):
+            try:
+                sequence = CombatDamageAssignmentSequence.from_dict(decision.continuation["combat_damage_sequence"])
+            except (CombatDamageSequenceError, TypeError) as exc:
+                raise GameRuleError(str(exc)) from exc
+            if decision.actors != [sequence.pending_actor]:
+                raise GameRuleError("Departed damage assignment actor changed")
+            # Rebuild from surviving sources and the snapshot's rule chooser.
+            # A departed actor's old proposal may include vanished targets.
+            self.permissions.invalidate_current()
+            self._start_damage_assignments()
 
     # ------------------------------------------------------------------
     # Generic effect DSL used only by the arbiter/semantic executor

@@ -13,7 +13,7 @@ from ..ability_fragments import (
     ability_fragment_to_dict,
     parse_protection_line,
 )
-from ..aura import parse_enchant_line
+from ..aura.grammar import parse_enchant_lines
 from ..cast_timing import CastTimingPermission, PRINTED_FLASH_MECHANIC
 from ..renown import RENOWN_MECHANIC_ID, RenownSpec
 from ..trigger_participation import WARD_EXPERIENCE_HANDLER_ID, WARD_MANA_AND_LIFE_VERSION
@@ -188,9 +188,9 @@ def _lower_storm_fragment(
 
 
 def _lower_enchant_fragment(
-    material_line: str,
+    material_line: str, mechanics: tuple[str, ...] = ("enchant",),
 ) -> AbilityKeywordFragmentLowering:
-    enchant_spec = parse_enchant_line(material_line)
+    enchant_spec = parse_enchant_lines(material_line.splitlines(), mechanics)
     if enchant_spec is None:
         return AbilityKeywordFragmentLowering(
             residual_kind="unsupported_enchant_restriction",
@@ -233,8 +233,8 @@ def lower_ability_keyword_fragments(
             )
         )
 
-    if mechanics == ("enchant",):
-        return _lower_enchant_fragment(material_line)
+    if mechanics and all(mechanic == "enchant" for mechanic in mechanics):
+        return _lower_enchant_fragment(material_line, mechanics)
     if mechanics == (TOXIC_ABILITY_FRAGMENT_KIND,):
         return _lower_toxic_fragment(material_line)
     cascade = _lower_cascade_fragment(material_line, mechanics)

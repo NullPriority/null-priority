@@ -46,6 +46,10 @@ def _current_card_and_program(host,seat):
 
 
 def _current_offer(host,seat):
+    try:
+        host._check_priority(seat)
+    except GameRuleError:
+        return None
     if (seat not in host.active_seats or host.state.active_player!=seat
             or (host.state.phase,host.state.step) not in {('precombat_main','main'),('postcombat_main','main')}
             or host.state.stack or _role(host,seat) is None
@@ -70,7 +74,6 @@ def companion_action_offer(host,seat):
 
 
 def commit_companion_action(host,*,seat,response):
-    host._check_priority(seat)
     selected = _current_offer(host, seat)
     if selected is None:raise GameRuleError('The companion action is not currently legal')
     offer, card = selected

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Physical split coordination through the existing zone and object owners."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from .attachments import clear_object_attachment_relations
 from .composition_departure import CompositionZoneFact,CompositionZoneRole
 from .errors import GameRuleError,StateInvariantError
@@ -11,7 +11,7 @@ from .model import CardInstance
 from .replacement.immutable import thaw_value
 from .semantic_runtime import log_applied_zone_replacements
 from .trigger_processing import enqueue_trigger_batch
-from .zone_transition_model import ZoneDepartureSnapshot
+from .zone_transition_model import ZoneDepartureSnapshot, ZoneMovePlan
 from .zone_trigger_events import ZoneChangeOccurrence,ZoneTransitionKind,validate_zone_transition_request
 from .zone_trigger_processing import dispatch_zone_change_occurrence,record_zone_change_history
 
@@ -36,32 +36,57 @@ def _prepare(owner,object_id,destination,order,chooser,actor,reason,position,sel
     if isinstance(plan,CardInstance) or plan.destination=='battlefield':return root,storage,None
     if storage.topology.commander_designation_ids and plan.destination not in {'graveyard','exile','hand','library'}:
         raise GameRuleError('Composed commander destination choices require their represented group continuation')
-    from .composition_commander_replacement_model import commander_component_destinations,payload_commander_components
-    from .commander_zones import capture_composed_commander_zone_components
-    try:
-        components=payload_commander_components(plan.prepared_replacement.event.payload)
-        if components!=capture_composed_commander_zone_components(root):
-            raise ValueError('Commander replacement snapshot does not match the current physical store')
-        redirects=commander_component_destinations(plan.prepared_replacement.event.payload)
-    except (ValueError,TypeError) as exc:raise GameRuleError(str(exc)) from exc
-    if redirects and plan.prepared_replacement.counter_events:
-        raise GameRuleError('Counter riders on split commander destinations require per-destination preparation')
-    from .composition_replacements import validate_composition_replacements,composition_ordering_principal
+    from .composition_replacements import composition_ordering_principal
     prepared=plan.prepared_replacement
-    from .composition_replacements import capture_composed_card_zone_components
-    from .replacement.composition_scope import event_card_components
-    try:
-        if event_card_components(prepared.event)!=capture_composed_card_zone_components(root):
-            raise ValueError('Card-component replacement scope does not match the physical store')
-    except (ValueError,TypeError,KeyError) as exc:raise GameRuleError(str(exc)) from exc
-    if root.is_token and storage.topology.commander_designation_ids:
-        raise GameRuleError('Token-parent commander replacements require per-destination component choices')
-    validate_composition_replacements(prepared)
-    expected=composition_ordering_principal(owner.host,root,prepared,actor)
-    if chooser is not None and chooser!=expected:raise GameRuleError('The physical order belongs to a different principal')
+    if chooser is not None and chooser != composition_ordering_principal(owner.host,root,prepared,actor):
+        raise GameRuleError('The physical order belongs to a different principal')
     if plan.prepared_life_payment is not None:
         raise GameRuleError('Composition replacement side effects require their represented group continuation')
     return root,storage,plan
+
+
+@dataclass(frozen=True, slots=True)
+class StickerSuccessor:
+    owner: str
+    parent: str
+    component: str
+
+    def __post_init__(self):
+        if any(type(value) is not str or not value for value in (self.owner, self.parent, self.component)):
+            raise ValueError("Sticker allocation requires owner and both logical identities")
+
+
+def _allocate_stickers(group, cards, selection):
+    """Assign before reset, after redirects. Physical order never expresses a sticker choice."""
+    from .rules.name_stickers import PLACEMENTS, placements
+    from .zone_transition_model import PUBLIC_ZONES
+
+    root = group.plan.card
+    if (selection is None and PLACEMENTS not in root.annotations
+            and PLACEMENTS not in group.subject.card_state.get("annotations", {})
+            and all(PLACEMENTS not in card.annotations for card in cards.values())):
+        return
+    rows = placements(root)
+    if rows != placements(CardInstance.from_dict(thaw_value(group.subject.card_state))):
+        raise GameRuleError("The sticker ledger changed after departure preparation")
+    for card in cards.values():
+        if any(row not in rows for row in placements(card)):
+            raise GameRuleError("Unpooled stickers on a stored component")
+        card.annotations.pop(PLACEMENTS, None)
+    public = [card for oid, card in cards.items()
+              if group.subject.component_destinations.get(oid, group.plan.destination) in PUBLIC_ZONES]
+    if not rows or not public:
+        if selection is not None:
+            raise GameRuleError("No public sticker allocation is available")
+        return
+    if selection is None and len(public) == 1:
+        target = public[0]
+    else:
+        target = next((card for card in public if selection == StickerSuccessor(
+            root.owner, root.logical_object_id, card.logical_object_id)), None)
+        if target is None:
+            raise GameRuleError("The owner must choose one current public sticker successor")
+    target.annotations[PLACEMENTS] = [row.to_dict() for row in rows]
 
 
 def _physical_cards(root,storage):
@@ -76,6 +101,18 @@ def _physical_cards(root,storage):
         if card.is_token:card.annotations['copy_overrides']=thaw_value(snapshot.copiable_values)
         result[card.object_id]=card
     return result
+
+
+def _component_move_plan(state, group, card) -> ZoneMovePlan:
+    """The carrier's visibility and replacement destination can differ from each part's."""
+    from .face_down_characteristics_model import reveals_face_down_departure
+
+    destination = group.subject.component_destinations.get(card.object_id, group.plan.destination)
+    return replace(group.plan, card=card, prepared_life_payment=None, enter_face=None,
+        aura_entry_plan=None, prospective_battle_protector=None, manifest_entry=False,
+        origin_identity_public=not card.face_down, destination=destination,
+        library_position=group.subject.position if destination == "library" else None,
+        reveal_face_down_departure=reveals_face_down_departure(state, card, destination))
 
 
 def _physical_departure(snapshot,parent_departure):
@@ -101,7 +138,8 @@ def _parent_occurrence(root,departure,plan,count,reason):
 
 
 
-def commit_prepared_composition_departures(owner,batch,*,damage_clears=(),simultaneous_life=None):
+def commit_prepared_composition_departures(owner,batch,*,damage_clears=(),simultaneous_life=None,
+                                           sticker_successors=()):
     """Commit all prepared physical and ordinary arrivals before publication."""
     from .composition_departure_batch import PreparedCompositionDepartureBatch,publish_composition_departure_batch
     from .composition_replacements import project_composition_counters
@@ -117,8 +155,28 @@ def commit_prepared_composition_departures(owner,batch,*,damage_clears=(),simult
     )
 
     order=batch.request.ordered_ids(batch.orders)
+    if sticker_successors != () or type(sticker_successors) is not tuple:
+        batch = batch.with_sticker_successors(sticker_successors)
+    selections = {row.parent: row for row in batch.sticker_successors}
     with owner.host.transaction():
         batch.validate_roots(owner)
+        from .composition_replacements import composition_component_destinations, composition_ordering_principal
+
+        for group in batch.groups:
+            root = group.plan.card
+            result = group.plan.prepared_replacement
+            subject = group.subject
+            if group.storage is None:
+                continue
+            if result.state_revision != owner.state.revision or result.logical_object_id != root.logical_object_id:
+                raise GameRuleError('The prepared composition replacement is stale')
+            # A replacement source can change control independently of the departing object.
+            principal = composition_ordering_principal(owner.host, root, result, group.actor)
+            redirects, actors = composition_component_destinations(owner.host, root, result, group.actor)
+            if (principal != subject.ordering_actor or redirects != subject.component_destinations
+                    or actors != subject.component_ordering_actors or result.destination != subject.destination
+                    or (group.plan.library_position or 'top') != subject.position):
+                raise GameRuleError('The prepared component destinations or ordering principals changed')
         zone_plans = tuple(group.plan.prepared_replacement for group in batch.groups)
         validate_zone_life_batches(owner.host, zone_plans)
         if simultaneous_life is not None:
@@ -144,6 +202,7 @@ def commit_prepared_composition_departures(owner,batch,*,damage_clears=(),simult
                 cards={root.object_id:root};before={root.object_id:group.departure}
             else:
                 cards=_physical_cards(root,group.storage)
+                _allocate_stickers(group, cards, selections.pop(root.logical_object_id, None))
                 snapshots={part.identity.object_id:part for part in group.storage.parts}
                 before={oid:_physical_departure(snapshots[oid],group.departure) for oid in cards}
                 composed.update(cards)
@@ -151,10 +210,10 @@ def commit_prepared_composition_departures(owner,batch,*,damage_clears=(),simult
             committed.append((group,cards,before,members))
             physical.update(cards);departures.update(before)
             for oid in cards:
-                plans[oid]=(replace(group.plan,card=cards[oid],prepared_life_payment=None,enter_face=None,
-                    aura_entry_plan=None,prospective_battle_protector=None,manifest_entry=False,
-                    destination=group.subject.component_destinations.get(oid,group.plan.destination))
-                    if group.storage is not None else group.plan)
+                plans[oid]=(_component_move_plan(owner.state, group, cards[oid])
+                            if group.storage is not None else group.plan)
+        if selections:
+            raise GameRuleError("Stale sticker allocation")
         reveals = prepare_self_graveyard_reveals(
             owner.host, tuple(group.plan.prepared_replacement for group in batch.groups),
         )
@@ -174,6 +233,9 @@ def commit_prepared_composition_departures(owner,batch,*,damage_clears=(),simult
         for oid in order:
             owner._commit_move(plans[oid],departures[oid],controller=None,tapped=None,enter_face=None,
                 aura_target_ref=None,zone_timestamp=owner.next_timestamp(),reveal_to=(),already_detached=oid in composed)
+            # This batch bypasses the ordinary single-move journal.
+            from .zone_transition_journal import journal_face_down_departure
+            journal_face_down_departure(owner.host, plans[oid])
         finish_self_graveyard_shuffles(owner, reveals, physical_components=physical_reveals)
         counter_results = []
         committed_counters = []
@@ -211,19 +273,40 @@ def commit_prepared_composition_departures(owner,batch,*,damage_clears=(),simult
         return tuple(physical[oid] for oid in order)
 
 
+def prepare_single_composition_batch(owner, object_id, destination, *, actor, reason, position,
+                                     replacement_selections, transition_kind, prepared_replacement):
+    """Resolve replacements once, retaining the single-move prevention result."""
+    from .composition_departure_batch import prepare_composition_departure_batch
+
+    root = owner.state.cards.get(object_id)
+    if root is None or root.permanent_composition is None:
+        raise GameRuleError('Composed departure source disappeared')
+    _root, _storage, plan = _prepare(
+        owner, object_id, destination, root.permanent_composition.topology.physical_object_ids,
+        None, actor, reason, position, replacement_selections, transition_kind, prepared_replacement,
+    )
+    if plan is None:
+        return None
+    return prepare_composition_departure_batch(
+        owner, ((object_id, destination),), reason=reason, actor=actor, position=position,
+        transition_kinds={object_id: transition_kind},
+        prepared_replacements={object_id: plan.prepared_replacement},
+    )
+
+
 def depart_composition(owner,object_id,destination,*,physical_order,chooser,actor,reason,
         position='top',replacement_selections=(),transition_kind=ZoneTransitionKind.ORDINARY,
-        prepared_replacement=None,damage_clears=()):
-    """Adapt the existing single-object port to the complete physical batch."""
-    from .composition_departure_batch import prepare_composition_departure_batch
-    _root,_storage,plan=_prepare(owner,object_id,destination,physical_order,chooser,actor,reason,
-        position,replacement_selections,transition_kind,prepared_replacement)
-    if plan is None:return ()
-    batch=prepare_composition_departure_batch(owner,((object_id,destination),),reason=reason,actor=actor,
-        position=position,replacement_selections=replacement_selections,
-        transition_kinds={object_id:transition_kind},
-        prepared_replacements={object_id:prepared_replacement} if prepared_replacement is not None else None)
-    if chooser is not None and chooser!=batch.groups[0].subject.ordering_actor:
+        prepared_replacement=None,damage_clears=(),sticker_successor=None):
+    """Adapt a single principal's physical order to the complete physical batch."""
+    batch = prepare_single_composition_batch(
+        owner, object_id, destination, actor=actor, reason=reason, position=position,
+        replacement_selections=replacement_selections, transition_kind=transition_kind,
+        prepared_replacement=prepared_replacement,
+    )
+    if batch is None:
+        return ()
+    principals = {key[0] for key, _refs in batch.request.choices}
+    if type(chooser) is not str or (principals or {batch.groups[0].subject.ordering_actor}) != {chooser}:
         raise GameRuleError('The physical order belongs to a different principal')
     if not isinstance(physical_order,(list,tuple)) or any(type(oid) is not str for oid in physical_order):
         raise GameRuleError('A physical order must name each component')
@@ -234,4 +317,7 @@ def depart_composition(owner,object_id,destination,*,physical_order,chooser,acto
         orders=tuple(tuple(ref for ref in refs if ref in allowed) for _group,allowed in batch.request.choices)
         batch=batch.with_orders(orders)
     except (KeyError,ValueError) as exc:raise GameRuleError(str(exc)) from exc
-    return commit_prepared_composition_departures(owner,batch,damage_clears=damage_clears)
+    return commit_prepared_composition_departures(
+        owner, batch, damage_clears=damage_clears,
+        sticker_successors=() if sticker_successor is None else (sticker_successor,),
+    )

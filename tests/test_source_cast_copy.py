@@ -84,6 +84,34 @@ class SourceCastCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((5, 5), tuple(game.engine._numeric_stat(bearer.object_id, key) for key in ("power", "toughness")))
         self.replay(game, load=True)
 
+    def test_fixed_receiver_must_be_legal_in_both_announced_groups(self):
+        game, source, bearer, spell = self.board(707100511, "Martial Glory")
+        self.start(game, spell, [bearer.ref, bearer.ref], {"R": 1, "W": 1})
+        original, = (item for item in game.state.stack if item.kind == "spell")
+        group_ids = tuple(original.context["target_groups"])
+        self.assertEqual(2, len(group_ids))
+        # Isolate the fixed receiver policy with an opposing-controller restriction
+        # in just one slot. The original receiver remains legal for both.
+        before = authoritative_state_hash(game.state)
+        for restricted in (None, 0, 1):
+            groups = [{"id": name, "zones": ["battlefield"], "categories": ["permanent"],
+                       "types_any": ["creature"], "count": 1} for name in group_ids]
+            if restricted is not None:
+                groups[restricted]["controller_relation"] = "opponent"
+
+            def bind(receiver):
+                return cast_source_spell_copy.fixed_cast_copy_assignment(
+                    game.engine, original, {"groups": groups}, receiver.ref, actor="A", acting_source=None,
+                )
+
+            self.assertEqual((bearer.ref, bearer.ref), bind(bearer).targets)
+            prepared = bind(source)
+            if restricted is None:
+                self.assertEqual((source.ref, source.ref), prepared.targets)
+            else:
+                self.assertIsNone(prepared)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
     def test_actual_ivy_can_copy_the_retained_spell_after_the_original_is_countered(self):
         game, source, bearer, spell = self.board(707100502, "Giant Growth")
         counterspell = self.add(game.engine, "Counterspell", seat="D", zone="hand")

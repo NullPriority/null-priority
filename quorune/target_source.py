@@ -8,6 +8,7 @@ from math import isfinite
 from .characteristic_evaluation import type_parts
 from .creature_subtypes import canonical_creature_subtype
 from .errors import GameRuleError
+from .ability_source_information import PUBLIC_SOURCE_NAME_ZONES
 from .protection import ProtectionSource
 
 TARGETING_SOURCE_CONTEXT='targeting_source_characteristics'
@@ -142,6 +143,7 @@ class TargetingSourceBinding:
     mana_value: float | None = None
     schema_version: int = 1
     is_commander: bool | None = None
+    name: str | None = None
 
     def __post_init__(self):
         if any(type(v) is not str or not v for v in (self.object_id,self.object_ref,self.logical_object_id,self.zone,self.controller)) or type(self.type_line) is not str:
@@ -155,6 +157,11 @@ class TargetingSourceBinding:
             raise ValueError('Targeting source binding has malformed protection facts')
         if self.is_commander is not None and type(self.is_commander) is not bool:
             raise ValueError("Targeting source binding has malformed commander status")
+        if self.name is not None and (
+            type(self.name) is not str or self.schema_version != BOUND_TARGETING_SOURCE_VERSION
+            or self.zone not in PUBLIC_SOURCE_NAME_ZONES
+        ):
+            raise ValueError("Targeting source binding has invalid public name facts")
 
     def to_dict(self):
         data = {'schema_version':self.schema_version,'object_id':self.object_id,'object_ref':self.object_ref,'logical_object_id':self.logical_object_id,
@@ -163,6 +170,8 @@ class TargetingSourceBinding:
             data['mana_value'] = self.mana_value
         if self.is_commander is not None:
             data["is_commander"] = self.is_commander
+        if self.name is not None:
+            data["name"] = self.name
         return data
 
     @classmethod
@@ -174,14 +183,21 @@ class TargetingSourceBinding:
             if type(value["is_commander"]) is not bool:
                 raise ValueError("Targeting source binding has malformed commander status")
             fields.add("is_commander")
+        if isinstance(value, Mapping) and "name" in value:
+            if type(value["name"]) is not str:
+                raise ValueError("Targeting source binding has malformed name")
+            fields.add("name")
         if not isinstance(value,Mapping) or set(value)!=fields or type(value['colors']) not in (list,tuple):
             raise ValueError('Targeting source binding fields are closed')
         return cls(value['object_id'],value['object_ref'],value['logical_object_id'],value['zone'],
                    value['controller'],value['type_line'],tuple(value['colors']),
-                   mana_value=value.get('mana_value'), schema_version=value['schema_version'], is_commander=value.get("is_commander"))
+                   mana_value=value.get('mana_value'), schema_version=value['schema_version'], is_commander=value.get("is_commander"),
+                   name=value.get("name"))
 
     def facts(self):
         characteristics = {'type_line': self.type_line, 'colors': self.colors, 'mana_value': self.mana_value}
+        if self.name is not None:
+            characteristics["name"] = self.name
         protection = ProtectionSource.from_characteristics(characteristics) if self.schema_version == BOUND_TARGETING_SOURCE_VERSION else None
         return TargetingSource.from_characteristics('ability', characteristics, controller=self.controller,
                                                     protection_source=protection,logical_object_id=self.logical_object_id,
@@ -189,16 +205,20 @@ class TargetingSourceBinding:
 
 
 def capture_targeting_source(host,source,*,characteristics=None,zone=None,schema_version=1):
-    from .ability_source_information import retains_ability_source_commander_status
+    from .ability_source_information import public_source_name, retains_ability_source_commander_status
+
+    from .object_query import requested_controller
 
     data=host._effective_card_data(source) if characteristics is None else characteristics
     commander = getattr(source, "is_commander", None) if retains_ability_source_commander_status(host.state) else None
     if not isinstance(data,Mapping) or type(data.get('type_line')) is not str:
         raise ValueError('Targeting source characteristics require an explicit type line')
-    return TargetingSourceBinding(source.object_id,source.ref,source.logical_object_id,zone or source.zone,source.controller if (zone or source.zone) in {'battlefield','stack'} else source.owner,
+    return TargetingSourceBinding(source.object_id,source.ref,source.logical_object_id,zone or source.zone,requested_controller(source, zone=zone or source.zone),
         data['type_line'],tuple(sorted(set(data.get('colors',())))),
         mana_value=ProtectionSource.from_characteristics(data).mana_value if schema_version == BOUND_TARGETING_SOURCE_VERSION else None,
-        schema_version=schema_version, is_commander=commander)
+        schema_version=schema_version, is_commander=commander,
+        name=(public_source_name(host.state, source, zone or source.zone, data)
+              if schema_version == BOUND_TARGETING_SOURCE_VERSION else None))
 
 
 def spell_targeting_source(host, card, *, reserve_graveyard_departure=False):
@@ -250,9 +270,44 @@ def _requires_shared_draw_source(program):
     return program is not None and any(is_source_shared_type_draw_discard(effect) for effect in program.effects)
 
 
+def _ability_source_identity(item, binding: TargetingSourceBinding | None):
+    """Use the captured source even when the ability is resolving off stack."""
+    from .continuous_effect_model import ContinuousObjectIdentity
+    from .model import StackItem
+    from .object_query import ObjectDescription, ObjectQueryError, ObjectQuerySpec
+
+    expected = item.context.get("source_logical_object_id")
+    if binding is not None and (
+        item.source_object_id != binding.object_id
+        or expected is not None and expected != binding.logical_object_id
+    ):
+        raise GameRuleError("Targeting source binding refers to another incarnation")
+    if expected is not None and isinstance(item, StackItem):
+        try:
+            return ObjectDescription.for_source(ObjectQuerySpec(), item).source
+        except ObjectQueryError as exc:
+            raise GameRuleError(str(exc)) from exc
+    # Older checkpoints and projected frames can carry only a sealed binding.
+    if binding is None:
+        return None
+    return ContinuousObjectIdentity(binding.object_id, binding.logical_object_id)
+
+
+def current_spell_card(host, item):
+    """A physical spell cannot inherit characteristics from a later zone."""
+    card = host.state.cards.get(item.card_object_id or "")
+    if item.kind == "spell" and item.card_object_id and (
+        card is None or card.zone != "stack"
+    ):
+        raise GameRuleError("Physical spell is no longer on the stack")
+    return card
+
+
 def stack_targeting_source(host,item, *, phased_out_lki=False):
     if item.kind in {'spell','spell_copy'}:
-        card=host.state.cards.get(item.card_object_id or item.source_object_id)
+        card = current_spell_card(host, item)
+        if not item.card_object_id:
+            card = host.state.cards.get(item.source_object_id)
         if card is not None and card.zone=='stack':return spell_targeting_source(host,card)
         data=item.context.get('copy_permanent_characteristics')
         return TargetingSource.from_characteristics('spell',data) if isinstance(data,Mapping) else TargetingSource('spell')
@@ -262,18 +317,21 @@ def stack_targeting_source(host,item, *, phased_out_lki=False):
     raw=item.context.get(TARGETING_SOURCE_CONTEXT)
     try:binding=TargetingSourceBinding.from_dict(raw) if raw is not None else None
     except (ValueError,TypeError) as exc:raise GameRuleError(str(exc)) from exc
-    expected=item.context.get('source_logical_object_id')
+    identity = _ability_source_identity(item, binding)
+    current = (
+        identity is not None and source is not None
+        and source.object_id == identity.object_id
+        and source.logical_object_id == identity.logical_object_id
+    )
     if binding is not None:
-        if binding.object_id!=source_id or expected not in {None,binding.logical_object_id}:
-            raise GameRuleError('Targeting source binding refers to another incarnation')
-        if (source is not None and source.ref==binding.object_ref and source.logical_object_id==binding.logical_object_id
+        if (current and source.ref==binding.object_ref
                 and source.zone==binding.zone
                 and not (getattr(source, "phased_out", False)
                          and (phased_out_lki or _requires_shared_draw_source(host.semantics.get(item.semantic_key))))):
             facts = capture_targeting_source(host, source, schema_version=binding.schema_version).facts()
         else:
             facts = binding.facts()
-    elif source is not None and expected == source.logical_object_id:
+    elif current:
         facts = capture_targeting_source(host, source).facts()
     else:
         facts = TargetingSource("ability")
@@ -332,24 +390,24 @@ def ensure_trigger_targeting_source(host,item):
 
 def spell_copy_targeting_source(host,template):
     from .rules.casting.spell_text import CAST_TEXT_COPY_CHARACTERISTICS
+    from .rules.stack_controller_payment_cost import stack_mana_value
+
+    actor = template.get("controller")
     if CAST_TEXT_COPY_CHARACTERISTICS in template:
-        actor = template.get("controller")
-        return TargetingSource.from_characteristics("spell", template[CAST_TEXT_COPY_CHARACTERISTICS],
-            controller=actor, spell_owner=actor)
-    card=host.state.cards.get(str(template.get('card_object_id') or ''))
-    if card is not None:
+        characteristics = template[CAST_TEXT_COPY_CHARACTERISTICS]
+    else:
+        card = host.state.cards.get(str(template.get("card_object_id") or ""))
+        if card is None:
+            return TargetingSource("spell", source_controller=actor, spell_owner=actor)
         from .continuous_effect_state import fixed_target_color_effects
-        if fixed_target_color_effects(host.state, card):
-            from .selection.exile_cast import mana_value_of_cost
-            actor = template.get("controller")
-            characteristics = host._spell_copy_characteristics(card)
-            mana_value = mana_value_of_cost(str(characteristics.get("mana_cost") or ""),
-                                          x_value=int(template.get("x_value") or 0))
-            return TargetingSource.from_characteristics("spell", characteristics,
-                controller=actor, spell_owner=actor,
-                protection_source=ProtectionSource.from_characteristics({**characteristics, "mana_value": mana_value}))
-        return spell_targeting_source(host,card)
-    return TargetingSource('spell')
+        if not fixed_target_color_effects(host.state, card):
+            source = spell_targeting_source(host, card)
+            return replace(source, source_controller=actor, spell_owner=actor) if actor else source
+        characteristics = host._spell_copy_characteristics(card)
+    mana_value = stack_mana_value(characteristics.get("mana_cost"), template.get("x_value"))
+    protection = ProtectionSource.from_characteristics({**characteristics, "mana_value": mana_value})
+    return TargetingSource.from_characteristics("spell", characteristics,
+        controller=actor, spell_owner=actor, protection_source=replace(protection, source_controller=actor))
 
 
 def stack_copy_targeting_source(host, item, *, controller):

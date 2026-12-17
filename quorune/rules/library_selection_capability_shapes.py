@@ -410,8 +410,6 @@ def validate_chosen_type_top_selection(effect, *, actor: str | None = None) -> O
 
 
 DOUBLE_FACED_LIBRARY_CARD = "double_faced_card"
-# CR 712.1 in the pinned August 2026 rules includes meld.
-PINNED_DOUBLE_FACED_CARD_LAYOUTS = frozenset({"transform", "modal_dfc", "meld"})
 _LAND_LIBRARY_QUERY = ObjectQuerySpec(zones=("library",), types_any=("land",))
 
 

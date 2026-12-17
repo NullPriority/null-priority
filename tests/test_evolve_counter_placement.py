@@ -358,6 +358,126 @@ class EvolveRuntimeTests(unittest.TestCase):
         )
         self.assertFalse(engine._stabilize())
 
+    def observe_evolutions(self, engine):
+        # Observe discovery on both live and restored engines without suppressing it.
+        observed = []
+        engine_type = type(engine)
+        dispatch = engine_type._dispatch_semantic_event
+
+        def capture(host, event, context, **kwargs):
+            if event == "creature.evolved":
+                self.assertTrue(any(
+                    entry.code == "counter.add"
+                    and entry.details.get("object") == context["card"]
+                    and entry.details.get("counter") == "+1/+1"
+                    and entry.details.get("placed") == context["amount"]
+                    for entry in host.state.events
+                ))
+                self.assertTrue(host.state.stack[-1].context["currently_resolving"])
+                self.assertEqual(host.state.stack[-1].ref, context["trigger"])
+                observed.append(dict(context))
+            return dispatch(host, event, context, **kwargs)
+
+        self.enterContext(patch.object(engine_type, "_dispatch_semantic_event", capture))
+        return observed
+
+    def test_two_triggers_recheck_after_first_placement_equalizes(self):
+        self.db = RuntimeCardFixture.fork(self, self.db)
+        taller = self.db.add_record(replace(
+            self.db.lookup("Evolve Test Minnow"),
+            oracle_id="00000000-0000-4000-8000-000070210038",
+            name="Taller Evolve Minnow",
+            power="1", toughness="2",
+        ))
+        session = self.session(70210601, players=4)
+        engine = session.engine
+        observed = self.observe_evolutions(engine)
+        source = self.add_card(engine, seat="A", name="Cloudfin Raptor",
+                               ref="tall-source", zone="battlefield")
+        programs = self.register_evolve(engine, source, repeated=True)
+        entrant = self.add_card(engine, seat="A", name=taller.name,
+                                ref="tall-entry", zone="hand")
+        hidden = self.add_card(engine, seat="D", name="Evolve Test Beast",
+                               ref="hidden-evolve-card", zone="hand")
+        engine.move_card(entrant.object_id, "battlefield", controller="A", semantic_events=True)
+        self.assertTrue(engine._stabilize())
+        self.assertEqual("trigger.order", engine.state.pending_decision.kind)
+        refs = [item.ref for item in engine.state.pending_trigger_batches[0].items]
+        self.assertEqual(2, len(set(refs)))
+        before = authoritative_state_hash(engine.state)
+        rejected = session.act("pilot:A", {"action_id": "order", "triggers": [refs[0]] * 2})
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual([], observed)
+        result = session.act("pilot:A", {"action_id": "order", "triggers": refs})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(2, len(engine.state.stack))
+        self.assertEqual({p.key for p in programs}, {i.semantic_key for i in engine.state.stack})
+        second, first = (item.ref for item in engine.state.stack)
+        self.resolve_top(engine)
+        self.assertEqual(1, engine.state.cards[source.object_id].counters["+1/+1"])
+        self.assertEqual([first], [e["trigger"] for e in observed])
+        self.resolve_top(engine)
+        self.assertFalse(engine.state.stack)
+        self.assertEqual(1, engine.state.cards[source.object_id].counters["+1/+1"])
+        self.assertEqual([first], [e["trigger"] for e in observed])
+        self.assertEqual([second], [
+            event.details["stack"] for event in engine.state.events
+            if event.code == "stack.trigger.removed"
+            and event.details.get("reason") == "intervening_condition_false"
+        ])
+        projector = StateProjector(self.db, engine.state)
+        for seat in engine.seats:
+            projection = json.dumps(projector._snapshot(f"pilot:{seat}"), sort_keys=True)
+            self.assertIn(source.ref, projection)
+            if seat != "D":
+                self.assertNotIn(hidden.ref, projection)
+
+    def test_zero_and_unrelated_placements_do_not_evolve(self):
+        engine = self.session(70210602, players=4).engine
+        observed = self.observe_evolutions(engine)
+        source = self.add_card(engine, seat="A", name="Cloudfin Raptor",
+                               ref="zero-source", zone="battlefield")
+        self.register_evolve(engine, source)
+        entered = self.add_card(engine, seat="A", name="Evolve Test Beast",
+                                ref="zero-entry", zone="hand")
+        self.enter(engine, entered, controller="A")
+        self.assertEqual(1, len(engine.state.stack))
+        engine.apply_effect(
+            {"op": "place_counters", "card": source.ref, "counter": "+1/+1",
+             "amount": 1, "source": source.ref}, actor="A",
+        )
+        self.assertEqual(1, source.counters["+1/+1"])
+        self.assertEqual([], observed)
+        self.add_card(engine, seat="B", name="Vorinclex, Monstrous Raider",
+                      ref="halve-source", zone="battlefield")
+        self.resolve_top(engine)
+        self.assertFalse(engine.state.stack)
+        self.assertEqual(1, source.counters["+1/+1"])
+        self.assertEqual([], observed)
+        self.assertEqual([(1, 0)], [
+            (event.details["requested"], event.details["resolved"])
+            for event in engine.state.events if event.code == "replacement.apply"
+            and event.details.get("object_id") == source.object_id
+            and event.details.get("counter") == "+1/+1"
+        ])
+
+    def test_only_toughness_is_greater_at_both_checks(self):
+        engine = self.session(70210603, players=4).engine
+        observed = self.observe_evolutions(engine)
+        source = self.add_card(engine, seat="A", name="Shambleshark",
+                               ref="shark-source", zone="battlefield")
+        self.register_evolve(engine, source)
+        source.counters["+1/+1"] = 1  # 3/2 against the entering 3/3
+        entrant = self.add_card(engine, seat="A", name="Evolve Test Beast",
+                                ref="shark-entry", zone="hand")
+        self.enter(engine, entrant, controller="A")
+        self.assertEqual(1, len(engine.state.stack))
+        trigger = engine.state.stack[-1].ref
+        self.resolve_top(engine)
+        self.assertEqual(2, source.counters["+1/+1"])
+        self.assertEqual([trigger], [event["trigger"] for event in observed])
+
     def test_larger_creature_triggers_and_places_replacement_aware_counter(self):
         session = self.session(70210001)
         engine = session.engine
@@ -425,9 +545,13 @@ class EvolveRuntimeTests(unittest.TestCase):
             {program.key for program in programs},
             {item.semantic_key for item in engine.state.stack},
         )
+        observed = self.observe_evolutions(engine)
+        resolving = [item.ref for item in reversed(engine.state.stack)]
         self.resolve_top(engine)
         self.resolve_top(engine)
         self.assertEqual(2, source.counters["+1/+1"])
+        self.assertEqual(resolving, [event["trigger"] for event in observed])
+        self.assertEqual([1, 1], [event["amount"] for event in observed])
 
     def test_equal_smaller_opponent_and_noncreature_entries_do_not_trigger(self):
         cases = (
@@ -652,8 +776,11 @@ class EvolveRuntimeTests(unittest.TestCase):
         )
         self.register_evolve(engine, source)
         self.enter(engine, entered, controller="A")
+        observed = self.observe_evolutions(engine)
+        trigger = engine.state.stack[-1].ref
         self.resolve_top(engine)
         self.assertEqual(2, source.counters["+1/+1"])
+        self.assertEqual([(trigger, 2)], [(e["trigger"], e["amount"]) for e in observed])
 
         session = self.session(70210302)
         engine = session.engine
@@ -680,6 +807,8 @@ class EvolveRuntimeTests(unittest.TestCase):
 
         self.assertEqual("B", source.controller)
         self.assertEqual(1, source.counters["+1/+1"])
+        self.assertEqual("B", observed[-1]["controller"])
+        self.assertEqual(2, len(observed))
 
     def test_four_player_evolve_triggers_are_apnap_and_public(self):
         session = self.session(70210401, players=4)
@@ -753,6 +882,12 @@ class EvolveRuntimeTests(unittest.TestCase):
         self.assertIn(entered_b.ref, projected_a)
 
     def test_evolve_counter_placement_replays_exactly(self):
+        self.assert_replay_placements(1)
+
+    def test_ordered_evolution_witnesses_replay_once_per_trigger(self):
+        self.assert_replay_placements(2)
+
+    def assert_replay_placements(self, count):
         session = self.session(70210501, players=4)
         engine = session.engine
         source = self.add_card(
@@ -771,6 +906,15 @@ class EvolveRuntimeTests(unittest.TestCase):
         )
         self.register_evolve(engine, source)
         self.enter(engine, entered, controller="A")
+        if count == 2:
+            later = self.add_card(
+                engine, seat="A", name="Evolve Test Beast", ref="second-replay-entry", zone="hand",
+            )
+            self.enter(engine, later, controller="A")
+        observed = self.observe_evolutions(engine)
+        triggers = [item.ref for item in reversed(engine.state.stack)]
+        self.assertEqual(count, len(set(triggers)))
+        self.assertEqual(count, len(triggers))
         engine.state.active_player = "A"
         engine.state.phase = "precombat_main"
         engine.state.step = "main"
@@ -780,11 +924,23 @@ class EvolveRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        for seat in engine.seats:
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+        for number, trigger in enumerate(triggers, start=1):
+            self.assertEqual(trigger, engine.state.stack[-1].ref)
+            for seat in engine.seats:
+                result = session.act(f"pilot:{seat}", {"action_id": "pass"})
+                self.assertTrue(result.ok, result.summary)
+            self.assertEqual(number, engine.state.cards[source.object_id].counters["+1/+1"])
+            self.assertEqual(triggers[:number], [event["trigger"] for event in observed])
 
-        self.assertEqual(1, source.counters["+1/+1"])
+        self.assertFalse(engine.state.stack)
+        self.assertEqual(count, source.counters["+1/+1"])
+        self.assertEqual([{
+            "event_id": f"evolve:{trigger}", "trigger": trigger, "card": source.ref,
+            "card_zone_change_counter": source.zone_change_counter,
+            "controller": "A", "amount": 1,
+        } for trigger in triggers], observed)
+        expected_events = observed.copy()
+        observed.clear()
         expected_hash = authoritative_state_hash(engine.state)
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "evolve-replay"
@@ -792,6 +948,7 @@ class EvolveRuntimeTests(unittest.TestCase):
             replay = replay_record(record_dir, self.db, verify=True)
         self.assertTrue(replay["ok"], replay)
         self.assertEqual(expected_hash, replay["final_state_hash"])
+        self.assertEqual(expected_events, observed)
 
 
 if __name__ == "__main__":

@@ -38,11 +38,11 @@ def counter_event_fact(event, *, amount=None):
         logical_object_id=incarnation if type(incarnation) is str and incarnation else None)
 
 
-def apply_counter_permissions(event, permissions=None, *, excluded_sources=()):
+def apply_counter_permissions(event, permissions=None, *, excluded_sources=(), ledger=None):
     """Seal a denied event as zero, with no replacement application or choice."""
     if event.kind != 'counter.place':
         return event
-    was_denied = event.payload.get(COUNTER_PROHIBITED_FIELD) is True
+    was_denied = counter_event_is_prohibited(event)
     if permissions is None:
         stored = event.payload.get(COUNTER_PERMISSIONS_FIELD)
         if stored is None:
@@ -52,12 +52,27 @@ def apply_counter_permissions(event, permissions=None, *, excluded_sources=()):
         permissions = CounterPermissionSnapshot.from_dict(thaw_value(stored))
     if not isinstance(permissions, CounterPermissionSnapshot):
         raise CounterPermissionError('Counter events require typed permissions')
-    if isinstance(excluded_sources, (str, bytes)) or any(type(x) is not str or not x for x in excluded_sources):
+    if isinstance(excluded_sources, (str, bytes)):
         raise CounterPermissionError('Counter permission exclusions require source identities')
+    try:
+        excluded_sources = frozenset(excluded_sources)
+    except TypeError as exc:
+        raise CounterPermissionError('Counter permission exclusions require source identities') from exc
+    if any(type(x) is not str or not x for x in excluded_sources):
+        raise CounterPermissionError('Counter permission exclusions require source identities')
+    if ledger is not None:
+        permissions = ledger.poison_permissions(event, permissions)
     if excluded_sources:
         permissions = CounterPermissionSnapshot(tuple(rule for rule in permissions.rules
             if rule.source_object_id not in excluded_sources))
     if not permissions.rules and not was_denied:
+        # Preserve legacy unannotated leaves. A previously checked leaf must
+        # forget sources removed by the latest entry decision, even when it
+        # was allowed under both snapshots.
+        if COUNTER_PERMISSIONS_FIELD in event.payload:
+            return replace(event, payload={
+                **event.payload, COUNTER_PERMISSIONS_FIELD: permissions.to_dict(),
+            })
         return event
     requested = event.payload.get('requested_amount')
     if was_denied and (type(requested) is not int or requested < 1):
@@ -81,11 +96,11 @@ def counter_event_is_prohibited(event):
     return event.kind == 'counter.place' and event.payload.get(COUNTER_PROHIBITED_FIELD) is True
 
 
-def apply_counter_permissions_tree(event, permissions):
+def apply_counter_permissions_tree(event, permissions, *, ledger=None):
     if not isinstance(permissions, CounterPermissionSnapshot):
         raise CounterPermissionError('Counter event trees require typed permissions')
-    if not permissions.rules:
-        return event
+    # Empty snapshots must still clear stale denials on previously checked
+    # leaves. The leaf owner preserves unannotated events unchanged.
     children = event.children
     if (event.kind == 'damage.results' and event.affected_object is not None
             and any(rule.attached_object_id == event.affected_object.object_id for rule in permissions.rules)):
@@ -97,9 +112,10 @@ def apply_counter_permissions_tree(event, permissions):
             if child.kind == 'counter.place' and child.affected_object == event.affected_object else child
             for child in children
         )
-    children = tuple(apply_counter_permissions_tree(child, permissions) for child in children)
+    children = tuple(apply_counter_permissions_tree(child, permissions, ledger=ledger)
+                     for child in children)
     event = replace(event, children=children) if children != event.children else event
-    return apply_counter_permissions(event, permissions)
+    return apply_counter_permissions(event, permissions, ledger=ledger)
 
 
 def refresh_entry_counter_permissions(event, payload, children):
@@ -107,23 +123,24 @@ def refresh_entry_counter_permissions(event, payload, children):
     stored = payload.get(COUNTER_PERMISSIONS_FIELD)
     if stored is None:
         return
-    from .rad_counter_model import ENTRY_RAD_COUNTER_CHILD
-
     permissions = CounterPermissionSnapshot.from_dict(thaw_value(stored))
     excluded = event.entry_scope.reserved_zone_changes if event.entry_scope is not None else ()
-    for index, child in enumerate(children):
+
+    def refresh(child):
         if child.children:
-            nested=list(child.children)
-            refresh_entry_counter_permissions(event,payload,nested)
-            child=replace(child,children=tuple(nested))
-            children[index]=child
-        if child.kind == 'counter.place' and child.payload.get('follows_zone_destination') is True:
+            child = replace(child, children=tuple(refresh(item) for item in child.children))
+        if child.kind != 'counter.place':
+            return child
+        # Only counters following the entrant change subjects. Independent
+        # placements (including rad) still obey the same captured prohibitions.
+        if child.payload.get('follows_zone_destination') is True:
             facts = thaw_value(child.payload)
             facts['target_zone'] = payload.get('destination')
-            facts['target_kind'] = 'permanent' if facts['target_zone']=='battlefield' else 'card'
+            facts['target_kind'] = 'permanent' if facts['target_zone'] == 'battlefield' else 'card'
             facts['target_types'] = list(payload.get('object_types', ()))
             facts['target_controller'] = payload.get('destination_controller')
-            children[index] = apply_counter_permissions(replace(child,payload=facts),
-                permissions, excluded_sources=excluded)
-        elif child.kind == "counter.place" and child.payload.get(ENTRY_RAD_COUNTER_CHILD) is True:
-            children[index] = apply_counter_permissions(child, permissions, excluded_sources=excluded)
+            child = replace(child, payload=facts)
+        return apply_counter_permissions(child, permissions, excluded_sources=excluded)
+
+    # Publish only after every instruction has passed structural validation.
+    children[:] = [refresh(child) for child in children]

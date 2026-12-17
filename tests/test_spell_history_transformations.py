@@ -342,14 +342,14 @@ class SpellHistoryTransformationTests(unittest.TestCase):
                                                         logical_object_id=target.logical_object_id),),
             ))
 
-        return change
+        return change, programs
 
     def test_granted_bound_modes_follow_physical_orientation_and_expiry(self):
         session = self.session(119145)
         engine = session.engine
         donor = self.add_card(session, name="Sunlit Adept", ref="donor", owner="B")
         donor.phased_out = True
-        grant = self.bound_change(engine, donor)
+        grant, _ = self.bound_change(engine, donor)
         receiver = self.add_card(session, name="Village Watcher", ref="receiver", owner="A")
         front, back = [face["name"] for face in engine.card_record(receiver).faces]
         identity = receiver.logical_object_id
@@ -427,7 +427,7 @@ class SpellHistoryTransformationTests(unittest.TestCase):
         engine = session.engine
         card = self.add_card(session, name="Village Watcher", ref="change", owner="A")
         card.counters["charge"] = 2
-        grant = self.bound_change(engine, self.add_card(
+        grant, _ = self.bound_change(engine, self.add_card(
             session, name="Sunlit Adept", ref="unused", owner="C", zone="hand"))
         identity = card.logical_object_id
         card.tapped = True
@@ -487,7 +487,7 @@ class SpellHistoryTransformationTests(unittest.TestCase):
         engine = session.engine
         original = self.add_card(session, name="Sunlit Adept", ref="donor", owner="A")
         carrier = self.add_card(session, name="Arcane Signet", ref="receiver", owner="B")
-        change = self.bound_change(engine, original)
+        change, programs = self.bound_change(engine, original)
 
         for face, template, expected in (("Sunlit Adept", DAYBOUND_TEMPLATE_ID, "day"),
                                          ("Moonlit Adept", NIGHTBOUND_TEMPLATE_ID, "night")):
@@ -506,8 +506,10 @@ class SpellHistoryTransformationTests(unittest.TestCase):
                     carrier.phased_out = False
                     from quorune.day_night_model import DayNightError
                     trusted = engine.semantic_program_is_current_trusted
+                    donor = programs[template]
+                    self.assertTrue(trusted(donor))
                     with mock.patch.object(engine, "semantic_program_is_current_trusted",
-                                           side_effect=lambda p: p.key != programs[template].key and trusted(p)):
+                                           side_effect=lambda p: p.key != donor.key and trusted(p)):
                         with self.assertRaises(DayNightError):
                             synchronize_day_night(engine, reason="untrusted donor")
                     self.assertIsNone(engine.state.day_night)
@@ -608,6 +610,165 @@ class SpellHistoryTransformationTests(unittest.TestCase):
         self.assertTrue(seen)
         self.assertEqual(["day"] * len(seen), seen)
         self.assertEqual("day", engine.state.day_night)
+
+    def _shared_untap_fixture(self, prior, actors, players=("A", "C")):
+        from quorune.turn_history import roll_turn_history
+
+        # Supply the shared-turn producer's snapshot at the consumer boundary.
+        # Keep real spell events, journal rollover and the real transform owner.
+        class SharedHistory(TurnHistory):
+            pass
+
+        session = self.session(117735)
+        engine = session.engine
+        self.prepare_completed_turn(session, sequence=10, active="A", spell_actors=actors)
+        rolled = roll_turn_history(
+            engine.state.turn_history, next_turn_sequence=11, previous_active_player="A",
+        )
+        history = SharedHistory(
+            turn_sequence=rolled.turn_sequence,
+            previous_turn_sequence=rolled.previous_turn_sequence,
+            previous_active_player=rolled.previous_active_player,
+            previous_spell_cast_counts=rolled.previous_spell_cast_counts,
+        )
+        history.previous_active_players = players
+        engine.state.turn_history = history
+        engine.state.turn_sequence = 11
+        engine.state.active_player = "B"
+        engine.state.day_night = prior
+        bound = self.add_card(
+            session, name="Sunlit Adept", ref="shared-bound", owner="D",
+            active_face="Sunlit Adept" if prior == "day" else "Moonlit Adept",
+        )
+        return session, bound
+
+    def _assert_shared_untap(self, prior, actors, expected):
+        from quorune.day_night import apply_untap_day_night_transition
+
+        traces = []
+        for players in (("A", "C"), ("C", "A")):
+            session, bound = self._shared_untap_fixture(prior, actors, players)
+            engine = session.engine
+            history = engine.state.turn_history
+            before = dict(history.previous_spell_cast_counts)
+            waiting = []
+            start = len(engine.state.events)
+            with mock.patch.object(engine, "_log", wraps=engine._log) as log:
+                result = apply_untap_day_night_transition(engine, trigger_batch=waiting)
+            changed = prior != expected
+            self.assertEqual((expected, (bound.ref,) if changed else ()), result)
+            self.assertEqual(expected, engine.state.day_night)
+            self.assertEqual("Sunlit Adept" if expected == "day" else "Moonlit Adept",
+                             bound.active_face)
+            self.assertEqual(before, history.previous_spell_cast_counts)
+            self.assertEqual(players, history.previous_active_players)
+            events = [event.code for event in engine.state.events[start:]
+                      if event.code in {"game.day_night", "permanent.transform"}]
+            self.assertEqual(["game.day_night", "permanent.transform"] if changed else [], events)
+            public = [call.args[3] for call in log.call_args_list
+                      if call.args[1:2] == ("game.day_night",)]
+            self.assertEqual([{
+                "from": prior, "to": expected,
+                "reason": "previous active team's spell counts at untap",
+            }] if changed else [], public)
+            traces.append((result, events, public, len(waiting)))
+        self.assertEqual(traces[0], traces[1])
+
+    def test_shared_day_uses_zero_casts_across_previous_active_team(self):
+        for actors, expected in (
+            ((), "night"), (("B", "D", "D"), "night"),
+            (("C",), "day"), (("A", "D"), "day"),
+        ):
+            with self.subTest(actors=actors):
+                self._assert_shared_untap("day", actors, expected)
+
+    def test_shared_night_requires_two_casts_by_one_previous_teammate(self):
+        for actors, expected in (
+            (("C", "C"), "day"), (("A", "A", "A"), "day"),
+            (("A", "C"), "night"), (("D", "D", "C"), "night"),
+        ):
+            with self.subTest(actors=actors):
+                self._assert_shared_untap("night", actors, expected)
+
+    def test_shared_untap_rejects_inconsistent_history_before_mutation(self):
+        from quorune.day_night import apply_untap_day_night_transition
+        from quorune.day_night_model import DayNightError
+
+        session, bound = self._shared_untap_fixture("day", ())
+        engine = session.engine
+        history = engine.state.turn_history
+        start = len(engine.state.events)
+        waiting = []
+        for players in ((), ("A", "A"), ("C", "D"), ("A", ""), ["A", "C"]):
+            with self.subTest(players=players):
+                history.previous_active_players = players
+                with self.assertRaises(DayNightError):
+                    apply_untap_day_night_transition(engine, trigger_batch=waiting)
+                self.assertEqual("day", engine.state.day_night)
+                self.assertEqual("Sunlit Adept", bound.active_face)
+                self.assertEqual(start, len(engine.state.events))
+                self.assertEqual([], waiting)
+        history.previous_active_players = ("A", "C")
+        history.previous_spell_cast_counts["C"] = False
+        with self.assertRaises(DayNightError):
+            apply_untap_day_night_transition(engine, trigger_batch=waiting)
+        self.assertEqual(start, len(engine.state.events))
+        history.previous_spell_cast_counts.clear()
+        engine.state.turn_sequence += 1
+        self.assertEqual(("day", ()), apply_untap_day_night_transition(engine, trigger_batch=waiting))
+        self.assertEqual("Sunlit Adept", bound.active_face)
+        self.assertEqual(start, len(engine.state.events))
+
+    def test_giant_rollover_uses_fixed_pair_after_journal_round_trip(self):
+        from quorune.day_night import apply_untap_day_night_transition
+
+        for prior, actors, expected in (
+            ("day", ("B", "D", "D"), "night"),
+            ("day", ("C",), "day"),
+            ("night", ("C", "C"), "day"),
+            ("night", ("A", "C", "D", "D"), "night"),
+        ):
+            with self.subTest(prior=prior, actors=actors):
+                session = self.session(117736)
+                state = session.engine.state
+                state.config = replace(
+                    state.config, format_name="two_headed_giant",
+                    giant_teams={"D": "y", "C": "x", "B": "y", "A": "x"},
+                )
+                self.prepare_completed_turn(session, sequence=10, active="A", spell_actors=actors)
+                state.day_night = prior
+                start = len(state.events)
+                self.begin_next_turn(session, "B")
+                self.assertEqual(expected, state.day_night)
+                flips = [e.code for e in state.events[start:] if e.code == "game.day_night"]
+                self.assertEqual(["game.day_night"] if prior != expected else [], flips)
+                saved = state.turn_history.to_dict()
+                state.turn_history = TurnHistory.from_dict(json.loads(json.dumps(saved)))
+                self.assertEqual("A", state.turn_history.previous_active_player)
+                state.day_night = prior
+                result = apply_untap_day_night_transition(session.engine, trigger_batch=[])
+                self.assertEqual((expected, ()), result)
+                self.assertEqual(saved, state.turn_history.to_dict())
+
+    def test_giant_rejects_inconsistent_pair_before_day_change(self):
+        from quorune.day_night import apply_untap_day_night_transition
+        from quorune.day_night_model import DayNightError
+
+        session, bound = self._shared_untap_fixture("night", ("C", "C"))
+        state = session.engine.state
+        for teams in (
+            {"A": "x", "B": "x", "C": "y", "D": "y"},
+            {"A": "x", "B": "y", "C": "x"},
+        ):
+            with self.subTest(teams=teams):
+                state.config = replace(state.config, format_name="two_headed_giant", giant_teams=teams)
+                start = len(state.events)
+                waiting = []
+                with self.assertRaises(DayNightError):
+                    apply_untap_day_night_transition(session.engine, trigger_batch=waiting)
+                self.assertEqual(("night", "Moonlit Adept"), (state.day_night, bound.active_face))
+                self.assertEqual(start, len(state.events))
+                self.assertEqual([], waiting)
 
     def test_untap_designation_uses_only_previous_active_casts_after_phasing(self):
         from quorune import phasing, untap_step_coordination as untap

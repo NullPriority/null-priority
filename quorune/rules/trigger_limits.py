@@ -19,7 +19,6 @@ _OPTIONAL_RESULT_LIMIT_VERSIONS = {
     3, 4, 5, ENCHANTMENT_COPY_LIMIT_VERSION, SACRIFICE_RETURN_LIMIT_VERSION, COMBAT_ENCHANTMENT_COPY_LIMIT_VERSION,
     LIFE_GAIN_COUNTER_SET_LIMIT_VERSION, MILL_OPTIONAL_TOKEN_LIMIT_VERSION,
 }
-_CONTROLLER_OPTIONAL_RESULT_LIMIT_VERSIONS = {4, 5, ENCHANTMENT_COPY_LIMIT_VERSION, COMBAT_ENCHANTMENT_COPY_LIMIT_VERSION}
 OPTIONAL_RESULT_LIMIT_KIND = 'optional_result_once_per_turn'
 EVENT_SOURCE_USAGE_CONTEXT = 'event_source_trigger_usage'
 OPTIONAL_RESULT_USED_HISTORY = 'trigger_optional_result_used'
@@ -268,15 +267,18 @@ class TriggerUsagePlan:
     ability_id: str | None = None
 
 
-def _optional_result_available(state: Any, source_identity: str, program_key: str, *, controller: str | None = None) -> bool:
+def _optional_result_available(state: Any, source_identity: str, program_key: str, *, controller: str) -> bool:
     from ..turn_history import current_turn_history_events
 
-    if state.turn_history is None:
+    if type(controller) is not str or not controller.strip():
+        raise ValueError('Optional trigger result requires a controller')
+    if (state.turn_history is None or state.turn_history.schema_version != 1
+            or state.turn_history.turn_sequence != state.turn_sequence):
         raise ValueError('Optional trigger result requires authoritative turn history')
     events = current_turn_history_events(state.turn_history, turn_sequence=state.turn_sequence,
                                         kind=OPTIONAL_RESULT_USED_HISTORY)
     return not any(event.object_incarnation == source_identity and event.target == program_key
-                   and (controller is None or event.actor == controller) for event in events)
+                   and event.actor == controller for event in events)
 
 
 def optional_result_usage_binding(host: Any, item: Any) -> Mapping[str, Any] | None:
@@ -299,7 +301,7 @@ def optional_result_usage_binding(host: Any, item: Any) -> Mapping[str, Any] | N
     if (object_id != binding['object_id'] or not incarnation.isascii() or not incarnation.isdecimal()
             or len(incarnation) > 1 and incarnation.startswith('0')):
         raise ValueError('Optional trigger result source incarnation is malformed')
-    return {**binding, "controller": item.controller} if spec.schema_version in _CONTROLLER_OPTIONAL_RESULT_LIMIT_VERSIONS else binding
+    return {**binding, "controller": item.controller}
 
 
 def optional_result_usage_available(state: Any, binding: Mapping[str, Any]) -> bool:
@@ -317,6 +319,66 @@ def commit_optional_result_usage(host: Any, item: Any, actor: str) -> None:
         object_incarnation=binding['logical_object_id'], target=binding['program_key'], target_kind='ability_program')
 
 
+@dataclass(frozen=True, slots=True)
+class OptionalActionObservation:
+    """Local to one continuation. No tentative use is published to turn history."""
+
+    operation: str
+    turn: int
+    before: int
+
+    @staticmethod
+    def measure(host, actor, operation):
+        if operation == "draw":
+            from ..drawing.restrictions import drawn_this_turn
+
+            return drawn_this_turn(host, actor)
+        if operation == "create_token":
+            from ..turn_history import committed_token_count
+
+            count = committed_token_count(host.state, actor)
+            if count is None:
+                raise ValueError("Missing committed token tracker")
+            return count
+        if operation == "life":
+            return host.state.players[actor].life
+        if operation == "copy_stack_item":
+            return sum(entry.kind == "spell_copy" and entry.controller == actor
+                       for entry in host.state.stack)
+        return 0
+
+    @classmethod
+    def begin(cls, host, item, actor, effect, children):
+        operation = effect.get("op")
+        if operation == "offer_optional_effect" and children:
+            operation = children[0].get("op")
+            if operation in {"copy_stack_item", "offer_optional_mana_payment"}:
+                # These children issue their own registered completion.
+                return None
+        elif operation not in {"copy_stack_item", "offer_optional_mana_payment"}:
+            return None
+        binding = optional_result_usage_binding(host, item)
+        if binding is None:
+            return None
+        program = host.semantics.get(item.semantic_key)
+        if effect.get("op") != "offer_optional_effect":
+            outer = program.effects[0]
+            if (outer.get("op") != "offer_optional_effect"
+                    or outer["effects"][0]["op"] != operation):
+                return None
+        if actor != item.controller or not optional_result_usage_available(host.state, binding):
+            raise ValueError("Optional trigger result is unavailable to this controller")
+        return cls(operation, host.state.turn_sequence, cls.measure(host, actor, operation))
+
+    def finish(self, host, item, actor):
+        if self.turn != host.state.turn_sequence:
+            raise ValueError("Optional result crossed turn boundary")
+        if self.operation in {"draw", "life", "create_token", "copy_stack_item"}:
+            if self.measure(host, actor, self.operation) <= self.before:
+                return
+        commit_optional_result_usage(host, item, actor)
+
+
 def trigger_usage_plan(state: Any, source: Any, program: Any, pending: Any, *, grant=None) -> TriggerUsagePlan | None:
     """Read captured use and accepted batch claims without mutating LKI."""
     from ..ability_fragments import GRANTED_TRIGGER_PROVIDER_VERSION
@@ -324,8 +386,9 @@ def trigger_usage_plan(state: Any, source: Any, program: Any, pending: Any, *, g
     spec=TriggerLimitSpec.from_dict(program.trigger_limit)
     validate_program_trigger_limit(program)
     if spec.schema_version in _OPTIONAL_RESULT_LIMIT_VERSIONS:
-        controller = source.controller if spec.schema_version in _CONTROLLER_OPTIONAL_RESULT_LIMIT_VERSIONS else None
-        if not _optional_result_available(state, source.logical_object_id, program.key, controller=controller):
+        # CR 603.2h counts the action taken by this controller, never an
+        # earlier controller's use or an uncommitted pending occurrence.
+        if not _optional_result_available(state, source.logical_object_id, program.key, controller=source.controller):
             return None
         return TriggerUsagePlan(None, allows_multipliers=True)
     live=state.cards.get(source.object_id)

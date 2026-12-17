@@ -31,10 +31,9 @@ class HalfQuantitySpec:
             raise ValueError('Half quantities require divisor two and explicit rounding')
 
     def amount(self, value: int) -> int:
-        if type(value) is not int:
-            raise ValueError('Half quantity requires an integer domain')
-        value = max(0, value)
-        return (value + (1 if self.rounding == 'up' else 0)) // 2
+        from .rules.game_numbers import ordinary_fraction
+
+        return ordinary_fraction(value, self.divisor, self.rounding)
 
     def to_dict(self):
         return {'kind': HALF_QUANTITY_KIND, 'schema_version': self.schema_version,

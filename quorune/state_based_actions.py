@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from .rules.influence_snapshot import InfluenceSnapshot, in_scope
 from typing import Iterable, Mapping
 
 from .commander import commander_damage_losers
@@ -17,17 +18,32 @@ def player_loss_seats(
 ) -> tuple[str, ...]:
     """Evaluate the implemented CR 704 player-loss conditions together."""
 
+    from .team import TeamLedger
+    ledger = TeamLedger.read(state)
+    threshold = ledger.poison_threshold(state.config)
     commander_losers = set(commander_damage_losers(state))
-    return tuple(
-        seat
-        for seat in active_seats
-        if (
-            state.players[seat].life <= 0
-            or state.players[seat].poison >= state.config.poison_to_lose
-            or state.players[seat].attempted_empty_draw
-            or seat in commander_losers
-        )
-    )
+    active = tuple(active_seats)
+    losers = set()
+    # Check each shared pool once. The ledger validates every mirrored
+    # value, even if another condition already causes the team to lose.
+    checked_life = set()
+    checked_poison = set()
+    for seat in active:
+        life_pool = ledger.members(seat)
+        poison_pool = ledger.poison_members(seat)
+        if life_pool not in checked_life:
+            checked_life.add(life_pool)
+            if ledger.value(state, seat, "life") <= 0:
+                losers.update(life_pool)
+        if poison_pool not in checked_poison:
+            checked_poison.add(poison_pool)
+            if ledger.value(state, seat, "poison") >= threshold:
+                losers.update(poison_pool)
+        # Coalition life is shared, but its members lose individually for
+        # empty libraries and commander damage. Giant pairs lose together.
+        if state.players[seat].attempted_empty_draw or seat in commander_losers:
+            losers.update(life_pool if ledger.pairs else (seat,))
+    return tuple(seat for seat in active if seat in losers)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +78,8 @@ class PermanentSnapshot:
     )
     controller: str | None = None
     timestamp: int | None = None
+    battle_protector: str | None = None
+    other_zone_attachment_controller: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,13 +171,38 @@ def _world_rule_object_ids(permanents: Iterable[PermanentSnapshot]) -> set[str]:
     return {permanent.object_id for permanent in values if len(newest) != 1 or permanent is not newest[0]}
 
 
+def _scoped_attachments(rows, influence: InfluenceSnapshot):
+    """Apply 801.8–9 before Role competition, preserving independent illegality."""
+    from .attachments import player_attachment_target_id
+
+    players = {player_attachment_target_id(seat): seat for seat in influence.seats}
+    objects = {row.object_id: row for row in rows if not row.phased_out}
+    for row in rows:
+        if row.phased_out or row.attached_to is None or row.attachment_legal is False:
+            yield row
+            continue
+        reached = influence.scope(row.controller)
+        target = objects.get(row.attached_to)
+        if target is not None:
+            legal = in_scope(target, reached)
+        elif row.attached_to in players:
+            legal = players[row.attached_to] in reached
+        elif row.other_zone_attachment_controller is not None:
+            # Only an Aura can enchant a card outside the battlefield.
+            legal = (any(kind.casefold() == "aura" for kind in row.subtypes) and row.other_zone_attachment_controller in reached)
+        else:
+            # Preserve unknown targets for the independent attachment checks.
+            legal = True
+        yield row if legal else replace(row, attachment_legal=False)
+
+
 def _pending_siege_trigger(permanent: PermanentSnapshot, subtypes: set[str]) -> bool:
     """Only Sieges wait at zero defense. Normalize this fact for both evaluators."""
     return "siege" in subtypes and permanent.battle_trigger_pending
 
 
 def evaluate_permanent_state_based_actions(
-    permanents: Iterable[PermanentSnapshot],
+    permanents: Iterable[PermanentSnapshot], *, influence: InfluenceSnapshot | None = None,
 ) -> StateBasedActionBatch:
     """Evaluate the deterministic battlefield subset of CR 704.5.
 
@@ -169,6 +212,8 @@ def evaluate_permanent_state_based_actions(
     """
 
     permanents = tuple(permanents)
+    if influence is not None:
+        permanents = tuple(_scoped_attachments(permanents, influence))
     put_in_graveyard: set[str] = _role_rule_object_ids(permanents)
     destroy: set[str] = set()
     detach: set[str] = set()
@@ -268,7 +313,16 @@ def evaluate_permanent_state_based_actions(
                     (permanent.object_id, kind)
                 ] = current - maximum
 
-    world_rule = _world_rule_object_ids(world_permanents)
+    if influence is None:
+        world_rule = _world_rule_object_ids(world_permanents)
+    else:
+        # 801.12 is directional. Only apply the verdict for this observer's own World.
+        world_rule = set()
+        for world in world_permanents:
+            scope = influence.scope(world.controller)
+            losers = _world_rule_object_ids(row for row in world_permanents if in_scope(row, scope))
+            if world.object_id in losers:
+                world_rule.add(world.object_id)
 
     # A permanent moving zones is detached as part of that zone change.  Do
     # not emit a second independent detach operation for the same object.
@@ -370,6 +424,7 @@ def evaluate_state_based_actions(
     *,
     permanents: Iterable[PermanentSnapshot],
     objects: Iterable[ObjectSnapshot],
+    influence: InfluenceSnapshot | None = None,
 ) -> StateBasedActionBatch:
     """Evaluate the implemented CR 704 object and permanent subset.
 
@@ -377,13 +432,14 @@ def evaluate_state_based_actions(
     and noncard copies cease to exist; they do not move to ``outside`` as a
     second zone-change event.
     """
-    if _quorune_rules_native is not None and type(permanents) in (list, tuple) and type(objects) in (list, tuple):
+    # The native batch ABI has no asymmetric reach masks.
+    if influence is None and _quorune_rules_native is not None and type(permanents) in (list, tuple) and type(objects) in (list, tuple):
         native = _native_state_based_batch(permanents, objects)
         if native is not None:
             return native
 
 
-    permanent_batch = evaluate_permanent_state_based_actions(permanents)
+    permanent_batch = evaluate_permanent_state_based_actions(permanents, influence=influence)
     cease: set[str] = set()
     for value in objects:
         zone = str(value.zone).casefold()

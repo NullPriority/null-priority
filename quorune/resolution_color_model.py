@@ -1,6 +1,8 @@
 """Versioned fixed-color operands; historical version fourteen stays intact."""
 from collections.abc import Mapping
 
+from .all_colors import ALL_COLORS
+from .entry_designations import EntryDesignationKind, validate_designation
 from .resolution_characteristic_model import CHARACTERISTIC_OPERATION, decode_fixed_target_color
 from .target_cardinality import validate_selected_target_count
 
@@ -10,19 +12,65 @@ TARGET_COLOR_VERSIONS=frozenset({SCOPED_TARGET_COLOR_VERSION,TARGET_COLOR_SET_VE
 TARGET_COLOR_SCOPE_MECHANIC='fixed-target-color-scope'
 TARGET_COLOR_SCOPE_CAPABILITY='zone.object.fixed_resolution_color_scope'
 
+TARGET_COLOR_PROMPT = "Choose a color for the target."
+_COLOR_DURATIONS = ("zone_object", "until_end_of_turn")
+_COLOR_NAMES = ("White", "Blue", "Black", "Red", "Green")
 
-def targeted_color_choice(duration):
-    if duration not in ("zone_object", "until_end_of_turn"):
+
+def targeted_color_choice(duration: str) -> dict:
+    """CR 105.1, 105.4. Keep the original option IDs and branch order for replay."""
+    return _color_offer(duration, "$controller", "$target.0")
+
+
+def _color_offer(duration: str, player: str, card: str) -> dict:
+    if type(duration) is not str or duration not in _COLOR_DURATIONS:
         raise ValueError("A target color choice requires its exact duration")
-    colors = (("W", "White"), ("U", "Blue"), ("B", "Black"), ("R", "Red"), ("G", "Green"))
+    colors = EntryDesignationKind.COLOR.values
+    if colors != ALL_COLORS:
+        raise ValueError("The entry and resolution color domains disagree")
     return {
-        "op": "choose_option", "player": "$controller", "prompt": "Choose a color for the target.",
-        "options": [{"id": key, "label": label} for key, label in colors],
+        "op": "choose_option", "player": player, "prompt": TARGET_COLOR_PROMPT,
+        "options": [{"id": key, "label": label} for key, label in zip(colors, _COLOR_NAMES, strict=True)],
         "then_by_choice": {key: [{
             "op": CHARACTERISTIC_OPERATION, "schema_version": SCOPED_TARGET_COLOR_VERSION,
-            "card": "$target.0", "colors": [key], "color_mode": "set", "duration": duration,
-        }] for key, _ in colors},
+            "card": card, "colors": [key], "color_mode": "set", "duration": duration,
+        }] for key in colors},
     }
+
+
+def is_targeted_color_choice(effect: Mapping) -> bool:
+    """Recognize the saved choice even if its prompt was altered."""
+    if effect.get("prompt") == TARGET_COLOR_PROMPT:
+        return True
+    branches = effect.get("then_by_choice")
+    return (isinstance(branches, Mapping) and set(branches) == set(ALL_COLORS)
+            and any(isinstance(row, Mapping) and row.get("op") == CHARACTERISTIC_OPERATION
+                    and row.get("schema_version") == SCOPED_TARGET_COLOR_VERSION
+                    for branch in branches.values() if isinstance(branch, (list, tuple)) for row in branch))
+
+
+def targeted_color_response(effect: Mapping, response: Mapping, *, controller: str, targets: tuple) -> str:
+    """Check the thawed continuation before recording a choice or scheduling its branch."""
+    if (effect.get("_choice_actor") != controller or len(targets) != 1
+            or type(targets[0]) is not str or not targets[0] or targets[0].startswith("$")):
+        raise ValueError("A color choice requires the resolving controller and one announced target")
+    if effect.get("_legal_values") != list(ALL_COLORS):
+        raise ValueError("A color choice lost its five offered colors")
+    if (response.get("action", "choose") != "choose"
+            or set(response) - {"action", "choice", "option", "choice_schema"}):
+        raise ValueError("Unexpected color choice response")
+    supplied = [response[field] for field in ("choice", "option") if field in response]
+    if len(supplied) != 1:
+        raise ValueError("Submit one color for the target")
+    selected = validate_designation(EntryDesignationKind.COLOR, supplied[0])
+    # Colors are set by a single branch. A colorless setting is valid for a
+    # fixed instruction but cannot stand for any of these five choices.
+    offer = {key: value for key, value in effect.items()
+             if key not in {"_choice_actor", "_source_ref", "_legal_values", "_stack_label"}}
+    if not any(offer == _color_offer(duration, controller, targets[0])
+               for duration in _COLOR_DURATIONS):
+        raise ValueError("The color offer lost its bound target or singleton result")
+    return selected
 
 
 def decode_resolution_color(effect,*,materialized=False):

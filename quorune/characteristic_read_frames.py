@@ -447,8 +447,11 @@ def copy_detached_library_base(value, full_copy):
 CHARACTERISTIC_SELECTION_MISS = object()
 # Inputs consumed by public object rows, rule names and quantity reducers.
 _OBJECT_QUERY_FIELDS = (
-    "type_line", "name", "colors", "keywords", "mana_value",
+    "type_line", "name", "additional_rules_names", "colors", "keywords", "mana_value",
     "power", "toughness", "mana_cost",
+    "defense", "loyalty", "hand_modifier", "life_modifier",
+    "oracle_text", "executable_oracle_text", "color_indicator",
+    "ability_fragments", "activated_abilities",
 )
 
 

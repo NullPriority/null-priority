@@ -62,17 +62,17 @@ class CompositionOrderRequest:
             if ordered_sacrifice:
                 if batch.schema_version != 2:
                     raise ValueError('Ordered sacrifice requires the version-two physical batch')
-            elif batch.schema_version != 1 or len(batch.subjects) != 1 or not anchor.component_ordering_actors:
+            elif batch.schema_version != 1 or len(batch.subjects) != 1 or (not anchor.component_ordering_actors and batch.decisions == batch.choices):
                 raise ValueError('Component ordering requires its exact single-subject departure batch')
             if (anchor.card_state != state or anchor.requested_destination != self.destination
                     or anchor.destination != self.resolved_destination or anchor.position != self.position
                     or anchor.transition_kind != self.transition_kind
-                    or not isinstance(self.orders, tuple) or len(self.orders) >= len(batch.choices)):
+                    or not isinstance(self.orders, tuple) or len(self.orders) >= len(batch.decisions)):
                 raise ValueError('Physical ordering changed the prepared departure or remaining order')
-            for (_group,refs),order in zip(batch.choices,self.orders):
-                if not isinstance(order,tuple) or len(order)!=len(refs) or len(set(order))!=len(order) or set(order)!=set(refs):
-                    raise ValueError('Saved component order is not an issued permutation')
-            expected=batch.choices[len(self.orders)][0][0]
+            if any(not isinstance(row, tuple) for row in self.orders):
+                raise ValueError("Expected immutable responses")
+            batch.validate_responses(self.orders)
+            expected=batch.decisions[len(self.orders)][0][0]
             if self.ordering_actor!=expected:raise ValueError('Component ordering actor does not own the current group')
         elif self.batch_request is not None or self.orders:
             raise ValueError('Batched component ordering requires schema four')
@@ -95,17 +95,20 @@ class CompositionOrderRequest:
     @property
     def refs(self):
         if self.schema_version in (4, ORDERED_SACRIFICE_REQUEST_VERSION):
-            return self.batch_request.choices[len(self.orders)][1]
+            return self.batch_request.decisions[len(self.orders)][1]
         return tuple(part.card_state['ref'] for part in self.root.permanent_composition.parts
             if part.identity.object_id not in self.component_destinations)
 
     @property
     def current_destination(self):
         if self.schema_version in (4, ORDERED_SACRIFICE_REQUEST_VERSION):
-            return self.batch_request.choices[len(self.orders)][0][1]
+            return self.batch_request.decisions[len(self.orders)][0][1]
         return self.resolved_destination or self.destination
 
     def validate_order(self,refs):
+        if self.batch_request is not None:
+            self.batch_request.validate_responses((*self.orders, refs))
+            return
         if (not isinstance(refs,(list,tuple)) or any(type(ref) is not str for ref in refs)
                 or len(refs)!=len(set(refs)) or len(refs)!=len(self.refs) or set(refs)!=set(self.refs)):
             raise ValueError('Order every stored physical part exactly once')
@@ -113,7 +116,8 @@ class CompositionOrderRequest:
     def ordered_ids(self,refs):
         self.validate_order(refs)
         if self.schema_version in (4, ORDERED_SACRIFICE_REQUEST_VERSION):
-            return self.batch_request.ordered_ids((*self.orders, tuple(refs)))
+            orders, _ = self.batch_request.split_responses((*self.orders, tuple(refs)))
+            return self.batch_request.ordered_ids(orders)
         by_ref={part.card_state['ref']:part.identity.object_id for part in self.root.permanent_composition.parts}
         parts=self.root.permanent_composition.parts;chosen=iter(refs)
         return tuple(part.identity.object_id if part.identity.object_id in self.component_destinations

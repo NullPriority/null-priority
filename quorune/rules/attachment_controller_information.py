@@ -93,14 +93,14 @@ def _context(context):
     return snapshot,info
 
 
-def attachment_controller_departure_context(cards,context,departing):
+def attachment_controller_departure_context(cards,context,departing, *, players=None):
     """Prepare immutable updates for the existing canonical departure owner."""
     snapshot,info=_context(context)
     source=cards.get(snapshot.source.object_id)
     current=(source is not None and source.zone=='battlefield'
         and source.logical_object_id==snapshot.source.logical_object_id)
     if current:
-        candidate=capture_source_attachment_snapshot(cards,source,snapshot.relation)
+        candidate=capture_source_attachment_snapshot(cards,source,snapshot.relation, players=players)
         target=candidate.attached_object
         changed=(source.object_id in departing or target is not None and target.object_id in departing
             and departing[target.object_id].logical_object_id==target.logical_object_id)
@@ -121,7 +121,7 @@ def resolve_attachment_controller(host,value,item):
     source=host.state.cards.get(snapshot.source.object_id)
     if source is not None and source.logical_object_id==snapshot.source.logical_object_id:
         if source.zone!='battlefield' or source.phased_out:return None
-        snapshot=capture_source_attachment_snapshot(host.state.cards,source,snapshot.relation)
+        snapshot=capture_source_attachment_snapshot(host.state.cards,source,snapshot.relation, players=getattr(host.state, "players", None))
     target=snapshot.attached_object
     if target is None:return None
     card=host.state.cards.get(target.object_id)

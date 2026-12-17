@@ -76,17 +76,21 @@ def spell_copy_template(host, spell, program, *, retained_source=None):
         dict(spell.context.get("target_snapshots") or {})
     )
     from .rules.casting.spell_text import CAST_TEXT_COPY_CHARACTERISTICS, cast_text_copy_fields
+    from .bestow import bestow_copy_fields
+
+    bestowed = bestow_copy_fields(spell.context)
     text = cast_text_copy_fields(spell.context)
     if retained_source is not None:
         text[CAST_TEXT_COPY_CHARACTERISTICS] = thaw_value(retained_source.characteristics)
-    elif text:
+    elif text or bestowed:
         card = host.state.cards.get(spell.card_object_id)
         if card is None or card.zone != "stack":
-            raise StateInvariantError("Composed spell copy lost its original casting characteristics")
+            raise StateInvariantError("Spell copy lost its original casting characteristics")
         text[CAST_TEXT_COPY_CHARACTERISTICS] = host._spell_copy_characteristics(card)
     return {
         "label": spell.label,
         **declared_cost_copy_fields(spell.context),
+        **({"copy_permanent_spell": True, **bestowed} if bestowed else {}),
         **text,
         "source_spell_ref": spell.ref,
         "controller": spell.controller,

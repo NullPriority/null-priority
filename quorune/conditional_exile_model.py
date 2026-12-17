@@ -129,14 +129,22 @@ def conditional_departure_return_objects(
 
 
 def conditional_departure_destinations(bindings, departed_sources):
-    """Bind a returned physical object to the original one-shot destination."""
+    """Index by exile stay. The same physical card can leave and be exiled again."""
     destinations = {}
     departed = set(departed_sources)
+    if len(departed) != len(departed_sources):
+        raise ValueError("Conditional return repeated a departure")
+    instructions = set()
     for binding in bindings:
         if binding.source not in departed:
             continue
+        instruction = (binding.source, binding.binding_id)
+        if instruction in instructions:
+            raise ValueError("Conditional return repeated an instruction")
+        instructions.add(instruction)
         for identity in binding.objects:
-            value = (identity, binding.return_destination)
-            if destinations.setdefault(identity.object_id, value) != value:
-                raise ValueError('Conditional return has conflicting exile incarnations or destinations')
+            key = (identity.object_id, identity.logical_object_id)
+            if key in destinations:
+                raise ValueError("Conditional return has overlapping exile instructions")
+            destinations[key] = binding.return_destination
     return destinations

@@ -33,7 +33,7 @@ def prepared_intent_copy_spell(host, intents):
     if bound is not None:
         return {
             "controller": first.controller, "target_schema": host._stack_target_schema(target, program),
-            "modes": list(target.modes), "targets": list(target.targets),
+            "x_value": target.x_value, "modes": list(target.modes), "targets": list(target.targets),
             "target_groups": target.context.get("target_groups", {}),
             "target_snapshots": target.context.get("target_snapshots", {}),
             CAST_TEXT_COPY_CHARACTERISTICS: thaw_value(bound.characteristics),

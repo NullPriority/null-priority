@@ -373,6 +373,15 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
             result=session.act('pilot:A',{'action_id':action['id'],'x':x,'pay':'auto'});self.assertTrue(result.ok,result.summary)
             session.engine.pump()
         self.assertEqual([1,3],[item.x_value for item in session.state.stack])
+        from quorune.rules.stack_controller_payment_cost import referenced_cost_x
+        first, second = session.state.stack
+        for entry, expected in ((second, 3), (first, 1)):
+            self.assertEqual(expected, referenced_cost_x(
+                session.engine, ref=entry.ref, stack_id=entry.stack_id))
+        before = authoritative_state_hash(session.state)
+        with self.assertRaises(ValueError):
+            referenced_cost_x(session.engine, ref=first.ref, stack_id=second.stack_id)
+        self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual(1,session.state.players['A'].mana_pool['C'])
         self.assertEqual(0,session.state.players['A'].mana_pool['G'])
         session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
@@ -396,6 +405,53 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
         session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
         self.assertEqual(42,session.state.players['A'].life)
         self.private_replay(session,private)
+
+    def test_activation_proposal_consumes_only_the_schedulers_target(self):
+        """Exercise proposal plumbing with a synthetic delegation and real target validation."""
+        from quorune.rules.activation.model import ActivationProposalError, ActivationProposalRequest
+        from quorune.rules.activation.proposal import build_activation_proposal
+        from quorune.rules.casting.proposal import AnnouncementRole
+        from quorune.rules.action_proposals import thaw_json
+
+        session = self.session(71201235)
+        engine = session.engine
+        source = self.add(engine, 'Drana, Kalastria Bloodchief')
+        target = self.add(engine, 'Grizzly Bears', seat='B')
+        self.prepare(session, mana={'C': 2, 'B': 2})
+        self.checkpoint(session)
+        ability = next(row for row in engine._activated_abilities(source) if row.chooses_activation_x)
+        payload = {'source': source.ref, 'ability': ability.ability_id, 'x': 2, 'pay': 'auto'}
+        request = ActivationProposalRequest.from_submission('A', payload)
+        state = authoritative_state_hash(session.state)
+        initial = AnnouncementRole.begin(request, source, 'txn:7', ('B', 'C', 'D'), (('targets', True),))
+        nominated = initial.answer('A', initial.cursor, engine.active_seats, 'opponent', 'C')
+        completed = nominated.answer('C', nominated.cursor, engine.active_seats, 'targets', [target.ref])
+        with patch.object(engine, 'pending_announcement', create=True, return_value=(completed, 'txn:7')):
+            forged = ActivationProposalRequest.from_submission('A', {**payload, 'targets': [source.ref]})
+            with self.assertRaises(ActivationProposalError) as rejected:
+                build_activation_proposal(engine, forged, record_optimization=False)
+            self.assertEqual(rejected.exception.reason, 'invalid_announcement')
+            proposal = build_activation_proposal(engine, request, record_optimization=False)
+        self.assertEqual(proposal.targets, (target.ref,))
+        self.assertEqual(proposal.seat, 'A')
+        self.assertEqual(thaw_json(proposal.details)['announced_x'], 2)
+        self.assertEqual(state, authoritative_state_hash(session.state))
+
+    def test_three_is_charged_twice_but_resolves_once(self):
+        session = self.session(71201234)
+        source = self.add(session.engine, 'Generic Double X Life')
+        private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
+        self.prepare(session, mana={'C': 6})
+        self.checkpoint(session)
+        action = self.action(session, source)
+        accepted = session.act('pilot:A', {'action_id': action['id'], 'x': 3, 'pay': 'auto'})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual(0, session.state.players['A'].mana_pool['C'])
+        self.assertEqual([3], [item.x_value for item in session.state.stack])
+        session = self.replay(session, load=True)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(43, session.state.players['A'].life)
+        self.private_replay(session, private)
 
     def test_activation_x_payment_and_retention_omissions_are_killed(self):
         method='test_original_armor_prices_chosen_x_then_keeps_it_after_source_destruction'

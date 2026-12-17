@@ -7,9 +7,7 @@ from ..errors import GameRuleError
 from ..rules.source_directed_redirect_model import source_directed_redirect_from_effect
 from ..stack_target_change_model import REPRESENTED_STACK_TARGET_CHANGE_KINDS
 from ..target_source import stack_targeting_source
-from ..targets import target_plan
-from .copy_targets import original_copy_groups, prepare_copy_targets
-from .target_query import target_identity_matches_snapshot
+from .copy_targets import TargetChange, stack_target_slots, prepare_copy_targets
 
 
 def source_directed_redirect_options(host, *, target_ref: str, source: ContinuousObjectIdentity):
@@ -24,25 +22,21 @@ def source_directed_redirect_options(host, *, target_ref: str, source: Continuou
     schema = host._stack_target_schema(item, host.semantics.get(item.semantic_key))
     if schema is None:
         return ()
-    plan = target_plan(schema, item.modes, require_modes=bool(schema.get("modes")))
-    groups = item.context.get("target_groups") or {}
-    originals = original_copy_groups(host, schema, item.modes, item.targets, groups)
-    snapshots = item.context.get("target_snapshots") or {}
-    slots = tuple(ref for group in plan.groups for ref in originals[group.group_id])
+    schema, _, slots = stack_target_slots(item, schema)
+    groups = item.context.get("target_groups", {})
+    snapshots = item.context.get("target_snapshots", {})
     result = []
-    targeting_source = stack_targeting_source(host, item)
+    targeting_source = stack_targeting_source(host, item, phased_out_lki=True)
     source_ref = host._stack_source_ref(item)
-    for index, current in enumerate(slots):
-        if current == recipient.ref and target_identity_matches_snapshot(host, current, snapshots.get(current, {})):
-            continue
+    for index in range(len(slots)):
         proposed = [{"retain": offset} for offset in range(len(slots))]
         proposed[index] = {"ref": recipient.ref}
         try:
             assignment = prepare_copy_targets(
                 host, actor=item.controller, schema=schema, modes=item.modes, source_ref=source_ref,
-                original_targets=item.targets, original_groups=originals, original_snapshots=snapshots,
+                original_targets=slots, original_groups=groups, original_snapshots=snapshots,
                 submitted=proposed, acting_source=targeting_source,
-                record_optimization=False,
+                record_optimization=False, change=TargetChange.ONE,
             )
         except GameRuleError:
             continue

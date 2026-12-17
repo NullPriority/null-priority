@@ -34,7 +34,10 @@ def composition_copiable_values(storage: PermanentCompositionStorage):
     if not isinstance(storage, PermanentCompositionStorage) or not (storage.merges or storage.melded_face):
         raise ValueError('Composed characteristics require a current physical merge or meld history')
     parts = tuple(_composition_characteristic_parts(storage))
-    values=thaw_value(parts[0][0])
+    from .copy_value_types import require_copy_colors, validate_copy_fields
+
+    values = require_copy_colors(thaw_value(parts[0][0]))
+    validate_copy_fields(values)
     keywords=[];fragments=[];abilities=[]
     for ordinal,(current, original) in enumerate(parts):
         keywords.extend(current.get('keywords',()))
@@ -179,9 +182,9 @@ def copied_static_source_fragments(host,card):
         planes=tuple(value for key in ('copy_overrides','object_characteristics','token_characteristics')
             if isinstance(value:=annotations.get(key),Mapping))
     participating=(card.permanent_composition is not None
-        or planes and any(_has_copiable_program_sources(value.get('ability_fragments',())) for value in planes)
+        or planes and any(tracks_copied_static_instances(value.get('ability_fragments',())) for value in planes)
         or copies and any(operation.op=='copy_values' and isinstance(operation.value,Mapping)
-            and _has_copiable_program_sources(operation.value.get('ability_fragments',()))
+            and tracks_copied_static_instances(operation.value.get('ability_fragments',()))
             for effect in copies for operation in effect.operations))
     if not participating:return None
     base=host._compiled_base_characteristics(card,host.card_record(card),error_type=GameRuleError)

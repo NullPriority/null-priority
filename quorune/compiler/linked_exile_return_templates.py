@@ -302,6 +302,44 @@ def scope_linked_return_bindings(value: Any, scope: str) -> Any:
     return value
 
 
+def scope_repeated_blink_slots(face):
+    """Disambiguate repeated complete blink clauses, leaving unique replay keys alone."""
+    from collections import defaultdict
+    from dataclasses import replace
+
+    slots = defaultdict(list)
+    for index, node in enumerate(face.nodes):
+        if not node.exact or not node.lowerable:
+            continue
+        for offset, first in enumerate(node.effects[:-1]):
+            if first.get("op") != LINKED_EXILE_RETURN_OPERATION or first.get("phase") != "exile":
+                continue
+            key = first.get("binding_id")
+            second = node.effects[offset + 1]
+            # Only text-digest pairs are local instructions. Named continuations
+            # and distinct producer/departure nodes keep their own authorities.
+            if (isinstance(key, str) and re.fullmatch("blink:[0-9a-f]{24}", key)
+                    and second.get("op") == LINKED_EXILE_RETURN_OPERATION
+                    and second.get("phase") == "return" and second.get("binding_id") == key
+                    and first.get("spec") == second.get("spec")):
+                slots[key].append((index, offset))
+    changes = {}
+    for positions in slots.values():
+        if len(positions) < 2:
+            continue
+        for index, offset in positions:
+            node = face.nodes[index]
+            effects = changes.setdefault(index, list(node.effects))
+            scope = f"printed:{face.face_id}:{node.node_id}:{index}:{offset}"
+            effects[offset:offset + 2] = scope_linked_return_bindings(effects[offset:offset + 2], scope)
+    if not changes:
+        return face
+    return replace(face, nodes=tuple(
+        replace(node, effects=tuple(changes[index])) if index in changes else node
+        for index, node in enumerate(face.nodes)
+    ))
+
+
 _PUBLIC_END_STEP_SET_TEXT = {
     ("exile all creatures. at the beginning of the next end step, return those cards to the battlefield "
      "under their owners' control."): LinkedPublicSetScope.ALL_CREATURES,

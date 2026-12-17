@@ -8,7 +8,7 @@ from ..cumulative_graveyard_upkeep import GraveyardLibraryCostSpec, GraveyardLib
 from ..library_order_model import LibraryArrivalOrder
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..semantic_runtime.graveyard_library_cost_intent import GraveyardLibraryCostBatchIntent
-from ..semantic_runtime.intents import PlaceCountersIntent
+from .cumulative_effect_cost_upkeep import place_upkeep_age, resolved_age_count
 from .model import (AutoContinue, ObjectChoice, OrderingChoice, ScalarChoice, SemanticChoiceCompletion,
                     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)
 from .source_maintenance import _declined_source_sacrifice
@@ -101,18 +101,19 @@ def prepare_cumulative_graveyard_upkeep(effect, context):
             raise SemanticChoiceError('Grouped upkeep cost lost its original source binding')
         state = dict(phase='price', payer=context.actor, source_identity=context.source_logical_object_id,
                      age=0, units=[], orders=[], incarnations={}, owner=None, label=context.stack_label)
-        return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=(PlaceCountersIntent(
-            actor=context.actor, object_refs=(source.ref,), counter_name='age', amount=1,
-            reason=context.stack_label, source_ref=source.ref),), auto_continue=AutoContinue(
-                'Commit age placement before pricing', prepend_effects=(FrozenMap(_next(raw, state)),)))
+        return place_upkeep_age(
+            effect, context, reason='Commit age placement before pricing',
+            price_effect=_next(raw, state),
+        )
     spec, raw, state, units = _validated_state(effect, context.stack_controller, context.query)
     if state['source_identity'] != context.source_logical_object_id or state['label'] != context.stack_label:
         raise SemanticChoiceError('Grouped upkeep stack source or label changed')
     if state['phase'] == 'price':
         source = context.query.object(effect['source'], zones=('battlefield',)) if effect['source'] else None
-        if source is None or source.logical_object_id != state['source_identity']:
+        if source is None or source.phased_out or source.logical_object_id != state['source_identity']:
             return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue('Original upkeep source left'))
-        state['age'] = source.counters.get('age', 0); spec.total_cards(state['age'])
+        state['age'] = resolved_age_count(source)
+        spec.total_cards(state['age'])
         state['phase'] = 'graveyard' if state['age'] else 'zero'
     selected = tuple(ref for unit in units for ref in unit.card_refs)
     pools = _pools(context.query, selected); phase = state['phase']

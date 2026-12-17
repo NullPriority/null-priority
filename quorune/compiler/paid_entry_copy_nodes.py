@@ -1,16 +1,14 @@
 from __future__ import annotations
 
-"""A printed Offspring instance owns separate cost and entry-trigger nodes."""
+"""Each printed Squad or Offspring instance links its own cost and entry trigger."""
 
-from . import regex_working_set as re
 
 from ..paid_entry_copy_model import (
-    PaidEntryCopySpec, PAID_ENTRY_COPY_CAPABILITY, PAID_ENTRY_COPY_HANDLER,
+    printed_paid_entry_spec, PAID_ENTRY_COPY_CAPABILITY, PAID_ENTRY_COPY_HANDLER,
     PAID_ENTRY_COPY_MECHANIC,
     SQUAD_ENTRY_COPY_CAPABILITY, SQUAD_ENTRY_COPY_MECHANIC, SQUAD_ENTRY_COPY_QUANTITY,
 )
 from ..card_programs.admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD
-from ..util import mana_cost_to_vector
 from .dependency_gate import dependency_gate
 from .ir_model import OracleNode, append_residual
 from .static_runtime_nodes import runtime_handler_node
@@ -23,19 +21,14 @@ def paid_entry_copy_keyword_nodes(*, record, node_id, line, material_line, span,
         return None
     keyword = mechanics[0]
     capability = SQUAD_ENTRY_COPY_CAPABILITY if keyword == 'squad' else PAID_ENTRY_COPY_CAPABILITY
-    match = re.fullmatch(keyword + r' (?P<cost>(?:\{(?:0|[1-9]\d*|[WUBRGC])\})+)\.?', material_line.strip(), re.I)
-    count = len(re.findall(r'^(?:Offspring|Squad)\b', record.oracle_text, re.M | re.I))
     try:
-        if match is None or count != 1 or record.layout != 'normal' or record.faces:
-            raise ValueError('Offspring needs one printed fixed ordinary-mana instance on a normal face')
-        requirements, complex_symbols = mana_cost_to_vector(match['cost'])
-        if complex_symbols:
-            raise ValueError('Offspring cost has unsupported mana symbols')
-        spec = PaidEntryCopySpec(node_id, requirements, keyword=keyword)
+        if record.layout != 'normal' or record.faces:
+            raise ValueError('Paid entry copy requires a normal face')
+        spec = printed_paid_entry_spec(record, node_id, keyword, material_line=material_line)
     except (ValueError, TypeError):
         rid = append_residual(residuals, kind='keyword_grammar', text=line, span=span,
             reason='Paid entry copy cost or instance identity is outside the closed grammar',
-            blockers=('single positive fixed ordinary-mana Offspring instance',))
+            blockers=('single positive fixed ordinary-mana Squad or Offspring instance',))
         return (OracleNode(node_id=node_id, kind='keyword_ability', text=line, span=span,
             active_zone='all', event='unresolved', lowerable=False, exact=False,
             mechanics=mechanics, residual_ids=(rid,)),)

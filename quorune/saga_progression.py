@@ -20,7 +20,7 @@ from .counter_placement import (
     prepare_counter_placements,
 )
 from .model import StackItem
-from .saga_lifecycle import FINAL_SAGA_CHAPTER_RESOLVED_EVENT, SagaFinalChapterSnapshot
+from .saga_lifecycle import CurrentChapters, FINAL_SAGA_CHAPTER_RESOLVED_EVENT, SagaFinalChapterSnapshot
 from .trigger_processing import enqueue_trigger_batch
 from .semantic_runtime.current_ability_components import (
     program_has_current_ability_fragments,
@@ -61,6 +61,14 @@ class SagaProgressionHost(Protocol):
     ) -> Any: ...
 
 
+def _validated_lore(value: object) -> int:
+    if type(value) is not int or value < 0:
+        raise SagaProgressionError(
+            "Saga lore counters must be a nonnegative integer"
+        )
+    return value
+
+
 @dataclass(frozen=True, slots=True)
 class SagaLoreSubject:
     object_id: str
@@ -83,10 +91,7 @@ class SagaLoreSubject:
             raise SagaProgressionError(
                 "Saga lore subjects require canonical nonempty identity"
             )
-        if type(self.before) is not int or self.before < 0:
-            raise SagaProgressionError(
-                "Saga lore subjects require nonnegative prior lore"
-            )
+        _validated_lore(self.before)
         if (
             not self.chapters
             or any(type(value) is not int or value < 1 for value in self.chapters)
@@ -226,8 +231,8 @@ def dispatch_resolved_final_saga_chapter(host: SagaProgressionHost, item: StackI
             or not _is_current_saga(host, saga)):
         return
     chapter = int(match["number"])
-    chapters = represented_chapter_numbers(host, saga)
-    if not chapters or chapter != chapters[-1]:
+    chapters = CurrentChapters(represented_chapter_numbers(host, saga))
+    if not chapters.is_final(chapter):
         return
 
     sources = tuple(
@@ -304,40 +309,45 @@ def saga_final_chapter_snapshot(
         raise SagaProgressionError(
             "Saga final-chapter state requires trusted typed chapter programs"
         )
-    chapters = represented_chapter_numbers(host, card)
-    if not chapters:
+    chapters = CurrentChapters(represented_chapter_numbers(host, card))
+    if not chapters.final_chapter_number:
         return None
-    lore = card.counters.get("lore", 0)
-    if type(lore) is not int or lore < 0:
-        raise SagaProgressionError(
-            "Saga lore counters must be a nonnegative integer"
-        )
+    lore = _validated_lore(card.counters.get("lore", 0))
     return SagaFinalChapterSnapshot(
         object_id=card.object_id,
         logical_object_id=card.logical_object_id,
         controller=card.controller,
         lore_counters=lore,
-        chapter_numbers=chapters,
+        chapter_numbers=chapters.numbers,
         chapter_trigger_pending=saga_chapter_trigger_pending(host, card),
     )
 
 
-def capture_saga_lore_turn_action(
+def _lore_subjects(
     host: SagaProgressionHost,
     controller: str,
-    *,
-    replacement_selections: Sequence[
-        str | None | Mapping[str, Any]
-    ] = (),
-    replacement_event_ids: Sequence[str] | None = None,
-) -> SagaLoreTurnAction:
-    """Snapshot one simultaneous CR 714.3c turn-based counter action."""
+) -> tuple[SagaLoreSubject, ...]:
+    """Collect the entire CR 505.4 cohort, including prior lore and incarnation."""
 
+    from .rules.team_combat import TeamCombat
+
+    # Both capture and commit must see the same team-wide cohort. Keep
+    # individual placing players in a single simultaneous counter plan.
+    return tuple(
+        subject
+        for member in TeamCombat.turn_members(host.state, controller)
+        for subject in _member_lore_subjects(host, member)
+    )
+
+
+def _member_lore_subjects(
+    host: SagaProgressionHost, controller: str,
+) -> tuple[SagaLoreSubject, ...]:
     player = host.state.players.get(controller)
     if player is None:
         raise SagaProgressionError("Saga turn-action controller is not active")
     subjects: list[SagaLoreSubject] = []
-    requests: list[CounterPlacementRequest] = []
+    seen: set[str] = set()
     for object_id in tuple(player.zones["battlefield"]):
         card = host.state.cards.get(object_id)
         if card is None or card.controller != controller:
@@ -351,9 +361,10 @@ def capture_saga_lore_turn_action(
                     "Saga progression requires trusted typed chapter programs"
                 )
             continue
-        before = int(card.counters.get("lore", 0))
-        if before < 0:
-            raise SagaProgressionError("Saga lore counters cannot be negative")
+        if card.object_id in seen:
+            raise SagaProgressionError("Duplicate Saga in lore turn action")
+        seen.add(card.object_id)
+        before = card.counters.get("lore", 0)
         subjects.append(
             SagaLoreSubject(
                 object_id=card.object_id,
@@ -364,20 +375,36 @@ def capture_saga_lore_turn_action(
                 chapters=chapters,
             )
         )
-        requests.append(
-            CounterPlacementRequest(
-                subject_kind="permanent",
-                subject_id=card.object_id,
-                counter_name="lore",
-                amount=1,
-                placing_player=controller,
-                effect_generated=False,
-            )
+    return tuple(subjects)
+
+
+def capture_saga_lore_turn_action(
+    host: SagaProgressionHost,
+    controller: str,
+    *,
+    replacement_selections: Sequence[
+        str | None | Mapping[str, Any]
+    ] = (),
+    replacement_event_ids: Sequence[str] | None = None,
+) -> SagaLoreTurnAction:
+    """Snapshot one simultaneous CR 715.3c turn-based counter action."""
+
+    subjects = _lore_subjects(host, controller)
+    requests = tuple(
+        CounterPlacementRequest(
+            subject_kind="permanent",
+            subject_id=subject.object_id,
+            counter_name="lore",
+            amount=1,
+            placing_player=subject.controller,
+            effect_generated=False,
         )
+        for subject in subjects
+    )
     try:
         prepared = prepare_counter_placements(
             host,
-            tuple(requests),
+            requests,
             selections=replacement_selections,
             event_ids=replacement_event_ids,
         )
@@ -400,11 +427,10 @@ def dispatch_saga_chapters(
 ) -> None:
     """Dispatch every represented chapter threshold crossed by one event."""
 
-    if type(previous_lore) is not int or previous_lore < 0:
-        raise SagaProgressionError("Previous Saga lore must be nonnegative")
+    _validated_lore(previous_lore)
     if not _is_current_saga(host, card):
         return
-    current_lore = int(card.counters.get("lore", 0))
+    current_lore = _validated_lore(card.counters.get("lore", 0))
     if current_lore < previous_lore:
         raise SagaProgressionError(
             "Saga chapter dispatch cannot consume a counter-removal event"
@@ -462,7 +488,7 @@ def dispatch_saga_entry_chapters(
         represented = set(represented_chapter_numbers(host, card))
         if not represented:
             return
-        current_lore = int(card.counters.get("lore", 0))
+        current_lore = _validated_lore(card.counters.get("lore", 0))
         # CR 702.155a permits an entry-turn chapter only when the Saga has
         # exactly that chapter's number after all counter replacements.
         if current_lore in represented:
@@ -495,19 +521,21 @@ def commit_saga_lore_turn_action(
 
     if not isinstance(action, SagaLoreTurnAction):
         raise SagaProgressionError("Saga progression requires a typed action")
-    for subject in action.subjects:
-        card = host.state.cards.get(subject.object_id)
+    # Rechecking only previously eligible objects misses a newly restored
+    # chapter ability, or a new Saga joining an originally empty batch.
+    if _lore_subjects(host, action.controller) != action.subjects:
+        raise SagaProgressionError("Saga turn-action snapshot changed before commit")
+    for subject, row in zip(action.subjects, action.counter_plan.rows, strict=True):
         if (
-            card is None
-            or card.ref != subject.object_ref
-            or card.logical_object_id != subject.logical_object_id
-            or card.controller != subject.controller
-            or not _is_current_saga(host, card)
-            or _lore_turn_chapters(host, card) != subject.chapters
+            row.subject_kind != "permanent"
+            or row.subject_id != subject.object_id
+            or row.display_ref != subject.object_ref
+            or row.counter_name != "lore"
+            or type(row.requested) is not int or row.requested != 1
+            or row.event.affected_object is None
+            or row.event.affected_object.object_id != subject.object_id
         ):
-            raise SagaProgressionError(
-                "Saga turn-action snapshot changed before commit"
-            )
+            raise SagaProgressionError("Saga lore counter plan does not match subjects")
     try:
         results = commit_counter_placement_plan(
             host,
@@ -531,14 +559,14 @@ def commit_saga_lore_turn_action(
         if result.after != result.before:
             changed.append(card.object_id)
         host._log(
-            action.controller,
+            None,
             "saga.lore",
             f"{card.ref} received lore counter {result.after}.",
             {
                 "source": card.ref,
                 "before": result.before,
                 "chapter": result.after,
-                "rule": "714.3c",
+                "rule": "715.3c",
                 **(
                     {"placed": result.placed}
                     if result.placed != 1
@@ -547,7 +575,7 @@ def commit_saga_lore_turn_action(
             },
             importance=1,
             changed_objects=[card.object_id],
-            changed_players=[action.controller],
+            changed_players=[subject.controller],
         )
         dispatch_saga_chapters(
             host,
@@ -600,6 +628,8 @@ def saga_step_batch(
 
     pending = list(held_triggers)
     if phase == "precombat_main" and step == "main":
+        if controller != host.state.active_player:
+            raise SagaProgressionError("Saga turn action requires the active player")
         advance_active_player_sagas(
             host,
             controller,

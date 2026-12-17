@@ -120,7 +120,13 @@ class ResolvedTurnLandManaTrigger:
     snow: bool = False
     duration: ContinuousEffectDuration = ContinuousEffectDuration.UNTIL_END_OF_TURN
 
+    controller: str | None = None
+
     def __post_init__(self):
+        if self.controller is not None and (
+            type(self.controller) is not str or not self.controller or self.controller.strip() != self.controller
+        ):
+            raise ValueError("Malformed turn mana controller")
         if (any(type(value) is not str or not value for value in (self.effect_id, self.source_id))
                 or type(self.timestamp) is not int or self.timestamp < 0
                 or not isinstance(self.spec, TurnLandManaTriggerSpec) or type(self.snow) is not bool
@@ -129,7 +135,8 @@ class ResolvedTurnLandManaTrigger:
 
     def to_dict(self):
         return {
-            "effect_kind": TURN_LAND_MANA_TRIGGER_KIND, "schema_version": 1,
+            "effect_kind": TURN_LAND_MANA_TRIGGER_KIND, "schema_version": 2 if self.controller is not None else 1,
+            **({"controller": self.controller} if self.controller is not None else {}),
             "effect_id": self.effect_id, "source_id": self.source_id, "timestamp": self.timestamp,
             "spec": self.spec.to_dict(), "snow": self.snow, "duration": self.duration.value,
         }
@@ -137,12 +144,17 @@ class ResolvedTurnLandManaTrigger:
     @classmethod
     def from_dict(cls, value):
         fields = {"effect_kind", "schema_version", "effect_id", "source_id", "timestamp", "spec", "snow", "duration"}
+        version = value.get("schema_version") if isinstance(value, Mapping) else None
+        if version == 2:
+            fields.add("controller")
+            if value.get("controller") is None:
+                raise ValueError("Missing turn mana controller")
         if (not isinstance(value, Mapping) or set(value) != fields or value["effect_kind"] != TURN_LAND_MANA_TRIGGER_KIND
-                or type(value["schema_version"]) is not int or value["schema_version"] != 1):
+                or type(value["schema_version"]) is not int or version not in (1, 2)):
             raise ValueError("Malformed turn mana trigger journal fields")
         return cls(
             value["effect_id"], value["source_id"], value["timestamp"], TurnLandManaTriggerSpec.from_dict(value["spec"]),
-            value["snow"], ContinuousEffectDuration(value["duration"]),
+            value["snow"], ContinuousEffectDuration(value["duration"]), value.get("controller"),
         )
 
     @property

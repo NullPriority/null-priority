@@ -325,6 +325,29 @@ class FixedChooseOneModalRuntimeTests(unittest.TestCase):
     def assert_replays(self, session, label: str):
         assert_fixture_replays(self, session, self.db, label)
 
+    def test_unavailable_branch_is_excluded_before_payment(self):
+        session = self.session_with_modal_spell(seed=811703)
+        engine = session.engine
+        source = self.card(engine, owner="A", name="Ready to Rumble")
+        artifact = self.card(engine, owner="B", name="Sol Ring")
+        engine.move_card(artifact.object_id, "battlefield", controller="B", log=False)
+        self.prepare_main(session, source)
+        action = self.cast_action(session, source)
+        self.assertEqual(["mode_2"], action["target_schema"]["legal_modes"])
+        self.assertNotIn("mode_1", action["target_schema"]["mode_schemas"])
+        command = {"action_id": action["id"], "modes": ["mode_2"], "targets": [artifact.ref],
+                   "pay": "manual", "payment": {"C": 4, "R": 1}}
+        before = authoritative_state_hash(session.state)
+        for invalid in ({"modes": ["mode_1"]}, {"targets": []}, {"modes": ["mode_2", "mode_2"]}):
+            self.assertFalse(session.act("pilot:A", {**command, **invalid}).ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        result = session.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(["mode_2"], session.state.stack[-1].modes)
+        self.pass_stack(session)
+        self.assertEqual("graveyard", session.state.cards[artifact.object_id].zone)
+        self.assert_replays(session, "modal-unavailable-branch")
+
     def test_compiled_modal_choice_resolves_only_selected_mode_and_replays(self):
         session = self.session_with_modal_spell(seed=811701)
         engine = session.engine

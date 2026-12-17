@@ -7,7 +7,7 @@ from ..continuous_effect_model import (
     ContinuousEffect, ContinuousEffectDuration, ContinuousEffectOrigin, ContinuousObjectIdentity,
     ContinuousOperation, Layer,
 )
-from ..continuous_effect_state import commit_continuous_effect
+from .entry_subtype_grants import EntryEnchantmentForm, commit_entry_effects, entry_clock
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
 from ..type_subtype_vocabulary import CARD_SUPERTYPES, correlated_subtypes
@@ -55,36 +55,54 @@ def resolution_entry_type_characteristics(characteristics, setting):
         return {**characteristics, "type_line": native_artifact_entry_line(characteristics["type_line"])}
     if isinstance(setting, BorgEntrySetting):
         return borg_characteristics(characteristics)
+    if not isinstance(setting, (EntryEnchantmentSetting, EntryEnchantmentForm)):
+        raise ValueError("A resolution entry requires a typed setting")
     return enchantment_only_entry_characteristics(characteristics)
 
 
+def entry_type_setting(event):
+    from .borg_entry_setting import FIELD, BorgEntrySetting
+
+    payload = event.payload
+    if "resolution_entry_enchantment_form" in payload:
+        raise ValueError("Unsupported legacy enchantment entry payload")
+    if FIELD in payload:
+        if ENTRY_ENCHANTMENT_FIELD in payload:
+            raise ValueError("Conflicting entry type settings")
+        return BorgEntrySetting.from_dict(payload[FIELD])
+    if ENTRY_ENCHANTMENT_FIELD in payload:
+        return EntryEnchantmentSetting.from_dict(payload[ENTRY_ENCHANTMENT_FIELD])
+    return None
+
+
 def with_resolution_entry_enchantment(plan, setting):
+    if isinstance(setting, EntryEnchantmentForm):
+        setting = EntryEnchantmentSetting(setting.source_ref)
     if not isinstance(setting, EntryEnchantmentSetting) or plan.origin != "graveyard" or not plan.card.is_card_object:
         raise ValueError("Only an original physical graveyard card may enter as enchantment only")
     if plan.destination != "battlefield":
         return plan
     event = plan.prepared_replacement.event
-    if ENTRY_ENCHANTMENT_FIELD in event.payload:
+    if entry_type_setting(event) is not None:
         raise ValueError("An enchantment entry result is already bound")
     payload = FrozenMap({**event.payload, ENTRY_ENCHANTMENT_FIELD: setting.to_dict()})
     return replace(plan, prepared_replacement=replace(plan.prepared_replacement, event=replace(event, payload=payload)))
 
 
 def commit_resolution_entry_enchantment(host, card, event):
-    if ENTRY_ENCHANTMENT_FIELD not in event.payload:
+    setting = entry_type_setting(event)
+    if not isinstance(setting, EntryEnchantmentSetting):
         return
-    setting = EntryEnchantmentSetting.from_dict(event.payload[ENTRY_ENCHANTMENT_FIELD])
-    if card.zone != "battlefield":
-        raise ValueError("An enchantment entry result requires the resulting battlefield incarnation")
     operation = ContinuousOperation("set_types", ("Enchantment",), field="card_types")
     effect = ContinuousEffect(
         effect_id=f"entry-enchantment:{setting.source_ref}:{card.logical_object_id}", source_id=setting.source_ref,
-        layer=Layer.TYPE, sublayer="4", timestamp=host._next_zone_timestamp(), operations=(operation,),
+        layer=Layer.TYPE, sublayer="4", timestamp=entry_clock(host, card) + 1, operations=(operation,),
         origin=ContinuousEffectOrigin.RESOLUTION, duration=ContinuousEffectDuration.ZONE_OBJECT,
         applies=ObjectQuerySpec(zones=("battlefield",)),
         locked_objects=(ContinuousObjectIdentity(card.object_id, card.logical_object_id),),
     )
-    commit_continuous_effect(host.state, effect)
+    commit_entry_effects(host, (effect,))
+
 
 def plan_resolution_entry_characteristics(plan, subtype, enchantment):
     from .entry_subtype_grants import with_resolution_entry_subtype

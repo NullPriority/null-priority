@@ -149,7 +149,7 @@ impl PreparedPriorityPass {
             .state_member("turn_order")
             .ok_or_else(|| invalid("Checkpoint has no turn order"))
             .and_then(|raw| serde_json::from_str(raw.get()).map_err(io::Error::other))?;
-        let pass_event = &self.events[1];
+        let pass_event = self.last_pass_event(continuation);
         let boundary = StepManaBoundary {
             phase: pass_event.phase.clone(),
             step: pass_event.step.clone(),
@@ -528,7 +528,7 @@ fn canonical_ascii(fields: &[String; 3]) -> io::Result<String> {
     Ok(encoded)
 }
 
-fn normalize_pool(raw: Option<&Value>) -> io::Result<Pool> {
+pub(crate) fn normalize_pool(raw: Option<&Value>) -> io::Result<Pool> {
     let mut pool = [0; 6];
     if let Some(value) = raw.filter(|value| !value.is_null()) {
         let bundle = value

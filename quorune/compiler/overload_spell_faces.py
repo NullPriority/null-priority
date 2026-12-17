@@ -7,6 +7,7 @@ from dataclasses import asdict
 from ..overload_model import (
     FixedManaOverloadSpec, OVERLOAD_CAPABILITY, OVERLOAD_FIELD, OVERLOAD_BOUNDARY,
     OVERLOAD_NORMAL, OVERLOAD_PAID, overload_body_fingerprint,
+    overloaded_rules_text,
 )
 from ..util import mana_cost_to_vector
 from .paired_spell_faces import paired_spell_face
@@ -45,9 +46,9 @@ def compile_fixed_overload_face(*, record, face_id, face_name, oracle_text, mate
     if complex_symbols:
         return None
     body = next(row[1] for row in material_rows if row is not costs[0])
-    if not re.search(r'\btarget\b', body, re.I):
+    each_body = overloaded_rules_text(body)
+    if each_body == body:
         return None
-    each_body = re.sub(r'\btarget\b', 'each', body, flags=re.I)
     from .spell_self_exile import terminal_spell_move_effect_compiler
 
     source_name = face_name or record.name

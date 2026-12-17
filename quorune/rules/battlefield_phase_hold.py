@@ -46,7 +46,8 @@ def admitted_phase_hold_source(host, effect, *, actor):
     item = next((candidate for candidate in host.state.stack if candidate.ref == origin.stack_ref), None)
     if (item is None or item.kind != "triggered_ability" or item.controller != actor
             or item.context.get("currently_resolving") is not True or item.context.get("targets_revalidated") is not True
-            or item.source_object_id != origin.object_id):
+            or item.source_object_id != origin.object_id
+            or item.context.get("source_logical_object_id") != origin.logical_object_id):
         raise ValueError("A battlefield phase hold requires its original resolving entry trigger")
     program = host.semantics.get(item.semantic_key)
     if program is None or not host.semantic_program_is_current_trusted(program):

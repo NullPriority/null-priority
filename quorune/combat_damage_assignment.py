@@ -10,7 +10,7 @@ from .combat_damage_snapshot import (
     CombatDamageParticipant,
     CombatDamageSnapshot,
 )
-from .combat_damage_trample import trample_assignment_error
+from .combat_damage_trample import TrampleDestinations, trample_assignment_error
 from .banding_model import combat_assignment_actor
 from .combat_damage_values import (
     assignment_identity as _identity,
@@ -134,11 +134,12 @@ class CombatDamageAssignmentProposal:
             blocker_refs = tuple(
                 reference for reference, _state in trample.blockers
             )
-            if blocker_refs != tuple(
-                target
-                for target in source_targets
-                if target != trample.spill_target
-            ):
+            recipients = (
+                trample.recipients if isinstance(trample, TrampleDestinations)
+                else (trample.spill_target,)
+            )
+            if (blocker_refs != tuple(target for target in source_targets if target not in recipients)
+                    or not set(recipients).issubset(legal_targets)):
                 raise CombatDamageAssignmentError(
                     "Trample blockers must exactly match the source's legal "
                     "nonspill recipients"
@@ -159,6 +160,12 @@ class CombatDamageAssignmentProposal:
                 for source in self.sources
             ],
         }
+        loyalty = {
+            spec.attacker: spec.loyalty for spec in self.trample_sources
+            if isinstance(spec, TrampleDestinations) and spec.controller_target is not None
+        }
+        if loyalty:
+            payload["walker_loyalty"] = loyalty
         if self.as_unblocked_sources:payload['as_unblocked']=[{'source':value.attacker,'recipient':value.recipient} for value in self.as_unblocked_sources]
         if self.mandatory_as_unblocked_sources:payload['mandatory_as_unblocked']=sorted(self.mandatory_as_unblocked_sources)
         redirected = {source.source: {'controller': source.controller, 'assignment_controller': source.assignment_controller}
@@ -203,9 +210,34 @@ class CombatDamageAssignmentProposal:
             if source.power > 0 and source.targets
         )
 
-    def validate(
-        self, submitted: Sequence[Mapping[str, Any]]
-    ) -> tuple[DamageAssignment, ...]:
+    def validate(self, submitted: Sequence[Mapping[str, Any]]) -> tuple[DamageAssignment, ...]:
+        return self._validate(submitted, (), frozenset(), frozenset())
+
+    def validate_after(self, submitted, sequence, snapshot):
+        """Rebuild prior APNAP assignments before counting simultaneous damage."""
+        if sequence.pending_actor != self.actor:
+            raise CombatDamageAssignmentError("Unexpected damage chooser")
+        earlier = ()
+        attacking = touch = frozenset()
+        seen = {source.source for source in self.sources}
+        for announcement in sequence.announcements:
+            prior = build_combat_damage_assignment_proposal(seat=announcement.actor, snapshot=snapshot)
+            if prior.proposal_id != announcement.proposal_id or prior.damage_step_id != self.damage_step_id:
+                raise CombatDamageAssignmentError("A previously announced combat damage proposal became stale")
+            refs = {source.source for source in prior.sources}
+            if seen & refs:
+                raise CombatDamageAssignmentError("Repeated combat damage source")
+            seen.update(refs)
+            rows = prior._validate([row.to_dict() for row in announcement.assignments],
+                                   earlier, attacking, touch)
+            if rows != announcement.assignments:
+                raise CombatDamageAssignmentError("Invalid prior combat damage assignments")
+            earlier += rows
+            attacking |= prior.attacking_sources
+            touch |= prior.deathtouch_sources
+        return self._validate(submitted, earlier, attacking, touch)
+
+    def _validate(self, submitted, earlier, attacking, touch) -> tuple[DamageAssignment, ...]:
         if (
             not isinstance(submitted, Sequence)
             or isinstance(submitted, (str, bytes, Mapping))
@@ -255,14 +287,26 @@ class CombatDamageAssignmentProposal:
             if all_to_recipient:bypassed.add(permission.attacker)
             elif permission.attacker not in tramplers:raise CombatDamageAssignmentError('As-unblocked assignment must send all damage to the attacked recipient')
         for trample in self.trample_sources:
-            if trample.attacker in bypassed:continue
+            if trample.attacker in bypassed:
+                continue
+            destinations = trample if isinstance(trample, TrampleDestinations) else None
+            blockers = trample.blockers
+            if destinations and any(
+                choice.attacker == trample.attacker for choice in self.as_unblocked_sources
+            ) and not any(
+                row.source == trample.attacker and row.amount > 0
+                and row.target not in destinations.recipients for row in assignments
+            ):
+                # As-unblocked may waive blockers but never the loyalty gate.
+                blockers = ()
             error = trample_assignment_error(
                 attacker_ref=trample.attacker,
                 spill_target=trample.spill_target,
-                blockers=trample.blockers,
-                assignments=assignments,
-                attacking_source_refs=self.attacking_sources,
-                deathtouch_source_refs=self.deathtouch_sources,
+                blockers=blockers,
+                destinations=destinations,
+                assignments=earlier + assignments,
+                attacking_source_refs=attacking | self.attacking_sources,
+                deathtouch_source_refs=touch | self.deathtouch_sources,
             )
             if error is not None:
                 raise CombatDamageAssignmentError(error)
@@ -318,38 +362,35 @@ def build_combat_damage_assignment_proposal(
             if "deathtouch" in participant.keywords:
                 deathtouch_sources.add(participant.reference)
             blocker_ids = blocks_by_attacker[participant.object_id]
-            blocker_refs = tuple(participants[value].reference for value in blocker_ids)
             recipient = attack.recipient
+            blocked = (
+                participant.object_id in snapshot.was_blocked
+                and not participant.must_assign_as_unblocked
+            )
             if participant.must_assign_as_unblocked:
-                targets=(recipient.reference,) if recipient.legal else ()
                 mandatory_as_unblocked_sources.add(participant.reference)
-            elif participant.object_id in snapshot.was_blocked:
-                targets = blocker_refs
-                if participant.assign_as_unblocked and recipient.legal:
-                    targets=(*targets,recipient.reference)
-                    as_unblocked_sources.append(AsUnblockedDamageSpec(participant.reference,recipient.reference))
-                if "trample" in participant.keywords and recipient.legal:
-                    if recipient.reference not in targets:targets = (*targets, recipient.reference)
-                    trample_sources.append(
-                        TrampleDamageSpec(
-                            attacker=participant.reference,
-                            spill_target=recipient.reference,
-                            blockers=tuple(
-                                (
-                                    participants[blocker_id].reference,
-                                    CreatureDamageState(
-                                        toughness=participants[blocker_id].toughness,
-                                        marked_damage=participants[
-                                            blocker_id
-                                        ].marked_damage,
-                                    ),
-                                )
-                                for blocker_id in blocker_ids
-                            ),
-                        )
-                    )
-            else:
-                targets = (recipient.reference,) if recipient.legal else ()
+            blockers = tuple(
+                (participants[key].reference, CreatureDamageState(
+                    toughness=participants[key].toughness,
+                    marked_damage=participants[key].marked_damage,
+                ))
+                for key in blocker_ids if blocked
+            )
+            targets = tuple(ref for ref, _ in blockers)
+            route = TrampleDestinations.resolve(
+                participant.reference, participant.keywords, recipient, blockers,
+                blocked=blocked,
+            )
+            optional = blocked and participant.assign_as_unblocked
+            if route is not None:
+                targets += route.recipients
+                trample_sources.append(route)
+            elif recipient.legal and (not blocked or optional):
+                targets += (recipient.reference,)
+            if optional and (recipient.legal or route is not None):
+                as_unblocked_sources.append(AsUnblockedDamageSpec(
+                    participant.reference, route.spill_target if route else recipient.reference,
+                ))
         elif blocked_attackers_by_blocker[participant.object_id]:
             targets = tuple(
                 participants[attacker_id].reference

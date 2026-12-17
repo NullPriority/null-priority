@@ -7,7 +7,7 @@ from dataclasses import replace
 from typing import Any, Mapping
 
 from .loop_counter_token_closure import certify_counter_token_cycle
-from .loop_counter_token_outcome import public_counter_token_outcome
+from .loop_counter_token_outcome import advance_counter_token_clock, public_counter_token_outcome
 from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_projection, commit_observed_projection
 from .loop_priority_interval import PriorityInterval, open_projected_priority, settle_projected_window
 from .loop_shortcut import (
@@ -43,7 +43,7 @@ def _project_repeats(session, before, record, holds) -> bool:
     changed_objects = [target.object_id]
     for index in range(1, extra + 1):
         ref = f"T{token_counter + index}"
-        timestamp = state.timestamp_sequence + index
+        timestamp = advance_counter_token_clock(engine, target)
         token = replace(
             deepcopy(template), ref=ref, object_id=engine._stable_runtime_id("token-object", ref),
             oracle_id=f"custom-token:{engine._stable_runtime_id('token-oracle', ref)}",
@@ -56,8 +56,6 @@ def _project_repeats(session, before, record, holds) -> bool:
         state.turn_history.events.extend((*counter_facts, replace(token_fact, object_incarnation=token.logical_object_id)))
         created_refs.append(token.ref)
         changed_objects.append(token.object_id)
-    target.counters["+1/+1"] += extra
-    state.timestamp_sequence += extra
     state.players[seat].stats["tokens_created_by_turn"][str(state.turn_sequence)] += extra
 
     context = deepcopy(old_stack.context)

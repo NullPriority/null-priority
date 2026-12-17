@@ -38,8 +38,12 @@ def _validate_outside_entry(host, card, destination):
         return
     from .rules.activated_companion_action import paid_companion_entry
 
+    from .zone_object_state import outside_entry_allowed
+
     if not paid_companion_entry(host, card, destination):
         raise GameRuleError("A physical card cannot enter from outside without an authorized action")
+    if not outside_entry_allowed(host.card_db.by_oracle_id(card.oracle_id)):
+        raise GameRuleError("This card type cannot enter from outside the game")
 
 
 def zone_transition_is_prohibited(host, card, destination, kind, cause):

@@ -3,6 +3,7 @@ from __future__ import annotations
 """Put a paid CR 603.12 occurrence through ordinary pending trigger placement."""
 
 from copy import deepcopy
+from dataclasses import dataclass
 
 from ..errors import GameRuleError
 from ..model import StackItem
@@ -38,9 +39,17 @@ def _bound_reflexive_context(parent, consequence, source_id):
     return result
 
 
+def _require_resolving_parent(host, parent):
+    if (parent is None or parent.context.get("currently_resolving") is not True
+            or sum(item.ref == parent.ref for item in host.state.stack) != 1
+            or not any(item is parent for item in host.state.stack)):
+        raise GameRuleError("Reflexive creation requires the active resolution frame")
+
+
 def enqueue_reflexive_trigger(host, intent):
     parent = next((item for item in host.state.stack if item.ref == intent.parent_stack_ref), None)
-    if parent is None or parent.controller != intent.controller or intent.controller not in host.active_seats:
+    _require_resolving_parent(host, parent)
+    if parent.controller != intent.controller or intent.controller not in host.active_seats:
         raise GameRuleError('Reflexive trigger creation requires its original resolving controller and frame')
     program = host.semantics.get(parent.semantic_key)
     if intent.paid_energy is not None:
@@ -82,9 +91,17 @@ def _enqueue_paid_mana_entrant(host, parent, program, intent):
     except (TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc
     source_id = parent.source_object_id or parent.card_object_id
-    return _place_reflexive_trigger(host, parent, consequence, source_id=source_id, source_context={
-        ENTRANT_X_COUNTER_CONTEXT: {"entrant": receipt.to_dict(), "paid_x": intent.paid_mana},
-    })
+    # Legacy completions had one accepted payment and no receipt field.
+    # Its magnitude (including zero) is data for the effect only.
+    ids = intent.payment_receipts
+    if ids is None:
+        ids = intent.entrant_receipts(parent.ref)
+    return _place_reflexive_trigger(
+        host, parent, consequence, occurrences=ReflexiveOccurrences(parent.ref, ids, repeated_payment=True),
+        source_id=source_id, source_context={
+            ENTRANT_X_COUNTER_CONTEXT: {"entrant": receipt.to_dict(), "paid_x": intent.paid_mana},
+        },
+    )[0]
 
 
 def resolving_reflexive_source(host, parent, consequence):
@@ -101,14 +118,29 @@ def resolving_reflexive_source(host, parent, consequence):
     return source.object_id, {TARGETING_SOURCE_CONTEXT: binding.to_dict(), 'source_logical_object_id': binding.logical_object_id}
 
 
-def enqueue_resolving_reflexive(host, parent, consequence):
+def enqueue_resolving_reflexive(host, parent, consequence, *, occurrences: ReflexiveOccurrences | None = None):
+    """An internal producer supplies the whole matched history or one scalar result."""
+    _require_resolving_parent(host, parent)
     source_id, source_context = resolving_reflexive_source(host, parent, consequence)
-    return _place_reflexive_trigger(host, parent, consequence, source_id=source_id, source_context=source_context)
+    return _place_reflexive_trigger(
+        host, parent, consequence, source_id=source_id, source_context=source_context, occurrences=occurrences,
+    )
 
 
-def enqueue_captured_reflexive_trigger(host, parent, consequence, *, source_id):
-    """Use a sealed occurrence that had no parent stack item."""
-    return _place_reflexive_trigger(host, parent, consequence, source_id=source_id, source_context={})
+def enqueue_captured_reflexive_trigger(
+    host, parent, consequence, *, source_id, occurrences: ReflexiveOccurrences | None = None,
+):
+    """Captured replacement events have no stack frame or elective payment."""
+    incarnation = parent.context.get("source_logical_object_id")
+    if (type(source_id) is not str or not source_id.strip()
+            or type(incarnation) is not str or not incarnation.strip()
+            or occurrences is not None and (
+                type(occurrences) is not ReflexiveOccurrences or occurrences.repeated_payment
+            )):
+        raise GameRuleError("Captured reflexive events require their original source and ordinary matches")
+    return _place_reflexive_trigger(
+        host, parent, consequence, source_id=source_id, source_context={}, occurrences=occurrences,
+    )
 
 
 def _controls_other_permanent_of_color(host, actor, source_incarnation, color):
@@ -128,6 +160,7 @@ def _controls_other_permanent_of_color(host, actor, source_incarnation, color):
 def enqueue_token_creation_reflexive(host, parent, consequence, color=None):
     if color is None:
         return enqueue_resolving_reflexive(host, parent, consequence)
+    _require_resolving_parent(host, parent)
     source_id, context = resolving_reflexive_source(host, parent, consequence)
     source_incarnation = context.get("source_logical_object_id")
     if not _controls_other_permanent_of_color(host, parent.controller, source_incarnation, color):
@@ -157,7 +190,50 @@ def dynamic_reflexive_effects(host, item):
         raise GameRuleError(str(exc)) from exc
 
 
-def _place_reflexive_trigger(host, parent, consequence, *, paid_creature=None, source_id=None, source_context=None):
+@dataclass(frozen=True, slots=True)
+class ReflexiveOccurrences:
+    """Complete matches for one consequence in one resolution, in event order.
+
+    Producers validate the action and its provenance before sealing this batch.
+    A declined positive condition supplies no matches. Repeated payment means
+    one elective cost offered multiple times, never ordinary separate costs.
+    """
+
+    resolution_ref: str
+    event_ids: tuple[str, ...]
+    repeated_payment: bool = False
+
+    def matches(self, parent):
+        if (type(self.resolution_ref) is not str or not self.resolution_ref.strip()
+                or self.resolution_ref != parent.ref or type(self.event_ids) is not tuple
+                or type(self.repeated_payment) is not bool
+                or any(type(key) is not str or not key.strip() for key in self.event_ids)):
+            raise GameRuleError("Invalid reflexive occurrence history for this resolution")
+        distinct = tuple(dict.fromkeys(self.event_ids))
+        return distinct[:1] if self.repeated_payment else distinct
+
+
+def _place_reflexive_trigger(host, parent, consequence, *, paid_creature=None, source_id=None,
+                             source_context=None, occurrences: ReflexiveOccurrences | None = None):
+    # Preserve the single-ref contract for fixed payments and legacy action results.
+    scalar = occurrences is None
+    if scalar:
+        occurrences = ReflexiveOccurrences(parent.ref, (parent.ref,))
+    refs = enqueue_reflexive_occurrences(
+        host, parent, consequence, occurrences, paid_creature=paid_creature,
+        source_id=source_id, source_context=source_context,
+    )
+    return refs[0] if scalar else refs
+
+
+def enqueue_reflexive_occurrences(host, parent, consequence, occurrences: ReflexiveOccurrences, *,
+                                  paid_creature=None, source_id=None, source_context=None):
+    """Queue a complete sealed batch immediately without persisting event IDs."""
+    if type(occurrences) is not ReflexiveOccurrences or parent.controller not in host.active_seats:
+        raise GameRuleError("Reflexive occurrences require their original active controller")
+    matches = occurrences.matches(parent)
+    if not matches:
+        return ()
     retained = {'creature_power_damage_source_lki', 'scalar_reference_snapshots'}
     context = {key: deepcopy(value) for key, value in parent.context.items()
                if key.startswith('source_') or key in retained}
@@ -190,9 +266,13 @@ def _place_reflexive_trigger(host, parent, consequence, *, paid_creature=None, s
         except (ValueError, TypeError, KeyError) as exc:
             raise GameRuleError(str(exc)) from exc
         context.update(target_schema_override=schema, trigger_target_selection_pending=True)
-    ref = host._next_ref('S')
-    item = StackItem(stack_id=host._stable_runtime_id('stack', ref), ref=ref, kind='triggered_ability',
-        controller=parent.controller, label=parent.label + ' — reflexive', source_object_id=source_id,
-        visibility=list(host.seats), context=context)
-    enqueue_trigger_batch(host, (item,))
-    return ref
+    items = []
+    for _ in matches:
+        ref = host._next_ref('S')
+        items.append(StackItem(
+            stack_id=host._stable_runtime_id('stack', ref), ref=ref, kind='triggered_ability',
+            controller=parent.controller, label=parent.label + ' — reflexive', source_object_id=source_id,
+            visibility=list(host.seats), context=deepcopy(context),
+        ))
+    enqueue_trigger_batch(host, items)
+    return tuple(item.ref for item in items)

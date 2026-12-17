@@ -294,24 +294,31 @@ class CastingActivationMetadataHost(Protocol):
         *, require_available: bool = False) -> bool: ...
 
 
-def compiled_self_zone_cast_permission(
-    host: CastingActivationMetadataHost,
-    seat: str,
-    card: Any,
-) -> bool:
-    """Evaluate one card's trusted, face-pinned self-zone permission."""
+def intrinsic_zone_cast_permissions(
+    host: CastingActivationMetadataHost, card: Any,
+) -> tuple[SelfZoneCastPermission, ...]:
+    """CR 113.6f. Discover the printed authorities independently of the origin.
 
-    if card.owner != seat or card.zone not in {'graveyard', 'exile'} or card.face_down or card.object_kind != 'card':
-        return False
+    This internal query never grants an action or discloses a hidden card.
+    The registry's active zone indexes the permitted origin, not the zone
+    where the characteristic can be read.
+    """
+    if card.face_down or card.object_kind != "card":
+        return ()
     record = host.card_record(card)
     if record is None:
-        return False
+        return ()
     registry = default_self_zone_cast_permission_registry()
     permissions: list[SelfZoneCastPermission] = []
-    programs = (program for zone in (card.zone, 'all') for program in host.semantics.runtime_handler_programs_for_oracle(
-        record.oracle_id, active_zone=zone, event=SELF_ZONE_CAST_PERMISSION_EVENT))
+    programs = (program for zone in ("graveyard", "exile", "all")
+                for program in host.semantics.runtime_handler_programs_for_oracle(
+                    record.oracle_id, active_zone=zone, event=SELF_ZONE_CAST_PERMISSION_EVENT))
     current_components = None
+    seen = set()
     for program in programs:
+        if program.key in seen:
+            continue
+        seen.add(program.key)
         if (
             not host.semantic_program_is_current_trusted(program)
             or not program_matches_face(record, program, card)
@@ -328,8 +335,18 @@ def compiled_self_zone_cast_permission(
                 if program.key not in current_components:
                     continue
             if registry.describe(str(descriptor.get("handler_id") or "")):
-                permissions.extend(registry.lower(descriptor, None))
-    for permission in permissions:
+                permissions.extend(permission for permission in registry.lower(descriptor, None)
+                                   if program.active_zone in ("all", permission.source_zone))
+    return tuple(permissions)
+
+
+def compiled_self_zone_cast_permission(
+    host: CastingActivationMetadataHost, seat: str, card: Any,
+) -> bool:
+    """Only the owner in a permitted origin may exercise an intrinsic grant."""
+    if card.owner != seat or card.zone not in {"graveyard", "exile"}:
+        return False
+    for permission in intrinsic_zone_cast_permissions(host, card):
         if permission.source_zone != card.zone:
             continue
         if permission.unconditional:

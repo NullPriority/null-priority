@@ -66,10 +66,11 @@ def _entry_target_effect(body, *, card_name):
         from ..rules.optional_entry_tap_proliferate import INSTRUCTION
 
         return "optional-entry-tap-proliferate-v1", (INSTRUCTION,), None, (), None
-    if " ".join(body.casefold().split()) in ("choose a land card name.", "choose the name of a land card."):
-        from ..rules.resolved_land_name import CHOICE, TEMPLATE
+    from ..rules.resolved_land_name import resolving_name_instruction
 
-        return TEMPLATE, (CHOICE,), None, (), None
+    if instruction := resolving_name_instruction(body):
+        template, choice = instruction
+        return template, (choice,), None, (), None
     from .fixed_control_templates import creature_exchange_energy_entry_template
 
     if exchange := creature_exchange_energy_entry_template(body, card_name=card_name):

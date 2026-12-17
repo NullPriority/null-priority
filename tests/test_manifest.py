@@ -300,8 +300,31 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'manifest.sqlite3'
+        import json
+
+        variants = path.with_name("turn-up-variants.json")
+        cards = []
+        for index, keyword in enumerate(("Morph", "Disguise"), 1):
+            cards.append({
+                "oracle_id": f"cab17281-65b1-427c-8534-5c489833a44{index}",
+                "name": f"Fixture {keyword} Heron",
+                "layout": "normal", "type_line": "Creature — Bird",
+                "mana_cost": "{G/U}", "cmc": 1, "colors": ["G", "U"],
+                "color_identity": ["G", "U"], "power": "1", "toughness": "3",
+                "oracle_text": f"{keyword} {{2}}", "keywords": [keyword],
+                "legalities": {"commander": "legal"},
+            })
+        cards.append({
+            "oracle_id": "cab17281-65b1-427c-8534-5c489833a443",
+            "name": "Fixture Costless Heron", "layout": "normal",
+            "type_line": "Creature — Bird", "mana_cost": "", "cmc": 0,
+            "colors": [], "color_identity": [], "power": "1", "toughness": "3",
+            "oracle_text": "", "keywords": [], "legalities": {"commander": "legal"},
+        })
+        variants.write_text(json.dumps({"schema_version": 1, "source": "Turn-up fixtures",
+                                        "cards": cards, "rulings": []}), encoding="utf-8")
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/manifest-cards.json', ROOT / 'tests/fixtures/precons-wave2-cards.json'], path)
+            ROOT / 'tests/fixtures/manifest-cards.json', variants, ROOT / 'tests/fixtures/precons-wave2-cards.json'], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Manifest', [DeckEntry('Generic Bound Commander', 1, 'commander'),
@@ -820,6 +843,206 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         self.assertTrue(session.state.cards[second.object_id].face_down)
         self.replay(session)
 
+    def test_printed_quote_preserves_zero_and_refuses_absent_or_unsupported_cost(self):
+        from quorune.manifest import _printed_creature_price
+
+        game = self.session(7014001)
+        for method in ("manifest", "cloak"):
+            def quote(cost, line="Creature"):
+                return _printed_creature_price(line, cost, method=method, type_parts=game.engine._type_parts)
+
+            for invalid in ("", "{Y}", "{G/G}", "{U}junk"):
+                self.assertIsNone(quote(invalid))
+            self.assertIsNone(quote("{G/U}", "Instant"))
+            self.assertEqual(0, sum(quote("{0}").requirements_dict.values()))
+            fixed = quote("{X}{2}{C}")
+            self.assertEqual((method, "{0}{2}{C}", ()), (fixed.method, fixed.cost_text, fixed.mana_cost_options))
+            self.assertEqual((2, 1), (fixed.requirements_dict["GENERIC"], fixed.requirements_dict["C"]))
+            hybrid = quote("{X}{G/U}")
+            self.assertEqual(method, hybrid.method)
+            self.assertCountEqual([(1, 0), (0, 1)], [
+                (dict(opt.requirements)["G"], dict(opt.requirements)["U"])
+                for opt in hybrid.mana_cost_options
+            ])
+
+    def test_costless_manifest_has_no_paid_action_even_with_mana(self):
+        from quorune.manifest import is_manifested
+        from quorune.record import authoritative_state_hash
+        from quorune.rules.morph_actions import build_turn_face_up_offers
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game = self.session(7014003)
+        card = self.add(game.engine, "Fixture Costless Heron", zone="library", ref="unpriced")
+        self.assert_closed(game, card)
+        ZoneTransitionOwner(game.engine).move_card(
+            card.object_id, "battlefield", controller="A", manifest_entry=True,
+        )
+        self.prepare(game, mana={"G": 3, "C": 5})
+        self.checkpoint(game)
+        self.assertTrue(is_manifested(card))
+        self.assertFalse(build_turn_face_up_offers(game.engine, "A", card))
+        before = authoritative_state_hash(game.state)
+        result = game.act("pilot:A", {"action_id": f"turn-face-up:{card.ref}:manifest", "pay": "auto"})
+        self.assertFalse(result.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertTrue(is_manifested(game.state.cards[card.object_id]))
+
+    def test_manifest_quotes_physical_card_and_filters_unaffordable_routes(self):
+        from copy import deepcopy
+        from quorune.manifest import manifest_turn_up_spec
+        from quorune.rules.morph_actions import build_turn_face_up_offers
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game = self.session(7014004)
+        engine = game.engine
+        bird = self.add(engine, "Fixture Morph Heron", zone="library", ref="physical-bird")
+        spell = self.add(engine, "Lightning Bolt", zone="library", ref="physical-bolt")
+        for card in (bird, spell):
+            ZoneTransitionOwner(engine).move_card(
+                card.object_id, "battlefield", controller="A", manifest_entry=True,
+            )
+        # A different face-up characteristic view cannot change the card being shown.
+        copied_spell = deepcopy(spell)
+        copied_spell.annotations["copy_overrides"] = {
+            "type_line": "Creature", "mana_cost": "{0}", "_copiable_oracle_id": bird.oracle_id,
+        }
+        copied_bird = deepcopy(bird)
+        copied_bird.annotations["copy_overrides"] = {
+            "type_line": "Instant", "mana_cost": "{R}", "_copiable_oracle_id": spell.oracle_id,
+        }
+        self.assertIsNone(manifest_turn_up_spec(engine, "A", copied_spell))
+        self.assertEqual("{G/U}", manifest_turn_up_spec(engine, "A", copied_bird).cost_text)
+        self.assertIsNone(manifest_turn_up_spec(engine, "B", bird))
+        self.assertFalse(build_turn_face_up_offers(engine, "A", bird))
+        pool = game.state.players["A"].mana_pool
+        pool.update({"G": 1})
+        green, = build_turn_face_up_offers(engine, "A", bird)
+        self.assertEqual("manifest", green.to_dict()["method"])
+        self.assertEqual(1, green.to_dict()["requirements"]["G"])
+        pool.update({"G": 0, "C": 2})
+        morph, = build_turn_face_up_offers(engine, "A", bird)
+        self.assertEqual("morph", morph.to_dict()["method"])
+        self.assertEqual(2, morph.to_dict()["requirements"]["GENERIC"])
+
+    def test_controller_cannot_use_manifest_during_another_players_priority(self):
+        from quorune.manifest import is_manifested
+        from quorune.record import authoritative_state_hash
+        from quorune.rules.morph_actions import build_turn_face_up_offers
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game = self.session(7014005)
+        card = self.add(game.engine, "Fixture Disguise Heron", zone="library", ref="priority-bird")
+        ZoneTransitionOwner(game.engine).move_card(
+            card.object_id, "battlefield", controller="A", manifest_entry=True,
+        )
+        self.prepare(game, mana={"G": 1})
+        self.checkpoint(game)
+        offer, = build_turn_face_up_offers(game.engine, "A", card)
+        self.assertEqual("manifest", offer.to_dict()["method"])
+        result = game.act("pilot:A", {"action_id": "pass"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("B", game.state.priority_player)
+        before = authoritative_state_hash(game.state)
+        result = game.act("pilot:A", {"action_id": offer.action_id, "pay": "auto"})
+        self.assertFalse(result.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertTrue(is_manifested(game.state.cards[card.object_id]))
+        self.assertEqual(1, game.state.players["A"].mana_pool["G"])
+        self.replay(game, load=True)
+
+    def test_manifest_hybrid_and_morph_choices_pay_once_and_replay(self):
+        self._exercise_manifest_prices("morph")
+
+    def test_manifest_hybrid_and_disguise_choices_pay_once_and_replay(self):
+        self._exercise_manifest_prices("disguise")
+
+    def _exercise_manifest_prices(self, keyword):
+        import json
+        from quorune.manifest import is_manifested
+        from quorune.record import authoritative_state_hash
+        from quorune.rules.morph_actions import build_turn_face_up_offers
+
+        game = self.session(7014002)
+        spell = self.add(game.engine, "Soul Summons", zone="hand")
+        name = f"Fixture {keyword.title()} Heron"
+        card = self.add(game.engine, name, zone="library", ref="hidden-heron")
+        library = game.state.players["A"].zones["library"]
+        library.remove(card.object_id)
+        library.append(card.object_id)
+        cast = self.ready(game, spell, {"W": 1, "C": 3, "G": 1, "U": 1})
+        self.checkpoint(game)
+        result = game.act("pilot:A", {
+            "action_id": cast["id"], "pay": "manual", "payment": {"W": 1, "C": 1},
+        })
+        self.assertTrue(result.ok, result.summary)
+        self.resolve(game)
+        original = game
+        for route in ("G", "U", keyword):
+            with self.subTest(keyword=keyword, route=route):
+                game = self.replay(original, load=True)
+                current = game.state.cards[card.object_id]
+                self.assertTrue(is_manifested(current))
+                self.assertEqual("A", game.state.priority_player)
+                for seat in "BCD":
+                    self.assertFalse(build_turn_face_up_offers(game.engine, seat, current))
+                    self.assertNotIn(name, json.dumps(game.packet("pilot:" + seat, full=True)))
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                offers = [a for a in actions if a.get("action") == "turn_face_up"]
+                self.assertCountEqual(["manifest", "manifest", keyword], [a["method"] for a in offers])
+                self.assertEqual(3, len({a["id"] for a in offers}))
+                self.assertEqual({"{G/U}", "{2}"}, {a["cost"] for a in offers})
+                printed = [a for a in offers if a["method"] == "manifest"]
+                self.assertCountEqual([(1, 0), (0, 1)], [
+                    (a["requirements"]["G"], a["requirements"]["U"]) for a in printed
+                ])
+                if route == keyword:
+                    chosen = next(a for a in offers if a["method"] == keyword)
+                    self.assertEqual(2, chosen["requirements"]["GENERIC"])
+                    payment = {"C": 2}
+                else:
+                    chosen = next(a for a in printed if a["requirements"][route])
+                    payment = {route: 1}
+                before = authoritative_state_hash(game.state)
+                # A submitted alternative must be the exact advertised option.
+                if route != keyword:
+                    other = next(a for a in printed if a["id"] != chosen["id"])
+                    for forged in (None, other["mana_cost_option"], "complex-999"):
+                        rejected = game.act("pilot:A", {
+                            "action_id": chosen["id"], "mana_cost_option": forged, "pay": "auto",
+                        })
+                        self.assertFalse(rejected.ok)
+                        self.assertEqual(before, authoritative_state_hash(game.state))
+                for seat in "BCD":
+                    self.assertNotIn(name, json.dumps(game.packet("pilot:" + seat, full=True)))
+                for pilot, wrong in (("B", payment), ("A", {"R": 1})):
+                    rejected = game.act("pilot:" + pilot, {
+                        "action_id": chosen["id"], "pay": "manual", "payment": wrong,
+                    })
+                    self.assertFalse(rejected.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    self.assertTrue(is_manifested(game.state.cards[card.object_id]))
+                result = game.act("pilot:A", {
+                    "action_id": chosen["id"], "pay": "manual", "payment": payment,
+                })
+                self.assertTrue(result.ok, result.summary)
+                self.assertFalse(game.state.stack)
+                self.assertEqual("A", game.state.priority_player)
+                self.assertEqual((1, 3), tuple(
+                    game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness")
+                ))
+                self.assertFalse(game.state.cards[card.object_id].face_down)
+                self.assertEqual(0, game.state.cards[card.object_id].counters.get("+1/+1", 0))
+                pool = game.state.players["A"].mana_pool
+                self.assertEqual([amount - payment.get(color, 0) for color, amount in
+                                  (("C", 2), ("G", 1), ("U", 1))], [pool.get(k, 0) for k in "CGU"])
+                after = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", {"action_id": chosen["id"], "pay": "auto"}).ok)
+                self.assertEqual(after, authoritative_state_hash(game.state))
+                game = self.replay(game, load=True)
+                for seat in "BCD":
+                    self.assertIn(name, json.dumps(game.packet("pilot:" + seat, full=True)["state"]))
+                self.assertEqual(1, sum(e.code == "permanent.turn_face_up" for e in game.state.events))
+
     def test_original_manifested_megamorph_offers_both_costs_and_counter_only_for_megamorph(self):
         for method in ('manifest', 'megamorph'):
             with self.subTest(method=method):
@@ -999,6 +1222,41 @@ class CreatureCardEntryAdmissionTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual((allowance[0], allowance[1] + 1), land_play_accounting(game.engine, "A"))
         self.assertEqual(1, len(tuple(game.engine._current_turn_history("land_played"))))
         self.replay(game, load=True)
+
+    def test_cloak_veto_preserves_face_library_position_and_characteristics(self):
+        from copy import deepcopy
+        from quorune.manifest import is_cloaked, face_down_entry_source_zone
+        from quorune.record import authoritative_state_hash
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        self.assertTrue(face_down_entry_source_zone("library", cloaked=True))
+        self.assertFalse(face_down_entry_source_zone("hand", cloaked=True))
+        self.assertTrue(face_down_entry_source_zone("hand", cloaked=False))
+        for denied in (False, True):
+            with self.subTest(cage=denied):
+                game = self.session(70158006)
+                if denied:
+                    self.assert_closed(game, self.add(game.engine, self.cage))
+                card = self.add(game.engine, "Lightning Bolt", zone="library", ref="cloak-subject")
+                self.add(game.engine, "Grizzly Bears", zone="library", ref="cloak-neighbor")
+                library = game.state.players["A"].zones["library"]
+                original = list(library)
+                self.assertFalse(card.face_down)
+                snapshot = deepcopy(card)
+                before = authoritative_state_hash(game.state)
+                ZoneTransitionOwner(game.engine).move_card(
+                    card.object_id, "battlefield", controller="A", cloak_entry=True,
+                )
+                if denied:
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    self.assertEqual(original, game.state.players["A"].zones["library"])
+                    self.assertEqual(snapshot, game.state.cards[card.object_id])
+                    self.assertFalse(is_cloaked(card))
+                else:
+                    self.assertTrue(is_cloaked(card))
+                    self.assertEqual([key for key in original if key != card.object_id],
+                                     game.state.players["A"].zones["library"])
+                    self.assertEqual(1 + snapshot.zone_change_counter, card.zone_change_counter)
 
     def test_actual_manifest_dread_moves_all_unmanifested_cards_and_cloak_is_denied(self):
         import json

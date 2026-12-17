@@ -1,7 +1,7 @@
 from __future__ import annotations
 from ..entry_copy import copiable_oracle_id
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Any, Mapping, Protocol, Sequence
 
@@ -130,6 +130,16 @@ def _life_gain_modification(descriptor, *, handler_id, schema_version, event):
         raise SemanticNodeError("Life-gain replacement modification must be an object")
     relation = _relation(condition["affected_player_relation"], field="condition.affected_player_relation")
     return relation, modification
+
+
+def from_radiation(effect: ReplacementEffect) -> ReplacementEffect:
+    """Narrow a trusted loss replacement without widening its player or amount scope."""
+    from ..rad_counter_model import RADIATION_CAUSE
+
+    if (effect.event_kind != "life.change" or effect.conditions.get("direction") != {"eq": "loss"}
+            or "cause" in effect.conditions):
+        raise SemanticNodeError("Expected an unqualified life-loss replacement")
+    return replace(effect, conditions={**effect.conditions, "cause": {"eq": RADIATION_CAUSE}})
 
 
 def _positive_life_amount_replacement(context, *, handler_id, event, relation, quantity, operation, label, direction="gain"):

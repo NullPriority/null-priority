@@ -99,7 +99,7 @@ def _intent_data(intent):
     if isinstance(intent, typed.PlaceCountersIntent) and intent.effect_generated:
         values.pop("effect_generated")
     if isinstance(intent, typed.QueueReflexiveTriggerIntent):
-        for name in ("paid_creature", "paid_mana", "paid_energy"):
+        for name in ("paid_creature", "paid_mana", "paid_energy", "payment_receipts"):
             if values[name] is None:
                 values.pop(name)
     if isinstance(intent, typed.MoveObjectsSimultaneouslyIntent):
@@ -118,11 +118,20 @@ def _intent_data(intent):
     return _data(values)
 
 
+def _check_cast_parent(intent, continuation, actor):
+    if isinstance(intent, (typed.GraveyardCastIntent, typed.ResolveRippleCastIntent,
+                           typed.SettleNamedCardCopyIntent, typed.ResolveQualifiedLibraryCastIntent,
+                           typed.ResolvingSharedTypeLibraryPlayIntent)):
+        if intent.stack_ref != continuation.stack_ref or getattr(intent, "actor", actor) != actor:
+            raise SemanticChoiceError("Saved cast changed its resolving parent or chooser")
+
+
 def encode_remaining_completion(continuation, actor, response, completion, next_index):
     intents=[]
     for intent in completion.intents[next_index:]:
         if not is_dataclass(intent) or _intent_types().get(type(intent).__name__) is not type(intent):
             raise SemanticChoiceError('Completed choice has an unrepresented remaining intent')
+        _check_cast_parent(intent, continuation, actor)
         intents.append({'kind':type(intent).__name__,'fields':_intent_data(intent)})
     return {'schema_version':1,'kind':'completed_semantic_choice','continuation':continuation.to_dict(),
         'actor':actor,'response':_data(response),'intents':intents,
@@ -180,7 +189,7 @@ def decode_remaining_completion(value):
         if cls is typed.PlaceCountersIntent and "effect_generated" not in values:
             expected_fields.remove("effect_generated")
         if cls is typed.QueueReflexiveTriggerIntent:
-            expected_fields -= {"paid_creature", "paid_mana", "paid_energy"} - values.keys()
+            expected_fields -= {"paid_creature", "paid_mana", "paid_energy", "payment_receipts"} - values.keys()
         if issubclass(cls, typed.MoveObjectsSimultaneouslyIntent):
             from ..semantic_runtime.zone_move_intent import MultiownerFrontFaceGraveyardReturnIntent
             from ..public_zone_moves import PublicBattlefieldController
@@ -212,16 +221,54 @@ def decode_remaining_completion(value):
         if cls is typed.ResolveRippleCastIntent:
             if not isinstance(values['response'],Mapping):raise SemanticChoiceError('Ripple cast response is malformed')
             values['response']=FrozenMap(values['response'])
-        if cls in (typed.ResolvingSharedTypeLibraryPlayIntent, typed.ResolveQualifiedLibraryCastIntent,
-                   typed.SettleNamedCardCopyIntent):
+        if cls is typed.SettleNamedCardCopyIntent:
+            # This intent carries ref/price, never a library effect. None is
+            # the distinct decline response, including an uncastable copy.
+            if values["response"] is not None:
+                if not isinstance(values["response"], Mapping):
+                    raise SemanticChoiceError("Saved card-copy cast response is malformed")
+                values["response"] = FrozenMap(values["response"])
+        if cls in (typed.ResolvingSharedTypeLibraryPlayIntent, typed.ResolveQualifiedLibraryCastIntent):
             if not isinstance(values["effect"], Mapping) or not isinstance(values["response"], Mapping):
                 raise SemanticChoiceError("Revealed library play proof is malformed")
             values["effect"] = FrozenMap(values["effect"])
             values["response"] = FrozenMap(values["response"])
         intent=cls(**values)
+        _check_cast_parent(intent, continuation, value["actor"])
         if _intent_data(intent) != _data(encoded['fields']):
             raise SemanticChoiceError('Completed choice intent data are not canonical')
         intents.append(intent)
+    queued_triggers = [intent for intent in intents if isinstance(intent, typed.QueueReflexiveTriggerIntent)]
+    if queued_triggers:
+        # A completed payment creates one final queue intent. Ordinary repeated
+        # events are folded by the occurrence owner, never replayed as payments.
+        trigger = queued_triggers[0]
+        if (len(queued_triggers) != 1 or intents[-1] is not trigger
+                or value["prepend_effects"] or value["repeat_effect"] is not None
+                or trigger.parent_stack_ref != continuation.stack_ref
+                or trigger.controller != continuation.semantic_frame.controller
+                or trigger.controller != value["actor"]):
+            raise SemanticChoiceError("Saved reflexive payment lost its unique parent or payer")
+        if trigger.paid_mana is None:
+            effect = continuation.effect
+            if (effect.get("_choice_actor") != trigger.controller
+                    or effect.get("_parent_stack_ref") != trigger.parent_stack_ref
+                    or not isinstance(effect.get("reflexive_program"), Mapping)
+                    or FrozenMap(effect["reflexive_program"]) != trigger.program):
+                raise SemanticChoiceError("Saved reflexive consequence changed after payment")
+    if queued_triggers and queued_triggers[0].paid_mana is not None:
+        from dataclasses import replace
+        from .entrant_x_reflexive import quoted_entrant_completion
+
+        # Only the final queue operation can remain after the mana commit.
+        expected = quoted_entrant_completion(continuation, value["response"], value["actor"])
+        if not expected.intents or len(intents) != 1:
+            raise SemanticChoiceError("Saved entrant payment disagrees with its single accepted choice")
+        queued = expected.intents[-1]
+        if intents[0].payment_receipts is None:
+            queued = replace(queued, payment_receipts=None)
+        if intents[0] != queued:
+            raise SemanticChoiceError("Saved entrant consequence changed after payment")
     return continuation,value['actor'],dict(value['response']),SemanticChoiceCompletion(
         intents=tuple(intents),prepend_effects=tuple(value['prepend_effects']),repeat_effect=value['repeat_effect'])
 
@@ -237,13 +284,26 @@ def validated_remaining_completion(value, *, continuation, actor, response, inte
     return completion
 
 
+def choice_parent(host, continuation):
+    """Use the original controller even for choices answered by another seat."""
+    from ..errors import StateInvariantError
+    from ..stack_resolution import live_resolution_item
+
+    try:
+        item = live_resolution_item(host, continuation.stack_ref)
+    except StateInvariantError as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    frame = continuation.semantic_frame
+    if frame.controller != item.controller:
+        raise SemanticChoiceError("Semantic continuation controller changed")
+    host._validate_semantic_frame(frame.to_dict(), item)
+    return item
+
+
 def resume_completed_choice(host,value):
     from .counter_coordination import continue_semantic_completion
     continuation,actor,response,completion=decode_remaining_completion(value)
-    item=next((item for item in host.state.stack if item.ref==continuation.stack_ref),None)
-    if item is None:raise SemanticChoiceError('Completed choice parent stack object disappeared')
-    frame=continuation.semantic_frame.to_dict()
-    host._validate_semantic_frame(frame,item)
+    item = choice_parent(host, continuation)
     if value['kind']=='prepared_semantic_request':
         decision=host.permissions.issue(kind='semantic.choice',role='pilot',actors=[actor],allowed_actions=['choose'],
             payload_by_actor={actor:dict(value['payload'])},continuation=continuation.to_dict())
@@ -255,9 +315,7 @@ def resume_completed_choice(host,value):
 
 def validate_completed_choice_parent(host,value):
     continuation,_actor,_response,_completion=decode_remaining_completion(value)
-    item=next((item for item in host.state.stack if item.ref==continuation.stack_ref),None)
-    if item is None:raise SemanticChoiceError('Completed choice parent stack object disappeared')
-    host._validate_semantic_frame(continuation.semantic_frame.to_dict(),item)
+    choice_parent(host, continuation)
 
 
 def finish_choice_intent_returns(host, waiting, saved):

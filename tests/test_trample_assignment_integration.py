@@ -9,6 +9,7 @@ from quorune.combat_damage_assignment import (
     CombatDamageAssignmentError,
 )
 from quorune.combat_damage_projection import (
+    damage_assignment_defaults,
     project_combat_damage_assignment,
 )
 from quorune.combat_damage_engine_adapter import (
@@ -122,6 +123,220 @@ class TrampleAssignmentIntegrationTests(unittest.TestCase):
     def damage_sources(packet):
         form = packet["decision"]["legal_actions"][0]["form"]
         return form["fields"][0]["combat"]["damage_sources"]
+
+    def walker_combat(self, *, keywords=("Trample over planeswalkers",),
+                      helper=False, blocked=True, power=5):
+        session = self.session(70219003, players=4)
+        engine = session.engine
+        ref = engine.create_token(
+            "B", name="Loyalty Target",
+            characteristics={"type_line": "Token Planeswalker — Test", "loyalty": "4"},
+        )[0]
+        walker = engine._resolve_object("A", ref, zones={"battlefield"})
+        source = self.creature(engine, "A", "Overrun", power=power, toughness=6,
+                               keywords=keywords)
+        attackers = [source]
+        if helper:
+            attackers.append(self.creature(engine, "A", "Contributor", power=2, toughness=3))
+        for attacker in attackers:
+            attacker.attacking = walker.ref
+        guard = self.creature(engine, "B", "Guard", power=0, toughness=2)
+        if blocked:
+            guard.blocking = source.object_id
+        self.combat(
+            engine, {card.object_id: walker.ref for card in attackers},
+            {source.object_id: [guard.object_id]} if blocked else {},
+            target_context={
+                card.object_id: {
+                    "target": walker.ref, "kind": "planeswalker", "defending_player": "B",
+                    "logical_object_id": walker.logical_object_id,
+                } for card in attackers
+            },
+        )
+        return session, source, guard, walker, attackers[-1]
+
+    def test_walker_loyalty_combines_simultaneous_assignments(self):
+        session, source, guard, walker, other = self.walker_combat(helper=True)
+        engine = session.engine
+        engine._begin_combat_damage()
+        options = self.damage_sources(session.packet("pilot:A", full=True))
+        self.assertEqual([guard.ref, walker.ref, "B"], options[source.ref]["targets"])
+        self.assertEqual([walker.ref], options[other.ref]["targets"])
+        for seat in "BCD":
+            self.assertIsNone(session.packet(f"pilot:{seat}", full=True)["decision"])
+        session.initial_checkpoint = checkpoint_envelope(session.state)
+
+        def split(blocker, loyalty):
+            return [
+                {"source": source.ref, "target": "B", "amount": 5 - blocker - loyalty},
+                {"source": source.ref, "target": walker.ref, "amount": loyalty},
+                {"source": source.ref, "target": guard.ref, "amount": blocker},
+                {"source": other.ref, "target": walker.ref, "amount": 2},
+            ]
+
+        before = authoritative_state_hash(session.state)
+        for illegal in (split(2, 1), split(1, 2)):
+            rejected = session.act("pilot:A", {"a": "dmg", "assignments": illegal})
+            self.assertFalse(rejected.ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        proposal = project_combat_damage_assignment(EngineCombatDamageQuery(engine), "A")
+        fixed, suggested = damage_assignment_defaults(proposal)
+        self.assertIn(other.ref, fixed)
+        self.assertNotIn(source.ref, fixed)
+        self.assertEqual(
+            {(source.ref, guard.ref): 2, (source.ref, walker.ref): 3,
+             (other.ref, walker.ref): 2},
+            {(row["source"], row["target"]): row["amount"] for row in suggested},
+        )
+        legal = split(2, 2)
+        self.assertEqual(proposal.validate(legal), proposal.validate(legal[::-1]))
+        accepted = session.act("pilot:A", {"a": "dmg", "assignments": legal})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual(39, engine.state.players["B"].life)
+        self.assertEqual("outside", engine.state.cards[walker.object_id].zone)
+        self.assert_replay(session, "walker-aggregate", 1)
+
+    def test_removed_walker_preserves_attack_and_blocker_gate(self):
+        session, source, guard, walker, _ = self.walker_combat()
+        engine = session.engine
+        engine.move_card(walker.object_id, "graveyard")
+        engine.move_card(walker.object_id, "battlefield")
+        before = authoritative_state_hash(session.state)
+        proposal = project_combat_damage_assignment(EngineCombatDamageQuery(engine), "A")
+        self.assertEqual([guard.ref, "B"], proposal.projected_options()[source.ref]["targets"])
+        with self.assertRaisesRegex(CombatDamageAssignmentError, "lethal"):
+            proposal.validate([{"source": source.ref, "target": "B", "amount": 5}])
+        rows = proposal.validate([
+            {"source": source.ref, "target": guard.ref, "amount": 2},
+            {"source": source.ref, "target": "B", "amount": 3},
+        ])
+        self.assertEqual([2, 3], [row.amount for row in rows])
+        self.assertEqual(walker.ref, engine.state.combat.attackers[source.object_id])
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        engine.state.combat.blockers[source.object_id] = []
+        guard.blocking = None
+        clear = project_combat_damage_assignment(EngineCombatDamageQuery(engine), "A")
+        self.assertEqual([("B", 5)], [(row.target, row.amount)
+                                      for row in clear.automatic_assignments()])
+
+    def test_duplicate_grants_and_final_blocker_departure(self):
+        variant = "Trample over planeswalkers"
+        ordinary = "Trample"
+        session, source, guard, walker, _ = self.walker_combat(
+            keywords=(variant, variant, ordinary, ordinary),
+        )
+        engine = session.engine
+        engine.state.combat.blockers[source.object_id] = []
+        guard.blocking = None
+
+        def current():
+            return project_combat_damage_assignment(EngineCombatDamageQuery(engine), "A")
+
+        both = current()
+        self.assertEqual([walker.ref, "B"], both.projected_options()[source.ref]["targets"])
+        with self.assertRaisesRegex(CombatDamageAssignmentError, "loyalty"):
+            both.validate([
+                {"source": source.ref, "target": walker.ref, "amount": 3},
+                {"source": source.ref, "target": "B", "amount": 2},
+            ])
+        with self.assertRaisesRegex(CombatDamageAssignmentError, "only once"):
+            both.validate([
+                {"source": source.ref, "target": walker.ref, "amount": 4},
+                {"source": source.ref, "target": "B", "amount": 1},
+                {"source": source.ref, "target": "B", "amount": 0},
+            ])
+        source.temporary_keywords = [variant, ordinary]
+        self.assertEqual(both.proposal_id, current().proposal_id)
+        source.temporary_keywords = [ordinary, ordinary]
+        self.assertEqual([walker.ref], current().projected_options()[source.ref]["targets"])
+        source.temporary_keywords = []
+        self.assertEqual([], current().projected_options()[source.ref]["targets"])
+
+    def test_double_strike_recomputes_walker_loyalty_after_blocker_leaves(self):
+        session, source, guard, walker, _ = self.walker_combat(
+            keywords=("Double strike", "Trample over planeswalkers"),
+        )
+        engine = session.engine
+        engine._begin_combat_damage()
+        session.initial_checkpoint = checkpoint_envelope(session.state)
+        first = session.act("pilot:A", {"a": "dmg", "assignments": [
+            {"source": source.ref, "target": guard.ref, "amount": 2},
+            {"source": source.ref, "target": walker.ref, "amount": 3},
+        ]})
+        self.assertTrue(first.ok, first.summary)
+        self.assertEqual(1, engine.state.cards[walker.object_id].counters["loyalty"])
+        for _ in range(12):
+            if engine.state.combat.damage_step_index == 1:
+                break
+            pass_current(session)
+        self.assertEqual(1, engine.state.combat.damage_step_index)
+        second = session.act("pilot:A", {"a": "dmg", "assignments": [
+            {"source": source.ref, "target": walker.ref, "amount": 1},
+            {"source": source.ref, "target": "B", "amount": 4},
+        ]})
+        self.assertTrue(second.ok, second.summary)
+        self.assertEqual(36, engine.state.players["B"].life)
+        self.assert_replay(session, "walker-double", len(session.commands))
+
+    def test_unblocked_walker_uses_current_loyalty_and_immutable_proposal(self):
+        session, source, _, walker, _ = self.walker_combat(blocked=False)
+        engine = session.engine
+        query = EngineCombatDamageQuery(engine)
+        before = project_combat_damage_assignment(query, "A")
+        assignments = [
+            {"source": source.ref, "target": walker.ref, "amount": 4},
+            {"source": source.ref, "target": "B", "amount": 1},
+        ]
+        self.assertEqual([walker.ref, "B"], before.projected_options()[source.ref]["targets"])
+        walker.counters["loyalty"] = 5
+        after = project_combat_damage_assignment(query, "A")
+        self.assertNotEqual(before.proposal_id, after.proposal_id)
+        self.assertEqual([4, 1], [row.amount for row in before.validate(assignments)])
+        with self.assertRaisesRegex(CombatDamageAssignmentError, "loyalty"):
+            after.validate(assignments)
+        self.assertEqual(5, after.validate([
+            {"source": source.ref, "target": walker.ref, "amount": 5},
+        ])[0].amount)
+
+    def test_departed_defender_transfers_choice_but_not_walker_damage(self):
+        session, source, _, walker, _ = self.walker_combat(blocked=False)
+        engine = session.engine
+        engine.state.turn_order = list("ABCD")
+        engine.state.players["B"].in_game = False
+        query = EngineCombatDamageQuery(engine)
+        target = query.attack_recipient(source.object_id)
+        self.assertFalse(target.legal)
+        self.assertFalse(target.defender_active)
+        self.assertEqual("B", target.defending_player)
+        self.assertEqual("C", target.defending_choice_player)
+        self.assertIsNone(target.loyalty)
+        self.assertEqual(walker.ref, target.reference)
+        proposal = project_combat_damage_assignment(query, "A")
+        self.assertEqual([], proposal.projected_options()[source.ref]["targets"])
+
+    def test_double_strike_loses_walker_without_retargeting_attack(self):
+        session, source, _, walker, _ = self.walker_combat(
+            blocked=False, keywords=("Double strike", "Trample over planeswalkers"),
+        )
+        engine = session.engine
+        engine._begin_combat_damage()
+        session.initial_checkpoint = checkpoint_envelope(session.state)
+        accepted = session.act("pilot:A", {"a": "dmg", "assignments": [
+            {"source": source.ref, "target": walker.ref, "amount": 4},
+            {"source": source.ref, "target": "B", "amount": 1},
+        ]})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual(39, engine.state.players["B"].life)
+        self.assertEqual("outside", engine.state.cards[walker.object_id].zone)
+        for _ in range(12):
+            if engine.state.combat.damage_step_index == 1:
+                break
+            pass_current(session)
+        self.assertEqual(1, engine.state.combat.damage_step_index)
+        self.assertEqual(walker.ref, engine.state.combat.attackers[source.object_id])
+        self.assertEqual(34, engine.state.players["B"].life)
+        self.assert_replay(session, "walker-removed-double", len(session.commands))
+
 
     def test_trample_to_attacked_permanent_never_spills_to_controller(self) -> None:
         for seed, kind in ((70219001, "planeswalker"), (70219002, "battle")):

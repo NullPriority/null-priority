@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from ...commander_cast_counts import commander_cast_count
+from ...commander_cast_counts import physical_cast_count
 from ...entry_counter_model import EffectEntryCounter
 from ...mana_spend_rules import CREATURE_ENTRY_COUNTER_MANA_RESTRICTION, CommanderEntryCounterMana
 from ...next_creature_cast_entry_model import CastEntryRecipient
@@ -28,7 +28,7 @@ def bind_paid_commander_entry(
                 units += count
     if not units:
         return
-    amount = units * commander_cast_count(state, item.controller, card.oracle_id)
+    amount = units * physical_cast_count(state, item.controller, card)
     if amount:
         item.context[_ENTRY_CONTEXT] = {
             "logical_object_id": card.logical_object_id,

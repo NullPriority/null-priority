@@ -9,7 +9,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY, SPELL_ORIGIN_HISTORY_CAPABILITY
 from ..semantic_runtime.battlefield_cascade_grants import (
     BattlefieldCascadeGrantHandler, BattlefieldCascadeGrantSpec, ConditionalStackCascadeHandler,
-    FIRST_EXILE_CASCADE_CAPABILITY, FIRST_TREASURE_CASCADE_CAPABILITY, FIRST_CAST_CASCADE_CAPABILITY,
+    ANNOUNCEMENT_CAPABILITY, FIRST_EXILE_CASCADE_CAPABILITY, FIRST_TREASURE_CASCADE_CAPABILITY, FIRST_CAST_CASCADE_CAPABILITY,
 )
 from .cast_cost_modifier_templates import fixed_spell_predicate
 
@@ -77,6 +77,30 @@ def _first_cast_cascade_grant(text):
 
 def battlefield_cascade_grant_handler(text: str):
     text = " ".join(text.split())
+    if text.removesuffix(".").casefold() == (
+        "as you cascade, you may put a land card from among the exiled cards onto the battlefield tapped"
+    ):
+        from ..cascade import CascadeLandHandler
+        from ..semantic_runtime.static_cast_rules import default_static_cast_rule_registry
+
+        land = CascadeLandHandler()
+        # Do not consume this clause until its own handler and dependencies
+        # have been registered. Ordinary stack Cascade is insufficient.
+        registered = default_static_cast_rule_registry().describe(land.handler_id)
+        if (registered is None or registered["family"] != land.family
+                or registered["schema_version"] != land.schema_version
+                or registered["event"] != land.event
+                or tuple(registered["capability_dependencies"]) != land.capability_dependencies):
+            return None
+        return "cascade-land-tapped-v1", land.descriptor(), land.capability_dependencies
+    if text.removesuffix(".").casefold() == "as you cast a spell from your hand, it gains cascade":
+        # Separate dependency keeps this path unavailable to ordinary live grants.
+        handler = BattlefieldCascadeGrantHandler()
+        spec = BattlefieldCascadeGrantSpec(ObjectQuerySpec(), origin="hand", as_cast=True)
+        return "as-cast-hand-cascade-v1", {
+            "handler_id": handler.handler_id, "schema_version": handler.schema_version, "event": handler.event,
+            "requires_complete_card_program": True, "grant": spec.to_dict(),
+        }, (*handler.capability_dependencies, ANNOUNCEMENT_CAPABILITY)
     first_cast_grant = _first_cast_cascade_grant(text.removesuffix(".").casefold())
     if first_cast_grant is not None:
         template, grant, dependencies = first_cast_grant

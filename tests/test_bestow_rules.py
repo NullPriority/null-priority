@@ -17,7 +17,9 @@ from quorune.compiler.bestow_nodes import (
 from quorune.compiler.ir_model import SourceSpan
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.continuous_effect_model import ContinuousObjectIdentity
+from quorune.phasing import commit_untap_phasing, phase_out_permanent, plan_untap_phasing
+from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
@@ -381,6 +383,200 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
                 {option["id"] for option in actions[0]["cost_options"]},
             )
 
+    def test_bestow_indirect_phase_in_restores_host_and_aura_together(self):
+        # 702.103g. An indirectly phased attachment is not an unattached return.
+        engine = self.session(70210308).engine
+        aura = self.add_card(engine, "Leafcrown Dryad")
+        body = self.add_target(engine)
+        self.cast_bestow(engine, aura, body)
+        self.resolve_top(engine)
+        parent = ContinuousObjectIdentity(body.object_id, body.logical_object_id)
+        child = ContinuousObjectIdentity(aura.object_id, aura.logical_object_id)
+        phase_out_permanent(engine, parent, actor="B", reason="phase out enchanted creature")
+        self.assertTrue(body.phased_out)
+        self.assertTrue(aura.phased_out)
+        self.assertTrue(aura.phasing_record.indirect)
+        self.assertEqual(parent, aura.phasing_record.attached_object)
+        self.assertIs(True, aura.annotations.get("bestowed"))
+        self.assertEqual((), plan_untap_phasing(engine, "A").transitions)
+        plan = plan_untap_phasing(engine, "B")
+        self.assertEqual(plan, plan_untap_phasing(engine, "B"))
+        returned = commit_untap_phasing(engine, plan)
+        self.assertCountEqual((parent, child), returned)
+        self.assertEqual(body.object_id, aura.attached_to)
+        self.assertIs(True, aura.annotations.get("bestowed"))
+        self.assertEqual(3, engine._numeric_stat(body.object_id, "power"))
+
+    def test_bestow_phase_in_resolves_attachment_before_clearing_status(self):
+        # 702.103g. The attachment record is authoritative until phase-in.
+        for lost in (True, False):
+            with self.subTest(lost=lost):
+                session = self.session(70210307)
+                engine = session.engine
+                aura = self.add_card(engine, "Leafcrown Dryad")
+                body = self.add_target(engine)
+                self.cast_bestow(engine, aura, body)
+                self.resolve_top(engine)
+                identity = ContinuousObjectIdentity(aura.object_id, aura.logical_object_id)
+                self.assertEqual(aura.ref, phase_out_permanent(
+                    engine, identity, actor="B", reason="direct Aura phase-out"
+                ))
+                self.assertTrue(aura.phased_out)
+                self.assertIs(True, aura.annotations.get("bestowed"))
+                if lost:
+                    engine.move_card(body.object_id, "graveyard")
+                self.assertIs(True, aura.annotations.get("bestowed"))
+                plan = plan_untap_phasing(engine, "B")
+                self.assertIn(identity, commit_untap_phasing(engine, plan))
+                self.assertEqual(("battlefield", False, None, identity.logical_object_id),
+                                 (aura.zone, aura.phased_out, aura.phasing_record, aura.logical_object_id))
+                types, subtypes, _ = engine._type_parts(engine._effective_card_data(aura)["type_line"])
+                self.assertIn("enchantment", types)
+                self.assertEqual(lost, "creature" in types)
+                self.assertEqual(not lost, "aura" in subtypes)
+                if lost:
+                    self.assertIsNone(aura.attached_to)
+                    self.assertNotIn("bestowed", aura.annotations)
+                else:
+                    self.assertEqual(body.object_id, aura.attached_to)
+                    self.assertIs(True, aura.annotations.get("bestowed"))
+                    self.assertEqual(3, engine._numeric_stat(body.object_id, "power"))
+                before = authoritative_state_hash(engine.state)
+                with self.assertRaisesRegex(ValueError, "no longer matches"):
+                    commit_untap_phasing(engine, plan)
+                self.assertEqual(before, authoritative_state_hash(engine.state))
+                self.assert_bestow_replay(session, aura)
+
+    def test_bestowed_stack_copy_retains_choice_and_independent_target_record(self):
+        # 702.103c. A copied decision and revalidation must not mutate the original.
+        session = self.session(70210303)
+        engine = session.engine
+        spell = self.add_card(engine, "Leafcrown Dryad")
+        target = self.add_target(engine)
+        self.cast_bestow(engine, spell, target)
+        original = engine.state.stack[-1]
+        before = dict(engine.state.players["A"].mana_pool)
+        copy = engine._copy_stack_item(
+            controller="A", target=original, targets=original.targets,
+            target_groups=original.context["target_groups"],
+            target_snapshots=original.context["target_snapshots"], reason="copy bestowed Aura"
+        )
+        for item in (original, copy):
+            self.assert_stack_form(engine, item, bestowed=True)
+        self.assertEqual("spell_copy", copy.kind)
+        self.assertNotEqual(original.card_object_id, copy.card_object_id)
+        self.assertTrue(copy.context["copy_permanent_spell"])
+        self.assertEqual("bestow", copy.context["cost_option"])
+        self.assertEqual([target.ref], copy.targets)
+        self.assertEqual(before, engine.state.players["A"].mana_pool)
+        self.assertEqual(original.context["target_snapshots"], copy.context["target_snapshots"])
+        self.assertIsNot(original.context["target_snapshots"], copy.context["target_snapshots"])
+        self.assertIsNot(original.targets, copy.targets)
+        self.assertEqual("B", original.controller)
+        self.assertEqual("A", copy.controller)
+        self.assertEqual(original.context["cast_option_effects"], copy.context["cast_option_effects"])
+        self.assertIsNot(original.context["cast_option_effects"], copy.context["cast_option_effects"])
+        self.assertEqual("bestow_prepare", copy.context["cast_option_effects"][0]["op"])
+        self.resolve_top(engine)
+        token = engine.state.cards[copy.card_object_id]
+        self.assertTrue(token.is_token)
+        self.assertEqual(("battlefield", "A", target.object_id),
+                         (token.zone, token.controller, token.attached_to))
+        self.assertIs(True, token.annotations.get("bestowed"))
+        types, subtypes, _ = engine._type_parts(engine._effective_card_data(token)["type_line"])
+        self.assertIn("aura", subtypes)
+        self.assertNotIn("creature", types)
+        self.assertEqual("stack", spell.zone)
+        self.assertEqual([target.ref], original.targets)
+        self.assertFalse(original.context["targets_revalidated"])
+        engine.move_card(target.object_id, "graveyard")
+        self.resolve_top(engine)
+        for permanent in (spell, token):
+            self.assertEqual("battlefield", permanent.zone)
+            self.assertIsNone(permanent.attached_to)
+            data = engine._effective_card_data(permanent)
+            self.assertIn("creature", engine._type_parts(data["type_line"])[0])
+            self.assertNotIn("bestowed", permanent.annotations)
+        self.assert_bestow_replay(session, token)
+
+    def test_bestowed_copy_revalidates_a_different_creature_without_changing_original(self):
+        # 702.103c. Only the copy loses its target. The original still resolves bestowed.
+        engine = self.session(70210304).engine
+        spell = self.add_card(engine, "Leafcrown Dryad")
+        target = self.add_target(engine)
+        redirected = self.add_target(engine)
+        self.cast_bestow(engine, spell, target)
+        original = engine.state.stack[-1]
+        groups = {key: [redirected.ref if ref == target.ref else ref for ref in refs]
+                  for key, refs in original.context["target_groups"].items()}
+        copy = engine._copy_stack_item(
+            controller="A", target=original, targets=[redirected.ref], target_groups=groups,
+            reason="redirect copied bestowed Aura"
+        )
+        engine.move_card(redirected.object_id, "graveyard")
+        self.resolve_top(engine)
+        token = engine.state.cards[copy.card_object_id]
+        self.assertEqual(("battlefield", None, True), (token.zone, token.attached_to, token.is_token))
+        self.assertNotIn("bestowed", token.annotations)
+        self.assertIn("creature", engine._type_parts(engine._effective_card_data(token)["type_line"])[0])
+        self.assertEqual([target.ref], original.targets)
+        self.resolve_top(engine)
+        self.assertEqual(target.object_id, spell.attached_to)
+        self.assertIs(True, spell.annotations.get("bestowed"))
+        self.assertEqual(3, engine._numeric_stat(target.object_id, "power"))
+
+    def assert_stack_form(self, engine, item, *, bestowed):
+        card = engine.state.cards[item.card_object_id]
+        self.assertEqual("stack", card.zone)
+        data = engine._effective_card_data(card)
+        types, subtypes, _ = engine._type_parts(data["type_line"])
+        self.assertIn("enchantment", types)
+        self.assertEqual(bestowed, "aura" in subtypes)
+        self.assertEqual(not bestowed, "creature" in types)
+        self.assertEqual(bestowed, "Enchant creature" in data["oracle_text"].splitlines())
+        self.assertIn("Enchanted creature gets +2/+2 and has reach.", data["oracle_text"])
+        self.assertNotIn("pending_aura_target", card.annotations)
+
+    def test_normal_dryad_copy_never_inherits_an_unselected_bestow_cost(self):
+        engine = self.session(70210309).engine
+        spell = self.add_card(engine, "Leafcrown Dryad")
+        body = self.add_target(engine)
+        self.prepare_main(engine)
+        engine.state.players["B"].mana_pool.update({"C": 1, "G": 1})
+        engine._cast("B", {"card": spell.ref, "targets": [], "pay": "manual",
+                           "payment": {"C": 1, "G": 1}})
+        original = engine.state.stack[-1]
+        copy = engine._copy_stack_item(controller="A", target=original, targets=[],
+                                       target_groups={}, reason="copy normal Dryad")
+        for item in (original, copy):
+            self.assert_stack_form(engine, item, bestowed=False)
+            self.assertNotEqual("bestow", item.context.get("cost_option"))
+            self.assertEqual([], item.targets)
+        engine.move_card(body.object_id, "graveyard")
+        for item in (copy, original):
+            self.resolve_top(engine)
+            permanent = engine.state.cards[item.card_object_id]
+            self.assertEqual(("battlefield", item is copy), (permanent.zone, permanent.is_token))
+            self.assertIsNone(permanent.attached_to)
+            self.assertNotIn("bestowed", permanent.annotations)
+            self.assertIn("creature", engine._type_parts(engine._effective_card_data(permanent)["type_line"])[0])
+
+    def test_bestow_rejects_noncreature_target_before_payment(self):
+        from quorune.errors import GameRuleError
+
+        engine = self.session(70210310).engine
+        spell = self.add_card(engine, "Leafcrown Dryad")
+        self.add_target(engine)
+        self.prepare_main(engine)
+        engine.state.players["B"].mana_pool.update({"C": 3, "G": 1})
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaises(GameRuleError):
+            engine._cast("B", {"card": spell.ref, "cost_option": "bestow", "targets": ["A"],
+                               "pay": "manual", "payment": {"C": 3, "G": 1}})
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual("hand", spell.zone)
+        self.assertFalse(engine.state.stack)
+
     def test_bestow_replay_and_projection_are_identity_safe(self):
         session = self.session(702_103_005)
         engine = session.engine
@@ -388,10 +584,14 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
         target = self.add_target(engine)
         self.cast_bestow(engine, dryad, target)
         self.resolve_top(engine)
-        projected = session.projector._snapshot("pilot:A")
-        rendered = str(projected)
-        self.assertNotIn(dryad.object_id, rendered)
-        self.assertNotIn("pending_aura_target", rendered)
+        self.assert_bestow_replay(session, dryad)
+
+    def assert_bestow_replay(self, session, dryad):
+        engine = session.engine
+        for seat in "ABCD":
+            rendered = str(session.projector._snapshot("pilot:" + seat))
+            self.assertNotIn(dryad.object_id, rendered)
+            self.assertNotIn("pending_aura_target", rendered)
 
         engine.state.pending_decision = None
         engine.state.priority_player = None

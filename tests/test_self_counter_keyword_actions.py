@@ -349,6 +349,24 @@ class FixedSelfCounterKeywordRuleTests(unittest.TestCase):
         )
         self.assertEqual((), already.preparation_intents)
 
+    def test_zero_marks_without_placement_and_later_five_has_no_intents(self):
+        effect = {"op": self.handler.operation, "action": "monstrosity",
+                  "amount": 0, "source": "A-source"}
+        prepared = self.handler.prepare(effect, choice_context(object_row()))
+        marker, = prepared.preparation_intents
+        self.assertIsInstance(marker, BecomeMonstrousIntent)
+        self.assertEqual(0, marker.value)
+        for first in (0, 3):
+            with self.subTest(first=first):
+                row = object_row(monstrous_value=first, counters={"+1/+1": 2 * first})
+                later = self.handler.prepare({**effect, "amount": 5}, choice_context(row))
+                self.assertEqual((), later.preparation_intents)
+        from quorune.semantic_choices.model import SemanticChoiceError
+
+        for malformed in (False, -1, "0"):
+            with self.subTest(malformed=malformed), self.assertRaises(SemanticChoiceError):
+                self.handler.prepare(effect, choice_context(object_row(monstrous_value=malformed)))
+
     def test_handler_rejects_malformed_or_stale_values(self):
         valid = {
             "op": self.handler.operation,
@@ -549,6 +567,36 @@ class PermanentDesignationTests(unittest.TestCase):
             event.code == "permanent.monstrous"
             for event in session.state.events
         ))
+
+    def test_first_designation_seals_both_event_streams_once(self):
+        from quorune.designation_event_model import MONSTROUS_EVENT
+        from quorune.permanent_designations import monstrosity_x
+        from quorune.trigger_discovery import semantic_event_condition_matches
+
+        session = self.session(7013715)
+        card = self.add_permanent(session, name="Gluttonous Cyclops", ref="A-first-x")
+        host = session.engine
+        with patch.object(host, "_dispatch_semantic_event", wraps=host._dispatch_semantic_event) as dispatch:
+            first = become_monstrous(host, self.designation_request(card, value=3))
+            later = become_monstrous(host, self.designation_request(card, value=5))
+        self.assertTrue(first.changed)
+        self.assertFalse(later.changed)
+        self.assertEqual(3, later.value)
+        self.assertEqual(3, monstrosity_x(card))
+        self.assertEqual(
+            [("permanent.becomes_monstrous", 3), (MONSTROUS_EVENT, 3)],
+            [(call.args[0], call.args[1]["value"]) for call in dispatch.call_args_list
+             if call.args and call.args[0] in ("permanent.becomes_monstrous", MONSTROUS_EVENT)],
+        )
+        condition = {"field": "source_monstrosity_x", "op": "gte", "value": 3}
+        self.assertTrue(semantic_event_condition_matches(host, condition, source=card, context={}))
+        for invalid in (True, -1, "3", None):
+            with self.subTest(invalid=invalid), self.assertRaises(GameRuleError):
+                semantic_event_condition_matches(host, {**condition, "value": invalid}, source=card, context={})
+        host.move_card(card.object_id, "graveyard")
+        host.move_card(card.object_id, "battlefield", controller="A")
+        self.assertIsNone(monstrosity_x(card))
+        self.assertFalse(semantic_event_condition_matches(host, condition, source=card, context={"value": 3}))
 
     def test_monstrous_designation_is_strict_and_old_incarnation_is_ignored(self):
         session = self.session(7013702)
@@ -755,6 +803,7 @@ class PermanentDesignationTests(unittest.TestCase):
         self.assertNotEqual(old_logical, source.logical_object_id)
         projected = StateProjector(self.db, session.state)._decision("pilot:A")
         selected = projected["ctx"]["options"][0]["id"]
+        before = authoritative_state_hash(session.state)
         result = session.act(
             "pilot:A",
             {
@@ -763,6 +812,7 @@ class PermanentDesignationTests(unittest.TestCase):
             },
         )
         self.assertFalse(result.ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
         current = session.state.cards[source.object_id]
         self.assertEqual({}, current.counters)
         self.assertIsNone(current.monstrous_value)
@@ -772,7 +822,7 @@ class PermanentDesignationTests(unittest.TestCase):
         source = self.add_permanent(
             session, name="Gluttonous Cyclops", ref="A-cyclops-rollback"
         )
-        self.activate(session, source, mana={"C": 5, "R": 2})
+        self.activate(session, source, mana={"C": 5, "R": 2}, pin_replay=True)
         result = None
         with patch(
             "quorune.semantic_choices.intent_host.become_monstrous",
@@ -781,14 +831,27 @@ class PermanentDesignationTests(unittest.TestCase):
             for _ in range(12):
                 principals = session.pending_principals()
                 self.assertTrue(principals)
+                before = authoritative_state_hash(session.state)
                 result = session.act(principals[0], {"action_id": "pass"})
                 if not result.ok:
                     break
         self.assertIsNotNone(result)
         self.assertFalse(result.ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
         current = session.state.cards[source.object_id]
         self.assertEqual({}, current.counters)
         self.assertIsNone(current.monstrous_value)
+        self.pass_until(session, lambda: not session.state.stack)
+        committed = session.state.cards[source.object_id]
+        self.assertEqual((3, 3), (committed.monstrous_value, committed.counters["+1/+1"]))
+        self.assertEqual([3], [event.details["value"] for event in session.state.events
+                               if event.code == "permanent.monstrous"])
+        with tempfile.TemporaryDirectory() as temporary:
+            record_dir = Path(temporary) / "monstrous-retry"
+            session.save(record_dir)
+            replay = replay_record(record_dir, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
 
     def test_monstrous_designation_runtime_mutant_is_killed(self):
         session = self.session(7013708)

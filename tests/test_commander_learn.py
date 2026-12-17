@@ -24,6 +24,38 @@ CAPABILITY = 'keyword_action.learn.commander'
 
 
 class CommanderLearnCompilerTests(unittest.TestCase):
+    def test_resumed_learn_binds_actor_and_stack_even_for_decline(self):
+        from dataclasses import replace
+        from quorune.commander_learn_model import commander_learn_instruction
+        from quorune.semantic_choices.commander_learn import prepare_commander_learn, complete_commander_learn
+        from quorune.semantic_choices.context import SemanticChoiceContext, SnapshotSemanticChoiceQuery
+        from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError, SemanticChoiceFrame
+
+        query = SnapshotSemanticChoiceQuery(seat_order=tuple('ABCD'), active_order=tuple('ABCD'),
+            rules_profile='commander_multiplayer')
+        context = SemanticChoiceContext(actor='A', stack_ref='learn-stack', stack_controller='A',
+            stack_label='Learn', source_ref=None, card_ref=None, semantic_program_id='learn-test',
+            semantic_program_version=1, query=query)
+        prepared = prepare_commander_learn(commander_learn_instruction('A'), context)
+        frame = SemanticChoiceFrame(semantic_program_id='learn-test', semantic_program_version=1,
+            stack_object=context.stack_ref, instruction_pointer=0, controller='A')
+        saved = SemanticChoiceContinuation(handler_id='offer_optional_mana_payment', handler_version=5,
+            stack_ref=context.stack_ref, effect=prepared.continuation_effect, remaining=(),
+            destination=None, note='', semantic_frame=frame)
+        decline = {'cards': []}
+        result = complete_commander_learn(saved, decline, query)
+        self.assertEqual((), result.intents)
+        self.assertEqual((), result.prepend_effects)
+        redirected = {**saved.effect, 'player': 'B', '_choice_actor': 'B'}
+        for stale in (replace(saved, effect=redirected), replace(saved, stack_ref='other')):
+            with self.assertRaises(SemanticChoiceError):
+                complete_commander_learn(stale, decline, query)
+        for cards in ([], ['outside-lesson']):
+            with self.assertRaises(SemanticChoiceError):
+                complete_commander_learn(saved, {'cards': cards, 'lesson': 'outside-lesson'}, query)
+        with self.assertRaises(SemanticChoiceError):
+            complete_commander_learn(saved, decline, replace(query, rules_profile='traditional'))
+
     def test_runtime_learn_requires_authoritative_commander_profile_and_locked_actor(self):
         from quorune.commander_learn_model import commander_learn_instruction
         from quorune.semantic_choices.commander_learn import prepare_commander_learn
@@ -147,6 +179,12 @@ class CommanderLearnRuntimeTests(unittest.TestCase):
         after_hand = set(session.state.players['A'].zones['hand'])
         self.assertEqual(len(before_hand), len(after_hand))
         drawn, = after_hand - before_hand
+        after = authoritative_state_hash(session.state)
+        for ref in (payment.ref, 'outside-lesson'):
+            self.assertFalse(session.act('pilot:A', {'action_id': 'choose', 'cards': [ref]}).ok)
+            self.assertEqual(after, authoritative_state_hash(session.state))
+        self.assertEqual(before_library - 1, len(session.state.players['A'].zones['library']))
+        self.assertEqual(after_hand, set(session.state.players['A'].zones['hand']))
         for viewer in 'BCD':
             self.assertNotIn(session.state.cards[drawn].ref, json.dumps(session.packet('pilot:' + viewer, full=True)))
         self.replay(session, load=True)

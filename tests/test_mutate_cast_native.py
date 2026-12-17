@@ -282,6 +282,47 @@ class MutateCastNativeTests(InheritedNativeFixture,unittest.TestCase):
                 self.assertEqual("graveyard", session.state.cards[unrelated.object_id].zone)
                 self.replay(session, load=True)
 
+    def test_merged_exile_rejects_changed_principal_before_either_component_moves(self):
+        from dataclasses import replace
+        from quorune.composition_departure_batch import prepare_composition_departure_batch
+        from quorune.composition_departure_commit import commit_prepared_composition_departures
+        from quorune.errors import GameRuleError
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                session, root, part, *_ = self.scene(401_473_031)
+                self.mutate(session, part, root)
+                session = self.choose_merge(session, "bottom", load=True)
+                self.assertIsNone(self.resolve(session))
+                owner = ZoneTransitionOwner(session.engine)
+                batch = prepare_composition_departure_batch(
+                    owner, ((root.object_id, "exile"),), actor="C", reason="exile merged creature",
+                )
+                group, = batch.groups
+                self.assertEqual("C", group.subject.ordering_actor)
+                order = (part.ref, root.ref) if reverse else (root.ref, part.ref)
+                # An internally consistent replay can still lie about who ordered the exile.
+                forged = replace(group.subject, ordering_actor="A")
+                altered = replace(
+                    batch, request=replace(batch.request, subjects=(forged,)),
+                    groups=(replace(group, subject=forged),),
+                )
+                before = authoritative_state_hash(session.state)
+                with self.assertRaises(GameRuleError):
+                    commit_prepared_composition_departures(owner, altered.with_orders((order,)))
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                # Transaction rollback may replace the object store. Prepare against the restored state.
+                fresh = prepare_composition_departure_batch(
+                    owner, ((root.object_id, "exile"),), actor="C", reason="exile merged creature",
+                )
+                moved = commit_prepared_composition_departures(owner, fresh.with_orders((order,)))
+                self.assertEqual(order, tuple(card.ref for card in moved))
+                self.assertEqual({"exile"}, {card.zone for card in moved})
+                self.assertLess(moved[0].zone_timestamp, moved[1].zone_timestamp)
+                self.assertEqual(order[-1], max(moved, key=lambda card: card.zone_timestamp).ref)
+
+
     def test_merged_fixed_library_placement_uses_controller_then_private_owner_order(self):
         session = self.session(401_473_030)
         engine = session.engine

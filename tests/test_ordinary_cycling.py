@@ -502,6 +502,30 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
         ]["actions"]
         self.assertNotIn(action_id, {action["id"] for action in actions})
 
+    def test_cycling_stale_hand_offer_rejected_without_spending_or_drawing(self):
+        for index, zone in enumerate(("graveyard", "battlefield", "exile", "library")):
+            with self.subTest(zone=zone):
+                session = self.session(70229410 + index, players=4)
+                source, action_id = self.prepare(session)
+                engine = session.engine
+                ability = next(
+                    a for a in engine._activated_abilities(source) if a.ability_id == "ab3"
+                )
+                engine.move_card(source.object_id, zone, log=False)
+                engine.state.pending_decision = None
+                engine.state.priority_player = None
+                engine.permissions.invalidate_current()
+                engine._grant_priority("A")
+                engine.pump()
+                self.assertIn(ability, engine._activated_abilities(source))
+                before = authoritative_state_hash(engine.state)
+                result = session.act("pilot:A", {"action_id": action_id, "pay": "auto"})
+                self.assertFalse(result.ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                self.assertEqual(zone, session.state.cards[source.object_id].zone)
+                self.assertEqual(3, session.state.players["A"].mana_pool["C"])
+
+
     def test_unpayable_cycling_is_not_offered_and_rejects_without_mutation(self):
         session = self.session(7022905)
         engine = session.engine
@@ -774,6 +798,64 @@ class SharkTyphoonCyclingTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_actual_shark_positive_cycling_retains_x_through_discard_redirection(self):
         self.verify_cycling_value(702_029_302, 2, "traditional", redirect=True)
+
+    def test_stale_cycling_source_cannot_publish_trigger_or_consume_cost(self):
+        from quorune.rules.activation import commit
+
+        game, card = self.cycling_scene(702_029_315, 1, "traditional", redirect=True)
+        hand_identity = card.logical_object_id
+        command = {"action_id": "activate:" + card.ref + ":ab2", "x": 1,
+                   "pay": "manual", "payment": {"C": 2, "U": 1}}
+        dispatch = commit._dispatch_cycling_event
+        observed = []
+
+        def stale_source(host, proposal, item, snapshot):
+            source, characteristics, kind = snapshot
+            current = host.state.cards[source.object_id]
+            observed.append((source.logical_object_id, current.logical_object_id, current.zone))
+            # Feed the already-discarded incarnation back as the purported payer.
+            return dispatch(host, proposal, item, (current, characteristics, kind))
+
+        with mock.patch.object(commit, "_dispatch_cycling_event", side_effect=stale_source):
+            self.reject(game, "A", command)
+        (origin, final, destination), = observed
+        self.assertEqual((hand_identity, "exile"), (origin, destination))
+        self.assertNotEqual(origin, final)
+        self.assertEqual(hand_identity, game.state.cards[card.object_id].logical_object_id)
+        self.assertEqual("hand", game.state.cards[card.object_id].zone)
+        self.assertFalse(game.state.stack)
+        self.assertFalse(self.sharks(game))
+        self.checkpoint(game)
+        accepted = game.act("pilot:A", command)
+        self.assertTrue(accepted.ok, accepted.summary)
+        activation, trigger = game.state.stack
+        self.assertEqual(activation.stack_id, trigger.context["event_id"])
+        self.assertEqual(final, game.state.cards[card.object_id].logical_object_id)
+        self.assertEqual("exile", game.state.cards[card.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_plain_discard_to_exile_does_not_pay_shark_cycling(self):
+        from quorune.zone_trigger_events import ZoneTransitionKind
+
+        game, card = self.cycling_scene(702_029_314, 2, "traditional", redirect=True)
+        engine = game.engine
+        engine.permissions.invalidate_current()
+        game.state.pending_decision = None
+        game.state.priority_player = None
+        before = dict(game.state.players["A"].mana_pool)
+        library = tuple(game.state.players["A"].zones["library"])
+        engine.move_card(
+            card.object_id, "graveyard", reason="discard", semantic_events=True,
+            transition_kind=ZoneTransitionKind.DISCARD,
+        )
+        engine._grant_priority("A")
+        engine.pump()
+        self.assertEqual("exile", game.state.cards[card.object_id].zone)
+        self.assertEqual(before, game.state.players["A"].mana_pool)
+        self.assertEqual(library, tuple(game.state.players["A"].zones["library"]))
+        self.assertFalse(game.state.stack)
+        self.assertFalse(self.sharks(game))
+
 
     def test_actual_shark_cycling_zero_still_requires_the_printed_blue_cost(self):
         game, card = self.cycling_scene(702_029_303, 0, "commander_review", blue=False)

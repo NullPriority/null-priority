@@ -655,7 +655,13 @@ def main_phase_extra_combat_condition():
 
 
 def own_main_phase_for_combat(state, controller):
+    from .rules.team_combat import TeamCombat
     return (
-        type(controller) is str and state.active_player == controller and state.current_turn is not None
+        type(controller) is str and state.active_player is not None
+        and (state.active_player == controller or (
+            controller in getattr(state, "players", {})
+            and controller in TeamCombat.turn_members(state, state.active_player)
+        ))
+        and state.current_turn is not None
         and state.phase in MAIN_PHASES and state.step == "main"
     )

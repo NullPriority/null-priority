@@ -17,7 +17,7 @@ from .characteristic_evaluation import type_parts
 
 if TYPE_CHECKING:
     from .carddb import CardDatabase, CardRecord
-    from .deck import DeckDefinition
+    from .deck import CommanderDeckInventory, DeckDefinition
     from .semantics import SemanticProgram
 
 
@@ -278,6 +278,94 @@ def _is_doctor(card: "CardRecord") -> bool:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class PartnerReference:
+    """An unqualified effect reference, or one explicitly named ability."""
+
+    kind: CommanderPairingKind | None = None
+    partner_name: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind is not None and not isinstance(self.kind, CommanderPairingKind):
+            raise ValueError("Expected a typed partner variant")
+        if self.partner_name is not None:
+            if self.kind is not CommanderPairingKind.PARTNER_WITH:
+                raise ValueError("Only Partner with accepts a name")
+            PartnerWithSpec(self.partner_name)
+
+
+def partner_effect_matches(
+    reference: PartnerReference,
+    declaration: CommanderPairingDeclaration,
+) -> bool:
+    """CR 702.124n. Test one effective ability, never permission to pair."""
+    if not isinstance(reference, PartnerReference) or not isinstance(
+        declaration, CommanderPairingDeclaration
+    ):
+        return False
+    kind = declaration.kind
+    if not isinstance(kind, CommanderPairingKind):
+        return False
+    if declaration.capability_id != PAIRING_CAPABILITY_BY_KIND[kind]:
+        return False
+    if kind is CommanderPairingKind.PARTNER_WITH:
+        if not declaration.partner_name:
+            return False
+        try:
+            PartnerWithSpec(declaration.partner_name)
+        except AbilityFragmentError:
+            return False
+    elif declaration.partner_name is not None:
+        return False
+    if reference.kind is None:
+        return kind in (
+            CommanderPairingKind.PARTNER,
+            CommanderPairingKind.PARTNER_WITH,
+            *TAGGED_PARTNER_KINDS,
+        )
+    if reference.kind is not kind:
+        return False
+    if reference.partner_name is None:
+        return True
+    return (
+        declaration.partner_name is not None
+        and declaration.partner_name.casefold() == reference.partner_name.casefold()
+    )
+
+
+def printed_partner_effect_matches(
+    card_db: "CardDatabase",
+    registry: PairingProgramRegistry | None,
+    card: "CardRecord",
+    reference: PartnerReference,
+) -> bool:
+    """Query certified printed abilities before any deck choice or layer changes."""
+    options = _pairing_options(card_db, registry, card)
+    return effective_partner_effect_matches(reference, options)
+
+
+def effective_partner_effect_matches(
+    reference: PartnerReference,
+    options: tuple[CommanderPairingDeclaration, ...] | None,
+) -> bool:
+    """Query a complete current snapshot. Never fall back to printed abilities."""
+    if type(options) is not tuple or not options:
+        return False
+    seen = set()
+    matched = False
+    for option in options:
+        if (type(option) is not CommanderPairingDeclaration
+                or type(option.kind) is not CommanderPairingKind
+                or type(option.program_key) is not str or not option.program_key.strip()
+                or option.program_key in seen
+                or (option.partner_name is not None and type(option.partner_name) is not str)
+                or not partner_effect_matches(PartnerReference(option.kind), option)):
+            return False
+        seen.add(option.program_key)
+        matched |= partner_effect_matches(reference, option)
+    return matched
+
+
 def tagged_partner_kinds_match(
     first: CommanderPairingKind | None,
     second: CommanderPairingKind | None,
@@ -361,7 +449,7 @@ def _mutual_permission(
         CommanderPairingKind.PARTNER,
         CommanderPairingKind.PARTNER,
     ) and all(
-        _is_legendary_creature(card) or _has_printed_commander_permission(card_db, registry, card, capability_profile)
+        _plain_partner_eligible(card_db, registry, card, capability_profile)
         for card in commanders
     ):
         return True
@@ -495,28 +583,166 @@ def intrinsic_commander_eligibility(card_types, subtypes, supertypes, power, tou
     )
 
 
+def _single_commander_eligible(
+    card_db: "CardDatabase",
+    registry: PairingProgramRegistry | None,
+    card: "CardRecord",
+    capability_profile: str,
+    *,
+    brawl: bool = False,
+) -> bool:
+    front = card.faces[0] if card.faces else None
+    type_line = str(front.get("type_line") or "") if front is not None else card.type_line.partition("//")[0]
+    card_types, subtypes, supertypes = type_parts(type_line)
+    power = front.get("power") if front is not None else card.power
+    toughness = front.get("toughness") if front is not None else card.toughness
+    if intrinsic_commander_eligibility(card_types, subtypes, supertypes, power, toughness):
+        return True
+    if "legendary" in supertypes and _has_off_battlefield_creature_eligibility(
+        card_db, registry, card, capability_profile,
+    ):
+        return True
+    if brawl:
+        return "legendary" in supertypes and "planeswalker" in card_types
+    if "planeswalker" in card_types and _has_printed_commander_permission(
+        card_db, registry, card, capability_profile
+    ):
+        return True
+    return False
+
+
 def _validate_single_commander(
     card_db: "CardDatabase",
     registry: PairingProgramRegistry | None,
     card: "CardRecord",
     capability_profile: str,
 ) -> None:
-    front = card.faces[0] if card.faces else None
-    type_line = str(front.get("type_line") or "") if front is not None else card.type_line
-    card_types, subtypes, supertypes = type_parts(type_line)
-    power = front.get("power") if front is not None else card.power
-    toughness = front.get("toughness") if front is not None else card.toughness
-    if intrinsic_commander_eligibility(card_types, subtypes, supertypes, power, toughness):
-        return
-    if "legendary" in supertypes and _has_off_battlefield_creature_eligibility(
-        card_db, registry, card, capability_profile,
-    ):
-        return
-    if "planeswalker" in card_types and _has_printed_commander_permission(
-        card_db, registry, card, capability_profile
-    ):
+    if _single_commander_eligible(card_db, registry, card, capability_profile):
         return
     raise ValueError(f"{card.name} lacks supported eligibility as a single commander")
+
+
+def _plain_partner_eligible(card_db, registry, card, capability_profile: str) -> bool:
+    return _is_legendary_creature(card) or _has_printed_commander_permission(
+        card_db, registry, card, capability_profile,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class BrawlConstruction:
+    """CR 903.12a-e. An explicit pool replaces Standard for this review."""
+
+    alternate_pool: frozenset[str] | None = None
+
+    def __post_init__(self) -> None:
+        if self.alternate_pool is not None and (
+            type(self.alternate_pool) is not frozenset
+            or any(type(key) is not str or not key or key != key.strip()
+                   for key in self.alternate_pool)
+        ):
+            raise ValueError("Expected a frozen set of Brawl oracle IDs")
+
+    def check_deck(self, inventory: "CommanderDeckInventory", commander: "CardRecord") -> None:
+        from .basic_land_types import BASIC_LAND_MANA
+        from .deck import CommanderDeckConstraints
+
+        constraints = CommanderDeckConstraints.from_commanders((commander,))
+        if not constraints.permits_size(inventory.counts.total(), expected=60):
+            raise ValueError("Brawl requires exactly 60 cards")
+        exceptions = set()
+        exempt_names = set()
+        for name, card in inventory.records.items():
+            if self.alternate_pool is None:
+                allowed = (isinstance(card.legalities, dict)
+                           and card.legalities.get("standard") == "legal")
+            else:
+                allowed = card.oracle_id in self.alternate_pool
+            if not allowed:
+                raise ValueError("Card outside the Brawl pool")
+            if issue := constraints.copy_issue(card, inventory.counts[name]):
+                raise ValueError(issue)
+            # CR 903.12e waives only the additional basic land restriction.
+            # Database identities may include the inherent basic mana color.
+            if not constraints.colors:
+                types, subtypes, supertypes = type_parts(card.type_line.partition(" // ")[0])
+                basic = subtypes.intersection(BASIC_LAND_MANA)
+                if "basic" in supertypes and "land" in types and basic:
+                    if constraints.required_colors(card) - {BASIC_LAND_MANA[key] for key in basic}:
+                        raise ValueError("Brawl color identity violation")
+                    exceptions.update(basic)
+                    exempt_names.add(name)
+        if len(exceptions) > 1:
+            raise ValueError("Choose one basic land type in colorless Brawl")
+        if constraints.invalid_inclusions(
+            card for card in inventory.records.values()
+            if card.name not in exempt_names
+        ):
+            raise ValueError("Brawl color identity violation")
+
+
+@dataclass(frozen=True, slots=True)
+class DraftPoolPolicy:
+    """CR 903.13e-f. Trusted draft facts for construction review only.
+
+    Each tuple entry represents one physical pick by oracle ID. Supplements
+    are explicit, so even surplus drafted copies cannot conceal a third add.
+    """
+
+    booster_sets: frozenset[str]
+    picks: tuple[str, ...]
+    additions: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if (type(self.booster_sets) is not frozenset or not self.booster_sets
+                or not self.booster_sets <= {"cmr", "clb", "cmm"}):
+            raise ValueError("Unsupported Commander Draft booster provenance")
+        if any(type(items) is not tuple or any(
+            type(value) is not str or not value or value != value.strip()
+            for value in items
+        ) for items in (self.picks, self.additions)):
+            raise ValueError("Expected immutable draft picks and supplement names")
+        allowed = set()
+        if self.booster_sets.intersection({"cmr", "cmm"}):
+            allowed.add("The Prismatic Piper")
+        if "clb" in self.booster_sets:
+            allowed.add("Faceless One")
+        if any(name not in allowed or count > 2
+               for name, count in Counter(self.additions).items()):
+            raise ValueError("Invalid Commander Draft supplement")
+
+    def check_pool(self, inventory: "CommanderDeckInventory", commanders: Counter[str]) -> None:
+        additions = Counter(self.additions)
+        if any(name not in inventory.records or inventory.records[name].name != name
+               for name in additions):
+            raise ValueError("Expected canonical commander supplement names")
+        if additions - commanders:
+            raise ValueError("Every supplement must be designated as a commander")
+        required = Counter()
+        for name, count in (inventory.counts - additions).items():
+            required[inventory.records[name].oracle_id] += count
+        if required - Counter(self.picks):
+            raise ValueError("Deck exceeds the drafted pool")
+        if inventory.counts.total() < 60:
+            raise ValueError("Commander Draft requires at least 60 cards")
+
+
+def _masters_partner(
+    card_db: "CardDatabase",
+    registry: PairingProgramRegistry | None,
+    card: "CardRecord",
+) -> bool:
+    from .designated_construction import printed_identity
+
+    options = _pairing_options(card_db, registry, card)
+    if options is None:
+        raise CommanderPairingError("Inconsistent Masters partner declarations")
+    if effective_partner_effect_matches(PartnerReference(CommanderPairingKind.PARTNER), options):
+        return _plain_partner_eligible(
+            card_db, registry, card, "commander_review",
+        )
+    if len(printed_identity(card)) > 1:
+        return False
+    return _single_commander_eligible(card_db, registry, card, "commander_review")
 
 
 def validated_commander_counts(
@@ -526,23 +752,111 @@ def validated_commander_counts(
     *,
     strict_profile: str | None = None,
     mainboard_only: bool = False,
+    registration_seat: str | None = None,
+    draft_pool: DraftPoolPolicy | None = None,
+    brawl: BrawlConstruction | None = None,
 ) -> dict[str, int]:
     """Validate all designations, optionally returning only unallocated mainboard counts."""
 
-    from .deck import CommanderDeckInventory
+    if (brawl is not None or draft_pool is not None) and hasattr(card_db, "pinned_reads"):
+        with card_db.pinned_reads():
+            return _validated_counts(card_db, registry, deck, strict_profile, mainboard_only,
+                                     registration_seat, draft_pool, brawl)
+    return _validated_counts(card_db, registry, deck, strict_profile, mainboard_only,
+                             registration_seat, draft_pool, brawl)
 
-    if issue := deck.commander_format_issue():
+
+def preview_draft_build(card_db, registry, deck, pool: DraftPoolPolicy, seat: str, *,
+                        declarations=()):
+    """Private construction only. Never return registration counts or mutate deck."""
+    if type(pool) is not DraftPoolPolicy or type(seat) is not str or not seat.strip():
+        raise ValueError("Expected draft pool and seat")
+    with card_db.pinned_reads():
+        return _validated_counts(card_db, registry, deck, None, False, seat, pool, None,
+                          preview_color=deck.color_declaration is not None or declarations != (),
+                          declarations=declarations, review_only=True)
+
+
+def validated_draft_registration(card_db, registry, deck, seat, pool, reviews):
+    """Private opener only. Re-run construction on the exact entries being installed."""
+    declarations = () if deck.color_declaration is not None else tuple(r.declaration for r in reviews)
+    return _validated_counts(card_db, registry, deck, None, True, seat, pool, None,
+                             preview_color=True, declarations=declarations, sealed_reviews=reviews)
+
+
+def _validated_counts(card_db, registry, deck, strict_profile, mainboard_only,
+                      registration_seat, draft_pool, brawl, *, preview_color=False, declarations=(), review_only=False, sealed_reviews=None):
+    from .deck import CommanderDeckConstraints, CommanderDeckInventory
+
+    if brawl is not None or draft_pool is not None:
+        if any(entry.board == "sideboard" for entry in deck.entries):
+            raise ValueError("Commander decks cannot use a sideboard")
+    if brawl is not None and (
+        strict_profile is not None or draft_pool is not None or type(brawl) is not BrawlConstruction
+    ):
+        raise ValueError("Brawl requires a separate construction review")
+    if draft_pool is not None and (strict_profile is not None or type(draft_pool) is not DraftPoolPolicy):
+        raise ValueError("Draft pools are restricted to construction review")
+    if issue := deck.commander_format_issue(brawl=brawl is not None):
         raise ValueError(issue)
     inventory = CommanderDeckInventory.resolve(card_db, deck)
-    commander_records = inventory.commanders(required=strict_profile is not None)
+    reviews = ()
+    if preview_color:
+        if draft_pool is None or not (review_only or sealed_reviews is not None):
+            raise ValueError("Expected private draft preview")
+        commander_records, constraints, reviews = inventory.review_designation(
+            seat=registration_seat, declarations=declarations,
+        )
+    else:
+        commander_records = inventory.commanders(
+            required=strict_profile is not None or draft_pool is not None or brawl is not None,
+            seat=registration_seat,
+        )
+    if brawl is not None:
+        if len(commander_records) != 1:
+            raise ValueError("Brawl requires one commander")
+        leader = commander_records[0]
+        if not _single_commander_eligible(card_db, registry, leader, "commander_review", brawl=True):
+            raise ValueError("Ineligible Brawl commander")
+        brawl.check_deck(inventory, leader)
     commander_counts = Counter(record.name for record in commander_records)
-    if len(commander_records) == 2:
+    masters_pair = False
+    if draft_pool is not None:
+        # Inventory covers only these boards. Never register an uncharged
+        # companion or other extra physical card from a submitted list.
+        if any(entry.board not in {"commander", "mainboard"} for entry in deck.entries):
+            raise ValueError("Unsupported Commander Draft auxiliary registration")
+        draft_pool.check_pool(inventory, commander_counts)
+        # Both supplement names require pregame revelation. A catalog
+        # lacking that text cannot authorize a colorless substitute.
+        if preview_color and draft_pool.additions:
+            from .designated_construction import requires_pregame_color
+            if any(not requires_pregame_color(inventory.records[name]) for name in draft_pool.additions):
+                raise ValueError("Missing draft supplement color instruction")
+        if not preview_color:
+            if draft_pool.additions:
+                raise ValueError("Draft supplement requires an unsupported pregame commander color choice")
+            constraints = CommanderDeckConstraints.from_commanders(commander_records)
+            if constraints.invalid_inclusions(inventory.records.values()):
+                raise ValueError("Commander Draft color identity violation")
+        # No synthetic declaration enters the registry, effect queries or game.
+        masters_pair = (
+            len(commander_records) == 2
+            and "cmm" in draft_pool.booster_sets
+            and deck.commander_pairing in (None, CommanderPairingKind.PARTNER)
+            and all(_masters_partner(card_db, registry, card) for card in commander_records)
+        )
+    if len(commander_records) == 2 and not masters_pair:
         validate_commander_pair(
             card_db, registry, commander_records, capability_profile=strict_profile or "commander_review",
             choice=deck.commander_pairing,
         )
-    if len(commander_records) == 1 and strict_profile is not None:
-        _validate_single_commander(card_db, registry, commander_records[0], strict_profile)
+    if len(commander_records) == 1 and (strict_profile is not None or draft_pool is not None):
+        _validate_single_commander(card_db, registry, commander_records[0], strict_profile or "commander_review")
+    if sealed_reviews is not None and reviews != sealed_reviews:
+        raise ValueError("Draft commander placements changed during registration")
+    if review_only:
+        return reviews
     if mainboard_only:
         # Inventory validation already proved that every board copy is designated.
         # Reserve those exact copies before walking the submitted entry order.
@@ -557,6 +871,10 @@ __all__ = [
     "CommanderPairingDeclaration",
     "CommanderPairingError",
     "CommanderPairingKind",
+    "PartnerReference",
+    "partner_effect_matches",
+    "printed_partner_effect_matches",
+    "effective_partner_effect_matches",
     "PAIRING_CAPABILITY_BY_KIND",
     "TAGGED_PARTNER_CAPABILITY",
     "TAGGED_PARTNER_KINDS",

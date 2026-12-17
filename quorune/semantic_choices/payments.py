@@ -22,7 +22,6 @@ from ..semantic_runtime.intents import (
     MoveObjectsSimultaneouslyIntent,
     PayLifeIntent,
     PayManaCostIntent,
-    PlaceCountersIntent,
     ZoneMoveIntent,
 )
 from ..trigger_participation import (
@@ -32,6 +31,7 @@ from ..trigger_participation import (
 from ..zone_trigger_events import COUNTER_DESTINATION_FIELD, ZoneTransitionKind
 from .paid_effects import validated_paid_effects as _validated_paid_effects
 from .context import SemanticChoiceContext, SemanticChoiceQuery
+from .cumulative_effect_cost_upkeep import place_upkeep_age, resolved_age_count, resolved_mana_price
 from .model import (
     AutoContinue,
     ObjectChoice,
@@ -239,7 +239,7 @@ def _pay_or_sacrifice_details(
         )
     details: dict[str, Any] = {"source": source_ref}
     if mode in _CUMULATIVE_MODES:
-        details["age_counters"] = source.counters.get("age", 0)
+        details["age_counters"] = resolved_age_count(source)
     return details
 
 
@@ -354,12 +354,8 @@ class OptionalPaymentHandler:
             label="Cumulative upkeep",
             require_positive=True,
         )
-        age = int(source.counters.get("age", 0))
-        return (
-            {key: amount * age for key, amount in per_counter.items()},
-            source.ref,
-            age,
-        )
+        requirements, age = resolved_mana_price(source, per_counter)
+        return requirements, source.ref, age
 
     def _prepare_cumulative_life(
         self,
@@ -415,30 +411,11 @@ class OptionalPaymentHandler:
                 ),
             )
         if stage is None:
-            pay_effect = FrozenMap({**dict(effect), "stage": "pay"})
-            return SemanticChoicePreparation(
-                request=None,
-                continuation_effect=FrozenMap(effect),
-                preparation_intents=(
-                    PlaceCountersIntent(
-                        actor=source.controller,
-                        object_refs=(source_ref,),
-                        counter_name="age",
-                        amount=1,
-                        reason=context.stack_label,
-                        source_ref=context.source_ref,
-                    ),
-                ),
-                auto_continue=AutoContinue(
-                    reason="age counter placement committed",
-                    prepend_effects=(pay_effect,),
-                ),
+            return place_upkeep_age(
+                effect, context, placer=source.controller,
+                reason="age counter placement committed",
             )
-        age = source.counters.get("age", 0)
-        if type(age) is not int or age < 0:
-            raise SemanticChoiceError(
-                "Cumulative upkeep age counters are malformed"
-            )
+        age = resolved_age_count(source)
         life_cost = per_counter * age
         payable = context.query.player_life_for_payment(context.actor) >= life_cost
         continuation_effect = FrozenMap(
@@ -524,24 +501,9 @@ class OptionalPaymentHandler:
                     ),
                 )
             if stage is None:
-                pay_effect = FrozenMap({**dict(effect), "stage": "pay"})
-                return SemanticChoicePreparation(
-                    request=None,
-                    continuation_effect=FrozenMap(effect),
-                    preparation_intents=(
-                        PlaceCountersIntent(
-                            actor=source.controller,
-                            object_refs=(source_ref,),
-                            counter_name="age",
-                            amount=1,
-                            reason=context.stack_label,
-                            source_ref=context.source_ref,
-                        ),
-                    ),
-                    auto_continue=AutoContinue(
-                        reason="age counter placement committed",
-                        prepend_effects=(pay_effect,),
-                    ),
+                return place_upkeep_age(
+                    effect, context, placer=source.controller,
+                    reason="age counter placement committed",
                 )
         elif self.mode == "echo":
             if effect.get("schema_version") == DISCARD_ECHO_VERSION:

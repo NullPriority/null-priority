@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """Imperative CR 502 shell over the immutable participation planner."""
 
+from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
 from .characteristic_read_frames import invalidate_characteristic_reads
 from .zone_trigger_processing import committed_trigger_source_reads, ordered_trigger_source_method
@@ -9,12 +10,15 @@ from .zone_trigger_processing import committed_trigger_source_reads, ordered_tri
 from .model import CardInstance, StackItem
 from .day_night import apply_untap_day_night_transition
 from .semantic_runtime.untap_steps import current_untap_step_plan
+from .untap_step import UntapStepPlan
 from .tap_state import (
+    _commit_permitted_untap,
+    _remaining_controller_untaps,
     consume_next_untap_prohibition,
     expire_exert_untap_restrictions,
     expire_next_player_untap,
     REASON_FIELD,
-    untap_permanent,
+    TapStateError,
     tap_state_occurrence_context,
 )
 from .control_effects import synchronize_control_effects
@@ -116,12 +120,16 @@ def coordinate_untap_step(
             source=phasing_source,
         )
         return
-    day_night_triggers = waiting
     from .transform_order_model import TransformTimestampOrderRequired
-    try:apply_untap_day_night_transition(host,trigger_batch=day_night_triggers)
+
+    try:
+        apply_untap_day_night_transition(host, trigger_batch=waiting)
     except TransformTimestampOrderRequired as needed:
         from .transform_timestamp_order import begin_transform_timestamp_order
-        begin_transform_timestamp_order(host,needed.request,resume_kind='untap',held_triggers=day_night_triggers)
+
+        begin_transform_timestamp_order(
+            host, needed.request, resume_kind="untap", held_triggers=waiting,
+        )
         return
     plan = current_untap_step_plan(host, active_player)
     if plan.unsupported_source_object_id is not None:
@@ -140,7 +148,7 @@ def coordinate_untap_step(
         host,
         "step.begin",
         untap_context,
-        held_triggers=day_night_triggers,
+        held_triggers=waiting,
     )
     from .optional_untap import begin_optional_untap_choice
     if begin_optional_untap_choice(host, plan, waiting_triggers):
@@ -148,109 +156,99 @@ def coordinate_untap_step(
     commit_untap_step(host, plan, waiting_triggers, selected_optional_ids=())
 
 
+@dataclass(frozen=True, slots=True)
+class _UntapCohort:
+    seat: str
+    object_ids: tuple[str, ...]
+
+
+def _designate_untaps(
+    host: UntapStepCoordinationHost,
+    plan: UntapStepPlan,
+    selected_optional_ids: Sequence[str],
+    selected_limit_ids: Sequence[str],
+) -> tuple[_UntapCohort, ...]:
+    """Freeze CR 502.3 permissions for every seat before the first tap change."""
+    from .rules.untap_permissions import untap_is_permitted
+
+    active = plan.active_player
+    if not host.state.config.auto_untap:
+        expire_exert_untap_restrictions(host, active)
+        return ()
+
+    excluded = set(plan.prohibited_object_ids)
+    excluded.update(set(plan.optional_object_ids).difference(selected_optional_ids))
+    limited = {oid for limit in plan.selection_limits for oid in limit.object_ids}
+    excluded.update(limited.difference(selected_limit_ids))
+    additional = set(plan.additional_object_ids)
+    seats = (active, *(seat for seat in host.active_seats if seat != active))
+    durations: list[CardInstance] = []
+    cohorts: list[_UntapCohort] = []
+    for seat in seats:
+        members: list[str] = []
+        for oid in host.state.players[seat].zones["battlefield"]:
+            card = host.state.cards[oid]
+            if card.controller != seat or card.phased_out:
+                continue
+            if seat == active:
+                # Even independently prohibited objects consume their duration.
+                durations.append(card)
+                if _remaining_controller_untaps(card):
+                    continue
+            elif oid not in additional:
+                continue
+            if oid in excluded:
+                continue
+            if type(card.tapped) is not bool:
+                raise TapStateError("Permanent tap state must be boolean")
+            if card.tapped and untap_is_permitted(host, card):
+                members.append(oid)
+        if members:
+            cohorts.append(_UntapCohort(seat, tuple(members)))
+
+    exerted = expire_exert_untap_restrictions(host, active)
+    for card in durations:
+        consume_next_untap_prohibition(card)
+    if not exerted:
+        return tuple(cohorts)
+    return tuple(
+        _UntapCohort(group.seat, tuple(oid for oid in group.object_ids if oid not in exerted))
+        for group in cohorts
+    )
+
+
 @ordered_trigger_source_method
 def commit_untap_step(
-    host: UntapStepCoordinationHost, plan: Any, waiting_triggers: Sequence[StackItem],
+    host: UntapStepCoordinationHost, plan: UntapStepPlan, waiting_triggers: Sequence[StackItem],
     *, selected_optional_ids: Sequence[str], selected_limit_ids: Sequence[str] = (),
 ) -> None:
     """Commit one retained CR 502.3 selection without replaying earlier work."""
     active_player = plan.active_player
     phase, step = host.state.phase, host.state.step
     waiting_triggers = list(waiting_triggers)
-    optional = set(plan.optional_object_ids)
-    selected = set(selected_optional_ids)
-    limited = {v for limit in plan.selection_limits for v in limit.object_ids}
     untapped_object_ids: list[str] = []
-    exert_prohibited = expire_exert_untap_restrictions(host, active_player)
-    if host.state.config.auto_untap:
-        prohibited = set(plan.prohibited_object_ids)
-        changed: list[str] = []
-        for object_id in list(
-            host.state.players[active_player].zones["battlefield"]
-        ):
-            card = host.state.cards[object_id]
-            if card.controller != active_player or card.phased_out:
-                continue
-            # A next-untap prohibition expires at this physical untap step
-            # even when another prohibition independently keeps it tapped.
-            next_untap_prohibited = consume_next_untap_prohibition(card)
-            if next_untap_prohibited or object_id in exert_prohibited:
-                continue
-            if object_id in prohibited:
-                continue
-            if object_id in optional and object_id not in selected:
-                continue
-            if object_id in limited and object_id not in selected_limit_ids:
-                continue
-            if untap_permanent(
-                host,
-                card,
-                actor=active_player,
-                reason="untap step",
-            ):
-                changed.append(object_id)
-                untapped_object_ids.append(object_id)
-        if changed:
-            host._log(
-                active_player,
-                "permanent.untap",
-                f"{active_player} untapped {len(changed)} permanent(s).",
-                {
-                    "objects": [
-                        host.state.cards[object_id].ref
-                        for object_id in changed
-                    ]
-                },
-                importance=0,
-                changed_objects=changed,
-                changed_players=[active_player],
-            )
-
-        additional = set(plan.additional_object_ids)
-        for seat in host.active_seats:
-            if seat == active_player:
-                continue
-            extra_changed: list[str] = []
-            for object_id in list(
-                host.state.players[seat].zones["battlefield"]
-            ):
-                if object_id not in additional:
-                    continue
-                if object_id in exert_prohibited:
-                    continue
-                card = host.state.cards[object_id]
-                if (
-                    card.controller == seat
-                    and not card.phased_out
-                    and untap_permanent(
-                        host,
-                        card,
-                        actor=seat,
-                        reason="static untap-step ability",
-                    )
-                ):
-                    extra_changed.append(object_id)
-                    untapped_object_ids.append(object_id)
-            if extra_changed:
-                host._log(
-                    seat,
-                    "permanent.untap",
-                    (
-                        f"{seat} untapped {len(extra_changed)} "
-                        "permanent(s) during another player's untap step."
-                    ),
-                    {
-                        "objects": [
-                            host.state.cards[object_id].ref
-                            for object_id in extra_changed
-                        ],
-                        REASON_FIELD: "static untap-step ability",
-                        "sources": list(plan.supporting_source_refs),
-                    },
-                    importance=1,
-                    changed_objects=extra_changed,
-                    changed_players=[seat],
-                )
+    for group in _designate_untaps(host, plan, selected_optional_ids, selected_limit_ids):
+        seat = group.seat
+        own_step = seat == active_player
+        reason = "untap step" if own_step else "static untap-step ability"
+        changed = [
+            oid for oid in group.object_ids
+            if _commit_permitted_untap(host, host.state.cards[oid], actor=seat, reason=reason)
+        ]
+        if not changed:
+            continue
+        untapped_object_ids.extend(changed)
+        details: dict[str, Any] = {"objects": [host.state.cards[oid].ref for oid in changed]}
+        message = f"{seat} untapped {len(changed)} permanent(s)"
+        if not own_step:
+            details[REASON_FIELD] = reason
+            details["sources"] = list(plan.supporting_source_refs)
+            message += " during another player's untap step"
+        host._log(
+            seat, "permanent.untap", message + ".", details,
+            importance=0 if own_step else 1,
+            changed_objects=changed, changed_players=[seat],
+        )
 
     synchronize_control_effects(host, reason="simultaneous untap-step source durations ended")
     with committed_trigger_source_reads(host):

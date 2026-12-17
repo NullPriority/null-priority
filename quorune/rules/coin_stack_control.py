@@ -6,7 +6,7 @@ from ..card_programs.admission import program_has_declared_complete_source_admis
 from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..stack_target_change_model import StackSpellControlSpec
-from .random_selection import flip_fixed_coin
+from .random_selection import bind_coin_receipt, flip_fixed_coin
 
 
 FIELD = "original_stack_coin_step"
@@ -35,7 +35,7 @@ def coin_stack_control_dependencies(effects, schema):
     return DEPENDENCIES
 
 
-def bind_coin_stack_control(host, item, effect):
+def bind_coin_stack_control(host, item, effect, *, coin=None):
     step = native.coin_stack_control_step(effect.get(FIELD))
     program = host.semantics.get(item.semantic_key) if item.semantic_key else None
     if (not step or program is None or (program.event, program.active_zone) != ("resolve", "stack")
@@ -52,16 +52,11 @@ def bind_coin_stack_control(host, item, effect):
         return None
     if target.kind not in {"spell", "spell_copy"} or target.ref == item.ref:
         raise ValueError("The original coin target is not a different announced spell")
-    receipt = {"schema_version": 1, "source": item.ref, "target": target.ref, "target_stack_id": target.stack_id,
-               "player": item.controller, "won": flip_fixed_coin(
-                   seed=host.state.config.seed, instruction_key=f"{item.ref}|0", seat=item.controller)}
-    stored = item.context.get(RECEIPT)
-    if stored is not None and FrozenMap(stored) != FrozenMap(receipt) or step == 2 and stored is None:
-        raise ValueError("The coin choice changed its original spell, target or outcome")
-    if step == 2:
-        return _SPELL.effects[1] if receipt["won"] else None
-    if stored is None:
-        item.context[RECEIPT] = dict(receipt)
-        message = "won" if receipt["won"] else "lost"
-        host._log(item.controller, "coin.flip", f"{item.controller} {message} the coin flip.", receipt, importance=2)
-    return _SPELL.effects[0] if receipt["won"] else {"op": "counter_stack_target", "stack": "$target.0"}
+    outcome = bind_coin_receipt(
+        host, item, RECEIPT, sampler=flip_fixed_coin, decision=coin, scored=True, first_step=step == 1, target=target,
+    )
+    if outcome.flipper_won is True:
+        return _SPELL.effects[step - 1]
+    if outcome.flipper_won is None:
+        return None
+    return {"op": "counter_stack_target", "stack": "$target.0"} if step == 1 else None

@@ -17,7 +17,7 @@ from .rules.different_name_graveyard_return import (
     CHOSEN_MOVE_VERSION as PUBLIC_CHOSEN_DIFFERENT_NAME_RETURN_VERSION, PERMANENT_QUERY,
     chosen_permanents_have_different_names, graveyard_front_faces,
 )
-from .object_query import ObjectQueryResult, query_objects
+from .object_query import ObjectDescription, ObjectDomain, ObjectQueryResult, query_objects
 from .target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 from .rules.committed_quantity_followups import CommittedQuantityFollowup
 from .rules.public_exile_result_model import PublicExileFollowup
@@ -942,12 +942,14 @@ class PublicZoneMoveObject:
 
     @classmethod
     def from_row(cls, row):
-        return cls(row.object_id, row.logical_object_id, row.ref, row.owner, row.controller)
+        from .object_query import requested_controller
+        return cls(row.object_id, row.logical_object_id, row.ref, row.owner, requested_controller(row))
 
     def matches_row(self, row):
+        from .object_query import requested_controller
         return (
             row is not None and row.object_id == self.object_id and row.logical_object_id == self.logical_object_id
-            and row.ref == self.ref and row.owner == self.owner and row.controller == self.controller
+            and row.ref == self.ref and row.owner == self.owner and requested_controller(row) == self.controller
         )
 
 
@@ -1073,11 +1075,14 @@ def select_public_zone_move_objects(
     if spec.exclude_source:
         _nonempty(source_ref, field="Public zone-move source")
     order_index = {seat: index for index, seat in enumerate(order)}
-    selected = tuple(
-        row
-        for row in query_objects(tuple(rows), spec.query)
-        if row.zone == spec.origin.value
+    # The closed set already requires query.zones to equal its origin. A
+    # graveyard card needs a physical card row, while permanents include tokens.
+    predicate = (
+        ObjectDescription(spec.query, ObjectDomain.CARD)
+        if spec.origin is PublicZoneOrigin.GRAVEYARD
+        else spec.query
     )
+    selected = query_objects(tuple(rows), predicate)
     if spec.seat_relation is PublicZoneSeatRelation.ACTOR:
         selected = tuple(
             row for row in selected if _relation_seat(row, spec) == actor
@@ -1181,13 +1186,7 @@ def snapshot_public_zone_move_set(
     return PublicZoneMoveSnapshot(
         spec=spec,
         objects=tuple(
-            PublicZoneMoveObject(
-                object_id=row.object_id,
-                logical_object_id=row.logical_object_id,
-                ref=row.ref,
-                owner=row.owner,
-                controller=row.controller,
-            )
+            PublicZoneMoveObject.from_row(row)
             for row in selected
         ),
     )
@@ -1349,6 +1348,7 @@ def resolve_public_zone_move_set(
     snapshot = snapshot_public_zone_move_set(
         host, actor=actor, spec=spec, source_ref=source_ref, object_rows=rows,
     )
+    from .object_query import requested_controller
     for value in snapshot.objects:
         card = host.state.cards.get(value.object_id)
         if (
@@ -1356,7 +1356,7 @@ def resolve_public_zone_move_set(
             or card.logical_object_id != value.logical_object_id
             or card.ref != value.ref
             or card.owner != value.owner
-            or card.controller != value.controller
+            or requested_controller(card) != value.controller
             or card.zone != spec.origin.value
             or card.phased_out
             or (

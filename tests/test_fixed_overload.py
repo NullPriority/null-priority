@@ -17,6 +17,7 @@ from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.overload_model import FixedManaOverloadSpec, OVERLOAD_CAPABILITY, overload_body_fingerprint
+from quorune.rules.casting.overload_costs import overload_stack_rules_text
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.util import mana_cost_to_vector
@@ -29,6 +30,13 @@ FIXTURE = ROOT / 'tests/fixtures/fixed-overload-cards.json'
 
 
 class FixedOverloadModelCompilerTests(unittest.TestCase):
+    def test_overload_changes_every_word_but_never_substrings(self):
+        from quorune.overload_model import overloaded_rules_text
+
+        text = 'Target creature fights target creature. Retarget targeted targets.'
+        self.assertEqual('each creature fights each creature. Retarget targeted targets.',
+                         overloaded_rules_text(text))
+
     @classmethod
     def setUpClass(cls):
         cls.registry = load_default_capability_registry()
@@ -412,8 +420,22 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         self.assertEqual([], session.state.stack[-1].modes)
         self.assertEqual(1, session.engine._effective_card_data(session.state.cards[source.object_id])['mana_value'])
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
+        item = session.state.stack[-1]
+        expected = "Electrickery deals 1 damage to each creature you don't control.\nOverload {1}{R}"
+        printed = session.engine.card_record(source).oracle_text
+        self.assertIn('to target creature', printed)
+        self.assertEqual(expected, overload_stack_rules_text(session.engine, item))
+        self.assertEqual(printed, session.engine.card_record(source).oracle_text)
+        for viewer in 'ABCD':
+            packet = json.dumps(session.packet('pilot:' + viewer, full=True))
+            self.assertEqual(viewer == 'D', private.ref in packet)
+        with self.assertRaisesRegex(ValueError, 'live overload spell'):
+            overload_stack_rules_text(session.engine, replace(item))
         self.cast(session, 'C', later)
         session = self.replay(session, load=True)
+        restored = next(entry for entry in session.state.stack if entry.ref == item.ref)
+        self.assertEqual(expected, overload_stack_rules_text(session.engine, restored))
+        self.assertEqual(printed, session.engine.card_record(source).oracle_text)
         self.resolve(session)
         self.assertEqual('graveyard', session.state.cards[protected.object_id].zone)
         self.assertEqual(('battlefield', 0), (session.state.cards[prevention.object_id].zone,
@@ -464,6 +486,9 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         self.cast(session, 'A', source, [target.ref])
         self.assertFalse(session.state.stack[-1].semantic_key.endswith(':overload'))
         self.assertEqual([target.ref], session.state.stack[-1].targets)
+        self.assertEqual(
+            "Electrickery deals 1 damage to target creature you don't control.\nOverload {1}{R}",
+            overload_stack_rules_text(session.engine, session.state.stack[-1]))
         self.assertEqual([], session.state.stack[-1].modes)
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
         session = self.replay(session, load=True)
@@ -491,7 +516,21 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         self.assertEqual(([], []), (original.targets, original.modes))
         self.cast(session, 'A', copy, [original.ref])
         session = self.replay(session, load=True)
-        self.assertIsNone(self.resolve(session))
+        expected = 'each creature you control gets +2/+0 until end of turn.\nOverload {2}{R}'
+        self.assertEqual(expected, overload_stack_rules_text(session.engine, session.state.stack[0]))
+        engine_type = type(session.engine)
+        create_copy = engine_type._copy_stack_item
+        observed = []
+
+        def observe_copy(owner, **kwargs):
+            copied = create_copy(owner, **kwargs)
+            observed.append((copied.kind, copied.semantic_key, list(copied.targets),
+                             overload_stack_rules_text(owner, copied)))
+            return copied
+
+        with mock.patch.object(engine_type, '_copy_stack_item', observe_copy):
+            self.assertIsNone(self.resolve(session))
+        self.assertEqual([('spell_copy', original.semantic_key, [], expected)], observed)
         self.assertEqual(5, session.engine._numeric_stat(first.object_id, 'power'))
         self.assertEqual(6, session.engine._numeric_stat(second.object_id, 'power'))
         self.assertEqual(1, session.engine._numeric_stat(enemy.object_id, 'power'))
@@ -580,6 +619,14 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
                         'targets': [bodies[0].ref], 'pay': 'auto'})
                     self.assertTrue(result.ok, result.summary)
                 session = self.replay(session, load=True)
+                item = session.state.stack[-1]
+                self.assertEqual([] if paid else [bodies[0].ref], item.targets)
+                text = overload_stack_rules_text(session.engine, item)
+                self.assertEqual(
+                    ('each' if paid else 'Target') + ' creature you control gets +2/+0 until end of turn.',
+                    text.splitlines()[0])
+                self.assertTrue(session.engine.card_record(source).oracle_text.startswith('Target creature'))
+                self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
                 self.resolve(session)
                 self.assertEqual(3, session.engine._numeric_stat(bodies[0].object_id, 'power'))
                 self.assertEqual(3 if paid else 1, session.engine._numeric_stat(bodies[1].object_id, 'power'))

@@ -1,13 +1,11 @@
 """The two choices and committed copy set of one linked exile resolution."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 
-from ..discover_casting import discover_cast_options
-from ..discover_model import DiscoverCastIntent, ExileCastProgress, discover_options_fingerprint
+from ..discover_model import discover_options_fingerprint
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
-from ..rules.library_selection import LibrarySelectionObjectIdentity
+from ..rules.named_card_copy import CopyCastOrigin, exile_copy_options, select_copy_cast
 from ..rules.linked_exile_copy_cast import (
     CommitLinkedCopySet, LinkedCopyResolution, capture_linked_copy_choice, require_linked_copy_program,
 )
@@ -59,29 +57,12 @@ def _offer_refs(effect, actor):
     return tuple(effect["cards"])
 
 
-def _copy_progress(card, actor, parent):
-    identity = LibrarySelectionObjectIdentity(card.object_id, card.logical_object_id, card.ref)
-    return ExileCastProgress(None, (identity,), identity.ref, actor, "free", parent)
-
-
 def linked_copy_cast_options(host, *, item, actor, effect):
     offer = {key: value for key, value in effect.items() if key != "_options_fingerprint"}
     refs = _offer_refs(offer, actor)
     if item is None or item.controller != actor:
         raise GameRuleError("The linked copy offer lost its original resolving controller")
-    from ..rules.linked_exile_copy_cast import require_linked_copy_cast
-
-    by_ref = {card.ref: card for card in host.state.cards.values()
-              if card.zone == "exile" and card.owner == actor and card.is_card_copy}
-    options = []
-    for ref in refs:
-        card = by_ref.get(ref)
-        if card is None:
-            raise GameRuleError("A resolving linked copy changed its exile incarnation")
-        require_linked_copy_cast(host, item, card, actor=actor)
-        progress = _copy_progress(card, actor, item.ref)
-        options.extend(discover_cast_options(host, item=item, actor=actor, effect={"progress": progress.to_dict()}))
-    return tuple(options)
+    return exile_copy_options(host, item=item, actor=actor, refs=refs, origin=CopyCastOrigin.LINKED_EXILE)
 
 
 def _prepare_copy(effect, context):
@@ -135,24 +116,13 @@ def _complete_cast(continuation, response, query):
     choice, cast = response.get("choice"), response.get("cast", {})
     if choice == "decline":
         return SemanticChoiceCompletion()
-    if choice != "cast" or not isinstance(cast, Mapping):
+    if choice != "cast":
         raise SemanticChoiceError("Choose a current linked copy to cast or finish")
-    selected = cast.get("cost_option")
-    matches = tuple(row for row in options if selected is None or row["id"] == selected)
-    if len(matches) != 1:
-        raise SemanticChoiceError("Select one current linked copy and its price")
-    option, = matches
-    ref = option["card"]
-    card = query.object(ref, zones=("exile",))
-    if (ref not in refs or card is None or cast.get("card", ref) != ref
-            or type(cast.get("x", 0)) is not int or cast.get("x", 0) != 0):
-        raise SemanticChoiceError("The submitted cast must use the offered copy and zero X")
-    group = tuple(row for row in options if row["card"] == ref)
-    intent = DiscoverCastIntent(
-        actor, continuation.stack_ref, _copy_progress(card, actor, continuation.stack_ref),
-        discover_options_fingerprint(group), FrozenMap({**cast, "cost_option": option["id"]}),
-    )
-    remaining = tuple(row for row in refs if row != ref)
+    try:
+        intent, remaining = select_copy_cast(actor=actor, stack_ref=continuation.stack_ref,
+                                             refs=refs, options=options, cast=cast, query=query)
+    except ValueError as exc:
+        raise SemanticChoiceError(str(exc)) from exc
     return SemanticChoiceCompletion(
         intents=(intent,), prepend_effects=(_cast_offer(actor, remaining),) if remaining else (),
     )

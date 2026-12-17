@@ -66,17 +66,32 @@ def _original_attack_assignment(context, source_object_id):
     return transition, attacker, assignment
 
 
+def attacked_life(host, seat):
+    """Read live pools through the ledger and departed seats from retained facts."""
+    from ..team import TeamLedger
+
+    player = host.state.players.get(seat)
+    if player is None or type(player.life) is not int:
+        raise ValueError("Attacked-player life requires retained integer life")
+    if seat not in host.active_seats:
+        value = getattr(host.state, "departed_life", {}).get(seat, player.life)
+        if type(value) is not int:
+            raise ValueError("Invalid departed life snapshot")
+        return value
+    return TeamLedger.read(host.state).value(host.state, seat, "life")
+
+
 def attacked_player_life_holds(host, context, *, source_object_id, controller):
     """Use the original attacked player and the ability controller's live opponents."""
     _transition, _attacker, assignment = _original_attack_assignment(context, source_object_id)
     if assignment.recipient.kind is not AttackRecipientKind.PLAYER or controller not in host.active_seats:
         return False
-    players = host.state.players
-    defender = players.get(assignment.recipient.reference)
-    if defender is None:
-        raise ValueError('Attacked-player life requires retained facts for the attacked player')
-    # CR 800.4i retains the attacked player's life after departure.
-    return all(players[seat].life <= defender.life for seat in host.active_seats if seat != controller)
+    from ..team import TeamLedger
+
+    teams = TeamLedger.read(host.state)
+    life = attacked_life(host, assignment.recipient.reference)
+    return all(attacked_life(host, seat) <= life for seat in host.active_seats
+               if teams.are_opponents(controller, seat))
 
 
 def source_attacks_player_with_most_life(host, context, *, source_object_id):
@@ -93,8 +108,8 @@ def source_attacks_player_with_most_life(host, context, *, source_object_id):
     if attacked != source.attacking or attacked not in state.players:
         return False
     # Retained player facts are available even if a seat has left the game.
-    life = state.players[attacked].life
-    return all(state.players[seat].life <= life for seat in host.active_seats)
+    life = attacked_life(host, attacked)
+    return all(attacked_life(host, seat) <= life for seat in host.active_seats)
 
 
 
@@ -178,8 +193,12 @@ def grouped_opponent_attack_life_holds(host, context, controller, *, at_declarat
     active = host.active_seats
     if controller not in active or at_declaration and (defender == controller or defender not in active):
         return False
-    defended_life = players[defender].life
-    return any(players[other].life < defended_life for other in active if other not in {controller, defender})
+    from ..team import TeamLedger
+
+    teams = TeamLedger.read(host.state)
+    defended_life = attacked_life(host, defender)
+    return any(attacked_life(host, other) < defended_life for other in active
+               if other != defender and teams.are_opponents(controller, other))
 
 
 def grouped_attack_draw_recipient_has_left(host, item, raw_effect, effect):

@@ -382,16 +382,7 @@ class NinjutsuEntryIntent:
             object.__setattr__(
                 self, "attack_target", FrozenMap(self.attack_target)
             )
-        target = thaw_value(self.attack_target)
-        if frozenset(target) not in {
-            frozenset({"target", "kind", "defending_player"}),
-            frozenset(
-                {"target", "kind", "defending_player", "logical_object_id"}
-            ),
-        }:
-            raise CombatEntryActivationError(
-                "Ninjutsu attack-recipient fields are closed"
-            )
+        self.assignment()  # Reject invalid snapshots before any zone mutation.
         frozen: list[str | FrozenMap] = []
         for value in self.replacement_selections:
             if isinstance(value, str):
@@ -410,6 +401,28 @@ class NinjutsuEntryIntent:
                     )
                 frozen.append(selected)
         object.__setattr__(self, "replacement_selections", tuple(frozen))
+
+    def assignment(self) -> AttackDeclarationAssignment:
+        return _paid_assignment(self.source_object_id, self.attack_target)
+
+
+def _paid_assignment(object_id: str, target: Mapping[str, Any]) -> AttackDeclarationAssignment:
+    """Use combat's identity rules both at paid disclosure and on stack resolution."""
+    if not isinstance(target, Mapping):
+        raise CombatEntryActivationError("Missing Ninjutsu attack recipient")
+    try:
+        assignment = AttackDeclarationAssignment(
+            attacker_object_id=object_id,
+            target=target["target"],
+            target_kind=target["kind"],
+            defending_player=target["defending_player"],
+            target_logical_object_id=target.get("logical_object_id"),
+        )
+    except (KeyError, ValueError) as exc:
+        raise CombatEntryActivationError("Invalid Ninjutsu attack recipient") from exc
+    if set(target) != set(assignment.target_context):
+        raise CombatEntryActivationError("Ninjutsu attack-recipient fields are closed")
+    return assignment
 
 
 class NinjutsuHost(Protocol):
@@ -449,8 +462,8 @@ def resolve_ninjutsu_entry(
         from .rules.attacking_card_entry import AttackingEntryRecipient
         from .zone_transitions import ZoneTransitionOwner
 
-        target = intent.attack_target
-        arrival = AttackingEntryRecipient(target["target"], target.get("logical_object_id"))
+        assignment = intent.assignment()
+        arrival = AttackingEntryRecipient(assignment.target, assignment.target_logical_object_id)
         ZoneTransitionOwner(host).move_cards_simultaneously(((source.object_id, "battlefield"),),
             reason="Ninjutsu resolved", log=True, tapped=True,
             destination_controllers={source.object_id: intent.actor}, putting_players={source.object_id: intent.actor},
@@ -468,25 +481,12 @@ def resolve_ninjutsu_entry(
     )
     if source.zone != "battlefield" or source.controller != intent.actor:
         return None
-    target = thaw_value(intent.attack_target)
     commit_attack_declaration(
         host.state.combat,
         host.state.cards,
         controller=intent.actor,
         preserve_bands=retention == 1,
-        assignments=(
-            AttackDeclarationAssignment(
-                attacker_object_id=source.object_id,
-                target=str(target["target"]),
-                target_kind=str(target["kind"]),
-                defending_player=str(target["defending_player"]),
-                target_logical_object_id=(
-                    str(target["logical_object_id"])
-                    if target.get("logical_object_id") is not None
-                    else None
-                ),
-            ),
-        ),
+        assignments=(intent.assignment(),),
     )
     return source.ref
 
@@ -709,17 +709,43 @@ def _is_granted_ninjutsu_reveal(host: Any, item: Any) -> bool:
 def begin_ninjutsu_reveal(host: Any, source: Any, item: Any) -> None:
     if FIXED_COMBAT_RETURN_CONTEXT not in item.context:
         return
+    try:
+        _paid_assignment(item.source_object_id, item.context[FIXED_COMBAT_RETURN_CONTEXT])
+    except CombatEntryActivationError as exc:
+        raise GameRuleError(str(exc)) from exc
+    # Validate the paid recipient even when announcement already disclosed
+    # this source. A second snapshot would lose the preannouncement audience.
+    if NINJUTSU_REVEAL_CONTEXT not in item.context:
+        _open_ninjutsu_reveal(host, source, item)
+
+
+def announce_ninjutsu_reveal(host, source, item, ability):
+    """CR 702.49b. No returned-attacker receipt exists at announcement."""
+    from .semantic_runtime.combat_entry_activations import is_fixed_ninjutsu_activation
+
+    if not is_fixed_ninjutsu_activation(host.semantics.get(item.semantic_key), ability):
+        return False
+    _open_ninjutsu_reveal(host, source, item)
+    return True
+
+
+def _open_ninjutsu_reveal(host, source, item):
     announced_incarnation = item.context.get("source_logical_object_id")
     siblings = tuple(_matching_ninjutsu_reveals(
         host, item.source_object_id, announced_incarnation
     ))
-    # A paid granted activation introduces scoped disclosure. Intrinsic-only
-    # records retain the original representation and replay behavior.
-    scoped = any("activation_stack_ref" in raw for _, raw in siblings) or (
-        _is_granted_ninjutsu_reveal(host, item)
+    # A copy may outlive its paid original. Historical records only
+    # tracked individual activations for granted abilities.
+    from .ninjutsu_reveal_version import reveal_version
+    scoped = (
+        (source.zone == "hand" and reveal_version(getattr(host.state, "ninjutsu_reveal_version", None)) == 1)
+        or any("activation_stack_ref" in raw for _, raw in siblings)
+        or _is_granted_ninjutsu_reveal(host, item)
     )
-    if scoped and (
-        source.zone != "hand"
+    # A cost replacement can move the source. Never reveal its new incarnation.
+    if (
+        source.zone not in {"hand", "command"}
+        or (scoped and source.zone != "hand")
         or source.object_id != item.source_object_id
         or source.logical_object_id != announced_incarnation
     ):

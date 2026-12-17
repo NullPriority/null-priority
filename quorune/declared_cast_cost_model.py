@@ -94,7 +94,13 @@ def declared_cost_copy_fields(context):
 
     from .cast_event_amounts import inherited_cast_locked_copy_fields
 
+    from .multikicker_model import MULTIKICKER_FIELD, validate_multikicker_fact
+
     fields = inherited_cast_locked_copy_fields(context)
+    # The announced repetition count follows the copied spell. Mana spent
+    # and other receipts for the original cast do not.
+    if MULTIKICKER_FIELD in context:
+        fields[MULTIKICKER_FIELD] = validate_multikicker_fact(context[MULTIKICKER_FIELD])
     if GIFT_CARD_PROMISE_FIELD in context:
         fields[GIFT_CARD_PROMISE_FIELD] = GiftCardPromise.from_dict(context[GIFT_CARD_PROMISE_FIELD]).to_dict()
     if PAID_DISCARD_CONTEXT in context:

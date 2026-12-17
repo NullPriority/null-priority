@@ -2,12 +2,14 @@ from __future__ import annotations
 
 """Typed conditional affected-object entry-counter replacements."""
 
-from dataclasses import dataclass
-from typing import Any, Mapping
+from dataclasses import dataclass, field
+from typing import Any, Literal, Mapping
 
 from ..bloodthirst import (
-    BLOODTHIRST_CONDITION,
     BLOODTHIRST_HANDLER_ID,
+    BLOODTHIRST_X_HANDLER_ID,
+    BloodthirstError,
+    BloodthirstSpec,
 )
 from ..replacement_effects import (
     CreateAffectedObjectCounter,
@@ -27,32 +29,23 @@ from .zone_replacement_model import (
 class ConditionalSelfEntryCounterNode:
     condition: str
     counter_name: str
-    amount: int
+    amount: int | Literal["X"]
     rule_id: str
+    spec: BloodthirstSpec = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        if self.condition != BLOODTHIRST_CONDITION:
-            raise SemanticNodeError(
-                "Conditional entry counter uses an unsupported typed condition"
-            )
-        if type(self.counter_name) is not str:
-            raise SemanticNodeError(
-                "Conditional entry counter name must be a string"
-            )
-        name = " ".join(self.counter_name.casefold().split())
-        if not name:
-            raise SemanticNodeError(
-                "Conditional entry counter name must be nonempty"
-            )
-        if type(self.amount) is not int or self.amount < 1:
-            raise SemanticNodeError(
-                "Conditional entry counter amount must be a positive integer"
-            )
-        if type(self.rule_id) is not str or not self.rule_id.strip():
-            raise SemanticNodeError(
-                "Conditional entry counter requires rule identity"
-            )
-        object.__setattr__(self, "counter_name", name)
+        try:
+            spec = BloodthirstSpec(self.amount)
+            expected = spec.handler_descriptor()
+        except BloodthirstError as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        for field in ("condition", "counter_name", "rule_id"):
+            value = getattr(self, field)
+            if type(value) is not str or value != expected[field]:
+                raise SemanticNodeError(
+                    f"Conditional entry counter has invalid {field}"
+                )
+        object.__setattr__(self, "spec", spec)
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,7 +88,8 @@ class ConditionalSelfEntryCounterHandler:
             raise SemanticNodeError(
                 "Conditional entry counter handler identity changed"
             )
-        if descriptor["schema_version"] != self.schema_version:
+        version = descriptor["schema_version"]
+        if type(version) is not int or version != self.schema_version:
             raise SemanticNodeError(
                 "Unsupported conditional entry counter schema version"
             )
@@ -103,12 +97,15 @@ class ConditionalSelfEntryCounterHandler:
             raise SemanticNodeError(
                 "Conditional entry counter must handle zone changes"
             )
-        return ConditionalSelfEntryCounterNode(
+        node = ConditionalSelfEntryCounterNode(
             condition=descriptor["condition"],
             counter_name=descriptor["counter_name"],
             amount=descriptor["amount"],
             rule_id=descriptor["rule_id"],
         )
+        if node.spec.handler_id != self.handler_id:
+            raise SemanticNodeError("Bloodthirst value requires its matching handler")
+        return node
 
     def lower(
         self,
@@ -124,7 +121,7 @@ class ConditionalSelfEntryCounterHandler:
         *,
         subject: ZoneChangeSubjectSnapshot,
         component_id: str,
-    ) -> ReplacementEffect:
+    ) -> ReplacementEffect | None:
         node = self.validate(descriptor)
         if subject.destination_controller is None:
             raise SemanticNodeError(
@@ -134,6 +131,12 @@ class ConditionalSelfEntryCounterHandler:
             raise SemanticNodeError(
                 "Conditional entry counters require stable component identity"
             )
+        try:
+            amount = node.spec.entry_amount(subject.opponent_damage_total_this_turn)
+        except BloodthirstError as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        if not amount:
+            return None
         return ReplacementEffect(
             effect_id=f"{self.handler_id}:{subject.object_ref}:{component_id}",
             source_id=subject.object_ref,
@@ -147,20 +150,33 @@ class ConditionalSelfEntryCounterHandler:
             operations=(
                 CreateAffectedObjectCounter(
                     counter_name=node.counter_name,
-                    amount=node.amount,
+                    amount=amount,
                     placing_player=subject.destination_controller,
                     source_ref=subject.object_ref,
                     sequence=0,
                 ),
             ),
             label=(
-                f"{subject.object_ref}: enter with {node.amount} "
+                f"{subject.object_ref}: enter with {amount} "
                 f"{node.counter_name} counter(s)"
             ),
         )
 
 
+@dataclass(frozen=True, slots=True)
+class VariableBloodthirstHandler(ConditionalSelfEntryCounterHandler):
+    """Keep X distinct from the registered, fixed-only v1 capability."""
+
+    handler_id: str = BLOODTHIRST_X_HANDLER_ID
+    family: str = "replacement.zone.bloodthirst-x"
+    rule_references: tuple[str, ...] = (
+        "122.1", "122.6", "614.1c", "614.12", "614.16", "616.1", "702.54b", "702.54c",
+    )
+    capability_dependencies: tuple[str, ...] = BloodthirstSpec("X").capabilities
+
+
 __all__ = [
     "ConditionalSelfEntryCounterHandler",
     "ConditionalSelfEntryCounterNode",
+    "VariableBloodthirstHandler",
 ]

@@ -42,6 +42,13 @@ def bind_target_count_option(program: Any, option: Mapping[str, Any], response: 
     *, has_mana_x: bool, has_declared_cost_x: bool=False, target_limit: int | None=None,
     hint: bool=False) -> dict[str, Any] | None:
     schema = getattr(program, "target_schema", None)
+    from .bargain_costs import bind_bargain_target_option
+    try:
+        bound = bind_bargain_target_option(program, option)
+    except (TypeError, ValueError, KeyError):
+        return None
+    if bound is not None:
+        return bound
     from .kicked_targets import bind_kicked_targets, has_unrestricted_kicked_replacement
     try:option=bind_kicked_targets(program,option,target_limit=target_limit)
     except (TypeError,ValueError):return None
@@ -92,8 +99,12 @@ def bind_target_count_option(program: Any, option: Mapping[str, Any], response: 
         "target_count_parameter": spec.to_dict()}
 
 
-def validate_multikicker_target_commit(program, option, targets):
+def validate_multikicker_target_commit(program, option, targets, *, proposal=None, host=None):
+    """Compatibility entry point for the commit owner's announced target check."""
+    from .bargain_costs import validate_bargain_target_commit
     from ..multikicker_target_shapes import TARGET_FIELD, bound_target_schema, target_count
+
+    validate_bargain_target_commit(program, option, targets, proposal=proposal, host=host)
 
     schema = getattr(program, "target_schema", None) or {}
     if TARGET_FIELD not in schema:

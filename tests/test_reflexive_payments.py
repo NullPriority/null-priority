@@ -576,6 +576,37 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
                         self.assertNotIn(ref, packet)
                 self.replay(session, load=True)
 
+    def test_payment_intent_cannot_create_a_child_before_resolution_or_after_completion(self):
+        from quorune.errors import GameRuleError
+        from quorune.reflexive_trigger_model import QueueReflexiveTriggerIntent
+        from quorune.rules.reflexive_triggers import enqueue_reflexive_trigger
+
+        session = self.session(603_125_128)
+        source = self.add(session.engine, 'Generic Reflexive Spell', zone='hand', ref='payment-frame')
+        self.assert_closed(session, source)
+        self.prepare(session)
+        self.checkpoint(session)
+        self.cast(session, 'A', source)
+        parent, = session.state.stack
+        program = session.engine.semantics[parent.semantic_key]
+        effect, = [effect for effect in program.effects if 'reflexive_program' in effect]
+        intent = QueueReflexiveTriggerIntent('A', parent.ref, effect['reflexive_program'])
+
+        def reject_stale():
+            before = authoritative_state_hash(session.state)
+            with self.assertRaises(GameRuleError):
+                enqueue_reflexive_trigger(session.engine, intent)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+
+        reject_stale()
+        self.assertEqual('semantic.choice', self.resolve(session).kind)
+        self.choose(session, pay=True)
+        session = self.replay(session, load=True)
+        reject_stale()
+        child, = session.state.stack
+        self.assertEqual(('A', parent.ref), (child.controller, child.context['reflexive_parent']))
+        self.assertEqual(38, session.state.players['A'].life)
+
     def test_reflexive_spell_requires_completed_payment_with_legal_targets(self):
         for pay in (False, True):
             with self.subTest(pay=pay):

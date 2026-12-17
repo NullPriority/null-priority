@@ -530,12 +530,38 @@ def _apply_mana(
             raise GameRuleError(str(exc)) from exc
     elif retain_until is not None:
         raise GameRuleError("Semantic mana retention is unsupported")
+    from ..printed_mana_cost_model import records_mana_origins
+
+    snow_ref = source_ref
+    origin = {}
+    if "_runtime_source" in effect and records_mana_origins(host.state):
+        from ..continuous_effect_state import ResolutionEffectSource
+
+        try:
+            source = ResolutionEffectSource.from_effect(effect)
+        except ValueError as exc:
+            raise GameRuleError("Malformed mana resolution source") from exc
+        # Attribute spells (including copies) to the stack object. For
+        # abilities, forward the captured incarnation for the pool owner's
+        # announced-source check. Never derive identity from the new zone.
+        item = next((entry for entry in getattr(host.state, "stack", ()) if entry.ref == source.stack_ref), None)
+        if item is not None and item.kind in ("spell", "spell_copy", "activated_ability", "triggered_ability"):
+            source_ref = source.stack_ref
+            if item.kind in ("activated_ability", "triggered_ability") and source.object_id is not None:
+                if source.object_id != item.source_object_id:
+                    raise GameRuleError("Mana ability source does not match the stack")
+                origin["producer_identity"] = (source.object_id, source.logical_object_id)
+        elif item is None and source.card_ref and source_ref == source.card_ref and source.object_id:
+            origin["producer_identity"] = (source.object_id, source.logical_object_id)
+
     host._add_mana_to_pool(
         seat,
         {color: amount},
+        source_ref=source_ref or None,
+        **origin,
         snow_source=(
-            bool(source_ref)
-            and bool(host._mana_source_is_snow(source_ref))
+            bool(snow_ref)
+            and bool(host._mana_source_is_snow(snow_ref))
         ),
         retention=retain_until,
         restriction=restriction,

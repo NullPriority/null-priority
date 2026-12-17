@@ -71,6 +71,41 @@ class PawprintModeTests(InheritedNativeFixture, unittest.TestCase):
                 changed = replace(card, oracle_text=card.oracle_text.replace(before, after))
                 self.assertNotEqual("exact", compile_oracle_card(changed, **args).status)
 
+    def test_all_printed_budgets_and_quoted_occurrences_agree(self):
+        from itertools import product
+        from quorune.pawprint_modes import FixedRepeatableModeChoices
+        from quorune.targets import target_plan
+
+        budget = PawprintModeBudget()
+        _, semantics = register_card(self.db, self.registry, BURROW)
+        program, = semantics.programs_for_oracle(self.db.lookup(BURROW, fuzzy=False).oracle_id)
+        schema = program.target_schema
+        expected = []
+        for a, b, c in product(range(7), repeat=3):
+            modes = ("mode_1",) * a + ("mode_2",) * b + ("mode_3",) * c
+            if a + 2*b + 3*c > 5:
+                with self.assertRaises(ValueError):
+                    budget.selection(modes)
+                continue
+            expected.append(modes)
+            instances = budget.selection(modes)
+            aliases = tuple(alias for alias, _ in instances)
+            self.assertEqual(modes, tuple(mode for _, mode in instances))
+            self.assertEqual(instances, budget.selection(aliases))
+            selected = budget.selected_schema(schema, instances)
+            plan = target_plan(selected, aliases)
+            self.assertEqual(aliases, plan.modes)
+            self.assertEqual(b + c, len(plan.groups))
+        self.assertEqual(tuple(expected), budget.available_choices())
+        for owner in (budget, FixedRepeatableModeChoices()):
+            quoted = owner.selection(("mode_1", "mode_2", "mode_2"))
+            for forged in (quoted[::-1], quoted[:2] + quoted[1:2],
+                           quoted[:2] + (("mode_2_repeat_2", "mode_1"),)):
+                with self.assertRaises(ValueError):
+                    owner.selected_schema(schema, forged)
+        with self.assertRaisesRegex(ValueError, "same mode"):
+            target_plan(schema, ("mode_2", "mode_2"))
+
     def state_strings(self, value):
         if isinstance(value, dict):
             return {part for child in value.values() for part in self.state_strings(child)}
@@ -187,6 +222,7 @@ class PawprintModeTests(InheritedNativeFixture, unittest.TestCase):
                 command = {"action_id": offered["id"], "cost_option": price["id"], "pay": "auto",
                            "modes": ["mode_1"] * count}
                 self.reject(game, "A", {**command, "modes": ["mode_1"] * 6})
+                self.reject(game, "A", {**command, "targets": ["A"]})
                 self.accept(game, "A", command)
                 self.assertEqual(selected, game.state.stack[-1].modes)
                 self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
@@ -244,6 +280,46 @@ class PawprintModeTests(InheritedNativeFixture, unittest.TestCase):
                                                for c in game.state.cards.values()))
                 self.replay(game, load=True)
 
+    def test_copy_keeps_departed_slot_and_changes_only_its_legal_sibling(self):
+        game, source, left, right, land, *_ = self.scene(75180054)
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        copier = self.add(game.engine, "Reverberate", seat="B", zone="hand")
+        fresh = self.add(game.engine, "Grizzly Bears", seat="D", ref="partial-copy-fresh")
+        self.assert_closed(game, bounce)
+        self.assert_closed(game, copier)
+        game.state.players["B"].mana_pool.update({"R": 2, "U": 1})
+        self.checkpoint(game)
+        action = self.action(game, "A", source)
+        modes = ["mode_2", "mode_2_repeat_2"]
+        price = self.option(action, *modes)
+        self.accept(game, "A", {"action_id": action["id"], "cost_option": price["id"], "pay": "auto",
+                                "modes": modes, "targets": [left.ref, right.ref]})
+        original = game.state.stack[-1]
+        pinned = deepcopy(original.context["target_snapshots"][left.ref])
+        self.cast_for(game, "B", bounce, [left.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[left.object_id].zone)
+        self.cast_for(game, "B", copier, [original.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        def answer(ref):
+            return {"action_id": "choose", "targets": [{"retain": 0}, {"ref": ref}]}
+
+        self.reject(game, "C", answer(fresh.ref))
+        self.reject(game, "B", answer(land.ref))
+        self.accept(game, "B", answer(fresh.ref))
+        clone = game.state.stack[-1]
+        self.assertEqual(("spell_copy", modes, [left.ref, fresh.ref]), (clone.kind, clone.modes, clone.targets))
+        self.assertEqual(pinned, clone.context["target_snapshots"][left.ref])
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual("exile", game.state.cards[fresh.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[right.object_id].zone)
+        self.resolve_top(game)
+        self.assertEqual("exile", game.state.cards[right.object_id].zone)
+        self.assertEqual("hand", game.state.cards[left.object_id].zone)
+        self.replay(game, load=True)
+
     def test_copy_preserves_repeat_instances_and_can_change_each_target(self):
         game, source, left, right, *_ = self.scene(75180053)
         copier = self.add(game.engine, "Reverberate", seat="B", zone="hand")
@@ -268,6 +344,9 @@ class PawprintModeTests(InheritedNativeFixture, unittest.TestCase):
         targets = [{"group": group["id"], "ref": ref} for group, ref in
                    zip(groups, (new_left.ref, new_right.ref), strict=True)]
         self.reject(game, "C", {"action_id": "choose", "targets": targets})
+        self.reject(game, "B", {"action_id": "choose", "targets": [
+            {"group": "mode_3_target_1", "ref": new_left.ref}, targets[1],
+        ]})
         self.accept(game, "B", {"action_id": "choose", "targets": targets})
         clone = game.state.stack[-1]
         self.assertEqual(("spell_copy", "B", modes, [new_left.ref, new_right.ref]),

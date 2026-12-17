@@ -5,6 +5,7 @@ from ..station import (
     STATION_CAPABILITY_ID,
     STATION_MECHANIC_ID,
     compile_ordinary_station_ability,
+    StationModifier,
     ordinary_station_handler_descriptor,
 )
 from .activated_costs import activated_ability_cost
@@ -25,6 +26,31 @@ def ordinary_station_keyword_node(
 ) -> OracleNode | None:
     """Lower one source-spanned ordinary printed Station activation."""
 
+    modifier = StationModifier.bind(material_line)
+    if modifier is not None and StationModifier.bind(line) is modifier:
+        # The runtime uses this exact predicate on effective ability text.
+        # Ordinary Station's capability excludes this static effect.
+        residual = append_residual(
+            residuals,
+            kind="unsupported_station_ability",
+            text=line,
+            span=span,
+            reason="Station stat substitution needs independent capability closure",
+            blockers=("reviewed Station characteristic modifier",),
+        )
+        return OracleNode(
+            node_id=node_id,
+            kind="static_ability",
+            text=line,
+            span=span,
+            active_zone="battlefield",
+            event="static",
+            lowerable=False,
+            exact=False,
+            template_id=modifier.value,
+            mechanics=(modifier.value,),
+            residual_ids=(residual,),
+        )
     if mechanics != (STATION_MECHANIC_ID,):
         return None
     spec = compile_ordinary_station_ability(

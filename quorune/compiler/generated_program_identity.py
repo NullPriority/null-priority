@@ -58,6 +58,10 @@ def preserve_face_transform_programs(programs: list[SemanticProgram]) -> list[Se
     return result
 
 
+def enlist_instance_suffix(index: str) -> str:
+    return f":enlist-instance:{index}"
+
+
 def generated_ability_id(
     *,
     kind: str,
@@ -66,6 +70,18 @@ def generated_ability_id(
     static_declaration: bool,
     node_id: str | None = None,
 ) -> str | None:
+    # CR 702.154d. The cost and its reflexive trigger share an occurrence.
+    parts = (node_id or "").split(":")
+    if "enlist-instance" in parts:
+        tail = parts[parts.index("enlist-instance") + 1:]
+        if not tail or not tail[0].isascii() or not tail[0].isdecimal() or tail[0].startswith("0"):
+            return None
+        suffix = enlist_instance_suffix(tail[0])
+        if kind == "keyword_ability" and static_declaration and len(tail) == 1:
+            return f"static:{face_id}:n{line}{suffix}"
+        if kind == "triggered_ability" and tail[1:] == ["enlist-trigger"]:
+            return f"trigger:{face_id}:n{line}{suffix}"
+        return None
     if kind == 'granted_static_ability':
         slot = str(node_id or '').rsplit(':role-static:', 1)
         if len(slot) == 2 and slot[1].isdigit():

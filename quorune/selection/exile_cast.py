@@ -7,7 +7,6 @@ from ..rules.casting.face_queries import prospective_cast_card
 
 import copy
 import hashlib
-import re
 from typing import Any, Mapping, Sequence
 
 from ..cast_timing import type_line_has_card_type
@@ -23,6 +22,7 @@ from ..compiled_madness import compiled_fixed_madness_spec
 from ..errors import GameRuleError, StateInvariantError
 from ..model import CardInstance, StackItem
 from ..replacement.immutable import FrozenMap, thaw_value
+from ..rules.symbol_mana_value import mana_value_of_cost
 from ..rules.casting.model import CastProposalError
 from ..rules.casting.proposal import _aura_spell_target_schema
 from ..rules.linked_exile_copy_cast import LINKED_EXILE_CAST_PRODUCER, require_linked_copy_cast
@@ -61,7 +61,6 @@ _ONE_SHOT_EXILE_CAST_PRODUCERS = frozenset(
         LEGENDARY_HAND_REVEAL_PRODUCER,
     }
 )
-_MANA_SYMBOL_RE = re.compile(r"\{([^{}]+)\}")
 from .fixed_resolving_cast import PUBLIC_COST_OPTION_FIELDS as _PUBLIC_COST_OPTION_FIELDS
 
 
@@ -85,37 +84,6 @@ def _one_shot_log_code(producer: str) -> str:
         LINKED_EXILE_CAST_PRODUCER: "linked.exile.copy.cast.resolve",
         LEGENDARY_HAND_REVEAL_PRODUCER: "legendary.reveal.resolve",
     }.get(producer, "")
-
-
-def mana_value_of_cost(cost: str, *, x_value: int = 0) -> float:
-    """Return the stack mana value of one selected face's mana cost."""
-
-    if type(cost) is not str or type(x_value) is not int or x_value < 0:
-        raise GameRuleError("Mana-value inputs are malformed")
-    symbols = _MANA_SYMBOL_RE.findall(cost.upper())
-    if _MANA_SYMBOL_RE.sub("", cost).strip():
-        raise GameRuleError("Mana value requires a canonical mana cost")
-    result = 0.0
-    for symbol in symbols:
-        if symbol.isdigit():
-            result += int(symbol)
-        elif symbol == "X":
-            result += x_value
-        elif symbol in {"W", "U", "B", "R", "G", "C", "S"}:
-            result += 1
-        elif symbol.startswith("H") and symbol[1:] in {"W", "U", "B", "R", "G"}:
-            result += 0.5
-        elif "/" in symbol:
-            parts = symbol.split("/")
-            if not all(
-                part in {"W", "U", "B", "R", "G", "C", "P", "2"}
-                for part in parts
-            ):
-                raise GameRuleError("Unsupported hybrid mana-value symbol")
-            result += 2 if "2" in parts else 1
-        else:
-            raise GameRuleError("Unsupported mana-value symbol")
-    return result
 
 
 def _identity(card: CardInstance) -> dict[str, Any]:
@@ -379,6 +347,7 @@ class OneShotExileCastChoiceOwnerMixin:
         card: CardInstance,
         maximum_mana_value: float | None,
         required_face: str | None = None,
+        producer: str | None = None,
         instant_or_sorcery_only: bool = False,
     ) -> tuple[dict[str, Any], ...]:
         record = self.card_record(card)
@@ -464,6 +433,10 @@ class OneShotExileCastChoiceOwnerMixin:
                 if public_target_schema is not None:
                     public_option["target_schema"] = public_target_schema
                 result.append(public_option)
+        if producer == SUSPEND_EXILE_CAST_PRODUCER:
+            from ..rules.land_play_permissions import resolving_exile_land_play_options
+
+            result.extend(resolving_exile_land_play_options(self, actor, card))
         return tuple(result)
 
     def _madness_exile_cast_options(
@@ -602,6 +575,7 @@ class OneShotExileCastChoiceOwnerMixin:
         options = self._one_shot_exile_cast_options(
             actor=item.controller,
             card=card,
+            producer=producer,
             maximum_mana_value=maximum_mana_value,
             **({"instant_or_sorcery_only": True} if linked_copy else {}),
         )
@@ -641,7 +615,10 @@ class OneShotExileCastChoiceOwnerMixin:
                     "card": card.ref,
                     "name": self.display_name(card.object_id),
                     "cast_options": [copy.deepcopy(value) for value in options],
-                    "prompt": "Cast this exiled card without paying its mana cost?",
+                    "prompt": (
+                        "Play this exiled card?" if any(row.get("kind") == "land" for row in options)
+                        else "Cast this exiled card without paying its mana cost?"
+                    ),
                     "legal_actions": [
                         {
                             "id": "cast",
@@ -712,16 +689,10 @@ class OneShotExileCastChoiceOwnerMixin:
             "logical_object_id",
             "ref",
             "owner",
-        }:
+        } or any(type(value) is not str or not value.strip() for value in raw.values()):
             raise GameRuleError("Exiled object identity is malformed")
-        card = self.state.cards.get(str(raw.get("object_id") or ""))
-        if (
-            card is None
-            or card.zone != "exile"
-            or card.logical_object_id != str(raw.get("logical_object_id") or "")
-            or card.ref != str(raw.get("ref") or "")
-            or card.owner != str(raw.get("owner") or "")
-        ):
+        card = self.state.cards.get(raw["object_id"])
+        if card is None or card.zone != "exile" or _identity(card) != dict(raw):
             raise GameRuleError("Exiled object identity changed")
         return card
 
@@ -831,6 +802,7 @@ class OneShotExileCastChoiceOwnerMixin:
         options = self._one_shot_exile_cast_options(
             actor=actor,
             card=candidate,
+            producer=producer,
             maximum_mana_value=(
                 float(maximum) if maximum is not None else None
             ),
@@ -875,6 +847,31 @@ class OneShotExileCastChoiceOwnerMixin:
         if len(matches) != 1:
             raise GameRuleError("Select one current exile-cast option")
         selected_option = matches[0]
+        if selected_option.get("kind") == "land":
+            from ..rules.library_selection import LibrarySelectionObjectIdentity
+            from ..semantic_choices.fixed_top_exile import _land_play_intent
+            from ..semantic_choices.model import SemanticChoiceError
+
+            if (producer != SUSPEND_EXILE_CAST_PRODUCER or cleanup_cards
+                    or item.source_object_id != candidate.object_id
+                    or item.context.get("source_logical_object_id") != candidate.logical_object_id
+                    or self.state.stack[-1] is not item):
+                raise GameRuleError("The suspended land no longer matches its trigger")
+            identity = LibrarySelectionObjectIdentity(
+                candidate.object_id, candidate.logical_object_id, candidate.ref,
+            )
+            try:
+                intent = _land_play_intent(actor, item.ref, identity, selected_option, cast_response)
+            except SemanticChoiceError as exc:
+                raise GameRuleError(str(exc)) from exc
+            # Intrinsic triggers bypass the generic resolving-effects loop.
+            item.context["currently_resolving"] = True
+            self._play_land(actor, {}, resolving=intent)
+            self._finish_one_shot_exile_cast_resolution(
+                item=item, producer=producer, cleanup_cards=(),
+                outcome="played_land", candidate_ref=candidate.ref,
+            )
+            return
         before_stack_refs = {candidate_item.ref for candidate_item in self.state.stack}
         cast_response.update(
             {

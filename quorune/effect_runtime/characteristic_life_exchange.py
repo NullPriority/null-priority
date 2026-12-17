@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """Resolve both numeric requests through the existing life and characteristic owners."""
 
+from ..characteristic_read_frames import read_characteristic_fields
 from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
 from ..continuous_effect_state import (
     ContinuousEffectStateError, ResolutionContinuousComponent, ResolutionEffectSource,
@@ -9,6 +10,7 @@ from ..continuous_effect_state import (
 )
 from ..errors import GameRuleError
 from ..life_state import LifeChange
+from ..object_query import exact_numeric_characteristic
 from ..replacement.immutable import thaw_value
 from ..rules.characteristic_life_exchange import (
     CHARACTERISTIC_LIFE_EXCHANGE_OPERATION, CharacteristicLifeExchangeSpec,
@@ -59,10 +61,16 @@ def _resolve_exchange(host, effect, *, actor):
         return None
     if card.ref != effect["source"] or card.ref != source.card_ref:
         raise GameRuleError("The exchange source changed")
-    types, _, _ = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))
+    # Check the type and number in one current view. An unrepresented
+    # creature stat must never become a request for zero life.
+    data = read_characteristic_fields(host, card, ("type_line", spec.characteristic))
+    types, _, _ = host._type_parts(str(data.get("type_line") or ""))
     if "creature" not in types:
         return None
-    return source, card, player, spec
+    value = exact_numeric_characteristic(card, data, spec.characteristic)
+    if value is None:
+        raise GameRuleError(f"The exchange requires an exact {spec.characteristic}")
+    return source, card, player, spec, value
 
 
 def apply_characteristic_life_exchange(host, effect, *, actor, operation, reason):
@@ -71,12 +79,11 @@ def apply_characteristic_life_exchange(host, effect, *, actor, operation, reason
     resolved = _resolve_exchange(host, effect, actor=actor)
     if resolved is None:
         return None
-    source, card, player, spec = resolved
+    source, card, player, spec, value = resolved
     permissions = collect_life_gain_permissions(host)
     plan = plan_characteristic_life_exchange(
-        life_total=host.state.players[player].life,
-        effective_characteristic=host._numeric_stat(card.object_id, spec.characteristic),
-        can_gain_life=permissions.allows_gain(player), can_lose_life=permissions.allows_loss(player),
+        player=player, life_total=host.state.players[player].life,
+        effective_characteristic=value, permissions=permissions,
     )
     if plan is None:
         return None
@@ -84,6 +91,10 @@ def apply_characteristic_life_exchange(host, effect, *, actor, operation, reason
         host, (LifeChange(player, plan.life_delta),),
         effect=effect, actor=actor, reason=reason,
     )
+    # A life batch may suppress a denied change. Never install a 7b effect
+    # if preparation and exchange planning saw different permissions.
+    if prepared.gain_permissions != permissions:
+        raise GameRuleError("Life permissions changed during exchange preparation")
     component = ResolutionContinuousComponent(
         Layer.POWER_TOUGHNESS, "7b",
         (ContinuousOperation("set_" + spec.characteristic, plan.new_base_characteristic),),

@@ -91,19 +91,138 @@ def copiable_oracle_id(card: Any, characteristics: Mapping[str, Any] | None = No
     return card.oracle_id
 
 
+def validate_copy_scope(values, raw_scope):
+    """Check every captured layer before it can grant acquired replacements."""
+    from .replacement.immutable import immutable_fingerprint
+    from .copy_value_types import validate_copy_fields
+
+    validate_copy_fields(values)
+    if raw_scope is not None:
+        from .replacement.face_status_copy import ScopedCopyValues
+
+        history = ScopedCopyValues.from_dict(raw_scope)
+        if not history.ordered or immutable_fingerprint(history.effective.values) != immutable_fingerprint(
+                values):
+            raise ValueError("Scoped copy does not grant the selected form")
+        # Expiration can expose a superseded layer, including its inactive face.
+        for layer in (history.baseline, *(state for _, state in history.ordered)):
+            if layer.values is not None:
+                validate_copy_fields(layer.values)
+
+
+def finalized_copy_event(event, effects, journal):
+    """CR 707.9e. Drop only counter trees authored by superseded choices."""
+    if not journal:
+        return event
+    from .replacement.operations import SetField, CreateAffectedObjectCounter, GraveyardCopyEntryOperation
+
+    candidates = {effect.effect_id: effect for effect in effects
+                  if any(isinstance(op, GraveyardCopyEntryOperation) or (isinstance(op, SetField) and op.field == "entry_copy")
+                         for op in effect.operations)}
+    # A decline leaves the previous form intact. Counter replacements have
+    # child paths and cannot designate the winning copy.
+    accepted = [candidates[row.effect_id] for row in journal
+                if row.event_id == event.event_id and not row.path and row.effect_id in candidates]
+    if not accepted:
+        return event
+    from .replacement.face_status_copy import ENTRY_COPY_HISTORY_FIELD
+
+    from .replacement.immutable import immutable_fingerprint
+
+    # A later choice is available only through the preceding selected form.
+    # A graveyard operation computes its form dynamically, so resume checking
+    # at the next explicit SetField. Declines never advance the form.
+    prior = None
+    seen = set()
+    occurrences = set()
+    for choice in accepted:
+        occurrence = choice.occurrence_id
+        if occurrence is not None and occurrence in occurrences:
+            raise ValueError("Copy ability occurrence was already consumed")
+        occurrences.add(occurrence)
+        fields = {}
+        for op in choice.operations:
+            if isinstance(op, SetField) and op.field in ("entry_copy", "entry_copy_form", "entry_copy_source", ENTRY_COPY_HISTORY_FIELD):
+                if op.field in fields:
+                    raise ValueError("Ambiguous copy operation")
+                fields[op.field] = op.value
+        if "entry_copy" in fields:
+            validate_copy_scope(fields["entry_copy"], fields.get(ENTRY_COPY_HISTORY_FIELD))
+        if choice.effect_id in seen:
+            raise ValueError("Duplicate accepted copy choice")
+        seen.add(choice.effect_id)
+        guards = getattr(choice, "conditions", {})
+        if "object_ref" in guards and guards["object_ref"].get("eq") != event.payload.get("object_ref"):
+            raise ValueError("Copy choice belongs to another incarnation")
+        if prior is not None and "entry_copy_form" in guards and guards["entry_copy_form"].get("eq") != prior:
+            raise ValueError("Copy choice does not follow the selected form")
+        prior = fields.get("entry_copy_form")
+
+    final = accepted[-1]
+    if event.payload.get(ENTRY_COPY_HISTORY_FIELD) is not None and not any(
+            isinstance(op, SetField) and op.field == ENTRY_COPY_HISTORY_FIELD for op in final.operations):
+        raise ValueError("Final copy choice did not grant a scoped history")
+    for op in final.operations:
+        if isinstance(op, SetField) and op.field in ("entry_copy", "entry_copy_form", "entry_copy_source", ENTRY_COPY_HISTORY_FIELD):
+            if immutable_fingerprint(event.payload.get(op.field)) != immutable_fingerprint(op.value):
+                raise ValueError("Retained entry disagrees with its final copy choice")
+    superseded = {op.source_ref for effect in accepted[:-1] for op in effect.operations
+                  if isinstance(op, CreateAffectedObjectCounter)
+                  and op.source_ref == effect.occurrence_id and op.source_ref != final.occurrence_id}
+    if not superseded:
+        return event
+    children = tuple(child for child in event.children
+                     if not (child.kind == "counter.place"
+                             and child.payload.get("source") in superseded))
+    return replace(event, children=children) if len(children) != len(event.children) else event
+
+
 def copied_entry_preview(card: Any, prepared: Any):
     values = prepared.event.payload.get('entry_copy')
     if values is None:
         return None
-    if not isinstance(values, Mapping) or COPIABLE_ORACLE_FIELD not in values:
-        raise ValueError('Prepared copy entry requires retained copiable values')
+    from copy import deepcopy
+    from .replacement.face_status_copy import ENTRY_COPY_HISTORY_FIELD
+    if "object_ref" in prepared.event.payload and prepared.event.payload["object_ref"] != card.ref:
+        raise ValueError("Copied entry preview references another incarnation")
+    _check_copy_incarnation(prepared.event, getattr(card, "logical_object_id", None))
+    validate_copy_scope(values, prepared.event.payload.get(ENTRY_COPY_HISTORY_FIELD))
+    if hasattr(prepared, "object_id") or hasattr(prepared, "logical_object_id"):
+        if (getattr(prepared, "object_id", None) != card.object_id
+                or getattr(prepared, "logical_object_id", None) != card.logical_object_id):
+            raise ValueError("Copied entry requires its original entrant incarnation")
+    # A prospective attachment or protector choice must not mutate the live
+    # entrant or read the previous incarnation's as-enters selections.
+    tapped = prepared.event.payload.get("tapped", False)
+    return deepcopy(entry_copy_view(card, values, tapped=tapped))
+
+
+def _check_copy_incarnation(event, logical_id):
+    if event.payload.get("logical_object_id", logical_id) != logical_id:
+        raise ValueError("Copied entry event references another incarnation")
+
+
+def entry_copy_view(card, values, *, tapped=False):
+    """Use the same fresh physical status for acquired producers and final choices."""
+    from .copy_value_types import fresh_copy_annotations
+
+    annotations = fresh_copy_annotations(card, values)
+    if type(tapped) is not bool:
+        raise ValueError("Expected boolean copied entry tap status")
+    from dataclasses import fields
+
+    # Some prospective views carry only identity and characteristic fields.
     from .shared_type_doors import SharedTypeDoors, copied_room_door_ids
-    preview = replace(card, annotations={**card.annotations, 'copy_overrides':dict(values)},
-        active_face=values.get(COPIABLE_FACE_FIELD))
-    copied_doors = copied_room_door_ids(values)
-    if copied_doors is not None:
-        preview.shared_type_doors = SharedTypeDoors(copied_doors, printed=False)
-    return preview
+
+    doors = copied_room_door_ids(values)
+    status = dict(shared_type_doors=SharedTypeDoors(doors, printed=False) if doors else None,
+                  temporary_keywords=[], goaded_by=[], regeneration_shields=0, suspected_at=None,
+                  monstrous_value=None, renowned=False, harnessed=False, class_level=None,
+                  attached_to=None, transform_count=0, source_continuity=None,
+                  tapped=tapped, face_down=False, phased_out=False, phasing_record=None,
+                  counters={}, keyword_counter_timestamps={}, marked_damage=0, deathtouch_damage=False)
+    return replace(card, annotations=annotations, active_face=values.get(COPIABLE_FACE_FIELD),
+                   **{f.name: status[f.name] for f in fields(card) if f.name in status})
 
 
 def serialize_prepared_copy_entry(prepared):
@@ -115,6 +234,11 @@ def serialize_prepared_copy_entry(prepared):
     for name in sorted(linked_fields):
         plans=getattr(prepared,name)
         if plans:result[name]=[serialize_prepared_copy_entry(v) for v in plans]
+    if prepared.entry_land_discard is not None:
+        result['entry_land_discard'] = serialize_prepared_copy_entry(prepared.entry_land_discard)
+    if prepared.entry_admission is not None:
+        from dataclasses import asdict
+        result['entry_admission'] = asdict(prepared.entry_admission)
     result['transition_kind'] = prepared.transition_kind.value
     result['event'] = prepared.event.to_dict()
     for field in ('effects', 'counter_events', 'keyword_grants', 'journal'):
@@ -137,13 +261,46 @@ def restore_prepared_copy_entry(value, *, revision):
         if type(data[name]) is not list or not data[name]:
             raise ValueError('Retained entry-cost moves require a nonempty array')
         data[name]=tuple(restore_prepared_copy_entry(v,revision=revision) for v in data[name])
+    if data['entry_land_discard'] is not None:
+        data['entry_land_discard'] = restore_prepared_copy_entry(data['entry_land_discard'], revision=revision)
+    if data['entry_admission'] is not None:
+        from .semantic_runtime.entry_admission import BattlefieldEntryAdmission
+        from .continuous_effect_model import ContinuousObjectIdentity
+        admission = data['entry_admission']
+        if (not isinstance(admission, Mapping)
+                or set(admission) != {f.name for f in fields(BattlefieldEntryAdmission)}
+                or not isinstance(admission['subject'], Mapping)
+                or set(admission['subject']) != {f.name for f in fields(ContinuousObjectIdentity)}):
+            raise ValueError('Malformed copied entry admission')
+        data['entry_admission'] = BattlefieldEntryAdmission(**{
+            **admission, 'subject': ContinuousObjectIdentity(**admission['subject']),
+        })
     data['state_revision'] = revision  # Choices advance revision without moving this object.
     data['transition_kind'] = ZoneTransitionKind(data['transition_kind'])
     data['event'] = ReplaceableEvent.from_dict(data['event'])
+    if data['event'].payload.get('entry_copy') is not None:
+        from .copy_value_types import CopySnapshot
+        event = data['event']
+        from .replacement.face_status_copy import ENTRY_COPY_HISTORY_FIELD
+        _check_copy_incarnation(event, data['logical_object_id'])
+        CopySnapshot(event.payload['entry_copy'])
+        validate_copy_scope(event.payload['entry_copy'], event.payload.get(ENTRY_COPY_HISTORY_FIELD))
+        if data['entry_tapped'] is not event.payload.get('tapped', False):
+            raise ValueError("Retained copied entry disagrees with its tap status")
+    from .rules.entry_land_discard import paid_selection
+    if paid_selection(data['event']) is not None and data['entry_land_discard'] is None:
+        raise ValueError('Retained copied entry lost its selected discard')
     data['effects'] = tuple(ReplacementEffect.from_dict(x) for x in data['effects'])
     data['counter_events'] = tuple(ReplaceableEvent.from_dict(x) for x in data['counter_events'])
     data['keyword_grants'] = tuple(EntryKeywordGrant(**x) for x in data['keyword_grants'])
     data['journal'] = tuple(ReplacementSelection.from_dict(x) for x in data['journal'])
+    if finalized_copy_event(data["event"], data["effects"], data["journal"]) is not data["event"]:
+        raise ValueError("Retained copied entry has superseded counters")
+    if data["event"].payload.get("entry_copy") is not None:
+        from .semantic_runtime.zone_preparation_results import zone_counter_events
+
+        if data["counter_events"] != zone_counter_events(data["event"]):
+            raise ValueError("Retained counter list differs from the final copied entry")
     return PreparedZoneChange(**data)
 
 

@@ -1,10 +1,100 @@
 """One ability-pair may return its exiled creature or exile an optional target."""
-from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import Enum
 from hashlib import sha256
 from _quorune_rules_native import native_borg_assimilation_text
 from ..replacement.immutable import FrozenMap
 from ..rules.event_subscriptions import FixedEventSubscription,fixed_event_subscription_condition
 from ..linked_exile_return_model import LINKED_ABILITY_BINDING_PREFIX,validate_linked_ability_binding
+from ..continuous_effect_model import ContinuousObjectIdentity
+from ..external_entry_state_model import PERMANENT_CARD_TYPES
+
+
+class AssimilationSubject(Enum):
+    """CR 701.72b and the narrower printed constraint are separate decisions."""
+
+    PERMANENT_CARD = ()
+    CUBE_CREATURE = ('creature',)
+
+    @classmethod
+    def for_operation(cls, operation):
+        # Only the Cube operation has a trusted printed producer. Never take
+        # an unrestricted subject from a submitted choice or replay payload.
+        if operation != OPERATION:
+            raise ValueError("Unknown assimilation operation")
+        return CUBE_SUBJECT
+
+    def accepts(self, types):
+        return bool(PERMANENT_CARD_TYPES.intersection(types)) and all(t in types for t in self.value)
+
+
+# The printed constraint is fixed by the compiler, never by a choice payload.
+CUBE_SUBJECT = AssimilationSubject.CUBE_CREATURE
+_ASSIMILATION_LINK = 'assimilation_link_v1'
+
+
+def incarnation_counter(object_id, logical_id):
+    """Recover the zone-change counter from a canonical CardInstance.logical_object_id."""
+    if type(object_id) is not str or not object_id or type(logical_id) is not str:
+        raise ValueError('Assimilation requires physical and logical object IDs')
+    prefix = object_id + '@'
+    suffix = logical_id.removeprefix(prefix)
+    if (not logical_id.startswith(prefix) or not suffix.isascii() or not suffix.isdecimal()
+            or len(suffix) > 1 and suffix.startswith('0')):
+        raise ValueError('Assimilation requires an exact source or exile incarnation')
+    return int(suffix)
+
+
+@dataclass(frozen=True, slots=True)
+class AssimilationLink:
+    """CR 701.72c. Neither control nor subsequent card type changes break a link."""
+
+    source: ContinuousObjectIdentity
+    ability_pair: str
+
+    def __post_init__(self):
+        if not isinstance(self.source, ContinuousObjectIdentity):
+            raise ValueError('Assimilation needs an original source incarnation')
+        validate_linked_ability_binding(self.ability_pair)
+        incarnation_counter(self.source.object_id, self.source.logical_object_id)
+
+    def eligible_exile(self, host, subject: AssimilationSubject):
+        """Share live eligibility between target binding and the final replacement-aware move."""
+        from ..linked_ability_exile_state import current_linked_ability_exile
+
+        if not isinstance(subject, AssimilationSubject):
+            raise ValueError('Unknown assimilation subject restriction')
+        linked = current_linked_ability_exile(host, source=self.source, ability_pair=self.ability_pair)
+        for identity in linked:
+            card = host.state.cards[identity.object_id]
+            if card.face_down:
+                continue
+            types, _, _ = host._type_parts(str(host._effective_card_data(card).get('type_line') or ''))
+            if subject.accepts(types):
+                yield identity
+
+    def _receipt(self, card):
+        return {
+            'source': self.source.to_dict(),
+            'ability_pair': self.ability_pair,
+            'permanent': ContinuousObjectIdentity(card.object_id, card.logical_object_id).to_dict(),
+        }
+
+    def current(self, state):
+        """The source may have left while its own triggered ability was resolving."""
+        matches = (
+            card for object_id, card in state.cards.items()
+            if card.object_id == object_id and card.zone == 'battlefield' and not card.phased_out
+            and _ASSIMILATION_LINK in card.annotations
+            and card.annotations[_ASSIMILATION_LINK] == self._receipt(card)
+        )
+        return tuple(sorted(matches, key=lambda card: (card.ref, card.object_id)))
+
+    def _record(self, moved):
+        if moved.zone == 'battlefield':
+            moved.annotations[_ASSIMILATION_LINK] = self._receipt(moved)
+
+
 CAPABILITY='zone.linked_assimilation.creature_entry'
 OPERATION='linked_borg_assimilation'
 TEMPLATE='linked-borg-assimilation-v1'
@@ -31,24 +121,24 @@ def runtime_dependencies(program):
         or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
         or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage or program.provenance.get('template_id')!=TEMPLATE):
         raise ValueError('Assimilation requires its one original entry-or-attack triggered ability')
-    if FrozenMap(program.effects[0])!=FrozenMap(effect(program.effects[0].get('binding_id'))):raise ValueError('Assimilation pair changed')
+    instruction = program.effects[0]
+    if (type(instruction.get('schema_version')) is not int
+            or FrozenMap(instruction) != FrozenMap(effect(instruction.get('binding_id')))):
+        raise ValueError('Assimilation pair or schema changed')
     return DEPENDENCIES
 
 def bind(host,item,raw):
-    from ..continuous_effect_model import ContinuousObjectIdentity
-    from ..linked_ability_exile_state import current_linked_ability_exile
     program=host.semantics.get(item.semantic_key) if item.semantic_key else None
     if (item.kind!='triggered_ability' or item.context.get('currently_resolving') is not True or program is None
         or not host.semantic_program_is_current_trusted(program) or not runtime_dependencies(program)
         or FrozenMap(raw)!=FrozenMap(program.effects[0]) or item.context.get('targets_revalidated') is not True):
         raise ValueError('Assimilation lost its original resolving ability')
     source=ContinuousObjectIdentity(item.source_object_id,item.context.get('source_logical_object_id'))
-    linked=current_linked_ability_exile(host,source=source,ability_pair=raw['binding_id'])
-    eligible=[]
-    for identity in linked:
-        card=host.state.cards[identity.object_id]
-        types,_,_=host._type_parts(str(host._effective_card_data(card).get('type_line') or ''))
-        if 'creature' in types:eligible.append(identity.to_dict())
+    link = AssimilationLink(source, raw['binding_id'])
+    if type(raw.get('schema_version')) is not int:
+        raise ValueError('Assimilation requires an integer instruction version')
+    subject = AssimilationSubject.for_operation(raw['op'])
+    eligible = [identity.to_dict() for identity in link.eligible_exile(host, subject)]
     return {**raw,'player':item.controller,'cards':[ref for ref in item.targets if ref is not None],
             '_source':source.to_dict(),'_eligible':eligible,'_parent':item.ref}
 
@@ -60,15 +150,17 @@ def is_closed(program):
 
 def commit_assimilation_return(host, card, intent, replacement_selections):
     from ..errors import GameRuleError
-    from ..linked_ability_exile_state import current_linked_ability_exile
     from ..semantic_runtime.zone_replacements import prepare_zone_change_replacement
     from ..rules.borg_entry_setting import BorgEntrySetting
     from ..zone_transition_model import prepare_move_entry_characteristics
     from ..zone_transitions import ZoneTransitionOwner
 
-    linked = current_linked_ability_exile(host, source=intent.linked_source, ability_pair=intent.linked_pair)
-    if not any(identity.object_id == card.object_id and identity.logical_object_id == card.logical_object_id
-               for identity in linked):
+    link_version = getattr(host.state, 'assimilation_link_version', 1)
+    if link_version is not None and (type(link_version) is not int or link_version != 1):
+        raise GameRuleError('Unknown assimilation link version')
+    link = intent.link
+    if (card.ref != intent.object_ref or card.zone_change_counter != intent.expected_zone_change_counter
+            or not any(identity.matches_exiled_card(card) for identity in link.eligible_exile(host, intent.subject))):
         return ""
     setting = BorgEntrySetting(intent.entry_source_ref)
     characteristics, _ = prepare_move_entry_characteristics(
@@ -84,4 +176,6 @@ def commit_assimilation_return(host, card, intent, replacement_selections):
         reason=intent.reason, semantic_events=True, putting_player=intent.actor,
         transition_kind=intent.transition_kind, prepared_replacement=prepared, resolution_entry_enchantment=setting,
     )
+    if link_version == 1:
+        link._record(moved)
     return moved.ref if moved.zone == "battlefield" else ""

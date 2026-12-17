@@ -17,7 +17,7 @@ from ..shared_type_doors import (
 def capture_room_copy_faces(host: Any, card: Any, record: Any) -> list[dict[str, Any]]:
     if (not shared_type_doors_enabled(host.state) or card.face_down
             or card.annotations.get("copy_overrides") is not None
-            or card.zone not in {"stack", "battlefield"}):
+            or card.annotations.get("token_characteristics") is not None):
         return []
     printed = printed_shared_type_faces(record)
     if not printed:
@@ -29,14 +29,23 @@ def capture_room_copy_faces(host: Any, card: Any, record: Any) -> list[dict[str,
     for identity in identities:
         designations = SharedTypeDoors(identities, (identity,)) if card.zone == "battlefield" else None
         view = replace(card, active_face=identity, shared_type_doors=designations)
+        if card.zone not in {"battlefield", "stack"}:
+            # Compile each partition on an isolated selected spell view.
+            # The actual copy retains both choices until its cast is bound.
+            view = replace(view, zone="stack")
         values = host._compiled_base_characteristics(view, record)
         result.append(CopiableTokenFace(identity, shared_type_copy_display_values(values)).to_dict())
+    _copy_faces({SHARED_TYPE_COPY_FIELD: result})
     return result
 
 
 def _copy_faces(values: Mapping[str, Any]) -> tuple[CopiableTokenFace, CopiableTokenFace]:
-    copied_room_door_ids(values)
+    identities = copied_room_door_ids(values)
+    if identities is None:
+        raise ValueError("Expected both copied door definitions")
     first, second = (CopiableTokenFace.from_dict(face) for face in values[SHARED_TYPE_COPY_FIELD])
+    if (first.values["name"], second.values["name"]) != identities:
+        raise ValueError("Copied door characteristics must match their door identities")
     if first.type_line != second.type_line:
         raise ValueError("Copied split doors must share one type line")
     return first, second
@@ -73,17 +82,31 @@ def room_copy_characteristics(card: Any, values: Mapping[str, Any]) -> dict[str,
     if SHARED_TYPE_COPY_FIELD not in values:
         return dict(values)
     faces = _copy_faces(values)
-    doors = current_shared_type_doors(card)
-    active = doors.unlocked if doors is not None else (card.active_face,)
+    identities = (faces[0].name, faces[1].name)
+    if card.zone == "battlefield":
+        # Entry previews can project supplied definitions before copy_overrides
+        # is installed. Only the recipient's positional designations carry over.
+        doors: SharedTypeDoors | None = getattr(card, "shared_type_doors", None)
+        active = doors.rebind(identities).unlocked if doors is not None else ()
+    elif card.zone == "stack":
+        if card.active_face not in identities:
+            raise ValueError("A copied Room spell requires one represented half")
+        active = (card.active_face,)
+    else:
+        # Designations only mask battlefield characteristics. A copy still
+        # awaiting a cast retains both halves, even after a prior selection.
+        active = identities
     selected = tuple(face.characteristics() for face in faces if face.name in active)
-    result = _combine_face_values(selected, faces[0].type_line)
+    result = combine_room_faces(selected, faces[0].type_line)
     from ..token_copy_recipes import apply_copy_exception
     for exception in _copy_exceptions(values):
         result = apply_copy_exception(result, exception)
-    return {**dict(values), **result}
+    # The evaluated view may be reused for a subsequent copy. Never alias
+    # the retained door definitions or exception list into that mutable view.
+    return {**deepcopy(dict(values)), **result}
 
 
-def _combine_face_values(selected: tuple[Mapping[str, Any], ...], type_line: str) -> dict[str, Any]:
+def combine_room_faces(selected: tuple[Mapping[str, Any], ...], type_line: str) -> dict[str, Any]:
     fields = {
         "name": " // ".join(face["name"] for face in selected),
         "mana_cost": " // ".join(face["mana_cost"] for face in selected),
@@ -93,7 +116,9 @@ def _combine_face_values(selected: tuple[Mapping[str, Any], ...], type_line: str
         "oracle_text": "", "executable_oracle_text": "",
         "power": None, "toughness": None, "loyalty": None, "defense": None,
     }
-    for key in ("colors", "keywords", "produced_mana"):
+    colors = {color for face in selected for color in face.get("colors", ())}
+    fields["colors"] = [color for color in "WUBRG" if color in colors]
+    for key in ("keywords", "produced_mana"):
         fields[key] = list(dict.fromkeys(value for face in selected for value in face.get(key, ())))
     for key in ("ability_fragments", "activated_abilities"):
         fields[key] = [deepcopy(value) for face in selected for value in face.get(key, ())]

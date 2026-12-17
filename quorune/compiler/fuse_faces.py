@@ -9,7 +9,8 @@ from .static_runtime_nodes import runtime_handler_node
 
 
 def compile_fuse_faces(record, faces, *, material_line_for, capability_registry, capability_profile):
-    if record.layout != 'split' or len(record.faces) != 2 or len(faces) != 2:
+    from ..rules.fuse import split_face_names
+    if split_face_names(record) is None or len(faces) != 2:
         return faces
     fuse_nodes = [tuple(n for n in face.nodes if material_line_for(n.text).strip() == 'Fuse') for face in faces]
     if any(len(nodes) != 1 for nodes in fuse_nodes):
@@ -26,7 +27,7 @@ def compile_fuse_faces(record, faces, *, material_line_for, capability_registry,
     try:
         from ..rules.face_characteristic_values import printed_face_colors
         spec = FuseSpec(*(FuseHalf(face.face_id, str(raw['name']), str(raw['mana_cost']),
-            str(raw['type_line']), tuple(printed_face_colors(raw)))
+            str(raw['type_line']), tuple(printed_face_colors(raw, fixed_spell=True)))
             for face, raw in zip(faces, record.faces, strict=True)))
     except (KeyError, TypeError, ValueError):
         return faces

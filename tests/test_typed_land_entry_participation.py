@@ -366,6 +366,38 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
         )
         self.assertTrue(duel_bond.tapped)
 
+    def test_two_simultaneous_shock_lands_reserve_one_combined_price(self):
+        from quorune.zone_transitions import ZoneTransitionOwner
+        from quorune.land_entry_coordination import preflight_batched_entry_life_payments
+
+        session = self.session(6140122)
+        engine = session.engine
+        ids = [self.add_card(engine, seat="A", name="Steam Vents", ref=ref).object_id
+               for ref in ("L11", "L12")]
+
+        def enter():
+            ZoneTransitionOwner(engine).move_cards_simultaneously(
+                [(oid, "battlefield") for oid in ids], reason="simultaneous entry",
+                destination_controllers=dict.fromkeys(ids, "A"),
+                entry_pay_life=dict.fromkeys(ids, True),
+            )
+
+        engine.state.players["A"].life = 3
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaisesRegex(GameRuleError, "no prepared entry"):
+            preflight_batched_entry_life_payments(engine, {}, dict.fromkeys(ids, True))
+        with self.assertRaisesRegex(GameRuleError, "Cannot pay more life"):
+            enter()
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertTrue(all(engine.state.cards[oid].zone == "hand" for oid in ids))
+        engine.state.players["A"].life = 5
+        enter()
+        self.assertEqual(1, engine.state.players["A"].life)
+        for oid in ids:
+            self.assertEqual("battlefield", engine.state.cards[oid].zone)
+            self.assertFalse(engine.state.cards[oid].tapped)
+
+
     def test_shock_land_payment_is_prepared_before_zone_mutation(self):
         session = self.session(6140124)
         engine = session.engine

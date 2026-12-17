@@ -7,7 +7,7 @@ from typing import Any, Mapping, Sequence
 
 from .characteristic_fragments import CharacteristicQuantityReduction
 from .object_query import ObjectQueryResult
-from .mana_symbol_counts import colored_mana_symbol_count
+from .mana_symbol_counts import colored_mana_symbol_count, valid_symbol_references
 from .counter_snapshot import permanent_counter_snapshot, permanent_counter_total
 from .rules.distinct_public_names import distinct_public_name_count
 
@@ -35,9 +35,13 @@ def reduce_public_quantity(
             raise ValueError("Named public counter totals require a represented counter")
         return sum(permanent_counter_snapshot(row.counters).get(counter_name, 0) for row, _data, _kind in rows)
     if reduction in {CharacteristicQuantityReduction.COLORED_MANA_SYMBOLS,CharacteristicQuantityReduction.DEVOTION}:
+        if not valid_symbol_references(
+            mana_colors, devotion=reduction is CharacteristicQuantityReduction.DEVOTION
+        ):
+            raise ValueError("Invalid public mana symbol references")
         count = 0
         for _row, data, _kind in rows:
-            if "mana_cost" not in data or (data["mana_cost"] is not None and type(data["mana_cost"]) is not str):
+            if "mana_cost" not in data:
                 raise ValueError("A matched mana cost is unavailable")
             count += colored_mana_symbol_count(data['mana_cost'],mana_colors)
         return count

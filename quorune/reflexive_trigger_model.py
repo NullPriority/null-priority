@@ -173,6 +173,12 @@ class QueueReflexiveTriggerIntent:
     paid_creature: ReflexivePaidCreatureSnapshot | None = None
     paid_energy: int | None = None
     paid_mana: int | None = None
+    payment_receipts: tuple[str, ...] | None = None
+
+    @staticmethod
+    def entrant_receipts(stack_ref):
+        # The admitted entrant program offers exactly one payment per frame.
+        return (f"{stack_ref}/entrant-x",)
 
     def __post_init__(self):
         if any(type(value) is not str or not value for value in (self.controller, self.parent_stack_ref)):
@@ -190,6 +196,11 @@ class QueueReflexiveTriggerIntent:
         if (entrant != (self.paid_mana is not None)
                 or entrant and (self.paid_creature is not None or type(self.paid_mana) is not int or self.paid_mana < 0)):
             raise ValueError('Reflexive entrant consequence requires its paid mana value')
+        if self.payment_receipts is not None and (
+            not entrant or type(self.payment_receipts) is not tuple
+            or self.payment_receipts != self.entrant_receipts(self.parent_stack_ref)
+        ):
+            raise ValueError("Reflexive receipts disagree with the payment frame")
 
 
 @dataclass(frozen=True, slots=True)

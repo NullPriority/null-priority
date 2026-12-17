@@ -39,7 +39,7 @@ from .ability_fragments import (
     static_component_keys_from_canonical,
 )
 from .ability_fragment_host import AbilityFragmentHostMixin
-from .characteristic_evaluation import evaluate_card_characteristics
+from .characteristic_evaluation import LiveCharacteristics, evaluate_card_characteristics
 from .abilities import activation_wire, compiled_activation_models
 from .compiled_ability_fragments import stock_static_catalog_is_empty
 from .continuous_effects import (
@@ -211,17 +211,64 @@ def _carries_query_power_toughness_definition(
 ) -> bool:
     """Detect the all-zone fragment without forcing every zone object layered."""
 
-    raw_fragments = [
-        *base.get("ability_fragments", ()),
-        *dict(card.annotations.get("copy_overrides") or {}).get(
-            "ability_fragments", ()
-        ),
-    ]
+    from .characteristic_evaluation import _annotation_terms, _definition_fragments
+    from .characteristic_fragments import QueryPowerToughnessDefinitionSpec
+
+    overrides, _, _ = _annotation_terms(card)
     return any(
-        isinstance(fragment, Mapping)
-        and fragment.get("kind") == "query_power_toughness_definition"
-        for fragment in raw_fragments
+        isinstance(fragment, QueryPowerToughnessDefinitionSpec)
+        for fragment in _definition_fragments(base, overrides)
     )
+
+
+def text_definition_effects(card, state, effects, context, *, ignore_face_down):
+    """Rebuild intrinsic type and color definitions from the visible layer-three face."""
+    from . import characteristic_evaluation as rules
+    from .continuous_effects import evaluate_continuous_effects
+
+    transfers = {effect.effect_id for effect in effects if effect.layer == Layer.TEXT
+                 and any(op.op == "transfer_text" for op in effect.operations)}
+    if not transfers:
+        return effects
+    # Use the same applicability, ordering and two-object visibility checks
+    # as the final pass. Layer-six grants have no input to this projection.
+    early = evaluate_continuous_effects(
+        copy.deepcopy(state), [effect for effect in effects if effect.layer <= Layer.TEXT],
+        context={key: value for key, value in context.items() if key != "type_order"},
+    )
+    if transfers.isdisjoint(early.applied_effects):
+        return effects
+    fragments = canonical_ability_fragments(early.characteristics["ability_fragments"])
+    rebuilt = rules._object_continuous_effects(
+        card, {}, (), (),
+        has_all_creature_types_definition=rules.defines_all_creature_types(fragments),
+        has_all_nonbasic_land_types_definition=any(
+            isinstance(fragment, rules.AllNonbasicLandTypesDefinitionSpec) for fragment in fragments
+        ),
+        has_colorless_definition=any(
+            isinstance(fragment, rules.ColorlessCharacteristicDefinitionSpec) for fragment in fragments
+        ),
+        has_all_colors_definition=rules._has_all_colors_definition(fragments),
+        fixed_creature_subtypes=rules._fixed_creature_subtypes(fragments),
+        ignore_face_down=ignore_face_down,
+    )
+
+    def intrinsic(effect):
+        return (effect.source_id == card.object_id and effect.characteristic_defining
+                and effect.layer in (Layer.TYPE, Layer.COLOR)
+                and effect.duration == ContinuousEffectDuration.ZONE_OBJECT)
+
+    return [*[effect for effect in rebuilt if intrinsic(effect)],
+            *[effect for effect in effects if not intrinsic(effect)]]
+
+
+def _catalog_for_names(host, effects):
+    from .continuous_effects import OracleNameIndex
+
+    if any(effect.layer is Layer.TEXT and op.op == "add_oracle_names"
+           for effect in effects for op in effect.operations):
+        return OracleNameIndex.from_catalog(getattr(host, "card_db", None))
+    return None
 
 
 class CharacteristicEvaluationHostMixin:
@@ -289,6 +336,8 @@ class CharacteristicEvaluationHostMixin:
                 local = active_resolution_effects(self.state, member)
                 views.append(battlefield_type_dependency_view(
                     member, data, runtime_effects=(*local, *shared),
+                    text_subject_reader=self._visible_text_subjects,
+                    oracle_name_index=_catalog_for_names(self, (*local, *shared)),
                     ignore_face_down=(member is card and ignore_face_down),
                     linked_exile_resolver=self._resolve_linked_exile_characteristics,
                     dependency_order_version=getattr(self.state, 'continuous_dependency_order_version', None),
@@ -296,6 +345,42 @@ class CharacteristicEvaluationHostMixin:
             return battlefield_type_effect_order(views)
 
         return memoized_characteristic_read(self, key, prepare, identity=card if prospective else None)
+
+    def _visible_text_subjects(self, mode, recipient, donor):
+        """Resolve both identities before reading either public pre-text face."""
+        from .continuous_effect_model import TextTransfer
+        from .characteristic_evaluation import _base_characteristic_state, _card_characteristic_query_context
+        from .continuous_effects import VisibleTextSubjects
+
+        cards = {}
+        for key, is_donor in ((recipient, False), (donor, True)):
+            card = self.state.cards.get(key.object_id)
+            zones = ("battlefield", "graveyard") if (
+                is_donor and mode is TextTransfer.FULL_TEXT
+            ) else ("battlefield",)
+            if (card is None or card.logical_object_id != key.logical_object_id
+                    or card.zone not in zones or card.face_down or card.phased_out):
+                return VisibleTextSubjects({}, {})
+            cards[key] = card
+        def public_context(card):
+            # Reading through color here would enter the transfer again.
+            enchanted, equipped, modified = (
+                self._attachment_public_state(card, _maximum_layer=Layer.CONTROL,
+                                              _enforce_static_component_applicability=False)
+                if card.zone == "battlefield" else (False, False, False)
+            )
+            return _card_characteristic_query_context(
+                card, enchanted=enchanted, equipped=equipped, modified=modified,
+            )
+
+        return VisibleTextSubjects({
+            key: _base_characteristic_state(
+                card, self._effective_card_evaluation(
+                    card, maximum_layer=Layer.CONTROL,
+                    _enforce_static_component_applicability=False,
+                ), resolve_undefined_stats=False,
+            ) for key, card in cards.items()
+        }, {key: public_context(card) for key, card in cards.items()})
 
     def _apply_layered_characteristic_annotations(
         self,
@@ -345,6 +430,32 @@ class CharacteristicEvaluationHostMixin:
             else None
         )
         evaluate = evaluate_card_characteristics
+        # Use only the sealed physical choice. The union used in deck
+        # construction is never a characteristic of either commander.
+        if ((maximum_layer is None or maximum_layer >= Layer.COLOR)
+                and (getattr(self.state, "_draft_colors", ()) or getattr(self.state, "_registered_reveals", ()))
+                and card.zone not in {"outside_game", "outside"}
+                and (not card.face_down or ignore_face_down)
+                and not card.annotations.get("copy_overrides") and card.permanent_composition is None):
+            from .designated_construction import registered_color
+
+            chosen = registered_color(self.state, self.card_db, card.object_id)
+            if chosen is not None:
+                runtime_effects = (*runtime_effects, ContinuousEffect(
+                    effect_id=f"{card.object_id}:registered-color-definition",
+                    source_id=card.object_id, layer=Layer.COLOR, sublayer="5", timestamp=0,
+                    operations=(ContinuousOperation("set_colors", [chosen]),),
+                    characteristic_defining=True, duration=ContinuousEffectDuration.ZONE_OBJECT,
+                ))
+        if (maximum_layer is None or maximum_layer >= Layer.TEXT) and any(
+            effect.layer is Layer.TEXT and any(
+                op.op in {"transfer_text", "add_oracle_names"} for op in effect.operations
+            ) for effect in runtime_effects
+        ):
+            evaluate = partial(
+                evaluate, text_subject_reader=self._visible_text_subjects,
+                oracle_name_index=_catalog_for_names(self, runtime_effects),
+            )
         if _retain_unlayered_library or _retain_activated_models:
             evaluate = partial(
                 evaluate, _retain_unlayered_library=_retain_unlayered_library,
@@ -352,9 +463,12 @@ class CharacteristicEvaluationHostMixin:
             )
         if display_effects is not None:
             evaluate = partial(evaluate, display_effects=display_effects)
+        # The host projects stats after dynamic fragments, except when
+        # reading printed entry characteristics or intermediate layers.
         evaluated = evaluate(
             card,
             base,
+            _defer_live_stats=True,
             runtime_effects=runtime_effects,
             ignore_face_down=ignore_face_down,
             query_count_resolver=resolver,
@@ -386,8 +500,11 @@ class CharacteristicEvaluationHostMixin:
         *,
         _enforce_static_component_applicability: bool = True,
         counter_effects: list[ContinuousEffect] | None = None,
+        _maximum_layer: Layer = Layer.COLOR,
     ) -> tuple[bool, bool, bool]:
         """Resolve live attachment relationships and optional intrinsic counter effects."""
+
+        from .attachments import attached_object_identity
 
         enchanted = False
         equipped = False
@@ -397,16 +514,15 @@ class CharacteristicEvaluationHostMixin:
         )
         for attachment_id in dict.fromkeys(card.attachments) if len(card.attachments) > 1 else card.attachments:
             attachment = self.state.cards.get(attachment_id)
-            if (
-                attachment is None
-                or attachment.zone != "battlefield"
-                or attachment.phased_out
-                or attachment.attached_to != card.object_id
-            ):
+            if attachment is None:
+                continue
+            recipient = attached_object_identity(self.state.cards, attachment)
+            if (recipient is None or recipient.object_id != card.object_id
+                    or recipient.logical_object_id != card.logical_object_id):
                 continue
             effective = self._effective_card_data(
                 attachment,
-                maximum_layer=Layer.COLOR,
+                maximum_layer=_maximum_layer,
                 _enforce_static_component_applicability=(
                     _enforce_static_component_applicability
                 ),
@@ -435,7 +551,7 @@ class CharacteristicEvaluationHostMixin:
                         applies=ObjectQuerySpec(types_all=("creature",)),
                         origin=ContinuousEffectOrigin.STATIC_ABILITY,
                         relation=ContinuousEffectRelation.SOURCE_ATTACHED_TO_OBJECT,
-                        related_object=ContinuousObjectIdentity(card.object_id, card.logical_object_id),
+                        related_object=recipient,
                     ))
             modified = modified or is_equipment or (
                 is_aura and attachment.controller == card.controller
@@ -708,7 +824,7 @@ class CharacteristicEvaluationHostMixin:
             effects = collect_card_program_continuous_effects(
                 self.state, self.semantics, self.semantic_program_is_current_trusted,
                 maximum_layer=Layer.ABILITY, static_component_presence_only=presence_only,
-                commander_identity_resolver=self._commander_identity,
+                commander_identity_resolver=self._registered_commander_identity,
                 public_object_resolver=partial(self._public_object_query_result, _enforce_static_component_applicability=False),
                 quantity_resolver=partial(query_characteristic_count, self, _enforce_static_component_applicability=False),
                 copied_static_source_resolver=self._copied_static_source_fragments,
@@ -1037,7 +1153,7 @@ class CharacteristicEvaluationHostMixin:
                 self.semantics,
                 self.semantic_program_is_current_trusted,
                 maximum_layer=maximum_layer,
-                commander_identity_resolver=self._commander_identity,
+                commander_identity_resolver=self._registered_commander_identity,
                 public_object_resolver=(
                     partial(self._public_object_query_result,
                             _enforce_static_component_applicability=enforce_static_components)
@@ -1138,6 +1254,10 @@ class CharacteristicEvaluationHostMixin:
         )
         if card.zone == "stack":
             runtime_effects = stack_resolution_effects(self.state, card)
+            if maximum_layer is None or maximum_layer >= Layer.TEXT:
+                from .compiler.cleave_spell_faces import cleave_stack_effects
+
+                runtime_effects = (*runtime_effects, *cleave_stack_effects(self.state.stack, card, base))
             if maximum_layer is None or maximum_layer >= Layer.ABILITY:
                 from .compiled_cast_timing import compiled_conditional_flash_stack_effects
                 from .semantic_runtime.battlefield_cascade_grants import stack_cascade_grant_effects
@@ -1191,8 +1311,18 @@ class CharacteristicEvaluationHostMixin:
             apply_layers = partial(apply_layers, _retain_unlayered_library=True)
         if display_effects is not None:
             apply_layers = partial(apply_layers, display_effects=display_effects)
+        layer_card = card
+        if card.zone == "stack" and (maximum_layer is None or maximum_layer >= Layer.TYPE):
+            from dataclasses import replace
+            from .bestow import stack_spell_is_bestowed
+
+            # The cast decision belongs to this stack item, including a spell copy.
+            # Neither the physical card nor copiable values gain the Aura change.
+            bestowed = stack_spell_is_bestowed(card, self.state.stack)
+            if bestowed or "bestowed" in card.annotations:
+                layer_card = replace(card, annotations={**card.annotations, "bestowed": bestowed})
         base = apply_layers(
-            card,
+            layer_card,
             base,
             runtime_effects=runtime_effects,
             ignore_face_down=ignore_face_down,
@@ -1208,24 +1338,22 @@ class CharacteristicEvaluationHostMixin:
         )
         # The library result cannot run battlefield dynamic characteristics.
         # Its complete mapping remains available to the ordinary cache owner.
-        if _retain_unlayered_library and type(base) is DetachedLibraryEvaluation:
+        detached = _retain_unlayered_library and type(base) is DetachedLibraryEvaluation
+        if not detached:
+            if maximum_layer is None:
+                base = apply_dynamic_characteristic_fragments(self, card, base)
+            if display_effects:
+                base["_display_effects"] = tuple(display_effects)
+        # Keep entry replacements and copiable values independent of live counters.
+        if not printed_entry_characteristics and (maximum_layer is None or maximum_layer >= Layer.TYPE):
+            from .rules.cross_zone_characteristics import project_live_stats
+
+            fields = base.fields if detached else base
+            project_live_stats(card.zone, fields)
+            if not detached:
+                LiveCharacteristics.project(card, fields)
+        if detached:
             return base
-        if maximum_layer is None:
-            base = apply_dynamic_characteristic_fragments(self, card, base)
-        if display_effects:
-            base["_display_effects"] = tuple(display_effects)
-        if (
-            card.zone == "battlefield"
-            and not printed_entry_characteristics
-            and "battle"
-            in self._type_parts(str(base.get("type_line") or ""))[0]
-        ):
-            # CR 310.4c makes a battlefield Battle's defense equal to
-            # its defense-counter count. The printed number remains the
-            # copiable/off-battlefield characteristic.
-            base["defense"] = str(
-                max(0, int(card.counters.get("defense", 0)))
-            )
         return base, temporary_pt
 
 

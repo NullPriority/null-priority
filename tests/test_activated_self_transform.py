@@ -89,6 +89,7 @@ class TransformTimestampVersionTests(unittest.TestCase):
         state=self.state();state.timestamp_sequence=9
         card=CardInstance(object_id='timestamp-source',ref='TIME_SOURCE',oracle_id='timestamp-source-oracle',
             printed_name='Clock fixture',owner='A',controller='A',zone='battlefield',zone_timestamp=4,active_face='front')
+        state.cards[card.object_id] = card
         record=SimpleNamespace(oracle_id=card.oracle_id,layout='transform',faces=({'name':'front','type_line':'Creature'},
             {'name':'back','type_line':'Creature'}))
         host=SimpleNamespace(state=state,card_record=lambda _card:record,_type_parts=type_parts,
@@ -338,6 +339,79 @@ class ActivatedTransformRuntimeTests(unittest.TestCase):
         count=e.state.players['A'].mana_pool['C'];result=s.act('pilot:A',{'action_id':action['id'],'pay':'auto'});self.assertTrue(result.ok,result.summary)
         self.assertEqual(count+2,e.state.players['A'].mana_pool['C']);self.replay(s,load=True)
 
+    def test_conversion_and_transform_share_clock_without_charging_stale_commands(self):
+        from quorune.permanent_transform import commit_transform_batch
+
+        session = self.session(61371007)
+        engine = session.engine
+        card = self.add(engine, "Thraben Gargoyle // Stonewing Antagonizer")
+        identity = card.logical_object_id
+        for generation, (conversion, expected_face, code) in enumerate((
+            (True, "Stonewing Antagonizer", "permanent.convert"),
+            (False, "Thraben Gargoyle", "permanent.transform"),
+        )):
+            before = session.state.timestamp_sequence
+            results = commit_transform_batch(
+                engine, (card,), conversion=conversion, day_night_instruction=False,
+                expected_transform_counts={card.object_id: generation}, reason="clock control",
+                trigger_batch=[],
+            )
+            self.assertEqual(1, len(results))
+            self.assertEqual((identity, expected_face, generation + 1, before + 1, before + 1),
+                             (card.logical_object_id, card.active_face, card.transform_count,
+                              card.zone_timestamp, session.state.timestamp_sequence))
+            self.assertTrue(any(event.code == code and event.details["object"] == card.ref
+                                for event in session.state.events))
+            state = authoritative_state_hash(session.state)
+            denied = commit_transform_batch(
+                engine, (card,), conversion=conversion, day_night_instruction=False,
+                expected_transform_counts={card.object_id: generation}, reason="stale count",
+                trigger_batch=[],
+            )
+            self.assertEqual((), denied)
+            self.assertEqual(state, authoritative_state_hash(session.state))
+
+    def test_activation_uses_placement_count_after_conversion_and_reload(self):
+        from quorune.permanent_transform import commit_transform_batch
+
+        for changes in (0, 1, 2):
+            with self.subTest(changes=changes):
+                session = self.session(70127070 + changes)
+                engine = session.engine
+                card = self.add(engine, "Thraben Gargoyle // Stonewing Antagonizer")
+                self.ready(session, card, {"C": 6})
+                self.checkpoint(session)
+                result = session.act("pilot:A", {"action_id": self.activation(session, card)["id"],
+                                                 "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual(1, len(session.state.stack))
+                card = session.state.cards[card.object_id]
+                identity = card.logical_object_id
+                for generation in range(changes):
+                    change, = commit_transform_batch(
+                        engine, (card,), reason="intervening conversion", conversion=True,
+                        expected_transform_counts={card.object_id: generation},
+                        day_night_instruction=False,
+                    )
+                    self.assertEqual(generation + 1, change.transform_count)
+                # Start the replay at the injected intervention, with the original ability pending.
+                self.checkpoint(session)
+                timestamp = card.zone_timestamp
+                resumed = self.replay(session, load=True)
+                for game in (session, resumed):
+                    self.assertIsNone(self.resolve(game))
+                    current = game.state.cards[card.object_id]
+                    self.assertEqual(identity, current.logical_object_id)
+                    self.assertEqual(changes or 1, current.transform_count)
+                    self.assertEqual("Thraben Gargoyle" if changes == 2 else "Stonewing Antagonizer",
+                                     current.active_face)
+                    if changes:
+                        self.assertEqual(timestamp, current.zone_timestamp)
+                    else:
+                        self.assertGreater(current.zone_timestamp, timestamp)
+                self.assertEqual(authoritative_state_hash(session.state), authoritative_state_hash(resumed.state))
+
+
     def test_two_actual_gargoyle_activations_transform_only_once_since_stack_placement(self):
         s=self.session(326002);e=s.engine;source=self.add(e,'Thraben Gargoyle // Stonewing Antagonizer')
         self.ready(s,source,{'C':12});self.checkpoint(s)
@@ -450,6 +524,153 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(session, seat)
         return [row for row in session.packet("pilot:" + seat, full=True)["decision"]["legal_actions"]
                 if row["id"].startswith(f"activate:{card.ref}:")]
+
+    def test_squire_growth_survives_flip_then_blink_rejects_old_intent(self):
+        from quorune.permanent_transform import commit_source_flip
+        from quorune.rules.copied_flip_faces import (
+            FLIPPED_STATUS, capture_copied_flip_faces, current_flipped_status,
+        )
+        from quorune.semantic_runtime.intents import FlipSourcePermanentIntent
+
+        session = self.session(71041001)
+        source = self.add(session.engine, "Faithful Squire // Kaiso, Memory of Loyalty")
+        growth = self.add(session.engine, "Generic Bound Growth", zone="hand")
+        blink = self.add(session.engine, "Ephemerate", zone="hand")
+        self.add(session.engine, "Generic Bound Plains", ref="blink-white")
+        source.counters["ki"] = 2
+        source.tapped = True
+        self.prepare(session, mana={"G": 1})
+        self.checkpoint(session)
+        intent = FlipSourcePermanentIntent("A", source.object_id, source.logical_object_id,
+                                           source.ref, "repeat original flip")
+
+        def check_values(game, *, name, power, toughness, flipped, tapped):
+            card = game.state.cards[source.object_id]
+            values = game.engine._effective_card_data(card)
+            self.assertEqual((name, power, toughness, "{1}{W}{W}", 3, ["W"]),
+                             (values["name"], int(values["power"]), int(values["toughness"]),
+                              values["mana_cost"], values["mana_value"], values["colors"]))
+            self.assertIs(flipped, current_flipped_status(game.engine, card))
+            for seat in "ABCD":
+                view = game.projector._obj(card, "pilot:" + seat)
+                self.assertEqual((int(flipped), int(tapped)),
+                                 (view.get("flip", 0), view.get("tap", 0)), seat)
+
+        def reject_repeat(game):
+            before = authoritative_state_hash(game.state)
+            self.assertIsNone(commit_source_flip(game.engine, intent))
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+        normal = "Faithful Squire"
+        alternative = "Kaiso, Memory of Loyalty"
+        check_values(session, name=normal, power=2, toughness=2, flipped=False, tapped=True)
+        self.cast(session, "A", growth, [source.ref])
+        self.assertIsNone(self.resolve(session))
+        check_values(session, name=normal, power=4, toughness=4, flipped=False, tapped=False)
+        self.until(session, lambda game: game.state.step == "end_step" and self.trigger_count(game, source) == 1)
+        self.faithful_choice(session, "apply", operation="offer_optional_effect")
+        session = self.replay(session, load=True)
+        check_values(session, name=alternative, power=5, toughness=6, flipped=True, tapped=False)
+        current = session.state.cards[source.object_id]
+        self.assertIn("trample", session.engine._combat_keywords(current))
+        self.assertIn("flying", session.engine._combat_keywords(current))
+        faces = capture_copied_flip_faces(session.engine, current)
+        for flipped, name, power, toughness in ((False, normal, 2, 2), (True, alternative, 3, 4)):
+            copied = faces.current_values(flipped=flipped)
+            self.assertEqual((name, power, toughness, "{1}{W}{W}", 3, ["W"]),
+                             (copied["name"], int(copied["power"]), int(copied["toughness"]),
+                              copied["mana_cost"], copied["mana_value"], copied["colors"]))
+        reject_repeat(session)
+        self.cast(session, "A", blink, [source.ref])
+        self.assertIsNone(self.resolve(session))
+        session = self.replay(session, load=True)
+        returned = session.state.cards[source.object_id]
+        self.assertNotEqual(intent.incarnation, returned.logical_object_id)
+        self.assertNotIn(FLIPPED_STATUS, returned.annotations)
+        self.assertFalse(returned.counters)
+        check_values(session, name=normal, power=2, toughness=2, flipped=False, tapped=False)
+        self.assertFalse({"trample", "flying"}.intersection(session.engine._combat_keywords(returned)))
+        reject_repeat(session)
+
+    def test_squire_tapped_flip_is_public_across_reload(self):
+        session = self.session(71041002)
+        source = self.add(session.engine, "Faithful Squire // Kaiso, Memory of Loyalty")
+        secret = self.add(session.engine, "Unsummon", seat="D", zone="hand", ref="hidden-flip-control")
+        source.counters["ki"] = 2
+        source.tapped = True
+        self.prepare(session)
+        self.checkpoint(session)
+        self.until(session, lambda game: game.state.step == "end_step" and self.trigger_count(game, source) == 1)
+        self.faithful_choice(session, "apply", operation="offer_optional_effect")
+        for game in (session, self.replay(session, load=True)):
+            current = game.state.cards[source.object_id]
+            for seat in "ABCD":
+                viewer = "pilot:" + seat
+                shown = game.projector._obj(current, viewer)
+                self.assertEqual((1, 1, 1), (shown["tap"], shown["flip"], shown["face"]), seat)
+                if seat != "D":
+                    self.assertNotIn(secret.ref, str(game.packet(viewer, full=True)))
+
+    def test_flip_names_are_independent_catalog_choices_before_flip(self):
+        from quorune.carddb_characteristics import public_object_rules_names
+        from quorune.entry_designations import resolve_entry_card_name
+        from quorune.rules.copied_flip_faces import capture_copied_flip_faces
+
+        session = self.session(71041003)
+        normal, alternative = "Faithful Squire", "Kaiso, Memory of Loyalty"
+        label = f"{normal} // {alternative}"
+        source = self.add(session.engine, label)
+        dfc = self.add(session.engine, "Thraben Gargoyle // Stonewing Antagonizer")
+        self.assertIsNone(capture_copied_flip_faces(session.engine, dfc))
+        self.assertIsNotNone(capture_copied_flip_faces(session.engine, source))
+        before = authoritative_state_hash(session.state)
+        for name in (normal, alternative):
+            self.assertEqual(name, resolve_entry_card_name(self.db, name, nonland=True))
+        self.assertEqual(alternative, resolve_entry_card_name(
+            self.db, alternative, nonland=False, required_types=("legendary",)))
+        with self.assertRaises(ValueError):
+            resolve_entry_card_name(self.db, normal, nonland=False, required_types=("legendary",))
+        for invalid in (label, "Kaiso, Memory of Flight"):
+            with self.assertRaises(ValueError):
+                resolve_entry_card_name(self.db, invalid, nonland=False)
+        current = session.engine._effective_card_data(source)
+        self.assertEqual((normal,), public_object_rules_names(source, current, session.engine.card_record(source)))
+        self.assertEqual(before, authoritative_state_hash(session.state))
+
+    def test_snapshot_recopy_preserves_receivers_legacy_flip_until_typed_status_supersedes_it(self):
+        from quorune.entry_copy import COPIABLE_FACE_FIELD
+        from quorune.permanent_transform import commit_source_flip
+        from quorune.rules.copied_flip_faces import FLIPPED_STATUS
+        from quorune.rules.persistent_public_copy import persistent_public_copy_values
+        from quorune.semantic_runtime.intents import FlipSourcePermanentIntent
+
+        session = self.session(71041004)
+        engine = session.engine
+        model = self.add(engine, "Faithful Squire // Kaiso, Memory of Loyalty")
+        receiver = self.add(engine, "Generic Bound Body", seat="B")
+        # Reconstruct an older checkpoint that retained only the selected id.
+        original = persistent_public_copy_values(
+            engine, model, recipient=replace(receiver, annotations={FLIPPED_STATUS: True}),
+        )
+        receiver.annotations["copy_overrides"] = original
+        self.assertNotIn(FLIPPED_STATUS, receiver.annotations)
+        before = authoritative_state_hash(session.state)
+        repeat = FlipSourcePermanentIntent("B", receiver.object_id, receiver.logical_object_id,
+                                           receiver.ref, "already flipped")
+        self.assertIsNone(commit_source_flip(engine, repeat))
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        for card, name in ((receiver, "Kaiso, Memory of Loyalty"),
+                           (replace(receiver, annotations={**receiver.annotations, FLIPPED_STATUS: False}),
+                            "Faithful Squire")):
+            copied = persistent_public_copy_values(engine, model, recipient=card)
+            self.assertEqual((name, name, "{1}{W}{W}", 3, ["W"]),
+                             (copied["name"], copied[COPIABLE_FACE_FIELD], copied["mana_cost"],
+                              copied["mana_value"], copied["colors"]))
+        # Copying the flipped receiver back to a fresh unflipped permanent
+        # retains both options without transferring the source's status.
+        fresh = persistent_public_copy_values(engine, receiver, recipient=model)
+        self.assertEqual("Faithful Squire", fresh["name"])
+        self.assertEqual(before, authoritative_state_hash(session.state))
 
     def test_faithful_squire_cast_counters_flip_and_kaiso_prevention_replay(self):
         from quorune.compiler.fixed_counter_trigger_nodes import OPTIONAL_COUNTER_PLACEMENT_OPERATION
@@ -607,6 +828,27 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         program.event_condition = node.event_condition["all"][0]
         with self.assertRaisesRegex(ValueError, "end-step counter condition"):
             triggered_source_transform_runtime_dependencies(program)
+
+    def test_cult_observes_only_nonhuman_destination_on_conversion(self):
+        from quorune.permanent_transform import commit_transform_batch
+
+        session = self.session(70127060)
+        engine = session.engine
+        cult = self.add(engine, "Cult of the Waxing Moon")
+        card = self.add(engine, "Monica Rambeau // Photon, Living Light")
+        self.set_front_face(card)
+        self.assert_closed(session, cult)
+        self.prepare(session)
+        for generation, destination in enumerate(("Photon, Living Light", "Monica Rambeau")):
+            pending = []
+            change, = commit_transform_batch(
+                engine, (card,), reason="conversion", conversion=True, trigger_batch=pending,
+                expected_transform_counts={card.object_id: generation}, day_night_instruction=False,
+            )
+            self.assertEqual(destination, change.current_face)
+            self.assertEqual(1 - generation, sum(item.source_object_id == cult.object_id for item in pending))
+        self.assertFalse(session.state.stack)
+
 
     def test_actual_cult_counts_only_controlled_nonhuman_post_transform(self):
         session = self.session(70127046)

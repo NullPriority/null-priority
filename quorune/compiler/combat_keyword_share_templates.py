@@ -1,13 +1,15 @@
 """Lower the complete keyword sentence under its exact scheduled trigger."""
 
-from ..rules.combat_keyword_share import CONDITION, MECHANIC, TEMPLATE, combat_keyword_share_effect
+from ..rules.combat_keyword_share import (
+    CONDITION, DIRECTED_KEYWORDS, MECHANIC, TEMPLATE, combat_keyword_share_effect,
+)
 from ..replacement.immutable import FrozenMap
 
 
+_FIRST, *_MIDDLE, _LAST = (name.casefold() for name in DIRECTED_KEYWORDS)
 _BODY = (
-    "creatures you control gain first strike until end of turn if a creature you control has first strike. "
-    "the same is true for flying, deathtouch, double strike, haste, hexproof, indestructible, "
-    "lifelink, menace, reach, skulk, trample, and vigilance."
+    f"creatures you control gain {_FIRST} until end of turn if a creature you control has {_FIRST}. "
+    f"the same is true for {', '.join(_MIDDLE)}, and {_LAST}."
 )
 
 

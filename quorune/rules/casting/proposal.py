@@ -4,7 +4,7 @@ from ...target_source import spell_targeting_source
 
 import copy
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from .face_queries import (
     prospective_cast_card, cast_resolution_is_trusted, cast_offer_id, selected_cast_program,
     selected_cast_card_view, face_down_library_top_cast_permission,
@@ -12,7 +12,7 @@ from .face_queries import (
 from .aftermath import aftermath_cast_prohibition_reason
 from .public_conditions import legendary_spell_cast_is_legal
 from .disturb_costs import (
-    cast_view_zone_permission, disturb_back_cast_permission, more_than_meets_the_eye_back_face,
+    current_exile_view_allowed, cast_view_zone_permission, disturb_back_cast_permission, more_than_meets_the_eye_back_face,
 )
 from ..prototype import compiled_prototype_spec
 from .characteristic_methods import characteristic_cast_view,characteristic_program_key,characteristic_offer_fields
@@ -47,13 +47,336 @@ from ..action_proposals import (
     freeze_json,
     thaw_json,
 )
-from ..casting_additional_costs import AdditionalCostError, announced_cost_x
+from ..casting_additional_costs import AdditionalCostError, CostXBinding
 from ..modal_selection import (
     COMMANDER_CAST_MODE_LIMIT_FIELD, canonical_modes, commander_cast_mode_limit_matches,
     controls_wizard, wizard_cast_mode_limit_matches,
 )
 from .costs import CastCostHost, revalidate_convoke_payment
 from .model import CastProposalError, CastProposalRequest, CastProposalResult
+
+
+@dataclass(frozen=True, slots=True)
+class AnnouncementRole:
+    """Server-owned steps for CR 601.7 and 602.3. Never deserialize from a pilot.
+
+    The scheduler retains only the current immutable cursor and supplies the
+    authenticated seat separately. Steps are (field, delegated) in rules order.
+    A joint step collects the controller's portion first, then the opponent's.
+    """
+
+    request: Any
+    incarnation: str
+    checkpoint: str
+    eligible: tuple[str, ...]
+    steps: tuple[tuple[str, bool], ...]
+    opponent: str | None = None
+    answers: tuple[Any, ...] = ()
+
+    @classmethod
+    def begin(cls, request, source, checkpoint, eligible, steps):
+        from ..activation.model import ActivationProposalRequest
+
+        if not isinstance(request, (CastProposalRequest, ActivationProposalRequest)):
+            raise ValueError("Expected an announcement request")
+        seats = cls._active_snapshot(eligible)
+        if not seats or request.actor in seats:
+            raise ValueError("Expected distinct eligible opponents")
+        if not isinstance(checkpoint, str) or not checkpoint:
+            raise ValueError("Missing announcement checkpoint")
+        if isinstance(steps, (Mapping, set, frozenset, str, bytes)):
+            raise ValueError("Expected ordered announcement steps")
+        try:
+            plan = tuple((key, delegated) for key, delegated in steps)
+        except TypeError as exc:
+            raise ValueError("Malformed announcement steps") from exc
+        if (not any(delegated for _, delegated in plan)
+                or any(type(key) is not str or key not in ("modes", "targets") or type(d) is not bool for key, d in plan)
+                or len(set(plan)) != len(plan)
+                or plan != tuple(sorted(plan, key=lambda step: (step[0], step[1])))):
+            raise ValueError("Invalid announcement order")
+        ref = request.card_ref if isinstance(request, CastProposalRequest) else request.source_ref
+        if not source.logical_object_id or source.ref != ref:
+            raise ValueError("Missing or mismatched source incarnation")
+        response = request.response()
+        for key, _ in plan:
+            if key in response or (request.modes if key == "modes" else thaw_json(request.targets)):
+                raise ValueError("Cannot precommit a pending choice")
+        if any(key == "modes" for key, _ in plan) and (
+            response.get("targets") or thaw_json(request.targets)
+        ):
+            raise ValueError("Targets must follow mode selection")
+        return cls(request, source.logical_object_id, checkpoint, seats, plan,
+                   seats[0] if len(seats) == 1 else None)
+
+    @staticmethod
+    def _active_snapshot(active):
+        if active is None or isinstance(active, (str, bytes, Mapping, set, frozenset)):
+            raise ValueError("Missing active seats")
+        try:
+            seats = tuple(active)
+        except TypeError as exc:
+            raise ValueError("Invalid active seats") from exc
+        if any(type(s) is not str or not s or s != s.strip() for s in seats) or len(set(seats)) != len(seats):
+            raise ValueError("Invalid active seats")
+        return seats
+
+    def prompt(self, viewer, *, active=None):
+        if active is not None:
+            active = self._active_snapshot(active)
+        from types import SimpleNamespace
+        source = SimpleNamespace(logical_object_id=self.incarnation,
+                                 ref=getattr(self.request, "card_ref", getattr(self.request, "source_ref", None)))
+        self._replay(self.request, source, self.checkpoint, active)
+        return self._prompt(viewer, active=active)
+
+    def _prompt(self, viewer, *, active=None):
+        if active is not None:
+            self._check(self.checkpoint, active)
+        if self.opponent is not None and self.opponent not in self.eligible:
+            raise ValueError("Ineligible announcing opponent")
+        if self.opponent is None:
+            if viewer != self.request.actor:
+                return None
+            seats = self.eligible if active is None else tuple(s for s in self.eligible if s in active)
+            if not seats:
+                raise ValueError("No remaining eligible opponent")
+            return ("opponent", seats)
+        if len(self.answers) == len(self.steps):
+            return None
+        field, delegated = self.steps[len(self.answers)]
+        if viewer != (self.opponent if delegated else self.request.actor):
+            return None
+        return (field, ())
+
+    def _check(self, checkpoint, active):
+        if (checkpoint != self.checkpoint or self.request.actor not in active
+                or (self.opponent is not None and self.opponent not in active)):
+            raise ValueError("Stale announcement")
+
+    @property
+    def cursor(self):
+        return (self.checkpoint, len(self.answers), self.opponent)
+
+    def answer(self, seat, cursor, active, field, value):
+        active = self._active_snapshot(active)
+        self.prompt(seat, active=active)
+        return self._answer(seat, cursor, active, field, value)
+
+    def _answer(self, seat, cursor, active, field, value):
+        if (type(seat) is not str or type(cursor) is not tuple or len(cursor) != 3
+                or type(cursor[1]) is not int or cursor != self.cursor):
+            raise ValueError("Stale announcement cursor")
+        prompt = self._prompt(seat, active=active)
+        if prompt is None or prompt[0] != field:
+            raise ValueError("Not this seat's announcement")
+        if field == "opponent":
+            if type(value) is not str or value not in prompt[1]:
+                raise ValueError("Ineligible opponent")
+            return replace(self, opponent=value)
+        if field == "modes":
+            if not isinstance(value, list) or not all(type(v) is str and v for v in value):
+                raise ValueError("Expected mode identifiers")
+        else:
+            # Do not coerce numbers to refs or accept nested pilot instructions.
+            # The normal proposal target owner validates legality after binding.
+            def refs(values):
+                return type(values) is list and all(type(v) is str and v for v in values)
+
+            if not refs(value) and not (
+                type(value) is dict and all(
+                    type(group) is str and group and refs(values)
+                    for group, values in value.items()
+                )
+            ):
+                raise ValueError("Expected explicit target references")
+        if any(key == field for key, _ in self.steps[:len(self.answers)]):
+            prior = thaw_json(self.answers[-1])
+            if type(prior) is not type(value) or (isinstance(value, dict) and prior.keys() & value.keys()):
+                raise ValueError("Ambiguous joint choice")
+        return replace(self, answers=(*self.answers, freeze_json(value)))
+
+    def _replay(self, request, source, checkpoint, active):
+        from ..action_proposals import FrozenObject, FrozenArray
+
+        if (type(self.steps) is not tuple or type(self.eligible) is not tuple
+                or type(self.answers) is not tuple or len(self.answers) > len(self.steps)
+                or any(type(step) is not tuple or len(step) != 2 for step in self.steps)):
+            raise ValueError("Malformed announcement cursor")
+        if active is None:
+            active = (request.actor, *self.eligible)
+        replay = type(self).begin(request, source, checkpoint, self.eligible, self.steps)
+        if self.opponent is None:
+            if replay.opponent is not None or self.answers:
+                raise ValueError("Missing announcing opponent")
+            return
+        if replay.opponent is None:
+            replay = replay._answer(request.actor, replay.cursor, active, "opponent", self.opponent)
+        if type(self.opponent) is not str or replay.opponent != self.opponent:
+            raise ValueError("Mismatched announcing opponent")
+        for (key, delegated), answer in zip(self.steps[:len(self.answers)], self.answers, strict=True):
+            seat = self.opponent if delegated else request.actor
+            if type(answer) not in (FrozenObject, FrozenArray):
+                raise ValueError("Expected frozen announcement answer")
+            # Rebuild before thawing so duplicate restored group names cannot
+            # silently overwrite the controller's portion of a joint choice.
+            try:
+                canonical = freeze_json(answer)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Malformed announcement answer") from exc
+            if canonical != answer:
+                raise ValueError("Noncanonical announcement answer")
+            replay = replay._answer(seat, replay.cursor, active, key, thaw_json(answer))
+
+    def bind(self, request, source, checkpoint, active):
+        from ...util import stable_json
+
+        active = self._active_snapshot(active)
+        self._check(checkpoint, active)
+        # Frozen dataclass equality alone treats 1, True and 1.0 as equivalent.
+        from dataclasses import fields
+
+        if (request != self.request
+                or any(type(getattr(request, field.name)) is not type(getattr(self.request, field.name))
+                       for field in fields(self.request))
+                or source.logical_object_id != self.incarnation
+                or source.ref != getattr(request, "card_ref", getattr(request, "source_ref", None))
+                or any(stable_json(thaw_json(getattr(request, field.name))) !=
+                       stable_json(thaw_json(getattr(self.request, field.name)))
+                       for field in fields(self.request)
+                       if field.name in {"submission", "targets", "authorized_cost_option"})
+                or len(self.steps) != len(self.answers) or self.opponent is None):
+            raise ValueError("Incomplete or mismatched announcement")
+        # A restored checkpoint must satisfy the same order, shape and joint
+        # choice constraints as live answers before either proposal consumes it.
+        self._replay(request, source, checkpoint, active)
+        submission = request.response()
+        for (key, _), answer in zip(self.steps, self.answers, strict=True):
+            part = thaw_json(answer)
+            if key not in submission:
+                submission[key] = part
+            elif isinstance(part, list):
+                submission[key].extend(part)
+            else:
+                submission[key].update(part)
+        return replace(request, submission=freeze_json(submission),
+                       modes=tuple(submission.get("modes") or ()),
+                       targets=freeze_json(submission.get("targets") or {}))
+
+
+def bind_announcement(host, request, source, error):
+    return _bound_announcement(host, request, source, error)[0]
+
+
+def _bound_announcement(host, request, source, error):
+    """Resolve trusted scheduler state before either proposal reads its choices."""
+    lookup = getattr(host, "pending_announcement", None)
+    pending = lookup(request, source) if lookup is not None else None
+    if pending is None:
+        return request, None
+    try:
+        if (type(pending) is not tuple or len(pending) != 2
+                or type(pending[0]) is not AnnouncementRole):
+            raise ValueError("Malformed pending announcement")
+        role, checkpoint = pending
+        return role.bind(request, source, checkpoint, host.active_seats), role
+    except ValueError as exc:
+        raise error(str(exc), reason="invalid_announcement") from exc
+
+
+@dataclass(frozen=True, slots=True)
+class _CastXBinding(CostXBinding):
+    """The stack, target count and additional payments share the quoted X."""
+
+    @classmethod
+    def from_request(cls, request):
+        response = request.response()
+        try:
+            binding = cls(response.get("x"))
+        except AdditionalCostError as exc:
+            raise CastProposalError("Cast X must be a nonnegative integer", reason="invalid_cast_x") from exc
+        if not binding.matches(request.x_value):
+            raise CastProposalError("Changed cast X", reason="invalid_cast_x")
+        option = response.get("cost_option")
+        if (option is not None and (type(option) is not str or not option)
+                or request.cost_option_id != option):
+            raise CastProposalError("Specify one casting cost", reason="invalid_cast_option")
+        return binding
+
+    def validate(self, selected):
+        from .additional_zone_costs import ANNOUNCED_PITCH_X
+        from ...public_alternative_costs import ANNOUNCED_X_PITCH_POLICY
+
+        policy = selected.get("x_value_policy")
+        if policy == "zero" and self.declared:
+            raise CastProposalError("Free mana X must be zero", reason="invalid_cast_x")
+        if policy == ANNOUNCED_X_PITCH_POLICY and (
+            self.value is None or not self.matches(selected.get(ANNOUNCED_PITCH_X))
+        ):
+            raise CastProposalError("Changed alternative price X", reason="invalid_cast_x")
+        for field in ("announced_target_x", "announced_additional_x", "library_top_announced_x"):
+            if field in selected and (type(selected[field]) is not int or selected[field] != self.declared):
+                raise CastProposalError("Conflicting cast X", reason="invalid_cast_x")
+
+
+def _strict_cast_declaration(state):
+    return getattr(state, PRINTED_MANA_COST_VERSION_FIELD, None) in (
+        STRICT_ANNOUNCED_CAST_X_VERSION, PHYREXIAN_MANA_COST_VERSION,
+    )
+
+
+def _submitted_choices(response: Mapping[str, Any]) -> str | None:
+    """Seal pilot choices separately from resolved defaults and joint answers."""
+    from hashlib import sha256
+    from ...announced_damage import DAMAGE_ALLOCATION_FIELD
+    from ...replicate_model import REPLICATE_COUNT_FIELD, REPLICATE_FIELD
+    from ...util import stable_json
+
+    fields = {"x", "y", "y_value", "cost_option", "declared_cost", "cast_method",
+              "face", "targets", "modes", DAMAGE_ALLOCATION_FIELD,
+              REPLICATE_COUNT_FIELD, REPLICATE_FIELD}
+    values = {key: value for key, value in response.items()
+              if key in fields or key.startswith(REPLICATE_COUNT_FIELD + "_")}
+    return sha256(stable_json(values).encode()).hexdigest() if values else None
+
+
+def _validate_spell_variables(response):
+    # The printed compiler and effect reader currently bind only X. Never
+    # acknowledge a second variable which the quote cannot account for.
+    from ...activation_x import has_unbound_cost_variable
+
+    if has_unbound_cost_variable(response):
+        raise CastProposalError("Unsupported spell variable", reason="unsupported_spell_variable")
+
+
+def validate_cast_commit_x(proposal: CastProposal, response: Mapping[str, Any], *, state) -> None:
+    """Recheck the original declaration before reserving or paying anything."""
+    _validate_spell_variables(response)
+    details = thaw_json(proposal.details)
+    if details.get("submitted_cast_choices") != _submitted_choices(response):
+        raise CastProposalError("Changed cast submission", reason="stale_cast_declaration")
+    if not _strict_cast_declaration(state):
+        if "cast_declaration" in details:
+            raise CastProposalError("Cast version changed", reason="stale_cast_declaration")
+        return
+    seal = details.get("cast_declaration")
+    selected = details.get("selected_cost_option")
+    if (not isinstance(seal, Mapping) or set(seal) != {"x", "cost_option", "version"}
+            or type(seal["version"]) is not int or seal["version"] != getattr(state, PRINTED_MANA_COST_VERSION_FIELD)
+            or not isinstance(selected, Mapping) or selected.get("id") != proposal.cost_option_id):
+        raise CastProposalError("Missing or stale cast declaration", reason="stale_cast_declaration")
+    try:
+        binding = _CastXBinding(seal["x"])
+    except AdditionalCostError as exc:
+        raise CastProposalError("Malformed cast X", reason="invalid_cast_x") from exc
+    if not binding.matches(response.get("x")):
+        raise CastProposalError("Changed cast X", reason="invalid_cast_x")
+    # A default selection or a legacy alias may differ from the resolved ID.
+    option = seal["cost_option"]
+    if (option is not None and (type(option) is not str or not option)
+            or option != response.get("cost_option")):
+        raise CastProposalError("Changed casting cost", reason="stale_cast_declaration")
+    binding.validate(selected)
 
 
 class CastProposalHost(CastCostHost, Protocol):
@@ -166,6 +489,8 @@ def _resolve_cast_source(host: CastProposalHost, request: CastProposalRequest) -
         zones=set(request.zones),
         owned_only=False,
     )
+    if not current_exile_view_allowed(host, request.actor, card):
+        raise CastProposalError("Unavailable cast source", reason="zone_permission")
     if request.authorized_hand_incarnation is not None and (
         card.zone != "hand" or card.logical_object_id != request.authorized_hand_incarnation
     ):
@@ -302,6 +627,22 @@ def _legacy_commander_free_option(options):
     return matches[0] if len(matches) == 1 else None
 
 
+@dataclass(frozen=True, slots=True)
+class _AnnouncedPrice:
+    """A legal declaration can still have an unpayable printed base (CR 118.6)."""
+
+    printed: str | None
+    option_id: str | None
+
+    def require_payable_base(self, card_name: str) -> None:
+        if not (self.printed or "").strip() and self.option_id in (None, "normal"):
+            raise CastProposalError(
+                f"{card_name} has no mana cost to pay.",
+                status="unpayable",
+                reason="absent_mana_cost",
+            )
+
+
 def _selected_cost_option(
     request: CastProposalRequest,
     options: tuple[Any, ...],
@@ -310,6 +651,12 @@ def _selected_cost_option(
     mana_cost: str,
     strict_mana: bool,
 ) -> Any:
+    from .spree_costs import default_cast_cost_option_id
+
+    option_id = request.cost_option_id or (default_cast_cost_option_id(options) if options else None)
+    announced = _AnnouncedPrice(mana_cost, option_id)
+    if strict_mana:
+        announced.require_payable_base(card_name)
     if not options:
         if strict_mana:
             raise CastProposalError(
@@ -322,11 +669,10 @@ def _selected_cost_option(
             status="unresolved",
             reason="unresolved_cost_semantics",
         )
-    from .spree_costs import default_cast_cost_option_id
-    option_id = request.cost_option_id or default_cast_cost_option_id(options)
-    selected = next(
-        (option for option in options if option.option_id == option_id), None
-    )
+    matches = [option for option in options if option.option_id == option_id]
+    if len(matches) > 1:
+        raise CastProposalError("Ambiguous casting price", reason="invalid_cast_option")
+    selected = matches[0] if matches else None
     if selected is None and option_id == "commander_free":
         selected = _legacy_commander_free_option(options)
     if selected is None:
@@ -408,9 +754,15 @@ def _rules_authorized_cost_base(
     request: CastProposalRequest,
     method_spec: Any | None,
 ) -> tuple[dict[str, Any] | None, bool]:
-    if method_spec is not None and request.authorized_cost_option is not None:
+    from .face_queries import conflicting_cast_bases
+
+    if conflicting_cast_bases(
+        free=getattr(request, "force_without_mana_cost", False),
+        fixed=request.authorized_cost_option is not None,
+        face_down=method_spec is not None,
+    ):
         raise CastProposalError(
-            "A scoped cast cannot combine face-down and rules-authored costs",
+            "A scoped cast cannot combine alternative bases",
             reason="conflicting_authorized_cost",
         )
     if request.authorized_cost_option is not None:
@@ -419,34 +771,133 @@ def _rules_authorized_cost_base(
         return dict(thaw_json(request.authorized_cost_option)), False
     if method_spec is None:
         return None, False
-    return (
-        {
-            "id": str(request.cast_method),
-            "kind": "alternate",
-            "label": f"Cast face down using {str(request.cast_method).title()}",
-            "requirements": {
-                "GENERIC": 3,
-                **{color: 0 for color in "WUBRGC"},
-            },
-        },
-        True,
+    return _face_down_price(request.cast_method), True
+
+
+def _face_down_price(method):
+    return {
+        "id": str(method),
+        "kind": "alternate",
+        "label": f"Cast face down using {str(method).title()}",
+        "requirements": {"GENERIC": 3, **{color: 0 for color in "WUBRGC"}},
+    }
+
+
+def _bestow_rule_face(host, card, face):
+    from ...compiled_bestow import compiled_fixed_mana_bestow_spec
+
+    spec = compiled_fixed_mana_bestow_spec(host, card)
+    if spec is None:
+        return None
+    # The static and temporary permission owners each apply continuous
+    # effects. Give them the alternative base, never an already layered type.
+    return {**(face or {}), "type_line": spec.cast_cost_option()["cast_type_line"]}
+
+
+def _ordinary_branch(record, method_spec, prohibition, requirement):
+    """Return ordinary timing and whether a separate Aura check is possible."""
+    alternative = method_spec is None and any(
+        str(keyword).casefold() == "bestow" for keyword in getattr(record, "keywords", ())
     )
+    return (None if prohibition is not None else requirement), alternative
+
+
+def _branch_prices(host, seat, card, face, options, ordinary, *, masked, ignore, x=None, hint=False):
+    """Filter payable alternatives by their own qualities in offer and proposal."""
+    from .turn_cast_grants import _bestow_type
+
+    result = []
+    for option in options:
+        data = option.to_dict()
+        if "bestow_fingerprint" not in data:
+            if ordinary is not None:
+                result.append(option)
+            continue
+        branch = None if masked else _bestow_rule_face(host, card, face)
+        if branch is None:
+            continue
+        line = _bestow_type(host, seat, card, branch["type_line"])
+        if line != data.get("cast_type_line") or type_line_has_card_type(line, "land"):
+            continue
+        blocked, permissions = _static_cast_rule_state(
+            host, seat, card, face=branch, face_name=None, face_down=False,
+            x_value=x, x_unannounced=hint, selected_price=data,
+        )
+        # Bestow's Aura target cannot satisfy a commander-spell target condition.
+        if blocked is None and commander_target_cast_requirement(
+                host.state, seat, line, permissions, ignore_timing=ignore) is False:
+            result.append(option)
+    return tuple(result)
+
+
+def _eligible_prices(host, seat, card, face, line, options, ordinary, *, masked, ignore, x=None, hint=False):
+    """Count and quote only choices that survive the same projection as the offer."""
+    timed = _timed_prices(host, seat, card, face, line, options, skip=ignore or masked)
+    return _branch_prices(host, seat, card, face, timed, ordinary,
+                          masked=masked, ignore=ignore, x=x, hint=hint)
+
+
+def _timed_prices(host, seat, card, face, type_line, options, *, skip):
+    """Two conditional permissions cannot authorize each other's unpaid branch."""
+    if skip or not options:
+        return options
+    from ...compiled_cast_timing import compiled_mana_surcharge_flash_spec
+    from ...cast_timing import cast_timing_is_legal
+    from .offering_costs import compiled_offering_spec
+
+    surcharge = compiled_mana_surcharge_flash_spec(host, card) is not None
+    offering = compiled_offering_spec(host, card) is not None
+    # Match the provisional permission in _combined_cast_timing_permissions.
+    # Zone authority is independent of the price supplying this timing.
+    sneak = bool(compiled_sneak_timing_permissions(host, card, actor=seat))
+    if not (surcharge or offering or sneak):
+        return options
+    independent = _combined_cast_timing_permissions(
+        host, seat, card, face=face, face_down=False,
+        face_name=str(face.get("name") or "") if face else None,
+        include_surcharge=False, include_offering=False, include_sneak=False,
+    )
+    if cast_timing_is_legal(host.state, seat, type_line, independent):
+        return options
+    def eligible(option):
+        data = option.to_dict()
+        # The Aura has different characteristics. _branch_prices checks it
+        # against its own permissions, including the selected payment.
+        if "bestow_fingerprint" in data:
+            return True
+        paid = _paid_timing_sources(data)
+        return ((surcharge and paid["include_surcharge"])
+                or (offering and paid["include_offering"])
+                or (sneak and paid["include_sneak"]))
+
+    return tuple(option for option in options if eligible(option))
+
+
+def _temporary_spell_permissions(host, actor, card, face, face_down):
+    from ..cross_zone_characteristics import prospective_cross_zone_spell_type_line
+
+    selected = face.get("type_line") if face is not None else None
+    projected = prospective_cross_zone_spell_type_line(
+        host, card, actor, selected, include_self_characteristics=not face_down,
+    )
+    if projected is not None:
+        face = {**(face or {}), "type_line": projected}
+    return temporary_cast_timing_permissions(host, actor, card, face=face)
 
 
 def _static_rule_face(
     face: Mapping[str, Any] | None,
     *,
     face_down: bool,
+    host: CastProposalHost,
+    card: Any,
+    actor: str,
+    face_down_method: str | None,
 ) -> Mapping[str, Any] | None:
     if not face_down:
         return face
-    return {
-        "name": "",
-        "type_line": "Creature",
-        "colors": (),
-        "keywords": (),
-        "mana_value": 0,
-    }
+    from ...compiled_cast_timing import prospective_mask_face
+    return prospective_mask_face(host, card, actor, face_down_method)
 
 
 def _combined_cast_timing_permissions(
@@ -461,6 +912,7 @@ def _combined_cast_timing_permissions(
     include_classic: bool=True,
     include_surcharge: bool=True,
     include_offering: bool=True,
+    include_sneak: bool=True,
 ) -> tuple[Any, ...]:
     from ...cast_timing import CLASSIC_FLASH_HANDLER,SURCHARGE_FLASH_HANDLER
     from ...compiled_cast_timing import owned_off_battlefield_flash_permissions
@@ -477,18 +929,31 @@ def _combined_cast_timing_permissions(
                 +(() if include_surcharge else (SURCHARGE_FLASH_HANDLER,)),
         )
     )
-    return (
+    from ...cast_timing import canonical_cast_timing_permissions
+
+    return canonical_cast_timing_permissions((
         *printed,
         *owned_off_battlefield_flash_permissions(host, card, actor, face_down_method=face_down_method),
         *(
             ()
-            if face_down
-            else compiled_sneak_timing_permissions(host, card)
+            if face_down or not include_sneak
+            else compiled_sneak_timing_permissions(host, card, actor=actor)
         ),
         *(() if face_down or not include_offering else offering_timing_permissions(host, actor, card)),
         *static_cast_timing_permissions(host, actor, card, face=face),
-        *temporary_cast_timing_permissions(host, actor, card, face=face),
-    )
+        *_temporary_spell_permissions(host, actor, card, face, face_down),
+    ))
+
+
+def _paid_timing_sources(option):
+    from ...cast_timing import SURCHARGE_FLASH_OPTION_FIELD
+    from .offering_costs import OFFERING_FIELD
+
+    from ...compiled_cast_lifecycles import selected_sneak_cost
+
+    return dict(include_sneak=selected_sneak_cost(option),
+                include_surcharge=SURCHARGE_FLASH_OPTION_FIELD in option,
+                include_offering=OFFERING_FIELD in option)
 
 
 def _static_cast_rule_state(
@@ -502,8 +967,11 @@ def _static_cast_rule_state(
     face_down_method: str | None = None,
     x_value: int | None = None,
     x_unannounced: bool = False,
+    selected_price=None,
 ) -> tuple[str | None, tuple[Any, ...]]:
-    rule_face = _static_rule_face(face, face_down=face_down)
+    rule_face = _static_rule_face(
+        face, face_down=face_down, host=host, card=card, actor=actor, face_down_method=face_down_method,
+    )
     return (
         aftermath_cast_prohibition_reason(host,card)
         or (None if face_down else compiled_self_cast_restriction_reason(
@@ -518,6 +986,7 @@ def _static_cast_rule_state(
             face_name=face_name,
             face_down=face_down,
             face_down_method=face_down_method,
+            **(_paid_timing_sources(selected_price) if selected_price is not None else {}),
         ),
     )
 
@@ -549,12 +1018,31 @@ def _offered_face_down_method_spec(
     )
 
 
+def _require_cast_window(host, request, card, type_line):
+    if not legendary_spell_cast_is_legal(host, request.actor, type_line):
+        raise CastProposalError(
+            "Casting a legendary instant or sorcery requires a legendary creature or planeswalker you control",
+            reason="legendary_spell_cast_restriction",
+        )
+    if (
+        not request.ignore_timing
+        and not _zone_lifecycle_cast_timing_is_legal(
+            host, request.actor, card
+        )
+    ):
+        raise CastProposalError(
+            "This staged card cannot be cast in the current timing window",
+            reason="zone_lifecycle_timing",
+        )
+
+
 def _cast_program_and_cost(
     host: CastProposalHost,
     request: CastProposalRequest,
     card: Any,
     record: Any,
     face: Mapping[str, Any] | None,
+    binding: _CastXBinding | None,
 ) -> tuple[str, str, int, str, Any, CastCostOption, bool]:
     card=prospective_cast_card(host,card,str(face.get('name')) if face else None)
     from ..cross_zone_characteristics import prospective_cross_zone_spell_type_line
@@ -599,30 +1087,14 @@ def _cast_program_and_cost(
             "A land card cannot be cast as a spell",
             reason="land_not_spell",
         )
-    if not legendary_spell_cast_is_legal(host, request.actor, type_line):
-        raise CastProposalError(
-            "Casting a legendary instant or sorcery requires a legendary creature or planeswalker you control",
-            reason="legendary_spell_cast_restriction",
-        )
-    if static_prohibition is not None:
-        raise CastProposalError(
-            "A current static rule prohibits casting this spell",
-            reason=static_prohibition,
-        )
-    if (
-        not request.ignore_timing
-        and not _zone_lifecycle_cast_timing_is_legal(
-            host, request.actor, card
-        )
-    ):
-        raise CastProposalError(
-            "This staged card cannot be cast in the current timing window",
-            reason="zone_lifecycle_timing",
-        )
+    _require_cast_window(host, request, card, type_line)
     needs_commander = commander_target_cast_requirement(
         host.state, request.actor, type_line, timing_permissions, ignore_timing=request.ignore_timing,
     )
-    if needs_commander is None:
+    needs_commander, alternative = _ordinary_branch(record, method_spec, static_prohibition, needs_commander)
+    if needs_commander is None and not alternative:
+        if static_prohibition is not None:
+            raise CastProposalError("A current static rule prohibits casting this spell", reason=static_prohibition)
         host._sorcery_timing(request.actor)
         raise CastProposalError("Illegal cast timing", reason="timing")
     from ...commander_cast_counts import command_zone_tax
@@ -666,6 +1138,10 @@ def _cast_program_and_cost(
             CastCostOption.from_dict(value)
             for value in host._cast_cost_options(request.actor, card, program, hint=True, **cost_query)
         )
+        advertised = _eligible_prices(
+            host, request.actor, card, face, type_line, advertised, needs_commander,
+            masked=method_spec is not None, ignore=request.ignore_timing, x=response.get("x"),
+        )
         if sum(
             option.kind == "additional_alternative"
             for option in advertised
@@ -678,6 +1154,12 @@ def _cast_program_and_cost(
         CastCostOption.from_dict(value)
         for value in host._cast_cost_options(request.actor, card, program, hint=False, **cost_query)
     )
+    options = _eligible_prices(host, request.actor, card, face, type_line, options, needs_commander,
+        masked=method_spec is not None, ignore=request.ignore_timing, x=response.get("x"))
+    if not options and static_prohibition is not None:
+        raise CastProposalError("A current static rule prohibits casting this spell", reason=static_prohibition)
+    if not options and needs_commander is None:
+        raise CastProposalError("Illegal cast timing", reason="timing")
     selected = _selected_cost_option(
         request,
         options,
@@ -686,6 +1168,10 @@ def _cast_program_and_cost(
         strict_mana=host.state.config.strict_mana,
     )
     selected_cost = selected.to_dict()
+    if "bestow_fingerprint" in selected_cost:
+        needs_commander = False  # _branch_prices required independent timing.
+    if binding is not None:
+        binding.validate(selected_cost)
     _validate_declared_cost(host, request, card, commander_tax, selected=selected_cost)
     from .fixed_text_variant_costs import select_text_variant_proposal_program
     program = select_text_variant_proposal_program(host, card, program, selected_cost)
@@ -729,6 +1215,12 @@ def _cast_targets_and_tap_costs(
     list[str],
 ]:
     selected_dict = selected.to_dict()
+    from .additional_tap_costs import reject_unbound_teamwork
+    try:
+        reject_unbound_teamwork(selected_dict)
+        reject_unbound_teamwork(request.response())
+    except ValueError as exc:
+        raise CastProposalError(str(exc), reason="unbound_teamwork") from exc
     try:
         revalidate_convoke_payment(host, request.actor, selected_dict)
     except ConvokeError as exc:
@@ -783,7 +1275,7 @@ def _cast_targets_and_tap_costs(
             zones={"battlefield"},
             owned_only=False,
         )
-        if tap_card.controller != request.actor or tap_card.tapped:
+        if tap_card.controller != request.actor or tap_card.tapped or tap_card.ref in tap_refs:
             raise CastProposalError(
                 f"{tap_card.ref} is no longer available for a tap cost",
                 status="unpayable",
@@ -839,22 +1331,46 @@ def _verify_commander_flash_target(host, seat, source, selected, schema, targets
                                 reason="commander_target_timing")
 
 
+def _cast_actor(card, seat):
+    from ...object_query import ObjectQueryError, contextual_you
+
+    try:
+        return contextual_you(card, attempting_player=seat)
+    except ObjectQueryError as exc:
+        raise CastProposalError("Invalid would-be caster", reason="invalid_actor") from exc
+
+
+def _cast_identity(card):
+    return card.object_id, card.logical_object_id, card.zone
+
+
+def _recheck_cast_source(host, request, identity):
+    # Re-resolve the physical source, including conditional grants. A projected
+    # face is never itself authorization to move that object to the stack.
+    if _cast_identity(_resolve_cast_source(host, request)) != identity:
+        raise CastProposalError("The cast source changed", reason="stale_source")
+
+
 def build_cast_proposal(
     host: CastProposalHost,
     request: CastProposalRequest,
 ) -> CastProposal:
     """Build a complete immutable executable cast plan without mutation."""
 
+    from ...object_query import ObjectQueryError, require_attempting_player
+
+    try:
+        require_attempting_player(request.actor, host.state)
+    except ObjectQueryError as exc:
+        raise CastProposalError("Invalid attempting player", reason="invalid_actor") from exc
     if not request.ignore_priority:
         host._check_priority(request.actor)
     response = request.response()
-    if getattr(host.state, PRINTED_MANA_COST_VERSION_FIELD, None) in (
-        STRICT_ANNOUNCED_CAST_X_VERSION, PHYREXIAN_MANA_COST_VERSION,
-    ):
-        try:
-            announced_cost_x(response.get("x"))
-        except AdditionalCostError as exc:
-            raise CastProposalError("Cast X must be a nonnegative integer", reason="invalid_cast_x") from exc
+    _validate_spell_variables(response)
+    submitted = _submitted_choices(response)
+    binding = None
+    if _strict_cast_declaration(host.state):
+        binding = _CastXBinding.from_request(request)
     if response.get("semantic_key") is not None:
         raise CastProposalError(
             "Pilots cannot select semantic program identifiers",
@@ -863,6 +1379,13 @@ def build_cast_proposal(
     if "prepare_splice" in response and response["prepare_splice"] is not False:
         raise CastProposalError("Splice requires its offered announcement choice", reason="splice_announcement_required")
     card = _resolve_cast_source(host, request)
+    identity = _cast_identity(card)
+    caster = _cast_actor(card, request.actor)
+    request, role = _bound_announcement(host, request, card, CastProposalError)
+    _validate_spell_variables(request.response())
+    if request.actor != caster:
+        raise CastProposalError("Announcement changed player", reason="invalid_actor")
+    response = request.response()
     record = host.card_record(card)
     if not record:
         raise CastProposalError("Cannot cast a custom token", reason="custom_token")
@@ -881,7 +1404,7 @@ def build_cast_proposal(
         program,
         selected,
         needs_commander,
-    ) = _cast_program_and_cost(host, request, card, record, face)
+    ) = _cast_program_and_cost(host, request, card, record, face, binding)
     enchant_spec = host._compiled_enchant_spec(
         card,
         face_name=(str(face.get("name") or "") if face else None),
@@ -904,8 +1427,6 @@ def build_cast_proposal(
         selected,
         aura_target_schema,
     )
-    if needs_commander:
-        _verify_commander_flash_target(host, request.actor, cast_view, selected, aura_target_schema, targets)
     from ...announced_damage import cast_allocation_details
     from .face_queries import typed_mana_spend_details
     allocation = cast_allocation_details(
@@ -914,8 +1435,43 @@ def build_cast_proposal(
     requirements = host._mana_vector(selected_dict["requirements"])
     if selected_dict.get("cast_type_line"):
         type_line = str(selected_dict["cast_type_line"])
+    # CR 601.6 ends the legality window after division and before payment.
+    # Reuse the selected face and X. Never reopen timing during payment.
+    _recheck_cast_source(host, request, identity)
+    _require_cast_window(host, request, card, type_line)
+    if role is not None:
+        # A delegated answer cannot survive the chosen opponent leaving
+        # during target validation. The scheduler must restart the decision.
+        try:
+            role._check(role.checkpoint, role._active_snapshot(host.active_seats))
+        except ValueError as exc:
+            raise CastProposalError(str(exc), reason="invalid_announcement") from exc
+    masked = request.cast_method in FACE_DOWN_CAST_METHODS
+    rule_face = face
+    if "bestow_fingerprint" in selected_dict:
+        rule_face = _bestow_rule_face(host, cast_view, face)
+        if rule_face is None:
+            raise CastProposalError("Bestow authority expired", reason="stale_source")
+    prohibition, permissions = _static_cast_rule_state(
+        host, caster, cast_view, face=rule_face,
+        face_name=str(face.get("name") or "") if face else None,
+        face_down=masked, face_down_method=request.cast_method if masked else None,
+        x_value=response.get("x"), selected_price=selected_dict,
+    )
+    if prohibition is not None:
+        raise CastProposalError("A current static rule prohibits casting this spell", reason=prohibition)
+    final_requirement = commander_target_cast_requirement(
+        host.state, caster, type_line, permissions, ignore_timing=request.ignore_timing,
+    )
+    if final_requirement is None or type_line_has_card_type(type_line, "land"):
+        raise CastProposalError("Illegal final cast timing", reason="timing")
+    if needs_commander or final_requirement:
+        _verify_commander_flash_target(host, caster, cast_view, selected, aura_target_schema, targets)
+    from ..fixed_payment_groups import FIXED_DISCARD_SACRIFICE_ORDER
+    from ...adventure import adventure_cast_permission
+    adventure_recast = card.zone == "exile" and adventure_cast_permission(host, caster, cast_view)
     proposal = CastProposal(
-        seat=request.actor,
+        seat=caster,
         card_ref=card.ref,
         object_id=card.object_id,
         origin=card.zone,
@@ -930,10 +1486,22 @@ def build_cast_proposal(
         tap_cost_refs=tuple(tap_refs),
         details=freeze_json(
             {
+                **({"submitted_cast_choices": submitted} if submitted else {}),
                 **_classic_flash_proposal_details(host,request,card,face),
-                **typed_mana_spend_details(host, cast_view, type_line, actor=request.actor,
+                **typed_mana_spend_details(host, cast_view, type_line, actor=caster,
                     use_selected_type=bool(selected_dict.get("cast_type_line")) or request.cast_method in FACE_DOWN_CAST_METHODS),
                 **allocation,
+                **({"cast_declaration": {
+                    "version": getattr(host.state, PRINTED_MANA_COST_VERSION_FIELD),
+                    "x": binding.value,
+                    "cost_option": request.cost_option_id,
+                }} if binding is not None else {}),
+                **({"adventure_recast": True} if adventure_recast else {}),
+                "cast_authority": {
+                    "actor": caster,
+                    "incarnation": identity[1],
+                    "payment_order": selected_dict.get(FIXED_DISCARD_SACRIFICE_ORDER),
+                },
                 "selected_cost_option": selected_dict,
                 "selected_modes": selected_modes,
                 "target_schema_override": target_schema,
@@ -970,7 +1538,11 @@ def build_cast_proposal(
             }
         ),
     )
-    return proposal
+    # Seal the same canonical proposal consumed by commit, including the
+    # announced vector, modes, grouped targets, division and payment order.
+    details = thaw_json(proposal.details)
+    details["announcement_fingerprint"] = proposal.fingerprint
+    return replace(proposal, details=freeze_json(details))
 
 
 def _cast_offer_payload(
@@ -1054,14 +1626,7 @@ def _cast_offer_costs(host, seat, card, program, *, cast_method, face_down, type
                       resolving_payment, resolving_origin):
     if resolving_payment == "free" and not face_down and more_than_meets_the_eye_back_face(host, card) is not None:
         return ()
-    alternative = None
-    if face_down:
-        alternative = {
-            "id": str(cast_method),
-            "kind": "alternate",
-            "label": f"Cast face down using {str(cast_method).title()}",
-            "requirements": {"GENERIC": 3, **{color: 0 for color in "WUBRGC"}},
-        }
+    alternative = _face_down_price(cast_method) if face_down else None
     authority = {"force_without_mana_cost": True} if resolving_payment == "free" else (
         {"resolving_paid_zone": resolving_origin} if resolving_payment == "paid" else {})
     if resolving_payment is not None:authority['ignore_timing']=True
@@ -1077,6 +1642,8 @@ def _cast_offer_costs(host, seat, card, program, *, cast_method, face_down, type
 
 def _cast_offer_window_rejection(host, seat, card, resolving_payment, resolving_origin) -> CastProposalResult | None:
     """Check the resolving window and outside-copy authority before catalog lookup."""
+    if not current_exile_view_allowed(host, seat, card):
+        return CastProposalResult("unavailable", "zone_permission")
     if resolving_payment is not None and (
         card.zone != resolving_origin
         or resolving_payment not in ("free", "paid")
@@ -1110,6 +1677,16 @@ def build_cast_offer(
 ) -> CastProposalResult:
     """Use the casting proposal queries to advertise one executable action."""
 
+    from ...object_query import ObjectQueryError, require_attempting_player
+
+    try:
+        require_attempting_player(seat, host.state)
+    except ObjectQueryError:
+        return CastProposalResult("unavailable", "invalid_actor")
+    try:
+        seat = _cast_actor(card, seat)
+    except CastProposalError as exc:
+        return CastProposalResult(exc.status, exc.reason)
     rejection = _cast_offer_window_rejection(host, seat, card, resolving_payment, resolving_origin)
     if rejection is not None:
         return rejection
@@ -1162,13 +1739,12 @@ def build_cast_offer(
     )
     if not legendary_spell_cast_is_legal(host, seat, type_line):
         return CastProposalResult("unavailable", "legendary_spell_cast_restriction")
-    if static_prohibition is not None:
-        return CastProposalResult("unavailable", static_prohibition)
     needs_commander = commander_target_cast_requirement(
         host.state, seat, type_line, timing_permissions, ignore_timing=resolving_payment is not None,
     )
-    if needs_commander is None:
-        return CastProposalResult("unavailable", "timing")
+    needs_commander, alternative = _ordinary_branch(record, method_spec, static_prohibition, needs_commander)
+    if needs_commander is None and not alternative:
+        return CastProposalResult("unavailable", static_prohibition or "timing")
     semantic_key = (
         f"builtin:{cast_method}-face-down"
         if method_spec is not None
@@ -1193,16 +1769,26 @@ def build_cast_offer(
         return CastProposalResult("unresolved", "semantic_policy_requires_trusted")
     options = _cast_offer_costs(host, seat, card, program, cast_method=cast_method, face_down=method_spec is not None,
         type_line=type_line, declaration=splice_declaration, resolving_payment=resolving_payment,resolving_origin=resolving_origin)
+    options = _eligible_prices(host, seat, card, front, type_line, options, needs_commander,
+        masked=method_spec is not None, ignore=resolving_payment is not None, hint=True)
+    if not options and needs_commander is None:
+        return CastProposalResult("unavailable", static_prohibition or "timing")
     if not options:
         return CastProposalResult("unpayable", "mandatory_cost_unpayable")
     if needs_commander:
-        options = tuple(option for option in options if not isinstance(option.to_dict().get("target_schema"), Mapping))
+        options = tuple(option for option in options
+                        if "bestow_fingerprint" in option.to_dict()
+                        or not isinstance(option.to_dict().get("target_schema"), Mapping))
         if not options:
             return CastProposalResult("unavailable", "commander_target_timing")
         try:
-            aura_target_schema = _commander_flash_target_schema(aura_target_schema, options[0])
+            ordinary = next((option for option in options if "bestow_fingerprint" not in option.to_dict()), None)
+            if ordinary is not None:
+                aura_target_schema = _commander_flash_target_schema(aura_target_schema, ordinary)
         except CastProposalError as exc:
-            return CastProposalResult(exc.status, exc.reason)
+            options = tuple(option for option in options if "bestow_fingerprint" in option.to_dict())
+            if not options:
+                return CastProposalResult(exc.status, exc.reason)
     payload, legal = _cast_offer_payload(
         host,
         seat,

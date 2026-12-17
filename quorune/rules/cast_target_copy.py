@@ -73,14 +73,16 @@ def cast_target_copy_runtime_dependencies(program):
 
 
 def _sole_announced_target(targets):
-    if not isinstance(targets, (tuple, list)) or any(type(ref) is not str or not ref for ref in targets):
-        return None
-    distinct = set(targets)
-    return next(iter(distinct)) if len(distinct) == 1 else None
+    from ..selection.target_query import TargetSlotQuery
+
+    return TargetSlotQuery.sole_announced_ref(targets)
 
 
 def sole_cast_target(host, context):
     """Return the current original battlefield incarnation of a sole cast target."""
+    from ..model import CardInstance
+    from ..selection.target_query import TargetSlotQuery
+
     caster = context.get("controller")
     if type(caster) is not str or not caster:
         return None
@@ -91,32 +93,32 @@ def sole_cast_target(host, context):
     if spell is None or spell.kind not in {"spell", "spell_copy"} or spell.controller != caster:
         return None
     cast_card = host.state.cards.get(spell.card_object_id)
+    slots = TargetSlotQuery.for_item(spell)
     if (
         cast_card is None or cast_card.zone != "stack" or cast_card.logical_object_id != context.get("logical_object_id")
-        or tuple(spell.targets) != tuple(context["targets"])
+        or slots.refs != tuple(context["targets"])
     ):
         return None
-    target = spell.context.get("target_snapshots", {}).get(ref)
-    if not isinstance(target, Mapping) or target.get("zone") != "battlefield":
-        return None
-    card = host.state.cards.get(target.get("object_id"))
-    if (
-        card is None or card.zone != "battlefield" or card.phased_out
-        or not host._target_identity_matches_snapshot(ref, target)
-    ):
-        return None
-    return card
+    # The event is immutable. A redirect changes the live spell, never
+    # the reference already captured by the token-copy trigger.
+    card = next(slots.current(host, only=True), None)
+    return card if isinstance(card, CardInstance) and card.zone == "battlefield" else None
 
 
 def controlled_cast_copy_target(host, context, *, controller):
     """Require the caster's sole original target to be an artifact or creature they control."""
+    from ..stack_spell_targeting import StackSpellTargetPredicate
+    from ..target_predicates import spell_target_subject_matches
+
     if context.get("controller") != controller:
         return None
     card = sole_cast_target(host, context)
-    if card is None or card.controller != controller:
+    if card is None or not spell_target_subject_matches(
+        host, StackSpellTargetPredicate.CONTROLLED_ARTIFACT_OR_CREATURE, card,
+        controller=controller, source_incarnation=None,
+    ):
         return None
-    types, _, _ = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))
-    return card if {"artifact", "creature"}.intersection(types) else None
+    return card
 
 
 def cast_target_copy_condition_holds(host, condition, context, source):

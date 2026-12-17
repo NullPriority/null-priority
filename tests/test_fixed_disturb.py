@@ -158,6 +158,67 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
             'targets': list(targets), 'pay': 'auto', **payment})
         self.assertTrue(result.ok, result.summary)
 
+    def test_default_front_rejects_hand_back_and_late_switch_across_replay(self):
+        session = self.session(7120801)
+        source = self.add(session.engine, 'Lunarch Veteran // Luminous Phantom',
+                          zone='hand', ref='face-default')
+        self.prepare(session, mana={'W': 1, 'C': 1})
+        self.checkpoint(session)
+        action = 'cast:' + source.ref
+        for seat in 'BCD':
+            self.assertNotIn(source.ref, json.dumps(session.packet('pilot:' + seat, full=True)))
+        self.reject(session, action, face='Luminous Phantom', cost_option='disturb', pay='auto')
+        result = session.act('pilot:A', {'action_id': action, 'pay': 'auto'})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(1, len(session.state.stack))
+        self.assertEqual('Lunarch Veteran', session.state.cards[source.object_id].active_face)
+        self.reject(session, action + ':face:Luminous Phantom', face='Luminous Phantom', pay='auto')
+        session = self.replay(session, load=True)
+        self.assertEqual('Lunarch Veteran', session.state.cards[source.object_id].active_face)
+        self.resolve(session)
+        current = session.state.cards[source.object_id]
+        self.assertEqual(('battlefield', 'Lunarch Veteran'), (current.zone, current.active_face))
+        self.assertNotIn('flying', session.engine._combat_keywords(current))
+        self.replay(session)
+
+    def test_disturb_checks_only_aura_back_under_opposite_cast_bans(self):
+        from quorune.rules.temporary_cast_restrictions import apply_temporary_cast_restriction
+        from quorune.temporary_cast_rule_model import TemporaryCastRestrictionSpec
+
+        for kind in ("creature", "noncreature"):
+            with self.subTest(prohibited=kind):
+                session = self.session(7120803)
+                engine = session.engine
+                source = self.add(engine, "Lantern Bearer // Lanterns' Lift",
+                                  zone="graveyard", ref="face-aura")
+                target = self.add(engine, "Generic Bound Body", seat="B", ref="face-target")
+                apply_temporary_cast_restriction(
+                    engine, actor="B", target_player="A", source_id=target.object_id,
+                    restriction=TemporaryCastRestrictionSpec("target", kind),
+                )
+                self.prepare(session, mana={"C": 2, "U": 1})
+                self.checkpoint(session)
+                back = "Lanterns' Lift"
+                action = f"cast:{source.ref}:face:{back}"
+                rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                if kind == "noncreature":
+                    self.assertNotIn(action, [row["id"] for row in rows])
+                    self.reject(session, action, face=back, cost_option="disturb",
+                                targets=[target.ref], pay="auto")
+                    self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
+                    self.assertFalse(session.state.stack)
+                    continue
+                self.assertEqual(1, sum(row["id"] == action for row in rows))
+                self.disturb(session, source, [target.ref])
+                self.assertEqual(1, len(session.state.stack))
+                self.assertEqual(back, session.state.cards[source.object_id].active_face)
+                session = self.replay(session, load=True)
+                self.resolve(session)
+                aura = session.state.cards[source.object_id]
+                self.assertEqual(("battlefield", back, target.object_id),
+                                 (aura.zone, aura.active_face, aura.attached_to))
+                self.replay(session)
+
     def test_actual_disturb_cast_uses_back_face_and_its_alternative_cost(self):
         session = self.session(70214601)
         engine = session.engine

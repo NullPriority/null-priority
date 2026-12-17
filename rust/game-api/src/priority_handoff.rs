@@ -79,7 +79,7 @@ impl PreparedPriorityPass {
         }
         draft.set("players", &players)?;
         draft.set("revision", &self.revision)?;
-        let event_sequence = self.events[1].id;
+        let event_sequence = self.last_pass_event(continued).id;
         draft.set("event_sequence", &event_sequence)?;
         draft.set("priority_player", next)?;
         draft.set("priority_passes", &continued.passes)?;
@@ -100,7 +100,7 @@ impl PreparedPriorityPass {
             .and_then(|config| config.trace_level)
             .unwrap_or(TraceLevel::Standard);
         let mut event_suffix = Vec::new();
-        for event in &self.events {
+        for event in self.round_events(continued) {
             if let Some(row) = event.trace_row(trace) {
                 append_jsonl(&mut event_suffix, &row)?;
             }
@@ -115,7 +115,7 @@ impl PreparedPriorityPass {
             receipt,
             event_suffix,
             opportunity_suffix,
-            live_events: self.events.iter().map(ObservationEvent::from).collect(),
+            live_events: self.round_events(continued).map(ObservationEvent::from).collect(),
         })
     }
 

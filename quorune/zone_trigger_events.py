@@ -119,7 +119,9 @@ def normalized_transition_kind_map(
 ) -> dict[str, ZoneTransitionKind]:
     """Validate closed per-object transition causes for one move batch."""
 
-    result = dict(values or {})
+    if values is not None and not isinstance(values, Mapping):
+        raise GameRuleError("Simultaneous transition kinds require an object mapping")
+    result = {} if values is None else dict(values)
     changed_ids = {object_id for object_id, _destination in changes}
     if not set(result).issubset(changed_ids) or any(
         not isinstance(value, ZoneTransitionKind)
@@ -364,6 +366,9 @@ class ZoneChangeOccurrence:
             field="zone_occurrence.previous_attached_to",
         )
 
+        if self.object_id in self.previous_attachments or self.previous_attached_to == self.object_id:
+            raise ZoneTriggerEventError("A departing object cannot be attached to itself")
+
     def to_dict(self) -> dict[str, Any]:
         result = {
             "schema_version": self.schema_version,
@@ -605,7 +610,12 @@ def _committed_discard_context(occurrence, event_context):
     return {**event_context, "discard_effect_origin": occurrence.discard_effect_origin.to_dict()}
 
 
-def _normalized_battlefield_entry_events(occurrence, common):
+def _normalized_battlefield_entry_events(occurrence: ZoneChangeOccurrence, common):
+    """All entry notifications share the same post-layer object and state."""
+    common = dict(common)
+    # A previous incarnation's counters and copy data never carry across zones.
+    common.pop("counter_names", None)
+    common.pop("copiable_snapshot", None)
     result = []
     current_facts = sealed_public_characteristic_facts(
         occurrence.current_characteristics
@@ -617,9 +627,8 @@ def _normalized_battlefield_entry_events(occurrence, common):
         **current_facts,
         **({"counter_names": sorted(name for name, count in occurrence.current_counters.items() if count > 0)}
            if occurrence.current_counters is not None else {}),
-        "mana_value": float(
-            occurrence.current_characteristics.get("mana_value", 0) or 0
-        ),
+        "attachments": [],
+        "attached_to": None,
         "tapped": occurrence.tapped,
         "card_object_identity": occurrence.current_logical_object_id,
         **({"putting_player": occurrence.putting_player} if occurrence.putting_player is not None else {}),
@@ -695,16 +704,19 @@ def normalized_zone_trigger_events(
     permanent=occurrence.composition is None or occurrence.composition.permanent_departure
     physical=occurrence.composition is None or occurrence.composition.physical_arrival
     if occurrence.composition is not None:common['composition']=occurrence.composition.to_dict()
+    # CR 603.10a,e use the same pre-event subject even when ownership
+    # and control differ or the destination was replaced.
+    departure = {**common, "controller": occurrence.previous_controller}
     if permanent and occurrence.transition_kind is ZoneTransitionKind.SACRIFICE:
         result.append(
             NormalizedZoneTriggerEvent(
-                "permanent.sacrificed", "before", FrozenMap(common)
+                "permanent.sacrificed", "before", FrozenMap(departure)
             )
         )
     if occurrence.transition_kind is ZoneTransitionKind.COUNTERED_SPELL:
         result.append(
             NormalizedZoneTriggerEvent(
-                "spell.countered", "before", FrozenMap(common)
+                "spell.countered", "before", FrozenMap(departure)
             )
         )
         if occurrence.card_object and occurrence.destination == "graveyard":
@@ -714,11 +726,6 @@ def normalized_zone_trigger_events(
                 )
             )
     if permanent and occurrence.origin == "battlefield" and occurrence.destination != "battlefield":
-        departure = {
-            **common,
-            "controller": occurrence.previous_controller,
-            "types": sorted(previous_types),
-        }
         result.append(
             NormalizedZoneTriggerEvent(
                 "permanent.leave", "before", FrozenMap(departure)
@@ -745,7 +752,7 @@ def normalized_zone_trigger_events(
     if occurrence.origin == "graveyard" and occurrence.destination != "graveyard":
         result.append(
             NormalizedZoneTriggerEvent(
-                "card.leave_graveyard", "after", FrozenMap(common)
+                "card.leave_graveyard", "before", FrozenMap(departure)
             )
         )
     if occurrence.transition_kind is ZoneTransitionKind.DISCARD:

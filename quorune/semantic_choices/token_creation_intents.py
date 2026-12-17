@@ -120,18 +120,29 @@ def _empower_jace_rows(query, actor):
     ))
 
 
-def _empower_jace_place(actor, ref, source):
+def _empower_jace_placements(actor, ref, source, action):
     from ..semantic_runtime.intents import PlaceCountersIntent
 
-    return PlaceCountersIntent(actor, (ref,), "loyalty", 2, "Empower Jace", source_ref=source)
+    if not action.amount:
+        return ()
+    return (PlaceCountersIntent(actor, (ref,), "loyalty", action.amount, "Empower Jace", source_ref=source),)
+
+
+def _empower_jace_candidates(rows):
+    from ..continuous_effect_model import ContinuousObjectIdentity
+    from .model import SemanticChoiceError
+
+    candidates = {row.ref: ContinuousObjectIdentity(row.object_id, row.logical_object_id).to_dict() for row in rows}
+    if len(candidates) != len(rows) or len({row.object_id for row in rows}) != len(rows):
+        raise SemanticChoiceError("Empower Jace requires distinct token identities")
+    return candidates
 
 
 def prepare_empower_jace(effect, context):
-    from ..continuous_effect_model import ContinuousObjectIdentity
     from ..fixed_token_production import fixed_ordinary_token_name
     from ..replacement.immutable import FrozenMap
     from ..rules.token_creation_reflexive import (
-        EMPOWER_JACE_CANDIDATES_FIELD, empower_jace_effect, empower_jace_instruction,
+        EMPOWER_JACE_CANDIDATES_FIELD, empower_jace_instruction,
     )
     from .model import AutoContinue, ObjectChoice, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest
 
@@ -141,24 +152,24 @@ def prepare_empower_jace(effect, context):
             or type(source) is not str or not source or source.startswith("$")):
         raise SemanticChoiceError("Empower Jace belongs to the resolving controller")
     try:
-        token, after, _ = empower_jace_instruction(effect, player=actor, source=source, runtime=True)
+        action = empower_jace_instruction(effect, player=actor, source=source, runtime=True)
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
     rows = _empower_jace_rows(context.query, actor)
     if not rows:
-        if after:
+        if action.after_creation:
             return SemanticChoicePreparation(None, FrozenMap(effect),
                 auto_continue=AutoContinue(reason="No qualifying Jace token after creation."))
         return SemanticChoicePreparation(None, FrozenMap(effect),
             preparation_intents=(CreateTokenIntent(actor, actor, fixed_ordinary_token_name("Jace"),
-                                                   1, "Empower Jace", FrozenMap(token)),),
+                                                   1, "Empower Jace", action.token),),
             auto_continue=AutoContinue(reason="Create the Jace token before choosing a recipient.",
-                prepend_effects=(FrozenMap(empower_jace_effect(token["ability_fragments"], after_creation=True)),)))
+                prepend_effects=(FrozenMap(action.continuation()),)))
     if len(rows) == 1:
         return SemanticChoicePreparation(None, FrozenMap(effect),
-            preparation_intents=(_empower_jace_place(actor, rows[0].ref, source),),
+            preparation_intents=_empower_jace_placements(actor, rows[0].ref, source, action),
             auto_continue=AutoContinue(reason="Put loyalty counters on the only qualifying Jace token."))
-    candidates = {row.ref: ContinuousObjectIdentity(row.object_id, row.logical_object_id).to_dict() for row in rows}
+    candidates = _empower_jace_candidates(rows)
     return SemanticChoicePreparation(
         request=SemanticChoiceRequest(
             prompt="Choose a Jace planeswalker token you control.",
@@ -173,17 +184,26 @@ def prepare_empower_jace(effect, context):
 
 def complete_empower_jace(continuation, response, query):
     from collections.abc import Mapping
-    from ..continuous_effect_model import ContinuousObjectIdentity
     from ..rules.token_creation_reflexive import EMPOWER_JACE_CANDIDATES_FIELD, empower_jace_instruction
     from .model import SemanticChoiceCompletion, SemanticChoiceError
 
+    from .public_selection import PublicObjectChoiceHandler
+
+    handler = PublicObjectChoiceHandler()
+    origin = query.resolution_source
+    if (continuation.handler_id != handler.handler_id or continuation.handler_version != handler.schema_version
+            or continuation.semantic_frame.stack_object != continuation.stack_ref
+            or origin is not None and origin.stack_ref != continuation.stack_ref):
+        raise SemanticChoiceError("Empower Jace requires its original resolving trigger")
     actor = continuation.semantic_frame.controller
     effect = continuation.effect
     source = effect.get("source")
     saved = effect.get(EMPOWER_JACE_CANDIDATES_FIELD)
     try:
-        empower_jace_instruction({key: value for key, value in effect.items() if key != EMPOWER_JACE_CANDIDATES_FIELD},
-                                 player=actor, source=source, runtime=True)
+        action = empower_jace_instruction(
+            {key: value for key, value in effect.items() if key != EMPOWER_JACE_CANDIDATES_FIELD},
+            player=actor, source=source, runtime=True,
+        )
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
     refs = response.get("objects")
@@ -192,14 +212,14 @@ def complete_empower_jace(continuation, response, query):
             or len(refs) != 1 or type(refs[0]) is not str or refs[0] not in saved):
         raise SemanticChoiceError("Choose one offered Jace planeswalker token you control")
     ref, = refs
-    row = next((row for row in _empower_jace_rows(query, actor) if row.ref == ref), None)
+    rows = _empower_jace_rows(query, actor)
     try:
-        identity = ContinuousObjectIdentity.from_dict(saved[ref])
+        candidates = _empower_jace_candidates(rows)
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    if row is None or identity != ContinuousObjectIdentity(row.object_id, row.logical_object_id):
+    if len(rows) < 2 or saved != candidates:
         raise SemanticChoiceError("The chosen Jace token changed eligibility or incarnation")
-    return SemanticChoiceCompletion(intents=(_empower_jace_place(actor, ref, source),))
+    return SemanticChoiceCompletion(intents=_empower_jace_placements(actor, ref, source, action))
 
 
 def execute_controlled_token_copy_intent(host, intent):

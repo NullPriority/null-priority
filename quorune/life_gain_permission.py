@@ -40,6 +40,16 @@ class LifeGainPermissionSnapshot:
     def allows_loss(self, player: str) -> bool:
         return _allows_life_change(player, self.denied_loss_players)
 
+    def allows_delta(self, player: str, amount: int) -> bool:
+        """Check the requested signed change before replacements (CR 119.7 and 119.8)."""
+        if type(amount) is not int:
+            raise ValueError("Life changes require an integer delta")
+        if amount > 0:
+            return self.allows_gain(player)
+        if amount < 0:
+            return self.allows_loss(player)
+        return _allows_life_change(player, ())
+
 
 def _allows_life_change(player: str, denied: tuple[str, ...]) -> bool:
     if type(player) is not str or not player:

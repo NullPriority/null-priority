@@ -409,6 +409,94 @@ def _damage_subject(host: DamagePreventionCreationHost, ref: str, actor: str) ->
     )
 
 
+@dataclass(frozen=True, slots=True)
+class DamageSourceReferences:
+    """Public references for CR 120.7, shared by enumeration and source pinning."""
+
+    object_ids: frozenset[str]
+    refs: frozenset[str]
+    spells: frozenset[tuple[str, str]]
+    masked_sources: bool
+    seats: frozenset[str] = frozenset()
+
+    @classmethod
+    def collect(cls, state) -> DamageSourceReferences:
+        object_ids: set[str] = set()
+        refs: set[str] = set()
+        spells: set[tuple[str, str]] = set()
+        for item in state.stack:
+            if item.card_object_id:
+                spells.add((item.card_object_id, item.ref))
+            if item.source_object_id:
+                object_ids.add(item.source_object_id)
+            object_ids.update(item.referred_object_ids)
+            refs.update(target for target in item.targets if isinstance(target, str))
+        for trigger in state.delayed_triggers:
+            # Event processing clears active lazily. Queries must not consume a trigger.
+            if trigger.active and (
+                trigger.expires_turn_sequence is None or state.turn_sequence <= trigger.expires_turn_sequence
+            ):
+                if trigger.source_object_id:
+                    object_ids.add(trigger.source_object_id)
+                object_ids.update(trigger.referred_object_ids)
+        for modifier in (*state.damage_prevention_shields, *state.damage_redirections):
+            subjects = [modifier.subject, modifier.chosen_source, getattr(modifier, "destination", None)]
+            # CR 609.7a includes objects referred to by instructions waiting
+            # on prevention, even when the shield protects a different player.
+            for instruction in getattr(modifier, "aftermath", ()):
+                subjects.extend((getattr(instruction, "subject", None),
+                                 getattr(instruction, "source", None),
+                                 getattr(getattr(instruction, "recipient", None), "subject", None)))
+            for subject in subjects:
+                if subject is not None and subject.object_id:
+                    logical = getattr(subject, "logical_object_id", None)
+                    # Only legacy checkpoints lack the incarnation.
+                    if logical is not None:
+                        current = state.cards.get(subject.object_id)
+                        if current is None or current.logical_object_id != logical:
+                            continue
+                    object_ids.add(subject.object_id)
+        from .face_down_characteristics_model import face_down_characteristics_version
+
+        return cls(
+            frozenset(object_ids), frozenset(refs), frozenset(spells),
+            face_down_characteristics_version(getattr(state, "face_down_characteristics_version", None)) == 1,
+            frozenset(getattr(state, "players", ())),
+        )
+
+    def permits(self, card, ref: str) -> bool:
+        from .damage_source import REPRESENTED_DAMAGE_SOURCE_ZONES
+
+        if card.phased_out:
+            return False
+        if card.zone not in REPRESENTED_DAMAGE_SOURCE_ZONES:
+            # ChosenDamageSource serializes printed identity. An individual
+            # viewer's knowledge cannot authorize that public snapshot.
+            if (card.zone not in {"hand", "library"} or not self.seats
+                    or not self.seats.issubset(getattr(card, "known_to", ()))
+                    or not self.seats.issubset(getattr(card, "revealed_to", ()))):
+                return False
+        if card.face_down:
+            from .morph import MorphError, validated_face_down_mask
+
+            if not self.masked_sources or card.zone not in {"battlefield", "stack"}:
+                return False
+            try:
+                validated_face_down_mask(card)
+            except MorphError:
+                return False
+        if card.zone == "stack":
+            # Neither an alias shared by two spells nor two aliases for
+            # one card can uniquely identify the incarnation being chosen.
+            return ((card.object_id, ref) in self.spells
+                    and all((oid == card.object_id) == (alias == ref)
+                            for oid, alias in self.spells))
+        return ref == card.ref and (
+            card.zone in {"battlefield", "command"}
+            or card.object_id in self.object_ids or ref in self.refs
+        )
+
+
 def pin_chosen_damage_source(
     host: DamagePreventionCreationHost,
     *,
@@ -429,16 +517,25 @@ def pin_chosen_damage_source(
         validate_chosen_damage_source_predicate(predicate)
     except ObjectQueryError as exc:
         raise DamagePreventionCreationError(str(exc)) from exc
-    snapshot = source_snapshot(host, ref, controller=controller)
+    # The same visibility gate serves choice enumeration and direct effects.
+    # Resolve stack aliases before reading characteristics of any private card.
+    references = DamageSourceReferences.collect(host.state)
+    candidates = [
+        card for card in host.state.cards.values()
+        if (card.ref == ref or (card.object_id, ref) in references.spells)
+        and references.permits(card, ref)
+    ]
+    if len(candidates) != 1:
+        raise DamagePreventionCreationError("The chosen damage source is no longer available")
+    card, = candidates
+    snapshot = source_snapshot(host, ref, controller=controller, source_card=card)
     if snapshot.object_id.startswith("unrepresented:"):
         raise DamagePreventionCreationError(
             "A chosen damage source requires authoritative physical identity"
         )
-    card = host.state.cards.get(snapshot.object_id)
-    if card is None:
-        raise DamagePreventionCreationError(
-            "The chosen damage source is no longer represented"
-        )
+    if (host.state.cards.get(snapshot.object_id) is not card
+            or snapshot.logical_object_id != card.logical_object_id or snapshot.zone != card.zone):
+        raise DamagePreventionCreationError("The chosen damage source is no longer available")
     data = host._effective_card_data(card)
     types, subtypes, supertypes = host._type_parts(
         str(data.get("type_line") or "")
@@ -462,18 +559,22 @@ def pin_chosen_damage_source(
         "enchantment",
         "planeswalker",
     }
+    version = 3
     if snapshot.zone == "stack" and permanent_types.intersection(types):
-        identity_keys.append(
-            f"{snapshot.logical_object_id}|battlefield"
-        )
+        arrival = snapshot.logical_object_id
+        if getattr(host.state, "permanent_entry_identity_version", None) is not None:
+            from .damage_modifier_state import chosen_permanent_successor
+            arrival = chosen_permanent_successor(snapshot.object_id, arrival)
+            version = 4
+        identity_keys.append(f"{arrival}|battlefield")
     return ChosenDamageSource(
         ref=snapshot.ref,
         object_id=snapshot.object_id,
         predicate=predicate,
-        snapshot_version=3,
+        snapshot_version=version,
         logical_object_id=snapshot.logical_object_id,
-        oracle_id=snapshot.oracle_id,
-        printed_name=str(card.printed_name),
+        oracle_id="?" if card.face_down else snapshot.oracle_id,
+        printed_name="?" if card.face_down else str(card.printed_name),
         controller=snapshot.controller,
         owner=snapshot.owner,
         zone=str(card.zone),
@@ -748,6 +849,28 @@ def _prevention_creation_subject(host, request, ref):
     return DamageSubject(card.ref, "permanent", card.controller, card.object_id, card.logical_object_id, card.owner)
 
 
+def _planar_shield_origin(host, source_id, controller):
+    from .rules.influence_snapshot import EffectCause, EffectOrigin, influence_snapshot
+
+    state = host.state
+    snapshot = influence_snapshot(state)
+    if snapshot is None or not snapshot.planechase:
+        return False
+    zone, types, object_id = None, (), None
+    for card in state.cards.values():
+        if (card.zone != "command" or card.face_down or card.phased_out
+                or card.ref != source_id):
+            continue
+        if object_id is not None:
+            raise DamagePreventionCreationError("Ambiguous planar shield source")
+        zone, object_id = card.zone, card.object_id
+        types, _, _ = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))
+    cause = EffectCause.read(state, controller, zone, types, object_id, host=host)
+    if cause.controller != controller:
+        raise DamagePreventionCreationError("Inconsistent shield controller")
+    return cause.origin is EffectOrigin.PLANAR
+
+
 def plan_prevention_shield_creation(
     host: DamagePreventionCreationHost,
     request: PreventionShieldCreationRequest,
@@ -771,8 +894,10 @@ def plan_prevention_shield_creation(
         )
         ids = _shield_ids(host, request, subjects)
         triggered_ability = _triggered_ability(host, request)
+        planar = _planar_shield_origin(host, request.source_id, request.controller)
         shields = tuple(
             DamagePreventionShield(
+                planar_origin=planar,
                 shield_id=shield_id,
                 source_id=request.source_id,
                 controller=request.controller,
@@ -826,6 +951,9 @@ def validate_prevention_shield_creation(
         raise DamagePreventionCreationError(
             "Prevention shield identity collision"
         )
+    for shield in plan.shields:
+        if shield.planar_origin != _planar_shield_origin(host, shield.source_id, shield.controller):
+            raise DamagePreventionCreationError("Prevention creation origin changed")
     for subject in subjects:
         if subject.kind != "permanent":
             continue

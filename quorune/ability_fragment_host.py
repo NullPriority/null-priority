@@ -9,7 +9,7 @@ from .ability_fragments import (
     canonical_ability_fragments,
     static_keyword_scope_keywords,
 )
-from .carddb_characteristics import base_card_characteristics,copiable_card_characteristics
+from .carddb_characteristics import _copy_values, base_card_characteristics, copiable_card_characteristics
 from .compiled_ability_fragments import (
     compiled_ability_fragment_dicts,
     compiled_enchant_spec,
@@ -32,16 +32,18 @@ class AbilityFragmentHostMixin:
         if status_values is not None:return status_values
         from .rules.first_main_named_copy import latest_named_copy_values
         if named_copy := latest_named_copy_values(self,card):
-            return named_copy
+            return _copy_values(named_copy)
         if card.permanent_composition is not None:
             from .composition_characteristics import composition_values_for_copy
 
-            return composition_values_for_copy(card, self._effective_card_data(card,maximum_layer=Layer.COPY))
+            return _copy_values(composition_values_for_copy(
+                card, self._effective_card_data(card, maximum_layer=Layer.COPY)
+            ))
         record=self.card_record(card)
         base=self._read_live_compiled_base(card)
         from .rules.room_copy_values import capture_room_copy_faces, room_copy_characteristics
         from .shared_type_doors import SHARED_TYPE_COPY_FIELD
-        result = copiable_card_characteristics(card, record, base)
+        result = copiable_card_characteristics(card, record, base, host=self)
         if SHARED_TYPE_COPY_FIELD in result:
             return room_copy_characteristics(card, result)
         faces = capture_room_copy_faces(self, card, record)
@@ -51,7 +53,7 @@ class AbilityFragmentHostMixin:
 
     def _spell_copy_characteristics(self,card):
         from .token_copy_faces import spell_copy_characteristics
-        return spell_copy_characteristics(self,card)
+        return _copy_values(spell_copy_characteristics(self, card))
 
     def _compiled_ability_fragments(
         self,

@@ -73,10 +73,22 @@ def has_compiled_changeling(card) -> bool:
         return False
     registry = load_default_capability_registry()
     ir = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
-    return any(node.exact and node.template_id == family.template_id and node.active_zone == "all"
-               and node.capability_dependencies == (family.capability_id,)
-               and registry.closure(node.capability_dependencies, profile="commander_review").trusted
-               for node in ir.faces[0].nodes)
+    from ..characteristic_evaluation import defines_all_creature_types
+    from ..ability_fragments import canonical_ability_fragments
+
+    expected = family.lowerer(family.mechanic_id, (family.mechanic_id,))
+    if not ir.faces or expected is None or not expected.handlers:
+        return False
+    for node in ir.faces[0].nodes:
+        if (node.exact and node.lowerable and not node.residual_ids
+                and node.template_id == family.template_id and node.active_zone == "all"
+                and node.capability_dependencies == (family.capability_id,)
+                and node.handlers == expected.handlers
+                and registry.closure(node.capability_dependencies, profile="commander_review").trusted):
+            return defines_all_creature_types(canonical_ability_fragments(
+                [handler["fragment"] for handler in node.handlers]
+            ))
+    return False
 
 
 def characteristic_definition_keyword_node(

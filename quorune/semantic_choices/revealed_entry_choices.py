@@ -7,7 +7,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.batched_entry_choices import BatchEntryChoice
 from .intent_replacement import serialized_replacement_selections
 from .model import (
-    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    OrderingChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
 
 ENTRY_INPUTS = "revealed_entry_inputs"
@@ -16,7 +16,7 @@ PENDING_ENTRY_CHOICE = "revealed_pending_entry_choice"
 
 def revealed_entry_inputs(effect, selected):
     raw = effect.get(ENTRY_INPUTS, {"aura_targets": {}, "battle_protectors": {}, "replacement_selections": ()})
-    if (not isinstance(raw, Mapping) or set(raw) != {"aura_targets", "battle_protectors", "replacement_selections"}
+    if (not isinstance(raw, Mapping) or set(raw) - {"timestamp_orders"} != {"aura_targets", "battle_protectors", "replacement_selections"}
             or not isinstance(raw["replacement_selections"], (tuple, list)) or PENDING_ENTRY_CHOICE in effect):
         raise SemanticChoiceError("The revealed entry has an incomplete choice continuation")
     for field in ("aura_targets", "battle_protectors"):
@@ -39,6 +39,20 @@ def prepare_revealed_entry_choice(host, continuation, intent, required, *, index
         "aura_targets": intent.aura_targets, "battle_protectors": intent.battle_protectors,
         "replacement_selections": serialized_replacement_selections(intent.replacement_selections),
     }
+    if intent.timestamp_orders:
+        raise SemanticChoiceError("The revealed entry changed after its final timestamp choice")
+    if choice.kind == "timestamp":
+        if set(choice.options) - set(intent.object_refs):
+            raise SemanticChoiceError("An entrant outside the revealed set cannot be disclosed")
+        request = SemanticChoiceRequest(
+            "Order your entering permanents by timestamp, earliest first.",
+            OrderingChoice(field_name="cards", legal_refs=choice.options, visibility="actor_private",
+                           schema_extras=FrozenMap({"order": "earliest_first"})),
+            FrozenMap({"stack": continuation.stack_ref, "operation": continuation.effect["op"],
+                       "objects": tuple({"id": ref} for ref in choice.options)}),
+        )
+        saved = FrozenMap({**continuation.effect, ENTRY_INPUTS: raw, PENDING_ENTRY_CHOICE: asdict(choice)})
+        return choice.actor, SemanticChoicePreparation(request, saved)
     request = SemanticChoiceRequest(
         "Choose what this revealed Aura will enchant." if choice.kind == "attachment"
         else "Choose the opponent who will protect this revealed Siege.",
@@ -56,6 +70,20 @@ def complete_revealed_entry_choice(continuation, response, query, selected):
     if not isinstance(raw, Mapping) or set(raw) != {"kind", "actor", "object_ref", "object_id", "logical_object_id", "options"}:
         raise SemanticChoiceError("The revealed entrant did not retain its entry choice")
     choice = BatchEntryChoice(**raw)
+    if choice.kind == "timestamp":
+        from ..rules.batched_entry_choices import validate_timestamp_permutation
+
+        retained = revealed_entry_inputs(effect, selected)
+        if (choice.actor != continuation.semantic_frame.controller or "timestamp_orders" in retained
+                or choice.options[0] != choice.object_ref or set(choice.options) - set(selected)
+                or set(response) - {"action", "action_id", "choice_schema", "cards"}):
+            raise SemanticChoiceError("Invalid revealed entry timestamp choice")
+        row = query.object(choice.object_ref, zones=("library",))
+        if row is None or row.object_id != choice.object_id or row.logical_object_id != choice.logical_object_id:
+            raise SemanticChoiceError("The revealed entry timestamp subject changed")
+        validate_timestamp_permutation(response.get("cards"), choice.options)
+        effect[ENTRY_INPUTS] = {**retained, "timestamp_orders": ((choice.actor, tuple(response["cards"])),)}
+        return SemanticChoiceCompletion(prepend_effects=(FrozenMap(effect),))
     picked = response.get(choice.kind)
     row = query.object(choice.object_ref, zones=("library",))
     if (choice.actor != continuation.semantic_frame.controller or choice.object_ref not in selected
@@ -87,4 +115,6 @@ def revealed_battlefield_entry_options(host, cards, intent):
         "aura_target_refs": {object_ids[ref]: target for ref, target in intent.aura_targets.items()},
         "battle_protectors": {object_ids[ref]: seat for ref, seat in intent.battle_protectors.items()},
         "entry_faces": faces,
+        **({"timestamp_orders": intent.timestamp_orders}
+           if getattr(host.state, "entry_timestamp_version", None) is not None or intent.timestamp_orders else {}),
     }

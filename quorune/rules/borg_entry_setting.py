@@ -4,7 +4,8 @@ from collections.abc import Mapping
 from _quorune_rules_native import native_borg_entry_line
 from ..replacement.immutable import FrozenMap
 from ..continuous_effect_model import ContinuousEffect,ContinuousEffectDuration,ContinuousEffectOrigin,ContinuousObjectIdentity,ContinuousOperation,Layer
-from ..continuous_effect_state import commit_continuous_effect
+from .entry_subtype_grants import commit_entry_effects, entry_clock
+from .entry_enchantment_setting import entry_type_setting
 from ..object_predicate import ObjectQuerySpec
 from ..type_subtype_vocabulary import correlated_subtypes
 FIELD='resolution_borg_assimilation'
@@ -22,27 +23,27 @@ class BorgEntrySetting:
 
 def characteristics(characteristics):
     line=str(characteristics.get('type_line') or '').replace(' – ',' — ')
-    left,_,suffix=line.partition(' — ')
-    types=[word.casefold() for word in left.split() if word.casefold() not in {'creature','kindred'}]
-    retained=correlated_subtypes(suffix.split(),types)
+    from ..characteristic_evaluation import type_parts
+    types, subtypes, _ = type_parts(line)
+    retained = correlated_subtypes(subtypes, types - {"creature", "kindred"})
     return {**characteristics,'type_line':native_borg_entry_line(line,sorted(retained))}
 
 def plan_entry(plan,setting):
     if not isinstance(setting,BorgEntrySetting) or plan.origin!='exile' or not plan.card.is_card_object:raise ValueError('Assimilation requires an exiled physical card')
     if plan.destination!='battlefield':return plan
     event=plan.prepared_replacement.event
-    if FIELD in event.payload:raise ValueError('Assimilation entry is already bound')
+    if entry_type_setting(event) is not None:raise ValueError('Assimilation entry is already bound')
     payload=FrozenMap({**event.payload,FIELD:setting.to_dict()})
     return replace(plan,prepared_replacement=replace(plan.prepared_replacement,event=replace(event,payload=payload)))
 
 def commit_entry(host,card,event):
-    if FIELD not in event.payload:return
-    setting=BorgEntrySetting.from_dict(event.payload[FIELD])
-    if card.zone!='battlefield':raise ValueError('Assimilation entry must reach the battlefield')
+    setting = entry_type_setting(event)
+    if not isinstance(setting, BorgEntrySetting):
+        return
     operations=(ContinuousOperation('add_types',('Artifact','Creature'),field='card_types'),
                 ContinuousOperation('set_creature_subtypes',('borg',)))
     effect=ContinuousEffect(effect_id=f'assimilation:{setting.source_ref}:{card.logical_object_id}',source_id=setting.source_ref,
-        layer=Layer.TYPE,sublayer='4',timestamp=host._next_zone_timestamp(),operations=operations,
+        layer=Layer.TYPE,sublayer='4',timestamp=entry_clock(host, card) + 1,operations=operations,
         origin=ContinuousEffectOrigin.RESOLUTION,duration=ContinuousEffectDuration.ZONE_OBJECT,
         applies=ObjectQuerySpec(zones=('battlefield',)),locked_objects=(ContinuousObjectIdentity(card.object_id,card.logical_object_id),))
-    commit_continuous_effect(host.state,effect)
+    commit_entry_effects(host, (effect,))

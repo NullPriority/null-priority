@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from ...commander import current_commander_objects
+from ...commander import owned_commander_characteristics
 from ...creature_subtypes import CREATURE_SUBTYPES
 from ...mana_spend_rules import (
     CommanderScryMana, CommanderSpendScryMana, DragonLifeGainMana, decode_source_bound_cast_mana,
@@ -16,8 +16,7 @@ from ..spell_cast_events import SpellCastEvent
 
 def _commander_creature_types(host, controller: str) -> set[str]:
     result = set()
-    for card in current_commander_objects(host.state, controller):
-        data = host._effective_card_data(card)
+    for data in owned_commander_characteristics(host, controller):
         types, subtypes, _ = host._type_parts(str(data.get("type_line") or ""))
         if types & {"creature", "kindred"}:
             result.update(subtypes & CREATURE_SUBTYPES)

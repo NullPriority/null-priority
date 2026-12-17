@@ -21,6 +21,7 @@ from ..additional_cost_vocabulary import (
     SACRIFICE_ONE_COST,
     ZONE_CHANGE_COST_KIND,
 )
+from .game_numbers import nonnegative_integer
 from .named_sacrifice_cost_model import (
     NAMED_SACRIFICE_COST_VERSION, NAMED_SACRIFICE_NAME_FIELD, validate_named_sacrifice_cost,
 )
@@ -92,13 +93,45 @@ ANNOUNCED_X_LIFE_CAPABILITY = 'casting.additional_cost.announced_x_life'
 ANNOUNCED_X_SACRIFICE_CAPABILITY = "casting.additional_cost.announced_creature_sacrifice"
 
 
+def valid_announced_x(value: Any, minimum: int = 0) -> bool:
+    """Shared scalar domain. Only the caller knows whether omission is legal."""
+    return nonnegative_integer(minimum) and nonnegative_integer(value) and value >= minimum
+
+
+@dataclass(frozen=True, slots=True)
+class CostXBinding:
+    """One cost declaration. Keep omission distinct from a choice of zero."""
+
+    value: int | None
+
+    def __post_init__(self):
+        if self.value is not None and not valid_announced_x(self.value):
+            raise AdditionalCostError("Additional-cost X must be a nonnegative integer")
+
+    @classmethod
+    def controller_choice(cls, value: Any, *, required: bool, minimum: int = 0):
+        """Only a compiled controller-chosen price authorizes a declaration."""
+        if type(required) is not bool:
+            raise AdditionalCostError("Unknown X choice policy")
+        if not required:
+            return None
+        if not valid_announced_x(value, minimum):
+            raise AdditionalCostError("Missing or out-of-range X")
+        return cls(value)
+
+    @property
+    def declared(self) -> int:
+        return 0 if self.value is None else self.value
+
+    def matches(self, candidate: Any) -> bool:
+        # Equality alone would accept True and 1.0 for an announcement of 1.
+        return type(candidate) is type(self.value) and candidate == self.value
+
+
 def announced_cost_x(value: Any) -> int:
     """Resolve the one declared integer parameter; absent means zero."""
-    if value is None:
-        return 0
-    if type(value) is not int or value < 0:
-        raise AdditionalCostError('Additional-cost X must be a nonnegative integer')
-    return value
+    return CostXBinding(value).declared
+
 
 _PERMANENT_CARD_TYPES = frozenset(
     {
@@ -867,11 +900,13 @@ def fixed_zone_change_cost_candidates(
         from ..unblocked_attacker_model import CURRENT_UNBLOCKED_ATTACKER_EVENT_VERSION
 
         combat = host.state.combat
-        if combat is None or not combat.blockers_declared:
+        if combat is None:
             matched = ()
         elif getattr(host.state, "unblocked_attacker_event_version", None) == CURRENT_UNBLOCKED_ATTACKER_EVENT_VERSION:
             matched = tuple(row for row in matched if is_unblocked_attacker_after_declaration(
-                combat, host.state.cards.get(row.object_id)))
+                combat, host.state.cards.get(row.object_id), step=host.state.step))
+        elif not combat.blockers_declared:
+            matched = ()
         else:
             matched = tuple(row for row in matched if not combat.blockers.get(row.object_id))
     if cost.island_pair and not any("island" in row.subtypes for row in matched):

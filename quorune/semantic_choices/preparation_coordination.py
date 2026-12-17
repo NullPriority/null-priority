@@ -138,6 +138,8 @@ def _finish_preparation(
     committed_results: Mapping[int,Any],
 ) -> None:
     if preparation.auto_continue is not None:
+        from .manifest import commit_manifest_dread
+        commit_manifest_dread(host, continuation.effect)
         host._continue_resolution(
             stack_ref=continuation.stack_ref,
             effects=[
@@ -162,9 +164,12 @@ def _finish_preparation(
     payload = preparation.request.payload()
     actions = ["choose"]
     from .planar_vote import concession_offer
+    from ..rules.opponent_event_mana_payment import payment_concession_offer
+
     concession = (pile_concession_offer(host, continuation, actor)
                   or concession_offer(host, continuation, actor)
-                  or fame_fortune_concession_offer(host, continuation, actor))
+                  or fame_fortune_concession_offer(host, continuation, actor)
+                  or payment_concession_offer(host, continuation, actor))
     if concession is not None:
         payload["legal_actions"].append(concession)
         actions.append("concede")

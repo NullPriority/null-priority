@@ -1166,9 +1166,13 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
             return recheck_counter_end_step_blink(host.state.cards, context,
                                                   controller=controller, source_object_id=source_object_id)
         if SOURCE_KICKED_CAST_CAPABILITY in program.capability_dependencies:
-            return recheck_source_kicked_cast(context, source_object_id)
+            return recheck_source_kicked_cast(
+                host, program, context, controller=controller, source_object_id=source_object_id,
+            )
         if SOURCE_PAIRED_KICKER in program.capability_dependencies:
-            return recheck_source_paired_kicker(program, context, controller=controller, source_object_id=source_object_id)
+            return recheck_source_paired_kicker(
+                host, program, context, controller=controller, source_object_id=source_object_id,
+            )
         if SOURCE_COUNTER_UPKEEP_WIN_COVERAGE in program.coverage:
             return recheck_source_counter_upkeep_win(host, program, context, controller, source_object_id)
         if OPPOSING_GRAVEYARD_LIFE_CAPABILITY in program.capability_dependencies:

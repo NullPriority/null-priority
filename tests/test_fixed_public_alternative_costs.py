@@ -425,6 +425,94 @@ class FixedPublicAlternativeCostConditionTests(unittest.TestCase):
             ),
         )
 
+    def test_surge_uses_validated_team_cast_history_without_resolution(self):
+        from quorune.engine import CommanderEngine
+        from quorune.turn_history_model import TurnHistory
+
+        condition = FixedPublicAlternativeCondition(
+            kind=FixedPublicAlternativeConditionKind.CONTROLLER_CAST_ANOTHER_SPELL
+        ).to_dict()
+        teams = {"A": "blue", "B": "red", "C": "blue", "D": "red"}
+        for actor, sequence, roster, expected in (
+            ("A", 7, teams, True),
+            ("C", 7, teams, True),
+            ("B", 7, teams, False),
+            ("C", 6, teams, False),
+            ("C", 7, None, False),
+            ("C", 7, {**teams, "B": "blue"}, False),
+            ("A", 7, {"A": "blue"}, False),
+        ):
+            with self.subTest(actor=actor, sequence=sequence, roster=roster):
+                host, spell = self.host()
+                host.state.config = SimpleNamespace(
+                    format_name="two_headed_giant", giant_teams=roster,
+                )
+                host.state.turn_sequence = 7
+                # A countered primer leaves a cast fact but no live stack object.
+                host.state.stack = []
+                host.state.turn_history = TurnHistory(turn_sequence=sequence, events=[
+                    TurnHistoryEvent("spell_cast", actor=actor, object_incarnation="primer@1"),
+                ])
+                host._current_turn_history = CommanderEngine._current_turn_history.__get__(host)
+                self.assertEqual(expected, fixed_public_alternative_condition_met(
+                    host, "A", spell, condition
+                ))
+
+    def test_prowl_and_freerunning_use_damage_time_identity_and_player_roster(self):
+        kinds = FixedPublicAlternativeConditionKind
+        combat = COMBAT_DAMAGE_HISTORY_MARKER
+        commander = COMMANDER_DAMAGE_HISTORY_MARKER
+        for target, actor, markers, prowl, freerunning in (
+            ("A", "A", (combat, "rogue", "creature"), True, False),
+            ("A", "A", (combat, "assassin", "creature"), False, True),
+            ("C", "A", (combat, "faerie", commander, "creature"), True, True),
+            ("C", "A", (combat, "rogue", "kindred"), True, False),
+            ("C", "A", (combat, "assassin", commander), False, False),
+            ("C", "A", ("rogue", "assassin", "creature"), False, False),
+            ("C", "B", (combat, "rogue", "assassin", "creature"), False, False),
+            ("unknown", "A", (combat, "rogue", "assassin", "creature"), False, False),
+        ):
+            with self.subTest(target=target, actor=actor, markers=markers):
+                hit = TurnHistoryEvent(
+                    "player_damaged", actor=actor, target=target, target_kind="player",
+                    object_incarnation="gone@1", types=markers, amount=1,
+                )
+                host, spell = self.host((hit,))
+                host.active_seats = ("A", "B", "D")
+                host.state.players["C"].in_game = False
+                for kind, expected in ((kinds.PROWL, prowl), (kinds.FREERUNNING, freerunning)):
+                    condition = FixedPublicAlternativeCondition(kind=kind)
+                    self.assertEqual(expected, fixed_public_alternative_condition_met(
+                        host, "A", spell, condition.to_dict()
+                    ))
+
+    def test_player_damage_history_rejects_wrong_target_or_zero_damage(self):
+        hit = TurnHistoryEvent(
+            "player_damaged", actor="A", target="A", target_kind="player", amount=1,
+            types=(COMBAT_DAMAGE_HISTORY_MARKER, "assassin", "rogue", "creature"),
+        )
+        for invalid in (
+            replace(hit, target_kind="permanent"),
+            replace(hit, target_object_incarnation="other@1"),
+            replace(hit, amount=0),
+        ):
+            with self.subTest(event=invalid):
+                self.assert_condition(FixedPublicAlternativeConditionKind.PROWL, (invalid,), expected=False)
+                self.assert_condition(FixedPublicAlternativeConditionKind.FREERUNNING, (invalid,), expected=False)
+
+    def test_prowl_requires_a_creature_subtype_even_on_mixed_type_spells(self):
+        hit = TurnHistoryEvent(
+            "player_damaged", actor="A", target="B", target_kind="player",
+            amount=1, types=(COMBAT_DAMAGE_HISTORY_MARKER, "creature", "vehicle"),
+        )
+        host, spell = self.host((hit,), card_type="Artifact Creature — Vehicle Rogue")
+        host._type_parts = lambda _: ({"artifact", "creature"}, {"vehicle", "rogue"}, set())
+        condition = FixedPublicAlternativeCondition(kind=FixedPublicAlternativeConditionKind.PROWL)
+        self.assertFalse(fixed_public_alternative_condition_met(
+            host, "A", spell, condition.to_dict()
+        ))
+
+
     def test_spectacle_surge_prowl_and_freerunning_use_authoritative_history(self):
         self.assert_condition(
             FixedPublicAlternativeConditionKind.OPPONENT_LOST_LIFE,
@@ -700,6 +788,111 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(stale_engine.state))
         self.assertEqual("hand", stale_spell.zone)
 
+    def test_surge_quote_revalidates_team_and_turn_before_payment(self):
+        from quorune.compiled_public_alternative_costs import compiled_fixed_public_alternative_cost_specs
+        from quorune.rules.casting.alternative_costs import validate_public_alternative
+
+        session = self.session(701_018, players=4)
+        engine = session.engine
+        spell = self.add_card(session, name="Surge Wizard", ref="SURGE-CHECK")
+        engine.state.players["A"].mana_pool["U"] = 5
+        self.prepare_main(session)
+        engine._record_turn_history("spell_cast", actor="C", types=("instant",))
+        price, = compiled_fixed_public_alternative_cost_specs(engine, spell)
+        option = price.cast_cost_option()
+        with self.assertRaisesRegex(ValueError, "condition no longer holds"):
+            validate_public_alternative(engine, "A", spell, option)
+
+        # Exercise the candidate team interface without changing deck admission.
+        config = engine.state.config
+        teams = {"A": "one", "B": "two", "C": "one", "D": "two"}
+        engine.state.config = replace(config, format_name="two_headed_giant", giant_teams=teams)
+        validate_public_alternative(engine, "A", spell, option)
+        for invalid in (None, {"A": "one"}, {**teams, "C": "two"}):
+            engine.state.config = replace(engine.state.config, giant_teams=invalid)
+            with self.assertRaisesRegex(ValueError, "condition no longer holds"):
+                validate_public_alternative(engine, "A", spell, option)
+        engine.state.config = replace(config, format_name="two_headed_giant", giant_teams=teams)
+        engine.state.turn_sequence += 1
+        with self.assertRaisesRegex(ValueError, "condition no longer holds"):
+            validate_public_alternative(engine, "A", spell, option)
+        self.assertEqual(5, engine.state.players["A"].mana_pool["U"])
+        self.assertEqual("hand", spell.zone)
+        self.assertFalse(engine.state.stack)
+
+    def test_self_damage_and_departed_player_prices_commit_and_replay(self):
+        for name, target, option, color in (
+            ("Prowl Rogue", "A", "prowl-alternative-ab1", "U"),
+            ("Freerunning Assassin", "C", "freerunning-alternative-ab1", "B"),
+        ):
+            with self.subTest(option=option):
+                session = self.session(701_016, players=4)
+                engine = session.engine
+                spell = self.add_card(session, name=name, ref="HIDDEN-DISCOUNT")
+                source = self.add_card(session, name=name, ref="PUBLIC-HIT", zone="battlefield")
+                engine.state.players["A"].mana_pool[color] = 5
+                self.prepare_main(session)
+                self.assertNotIn(option, self.options(self.cast_action(engine, spell)))
+                resolve_damage_batch(engine, (
+                    DamageProposal(
+                        proposal_id="test:discount-history",
+                        source=source_snapshot(engine, source.ref, controller="A"),
+                        recipient=recipient_snapshot(engine, target, actor="A"),
+                        amount=1, combat=True, reason="alternative cost recipient",
+                    ),
+                ))
+                engine.move_card(source.object_id, "graveyard", log=False)
+                self.assertEqual("graveyard", engine.state.cards[source.object_id].zone)
+                if target == "C":
+                    engine._eliminate_players(["C"], reason="test departure after combat damage")
+                    self.assertNotIn("C", engine.active_seats)
+                self.prepare_main(session)
+                action = self.cast_action(engine, spell)
+                self.assertIn(option, self.options(action))
+                for opponent in set(engine.active_seats) - {"A"}:
+                    packet = json.dumps(session.packet(f"pilot:{opponent}", full=True))
+                    self.assertNotIn(spell.ref, packet)
+                    self.assertNotIn(option, packet)
+                session.initial_checkpoint = checkpoint_envelope(engine.state)
+                session.commands.clear()
+                session.decisions.clear()
+                accepted = session.act("pilot:A", {
+                    "action_id": action["id"], "cost_option": option,
+                    "pay": "manual", "payment": {color: 1},
+                })
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertEqual(4, engine.state.players["A"].mana_pool[color])
+                with tempfile.TemporaryDirectory() as temporary:
+                    path = Path(temporary) / "combat-discount"
+                    session.save(path)
+                    replay = replay_record(path, self.db, verify=True)
+                self.assertTrue(replay["ok"], replay)
+                self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
+
+    def test_stale_combat_history_rejects_discount_without_payment(self):
+        session = self.session(701_017, players=4)
+        engine = session.engine
+        spell = self.add_card(session, name="Freerunning Assassin", ref="STALE-PRICE")
+        engine.state.players["A"].mana_pool["B"] = 5
+        self.prepare_main(session)
+        before_hit = deepcopy(engine.state.turn_history)
+        engine._record_turn_history(
+            "player_damaged", actor="A", target="A", target_kind="player", amount=1,
+            types=("creature", "assassin", COMBAT_DAMAGE_HISTORY_MARKER),
+        )
+        action = self.cast_action(engine, spell)
+        option = "freerunning-alternative-ab1"
+        self.assertIn(option, self.options(action))
+        engine.state.turn_history = before_hit
+        before = authoritative_state_hash(engine.state)
+        for _ in range(2):
+            rejected = session.act("pilot:A", {
+                "action_id": action["id"], "cost_option": option, "pay": "auto",
+            })
+            self.assertFalse(rejected.ok)
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+
+
     def test_history_conditions_follow_life_damage_and_cast_commits(self):
         session = self.session(701_006)
         engine = session.engine
@@ -974,6 +1167,35 @@ class ForceOfWillNativeTests(InheritedNativeFixture, unittest.TestCase):
                          (item.controller, item.context["cast_origin"], item.context["mana_spent_total"]))
         self.assertEqual(5, game.engine.card_record(self._current(game, force)).mana_value)
         return item
+
+    def test_countered_primer_remains_a_teammate_cast_for_surge(self):
+        game, force, blue, _, _, primer = self._window(6013048)
+        command = self._quote(game, force, blue, primer, alternate=True)
+        self._submit(game, force, command, expected_mana=0)
+        self.resolve_top(game)
+        self.assertEqual("graveyard", self._current(game, primer).zone)
+        self.assertEqual("graveyard", self._current(game, force).zone)
+        self.replay(game, load=True)
+
+        # Evaluate the real replayable cast journal under a paired roster.
+        # No variant is admitted or retroactively added to the saved game.
+        host, spell = FixedPublicAlternativeCostConditionTests.host()
+        host.state.config = SimpleNamespace(
+            format_name="two_headed_giant",
+            giant_teams={"A": "red", "B": "blue", "C": "red", "D": "blue"},
+        )
+        host._current_turn_history = game.engine._current_turn_history
+        self.assertEqual(["B", "A"], [
+            event.actor for event in host._current_turn_history("spell_cast")
+        ])
+        condition = FixedPublicAlternativeCondition(
+            kind=FixedPublicAlternativeConditionKind.CONTROLLER_CAST_ANOTHER_SPELL
+        ).to_dict()
+        spell.controller = "D"
+        self.assertTrue(fixed_public_alternative_condition_met(host, "D", spell, condition))
+        host.state.config.giant_teams = {"A": "red", "B": "red", "C": "blue", "D": "blue"}
+        self.assertFalse(fixed_public_alternative_condition_met(host, "D", spell, condition))
+
 
     def test_force_of_will_casts_for_three_blue_blue_or_its_full_price_on_either_turn(self):
         for i, (ordinary, active) in enumerate(((True, "A"), (False, "A"), (False, "B"))):

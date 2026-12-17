@@ -213,8 +213,23 @@ def _prospective_flash_spell(card, caster, face_down_method):
     return view
 
 
+class ProspectiveMaskFace(dict):
+    """Effective stack characteristics, already evaluated with the cast mask."""
+
+
+def prospective_mask_face(host, card, caster, face_down_method):
+    from .morph import FACE_DOWN_CAST_METHODS, MorphError
+
+    if face_down_method not in FACE_DOWN_CAST_METHODS:
+        raise MorphError("Missing face-down casting method")
+    view = _prospective_flash_spell(card, caster, face_down_method)
+    return ProspectiveMaskFace(host._effective_card_data(view))
+
+
 def prospective_conditional_flash_spell_data(host,card,caster, *, face_down_method=None):
     """Read only a detached proposed stack view for conditional-Flash costs."""
+    if face_down_method is not None:
+        return prospective_mask_face(host, card, caster, face_down_method)
     conditional,_=conditional_flash_authorship(host,card)
     if not conditional:return host._effective_card_data(card)
     return host._effective_card_data(_prospective_flash_spell(card, caster, face_down_method))

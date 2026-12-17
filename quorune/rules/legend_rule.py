@@ -56,6 +56,9 @@ def detect_legend_conflicts(
         (source.card.controller, spec)
         for source in active for spec in source.exemptions
     )
+    from ..card_printing import normalized_printing_name
+
+    labels = {}
     groups: dict[tuple[str, str], list[str]] = {}
     for value in active:
         card = value.card
@@ -64,11 +67,17 @@ def detect_legend_conflicts(
         if any((spec.scope == 'global' or card.controller == controller)
                and object_matches_query(card, spec.predicate) for controller, spec in rules):
             continue
-        groups.setdefault((card.controller, value.current_name), []).append(card.object_id)
+        seen = set()
+        for name in card.public_rules_names or (value.current_name,):
+            key = (card.controller, normalized_printing_name(name))
+            if key[1] and key not in seen:
+                seen.add(key)
+                labels[key] = min(name, labels.get(key, name))
+                groups.setdefault(key, []).append(card.object_id)
     rank = {seat: index for index, seat in enumerate(player_order)}
     return tuple(
-        LegendRuleGroup(controller, name, tuple(sorted(ids)))
-        for (controller, name), ids in sorted(groups.items(), key=lambda row: (rank[row[0][0]], row[0][1]))
+        LegendRuleGroup(controller, labels[controller, name], tuple(sorted(ids)))
+        for (controller, name), ids in sorted(groups.items(), key=lambda row: (rank[row[0][0]], labels[row[0]]))
         if len(ids) > 1
     )
 
@@ -77,6 +86,7 @@ def capture_legend_rule_permanents(host) -> tuple[LegendRulePermanentSnapshot, .
     """Read each live physical permanent through current characteristics."""
     from ..ability_fragments import canonical_ability_fragments
     from ..object_query import object_query_result
+    from ..carddb_characteristics import public_object_rules_names
 
     result = []
     seen = set()
@@ -92,12 +102,14 @@ def capture_legend_rule_permanents(host) -> tuple[LegendRulePermanentSnapshot, .
             seen.add(object_id)
             data = host._effective_card_data(card)
             fragments = canonical_ability_fragments(data.get('ability_fragments', ()))
+            names = public_object_rules_names(card, data)
             view = object_query_result(
                 card, data, type_parts=host._type_parts(str(data.get('type_line') or '')),
+                public_rules_names=names,
                 known_to_actor=True, attached_to_ref=None,
             )
             result.append(LegendRulePermanentSnapshot(
-                view, str(data.get('name') or ''),
+                view, str(data.get('name') or '') if names else '',
                 tuple(fragment for fragment in fragments if isinstance(fragment, LegendRuleExemptionSpec)),
             ))
     return tuple(result)

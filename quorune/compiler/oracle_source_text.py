@@ -58,17 +58,25 @@ _SNOW_MANA_REMINDER = re.compile(
 )
 
 
+CASE_LABELS = ("To solve", "Solved")
+_RESERVED_LABELS = {"visit", "solve", "max speed", *(label.casefold() for label in CASE_LABELS)}
+
+
 def without_ability_word_label(text: str) -> str | None:
     """Expose a complete ability body, rejecting functional or condition labels."""
     match = re.fullmatch(r"(?P<label>[A-Z0-9][A-Za-z0-9, '’!?-]{0,79}) [—-] (?P<body>.+)", text, re.IGNORECASE)
     if match is None:
         return None if re.search(r" [—-] ", text) else text
-    label = match['label'].casefold()
-    if label in {'visit','solve','to solve','solved'} or label.startswith((
-        'if ', 'when ', 'whenever ', 'as ', 'at ', 'this ', 'that ', 'you ', 'your ',
+    label = " ".join(match["label"].casefold().split())
+    if label in _RESERVED_LABELS or label.split()[0] in {"if", "unless", "while", "until"} or label.startswith((
+        'when ', 'whenever ', 'as ', 'at ', 'this ', 'that ', 'you ', 'your ',
     )):
         return None
-    return match['body']
+    body = match["body"]
+    # Repeated template passes must never expose a functional child.
+    if re.match(r"(?:to\s+solve|solved)\s*[—-]", body.strip(), re.IGNORECASE):
+        return None
+    return body
 
 
 def source_lines(text: str) -> Iterable[tuple[str, SourceSpan]]:
@@ -96,18 +104,19 @@ def without_parenthetical_reminder(text: str) -> str:
             translated = None
         if translated is not None:
             return translated
-    result: list[str] = []
+    return "".join(text[index] for index in material_indices(text)).strip()
+
+
+def material_indices(text: str) -> Iterable[int]:
+    """Preserve printed coordinates through nested reminder removal."""
     depth = 0
-    for character in text:
+    for index, character in enumerate(text):
         if character == "(":
             depth += 1
-            continue
-        if character == ")" and depth:
+        elif character == ")" and depth:
             depth -= 1
-            continue
-        if depth == 0:
-            result.append(character)
-    return "".join(result).strip()
+        elif not depth:
+            yield index
 
 
 def is_standalone_parenthetical_reminder(text: str) -> bool:

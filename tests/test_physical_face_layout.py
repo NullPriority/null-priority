@@ -15,6 +15,111 @@ class PhysicalFaceTests(unittest.TestCase):
         cls.addClassCleanup(cls.temporary.cleanup)
         cls.addClassCleanup(cls.db.close)
 
+    def test_reference_edits_cannot_change_live_faces_or_state(self):
+        from quorune.physical_face_layout import reference_faces
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(7120303)
+        engine = game.engine
+        for seat, name, field in (
+            ("C", "Monica Rambeau // Photon, Living Light", "hint_bar"),
+            ("D", "Bonded Herdbeast // Plated Kilnbeast", "back_stats_reminder"),
+        ):
+            card = self.add(engine, name, seat=seat, ref="reference_" + seat)
+            record = engine.card_record(card)
+            original = engine._effective_card_data(card)
+            before = authoritative_state_hash(game.state)
+            views = reference_faces(record)
+            views[0][field].update(power="99", oracle_text="{T}: Add {R}.")
+            views[0]["face_mark"]["symbol"] = views[1]["face_mark"]["symbol"]
+            self.assertNotEqual(views, reference_faces(record))
+            self.assertEqual(original, engine._effective_card_data(card))
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_uninstructed_nonstack_entries_use_front_in_single_and_batch(self):
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        engine = self.session(7121103).engine
+        owner = ZoneTransitionOwner(engine)
+        name = "Monica Rambeau // Photon, Living Light"
+        pending = []
+        for seat, zone in (("A", "hand"), ("B", "graveyard"), ("C", "exile"), ("D", "exile")):
+            card = self.add(engine, name, seat=seat, zone=zone, ref="arrival_" + seat)
+            if seat == "D":
+                chosen = owner.move_card(card.object_id, "battlefield", controller=seat,
+                                         putting_player=seat, reason="selected",
+                                         enter_face="Photon, Living Light")
+                self.assertEqual("Photon, Living Light", chosen.active_face)
+            elif seat == "A":
+                arrived = owner.move_card(card.object_id, "battlefield", controller=seat,
+                                          putting_player=seat, reason="default")
+                self.assertEqual("Monica Rambeau", arrived.active_face)
+            else:
+                pending.append(card)
+        controllers = {card.object_id: card.owner for card in pending}
+        results = owner.move_cards_simultaneously(
+            [(oid, "battlefield") for oid in controllers], reason="default",
+            destination_controllers=controllers, putting_players=controllers,
+        )
+        self.assertCountEqual([("B", "Monica Rambeau"), ("C", "Monica Rambeau")],
+                              [(card.controller, card.active_face) for card in results])
+
+    def test_rejected_selection_and_reference_reads_leave_default_return_deterministic(self):
+        from quorune.physical_face_layout import reference_faces
+        from quorune.record import authoritative_state_hash
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        def return_after_departure(with_probe):
+            game = self.session(7121104)
+            engine = game.engine
+            owner = ZoneTransitionOwner(engine)
+            card = self.add(engine, "Bonded Herdbeast // Plated Kilnbeast", seat="D", ref="depart")
+            card.active_face = "Plated Kilnbeast"
+            exiled = owner.move_card(card.object_id, "exile", reason="blink")
+            before = authoritative_state_hash(game.state)
+            if with_probe:
+                views = reference_faces(engine.card_record(exiled))
+                views[0]["back_stats_reminder"]["power"] = "17"
+                rejected = owner.move_card(
+                    exiled.object_id, "battlefield", controller="D", putting_player="B",
+                    enter_face="Unprinted", reason="blink",
+                )
+                self.assertEqual("exile", rejected.zone)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+            returned = owner.move_card(
+                exiled.object_id, "battlefield", controller="D", putting_player="B", reason="blink",
+            )
+            self.assertEqual(("battlefield", "D", "Bonded Herdbeast"),
+                             (returned.zone, returned.controller, returned.active_face))
+            return before, authoritative_state_hash(game.state)
+
+        self.assertEqual(return_after_departure(False), return_after_departure(True))
+
+    def test_blink_reenters_front_after_back_departure(self):
+        from quorune.linked_exile_return import owner_front_return_entries
+        from quorune.record import authoritative_state_hash
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game = self.session(7121101)
+        engine = game.engine
+        owner = ZoneTransitionOwner(engine)
+        card = self.add(engine, "Monica Rambeau // Photon, Living Light", seat="C", ref="blink")
+        card.active_face = "Photon, Living Light"
+        exiled = owner.move_card(card.object_id, "exile", reason="blink")
+        self.assertEqual("exile", exiled.zone)
+        before = authoritative_state_hash(game.state)
+        allowed, faces = owner_front_return_entries(engine, (exiled,))
+        self.assertEqual((exiled,), allowed)
+        self.assertEqual({card.object_id: "Monica Rambeau"}, faces)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        returned = owner.move_card(
+            exiled.object_id, "battlefield", controller=exiled.owner, putting_player="B",
+            enter_face=faces[exiled.object_id], reason="blink",
+        )
+        self.assertEqual(("battlefield", "C", "Monica Rambeau"),
+                         (returned.zone, returned.controller, returned.active_face))
+        self.assertEqual("Monica Rambeau", engine._effective_card_data(returned)["name"])
+
     def test_temporary_set_snapshots_only_the_current_creature_face(self):
         from quorune.rules.temporary_self_copy import TemporaryPermanentCopySet
 

@@ -96,6 +96,235 @@ class ReplacementAffectedSubjectTests(unittest.TestCase):
 
 
 class ReplacementNestedEventTests(unittest.TestCase):
+    def test_614_1_redirect_rechecks_nested_subject_and_replay(self):
+        from quorune.replacement.operations import RedirectDamage
+
+        root = ReplaceableEvent("damage:private", "damage", "A", {"amount": 2})
+        initial = ReplacementEventBatch("redirect", (root,), ("D", "A", "B", "C"))
+        before = initial.to_dict()
+        child = {"kind": "counter.add", "payload": {"amount": 1, "hidden": "secret-id"}}
+        effects = (
+            effect("redirect", "damage",
+                   RedirectDamage(target="C", target_kind="player", target_controller="C").to_dict(),
+                   {"op": "nested_event", "event": child},
+                   {"op": "nested_event", "event": {**child, "affected_player": "D"}},
+                   conditions={"affected_player": "A"}),
+            effect("obsolete", "damage", {"op": "add", "field": "amount", "amount": 100},
+                   conditions={"affected_player": "A"}),
+            effect("new", "damage", {"op": "multiply", "field": "amount", "factor": 3},
+                   conditions={"affected_player": "C"}),
+            effect("old-child", "counter.add", {"op": "add", "field": "amount", "amount": 10},
+                   conditions={"affected_player": "A"}),
+            effect("new-child", "counter.add", {"op": "add", "field": "amount", "amount": 2},
+                   conditions={"affected_player": "C"}),
+        )
+        first = next_batch_replacement_choice(initial, effects)
+        self.assertEqual(("obsolete", "redirect"), first.choice.options)
+        changed = apply_batch_replacement(initial, effects, first, "redirect")
+        snapshot = changed.to_dict()
+        second = next_batch_replacement_choice(changed, effects)
+        self.assertEqual(((), "C", ("new",)), (second.path, second.choice.chooser, second.choice.options))
+        with self.assertRaisesRegex(ValueError, "stale"):
+            apply_batch_replacement(changed, effects, first, "obsolete")
+        self.assertEqual(snapshot, changed.to_dict())
+
+        parent_done = apply_batch_replacement(changed, effects, second, "new")
+        third = next_batch_replacement_choice(parent_done, effects)
+        self.assertEqual(((0,), "C", ("new-child",)),
+                         (third.path, third.choice.chooser, third.choice.options))
+        public = json.dumps(replacement_choice_payload(third, effects))
+        self.assertNotIn("secret-id", public)
+        self.assertNotIn("damage:private", public)
+        resolved = apply_batch_replacement(parent_done, effects, third, "new-child")
+        self.assertIsNone(next_batch_replacement_choice(resolved, effects))
+        actual, = resolved.events
+        self.assertEqual(6, actual.payload["amount"])
+        self.assertEqual({"redirect": "A", "new": "C"}, dict(actual.payload["replacement_choosers"]))
+        self.assertEqual([("C", 3), ("D", 1)],
+                         [(item.chooser, item.payload["amount"]) for item in actual.children])
+        journal = (
+            ReplacementSelection(root.event_id, (), "A", "redirect"),
+            ReplacementSelection(root.event_id, (), "C", "new"),
+            ReplacementSelection(root.event_id, (0,), "C", "new-child"),
+        )
+        self.assertEqual(journal, resolved.journal)
+        replay = resolve_replacement_batch(ReplacementEventBatch.from_dict(before),
+                                           reversed(effects), selections=journal)
+        self.assertEqual(resolved.to_dict(), replay.to_dict())
+        self.assertEqual(before, initial.to_dict())
+
+    def test_614_1_redirect_reorders_remaining_choices_by_current_seat(self):
+        from quorune.replacement.operations import RedirectDamage
+
+        initial = ReplacementEventBatch("simultaneous", (
+            ReplaceableEvent("other", "damage", "B", {"amount": 4}),
+            ReplaceableEvent("redirected", "damage", "A", {"amount": 1}),
+        ), ("A", "B", "C", "D"))
+        effects = (
+            effect("move", "damage",
+                   {"op": "nested_event", "event": {"kind": "counter.add", "payload": {"amount": 1}}},
+                   RedirectDamage(target="D", target_kind="player", target_controller="D").to_dict(),
+                   conditions={"affected_player": "A"}),
+            effect("add", "damage", {"op": "add", "field": "amount", "amount": 1},
+                   conditions={"affected_player": "B"}),
+            effect("double", "damage", {"op": "multiply", "field": "amount", "factor": 2},
+                   conditions={"affected_player": "D"}),
+            effect("child", "counter.add", {"op": "add", "field": "amount", "amount": 3},
+                   conditions={"affected_player": "A"}),
+        )
+        journal = (
+            ReplacementSelection("redirected", (), "A", "move"),
+            ReplacementSelection("other", (), "B", "add"),
+            ReplacementSelection("redirected", (), "D", "double"),
+            ReplacementSelection("redirected", (0,), "A", "child"),
+        )
+        with self.assertRaisesRegex(ValueError, "path or chooser diverged"):
+            resolve_replacement_batch(initial, effects, selections=(journal[0], journal[2]))
+        result = resolve_replacement_batch(initial, effects, selections=journal)
+        self.assertEqual(journal, result.journal)
+        other, redirected = result.events
+        self.assertEqual(("B", 5), (other.chooser, other.payload["amount"]))
+        self.assertEqual(("D", 2), (redirected.chooser, redirected.payload["amount"]))
+        # A child formed before redirection keeps its original recipient.
+        child, = redirected.children
+        self.assertEqual(("A", 4), (child.chooser, child.payload["amount"]))
+
+    def test_614_6_impossible_placement_is_absent_from_trigger_occurrences(self):
+        from dataclasses import replace
+        from types import SimpleNamespace
+
+        from quorune.counter_permission import (
+            CounterPermissionSnapshot, CounterProhibitionRule, FixedCounterProhibitionSpec,
+        )
+        from quorune.counter_permission_events import COUNTER_PERMISSIONS_FIELD, counter_event_is_prohibited
+        from quorune.counter_placement import prepared_counter_events_from_tree
+        from quorune.counter_placement_events import capture_counter_placement_occurrences
+
+        permissions = CounterPermissionSnapshot((CounterProhibitionRule(
+            FixedCounterProhibitionSpec("permanent", "any", "+1/+1"), "secret-source", "D",
+        ),))
+        root = ReplaceableEvent(
+            event_id="entry", kind="zone.change", affected_player=None,
+            affected_object=AffectedObject("entrant", "A", "A"),
+            payload={"destination": "battlefield", COUNTER_PERMISSIONS_FIELD: permissions.to_dict()},
+        )
+
+        def placement(name):
+            return {
+                "kind": "counter.place",
+                "affected_object": {"object_id": "recipient", "owner": "B", "controller": "C"},
+                "payload": {
+                    "amount": 2, "requested_amount": 2, "counter_name": name,
+                    "target_kind": "permanent", "target_zone": "battlefield",
+                    "target_controller": "C", "target_types": ["creature"],
+                    "target_logical_object_id": "recipient:1", "placing_player": "A",
+                    "effect_generated": True,
+                },
+            }
+
+        effects = (
+            effect("replace-entry", "zone.change", {
+                "op": "nested_event", "event": {
+                    "kind": "effect", "children": [placement("+1/+1"), placement("charge")],
+                },
+            }),
+            effect("double", "counter.place", {"op": "multiply", "field": "amount", "factor": 2}),
+        )
+        initial = ReplacementEventBatch("entry-batch", (root,), ("A", "B", "C", "D"))
+        first = next_batch_replacement_choice(initial, effects)
+        changed = apply_batch_replacement(initial, effects, first, "replace-entry")
+        pending = next_batch_replacement_choice(changed, effects)
+        self.assertEqual(((0, 1), "C", ("double",)),
+                         (pending.path, pending.choice.chooser, pending.choice.options))
+        self.assertNotIn("secret-source", json.dumps(replacement_choice_payload(pending, effects)))
+        journal = (
+            ReplacementSelection("entry", (), "A", "replace-entry"),
+            ReplacementSelection("entry", (0, 1), "C", "double"),
+        )
+        with self.assertRaisesRegex(ValueError, "path or chooser diverged"):
+            resolve_replacement_batch(initial, effects, selections=(
+                journal[0], ReplacementSelection("entry", (0, 0), "C", "double"),
+            ))
+        self.assertEqual((), root.children)
+        resolved = apply_batch_replacement(changed, effects, pending, "double")
+        self.assertEqual(journal, resolved.journal)
+        replay = resolve_replacement_batch(initial, reversed(effects), selections=journal)
+        self.assertEqual(resolved.to_dict(), replay.to_dict())
+        prepared = prepared_counter_events_from_tree(
+            resolved.events[0], effects=effects, journal=resolved.journal,
+        )
+        leaves = prepared.events
+        denied, placed = leaves
+        self.assertTrue(counter_event_is_prohibited(denied))
+        self.assertEqual((2, 0, ()), (denied.payload["requested_amount"], denied.payload["amount"],
+                                      denied.applied_effects))
+        self.assertEqual((4, ("double",)), (placed.payload["amount"], placed.applied_effects))
+
+        card = SimpleNamespace(ref="R", logical_object_id="recipient:1", zone="battlefield",
+                               controller="C", owner="B", object_kind="card", zone_change_counter=1)
+        host = SimpleNamespace(state=SimpleNamespace(cards={"recipient": card}),
+                               active_seats=initial.apnap_order,
+                               _effective_card_data=lambda _: {"type_line": "Creature"})
+        occurrence, = capture_counter_placement_occurrences(host, leaves, reason="entry")
+        context = occurrence.context
+        self.assertEqual(("charge", 4, "C", "A"),
+                         tuple(context[key] for key in ("counter", "amount", "controller", "placing_player")))
+        self.assertEqual(("entry/0/1",), tuple(context["counter_event_ids"]))
+
+        # The same prohibition is absent when its source has already been
+        # reserved for another zone change at this simultaneous entry.
+        scope = EntryReplacementScope(entering_objects=("entrant",)).reserve_zone_changes(("secret-source",))
+        other = replace(initial, events=(replace(root, entry_scope=scope),))
+        available = resolve_replacement_batch(other, effects, selections=(
+            journal[0], ReplacementSelection("entry", (0, 0), "C", "double"), journal[1],
+        ))
+        both = available.events[0].children[0].children
+        self.assertFalse(any(counter_event_is_prohibited(item) for item in both))
+        self.assertEqual([("+1/+1", 4), ("charge", 4)], [
+            (item.context["counter"], item.context["amount"])
+            for item in capture_counter_placement_occurrences(host, both, reason="entry")
+        ])
+
+    def test_614_6_malformed_instruction_rolls_back_permission_refresh(self):
+        from dataclasses import replace
+
+        from quorune.counter_permission import (
+            CounterPermissionError, CounterPermissionSnapshot, CounterProhibitionRule,
+            FixedCounterProhibitionSpec,
+        )
+        from quorune.counter_permission_events import (
+            COUNTER_PERMISSIONS_FIELD, counter_event_is_prohibited, refresh_entry_counter_permissions,
+        )
+
+        snapshot = CounterPermissionSnapshot((CounterProhibitionRule(
+            FixedCounterProhibitionSpec("player", "opponent"), "shield", "B",
+        ),))
+        root = ReplaceableEvent("entry", "zone.change", None, {
+            "destination": "battlefield", COUNTER_PERMISSIONS_FIELD: snapshot.to_dict(),
+        }, affected_object=AffectedObject("entrant", "A", "A"))
+        target = ReplaceableEvent("poison", "counter.place", "A", {
+            "target_kind": "player", "counter_name": "poison", "amount": 1, "requested_amount": 1,
+        })
+        malformed = replace(target, event_id="bad", payload={**target.payload, "amount": -1})
+        children = [target, malformed]
+        with self.assertRaisesRegex(CounterPermissionError, "nonnegative"):
+            refresh_entry_counter_permissions(root, root.payload, children)
+        self.assertEqual([target, malformed], children)
+
+        children[1] = replace(target, event_id="allowed", affected_player="B")
+        refresh_entry_counter_permissions(root, root.payload, children)
+        self.assertEqual([True, False], [counter_event_is_prohibited(child) for child in children])
+        self.assertEqual([0, 1], [child.payload["amount"] for child in children])
+        refresh_entry_counter_permissions(root, {
+            **root.payload, COUNTER_PERMISSIONS_FIELD: CounterPermissionSnapshot().to_dict(),
+        }, children)
+        self.assertFalse(any(counter_event_is_prohibited(child) for child in children))
+        self.assertEqual([1, 1], [child.payload["amount"] for child in children])
+        for child in children:
+            self.assertEqual(CounterPermissionSnapshot(), CounterPermissionSnapshot.from_dict(
+                child.payload[COUNTER_PERMISSIONS_FIELD],
+            ))
+
     def test_containing_event_is_replaced_before_nested_event(self):
         child = ReplaceableEvent(
             event_id="counter:1",

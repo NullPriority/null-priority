@@ -21,7 +21,7 @@ from ..rules.cumulative_object_upkeep import CONTROLLER_UPKEEP
 from ..rules.departure_counter_transfer import (
     DEPARTURE_COUNTER_EVENT, DEPARTURE_COUNTER_MECHANICS, DEPARTURE_COUNTER_TRANSFER_CAPABILITY,
     DEPARTURE_COUNTER_TRANSFER_COVERAGE, departure_counter_condition, departure_counter_effect,
-    departure_counter_target_schema,
+    departure_counter_target_schema, departure_transfer_kinds, DEPARTURE_PREFIX as _DEPARTURE_PREFIX,
 )
 from ..rules.source_references import SourceReferenceSpec
 from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
@@ -32,8 +32,6 @@ from ..rules.fixed_counter_movement import (
 )
 
 
-_DEPARTURE_BODY = "put those counters on target permanent you control."
-_DEPARTURE_PREFIX = "whenever a permanent you control leaves the battlefield, if it had counters on it, "
 _DEPARTURE_TEMPLATE = "fixed-controlled-departure-counter-transfer-v1"
 _DEPARTURE_COUNTER_LINE = re.compile(
     r"Whenever a creature you control leaves the battlefield, if it had counters on it, "
@@ -141,7 +139,7 @@ def _compiled(form):
 
 def departure_counter_transfer_binding(material_line):
     prefix_length = len(_DEPARTURE_PREFIX)
-    if material_line.casefold() != _DEPARTURE_PREFIX + _DEPARTURE_BODY:
+    if departure_transfer_kinds(material_line) is None:
         return None
     return FixedPublicEventBindingSpec(
         event=DEPARTURE_COUNTER_EVENT, variant=DEPARTURE_COUNTER_TRANSFER_COVERAGE,
@@ -154,10 +152,11 @@ def departure_counter_transfer_binding(material_line):
 def fixed_counter_movement_trigger_result(binding, body):
     if binding.variant == DEPARTURE_COUNTER_TRANSFER_COVERAGE:
         if (binding.event.value != DEPARTURE_COUNTER_EVENT or binding.active_zone != "battlefield"
-                or body.casefold() != _DEPARTURE_BODY
+                or body != binding.body
+                or (kinds := departure_transfer_kinds(_DEPARTURE_PREFIX + body)) is None
                 or FrozenMap(binding.event_condition or {}) != FrozenMap(departure_counter_condition())):
             return None
-        return (_DEPARTURE_TEMPLATE, (departure_counter_effect(),), departure_counter_target_schema(),
+        return (_DEPARTURE_TEMPLATE, (departure_counter_effect(kinds or None),), departure_counter_target_schema(),
                 DEPARTURE_COUNTER_MECHANICS)
     if result := source_counter_trigger_result(binding, body):
         return result

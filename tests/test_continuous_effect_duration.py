@@ -2103,6 +2103,148 @@ class ContinuousEffectEngineTests(unittest.TestCase):
         )
         return value
 
+    def test_tapped_duration_restarts_only_before_first_application(self):
+        from quorune.continuous_effect_state import ResolutionEffectSource, apply_fixed_resolution_characteristics
+        from quorune.control_effects import record_source_transition
+        from quorune.source_continuity import SourceContinuityHistory
+
+        engine = self.session(6112901).engine
+        card = self.creature(engine, "A", "Anchor")
+        card.source_continuity = SourceContinuityHistory()
+        source = ResolutionEffectSource("S-anchor", card.object_id, card.logical_object_id, card.ref)
+        effect = {
+            "op": "apply_source_characteristics_until_end_of_turn", "schema_version": 13,
+            "characteristics": {"power": 2, "toughness": 2},
+            "predicate": ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)).to_dict(),
+            "while_source_remains_tapped": True, "_runtime_source": source.to_dict(),
+            "_runtime_source_continuity": {
+                "history": card.source_continuity.snapshot().to_dict(),
+                "resolution_timestamp": engine._next_zone_timestamp(),
+            },
+        }
+
+        def change(tapped):
+            previous = card.tapped
+            card.tapped = tapped
+            record_source_transition(engine, card, previous_tapped=previous)
+
+        def apply():
+            return apply_fixed_resolution_characteristics(engine, effect, actor="A", reason="duration")
+
+        def assert_no_start():
+            before = checkpoint_envelope(engine.state)
+            self.assertEqual([], apply())
+            self.assertEqual(before, checkpoint_envelope(engine.state))
+
+        assert_no_start()
+        change(True)
+        change(False)
+        assert_no_start()
+        change(True)
+        self.assertIn(card.ref, apply())
+        self.assertEqual(3, engine._numeric_stat(card.object_id, "power"))
+        change(False)
+        change(True)
+        self.assertEqual(1, engine._numeric_stat(card.object_id, "power"))
+        effect["_runtime_source_continuity"]["resolution_timestamp"] = engine._next_zone_timestamp()
+        assert_no_start()
+
+    def test_mixed_rule_tracks_newcomers_independently(self):
+        from quorune.continuous_effect_state import (
+            LiveDeclarationComponent, ResolutionContinuousComponent, ResolutionEffectSource,
+            active_resolution_declaration_rule_effects, create_resolution_continuous_effect_components,
+        )
+        from quorune.rules.temporary_declaration_restrictions import temporary_declaration_restriction
+
+        engine = self.session(6112902, players=4).engine
+        first = self.creature(engine, "B", "First")
+        query = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",),
+                                keywords_none=("flying",), controller="B")
+        live = LiveDeclarationComponent(temporary_declaration_restriction("cant_block"), query)
+        component = ResolutionContinuousComponent(
+            Layer.POWER_TOUGHNESS, "7c", (ContinuousOperation("modify_power_toughness", (2, 2)),),
+        )
+
+        def commit(targets, declaration, *, until=None):
+            return create_resolution_continuous_effect_components(
+                engine, source=ResolutionEffectSource("S-mixed"), targets=targets,
+                components=(component,), live_declaration=declaration,
+                expires_on_next_turn_of=until,
+            )
+
+        def rules(card):
+            return active_resolution_declaration_rule_effects(
+                engine.state, card, query_row=engine._public_object_query_result(card),
+            )
+
+        before = checkpoint_envelope(engine.state)
+        with self.assertRaises(ContinuousEffectError):
+            commit((first,), replace(live, query=replace(query, zones=("hand",))))
+        self.assertEqual(before, checkpoint_envelope(engine.state))
+        boost, restriction = commit((first,), live)
+        self.assertEqual(boost.timestamp, restriction.timestamp)
+        self.assertEqual(restriction, type(restriction).from_dict(restriction.to_dict()))
+        later = self.creature(engine, "B", "Later")
+        self.assertEqual((restriction,), rules(later))
+        self.assertEqual(1, engine._numeric_stat(later.object_id, "power"))
+        restored = GameState.from_dict(engine.state.to_dict())
+        self.assertEqual([row.to_dict() for row in engine.state.continuous_effects],
+                         [row.to_dict() for row in restored.continuous_effects])
+        for observer in ("pilot:A", "pilot:C", "pilot:D"):
+            snapshot = StateProjector(self.db, engine.state)._snapshot(observer)
+            rendered = json.dumps(snapshot, sort_keys=True)
+            self.assertNotIn("continuous_effects", rendered)
+            self.assertNotIn(first.logical_object_id, rendered)
+            self.assertNotIn(restriction.effect_id, rendered)
+        engine.change_control(first.object_id, "D", reason="scope")
+        self.assertEqual((), rules(first))
+        self.assertEqual(3, engine._numeric_stat(first.object_id, "power"))
+        expire_end_of_turn_continuous_effects(engine.state)
+        self.assertEqual((), rules(later))
+        self.assertEqual(1, engine._numeric_stat(first.object_id, "power"))
+        only_rule, = commit((), live)
+        self.assertEqual((only_rule,), rules(later))
+        expire_end_of_turn_continuous_effects(engine.state)
+
+        from quorune.continuous_effect_state import expire_next_turn_continuous_effects
+
+        boost, restriction = commit((later,), live, until="C")
+        self.assertEqual("C", restriction.expires_on_next_turn_of)
+        expire_end_of_turn_continuous_effects(engine.state)
+        expire_next_turn_continuous_effects(engine.state, "B")
+        self.assertEqual((restriction,), rules(later))
+        self.assertEqual(3, engine._numeric_stat(later.object_id, "power"))
+        expire_next_turn_continuous_effects(engine.state, "C")
+        self.assertEqual((), rules(later))
+        self.assertEqual(1, engine._numeric_stat(later.object_id, "power"))
+
+    def test_counted_animation_freezes_at_resolution(self):
+        from quorune.continuous_effect_state import apply_fixed_resolution_characteristics
+        from quorune.resolution_characteristic_model import CountedTargetLandAnimationSpec
+
+        engine = self.session(6112903, players=4).engine
+
+        def permanent(kind, name, seat="A"):
+            ref, = engine.create_token(seat, name=name, characteristics={"type_line": "Token " + kind},
+                                       reason="resolution count")
+            return engine._resolve_object(seat, ref, zones={"battlefield"})
+
+        land = permanent("Land", "Field")
+        permanent("Enchantment", "One")
+        permanent("Enchantment", "Two")
+        effect = dict(CountedTargetLandAnimationSpec().effect(), card=land.ref)
+        permanent("Enchantment", "Foreign", "D")
+        permanent("Enchantment", "Three")
+        apply_fixed_resolution_characteristics(engine, effect, actor="A", reason="animation")
+        self.assertEqual(3, engine._numeric_stat(land.object_id, "power"))
+        permanent("Enchantment", "Four")
+        self.assertEqual(3, engine._numeric_stat(land.object_id, "power"))
+        self.assertEqual(3, engine._numeric_stat(land.object_id, "toughness"))
+        for row in engine.state.continuous_effects:
+            self.assertEqual(row, type(row).from_dict(row.to_dict()))
+        expire_end_of_turn_continuous_effects(engine.state)
+        self.assertNotIn("creature", engine._effective_type_parts(land)[0])
+
     def test_mass_resolution_locks_set_across_entry_control_and_zone_change(self):
         session = self.session(6112001, players=4)
         engine = session.engine
@@ -2704,6 +2846,45 @@ class ContinuousEffectEngineTests(unittest.TestCase):
             ],
             trust_level="provisional",
         )
+        self._resolve_and_replay_characteristics(session, source, program)
+        target_data = engine._effective_card_data(target)
+        self.assertEqual("2", target_data["power"])
+        self.assertIn("Flying", target_data["keywords"])
+
+    def test_declared_x_locks_three_creatures_and_replays(self):
+        session = self.session(6112904)
+        engine = session.engine
+        source = self.creature(engine, "A", "Source")
+        target = self.creature(engine, "A", "Target")
+        ir = compile_oracle_card(
+            activated_characteristic_card(
+                "{1}: Creatures you control get +X/+X until end of turn, where "
+                "X is the number of creatures you control."
+            ),
+            capability_registry=load_default_capability_registry(),
+            capability_profile="commander_review",
+        )
+        self.assertEqual("exact", ir.status)
+        program = SemanticProgram(
+            key="test:locked-variable-characteristics",
+            label="Locked variable characteristics",
+            effects=list(ir.faces[0].nodes[0].effects),
+            trust_level="provisional",
+        )
+        third = self.creature(engine, "A", "Third")
+        opponent = self.creature(engine, "B", "Opponent")
+        self._resolve_and_replay_characteristics(session, source, program)
+        later = self.creature(engine, "A", "Later")
+        for card in (source, target, third):
+            self.assertEqual(4, engine._numeric_stat(card.object_id, "power"))
+            self.assertEqual(4, engine._numeric_stat(card.object_id, "toughness"))
+        for card in (later, opponent):
+            self.assertEqual(1, engine._numeric_stat(card.object_id, "power"))
+        expire_end_of_turn_continuous_effects(engine.state)
+        self.assertEqual(1, engine._numeric_stat(target.object_id, "power"))
+
+    def _resolve_and_replay_characteristics(self, session, source, program):
+        engine = session.engine
         engine.semantics.put(program)
         engine.state.stack.append(
             StackItem(
@@ -2731,9 +2912,6 @@ class ContinuousEffectEngineTests(unittest.TestCase):
         for principal in ("pilot:A", "pilot:B"):
             result = session.act(principal, {"action_id": "pass"})
             self.assertTrue(result.ok, result.summary)
-        target_data = engine._effective_card_data(target)
-        self.assertEqual("2", target_data["power"])
-        self.assertIn("Flying", target_data["keywords"])
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "controlled-characteristic-record"
             session.save(record_dir)

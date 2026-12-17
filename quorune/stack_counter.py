@@ -352,12 +352,41 @@ def _countered_by_restricted_spell(host, item):
     return spell_source_is_prohibited_by_color(stack_targeting_source(host, source), colors)
 
 
+_SPELLS = frozenset(("spell", "spell_copy"))
+_ACTIVATIONS = frozenset(("activated_ability", "activated_ability_copy"))
+_TRIGGERS = frozenset(("triggered_ability", "triggered_ability_copy"))
+_ABILITIES = _ACTIVATIONS | _TRIGGERS
+_COUNTER_TARGETS = _SPELLS | _ABILITIES
+
+
+def _validate_counter_category(host, item):
+    # Rebind an ordinary targeted counter to its resolving program. Non-targeted
+    # rules, payment continuations without a parent and specialized riders have
+    # their own binding paths.
+    for parent in host.state.stack:
+        if (parent.context.get("currently_resolving") is not True
+                or item.ref not in parent.targets
+                or not parent.semantic_key and "target_schema_override" not in parent.context):
+            continue
+        program = host.semantics.get(parent.semantic_key) if parent.semantic_key else None
+        schema = host._stack_target_schema(parent, program)
+        if not schema:
+            continue
+        categories = set(schema.get("categories", ()))
+        if ((categories == {"spell"} and item.kind not in _SPELLS)
+                or (categories == {"ability"} and item.kind not in _ABILITIES)
+                or (schema.get("predicate") == "activated_ability" and item.kind not in _ACTIVATIONS)):
+            raise GameRuleError("Counter target kind conflicts with resolving target schema")
+
+
 def stack_item_can_be_countered(
     host: StackCounterHost,
     item: StackItem,
 ) -> bool:
     from .rules.announced_x_damage_protection import protects_spell_from_counter
 
+    if item.kind not in _COUNTER_TARGETS:
+        return False
     if (item.context.get("cant_be_countered") or announced_cast_is_protected(item)
             or paid_mana_protects_cast(item) or protects_spell_from_counter(host, item)):
         return False
@@ -369,7 +398,7 @@ def stack_item_can_be_countered(
         "spells_cant_be_countered_until_end"
     ):
         return False
-    if item.card_object_id:
+    if item.kind in {"spell", "spell_copy"} and item.card_object_id:
         card = host.state.cards[item.card_object_id]
         if card.annotations.get("cant_be_countered"):
             return False
@@ -417,6 +446,22 @@ def _creature_cast_before_counter(
     return cast if "creature" in types else None
 
 
+def _unique_counter_target(stack, value: str) -> StackItem:
+    matches = [item for item in stack if value in (item.ref, item.stack_id)]
+    if not matches:
+        raise GameRuleError(f"No stack object {value}")
+    if len(matches) != 1:
+        raise GameRuleError("Ambiguous stack counter target")
+    from .errors import StateInvariantError
+    from .stack_resolution import require_unique_stack_identity
+
+    try:
+        require_unique_stack_identity(stack, matches[0])
+    except StateInvariantError as exc:
+        raise GameRuleError("Ambiguous stack counter target") from exc
+    return matches[0]
+
+
 def counter_stack_item(
     host: StackCounterHost,
     value: str,
@@ -429,16 +474,11 @@ def counter_stack_item(
     counter_destination: str | None = None,
     replacement_selections: Sequence[str | None | Mapping[str, Any]] = (),
 ) -> StackItem:
-    item = next(
-        (
-            candidate
-            for candidate in host.state.stack
-            if candidate.ref == value or candidate.stack_id == value
-        ),
-        None,
-    )
-    if item is None:
-        raise GameRuleError(f"No stack object {value}")
+    item = _unique_counter_target(host.state.stack, value)
+    if item.kind not in _COUNTER_TARGETS:
+        raise GameRuleError("This ability cannot be countered on the stack")
+    if not as_rule:
+        _validate_counter_category(host, item)
     if not as_rule and not stack_item_can_be_countered(host, item):
         host._log(
             countered_by,
@@ -473,7 +513,7 @@ def counter_stack_item(
         )
     cleanup_ninjutsu_reveal(host, item)
     cleanup_stack_cost_hand_reveals(host,item)
-    if item.card_object_id:
+    if item.kind in {"spell", "spell_copy"} and item.card_object_id:
         card = host.state.cards[item.card_object_id]
         if card.zone == "stack":
             moved = host.move_card(
@@ -520,26 +560,50 @@ def counter_stack_item(
 def _original_ability_source(state, item):
     card = state.cards.get(item.source_object_id)
     if (
-        card is None or card.zone != "battlefield" or card.phased_out
+        item.kind not in _ABILITIES or card is None or card.object_id != item.source_object_id
+        or card.zone != "battlefield" or card.phased_out
         or card.logical_object_id != item.context.get("source_logical_object_id")
     ):
         return None
     return card
 
 
+def _bound_counter_target(host: StackCounterHost, ref: str, source: SemanticSourceContext,
+                          actor: str, *, spell: bool, activated_only: bool = False) -> StackItem:
+    """Bind both counter riders to the same resolving occurrence and its own target.
+
+    Engine copies retain the ability kind and carry copied_from_stack. A spell
+    copy instead has its own kind. Never follow the copy back to the original.
+    """
+    from .errors import StateInvariantError
+    from .stack_resolution import live_resolution_item
+
+    try:
+        parent = live_resolution_item(host, source.stack_ref)
+    except StateInvariantError as exc:
+        raise GameRuleError("Counter requires one resolving source and one chosen ability") from exc
+    target = _unique_counter_target(host.state.stack, ref)
+    parent_kinds = _SPELLS if spell else _TRIGGERS
+    target_kinds = _ACTIVATIONS if activated_only else _ABILITIES
+    if (parent.kind not in parent_kinds or parent.controller != actor
+            or parent.context.get("currently_resolving") is not True or parent.targets != [ref]
+            or target is parent or target.ref != ref or target.kind not in target_kinds):
+        if spell:
+            raise GameRuleError("Activation prohibition requires the original resolving spell and its chosen ability")
+        raise GameRuleError("Countered ability source loss requires the original resolving trigger and its chosen ability")
+    return target
+
+
 def counter_ability_with_activation_lock(host, ref, *, source, actor, reason, mode):
     from .continuous_effect_model import ContinuousObjectIdentity
     from .continuous_effect_state import commit_resolved_activation_prohibition
 
-    parent = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
-    target = next((item for item in host.state.stack if item.ref == ref), None)
-    if (
-        parent is None or parent.kind != "spell" or parent.controller != actor
-        or not parent.context.get("currently_resolving") or parent.targets != [ref]
-        or target is None or target.kind not in {"activated_ability", "triggered_ability"}
-        or mode is CounteredAbilityActivationLock.AFTER_ATTEMPT and target.kind != "activated_ability"
-    ):
-        raise GameRuleError("Activation prohibition requires the original resolving spell and its chosen ability")
+    if not isinstance(mode, CounteredAbilityActivationLock):
+        raise GameRuleError("Unknown activation prohibition timing")
+    target = _bound_counter_target(
+        host, ref, source, actor, spell=True,
+        activated_only=mode is CounteredAbilityActivationLock.AFTER_ATTEMPT,
+    )
     counter_stack_item(host, ref, countered_by=actor, reason=reason)
     if (mode is CounteredAbilityActivationLock.AFTER_SUCCESS
             and any(item.stack_id == target.stack_id for item in host.state.stack)):
@@ -559,15 +623,7 @@ def counter_ability_with_source_loss(host, ref, *, source, actor, reason):
     )
     from .control_effects import prepare_tracked_source_presence_duration
 
-    parent = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
-    target = next((item for item in host.state.stack if item.ref == ref), None)
-    if (
-        parent is None or parent.kind != "triggered_ability" or parent.controller != actor
-        or not parent.context.get("currently_resolving") or parent.targets != [ref]
-        or target is None or target is parent or target.kind not in {"activated_ability", "triggered_ability"}
-    ):
-        raise GameRuleError("Countered ability source loss requires the original resolving trigger and its chosen ability")
-
+    target = _bound_counter_target(host, ref, source, actor, spell=False)
     counter_stack_item(host, ref, countered_by=actor, reason=reason)
     if any(item.stack_id == target.stack_id for item in host.state.stack):
         return

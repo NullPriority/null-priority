@@ -44,8 +44,9 @@ class DemonstrateState:
             raise ValueError('Demonstrate self-copy choice has already completed')
         return type(self)(self.actor, self.trigger_ref, self.source, DemonstrateStage.OPPONENT_COPY)
 
-    def opponents(self, active_seats):
-        return tuple(seat for seat in active_seats if seat != self.actor)
+    def opponents(self, active_seats, team_groups=()):
+        from .influence import opponents_for
+        return opponents_for(active_seats, self.actor, team_groups)
 
     def to_dict(self):
         return {'schema_version':1, 'actor':self.actor, 'trigger_ref':self.trigger_ref,

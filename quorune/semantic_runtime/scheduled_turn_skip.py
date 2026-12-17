@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..turn_skip_model import (
-    TURN_SKIP_CAPABILITY, TURN_SKIP_OPERATION, ScheduleTurnSkipIntent, decode_turn_skip_instruction,
+    TURN_SKIP_CAPABILITY, TURN_SKIP_OPERATION, ScheduleTurnSkipIntent, decode_resolving_turn_skip,
 )
 from .context import SemanticNodeError
 from .intents import IntentPlan
@@ -22,15 +22,17 @@ class ScheduledTurnSkipHandler:
         if context.source is None:
             raise SemanticNodeError("Scheduled skip requires a resolving stack source")
         try:
-            spec = decode_turn_skip_instruction(effect)
+            spec = decode_resolving_turn_skip(effect)
             actor = context.query.require_active_seat(context.actor)
+            opponents = effect.get("players") == "opponents"
             players = (
                 tuple(seat for seat in context.query.apnap_order if seat != actor)
-                if effect.get("players") == "opponents"
+                if opponents
                 else (context.query.require_known_seat(effect["player"]),)
             )
             intent = ScheduleTurnSkipIntent(
-                actor, tuple(seat for seat in players if seat in context.query.active_seats), spec
+                actor, tuple(seat for seat in players if seat in context.query.active_seats), spec,
+                opponents=opponents,
             )
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc

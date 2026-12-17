@@ -21,6 +21,7 @@ from ..semantic_runtime.draw_replacements import (
     current_dredge_operation,
 )
 from ..semantic_runtime.draw_restrictions import current_draw_permission
+from .restrictions import DrawPermission
 from .captured_hand import CaptureDrawnHandCard
 from .model import CountControllerDraw
 from .continuation import (
@@ -208,6 +209,39 @@ def _draw_batch_resume(
     )
 
 
+def order_turn_draws(
+    host: DrawCoordinatorHost, draws: tuple[QueuedDraw, ...],
+    order: tuple[str, ...] | None = None,
+) -> tuple[QueuedDraw, ...]:
+    """CR 805.6a. Freeze seat order once, before any replacement can suspend."""
+    from ..errors import StateInvariantError
+    from ..rules.team_combat import TeamCombat
+
+    by_player = {}
+    for draw in draws:
+        by_player.setdefault(draw.player, []).append(draw)
+    teams = {}
+    for seat in host.apnap_order():
+        members = TeamCombat.turn_members(host.state, seat)
+        if seat not in members:
+            raise StateInvariantError("Invalid turn draw team")
+        teams.setdefault(members, tuple(p for p in members if p in by_player))
+    default = tuple(p for group in teams.values() for p in group)
+    if len(default) != len(by_player) or set(default) != set(by_player):
+        raise StateInvariantError("Invalid draw participant")
+    if order is None:
+        order = default
+    if (type(order) is not tuple or any(type(p) is not str for p in order)
+            or len(order) != len(default) or set(order) != set(default)):
+        raise DrawError("Expected each drawing seat exactly once")
+    offset = 0
+    for group in teams.values():
+        if set(order[offset:offset + len(group)]) != set(group):
+            raise DrawError("Draw order crosses turn teams")
+        offset += len(group)
+    return tuple(draw for seat in order for draw in by_player[seat])
+
+
 def begin_draw_batch(
     host: DrawCoordinatorHost,
     draws: tuple[QueuedDraw, ...],
@@ -242,7 +276,13 @@ def _replacement_effects(
     host: DrawCoordinatorHost,
     seat: str,
     excluded_effect_ids: tuple[str, ...] = (),
+    *,
+    permission: DrawPermission | None = None,
 ) -> tuple[Any, ...]:
+    # The first proposal already queried permission for this individual draw.
+    # Restored choices (including miracle, reveal and dredge mill) must query
+    # again. An unchanged or empty replacement list does not prove legality.
+    _require_permitted_draw(host, seat, permission)
     try:
         excluded = set(excluded_effect_ids)
         return tuple(
@@ -302,7 +342,17 @@ def _prepare_runtime_draw_instruction(
         selections.append(sorted(options)[0])
 
 
-def _draw_permission(host: DrawCoordinatorHost, seat: str) -> Any:
+def _require_permitted_draw(
+    host: DrawCoordinatorHost,
+    seat: str,
+    permission: DrawPermission | None = None,
+) -> None:
+    current = _draw_permission(host, seat) if permission is None else permission
+    if current.player != seat or not current.allows_individual_draw():
+        raise DrawError("Draw permission changed before completion")
+
+
+def _draw_permission(host: DrawCoordinatorHost, seat: str) -> DrawPermission:
     try:
         return current_draw_permission(host, seat)
     except SemanticNodeError as exc:
@@ -415,7 +465,7 @@ def _continue_draw_sequence(
                 remaining -= 1
                 continue
             effects = _replacement_effects(
-                host, seat, excluded_effect_ids
+                host, seat, excluded_effect_ids, permission=permission
             )
             prepared, automatic_selections = _prepare_runtime_draw_event(
                 host,
@@ -789,6 +839,7 @@ def _complete_legacy_draw_replacement(
     choice = response.get("choice")
     if type(choice) is not str or not choice:
         raise DrawError("Legacy draw replacement choice is required")
+    _require_permitted_draw(host, seat)
     candidate_values = continuation.get("candidates")
     if not isinstance(candidate_values, list) or any(
         not isinstance(value, Mapping) for value in candidate_values

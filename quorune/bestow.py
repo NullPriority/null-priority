@@ -3,7 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import re
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Iterable, Mapping
+
+if TYPE_CHECKING:
+    from .model import CardInstance, StackItem
 
 from .card_programs.admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD
 from .replacement.immutable import FrozenMap, thaw_value
@@ -117,16 +120,60 @@ class FixedManaBestowSpec:
             "requirements": thaw_value(self.mana_cost),
             "bestow_fingerprint": self.fingerprint,
             "cast_type_line": "Enchantment — Aura",
-            "target_schema": {
-                "zones": ["battlefield"],
-                "categories": ["permanent"],
-                "creature": True,
-                "count": 1,
-            },
-            "effects": [
-                {"op": "bestow_prepare", "aura": "$card", "card": "$target.0"}
-            ],
+            **_bestow_resolution(),
         }
+
+
+def _bestow_resolution() -> dict[str, Any]:
+    return {
+        "target_schema": {
+            "zones": ["battlefield"],
+            "categories": ["permanent"],
+            "creature": True,
+            "count": 1,
+        },
+        "effects": [
+            {"op": "bestow_prepare", "aura": "$card", "card": "$target.0"}
+        ],
+    }
+
+
+def bestow_copy_fields(context: Mapping[str, Any]) -> dict[str, Any]:
+    """Lock the represented choice at announcement, before a copy has a card.
+
+    Reconstruct only the fixed Bestow recipe. Neither the payment nor arbitrary
+    executable effects from a trigger template may enter a fresh copy.
+    """
+    if context.get("cost_option") != BESTOW_CAST_OPTION_ID:
+        return {}
+    from .errors import StateInvariantError
+
+    resolution = _bestow_resolution()
+    if (context.get("cast_option_effects") != resolution["effects"]
+            or context.get("target_schema_override") != resolution["target_schema"]):
+        raise StateInvariantError("Bestowed spell lost its fixed resolution or target schema")
+    return {
+        "cost_option": BESTOW_CAST_OPTION_ID,
+        "cast_option_effects": resolution["effects"],
+        "dynamic_effects": _bestow_resolution()["effects"],
+        "target_schema_override": resolution["target_schema"],
+    }
+
+
+def stack_spell_is_bestowed(card: CardInstance, stack: Iterable[StackItem]) -> bool:
+    """Use the spell's own cast choice, including a copied decision (702.103c)."""
+    if card.zone != "stack":
+        return False
+    item = next((entry for entry in stack
+                 if entry.kind in {"spell", "spell_copy"} and entry.card_object_id == card.object_id), None)
+    return bool(item and item.context.get("cost_option") == BESTOW_CAST_OPTION_ID and any(item.targets))
+
+
+def is_bestowed_aura(card: CardInstance) -> bool:
+    """Stack projection is temporary. On the battlefield a live link is required."""
+    return card.annotations.get("bestowed") is True and (
+        card.zone == "stack" or (card.zone == "battlefield" and card.attached_to is not None)
+    )
 
 
 def compile_fixed_mana_bestow(

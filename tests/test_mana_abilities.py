@@ -16,7 +16,7 @@ from quorune.mana_undo import (
 )
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
 
 
@@ -362,6 +362,16 @@ class ManaAbilityRuleTests(unittest.TestCase):
         for seat in "ACD":
             self.assertEqual(before[seat], engine.state.players[seat].mana_pool["G"])
         self.assertEqual([], engine.state.stack)
+
+        # The same offer is stale now that the source is tapped. No pilot
+        # can reuse it, even if the originating player retains priority.
+        expected = authoritative_state_hash(engine.state)
+        for seat in "ABCD":
+            packet = session.packet(f"pilot:{seat}", full=True)
+            self.assertNotIn(pool.object_id, json.dumps(packet, sort_keys=True))
+            repeat = session.act(f"pilot:{seat}", {"action_id": action["id"]})
+            self.assertFalse(repeat.ok)
+            self.assertEqual(expected, authoritative_state_hash(session.state))
 
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "intrinsic-basic-land-mana"

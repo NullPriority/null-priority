@@ -286,6 +286,27 @@ def cast_allocation_details(
         raise CastProposalError(str(exc), reason="invalid_damage_allocation") from exc
 
 
+def revalidate_cast_allocation(
+    schema: Mapping[str, Any] | None,
+    targets: Sequence[str],
+    details: Mapping[str, Any],
+    response: Mapping[str, Any],
+) -> None:
+    """Check the sealed slots and the submitted division before payment."""
+    from .rules.casting.model import CastProposalError
+
+    if (ANNOUNCED_DAMAGE_CONTEXT not in details and DAMAGE_ALLOCATION_FIELD not in response
+            and (not schema or DAMAGE_ALLOCATION_FIELD not in schema)):
+        return
+    try:
+        validate_copy_allocation(schema, targets, details)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise CastProposalError("Invalid sealed damage allocation", reason="invalid_damage_allocation") from exc
+    current = cast_allocation_details(schema, targets, response)
+    if current.get(ANNOUNCED_DAMAGE_CONTEXT) != details.get(ANNOUNCED_DAMAGE_CONTEXT):
+        raise CastProposalError("Changed damage allocation", reason="invalid_damage_allocation")
+
+
 def validate_announced_damage_effect(effect: Mapping[str, Any]) -> DamageAllocationSpec | VariableDamageAllocationSpec:
     has_riders = ALLOCATED_DAMAGE_RIDERS_FIELD in effect
     if has_riders:

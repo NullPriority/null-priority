@@ -2,6 +2,8 @@ from __future__ import annotations
 
 """Bind source-bound typed instructions before generic stack resolution."""
 
+from collections.abc import Mapping
+
 from .. import regeneration
 from .context import SemanticNodeError
 
@@ -21,7 +23,7 @@ def _bind_opponent_draw_result(host, item, raw_effect):
     return begin_opponent_draw(item) if raw_effect == opening else opponent_draw_reward(item)
 
 
-def _prepare_source_bound_effect(host, item, raw_effect):
+def _prepare_source_bound_effect(host, item, raw_effect, instruction_pointer):
     from ..rules.event_player_result_shapes import DEATHTOUCH_COMBAT_POISON_FIELD, bind_deathtouch_combat_poison
 
     if DEATHTOUCH_COMBAT_POISON_FIELD in raw_effect:
@@ -59,6 +61,11 @@ def _prepare_source_bound_effect(host, item, raw_effect):
     program = host.semantics.get(semantic_key) if semantic_key else None
     if program is not None and ANNOUNCED_DAMAGE_DRAW in program.capability_dependencies:
         try:
+            from ..replacement.immutable import FrozenMap
+
+            if (instruction_pointer >= len(program.effects)
+                    or FrozenMap(program.effects[instruction_pointer]) != FrozenMap(raw_effect)):
+                raise ValueError("Announced X damage or draw resumed at another instruction")
             return True, bind_announced_damage_draw(host, item, raw_effect)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
@@ -318,8 +325,97 @@ def _prepare_ordered_quantity(host, item, raw_effect, instruction_pointer):
     return False, None
 
 
+def _resolve_attraction_spell(host, item, raw_effect, pointer):
+    """Use only a current, closed controller spell and the private turn setup."""
+    from ..compiler.attraction_templates import checked_attraction_action
+    from ..turn_counter_coordination import MainActionPlan, MainActionSetup
+
+    action = checked_attraction_action(raw_effect)
+    state = host.state
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (type(pointer) is not int or pointer != 0
+            or item.kind not in {"spell", "spell_copy"} or item.targets or item.modes
+            or item.context.get("currently_resolving") is not True
+            or not state.stack or state.stack[-1] is not item
+            or program is None or program.key != item.semantic_key
+            or not host.semantic_program_is_current_trusted(program)
+            or (program.event, program.active_zone) != ("resolve", "stack")
+            or program.requires_arbiter or program.handlers or program.event_condition is not None
+            or program.cost_schema is not None or program.target_schema is not None
+            or len(program.effects) != 1 or checked_attraction_action(program.effects[0]) is not action):
+        raise ValueError("Attraction instruction lost its resolving spell")
+    setup = getattr(host, "main_action_setup", None)
+    if type(setup) is not MainActionSetup or setup.game_id != state.game_id:
+        raise ValueError("Missing or incompatible private Attraction setup")
+    # Explicit visits roll even without a controlled Attraction. Only reuse the
+    # plan's binding check, never its conditional precombat visit or Saga work.
+    plan = MainActionPlan(item.controller, state.turn_sequence, state.phase_index, setup)
+    plan._table().resolve(host, item, action, pointer=pointer)
+
+
+def _lost_quantity_target(item, effect):
+    """An illegal target supplies no quantity, even to an independent recipient."""
+    if getattr(item, "context", {}).get("targets_revalidated") is not True:
+        return False
+    from ..target_player_query_amount_model import (
+        TARGET_PLAYER_QUERY_AMOUNT_KIND, TargetPlayerQueryAmountSpec,
+    )
+
+    lost = False
+    for field in ("quantity", "amount", "delta"):
+        raw = effect.get(field)
+        if not isinstance(raw, Mapping) or raw.get("kind") != TARGET_PLAYER_QUERY_AMOUNT_KIND:
+            continue
+        try:
+            spec = TargetPlayerQueryAmountSpec.from_dict(raw)
+            index = spec.target_index if spec.target_ref is None else int(spec.target_ref.rsplit(".", 1)[1])
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        if index >= len(item.targets):
+            raise SemanticNodeError("Target quantity has no original target slot")
+        if item.targets[index] is None:
+            lost = True
+    return lost
+
+
 def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer):
     """Resolve typed source-bound instructions before generic resolution binding."""
+    from ..compiler.attraction_templates import ATTRACTION_OPERATION
+
+    if type(instruction_pointer) is not int or instruction_pointer < 0:
+        raise SemanticNodeError("A source query requires an exact instruction position")
+    if raw_effect.get("op") == "return_transformed" and "craft_exile_identity" in item.context:
+        # A resumed instruction must not return a later incarnation via $source.
+        from ..stack_resolution import paid_craft_source
+
+        if (item.kind != "activated_ability" or item.context.get("resolving_craft") is not True
+                or instruction_pointer != 0 or raw_effect != {"op": "return_transformed", "card": "$source"}):
+            raise SemanticNodeError("Craft return lost its paid source instruction")
+        source = paid_craft_source(host, item)
+        if source is None:
+            item.context.pop("resolving_craft")
+            return True, None
+        return True, {"op": "return_transformed", "card": source.ref}
+    if _lost_quantity_target(item, raw_effect):
+        return True, None
+
+    if raw_effect.get("op") in ("store_dice", "reroll_stored_dice"):
+        from ..rules.stored_dice import prepare_linked_roll
+        from ..rules.retained_die_roll import BoundaryRequired
+
+        try:
+            return True, prepare_linked_roll(host, item, raw_effect, instruction_pointer)
+        except BoundaryRequired:
+            raise
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+
+    if raw_effect.get("op") == ATTRACTION_OPERATION:
+        try:
+            _resolve_attraction_spell(host, item, raw_effect, instruction_pointer)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        return True, None
     from ..rules import equipped_death_reveal
 
     if equipped_death_reveal.uses_instruction(raw_effect):
@@ -527,4 +623,4 @@ def _prepare_faction_or_fixed_source_result(host, instruction_pointer, item, raw
             return True, bind_power_adjusted_retarget_roll(host, item, raw_effect, instruction_pointer=instruction_pointer)
         except ValueError as exc:
             raise SemanticNodeError(str(exc)) from exc
-    return _prepare_source_bound_effect(host, item, raw_effect)
+    return _prepare_source_bound_effect(host, item, raw_effect, instruction_pointer)

@@ -154,6 +154,17 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
     )
     if redirection is not None:
         return redirection
+    if material_line.casefold().startswith("as an additional cost to cast this spell,"):
+        from .permanent_additional_cost_nodes import permanent_announced_x_price
+
+        price = permanent_announced_x_price(record)
+        if price is not None:
+            return permanent_additional_cost_node(
+                node_id=node_id, line=line, material_line=material_line, span=span,
+                card_types=card_types, capability_registry=capability_registry,
+                capability_profile=capability_profile, residuals=residuals,
+                announced_price=price,
+            )
     attached_combat = _attached_combat_template(material_line, card_types, subtypes)
     if attached_combat is not None:
         compiled, event, reason = attached_combat

@@ -10,9 +10,10 @@ from uuid import uuid4
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from pydantic import Field, field_validator
 
+from quorune.errors import GameRuleError
 from quorune.runtime import GameActorClosed, GameActorUnavailable
 
-from .game_reconnect_presence import HumanGameSeat
+from .game_reconnect_presence import HumanGameSeat, current_human_game_seats
 from .request_auth import StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .store import StoreForbidden, StoreNotFound
 from .table_emotes import _EmoteRuntime, _GameID, _human_sender
@@ -51,7 +52,56 @@ def _sender(runtime: _EmoteRuntime, game_id: str, guest_id: str) -> HumanGameSea
     return sender
 
 
+class ConsultationPost(ChatPost):
+    teammate: str = Field(min_length=1, max_length=32)
+
+
+async def _consultation(runtime, game_id, guest_id, request, response, body=None):
+    """Seat-only ephemeral delivery. Never publish via table history or Codex mentions."""
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        sender = _sender(runtime, game_id, guest_id)
+        actor = await runtime.actor(game_id)
+        principal = f"pilot:{sender.seat}"
+
+        def admit():
+            if (runtime.store.authenticate(_bearer(request) or "")["guest_id"] != guest_id
+                    or _sender(runtime, game_id, guest_id) != sender):
+                raise StoreForbidden("Your chat seat changed.")
+            if body is not None and not any(
+                human.seat == body.teammate for human in current_human_game_seats(runtime.store, game_id)
+            ):
+                raise StoreForbidden("Expected a seated human teammate.")
+
+        if body is None:
+            notes = await actor.take_consultations(principal, admit=admit)
+            return {"messages": [{"seat": seat, "message": text} for seat, text in notes]}
+        await actor.consult(principal, body.teammate, body.message, admit=admit)
+        return {"sent": True}
+    except (StoreForbidden, StoreNotFound) as exc:
+        raise _translate_store_error(exc) from exc
+    except GameRuleError as exc:
+        raise HTTPException(409, "Private consultation unavailable.") from exc
+    except (KeyError, GameActorClosed, GameActorUnavailable) as exc:
+        raise HTTPException(409, "This match is temporarily unavailable.") from exc
+
+
 def register_table_chat_routes(app: FastAPI) -> None:
+    @app.post(_CHAT_PATH + "/team", status_code=201, dependencies=[Depends(_csrf)])
+    async def send_consultation(
+        game_id: _GameID, body: ConsultationPost, request: Request, response: Response,
+        guest: dict[str, Any] = Depends(_guest), runtime: _EmoteRuntime = Depends(_runtime),
+    ) -> dict[str, Any]:
+        return await _consultation(runtime, game_id, guest["guest_id"], request, response, body)
+
+    # Draining the inbox is a mutation. Keep it out of GET and browser prefetch.
+    @app.post(_CHAT_PATH + "/team/take", dependencies=[Depends(_csrf)])
+    async def take_consultations(
+        game_id: _GameID, request: Request, response: Response,
+        guest: dict[str, Any] = Depends(_guest), runtime: _EmoteRuntime = Depends(_runtime),
+    ) -> dict[str, Any]:
+        return await _consultation(runtime, game_id, guest["guest_id"], request, response)
+
     @app.get(_CHAT_PATH)
     async def read_chat(
         game_id: _GameID, response: Response, guest: dict[str, Any] = Depends(_guest),

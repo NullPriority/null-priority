@@ -799,9 +799,21 @@ class PaidManaHasteAndLimitedChoiceTests(unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(session.state))
 
     def test_hall_paid_haste_survives_resolution_and_cleanup(self):
+        self.check_hall_resolution(legacy=False)
+
+    def test_hall_paid_haste_marker_absent_replay(self):
+        self.check_hall_resolution(legacy=True)
+
+    def check_hall_resolution(self, *, legacy):
+        from dataclasses import replace
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.continuous_effect_state import active_resolution_effects
         from quorune.haste import has_effective_haste
 
         session = self.session(70210001)
+        if legacy:
+            session.state.permanent_entry_identity_version = None
+            self.assertNotIn("permanent_entry_identity_version", session.state.to_dict())
         engine = session.engine
         source = self.add(engine, "Hall of the Bandit Lord")
         creature = self.add(engine, "Goblin Piker", zone="hand")
@@ -817,12 +829,26 @@ class PaidManaHasteAndLimitedChoiceTests(unittest.TestCase):
         self.cast(session, "A", creature)
         cast_object = session.state.cards[creature.object_id]
         self.assertTrue(has_effective_haste(engine, cast_object))
-        identity = cast_object.logical_object_id
+        spell = replace(cast_object)
+        origin = ContinuousObjectIdentity(spell.object_id, spell.logical_object_id)
+        grant, = active_resolution_effects(session.state, spell)
+        self.assertEqual((origin,), grant.locked_objects)
         copiable = engine._spell_copy_characteristics(cast_object)
         self.assertNotIn("haste", {str(value).casefold() for value in copiable.get("keywords", ())})
         self.resolve_top(session)
         permanent = session.state.cards[creature.object_id]
-        self.assertEqual(identity, permanent.logical_object_id)
+        self.assertEqual("battlefield", permanent.zone)
+        arrival = ContinuousObjectIdentity(permanent.object_id, permanent.logical_object_id)
+        if legacy:
+            self.assertEqual(origin, arrival)
+        else:
+            self.assertNotEqual(origin, arrival)
+            self.assertEqual(spell.zone_change_counter + 1, permanent.zone_change_counter)
+            self.assertEqual((), active_resolution_effects(session.state, spell))
+        # CR 400.7a continues the grant, including its original source and lifetime.
+        carried, = active_resolution_effects(session.state, permanent)
+        self.assertEqual(replace(grant, locked_objects=(arrival,)), carried)
+        self.assertTrue(has_effective_haste(engine, permanent))
         self.attack_with(session, [permanent])
         turn = session.state.turn_sequence
         self.advance(session, lambda state: state.turn_sequence > turn)
@@ -832,7 +858,8 @@ class PaidManaHasteAndLimitedChoiceTests(unittest.TestCase):
         self.resolve_top(session)
         returned = session.state.cards[creature.object_id]
         self.assertEqual("battlefield", returned.zone)
-        self.assertNotEqual(identity, returned.logical_object_id)
+        self.assertNotIn(returned.logical_object_id, (origin.logical_object_id, arrival.logical_object_id))
+        self.assertEqual((), active_resolution_effects(session.state, returned))
         self.assertFalse(has_effective_haste(engine, returned))
         for viewer in "ABC":
             self.assertNotIn(hidden.ref, json.dumps(session.packet("pilot:" + viewer, full=True)))

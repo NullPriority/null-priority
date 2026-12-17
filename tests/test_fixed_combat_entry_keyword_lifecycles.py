@@ -2609,6 +2609,221 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         self.assertTrue(sneak.tapped)
         self.assertEqual("B", sneak.attacking)
 
+    def test_ninjutsu_recipient_rejects_unpinned_and_mixed_identity(self):
+        from quorune.combat_entry_activations import CombatEntryActivationError, NinjutsuEntryIntent
+
+        for target in (
+            {"target": "walk", "kind": "planeswalker", "defending_player": "B"},
+            {"target": "siege", "kind": "battle", "defending_player": "C", "logical_object_id": ""},
+            {"target": "B", "kind": "player", "defending_player": "C"},
+            {"target": "B", "kind": "player", "defending_player": "B", "logical_object_id": "walk:1"},
+        ):
+            with self.subTest(target=target), self.assertRaises(CombatEntryActivationError):
+                NinjutsuEntryIntent("A", "stack:1", "object", "ninja", "object:1", target)
+
+    def test_ninjutsu_paid_reveal_cannot_follow_a_new_incarnation(self):
+        from quorune.combat_entry_activations import begin_ninjutsu_reveal
+
+        session, ninja, _, _, _, command, _ = self._prepare_permanent_ninjutsu(
+            False, "hand", "planeswalker"
+        )
+        result = session.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        item = session.state.stack[-1]
+        original = item.context["ninjutsu_reveal"]["source_logical_object_id"]
+        session.engine.move_card(ninja.object_id, "exile", reason="Move revealed card")
+        session.engine.move_card(ninja.object_id, "hand", reason="Return as a new object")
+        source = session.state.cards[ninja.object_id]
+        self.assertNotEqual(original, source.logical_object_id)
+        self.assertEqual([], source.revealed_to)
+        # A late callback for the old payment must not reveal the new object.
+        begin_ninjutsu_reveal(session.engine, source, item)
+        self.assertEqual([], source.revealed_to)
+        self.assertEqual(original, item.context["ninjutsu_reveal"]["source_logical_object_id"])
+        self.resolve_stack_with_passes(session)
+        self.assertEqual("hand", session.state.cards[ninja.object_id].zone)
+
+    def _prepare_permanent_ninjutsu(self, commander, zone, kind, *, funded=True):
+        session = self.session(70249051, players=4)
+        engine = session.engine
+        name = "Generic Commander Ninjutsu Adept" if commander else "Generic Ninjutsu Adept"
+        ninja = self.add_card(engine, name=name, ref="recipient-ninja", zone=zone, is_commander=zone == "command")
+        attacker = self.add_card(engine, name="Generic Returning Attacker",
+                                 ref="recipient-cost", zone="battlefield")
+        enemy = self.add_card(engine, name="Generic Returning Attacker",
+                              ref="enemy-attacker", seat="D", zone="battlefield")
+        attacker.owner = "B"  # Borrowed by A. Its battlefield index follows control.
+        hidden = self.add_card(engine, name="Generic Returning Attacker", ref="private-suffix")
+        if kind == "battle":
+            target, = engine.create_token(
+                "D", name="Defended Siege", battle_protector="C",
+                characteristics={"type_line": "Token Battle — Siege", "defense": "3"},
+            )
+        else:
+            target, = engine.create_token(
+                "C", name="Defended Walker",
+                characteristics={"type_line": "Token Planeswalker — Test", "loyalty": "5"},
+            )
+        recipient = next(card for card in session.state.cards.values() if card.ref == target)
+        expected = {"target": target, "kind": kind, "defending_player": "C",
+                    "logical_object_id": recipient.logical_object_id}
+        attacker.attacking = target
+        session.state.active_player = "A"
+        session.state.started = True
+        session.state.phase = "combat"
+        session.state.step = "declare_blockers"
+        session.state.combat = CombatState(
+            attackers_declared=True, blockers_declared=True, had_attacking_creature=True,
+            attackers={attacker.object_id: target},
+            attack_target_context={attacker.object_id: dict(expected)},
+            defending_players=["B", "C", "D"],
+        )
+        session.state.players["A"].mana_pool.update({"U": int(funded), "B" if commander else "C": 1})
+        engine.permissions.invalidate_current()
+        engine._grant_priority("A")
+        engine.pump()
+        session.initial_checkpoint = checkpoint_envelope(session.state)
+        session.commands.clear()
+        session.decisions.clear()
+
+        def known(seat):
+            player = session.packet(f"pilot:{seat}", full=True)["state"]["players"]["A"]
+            visible = {row["id"] for row in player.get("hand" if seat == "A" else "known_hand", ())}
+            self.assertEqual(seat == "A", hidden.ref in visible)
+            return ninja.ref in visible
+
+        command = {"action_id": f"activate:{ninja.ref}:ab1", "cost_objects": [attacker.ref], "pay": "auto"}
+        before = authoritative_state_hash(session.state)
+        legal = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]
+        offers = {row["id"] for row in legal["actions"]}
+        if not funded:
+            self.assertFalse(session.act("pilot:A", command).ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+            self.assertIn(attacker.object_id, session.state.players["A"].zones["battlefield"])
+            self.assertEqual([True, False, False, False], [known(seat) for seat in "ABCD"])
+            self.assertFalse(session.state.stack)
+            return None
+        if zone == "graveyard" or (zone == "command" and not commander):
+            self.assertNotIn(command["action_id"], offers)
+            self.assertFalse(session.act("pilot:A", command).ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+            return None
+        self.assertIn(command["action_id"], offers)
+        self.assertFalse(session.act("pilot:D", command).ok)
+        for illegal in (target, enemy.ref):
+            self.assertFalse(session.act("pilot:A", {**command, "cost_objects": [illegal]}).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertFalse(any(known(seat) for seat in "BCD"))
+        return session, ninja, attacker, recipient, expected, command, known
+
+    def test_ninjutsu_missing_blue_mana_keeps_borrowed_attacker_and_hand_private(self):
+        self.assertIsNone(self._prepare_permanent_ninjutsu(False, "hand", "battle", funded=False))
+
+    def test_ninjutsu_forbidden_source_zones_at_offer_and_commit(self):
+        for commander, zone in ((False, "command"), (True, "graveyard")):
+            with self.subTest(commander=commander, zone=zone):
+                self.assertIsNone(self._prepare_permanent_ninjutsu(commander, zone, "battle"))
+
+    def test_ninjutsu_reveal_rollback_and_counter_privacy(self):
+        session, ninja, attacker, _, expected, command, known = self._prepare_permanent_ninjutsu(
+            False, "hand", "planeswalker"
+        )
+        before = authoritative_state_hash(session.state)
+        from quorune.rules.activation.model import ActivationProposalError
+
+        incomplete = FrozenMap({key: value for key, value in expected.items()
+                                if key != "logical_object_id"})
+        with patch("quorune.rules.activation.commit.fixed_combat_return_cost_context",
+                   return_value=incomplete) as corrupt:
+            self.assertFalse(session.act("pilot:A", command).ok)
+            corrupt.assert_called_once()
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertEqual([True, False, False, False], [known(seat) for seat in "ABCD"])
+
+        def reject_publication(host, proposal, source, ability, item, **kwargs):
+            self.assertEqual(set("ABCD"), set(source.revealed_to))
+            self.assertIn(attacker.object_id, host.state.players["B"].zones["hand"])
+            self.assertEqual(0, sum(host.state.players["A"].mana_pool.values()))
+            self.assertEqual(expected, item.context["fixed_combat_return"])
+            raise ActivationProposalError("Injected after reveal", reason="test_fault")
+
+        with patch("quorune.rules.activation.commit._publish_activation_stack_placement",
+                   side_effect=reject_publication) as fault:
+            self.assertFalse(session.act("pilot:A", command).ok)
+            fault.assert_called_once()
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertEqual([True, False, False, False], [known(seat) for seat in "ABCD"])
+        result = session.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(known("A"))
+        passed = session.act(session.pending_principals()[0], {"action_id": "pass"})
+        self.assertTrue(passed.ok, passed.summary)
+        self.assertTrue(all(known(seat) for seat in "ABCD"))
+        session.engine._counter_stack_item(session.state.stack[-1].ref, reason="Counter", countered_by="B")
+        self.assertEqual("hand", session.state.cards[ninja.object_id].zone)
+        self.assertEqual([], session.state.cards[ninja.object_id].revealed_to)
+        self.assertEqual([True, False, False, False], [known(seat) for seat in "ABCD"])
+
+    def test_ninjutsu_lost_permanent_is_not_redirected(self):
+        for kind in ("planeswalker", "battle"):
+            with self.subTest(kind=kind):
+                session, ninja, _, recipient, _, command, _ = self._prepare_permanent_ninjutsu(
+                    False, "hand", kind
+                )
+                result = session.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                session.engine.move_card(recipient.object_id, "exile", reason="Lost defender")
+                self.resolve_stack_with_passes(session)
+                entered = session.state.cards[ninja.object_id]
+                self.assertEqual(("battlefield", True, None), (entered.zone, entered.tapped, entered.attacking))
+                self.assertNotIn(entered.object_id, session.state.combat.attackers)
+
+    def test_ninjutsu_permanent_identity_and_commander_source_zones(self):
+        for commander, zone in ((False, "hand"), (True, "hand"), (True, "command")):
+            for kind in ("planeswalker", "battle"):
+                with self.subTest(commander=commander, zone=zone, kind=kind):
+                    self._permanent_ninjutsu(commander, zone, kind)
+
+    def _permanent_ninjutsu(self, commander, zone, kind):
+        session, ninja, attacker, recipient, expected, command, known = self._prepare_permanent_ninjutsu(
+            commander, zone, kind
+        )
+        result = session.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(0, sum(session.state.players["A"].mana_pool.values()))
+        self.assertEqual("hand", session.state.cards[attacker.object_id].zone)
+        self.assertIn(attacker.object_id, session.state.players["B"].zones["hand"])
+        self.assertNotIn(attacker.object_id, session.state.players["A"].zones["hand"])
+        self.assertEqual(zone, session.state.cards[ninja.object_id].zone)
+        self.assertEqual(expected, session.state.stack[-1].context["fixed_combat_return"])
+        for seat in "BCD":
+            self.assertEqual(zone == "hand", known(seat))
+        if kind == "battle":
+            with tempfile.TemporaryDirectory() as temporary:
+                saved = Path(temporary) / "paid-ninjutsu"
+                session.save(saved)
+                resumed = CommanderSession.load(self.db, saved, verify_rules=True)
+            pending = resumed.state.stack[-1]
+            self.assertEqual(expected, pending.context["fixed_combat_return"])
+            self.assertEqual(ninja.object_id, pending.context["ninjutsu_reveal"]["source_object_id"])
+            self.assertIn(attacker.object_id, resumed.state.players["B"].zones["hand"])
+            self.resolve_stack_with_passes(resumed)
+            self.assertEqual(expected, resumed.state.combat.attack_target_context[ninja.object_id])
+        self.resolve_stack_with_passes(session)
+        entered = session.state.cards[ninja.object_id]
+        self.assertEqual(("battlefield", True, recipient.ref), (entered.zone, entered.tapped, entered.attacking))
+        self.assertEqual(expected, session.state.combat.attack_target_context[ninja.object_id])
+        self.assertNotIn(attacker.object_id, session.state.combat.attackers)
+        self.assertNotIn(ninja.object_id, session.state.combat.blockers)
+        if kind == "battle":
+            self.assertEqual(authoritative_state_hash(resumed.state), authoritative_state_hash(session.state))
+        with tempfile.TemporaryDirectory() as temporary:
+            record = Path(temporary) / "permanent-ninjutsu"
+            session.save(record)
+            replay = replay_record(record, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+
     def test_ninjutsu_four_player_projection_save_load_and_exact_replay(self):
         session = self.session(260010, players=4)
         engine = session.engine

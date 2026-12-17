@@ -16,7 +16,8 @@ def commander_learn_instruction(player: str = '$controller') -> dict:
 
 
 def validate_commander_learn_instruction(effect: Mapping, *, player: str) -> None:
-    if (not isinstance(effect, Mapping)
+    if (type(player) is not str or not player.strip()
+            or not isinstance(effect, Mapping)
             or type(effect.get('schema_version')) is not int
             or dict(effect) != commander_learn_instruction(player)):
         raise ValueError('Learn requires its exact Commander action schema')

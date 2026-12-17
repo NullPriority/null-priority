@@ -6,7 +6,7 @@ from .private_opponent_library_cast_model import PrivateLibrarySearchPlaySource
 
 from collections.abc import Mapping
 import copy
-from typing import Sequence
+from typing import Sequence, NamedTuple
 from .paid_entry_copy_model import PAID_ENTRY_COPY_FIELD, validate_paid_entry_copy_fact
 from .declared_cast_cost_model import DECLARED_CAST_COSTS_FIELD, DeclaredCastCostFacts
 
@@ -43,12 +43,40 @@ class ZoneObjectStateError(ValueError):
     """A zone-object reset request is malformed."""
 
 
+def outside_entry_allowed(record) -> bool:
+    """CR 108.5 format guard. This confers no permission to move a card."""
+    from .carddb import supplementary_card
+
+    return not supplementary_card(record, allow_dungeon=True)
+
+
+class PermanentStatus(NamedTuple):
+    tapped: bool
+    face_down: bool
+    phased_out: bool
+
+
+def permanent_status(card: CardInstance) -> PermanentStatus | None:
+    """CR 110.5d. Concealment outside play is independent of permanent status."""
+    if card.zone != "battlefield":
+        return None
+    return PermanentStatus(card.tapped, card.face_down, card.phased_out)
+
+
 def mark_cast_grant_rider(card: CardInstance, binding) -> None:
     from .rules.cast_grant_riders import CAST_GRANT_RIDER_FIELD, CastGrantRiderBinding
     if (not isinstance(binding, CastGrantRiderBinding) or card.zone != 'stack' or not card.is_card_object
             or binding.logical_object_id != card.logical_object_id or (binding.owner or binding.caster) != card.owner
             or binding.owner is not None and binding.caster != card.controller):
         raise ZoneObjectStateError('Casting follow-up requires its original owned spell incarnation')
+    if CAST_GRANT_RIDER_FIELD in card.annotations:
+        try:
+            previous = CastGrantRiderBinding.from_dict(card.annotations[CAST_GRANT_RIDER_FIELD])
+        except (TypeError, ValueError) as exc:
+            raise ZoneObjectStateError("Invalid existing cast follow-up") from exc
+        if previous != binding:
+            raise ZoneObjectStateError("Cannot replace a committed cast follow-up")
+        return
     card.annotations[CAST_GRANT_RIDER_FIELD] = binding.to_dict()
 
 
@@ -77,19 +105,41 @@ def mark_cast_named_outside_copy(card: CardInstance, parent_ref: str) -> None:
 
 
 def mark_resolving_paid_entry_copy(card: CardInstance, context) -> None:
-    value = context.get(PAID_ENTRY_COPY_FIELD)
-    if value is None:
+    if PAID_ENTRY_COPY_FIELD not in context:
         return
+    value = context[PAID_ENTRY_COPY_FIELD]
     if card.zone != 'stack':
         raise ZoneObjectStateError('Paid entry copy facts require the resolving spell incarnation')
-    card.annotations[PAID_ENTRY_COPY_FIELD] = validate_paid_entry_copy_fact(value)
+    fact = validate_paid_entry_copy_fact(value)
+    if (PAID_ENTRY_COPY_FIELD in card.annotations
+            and validate_paid_entry_copy_fact(card.annotations[PAID_ENTRY_COPY_FIELD]) != fact):
+        raise ZoneObjectStateError("Paid copy decisions changed before entry")
+    card.annotations[PAID_ENTRY_COPY_FIELD] = fact
 
 
 def mark_resolving_cast_facts(card: CardInstance, item) -> None:
-    mark_resolving_paid_entry_copy(card, item.context)
-    mark_multikicker_paid(card, item.context)
-    mark_declared_cast_costs(card, item.context)
-    mark_resolving_impending(card, item)
+    # A self-moving spell can already have left the stack. Only authenticate
+    # the payment against a live stack object before transferring decisions.
+    from .rules.entry_cast_information import resolving_spell_payment
+
+    try:
+        resolving_spell_payment(card, item)
+    except ValueError as exc:
+        raise ZoneObjectStateError(str(exc)) from exc
+    # Validate the whole resolution packet before committing any annotation.
+    fields = (DECLARED_CAST_COSTS_FIELD, PAID_ENTRY_COPY_FIELD, MULTIKICKER_FIELD)
+    if any(field in item.context for field in fields) and (
+        item.kind not in {"spell", "spell_copy"} or item.card_object_id != card.object_id
+        or item.controller != card.controller
+    ):
+        raise ZoneObjectStateError("Declared costs require the resolving spell")
+    staged = copy.copy(card)
+    staged.annotations = card.annotations.copy()
+    mark_resolving_paid_entry_copy(staged, item.context)
+    mark_multikicker_paid(staged, item.context)
+    mark_declared_cast_costs(staged, item.context)
+    mark_resolving_impending(staged, item)
+    card.annotations.update(staged.annotations)
 
 
 def mark_resolving_impending(card: CardInstance, item) -> None:
@@ -119,7 +169,7 @@ def stack_entry_cast_facts(card: CardInstance, *, include_multikicker_result=Fal
     from .beheld_exile_state import PAID_BEHELD_EXILE_FIELD, PaidBeheldExile
 
     value = card.annotations.get(PAID_ENTRY_COPY_FIELD)
-    return {'cast_option': 'kicked' if card.annotations.get(KICKER_ANNOTATION) is True else None,
+    return {'cast_option': 'kicked' if card.zone == 'stack' and card.annotations.get(KICKER_ANNOTATION) is True else None,
         **({'paid_beheld_exile': PaidBeheldExile.from_dict(card.annotations[PAID_BEHELD_EXILE_FIELD])}
            if card.zone == 'stack' and PAID_BEHELD_EXILE_FIELD in card.annotations else {}),
         **({MULTIKICKER_FIELD: validate_multikicker_fact(card.annotations[MULTIKICKER_FIELD])}
@@ -131,13 +181,14 @@ def stack_entry_cast_facts(card: CardInstance, *, include_multikicker_result=Fal
 
 
 def mark_declared_cast_costs(card: CardInstance, context) -> None:
-    value = context.get(DECLARED_CAST_COSTS_FIELD)
-    if value is None:return
+    if DECLARED_CAST_COSTS_FIELD not in context:
+        return
+    value = context[DECLARED_CAST_COSTS_FIELD]
     if not isinstance(card, CardInstance) or card.zone != 'stack':
         raise ZoneObjectStateError('Declared casting facts require a current stack incarnation')
     facts = DeclaredCastCostFacts.from_dict(value)
     prior = card.annotations.get(DECLARED_CAST_COSTS_FIELD)
-    if prior is not None and DeclaredCastCostFacts.from_dict(prior) != facts:
+    if DECLARED_CAST_COSTS_FIELD in card.annotations and DeclaredCastCostFacts.from_dict(prior) != facts:
         raise ZoneObjectStateError('Declared casting facts changed before entry')
     card.annotations[DECLARED_CAST_COSTS_FIELD] = facts.to_dict()
 
@@ -242,10 +293,20 @@ def mark_airbend_exile_permission(card: CardInstance) -> None:
     card.annotations[PERMISSION_FIELD] = AirbendCastPermission(card.owner, card.logical_object_id).to_dict()
 
 
+def mark_foretold_by_effect(
+    card: CardInstance, *, turn_sequence: int, viewers: Sequence[str],
+    spec: FixedCastLifecycleSpec | None = None,
+) -> None:
+    if spec is not None and (not isinstance(spec, FixedCastLifecycleSpec)
+                             or spec.kind is not FixedCastLifecycleKind.FORETELL):
+        raise ZoneObjectStateError("An effect can foretell only with a Foretell price")
+    mark_fixed_zone_cast_designation(card, spec=spec, turn_sequence=turn_sequence, viewers=viewers)
+
+
 def mark_fixed_zone_cast_designation(
     card: CardInstance,
     *,
-    spec: FixedCastLifecycleSpec,
+    spec: FixedCastLifecycleSpec | None,
     turn_sequence: int,
     viewers: Sequence[str],
 ) -> None:
@@ -255,17 +316,18 @@ def mark_fixed_zone_cast_designation(
         card.zone != "exile"
         or card.object_kind != "card"
         or card.owner not in viewers
-        or spec.kind
-        not in {FixedCastLifecycleKind.FORETELL, FixedCastLifecycleKind.PLOT}
+        or (spec is not None and (not isinstance(spec, FixedCastLifecycleSpec)
+            or spec.kind not in {FixedCastLifecycleKind.FORETELL, FixedCastLifecycleKind.PLOT}))
     ):
         raise ZoneObjectStateError("Fixed zone-cast designation is malformed")
     designation = FixedZoneCastDesignation(
         lifecycle=spec,
+        schema_version=2 if spec is None else 1,
         logical_object_id=card.logical_object_id,
         created_turn_sequence=turn_sequence,
     )
     card.annotations[FIXED_ZONE_CAST_DESIGNATION_FIELD] = designation.to_dict()
-    if spec.kind is FixedCastLifecycleKind.FORETELL:
+    if spec is None or spec.kind is FixedCastLifecycleKind.FORETELL:
         card.face_down = True
         card.known_to = [card.owner]
         card.revealed_to = []
@@ -340,6 +402,9 @@ def validate_library_face_down_exile_move(
         raise GameRuleError("A private replacement journal requires private library exile")
 
 
+_LIBRARY_EXILE_STAY = "library_exile_stay_v1"
+
+
 def mark_library_card_exiled_face_down(
     card: CardInstance, *, viewer: str | None, cast_source: str | PrivateLibrarySearchPlaySource | None = None,
 ) -> None:
@@ -356,6 +421,17 @@ def mark_library_card_exiled_face_down(
             spend_as_any_color=normal_play and cast_source.spend_as_any_color,
         )
     card.face_down = True
+    # The play permission may expire before the look permission. Keep the
+    # original grant and pile coordinates private on the exile incarnation.
+    card.annotations[_LIBRARY_EXILE_STAY] = {
+        "identity": card.logical_object_id,
+        "timestamp": card.zone_timestamp,
+        "method": ("search" if isinstance(cast_source, PrivateLibrarySearchPlaySource)
+                   else "trigger" if cast_source is not None
+                   else "private" if viewer is not None else "unviewed"),
+        "source": cast_source.stack_ref if isinstance(cast_source, PrivateLibrarySearchPlaySource) else cast_source,
+        "viewer": viewer,
+    }
     card.known_to = [viewer] if viewer is not None else []
     card.revealed_to = []
 
@@ -377,6 +453,7 @@ def reveal_exiled_card(card: CardInstance, *, viewers: Sequence[str]) -> bool:
     if not card.face_down:
         return False
     card.face_down = False
+    card.annotations.pop(_LIBRARY_EXILE_STAY, None)
     card.known_to = list(viewers)
     card.revealed_to = list(viewers)
     return True
@@ -389,6 +466,33 @@ def face_down_exile_viewers(state: GameState, card: CardInstance) -> frozenset[s
         private_opponent_library_exile_viewer,
     )
 
+    if (card.zone != "exile" or not card.face_down
+            or state.cards.get(card.object_id) is not card):
+        return frozenset()
+    if _LIBRARY_EXILE_STAY in card.annotations:
+        stay = card.annotations[_LIBRARY_EXILE_STAY]
+        if (not isinstance(stay, Mapping)
+                or set(stay) != {"identity", "timestamp", "method", "source", "viewer"}
+                or type(stay["timestamp"]) is not int
+                or stay.get("identity") != card.logical_object_id
+                or stay.get("timestamp") != card.zone_timestamp):
+            return frozenset()
+        viewer = stay.get("viewer")
+        if stay["method"] == "private":
+            if stay["source"] is not None or viewer != card.owner:
+                return frozenset()
+        elif (stay["method"] not in ("search", "trigger")
+              or type(stay["source"]) is not str or not stay["source"]):
+            return frozenset()
+        if (type(viewer) is not str or viewer not in card.known_to
+                or viewer not in state.players or not state.players[viewer].in_game):
+            return frozenset()
+        # A separate temporary play effect neither replaces nor extends
+        # this stay's look grant. Validate a linked private grant if present.
+        if (has_private_opponent_library_cast_designation(card)
+                and private_opponent_library_exile_viewer(state, card) != viewer):
+            return frozenset()
+        return frozenset((viewer,))
     if has_private_opponent_library_cast_designation(card):
         viewer = private_opponent_library_exile_viewer(state, card)
         return frozenset((viewer,)) if viewer is not None else frozenset()
@@ -472,7 +576,8 @@ def turn_card_face_down(card: CardInstance, *, timestamp: int | None = None) -> 
     from .morph import EFFECT_FACE_DOWN_ANNOTATION
     from .replacement.face_status_copy import CopyExpiry
 
-    if (not isinstance(card, CardInstance) or card.zone != "battlefield" or card.face_down or card.phased_out
+    status = permanent_status(card) if isinstance(card, CardInstance) else None
+    if (status is None or status.face_down or status.phased_out
             or timestamp is not None and (type(timestamp) is not int or timestamp <= card.zone_timestamp)):
         raise ZoneObjectStateError("Turn-face-down state is malformed")
     expire_copy_scope(card, CopyExpiry.FACE_DOWN)
@@ -485,6 +590,32 @@ def turn_card_face_down(card: CardInstance, *, timestamp: int | None = None) -> 
     card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics("morph")
     card.annotations[EFFECT_FACE_DOWN_ANNOTATION] = {"schema_version": 1}
     card.revealed_to = []
+
+
+def live_craft_materials(state: GameState, source: CardInstance, receipt: list) -> list[dict[str, str]]:
+    """CR 702.167c. Preserve payment order and never follow a card through re-exile."""
+    if type(receipt) is not list:
+        raise ZoneObjectStateError("Invalid craft payment list")
+    seen = {source.object_id}
+    result = []
+    for entry in receipt:
+        if (type(entry) is not dict or set(entry) != {"object_id", "logical_object_id"}
+                or any(type(value) is not str or not value for value in entry.values())
+                or entry["object_id"] in seen):
+            raise ZoneObjectStateError("Invalid craft payment identity")
+        seen.add(entry["object_id"])
+        card = state.cards.get(entry["object_id"])
+        if (card is not None and card.zone == "exile" and not card.is_token
+                and card.logical_object_id == entry["logical_object_id"]):
+            result.append(entry.copy())
+    return result
+
+
+def cards_used_to_craft(state: GameState, source: CardInstance) -> tuple[CardInstance, ...]:
+    if source.zone != "battlefield" or state.cards.get(source.object_id) is not source:
+        return ()
+    receipt = live_craft_materials(state, source, source.annotations.get("craft_materials", []))
+    return tuple(state.cards[row["object_id"]] for row in receipt)
 
 
 def reset_card_after_zone_change(
@@ -511,6 +642,12 @@ def reset_card_after_zone_change(
         raise ZoneObjectStateError(
             "Zone-object reset requires an exact transition kind"
         )
+
+    if stack_to_battlefield:
+        if card.zone != "stack" or destination != "battlefield":
+            raise ZoneObjectStateError("Casting decisions require a stack-to-battlefield transition")
+        if DECLARED_CAST_COSTS_FIELD in card.annotations:
+            DeclaredCastCostFacts.from_dict(card.annotations[DECLARED_CAST_COSTS_FIELD])
 
     card.tapped = False
     from .damage_results import reset_damage_marks
@@ -576,7 +713,7 @@ def reset_card_after_zone_change(
                 "chosen_creature_type",
                 "chosen_creature_type_adds_subtype",
                 "chosen_name",
-                "last_noted_mana_type",
+                # Activation notes belong only to the charging battlefield incarnation.
                 "copy_overrides",
                 "evoked",
                 "pending_aura_target",
@@ -595,6 +732,7 @@ def reset_card_after_zone_change(
         if key in retained_annotation_keys
     }
     card.counters.clear()
+    card.keyword_counter_timestamps.clear()
     if not stack_to_battlefield:
         card.active_face = None
         card.face_down = False
@@ -603,6 +741,8 @@ def reset_card_after_zone_change(
 
 
 __all__ = [
+    "mark_foretold_by_effect",
+    "permanent_status",
     "mark_card_face_down_for_morph",
     "mark_card_flashed_back",
     "mark_card_fixed_cast_lifecycle",

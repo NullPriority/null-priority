@@ -113,9 +113,79 @@ def current_day_night_bound_mode(host, card, *, modes=None) -> DayNightBoundMode
 
 
 def _physical_record(host, card):
-    if card.annotations.get("copy_overrides") is not None:
+    if getattr(card, "annotations", {}).get("copy_overrides") is not None:
         return host.card_db.by_oracle_id(card.oracle_id)
     return host.card_record(card)
+
+
+def physical_entry_plan(host, card: CardInstance, face: str | None):
+    """Plan one face-up arrival before any replacement or departure capture."""
+    from .entry_results import EntryFacePlan, plan_entry_face
+
+    if card.zone == "stack" and card.face_down:
+        from .morph import validated_face_down_mask
+
+        # No physical side can override a hidden spell during entry.
+        validated_face_down_mask(card)
+        return EntryFacePlan("battlefield")
+    card_copy = getattr(card, "is_card_copy", False)
+    if card.zone == "stack" and (card.is_token or card.is_spell_copy or card_copy):
+        # A provisional token may still be a stack copy. Its two copiable
+        # faces, when present, are authoritative even without a physical card.
+        from types import SimpleNamespace
+        from .defined_token_faces import (
+            DEFINED_TOKEN_ACTIVE_FACE_FIELD, DEFINED_TOKEN_FACES_FIELD, DefinedTransformingToken,
+        )
+
+        values = card.annotations.get("copy_overrides") or {}
+        if DEFINED_TOKEN_FACES_FIELD in values:
+            definition = DefinedTransformingToken.from_dict(values[DEFINED_TOKEN_FACES_FIELD])
+            if DEFINED_TOKEN_ACTIVE_FACE_FIELD in values:
+                # Both transition paths must respect the copied spell's orientation.
+                sealed = values[DEFINED_TOKEN_ACTIVE_FACE_FIELD]
+                if type(sealed) is not str or (face is not None and face != sealed):
+                    return EntryFacePlan(None)
+                face = sealed
+            elif face is None:
+                # Older copy records can carry the selection on the object.
+                face = getattr(card, "active_face", None)
+                if face is None:
+                    return EntryFacePlan(None)
+            record = SimpleNamespace(layout="transform", faces=tuple(
+                {"name": side.name, "type_line": side.type_line}
+                for side in (definition.front, definition.back)
+            ))
+            return plan_entry_face(record, origin="stack", face=face)
+    if card_copy:
+        # Only a catalog-backed card copy carries a physical modal choice.
+        # Never follow copied_from to an object that may have changed zones.
+        if card.oracle_id.startswith("custom-copy:"):
+            return EntryFacePlan("battlefield", face)
+        record = _physical_record(host, card)
+    elif not card.is_card_object or card.is_token:
+        return EntryFacePlan("battlefield", face)
+    else:
+        record = _physical_record(host, card)
+    if getattr(record, "layout", None) not in {"transform", "modal_dfc"}:
+        return EntryFacePlan("battlefield", face)
+    if card.zone == "stack" and card_copy:
+        # Catalog copies have a cast selection, unlike a newly constructed
+        # token. An arrival instruction cannot re-announce the other side.
+        if face is not None and face != card.active_face:
+            return EntryFacePlan(None)
+    if card.zone == "stack" and face is None:
+        face = card.active_face
+        if face is None:
+            # A missing selection cannot authorize a default front or a
+            # daybound substitution on an unidentified spell.
+            return EntryFacePlan(None)
+    selected = plan_entry_face(record, origin=card.zone, face=face)
+    if selected.destination != "battlefield":
+        return selected
+    day_face = trusted_daybound_entry_face(host, card, prospective_face=selected.face)
+    if day_face == selected.face:
+        return selected
+    return plan_entry_face(record, origin=card.zone, face=day_face)
 
 
 def trusted_daybound_entry_face(
@@ -208,12 +278,26 @@ def commit_source_flip(host, intent):
     card = host.state.cards.get(intent.object_id)
     if card is None or card.ref != intent.card_ref or not _source_can_flip(host, card, incarnation=intent.incarnation):
         return None
-    record = host.card_record(card)
+    storage = card.permanent_composition
+    if storage is not None:
+        from .rules.composition_faces import project_flipped_components, validate_component_status
+
+        # The carrier's printed id may belong to a buried component. Prepare
+        # all visible halves before publishing either storage or root status.
+        validate_component_status(card, storage)
+        projected = project_flipped_components(host, storage, flipped=True)
+        validate_component_status(card, projected)
+        card.permanent_composition = projected
+    else:
+        record = host.card_record(card)
+        if record is not None and record.layout == "flip" and len(record.faces) == 2:
+            card.active_face = record.faces[1]["name"]
     card.annotations[FLIPPED_STATUS] = True
-    if record is not None and record.layout == "flip" and len(record.faces) == 2:
-        card.active_face = record.faces[1]["name"]
     from .soulbond_state import reconcile_soulbond_pairs
 
+    from .characteristic_read_frames import invalidate_characteristic_reads
+
+    invalidate_characteristic_reads(host)
     reconcile_soulbond_pairs(host)
     host._log(intent.actor, "permanent.flip", "A permanent flipped.",
               {"object": card.ref, "reason": intent.reason}, importance=2, changed_objects=[card.object_id])
@@ -246,6 +330,53 @@ class FlipSourceHandler:
         return IntentPlan(self.operation, self.handler_id, (intent,))
 
 
+_TRANSFORM_PROHIBITIONS = "transform_prohibitions_v1"
+
+
+def _transform_prohibitions(card: CardInstance) -> tuple[str, ...]:
+    """CR 701.28g. A resolved prohibition follows one incarnation across both verbs."""
+    from .continuous_effect_model import ContinuousObjectIdentity
+
+    if _TRANSFORM_PROHIBITIONS not in card.annotations:
+        return ()
+    row = card.annotations[_TRANSFORM_PROHIBITIONS]
+    if not isinstance(row, Mapping) or set(row) != {"identity", "effects"}:
+        raise PermanentTransformError("Malformed transform prohibition")
+    effects = row["effects"]
+    if (not isinstance(effects, list) or not effects
+            or any(type(key) is not str or not key.strip() for key in effects)
+            or effects != sorted(set(effects))):
+        raise PermanentTransformError("Expected distinct ordered transform prohibition IDs")
+    target = ContinuousObjectIdentity.from_dict(row["identity"])
+    if target != ContinuousObjectIdentity(card.object_id, card.logical_object_id):
+        return ()
+    return tuple(effects)
+
+
+def set_transform_prohibition(card: CardInstance, *, effect_id: str, active: bool) -> None:
+    """Install or expire one resolved effect. Independent effects may overlap."""
+    from .continuous_effect_model import ContinuousObjectIdentity
+
+    # New resolved restrictions cannot select absent permanents. Expiry
+    # still runs while a previously affected object is phased out.
+    if (card.zone != "battlefield" or type(active) is not bool
+            or (active and card.phased_out)
+            or type(effect_id) is not str or not effect_id.strip()):
+        raise PermanentTransformError("Expected a battlefield target and a resolved effect ID")
+    effects = set(_transform_prohibitions(card))
+    if active:
+        effects.add(effect_id)
+    else:
+        effects.discard(effect_id)
+    if effects:
+        card.annotations[_TRANSFORM_PROHIBITIONS] = {
+            "identity": ContinuousObjectIdentity(card.object_id, card.logical_object_id).to_dict(),
+            "effects": sorted(effects),
+        }
+    else:
+        card.annotations.pop(_TRANSFORM_PROHIBITIONS, None)
+
+
 def _prepared_transform_faces(
     host: PermanentTransformHost,
     card: CardInstance,
@@ -270,8 +401,14 @@ def _prepared_transform_faces(
         raise PermanentTransformError(
             "Expected transform count must be nonnegative or null"
         )
-    if (card.zone!='battlefield' or card.phased_out or card.face_down
-            or expected_transform_count is not None and card.transform_count!=expected_transform_count):
+    if (card.zone != "battlefield" or card.phased_out or card.face_down
+            or (hasattr(host.state, "cards") and host.state.cards.get(card.object_id) is not card)):
+        return None
+    if type(card.transform_count) is not int or card.transform_count < 0:
+        raise PermanentTransformError("Malformed current transform count")
+    if expected_transform_count is not None and card.transform_count != expected_transform_count:
+        return None
+    if _transform_prohibitions(card):
         return None
     if card.permanent_composition is not None:
         from .composition_face_changes import prepare_composition_transform_instruction
@@ -329,7 +466,10 @@ def prepare_optional_source_transform(host, item, raw_effect, effect):
     optional_source_transform_child(raw_effect, player="$controller")
     child = optional_source_transform_child(effect, player=item.controller, resolved=True)
     card = host.state.cards.get(item.source_object_id)
-    if card is None or card.ref != child["card"] or _prepared_transform_faces(
+    if (card is None or card.ref != child["card"]
+            or item.context.get("source_logical_object_id", card.logical_object_id) != card.logical_object_id):
+        return None
+    if _prepared_transform_faces(
         host, card, expected_transform_count=child["expected_transform_count"], day_night_instruction=False,
     ) is None:
         return None
@@ -376,18 +516,24 @@ def commit_transform_batch(
     timestamps = transform_timestamp_version(getattr(host.state,'transform_timestamp_version',None)) == 1
     has_designations = bool(host.semantics.programs_for_event(OPPONENT_EVENT))
     choices = ()
-    eligible = tuple(cards)
-    if timestamps or has_designations:
-        plans={card.object_id:_prepared_transform_faces(host,card,expected_transform_count=expected.get(card.object_id),
-            day_night_instruction=day_night_instruction) for card in cards}
-        eligible=tuple(card for card in cards if plans[card.object_id] is not None)
-        if len(eligible) > 1 and (timestamps or has_designations):
-            eligible=ordered_transform_cards(eligible,host.apnap_order())
-        if has_designations:
-            choices = tuple(subject for card in eligible
-                            if (subject := opponent_subject(host, card, plans[card.object_id])) is not None)
+    # A simultaneous batch must observe one pre-change state even on legacy replays.
+    plans = {
+        card.object_id: _prepared_transform_faces(
+            host, card, expected_transform_count=expected.get(card.object_id),
+            day_night_instruction=day_night_instruction,
+        )
+        for card in cards
+    }
+    cards = tuple(card for card in cards if plans[card.object_id] is not None)
+    eligible = cards
+    if len(cards) > 1 and (timestamps or has_designations):
+        eligible = ordered_transform_cards(cards, host.apnap_order())
+    if has_designations:
+        choices = tuple(subject for card in eligible
+                        if (subject := opponent_subject(host, card, plans[card.object_id])) is not None)
     if timestamps or choices:
-        cards=eligible if timestamps else tuple(card for card in cards if plans[card.object_id] is not None)
+        if timestamps:
+            cards = eligible
         composed_names={card.object_id:str(host._effective_card_data(card).get('name') or '')
             for card in cards if isinstance(plans[card.object_id],PreparedCompositionTransform)}
         from .transform_timestamp_order import select_transform_timestamp_cards, selected_transform_opponents
@@ -398,17 +544,18 @@ def commit_transform_batch(
         if timestamps:
             remaining=iter(ordered)
             cards=tuple(card if card.object_id in composed_names else next(remaining) for card in cards)
-        results=tuple(_commit_transform_faces(host,card,plans[card.object_id]) for card in cards)
+    results = tuple(_commit_transform_faces(host, card, plans[card.object_id]) for card in cards)
+    if timestamps or choices:
         for card in cards:
             if card.object_id in designations:
                 subject, opponent = designations[card.object_id]
                 commit_opponent_designation(card, subject, opponent)
+        if designations:
+            from .characteristic_read_frames import invalidate_characteristic_reads
+            invalidate_characteristic_reads(host)
         results=tuple(replace(result,previous_face=composed_names[result.object_id],
             current_face=str(host._effective_card_data(host.state.cards[result.object_id]).get('name') or ''))
             if result.object_id in composed_names else result for result in results)
-    else:
-        results=tuple(result for card in cards if (result:=transform_permanent(host,card,
-            expected_transform_count=expected.get(card.object_id),day_night_instruction=day_night_instruction)) is not None)
     if not results:
         return ()
     from .soulbond_state import reconcile_soulbond_pairs
@@ -463,6 +610,13 @@ def commit_transform_batch(
             sources=sources,
             trigger_batch=waiting,
         )
+    if not day_night_instruction:
+        # An ordinary transform or conversion can change the static abilities
+        # of other permanents. Settle them before the next instruction, keeping
+        # their triggers in this batch. Automatic waves already loop there.
+        from .day_night import synchronize_day_night
+
+        synchronize_day_night(host, reason="permanent face changed", trigger_batch=waiting)
     if owns_batch:
         enqueue_trigger_batch(host, waiting)
     return results
@@ -476,6 +630,7 @@ __all__ = [
     "TRANSFORM_OPERATION",
     "commit_transform_batch",
     "current_day_night_bound_mode",
+    "set_transform_prohibition",
     "transform_permanent",
     "trusted_daybound_entry_face",
 ]

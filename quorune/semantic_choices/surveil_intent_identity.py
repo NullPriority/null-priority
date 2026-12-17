@@ -57,7 +57,8 @@ def validate_surveil_intent_identity(
     if (
         not isinstance(raw_arrangement, Mapping)
         or set(raw_arrangement) != _SURVEIL_ARRANGEMENT_FIELDS
-        or not isinstance(raw_arrangement["looked"], (list, tuple))
+        or any(not isinstance(raw_arrangement[field], (list, tuple))
+               for field in _SURVEIL_ARRANGEMENT_FIELDS)
     ):
         raise SemanticChoiceError(
             "Surveil intent arrangement is malformed"

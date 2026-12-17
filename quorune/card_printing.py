@@ -20,6 +20,55 @@ def _text(value: Any, limit: int) -> str | None:
 
 
 @dataclass(frozen=True, slots=True)
+class PrintingMarks:
+    """Optional CR 213 inscriptions, independent of provider and Oracle IDs."""
+
+    rarity: str | None = None
+    promotion: str | None = None
+    version: str | None = None
+    credit: str | None = None
+    legal: str | None = None
+
+    @property
+    def illustrator(self) -> str | None:
+        if self.credit:
+            for prefix in ("Illus.", "🖌️", "🖌"):
+                if self.credit.startswith(prefix):
+                    return self.credit[len(prefix):].strip() or None
+        return None
+
+    def __post_init__(self) -> None:
+        for key in ("rarity", "promotion", "version", "credit", "legal"):
+            value = getattr(self, key)
+            if value is not None and (type(value) is not str or _text(value, 256) != value):
+                raise ValueError(f"Invalid printing mark {key}")
+        if self.rarity and not (
+            len(self.rarity) == 1 and self.rarity.isascii() and self.rarity.isalpha()
+        ):
+            raise ValueError("Expected one rarity letter")
+        if self.credit and (
+            not self.illustrator or any(mark in self.credit for mark in "©™®")
+        ):
+            raise ValueError("Expected a separate illustration credit")
+        if self.legal and (
+            not any(mark in self.legal for mark in "©™®")
+            or any(mark in self.legal for mark in ("Illus.", "🖌"))
+        ):
+            raise ValueError("Expected a separate legal notice")
+
+    @classmethod
+    def from_dict(cls, raw: Any) -> PrintingMarks | None:
+        if not isinstance(raw, Mapping) or not raw:
+            return None
+        try:
+            marks = cls(**raw)
+        except (ValueError, TypeError):
+            # Discard malformed display annotations without losing the base printing.
+            return None
+        return marks if any(asdict(marks).values()) else None
+
+
+@dataclass(frozen=True, slots=True)
 class CardPrinting:
     """Presentation metadata for a physical copy with a separate Oracle identity."""
 
@@ -30,9 +79,31 @@ class CardPrinting:
     finish: str | None = None
     provider_id: str | None = None
     faces: tuple[str, ...] = ()
+    marks: PrintingMarks | None = None
+
+    @property
+    def collector_line(self) -> str | None:
+        if self.collector_number and self.marks and self.marks.rarity:
+            return f"{self.collector_number} {self.marks.rarity}"
+        return self.collector_number
+
+    @property
+    def edition_line(self) -> str | None:
+        """Render only known finishes and codes without changing provider values."""
+        code, language = self.set_code or "", self.language or ""
+        if not (len(code) == 3 and code.isascii() and code.isalnum()
+                and len(language) == 2 and language.isascii() and language.isalpha()):
+            return None
+        separator = {"nonfoil": "•", "foil": "★", "etched": "★"}.get(
+            (self.finish or "").casefold()
+        )
+        return f"{code.upper()} {separator} {language.upper()}" if separator else None
 
     def to_dict(self) -> dict[str, Any]:
-        return {key: value for key, value in asdict(self).items() if value}
+        data = asdict(self)
+        if self.marks:
+            data["marks"] = {key: value for key, value in data["marks"].items() if value}
+        return {key: value for key, value in data.items() if value}
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any] | None) -> CardPrinting | None:
@@ -51,6 +122,7 @@ class CardPrinting:
             language=_text(value.get("language"), 12),
             finish=_text(value.get("finish"), 20),
             provider_id=_text(value.get("provider_id"), 36),
+            marks=PrintingMarks.from_dict(value.get("marks")),
             faces=tuple(
                 name for face in faces[:10] if (name := _text(face, 140))
             ) if isinstance(faces, (list, tuple)) else (),

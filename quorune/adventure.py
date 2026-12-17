@@ -66,6 +66,10 @@ def adventure_cast_permission(host,seat,card):
         raise ValueError('Adventure permission has malformed zone-bound identity')
     if (card.zone!='exile' or card.object_id!=raw['object_id'] or card.logical_object_id!=raw['logical_object_id']
             or seat!=raw['player']):return False
+    current = host.state.cards.get(card.object_id)
+    if (current is None or current.zone != "exile" or current.logical_object_id != card.logical_object_id
+            or current.annotations.get(ADVENTURE_PERMISSION) != raw):
+        return False
     record=host.card_record(card)
     if record is None or record.layout!='adventure':return False
     face=card.active_face or str(record.faces[0]['name'])

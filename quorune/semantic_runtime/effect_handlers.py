@@ -470,6 +470,11 @@ def effect_descriptor_capability_dependencies(effect, registered):
 
 
 def _domain_capabilities(operation):
+    # Handler registration alone cannot authorize these descriptors.
+    if operation in {"heal", "time_travel"}:
+        return (f"keyword_action.{operation}",)
+    if operation == "end_combat":
+        return ("turn.end_combat",)
     if operation == 'grant_opponent_block_control_this_turn':
         from ..rules.opponent_block_control import CAPABILITY
         return (CAPABILITY,)

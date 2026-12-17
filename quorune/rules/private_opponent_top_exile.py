@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from ..continuous_effect_state import ResolutionEffectSource
 from .controller_private_top_exile_model import CONTROLLER_PRIVATE_TOP_EXILE_CAPABILITY, ControllerPrivateTopExile
 from ..errors import GameRuleError
+from ..team import TeamLedger
 from ..characteristic_read_frames import read_characteristic_field
 
 
@@ -100,10 +101,15 @@ def private_top_exile_viewer(state, card):
     return None
 
 
-def library_top_changes(host, actor, *, bottom=False):
+def exile_opponents(host, actor):
+    ledger = TeamLedger.read(host.state)
+    return [seat for seat in host.apnap_order() if ledger.are_opponents(actor, seat)]
+
+
+def library_top_changes(host, actor, *, attacker=None, bottom=False):
     changes = []
-    for owner in host.apnap_order():
-        if owner == actor:
+    for owner in exile_opponents(host, actor):
+        if attacker is not None and owner != attacker:
             continue
         library = host.state.players[owner].zones["library"]
         if not library:
@@ -161,7 +167,8 @@ def _validate_target_opponent_top_batch(host, source, viewer, owner):
 
     item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
     if (item is None or item.kind not in {"spell", "spell_copy"} or item.controller != viewer
-            or viewer not in host.active_seats or owner not in host.active_seats or owner == viewer
+            or viewer not in host.active_seats or owner not in host.active_seats
+            or not TeamLedger.read(host.state).are_opponents(viewer, owner)
             or item.context.get("currently_resolving") is not True or tuple(item.targets) != (owner,)
             or semantic_source_context(item, host.state.cards).to_dict() != source.to_dict()):
         raise GameRuleError("Private targeted exile requires its original resolving spell and opponent")

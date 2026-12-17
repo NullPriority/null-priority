@@ -14,23 +14,33 @@ from .static_runtime_nodes import runtime_handler_node
 _COST = re.compile(r'^Replicate (?P<cost>(?:\{(?:0|[1-9]\d*|[WUBRGC])\})+)(?:\s+\([^()]*\))?\.?$', re.I)
 
 
-def printed_replicate_spec(record):
+def printed_replicate_specs(record):
+    """Decode all lines atomically, preserving physical order across line 9."""
     types, _, _ = type_parts(record.type_line)
-    lines = [(i, line.strip()) for i, line in enumerate(record.oracle_text.splitlines())
-        if re.match(r'^Replicate\b', line.strip(), re.I)]
-    if record.layout != 'normal' or record.faces or not {'instant', 'sorcery'} & types or len(lines) != 1:
-        return None
-    index, line = lines[0]
-    match = _COST.fullmatch(line)
-    if match is None:
-        return None
-    requirements, complex_symbols = mana_cost_to_vector(match['cost'].upper())
-    if complex_symbols:
-        return None
-    try:
-        return FixedManaReplicateSpec(f'front:replicate:line:{index + 1}', requirements)
-    except ValueError:
-        return None
+    if record.layout != 'normal' or record.faces or not {'instant', 'sorcery'} & types:
+        return ()
+    specs = []
+    for index, raw in enumerate(record.oracle_text.splitlines(), 1):
+        line = raw.strip()
+        if not re.match(r'^Replicate\b', line, re.I):
+            continue
+        match = _COST.fullmatch(line)
+        if match is None:
+            return ()
+        requirements, complex_symbols = mana_cost_to_vector(match['cost'].upper())
+        if complex_symbols:
+            return ()
+        try:
+            specs.append(FixedManaReplicateSpec(f'front:replicate:line:{index}', requirements))
+        except ValueError:
+            return ()
+    return tuple(specs)
+
+
+def printed_replicate_spec(record):
+    # Keep the current compiler admission boundary until multi-line review.
+    specs = printed_replicate_specs(record)
+    return specs[0] if len(specs) == 1 else None
 
 
 def replicate_static_node(*, record, node_id, line, material_line, span,
@@ -38,7 +48,9 @@ def replicate_static_node(*, record, node_id, line, material_line, span,
     if re.match(r'^Replicate\b', material_line, re.I) is None:
         return None
     spec = printed_replicate_spec(record)
-    if spec is None:
+    if (spec is None or spec.instance_id != f"front:replicate:line:{span.line}"
+            or not 1 <= span.line <= len(record.oracle_text.splitlines())
+            or record.oracle_text.splitlines()[span.line - 1].strip() != line.strip()):
         rid = append_residual(residuals, kind='keyword_grammar', text=line, span=span,
             reason='Replicate requires one positive fixed ordinary-mana instance on a normal instant or sorcery',
             blockers=('variable/nonmana/repeated/granted instances and permanent spells',))

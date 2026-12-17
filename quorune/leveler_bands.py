@@ -158,20 +158,29 @@ class LevelerBandsSpec:
         ):
             raise LevelerBandError("Leveler cards require exactly two typed bands")
         lower, upper = self.bands
-        if (
-            lower.maximum_level is None
-            or upper.maximum_level is not None
-            or upper.minimum_level != lower.maximum_level + 1
-        ):
-            raise LevelerBandError(
-                "Leveler bands require one finite range followed by its open range"
-            )
+        self.validate_ranges(
+            lower.minimum_level, lower.maximum_level,
+            upper.minimum_level, upper.maximum_level,
+        )
         semantic_keys = tuple(
             key for band in self.bands for key in band.semantic_keys
         )
         if len(semantic_keys) != len(set(semantic_keys)):
             raise LevelerBandError(
                 "One semantic component cannot belong to two level bands"
+            )
+
+    @staticmethod
+    def validate_ranges(
+        lower_min: int, lower_max: int | None,
+        upper_min: int, upper_max: int | None,
+    ) -> None:
+        """Share descriptor and compiler validation before child keys exist."""
+        _level_range(lower_min, lower_max)
+        _level_range(upper_min, upper_max)
+        if lower_max is None or upper_max is not None or upper_min != lower_max + 1:
+            raise LevelerBandError(
+                "Leveler bands require one finite range followed by its open range"
             )
 
     @property
@@ -194,10 +203,6 @@ class LevelerBandsSpec:
         if not isinstance(counters, Mapping):
             raise LevelerBandError("Leveler counters must be a mapping")
         level_count = counters.get("level", 0)
-        if type(level_count) is not int or level_count < 0:
-            raise LevelerBandError(
-                "Level counters must be a nonnegative integer"
-            )
         matching = tuple(
             band for band in self.bands if band.permits(level_count)
         )

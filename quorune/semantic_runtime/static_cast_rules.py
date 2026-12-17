@@ -11,6 +11,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..attachments import attached_player_seat, attached_object_identity
 from ..card_program_faces import program_matches_face
 from ..carddb import CardDatabase
+from ..card_printing import normalized_printing_name
 from ..cast_timing import CastTimingPermission
 from ..characteristic_read_frames import memoized_characteristic_read
 from ..errors import GameRuleError
@@ -323,7 +324,7 @@ class StaticCastRuleHandler:
                 source_logical_object_id=context.source_logical_object_id,
                 source_controller=context.source_controller,
                 source_tapped=context.source_tapped,
-                source_chosen_name=" ".join(context.chosen_name.casefold().split()),
+                source_chosen_name=normalized_printing_name(context.chosen_name),
                 source_attached_player=context.attached_player,
                 player_restriction=value['player_restriction'],
                 source_attached_creature=context.source_attached_creature,
@@ -394,7 +395,16 @@ def default_static_cast_rule_registry() -> StaticCastRuleRegistry:
             ),
         )
     )
-    return registry.freeze_with_capabilities(load_default_capability_registry())
+    capabilities = load_default_capability_registry()
+    # Optional handlers must remain absent from compiler discovery until
+    # their own dependencies are trusted. Binding still checks the profile.
+    from ..cascade import CascadeLandHandler
+
+    land = CascadeLandHandler()
+    if all((capabilities.capability(key) or {}).get("status") == "trusted"
+           for key in land.capability_dependencies):
+        registry.register(land)
+    return registry.freeze_with_capabilities(capabilities)
 
 
 class StaticCastRuleHost(Protocol):
@@ -432,6 +442,7 @@ class StaticCastRuleHost(Protocol):
 def split_second_is_active(host: StaticCastRuleHost) -> bool:
     """Read intrinsic and currently granted split second on actual stack spells."""
     spells = []
+    intrinsic = False
     for item in host.state.stack:
         if item.kind not in {'spell','spell_copy'}:continue
         card=host.state.cards.get(item.card_object_id or '')
@@ -446,7 +457,10 @@ def split_second_is_active(host: StaticCastRuleHost) -> bool:
             for descriptor in program.handlers:
                 if descriptor.get('handler_id')==SPLIT_SECOND_HANDLER_ID:
                     SplitSecondHandler().validate(descriptor)
-                    return True
+                    intrinsic = True
+    # Check every trusted instance before folding redundancy (CR 702.61c).
+    if intrinsic:
+        return True
     if not spells:
         return False
     grants = tuple(rule for rule in active_static_cast_rules(host, handler_id=SPLIT_SECOND_GRANT_HANDLER_ID)
@@ -612,6 +626,19 @@ def spell_query_result(
     face: Mapping[str, Any] | None = None,
     casting_player: str | None = None,
 ) -> ObjectQueryResult:
+    from ..compiled_cast_timing import ProspectiveMaskFace
+
+    if isinstance(face, ProspectiveMaskFace):
+        from dataclasses import replace
+
+        # Origin restrictions use the original card.zone in the caller.
+        # Never overlay physical fields or reapply cross-zone effects here.
+        view = replace(card, printed_name="", controller=casting_player or card.controller,
+                       face_down=True, zone="stack")
+        return object_query_result(
+            view, face, type_parts=host._type_parts(face["type_line"]),
+            known_to_actor=True, attached_to_ref=None,
+        )
     effective = dict(host._effective_card_data(card))
     if face is not None:
         for key in ("name", "type_line", "colors", "keywords", "mana_value"):
@@ -633,6 +660,12 @@ def spell_query_result(
     )
 
 
+def _announced_spell_name(face: Mapping[str, Any] | None, row: ObjectQueryResult) -> str:
+    # Face-down spells explicitly have no name. Never restore the physical name.
+    selected = face.get("name") if face is not None else None
+    return row.printed_name if selected is None else str(selected)
+
+
 def _rule_matches_spell(
     rule: StaticCastRule,
     row: ObjectQueryResult,
@@ -642,7 +675,7 @@ def _rule_matches_spell(
 ) -> bool:
     if rule.chosen_name and (
         not rule.source_chosen_name
-        or " ".join(spell_name.casefold().split()) != rule.source_chosen_name
+        or normalized_printing_name(spell_name) != normalized_printing_name(rule.source_chosen_name)
     ):
         return False
     if (
@@ -684,7 +717,7 @@ def static_cast_timing_permissions(
     if not rules:
         return ()
     row = spell_query_result(host, card, face=face, casting_player=player)
-    name = str((face or {}).get("name") or row.printed_name)
+    name = _announced_spell_name(face, row)
     enchant_spec = (
         host._compiled_enchant_spec(
             card,
@@ -720,13 +753,18 @@ def _static_cast_maximum_x(host, rules, player, card, face):
     from ..rules.casting.face_queries import current_printed_cast_mana_cost
     from ..selection.exile_cast import mana_value_of_cost
 
-    record = host.card_record(card)
-    if record is None:
-        return -1
-    mana_cost = (
-        face["mana_cost"] if face is not None and "mana_cost" in face
-        else current_printed_cast_mana_cost(host, card, record)
-    )
+    from ..compiled_cast_timing import ProspectiveMaskFace
+    if isinstance(face, ProspectiveMaskFace):
+        # The alternate payment is not a mana cost. No printed X survives.
+        mana_cost = ""
+    else:
+        record = host.card_record(card)
+        if record is None:
+            return -1
+        mana_cost = (
+            face["mana_cost"] if face is not None and "mana_cost" in face
+            else current_printed_cast_mana_cost(host, card, record)
+        )
     base = mana_value_of_cost(mana_cost, x_value=0)
     per_x = mana_value_of_cost(mana_cost, x_value=1) - base
     if per_x and StaticCastCondition.NONCREATURE_MANA_COST_HAS_X in conditions:
@@ -784,6 +822,11 @@ def static_cast_prohibition_reason(
     face_down: bool = False,
 ) -> str | None:
     if split_second_is_active(host):return 'split_second'
+    from ..compiled_cast_timing import ProspectiveMaskFace
+
+    if face_down and not isinstance(face, ProspectiveMaskFace):
+        # A lost prospective view must never fall back to the physical card.
+        return "static_cast_prohibition"
     from ..rules.legendary_sorcery import VERSION_FIELD, missing_legendary_enabler, validate_version
 
     row = None
@@ -817,7 +860,7 @@ def static_cast_prohibition_reason(
     if row is None:
         row = spell_query_result(host, card, face=face, casting_player=player)
     if any(restriction_matches_spell(effect,row,origin=card.zone) for effect in temporary):return 'temporary_cast_prohibition'
-    name = str((face or {}).get("name") or row.printed_name)
+    name = _announced_spell_name(face, row)
     for rule in rules:
         restriction = rule.player_restriction
         if restriction is not None:
@@ -831,8 +874,7 @@ def static_cast_prohibition_reason(
         if rule.linked_exile_names is not None:
             from ..carddb_characteristics import cast_spell_rules_names
 
-            selected_name = face.get("name", name) if face is not None else name
-            names = frozenset(cast_spell_rules_names(selected_name, host.card_record(card)))
+            names = frozenset(cast_spell_rules_names(name, host.card_record(card)))
             if not rule.linked_exile_names.matches(host, names):
                 continue
         if rule.origin_zones and card.zone not in rule.origin_zones:

@@ -119,6 +119,100 @@ class ExileCastOpponentDamageTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual("graveyard", game.state.cards[burned.object_id].zone)
         self.replay(game, load=True)
 
+    def _foretell_pair(self, seed):
+        game = self.playing(seed)
+        spells = [self.add(game.engine, "Delayed Blast Fireball", zone="hand", ref=ref)
+                  for ref in ("foretell-z", "foretell-a")]
+        for spell in spells:
+            self.assert_closed(game, spell)
+        self.prepare(game, mana={"C": 4})
+        self.checkpoint(game)
+        for spell in spells:
+            self.priority(game, "A")
+            actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            row, = (v for v in actions if v.get("action") == "stage_cast_lifecycle"
+                    and v.get("card") == spell.ref)
+            staged = game.act("pilot:A", {"action_id": row["id"], "pay": "auto"})
+            self.assertTrue(staged.ok, staged.summary)
+        self.assertNotIn(spells[0].printed_name, json.dumps(game.packet("spectator", full=True)))
+        return self.replay(game, load=True), spells
+
+    def _assert_foretell_disclosure(self, game, spells, reason):
+        expected = [{"ref": card.ref, "name": card.printed_name, "oracle_id": card.oracle_id}
+                    for card in spells]
+        for viewer in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+            packet = game.packet(viewer, full=True)
+            row, = (event for event in packet["events"] if event["c"] == "card.reveal"
+                    and event.get("d", {}).get("reason") in {"foretell_owner_left", "foretell_game_end"})
+            self.assertTrue(row["pub"])
+            self.assertEqual("A", row["a"])
+            self.assertEqual(reason, row["d"]["reason"])
+            self.assertEqual(expected, row["d"]["cards"])
+
+    def test_foretell_departure_snapshot_is_owner_scoped_and_ordered(self):
+        from quorune.errors import GameRuleError
+        from quorune.rules.staged_cast_lifecycles import reveal_foretold_cards
+
+        game, spells = self._foretell_pair(70214361)
+        before = authoritative_state_hash(game.state)
+        with self.assertRaises(GameRuleError):
+            reveal_foretold_cards(game.engine, departing=None)
+        reveal_foretold_cards(game.engine, departing=())
+        reveal_foretold_cards(game.engine, departing=("B", "D"))
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertNotIn(spells[0].printed_name, json.dumps(game.packet("pilot:C", full=True)))
+        reveal_foretold_cards(game.engine, departing=("A", "D", "A"))
+        self._assert_foretell_disclosure(game, spells, "foretell_owner_left")
+        for spell in spells:
+            card = game.state.cards[spell.object_id]
+            self.assertEqual(("exile", True, ["A"]), (card.zone, card.face_down, card.known_to))
+
+    def test_foretell_simultaneous_departure_keeps_other_owner_private(self):
+        from quorune.cast_lifecycles import current_fixed_zone_cast_designation
+        from quorune.rules.staged_cast_lifecycles import reveal_foretold_cards
+        from quorune.zone_object_state import mark_fixed_zone_cast_designation
+
+        game, spells = self._foretell_pair(70214364)
+        first = current_fixed_zone_cast_designation(game.state.cards[spells[0].object_id])
+        other = self.add(game.engine, spells[0].printed_name, seat="B", ref="other-exile", zone="exile")
+        mark_fixed_zone_cast_designation(
+            other, spec=first.lifecycle, turn_sequence=game.state.turn_sequence, viewers=game.engine.seats,
+        )
+        reveal_foretold_cards(game.engine, departing=("D", "A"))
+        self._assert_foretell_disclosure(game, spells, "foretell_owner_left")
+        for viewer in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+            packet = game.packet(viewer, full=True)
+            hidden, = packet["state"]["players"]["B"]["ex"]
+            self.assertEqual("?", hidden["n"])
+            self.assertTrue(hidden["foretold"])
+            self.assertNotIn(other.ref, json.dumps(packet["events"]))
+
+    def test_foretell_terminal_snapshot_ignores_undesignated_exile(self):
+        from quorune.cast_lifecycles import FIXED_ZONE_CAST_DESIGNATION_FIELD
+        from quorune.rules.staged_cast_lifecycles import reveal_foretold_cards
+        from quorune.state_based_execution import commit_game_draw
+
+        game, spells = self._foretell_pair(70214362)
+        ordinary = game.state.cards[spells[1].object_id]
+        del ordinary.annotations[FIXED_ZONE_CAST_DESIGNATION_FIELD]
+        commit_game_draw(game.engine, reason="Draw")
+        reveal_foretold_cards(game.engine, departing=None)
+        self._assert_foretell_disclosure(game, spells[:1], "foretell_game_end")
+        self.assertTrue(ordinary.face_down)
+        self.assertEqual(["A"], ordinary.known_to)
+
+    def test_foretell_terminal_snapshot_rejects_stale_incarnation(self):
+        from quorune.cast_lifecycles import FIXED_ZONE_CAST_DESIGNATION_FIELD
+        from quorune.rules.staged_cast_lifecycles import reveal_foretold_cards
+        from quorune.state_based_execution import commit_game_win
+
+        game, spells = self._foretell_pair(70214363)
+        stale = game.state.cards[spells[0].object_id]
+        stale.annotations[FIXED_ZONE_CAST_DESIGNATION_FIELD]["logical_object_id"] = "previous-object"
+        commit_game_win(game.engine, "C")
+        reveal_foretold_cards(game.engine, departing=None)
+        self._assert_foretell_disclosure(game, spells[1:], "foretell_game_end")
+
     def test_actual_foretell_stays_private_until_paid_on_a_later_turn_and_deals_five(self):
         game = self.playing(61415013)
         spell = self.add(game.engine, "Delayed Blast Fireball", zone="hand")

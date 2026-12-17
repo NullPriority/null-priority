@@ -794,7 +794,14 @@ class PublicLibraryPilesNativeTests(PublicLibraryPileFixture, unittest.TestCase)
             with self.subTest(actor=actor, shape=tuple(piles)):
                 self.reject(game, actor, {"action_id": "choose", "piles": piles})
         partition = {"first": first, "second": second}
+        before = {oid: card.ref for oid, card in game.state.cards.items()}
+        library = tuple(game.state.players["A"].zones["library"])
         self.submit(game, "C", piles=partition)
+        self.assertEqual(before, {oid: card.ref for oid, card in game.state.cards.items()})
+        self.assertEqual(library, tuple(game.state.players["A"].zones["library"]))
+        for label in ("first", "second"):
+            self.assertNotIn(label, game.state.cards)
+            self.assertNotIn(label, before.values())
         self.reject(game, "C", {"action_id": "choose", "piles": partition})
         choice = self.stage(game, "A", "choose_pile", "pile")
         self.assertEqual({"first", "second"}, set(choice["legal_values"]))
@@ -821,6 +828,28 @@ class PublicLibraryPilesNativeTests(PublicLibraryPileFixture, unittest.TestCase)
         again = {"action_id": "choose", "graveyard_order": [card.ref for card in order_top]}
         self.reject(game, "A", again)
         self.reject(game, "A", again)
+
+    def test_three_seat_empty_second_pile_is_a_choice_only(self):
+        game, spell, cards, hidden, private = self.scene(4043049, seats="ABC", neighbor=True)
+        self.announce(game, spell, cards)
+        self.assertIsNotNone(self.resolve(game))
+        self.stage(game, "A", "choose_opponent", "opponent")
+        self.submit(game, "A", opponent="B")
+        self.stage(game, "B", "divide", "piles")
+        refs = [card.ref for card in cards]
+        self.reject(game, "B", {"action_id": "choose", "piles": {"first": refs}})
+        piles = {"first": refs[::-1], "second": []}
+        self.submit(game, "B", piles=piles)
+        game = self.replay(game, load=True)
+        self.assert_visible(game, cards, actor="A", seats="ABC", hidden=hidden, private_hand=private)
+        self.reject(game, "B", {"action_id": "choose", "piles": piles})
+        self.reject(game, "A", {"action_id": "choose", "targets": ["first"]})
+        self.reject(game, "A", {"action_id": "choose", "pile": refs[0]})
+        self.assertEqual((), tuple(game.state.stack[-1].targets))
+        self.submit(game, "A", pile="first")
+        self.assertIsNone(self.resolve(game))
+        self.assert_destinations_and_replay(game, spell, cards, cards, [])
+        self.assertEqual([hidden.object_id], game.state.players["A"].zones["library"])
 
     def test_duel_short_library_can_route_all_cards_to_either_destination(self):
         for chosen in ("first", "second"):

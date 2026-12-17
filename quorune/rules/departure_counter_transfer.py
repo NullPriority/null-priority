@@ -3,6 +3,8 @@
 from collections.abc import Mapping
 
 from ..counter_snapshot import permanent_counter_snapshot
+from ..keyword_counters import keyword_counter_abilities
+from ..counter_names import _SIGNED_COUNTER, power_toughness_counter_modifier
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
 
@@ -31,10 +33,60 @@ def departure_counter_target_schema():
     return {"zones": ["battlefield"], "categories": ["permanent"], "count": 1, "controller_relation": "you"}
 
 
-def departure_counter_effect():
+DEPARTURE_PREFIX = "whenever a permanent you control leaves the battlefield, if it had counters on it, "
+_DEPARTURE_BODY = "put those counters on target permanent you control."
+
+
+def departure_transfer_kinds(line):
+    text = line.casefold()
+    if text == DEPARTURE_PREFIX + _DEPARTURE_BODY:
+        return ()
+    prefix = DEPARTURE_PREFIX + "put its "
+    suffix = " counters on target permanent you control."
+    if not text.startswith(prefix) or not text.endswith(suffix):
+        return None
+    selection = text[len(prefix):-len(suffix)]
+    if ", " in selection:
+        initial, separator, last = selection.rpartition(", and ")
+        if not separator or ", " not in initial:
+            return None
+        names = [*initial.split(", "), last]
+    else:
+        names = selection.split(" and ")
+    try:
+        return departure_counter_kinds(names)
+    except ValueError:
+        return None
+
+
+def printed_counter_kind(name):
+    if type(name) is not str:
+        return False
+    if keyword_counter_abilities({name: 1}) or name in {
+        "charge", "hour", "lore", "shield", "stun", "time", "loyalty", "defense",
+        "oil", "finality", "age", "fade", "level", "quest", "ice", "storage",
+    }:
+        return True
+    # The characteristic fold returns zero for unrelated text. Require a
+    # match before checking that both signed magnitudes are representable.
+    return (name.isascii() and _SIGNED_COUNTER.fullmatch(name) is not None
+            and all(power_toughness_counter_modifier({name: 1}, axis) is not None
+                    for axis in ("power", "toughness")))
+
+
+def departure_counter_kinds(value):
+    """Only exact ordered, nonrepeating selectors from the printed transfer grammar."""
+    if (not isinstance(value, (list, tuple)) or not value
+            or any(not printed_counter_kind(name) for name in value) or len(set(value)) != len(value)):
+        raise ValueError("Invalid departure counter kinds")
+    return tuple(value)
+
+
+def departure_counter_effect(kinds=None):
     return {
         "op": DEPARTURE_COUNTER_TRANSFER_OPERATION, "player": "$controller", "card": "$target.0",
         "counters": f"$context.{DEPARTURE_COUNTER_SNAPSHOT_FIELD}",
+        **({"counter_kinds": list(departure_counter_kinds(kinds))} if kinds is not None else {}),
     }
 
 
@@ -46,8 +98,9 @@ def departure_counter_snapshot(value: Mapping[str, int]) -> FrozenMap:
 
 
 def departure_counter_transfer_node_capabilities(*, effects, target_schema, mechanic_ids, cost_schema=None):
+    kinds = effects[0].get("counter_kinds") if len(effects) == 1 and isinstance(effects[0], Mapping) else None
     if (cost_schema is None and isinstance(target_schema, Mapping)
-            and len(effects) == 1 and FrozenMap(effects[0]) == FrozenMap(departure_counter_effect())
+            and len(effects) == 1 and FrozenMap(effects[0]) == FrozenMap(departure_counter_effect(kinds))
             and FrozenMap(target_schema) == FrozenMap(departure_counter_target_schema())
             and set(DEPARTURE_COUNTER_MECHANICS) <= set(mechanic_ids)):
         return DEPARTURE_COUNTER_DEPENDENCIES
@@ -69,6 +122,10 @@ def departure_counter_transfer_program_dependencies(program):
             or program.handlers or "intervening_condition" not in program.coverage
             or FrozenMap(program.event_condition or {}) != FrozenMap(departure_counter_condition())):
         raise ValueError("A departure transfer must keep its original controlled departure and exact targeted result")
+    printed = departure_transfer_kinds(getattr(program, "label", "").rsplit(" — ", 1)[-1])
+    if printed or "counter_kinds" in effects[0]:
+        if printed != tuple(effects[0].get("counter_kinds", ())):
+            raise ValueError("Departure selector differs from its printed source")
     return expected
 
 

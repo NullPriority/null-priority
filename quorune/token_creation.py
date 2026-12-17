@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from .created_token_cleanup import CreatedTokenCleanupPlan, capture_created_token_cleanup, schedule_created_token_cleanup
 from .entry_copy import copiable_oracle_id
-from .rules.attacking_card_entry import AttackingEntryRecipient, commit_attacking_entry
+from .rules.attacking_card_entry import (
+    AttackingEntryRecipient, commit_attacking_entry, merge_attacking_recipients,
+)
 from .token_creation_events import (
     CommittedTokenCreation, DistributedTokenChoiceRequired, public_replacement_labels, publish_token_creations,
 )
@@ -20,11 +22,10 @@ from .aura import (
     prepare_aura_entry,
 )
 from .card_overrides import normalize_game_record_v3_runtime_handler
-from .runtime_alias import lookup_runtime_alias
 from .model import CardInstance
 from .token_creation_identity import (
-    TokenCreationError, token_copy_snapshot, _copied_token_identity,
-    _new_token_identity, _preview_token_object,
+    TokenCreationError, token_copy_snapshot, _token_catalog_record, _preview_token_object, _token_oracle_id,
+    _ordinary_token_inputs, _validate_copy_snapshot, _validate_token_projection,
 )
 from .control_history import record_battlefield_acquisition
 from .counter_placement import (
@@ -43,13 +44,13 @@ from .riot import RIOT_ENTRY_HANDLER_ID, RIOT_GRANTED_COMPONENT_PREFIX
 from .replacement_effects import (
     ReplacementChoiceRequired,
 )
+from .semantic_runtime.token_replacements import TokenCreationOrigin
 from .replacement.immutable import FrozenMap, thaw_value
 from .semantic_runtime import (
     TokenCreationReplacementContext,
     default_token_creation_replacement_registry,
     resolve_token_creation_replacements,
 )
-from .standard_token_abilities import standard_token_characteristics
 from .defined_token_faces import DEFINED_TOKEN_ACTIVE_FACE_FIELD
 from .semantic_runtime.zone_replacements import (
     capture_zone_change_replacement_snapshot,
@@ -191,6 +192,8 @@ class PreparedTokenObject:
     temporary_keywords: tuple[str, ...]
     aura_target_ref: str | None
     replacement_component: FrozenMap | None
+    equipment_entry_target: tuple[str, str] | None = None
+    aura_target_identity: str | None = None
     effect_entry_counters: tuple[EffectEntryCounter, ...] = ()
 
 
@@ -201,6 +204,20 @@ class ResolvedTokenSpecs:
     remaining_selections: tuple[
         str | None | Mapping[str, Any], ...
     ]
+
+
+def _prohibited_token_types(card_types: set[str], *, spell: bool = False) -> bool:
+    # CR 110.4 and 111.5. A secondary type such as Kindred cannot rescue a spell.
+    from .external_entry_state_model import PERMANENT_CARD_TYPES
+
+    # Keep unspecified custom models distinct from an explicit nonpermanent type.
+    if not card_types:
+        return spell
+    if not card_types.isdisjoint({"instant", "sorcery"}):
+        return True
+    # A land can be a token model, but land alone is not a permanent spell.
+    eligible = PERMANENT_CARD_TYPES - {"land"} if spell else PERMANENT_CARD_TYPES
+    return card_types.isdisjoint(eligible)
 
 
 def _token_specification_inputs(
@@ -226,14 +243,51 @@ def _token_specification_inputs(
     set[str],
     list[Any],
 ]:
+    if copy_of is not None and (type(copy_of) is not str or not copy_of.strip()):
+        raise TokenCreationError("Token copy requires a nonempty source reference")
+    if copy_source_zone not in {"battlefield", "exile", "graveyard", "stack"}:
+        raise TokenCreationError("Token-copy source zone is unsupported")
+    if copy_source_zone == "stack" and copy_snapshot is None:
+        raise TokenCreationError("Stack token-copy source requires a pinned snapshot")
+    if copy_source_zone == "graveyard" and copy_snapshot is None:
+        raise TokenCreationError("Graveyard token-copy source requires a pinned snapshot")
+    if copy_source_zone != "battlefield" and not copy_of:
+        raise TokenCreationError(
+            "A nonbattlefield token-copy zone requires a copy source"
+        )
+    if copy_snapshot is not None and not copy_of:
+        raise TokenCreationError("Token copy snapshot requires a source reference")
+    if copy_snapshot is not None:
+        _validate_copy_snapshot(copy_snapshot)
+    if copy_of and characteristics is not None:
+        _validate_token_projection(characteristics)
     normalized_characteristics = characteristics
     if not copy_of:
+        name, normalized_characteristics = _ordinary_token_inputs(host, name, characteristics)
+    groups = tuple(attacking_groups)
+    assignments = tuple(attacking) if isinstance(attacking, (list, tuple)) else None
+    if groups and (
+        len(groups) != quantity or attacking is not None
+        or any(type(value) is not str or not value for value in groups)
+    ):
+        raise TokenCreationError("Attacking token associations must match the base quantity")
+    if assignments is not None and (
+        len(assignments) != quantity
+        or any(type(value) is not str or not value for value in assignments)
+    ):
+        raise TokenCreationError("Attacking token assignments must match the token quantity")
+    model = None
+    if copy_of and copy_snapshot is None:
+        # CR 111.12. Resolve aliases with the same visibility and precedence
+        # as entry. Ambiguity is invalid input, not a nonexistent object.
+        from .selection.target_query import MissingObjectError
+
         try:
-            normalized_characteristics = standard_token_characteristics(
-                characteristics
-            )
-        except ValueError as exc:
-            raise TokenCreationError(str(exc)) from exc
+            model = host._resolve_object(controller, copy_of, zones={copy_source_zone})
+        except MissingObjectError:
+            return (), set(), set(), []
+        if model.phased_out:
+            return (), set(), set(), []
     created_types, created_subtypes, sources = _creation_subject(
         host,
         controller,
@@ -242,8 +296,20 @@ def _token_specification_inputs(
         copy_of=copy_of,
         characteristics=normalized_characteristics,
         copy_source_zone=copy_source_zone,
-        copy_snapshot=copy_snapshot,
+        copy_snapshot=copy_snapshot, live_model=model,
     )
+    # CR 111.5. Do not expand illegal models into per-opponent slots,
+    # propagate their images or offer replacements for nonexistent tokens.
+    if quantity > 0:
+        if _prohibited_token_types(created_types, spell=copy_source_zone == "stack"):
+            return (), set(), set(), []
+        if copy_of and normalized_characteristics and normalized_characteristics.get("type_line"):
+            override, terms, _ = host._type_parts(str(normalized_characteristics["type_line"]))
+            if _prohibited_token_types(override):
+                return (), set(), set(), []
+            # Replacement predicates see the resulting model, after the
+            # original source independently passed entry eligibility.
+            created_types, created_subtypes = override, terms
     base = {
         "name": name,
         "quantity": 1,
@@ -264,28 +330,12 @@ def _token_specification_inputs(
         **({'effect_entry_counters':[counter.to_dict() for counter in effect_entry_counters]}
            if effect_entry_counters else {}),
     }
-    groups = tuple(attacking_groups)
     if groups:
-        if (
-            len(groups) != quantity
-            or any(type(value) is not str or not value for value in groups)
-            or attacking is not None
-        ):
-            raise TokenCreationError(
-                "Attacking token associations must match the base quantity"
-            )
         token_specs = tuple(
             {**base, _ATTACKING_GROUP_FIELD: group}
             for group in groups
         )
-    elif isinstance(attacking, (list, tuple)):
-        assignments = tuple(attacking)
-        if len(assignments) != quantity or any(
-            type(value) is not str or not value for value in assignments
-        ):
-            raise TokenCreationError(
-                "Attacking token assignments must match the token quantity"
-            )
+    elif assignments is not None:
         token_specs = tuple(
             {**base, _ATTACKING_FIELD: destination}
             for destination in assignments
@@ -314,6 +364,7 @@ def preview_token_creation(
     copy_snapshot: Mapping[str, Any] | None = None,
     characteristics: Mapping[str, Any] | None = None,
     temporary_keywords: Sequence[str] = (),
+    origin: TokenCreationOrigin = TokenCreationOrigin.RESOLUTION,
     replacement_selections: Sequence[
         str | None | Mapping[str, Any]
     ] = (),
@@ -341,6 +392,8 @@ def preview_token_creation(
             aura_target_ref=None,
         )
     )
+    if not token_specs:
+        return ResolvedTokenSpecs((), (), tuple(replacement_selections))
     effects = _token_replacement_effects(
         host,
         controller,
@@ -356,6 +409,7 @@ def preview_token_creation(
         created_types=created_types,
         created_subtypes=created_subtypes,
         replacement_effects=effects,
+        origin=origin,
         replacement_selections=replacement_selections,
     )
 
@@ -383,13 +437,15 @@ def _assign_expanded_attacking_destinations(
                 raise TokenCreationError(
                     "Expanded attacking assignments are incomplete"
                 )
-            assigned.append(
-                {
-                    **spec,
-                    "quantity": 1,
-                    _ATTACKING_FIELD: supplied[index],
-                }
-            )
+            # Replacement expansion must not overwrite an already fixed
+            # recipient, even when a stale continuation supplies a legal foe.
+            try:
+                target = merge_attacking_recipients(
+                    spec.get(_ATTACKING_FIELD), supplied[index], token_refs=True,
+                )
+            except ValueError as exc:
+                raise TokenCreationError(str(exc)) from exc
+            assigned.append({**spec, "quantity": 1, _ATTACKING_FIELD: target})
             index += 1
     if index != len(supplied):
         raise TokenCreationError(
@@ -422,7 +478,7 @@ def _detach_creation_groups(
 
 def _creation_type_line(
     host, controller, *, name, copy_of, characteristics, copy_source_zone, copy_snapshot,
-    honor_copy_type_override=False,
+    honor_copy_type_override=False, live_model=None,
 ):
     if copy_of:
         if honor_copy_type_override and characteristics:
@@ -430,30 +486,42 @@ def _creation_type_line(
                 return type_line
         if copy_snapshot is not None:
             return str(dict(copy_snapshot.get("characteristics") or {}).get("type_line") or "")
-        source = host._resolve_object(controller, str(copy_of), zones={copy_source_zone})
+        source = live_model if live_model is not None else host._resolve_object(
+            controller, str(copy_of), zones={copy_source_zone},
+        )
         return str(host._copyable_characteristics(source).get("type_line") or "")
+    if not characteristics:
+        name, characteristics = _ordinary_token_inputs(host, name, characteristics)
     if type_line := str(dict(characteristics or {}).get("type_line") or ""):
         return type_line
-    record = lookup_runtime_alias(host.card_db, name)
+    record = _token_catalog_record(host, name, characteristics or {})
     return record.type_line if record is not None else ""
 
 
 def _seal_creation_type_lines(host, controller, token_specs, effects, created_types, created_subtypes):
     from .creature_token_definition_replacement import CREATION_TYPE_LINE
-    from .replacement.operations import ReplaceCreatureTokenDefinition, ReplacePredefinedArtifactTokenSet
+    from .replacement.operations import (
+        MultiplyTokenCreation, ReplaceCreatureTokenDefinition, ReplacePredefinedArtifactTokenSet,
+    )
 
     operations = tuple(operation for effect in effects for operation in effect.operations)
     predefined_set = any(isinstance(operation, ReplacePredefinedArtifactTokenSet) for operation in operations)
-    if not predefined_set and not any(isinstance(operation, ReplaceCreatureTokenDefinition) for operation in operations):
+    # CR 701.7b. Creature multipliers inspect each member, including copies
+    # whose prospective entry type can differ from their copiable definition.
+    scoped_multiplier = any(
+        isinstance(operation, MultiplyTokenCreation) and operation.creature_only
+        for operation in operations
+    )
+    if not (predefined_set or scoped_multiplier or any(isinstance(op, ReplaceCreatureTokenDefinition) for op in operations)):
         return token_specs, created_types, created_subtypes
     sealed = tuple({**spec, CREATION_TYPE_LINE: _creation_type_line(
         host, controller, name=spec.get("name"), copy_of=spec.get("copy_of"),
         characteristics=spec.get("characteristics"), copy_source_zone=spec.get("copy_source_zone", "battlefield"),
-        copy_snapshot=spec.get("copy_snapshot"), honor_copy_type_override=predefined_set,
+        copy_snapshot=spec.get("copy_snapshot"), honor_copy_type_override=True,
     )} for spec in token_specs)
     if not predefined_set:
         return sealed, created_types, created_subtypes
-    # Keep historical copy precedence for events with only retained replacement families.
+    # A predefined set may inspect several distinct token types.
     types: set[str] = set()
     subtypes: set[str] = set()
     for spec in sealed:
@@ -473,10 +541,11 @@ def _creation_subject(
     characteristics: Mapping[str, Any] | None,
     copy_source_zone: str = "battlefield",
     copy_snapshot: Mapping[str, Any] | None = None,
+    live_model: CardInstance | None = None,
 ) -> tuple[set[str], set[str], list[Any]]:
     type_line = _creation_type_line(
         host, controller, name=name, copy_of=copy_of, characteristics=characteristics,
-        copy_source_zone=copy_source_zone, copy_snapshot=copy_snapshot,
+        copy_source_zone=copy_source_zone, copy_snapshot=copy_snapshot, live_model=live_model,
     )
     created_types, created_subtypes, _ = host._type_parts(type_line)
     sources = (
@@ -559,6 +628,7 @@ def _resolved_token_specs(
     created_types: set[str],
     created_subtypes: set[str],
     replacement_effects: Sequence[Any],
+    origin: TokenCreationOrigin = TokenCreationOrigin.RESOLUTION,
     replacement_selections: Sequence[
         str | None | Mapping[str, Any]
     ],
@@ -568,6 +638,7 @@ def _resolved_token_specs(
             host, controller, token_specs, replacement_effects, created_types, created_subtypes,
         )
         resolution = resolve_token_creation_replacements(
+            origin=origin,
             event_id=(
                 f"token.create:{host.state.revision}:"
                 f"{host.state.event_sequence + 1}"
@@ -601,15 +672,27 @@ def _resolved_token_specs(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _ValidatedTokenIdentity:
+    """Internal only. Never serialize preview objects in replacement payloads."""
+
+    oracle_id: str | None
+    printed_name: str
+    annotations: FrozenMap
+
+
 def _preflight_aura_token_specs(
     host: TokenCreationHost,
     controller: str,
     token_specs: Sequence[Mapping[str, Any]],
     *,
     copied_aura_selections: Sequence[CopiedAuraTokenSelection] | None = None,
+    seal_identity: bool = False,
 ) -> tuple[Mapping[str, Any], ...]:
     prepared: list[Mapping[str, Any]] = []
     selected = {choice.slot: choice for choice in copied_aura_selections or ()}
+    if copied_aura_selections is not None and len(selected) != len(copied_aura_selections):
+        raise TokenCreationError("Duplicate copied Aura token attachment slot")
     for spec_index, raw_spec in enumerate(token_specs):
         spec = dict(raw_spec)
         if int(spec.get("quantity", 1)) <= 0:
@@ -620,6 +703,16 @@ def _preflight_aura_token_specs(
         card_types, subtypes, _supertypes = host._type_parts(
             str(data.get("type_line") or "")
         )
+        # CR 111.5. Inspect the final definition after token replacements
+        # and copy exceptions, before assigning any prospective refs.
+        if _prohibited_token_types(card_types):
+            continue
+        if seal_identity:
+            spec["_validated_identity"] = _ValidatedTokenIdentity(
+                None if preview.oracle_id == "custom-token:aura-entry-preview" else preview.oracle_id,
+                preview.printed_name,
+                FrozenMap(preview.annotations),
+            )
         try:
             spec["battle_protector"] = validate_battle_entry_protector(
                 card_types=tuple(sorted(card_types)),
@@ -630,11 +723,23 @@ def _preflight_aura_token_specs(
                     if spec.get("battle_protector") is not None
                     else None
                 ),
+                state=host.state,
                 active_seats=host.active_seats,
             )
         except EntryCounterError as exc:
             raise TokenCreationError(str(exc)) from exc
+        spec.pop("_equipment_entry_target", None)
         if not is_aura_type_line(str(data.get("type_line") or "")):
+            # A replacement can change an incoming Aura into Equipment.
+            # Keep the instruction separate from Aura-only ordering and plans.
+            ref = spec.pop("aura_target_ref", None)
+            if {"equipment", "fortification"}.intersection(subtypes) and "artifact" in card_types:
+                if ref:
+                    matches = [card for card in host.state.cards.values()
+                               if card.ref == ref and card.zone == "battlefield" and not card.phased_out]
+                    if len(matches) == 1:
+                        target, = matches
+                        spec["_equipment_entry_target"] = (target.object_id, target.logical_object_id)
             prepared.append(spec)
             continue
         try:
@@ -735,6 +840,17 @@ def _commit_token_object(
     return card.object_id
 
 
+def _planned_aura_identity(host, ref):
+    if ref is None:
+        return None
+    from .aura.runtime import aura_target_identities
+
+    try:
+        return aura_target_identities(host, (str(ref),))[str(ref)]
+    except AuraRuleError as exc:
+        raise TokenCreationError(str(exc)) from exc
+
+
 def _prepare_token_objects(
     host: TokenCreationHost,
     controller: str,
@@ -757,12 +873,9 @@ def _prepare_token_objects(
             target = host._attack_target_details(controller, str(spec[_ATTACKING_FIELD]))
             if target is not None:
                 recipient = AttackingEntryRecipient(target["target"], target.get("logical_object_id"))
-        characteristics = dict(spec.get("characteristics") or {})
-        copy_of = spec.get("copy_of")
-        raw_name = spec.get("name")
-        name = str(raw_name) if raw_name is not None else ""
-        if not copy_of and not name:
-            name = "Token"
+        identity = spec.get("_validated_identity")
+        if spec_quantity and not isinstance(identity, _ValidatedTokenIdentity):
+            raise TokenCreationError("Missing token entry preflight")
         component = spec.get("replacement_component")
         frozen_component = (
             FrozenMap(component) if isinstance(component, Mapping) else None
@@ -770,39 +883,14 @@ def _prepare_token_objects(
         for _ in range(spec_quantity):
             ref = f"T{next_token_number}"
             next_token_number += 1
-            if copy_of:
-                identity = _copied_token_identity(
-                    host,
-                    controller,
-                    copy_of=copy_of,
-                    name=name,
-                    characteristics=characteristics,
-                    ref=ref,
-                    copy_source_zone=str(
-                        spec.get("copy_source_zone") or "battlefield"
-                    ),
-                    copy_snapshot=(
-                        spec.get("copy_snapshot")
-                        if isinstance(spec.get("copy_snapshot"), Mapping)
-                        else None
-                    ),
-                )
-            else:
-                identity = _new_token_identity(
-                    host,
-                    name=name,
-                    characteristics=characteristics,
-                    ref=ref,
-                )
+            oracle_id = _token_oracle_id(host, identity.oracle_id, ref)
             plans.append(
                 PreparedTokenObject(
-                    ref=identity[0],
-                    object_id=host._stable_runtime_id(
-                        "token-object", identity[0]
-                    ),
-                    oracle_id=identity[1],
-                    printed_name=identity[2],
-                    annotations=FrozenMap(identity[3]),
+                    ref=ref,
+                    object_id=host._stable_runtime_id("token-object", ref),
+                    oracle_id=oracle_id,
+                    printed_name=identity.printed_name,
+                    annotations=identity.annotations,
                     zone_timestamp=creation_timestamp,
                     tapped=bool(spec.get("tapped", False)),
                     attacking=recipient,
@@ -815,6 +903,8 @@ def _prepare_token_objects(
                         str(value)
                         for value in spec.get("temporary_keywords", ())
                     ),
+                    equipment_entry_target=spec.get("_equipment_entry_target"),
+                    aura_target_identity=_planned_aura_identity(host, spec.get("aura_target_ref")),
                     aura_target_ref=(
                         str(spec["aura_target_ref"])
                         if spec.get("aura_target_ref") is not None
@@ -900,6 +990,32 @@ def _committed_replacement_components(plans: Sequence[PreparedTokenObject]) -> l
     return components
 
 
+def _commit_equipment_token_attachment(host, token, identity: tuple[str, str]) -> None:
+    """CR 301.5e. An illegal or vanished recipient leaves the token loose."""
+    from .attachments import attach_objects
+    from .effect_runtime.zones_and_attachments import (
+        _resolved_attachment_kinds, _resolution_attachment_is_legal,
+    )
+
+    from .rules.reconfigure import source_has_reconfigure, commit_reconfigure_attachment_effect
+
+    object_id, logical_id = identity
+    target = host.state.cards.get(object_id)
+    kinds = _resolved_attachment_kinds(host, token, None)
+    if "aura" in kinds or not {"equipment", "fortification"}.intersection(kinds):
+        return
+    if (target is not None and target.logical_object_id == logical_id
+            and _resolution_attachment_is_legal(
+                host, {}, token, target, actor=token.controller,
+                kinds=kinds,
+            )):
+        reconfigure = "equipment" in kinds and source_has_reconfigure(host, token)
+        transition = attach_objects(host.state.cards, token, target, players=host.state.players,
+                                    source_timestamp=token.zone_timestamp)
+        if transition.changed and reconfigure:
+            commit_reconfigure_attachment_effect(host, token, target)
+
+
 def _commit_token_specs(
     host: TokenCreationHost,
     controller: str,
@@ -935,6 +1051,8 @@ def _commit_token_specs(
                                       creature_type=entry.entry_chosen_creature_type, card_name=entry.entry_chosen_card_name,
                                       basic_land_type=entry.entry_chosen_basic_land_type,
                                       number=entry.entry_chosen_number)
+        if plan.equipment_entry_target is not None:
+            _commit_equipment_token_attachment(host, host.state.cards[object_id], plan.equipment_entry_target)
         if plan.aura_target_ref is not None:
             token = host.state.cards[object_id]
             data = host._effective_card_data(token)
@@ -953,6 +1071,8 @@ def _commit_token_specs(
                     target_ref=plan.aura_target_ref,
                     resolving_as_spell=False,
                 )
+                if aura_plan.target_identity != plan.aura_target_identity:
+                    raise TokenCreationError("The Aura token recipient changed before entry")
                 commit_aura_entry_attachment(host, token, aura_plan,
                     source_timestamp=plan.zone_timestamp if ordered_role_timestamps else None)
             except AuraRuleError as exc:
@@ -1010,6 +1130,7 @@ def _create_token_specs(
     base_name: str,
     base_quantity: int,
     reason: str,
+    origin: TokenCreationOrigin = TokenCreationOrigin.RESOLUTION,
     replacement_selections: Sequence[
         str | None | Mapping[str, Any]
     ],
@@ -1022,6 +1143,8 @@ def _create_token_specs(
         raise TokenCreationError("Persistent token haste requires its source and cleanup")
     if token_cleanup is not None:
         token_cleanup = capture_created_token_cleanup(host, token_cleanup, controller=controller)
+    if not token_specs:
+        return []
     replacement_effects = _token_replacement_effects(
         host,
         controller,
@@ -1037,6 +1160,7 @@ def _create_token_specs(
         created_types=created_types,
         created_subtypes=created_subtypes,
         replacement_effects=replacement_effects,
+        origin=origin,
         replacement_selections=replacement_selections,
     )
     return _commit_resolved_token_specs(
@@ -1134,10 +1258,17 @@ def _commit_resolved_token_specs(
     post_entry_haste_source: "ResolutionEffectSource | None" = None,
     post_entry_triggered_grant: GrantedTriggeredAbilitySpec | None = None,
     post_entry_haste_zone_object: bool = False,
+    accepted_groups: list[str | None] | None = None,
 ) -> list[str]:
     resolved_specs = _preflight_aura_token_specs(
         host, controller, resolved.specs, copied_aura_selections=copied_aura_selections,
+        seal_identity=True,
     )
+    if accepted_groups is not None:
+        resolved_specs, groups = _detach_creation_groups(resolved_specs)
+        accepted_groups.extend(groups)
+    if resolved.specs and not resolved_specs:
+        return []
     creation_timestamp = (
         host.state.timestamp_sequence + 1 if resolved_specs else 0
     )
@@ -1186,6 +1317,11 @@ def _commit_resolved_token_specs(
     return [host.state.cards[object_id].ref for object_id in created]
 
 
+def _departed_creator(host: TokenCreationHost, seat: str) -> bool:
+    """CR 800.4b,d. Unknown seats remain errors in the producer."""
+    return seat in host.state.players and host.state.players[seat].in_game is False
+
+
 def create_tokens(
     host: TokenCreationHost,
     controller: str,
@@ -1203,6 +1339,7 @@ def create_tokens(
     temporary_keywords: Sequence[str] = (),
     aura_target_ref: str | None = None,
     reason: str = "token effect",
+    origin: TokenCreationOrigin = TokenCreationOrigin.RESOLUTION,
     replacement_selections: Sequence[
         str | None | Mapping[str, Any]
     ] = (),
@@ -1218,6 +1355,8 @@ def create_tokens(
     if not isinstance(effect_entry_counters,(list,tuple)) or any(
             not isinstance(value,EffectEntryCounter) for value in effect_entry_counters):
         raise TokenCreationError('Token entry counters require typed effect instructions')
+    if _departed_creator(host, controller):
+        return []
     host._require_seat(controller, in_game=True)
     if post_entry_haste_zone_object and (post_entry_haste_source is None or token_cleanup is None):
         raise TokenCreationError("A persistent haste grant requires the resolving source and its cleanup plan")
@@ -1230,18 +1369,6 @@ def create_tokens(
     if token_cleanup is not None:
         try:token_cleanup = capture_created_token_cleanup(host, token_cleanup, controller=controller)
         except (ValueError,TypeError) as exc:raise TokenCreationError(str(exc)) from exc
-    if copy_source_zone not in {"battlefield", "exile", "graveyard", "stack"}:
-        raise TokenCreationError("Token-copy source zone is unsupported")
-    if copy_source_zone == "stack" and copy_snapshot is None:
-        raise TokenCreationError("Stack token-copy source requires a pinned snapshot")
-    if copy_source_zone == "graveyard" and copy_snapshot is None:
-        raise TokenCreationError("Graveyard token-copy source requires a pinned snapshot")
-    if copy_source_zone != "battlefield" and not copy_of:
-        raise TokenCreationError(
-            "A nonbattlefield token-copy zone requires a copy source"
-        )
-    if copy_snapshot is not None and not isinstance(copy_snapshot, Mapping):
-        raise TokenCreationError("Token copy snapshot must be an object")
     if quantity < 0:
         raise TokenCreationError("Token quantity cannot be negative")
     expanded_assignments = (
@@ -1268,6 +1395,8 @@ def create_tokens(
             effect_entry_counters=effect_entry_counters,
         )
     )
+    if not token_specs:
+        return []
     replacement_effects = _token_replacement_effects(
         host,
         controller,
@@ -1283,6 +1412,7 @@ def create_tokens(
         created_types=created_types,
         created_subtypes=created_subtypes,
         replacement_effects=replacement_effects,
+        origin=origin,
         replacement_selections=replacement_selections,
     )
     resolved_specs = (
@@ -1324,6 +1454,7 @@ def create_grouped_tokens(
     characteristics: Mapping[str, Any] | None = None,
     temporary_keywords: Sequence[str] = (),
     reason: str = "grouped token effect",
+    origin: TokenCreationOrigin = TokenCreationOrigin.RESOLUTION,
     replacement_selections: Sequence[
         str | None | Mapping[str, Any]
     ] = (),
@@ -1339,6 +1470,8 @@ def create_grouped_tokens(
         )
     if len(normalized_groups) != len(set(normalized_groups)):
         raise TokenCreationError("Grouped token creation groups must be unique")
+    if _departed_creator(host, controller):
+        return GroupedTokenCreation(refs=(), grouped_refs=())
     host._require_seat(controller, in_game=True)
     token_specs, created_types, created_subtypes, sources = (
         _token_specification_inputs(
@@ -1358,6 +1491,8 @@ def create_grouped_tokens(
             aura_target_ref=None,
         )
     )
+    if not token_specs:
+        return GroupedTokenCreation(refs=(), grouped_refs=())
     replacement_effects = _token_replacement_effects(
         host,
         controller,
@@ -1373,18 +1508,16 @@ def create_grouped_tokens(
         created_types=created_types,
         created_subtypes=created_subtypes,
         replacement_effects=replacement_effects,
+        origin=origin,
         replacement_selections=replacement_selections,
     )
-    cleaned_specs, expanded_groups = _detach_creation_groups(resolved.specs)
+    expanded_groups: list[str | None] = []
     refs = tuple(
         _commit_resolved_token_specs(
             host,
             controller,
-            resolved=ResolvedTokenSpecs(
-                specs=cleaned_specs,
-                journal=resolved.journal,
-                remaining_selections=resolved.remaining_selections,
-            ),
+            resolved=resolved,
+            accepted_groups=expanded_groups,
             base_name=name,
             base_quantity=len(normalized_groups),
             reason=reason,
@@ -1414,6 +1547,7 @@ def create_distributed_tokens(
     creator_quantities: Sequence[int] = (),
     copy_of: str | None = None,
     copy_snapshot: Mapping[str, Any] | None = None,
+    origin: TokenCreationOrigin = TokenCreationOrigin.RESOLUTION,
     replacement_selections: Sequence[str | None | Mapping[str, Any]] = (),
 ) -> list[str]:
     """Prepare all creators' replacements and commit one simultaneous entry."""
@@ -1426,12 +1560,19 @@ def create_distributed_tokens(
         raise TokenCreationError('Distributed copies need one sealed model and snapshot')
     if not creators:
         return []
-    apnap = tuple(host.apnap_order())
-    if tuple(creators) != tuple(seat for seat in apnap if seat in creators):
-        raise TokenCreationError("Token creators must be distinct and in current APNAP order")
+    if len(set(creators)) != len(creators):
+        raise TokenCreationError("Token creators must be distinct")
     name = token["name"]
     quantities = (dict(zip(creators, creator_quantities, strict=True)) if creator_quantities
                   else dict.fromkeys(creators, token["quantity"]))
+    # Bind quantities before removing recipients so a survivor never
+    # inherits the quantity of an absent member of the original batch.
+    creators = tuple(seat for seat in creators if not _departed_creator(host, seat))
+    if not creators:
+        return []
+    apnap = tuple(host.apnap_order())
+    if tuple(creators) != tuple(seat for seat in apnap if seat in creators):
+        raise TokenCreationError("Token creators must be distinct and in current APNAP order")
     events = []
     effects = {}
     for creator in creators:
@@ -1442,15 +1583,20 @@ def create_distributed_tokens(
             battle_protector=None, copy_of=copy_of, copy_source_zone="battlefield",
             copy_snapshot=copy_snapshot, temporary_keywords=(), aura_target_ref=None,
         )
+        if not specs:
+            continue
         creator_effects = _token_replacement_effects(host, creator, types, subtypes, sources)
         specs, types, subtypes = _seal_creation_type_lines(host, creator, specs, creator_effects, types, subtypes)
         events.append(token_creation_replacement_event(
+            origin=origin,
             event_id=f"token.create:distributed:{stack_ref}:{creator}",
             controller=creator, tokens=specs, created_types=types, created_subtypes=subtypes,
         ))
         for effect in creator_effects:
             if effects.setdefault(effect.effect_id, effect) != effect:
                 raise TokenCreationError("Distributed token replacement authority disagrees")
+    if not events:
+        return []
     available_effects = tuple(effects.values())
     progress = advance_replacement_batch(
         ReplacementEventBatch(f"replacement:token.create:distributed:{stack_ref}", tuple(events), apnap),
@@ -1465,7 +1611,9 @@ def create_distributed_tokens(
     creations: list[CommittedTokenCreation] = []
     for event in progress.batch.events:
         creator = event.affected_player
-        resolved = _preflight_aura_token_specs(host, creator, event.payload["tokens"])
+        resolved = _preflight_aura_token_specs(host, creator, event.payload["tokens"], seal_identity=True)
+        if event.payload["tokens"] and not resolved:
+            continue
         group = _prepare_token_objects(
             host, creator, resolved,
             creation_timestamp=creation_timestamp, reference_offset=len(plans),
@@ -1477,6 +1625,8 @@ def create_distributed_tokens(
             creator, objects, name, quantities[creator], tuple(_committed_replacement_components(group)),
             tuple(selection for selection in progress.batch.journal if selection.event_id == event.event_id),
         ))
+    if not creations:
+        return []
     remaining = replacement_selections[progress.consumed_selections:]
     try:
         entry_plans, prepared_counters, prepared_entries = _prepare_token_entry_counters(
@@ -1506,18 +1656,21 @@ def create_token_batch(
     *,
     tokens: Sequence[Mapping[str, Any]],
     reason: str = "token effect",
+    origin: TokenCreationOrigin = TokenCreationOrigin.RESOLUTION,
     replacement_selections: Sequence[
         str | None | Mapping[str, Any]
     ] = (),
 ) -> list[str]:
     """Create two or three fixed token definitions as one event."""
 
+    if _departed_creator(host, controller):
+        return []
     host._require_seat(controller, in_game=True)
     if not isinstance(tokens, (list, tuple)) or not 2 <= len(tokens) <= 3:
         raise TokenCreationError(
             "Fixed token batches require two or three definitions"
         )
-    normalized_specs: list[dict[str, Any]] = []
+    normalized_specs: list[Mapping[str, Any]] = []
     created_types: set[str] = set()
     created_subtypes: set[str] = set()
     replacement_sources: dict[str, Any] = {}
@@ -1554,41 +1707,19 @@ def create_token_batch(
             raise TokenCreationError(
                 "Token batch tapped state must be boolean"
             )
-        try:
-            normalized_characteristics = standard_token_characteristics(
-                characteristics
-            )
-        except ValueError as exc:
-            raise TokenCreationError(str(exc)) from exc
-        types, subtypes, sources = _creation_subject(
-            host,
-            controller,
-            name=name.strip(),
-            quantity=quantity,
-            copy_of=None,
-            characteristics=normalized_characteristics,
+        members, types, subtypes, sources = _token_specification_inputs(
+            host, controller, name=name.strip(), quantity=quantity, tapped=tapped,
+            attacking=None, attacking_groups=(), battle_protector=None,
+            copy_of=None, copy_source_zone="battlefield", copy_snapshot=None,
+            characteristics=characteristics, temporary_keywords=(), aura_target_ref=None,
         )
+        if not members:
+            continue
         created_types.update(types)
         created_subtypes.update(subtypes)
-        replacement_sources.update(
-            {source.object_id: source for source in sources}
-        )
+        replacement_sources.update({source.object_id: source for source in sources})
         base_quantity += quantity
-        normalized_specs.append(
-            {
-                "name": name.strip(),
-                "quantity": quantity,
-                "tapped": tapped,
-                _ATTACKING_FIELD: None,
-                "battle_protector": None,
-                "copy_of": None,
-                "characteristics": copy.deepcopy(
-                    normalized_characteristics
-                ),
-                "temporary_keywords": [],
-                "aura_target_ref": None,
-            }
-        )
+        normalized_specs.extend(members)
     return _create_token_specs(
         host,
         controller,
@@ -1599,5 +1730,6 @@ def create_token_batch(
         base_name="fixed token batch",
         base_quantity=base_quantity,
         reason=reason,
+        origin=origin,
         replacement_selections=replacement_selections,
     )

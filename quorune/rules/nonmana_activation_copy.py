@@ -261,10 +261,10 @@ def capture_activation_copy_source(host, item, *, departed=False, schema_version
         builtin = builtin_attack_source_identity(item) is not None
     if not (builtin or program is not None and host.semantic_program_is_current_trusted(program)):
         raise ValueError("The original ability has no trusted resolution")
+    from ..selection.copy_targets import announced_copy_context
+
     raw = item.to_dict()
-    for key in ("semantic_frame", "currently_resolving", "declared_scalar_amounts",
-                "targets_revalidated", "target_groups_current"):
-        raw["context"].pop(key, None)
+    raw["context"] = announced_copy_context(raw["context"])
     return ActivationCopySource(raw, host._stack_target_schema(item, program), departed=departed,
                                 schema_version=schema_version)
 

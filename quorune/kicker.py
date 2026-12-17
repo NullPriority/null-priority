@@ -25,7 +25,6 @@ KICKED_ENTRY_EVENT = "zone.change"
 KICKER_MECHANIC_ID = "kicker"
 KICKER_CAST_OPTION_ID = "kicked"
 KICKER_ANNOTATION = "kicker_paid"
-_ABILITY_ID = re.compile(r"^ab[1-9][0-9]*$")
 _ORDINARY_COST = r"(?:\{(?:0|[1-9]\d*|[WUBRGC])\})+"
 _ORDINARY_COST_PATTERN = re.compile(_ORDINARY_COST)
 _KICKER_LINE = re.compile(
@@ -53,6 +52,17 @@ _MANA_FIELDS = ("GENERIC", "W", "U", "B", "R", "G", "C")
 
 class KickerError(ValueError):
     """A Kicker descriptor, cast marker, or result is malformed."""
+
+
+def _kicker_ability_id(line_index: int) -> str:
+    if type(line_index) is not int or line_index < 0:
+        raise KickerError("Kicker line index must be nonnegative")
+    return f"ab{line_index + 1}"
+
+
+def _fixed_kicker_price(material_line: str) -> str | None:
+    match = _KICKER_LINE.fullmatch(material_line.strip())
+    return match.group("cost").upper() if match else None
 
 
 def _exact_fields(
@@ -83,10 +93,10 @@ class FixedManaKickerSpec:
     def __post_init__(self) -> None:
         if type(self.schema_version) is not int or self.schema_version not in {1, 2}:
             raise KickerError("Unsupported mana Kicker schema version")
-        if _ABILITY_ID.fullmatch(self.ability_id) is None:
-            raise KickerError("Kicker ability ID must be abN")
-        if type(self.line_index) is not int or self.line_index < 0:
-            raise KickerError("Kicker line index must be nonnegative")
+        if type(self.ability_id) is not str or self.ability_id != _kicker_ability_id(self.line_index):
+            raise KickerError("Kicker ability ID must be abN for its Oracle line")
+        if type(self.cost_text) is not str:
+            raise KickerError("Kicker cost must be text")
         if type(self.oracle_line) is not str or not self.oracle_line:
             raise KickerError("Kicker Oracle line is required")
         if self.has_positive_generic_x:
@@ -94,8 +104,8 @@ class FixedManaKickerSpec:
                 without_parenthetical_reminder(self.oracle_line)
             ):
                 raise KickerError("Variable Kicker requires the exact positive generic X clause")
-        elif re.fullmatch(_ORDINARY_COST, self.cost_text) is None:
-            raise KickerError("Kicker cost must use fixed ordinary mana")
+        elif _fixed_kicker_price(without_parenthetical_reminder(self.oracle_line)) != self.cost_text:
+            raise KickerError("Kicker cost must use fixed ordinary mana matching its Oracle line")
         if not isinstance(self.mana_cost, FrozenMap):
             if not isinstance(self.mana_cost, Mapping):
                 raise KickerError("Kicker mana cost must be an object")
@@ -212,15 +222,14 @@ def compile_fixed_mana_kicker(
     oracle_line: str,
     line_index: int,
 ) -> FixedManaKickerSpec | None:
-    match = _KICKER_LINE.fullmatch(material_line.strip())
-    if match is None:
+    cost_text = _fixed_kicker_price(material_line)
+    if cost_text is None:
         return None
-    cost_text = match.group("cost").upper()
     mana, complex_symbols = mana_cost_to_vector(cost_text)
     if complex_symbols:
         return None
     return FixedManaKickerSpec(
-        ability_id=f"ab{line_index + 1}",
+        ability_id=_kicker_ability_id(line_index),
         line_index=line_index,
         oracle_line=oracle_line,
         cost_text=cost_text,
@@ -245,7 +254,7 @@ def compile_positive_generic_kicker(
         return None
     mana, _ = mana_cost_to_vector("{0}")
     return FixedManaKickerSpec(
-        ability_id=f"ab{line_index + 1}",
+        ability_id=_kicker_ability_id(line_index),
         line_index=line_index,
         oracle_line=oracle_line,
         cost_text="{X}",

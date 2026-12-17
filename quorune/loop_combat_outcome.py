@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, replace
 
-from .commander import commander_damage_keys
+from .commander import commander_damage_keys, commander_damage_threshold
 from .commander_damage_identity_model import PhysicalCommanderDamageIdentities
 from .continuous_effect_model import ContinuousEffect, ContinuousEffectDuration
 from .declaration_rule_effects import ContinuousJournalEffect
@@ -31,8 +31,11 @@ class CombatCycleOutcome:
     def safe_repeats(self, state: GameState) -> int:
         defender = state.players[self.target]
         life_bound = (defender.life - 1) // self.damage
+        threshold = commander_damage_threshold(state.config)
+        if threshold is None:
+            return max(0, life_bound)
         damage_bound = min((
-            (state.config.commander_damage_to_lose - 1 - defender.commander_damage_received.get(key, 0)) // amount
+            (threshold - 1 - defender.commander_damage_received.get(key, 0)) // amount
             for key, amount in self.commander_damage
         ), default=life_bound)
         return max(0, min(life_bound, damage_bound))
@@ -135,7 +138,8 @@ def public_combat_cycle_outcome(
         ledger = player.commander_damage_received
         if seat == target and commander:
             ledger = {**ledger, **{key: ledger.get(key, 0) + amount for key, amount in commander.items()}}
-            if any(amount >= before.config.commander_damage_to_lose for amount in ledger.values()):
+            threshold = commander_damage_threshold(before.config)
+            if threshold is not None and any(amount >= threshold for amount in ledger.values()):
                 return None
         if current.commander_damage_received != ledger:
             return None

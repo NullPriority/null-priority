@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import copy
+from contextvars import ContextVar
+from dataclasses import dataclass
 from contextlib import AbstractContextManager, nullcontext
 from typing import Any, Mapping, Protocol
 
@@ -27,6 +29,36 @@ from .replacement.model import ReplacementEffectError
 
 
 _PILOT_ROLE = "pilot"
+_CAST_ARM = "_announced_hybrid_payment"
+
+
+@dataclass
+class _CastPayment:
+    host: Any
+    expected: str | None
+    announced: str | None = None
+
+
+_cast_payment: ContextVar[_CastPayment | None] = ContextVar("cast_payment", default=None)
+
+
+def bind_cast_payment_option(host, option):
+    """Pin the selected compiled arm before a mana ability can interrupt casting."""
+    from .util import stable_json
+
+    payment = _cast_payment.get()
+    if payment is None or payment.host is not host:
+        return
+    if option.get("kind") != "hybrid":
+        if payment.expected is not None:
+            raise GameRuleError("Announced hybrid payment disappeared")
+        return
+    arm = stable_json([option["id"], option["requirements"], option.get("snow", 0),
+                       option.get("life", 0)])
+    if payment.expected is not None and arm != payment.expected:
+        raise GameRuleError("Announced hybrid payment changed")
+    payment.announced = arm
+
 
 
 class ManaPaymentContinuationHost(Protocol):
@@ -40,6 +72,31 @@ class ManaPaymentContinuationHost(Protocol):
     def _cast(self, seat: str, response: Mapping[str, Any]) -> None: ...
 
     def _activate(self, seat: str, response: Mapping[str, Any]) -> None: ...
+
+
+_PAYMENT_ACTIONS = frozenset({
+        "cast",
+        "activate",
+        "turn_face_up",
+        "suspend",
+        "stage_cast_lifecycle", "companion_to_hand",
+        "unlock_room",
+        "combat_block_payment",
+    })
+
+
+def reconcile_mana_offer(host) -> bool:
+    """A suspended proposal already rolled back. Drop it if its payer left."""
+    decision = host.state.pending_decision
+    if decision is None or decision.kind != "replacement.order":
+        return False
+    saved = decision.continuation
+    if (saved.get("replacement_resume_kind") not in ("mana_payment", "priority_action_cost", "face_up_copy")
+            or saved.get("priority_action") not in _PAYMENT_ACTIONS
+            or saved.get("priority_seat") not in host.state.eliminated_players):
+        return False
+    host.permissions.invalidate_current()
+    return True
 
 
 def priority_payment_frame(host):
@@ -64,15 +121,7 @@ def issue_mana_payment_replacement_choice(
 ) -> None:
     """Suspend a rolled-back cast/activation cost at a CR 616 choice."""
 
-    if action not in {
-        "cast",
-        "activate",
-        "turn_face_up",
-        "suspend",
-        "stage_cast_lifecycle", "companion_to_hand",
-        "unlock_room",
-        "combat_block_payment",
-    }:
+    if action not in _PAYMENT_ACTIONS:
         raise ReplacementEffectError(
             "Only represented priority actions have resumable mana payments"
         )
@@ -229,6 +278,7 @@ def execute_mana_choice_capable_priority_action(
 
     internal_fields = {
         *ASSIST_INTERNAL_FIELDS,
+        _CAST_ARM,
         "_mana_payment_id",
         "_mana_replacement_selections",
         "_counted_cost_replacement_sequence",
@@ -246,22 +296,38 @@ def execute_mana_choice_capable_priority_action(
         raise GameRuleError(
             "Internal payment-continuation fields cannot be submitted"
         )
-    payload = dict(response)
+    payload = copy.deepcopy(dict(response))
     if splice_sources:
         if action != "cast":
             raise ValueError("Only a cast can carry a private Splice announcement")
         payload[SPLICE_INTERNAL_SELECTION] = [dict(source) for source in splice_sources]
     payload.setdefault("_mana_payment_id", str(payment_id))
+    if _CAST_ARM in payload and (action != "cast" or type(payload[_CAST_ARM]) is not str):
+        raise GameRuleError("Invalid announced hybrid payment")
+    payment = _CastPayment(host, payload.pop(_CAST_ARM, None))
     repeat_owns_rollback = action in {"activate", "cast"} and observed_repeat_owns_rollback(host)
     try:
         # A replacement choice is discovered while resolving a mana ability.
         # The nested boundary restores every tap, mana, life, and cost change
         # while leaving the already-authorized priority decision closed.
         # A witnessed repeat restores its own earlier boundary on interruption.
-        with nullcontext() if repeat_owns_rollback else host.transaction():
+        # Resumed payments and splice choices can enter without a priority
+        # dispatcher. Reuse its snapshot when present and unwind on rejection.
+        from .semantic_runtime.action_permissions import hold_library_tops
+
+        with (
+            nullcontext() if repeat_owns_rollback else host.transaction(),
+            nullcontext() if action == "combat_block_payment" else hold_library_tops(host.state),
+        ):
             if action == "cast":
                 clear_mana_undo_stack(host.state.players[seat].stats)
-                host._cast(seat, payload)
+                token = _cast_payment.set(payment)
+                try:
+                    host._cast(seat, payload)
+                    if payment.expected is not None and payment.announced is None:
+                        raise GameRuleError("Missing announced hybrid payment")
+                finally:
+                    _cast_payment.reset(token)
             elif action == "activate":
                 host._activate(seat, payload)
             elif action == "turn_face_up":
@@ -302,6 +368,9 @@ def execute_mana_choice_capable_priority_action(
     except ReplacementChoiceRequired as required:
         if repeat_owns_rollback:
             raise GameRuleError("The observed action requires a new replacement choice") from required
+        arm = payment.announced or payment.expected
+        if arm is not None:
+            payload[_CAST_ARM] = arm
         issue_mana_payment_replacement_choice(
             host,
             seat=seat,
@@ -322,11 +391,19 @@ def resume_mana_choice_capable_priority_action(
 ) -> None:
     """Revalidate and resume the exact rolled-back cast or activation."""
 
-    payment_id = str(response.get("_mana_payment_id") or "")
-    if not payment_id:
+    payment_id = response.get("_mana_payment_id")
+    if type(payment_id) is not str or not payment_id or payment_id.strip() != payment_id:
         raise GameRuleError(
             "Mana-payment continuation lost its stable identity"
         )
+    from .cost_payments import require_active_mana_payer
+
+    require_active_mana_payer(host, seat)
+    # Team dispatch pins the acting pilot as holder before suspension.
+    # A partner cannot take over the recorded payment on resume. Blocker
+    # payments are authorized by the combat decision outside priority.
+    if action != "combat_block_payment" and host.state.priority_player != seat:
+        raise GameRuleError("Priority payment actor changed")
     resumed_response = dict(response)
     # The original offer's revision necessarily expires while the replacement
     # choice is issued. The pinned frame protects the intervening state; the

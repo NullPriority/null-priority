@@ -581,6 +581,62 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("exile", session.state.cards[zero.object_id].zone)
         self.replay(session, load=True)
 
+    def test_deluge_keeps_first_and_third_choices_bound_to_exile_after_reload(self):
+        session = self.session(70712051)
+        source = self.add(session.engine, "Mnemonic Deluge", zone="hand")
+        original = self.add(session.engine, "Lightning Bolt", seat="B", zone="graveyard")
+        self.prepare(session, mana={"C": 6, "U": 3})
+        self.checkpoint(session)
+        self._announce(session, source, [original.ref])
+        first, middle, third = self._choice(session, optional=True)
+        by_ref = {card.ref: card for card in session.state.cards.values()}
+        copies = tuple(by_ref[row["card"]] for row in (first, middle, third))
+        self.assertEqual(3, len({copy.object_id for copy in copies}))
+        for copy in copies:
+            self.assertTrue(copy.is_card_copy)
+            self.assertEqual(("exile", "A", "A", original.object_id),
+                             (copy.zone, copy.owner, copy.controller, copy.annotations["copied_from"]))
+        for seat in "BCD":
+            packet = session.packet("pilot:" + seat, full=True)
+            self.assertIsNone(packet["decision"])
+            for option in (first, middle, third):
+                self.assertNotIn(option["id"], str(packet))
+
+        self._cast_copy(session, first, ["C"])
+        remaining = self._choice(session, optional=True)
+        self.assertEqual([middle["card"], third["card"]], [option["card"] for option in remaining])
+        session = self.replay(session, load=True)
+        before = authoritative_state_hash(session.state), len(session.commands)
+        for actor, fields in (
+            ("B", {"cost_option": remaining[0]["id"]}),
+            ("A", {"cost_option": first["id"]}),
+            ("A", {"cost_option": remaining[1]["id"], "card": middle["card"]}),
+            ("A", {"cost_option": remaining[1]["id"], "x": 1}),
+        ):
+            rejected = session.act("pilot:" + actor, {
+                "action_id": "choose", "choice": "cast", "cast": {**fields, "targets": ["D"]},
+            })
+            self.assertFalse(rejected.ok, rejected.summary)
+            self.assertEqual(before, (authoritative_state_hash(session.state), len(session.commands)))
+
+        self._cast_copy(session, remaining[1], ["D"])
+        last, = self._choice(session, optional=True)
+        self.assertEqual(middle["card"], last["card"])
+        session = self.replay(session, load=True)
+        result = session.act("pilot:A", {"action_id": "choose", "choice": "decline"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual([copies[0].object_id, copies[2].object_id],
+                         [spell.card_object_id for spell in session.state.stack])
+        for spell in session.state.stack:
+            self.assertEqual(("A", "A", "exile"), (spell.controller,
+                             session.state.cards[spell.card_object_id].owner, spell.context["cast_origin"]))
+        self.assertEqual("outside", session.state.cards[copies[1].object_id].zone)
+        self.assertEqual(("B", "exile"), (session.state.cards[original.object_id].owner,
+                                           session.state.cards[original.object_id].zone))
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual((40, 37, 37), tuple(session.state.players[seat].life for seat in "BCD"))
+        self.replay(session, load=True)
+
     def test_original_mnemonic_deluge_casts_a_selected_subset_of_three_copies(self):
         session = self.session(33886701)
         source = self.add(session.engine, "Mnemonic Deluge", zone="hand")
@@ -610,6 +666,79 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(any(card.zone == "exile" and card.is_card_copy for card in session.state.cards.values()))
         self.assertIn(original.object_id, session.state.players["B"].zones["exile"])
         self.replay(session, load=True)
+
+    def test_copy_payment_revalidates_the_resolving_grant_and_exact_zone(self):
+        from quorune.discover_casting import execute_discover_cast
+        from quorune.discover_model import DiscoverCastIntent, discover_options_fingerprint
+        from quorune.errors import GameRuleError
+        from quorune.replacement.immutable import FrozenMap
+
+        session = self.session(70712052)
+        source = self.add(session.engine, "Mnemonic Deluge", zone="hand")
+        original = self.add(session.engine, "Lightning Bolt", seat="B", zone="graveyard")
+        self.prepare(session, mana={"C": 6, "U": 3})
+        self.checkpoint(session)
+        self._announce(session, source, [original.ref])
+        option, sibling, _ = self._choice(session, optional=True)
+        engine = session.engine
+        parent = session.state.stack[-1]
+        card, = (row for row in session.state.cards.values() if row.ref == option["card"])
+        identity = LibrarySelectionObjectIdentity(card.object_id, card.logical_object_id, card.ref)
+        progress = ExileCastProgress(None, (identity,), identity.ref, "A", "free", parent.ref)
+        response = {"cost_option": option["id"], "targets": ["C"]}
+        intent = DiscoverCastIntent("A", parent.ref, progress, discover_options_fingerprint((option,)),
+                                    FrozenMap(response))
+        for invalid in (
+            replace(intent, options_fingerprint="0" * 64),
+            replace(intent, progress=replace(progress, copy_parent_ref="S-another")),
+            replace(intent, response=FrozenMap({**response, "from": "graveyard"})),
+            replace(intent, response=FrozenMap({**response, "card": sibling["card"]})),
+            replace(intent, response=FrozenMap({**response, "x": True})),
+            replace(intent, response=FrozenMap({**response, "cast_method": "prototype"})),
+        ):
+            before = authoritative_state_hash(session.state)
+            with self.assertRaises(GameRuleError):
+                execute_discover_cast(engine, invalid)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        from quorune.rules.named_card_copy import CopyCastOrigin, begin_copy_series
+
+        exiled = session.state.cards[original.object_id]
+        repeated = LibrarySelectionObjectIdentity(exiled.object_id, exiled.logical_object_id, exiled.ref)
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaisesRegex(GameRuleError, "instruction's count"):
+            begin_copy_series(engine, item=parent, actor="A", origin=CopyCastOrigin.EXILED_GRAVEYARD,
+                              originals=(repeated, repeated))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+
+        # Stale or conflicting server grants cannot borrow an otherwise
+        # valid public option, even when its full payment payload matches.
+        from quorune.rules.graveyard_copy_cast_model import GRAVEYARD_COPY_PARENT_FIELD
+        from quorune.rules.linked_exile_copy_cast import LINKED_EXILE_COPY_AUTHORITY
+
+        for changed in ({GRAVEYARD_COPY_PARENT_FIELD: "S-another"}, {LINKED_EXILE_COPY_AUTHORITY: {}}):
+            with patch.dict(card.annotations, changed):
+                before = authoritative_state_hash(engine.state)
+                with self.assertRaises(GameRuleError):
+                    execute_discover_cast(engine, intent)
+                self.assertEqual(before, authoritative_state_hash(engine.state))
+        # A suspended payment cannot rely on its old option hash alone.
+        with patch.object(engine, "semantic_program_is_current_trusted", return_value=False):
+            before = authoritative_state_hash(session.state)
+            with self.assertRaises(GameRuleError):
+                execute_discover_cast(engine, intent)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        self._cast_copy(session, option, ["C"])
+        self._choice(session, optional=True)
+        declined = session.act("pilot:A", {"action_id": "choose", "choice": "decline"})
+        self.assertTrue(declined.ok, declined.summary)
+        spell, = session.state.stack
+        self.assertEqual(card.object_id, spell.card_object_id)
+        session = self.replay(session, load=True)
+        before = session.state.players["C"].life
+        session.engine._counter_stack_item(spell.ref, source_controller="B")
+        self.assertFalse(session.state.stack)
+        self.assertEqual(before, session.state.players["C"].life)
+        self.assertEqual("exile", session.state.cards[original.object_id].zone)
 
     def test_original_spelltwine_requires_each_castable_copy_and_preserves_partial_targets(self):
         for removed in (False, True):
@@ -646,6 +775,42 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                 for card in (own, other):
                     self.assertIn(card.object_id, session.state.players[card.owner].zones["exile"])
                 self.replay(session, load=True)
+
+    def test_graveyard_copy_failure_rolls_back_the_exile_and_partial_set(self):
+        from quorune.errors import GameRuleError
+        from quorune.semantic_choices.graveyard_copy_cast import execute_exile_graveyard_copies
+
+        session = self.session(70712053)
+        engine = session.engine
+        source = self.add(engine, "Mnemonic Deluge", zone="hand")
+        original = self.add(engine, "Lightning Bolt", seat="B", zone="graveyard")
+        self.prepare(session, mana={"C": 6, "U": 3})
+        self._announce(session, source, [original.ref])
+        parent = session.state.stack[-1]
+        # Stop at the typed instruction boundary to observe its own rollback,
+        # independent of session.act's outer command rollback.
+        parent.context["currently_resolving"] = True
+        identity = LibrarySelectionObjectIdentity(original.object_id, original.logical_object_id, original.ref)
+        intent = ExileGraveyardCopiesIntent("A", parent.ref, "any", 3, (identity,))
+        create = engine.create_card_copy
+        created = []
+
+        def interrupted(controller, ref, **kwargs):
+            if created:
+                raise GameRuleError("Interrupted after the first copy")
+            card = create(controller, ref, **kwargs)
+            created.append(card.object_id)
+            return card
+
+        before = authoritative_state_hash(engine.state)
+        with patch.object(engine, "create_card_copy", side_effect=interrupted):
+            with self.assertRaisesRegex(GameRuleError, "Interrupted after the first copy"):
+                execute_exile_graveyard_copies(engine, intent)
+        self.assertEqual(1, len(created))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertNotIn(created[0], engine.state.cards)
+        current = engine.state.cards[original.object_id]
+        self.assertEqual(("graveyard", identity.logical_object_id), (current.zone, current.logical_object_id))
 
     def test_original_flawless_forgery_casualty_keeps_the_two_exile_and_copy_results_separate(self):
         session = self.session(33886722)

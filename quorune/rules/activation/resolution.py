@@ -4,7 +4,8 @@ from dataclasses import dataclass
 
 from ...replacement.immutable import FrozenMap, thaw_value
 from ...defined_token_faces import DEFINED_TOKEN_TRANSFORM_KEY
-from ..attachment_actions import EQUIP_SEMANTIC_KEY, PLANESWALKER_EQUIP_RESULT, PLANESWALKER_EQUIP_SEMANTIC_KEY
+from ...fixed_token_production import SHARD_RESOLUTION_KEY
+from ..attachment_actions import FORTIFY_RESULT, FORTIFY_SEMANTIC_KEY, EQUIP_SEMANTIC_KEY, PLANESWALKER_EQUIP_RESULT, PLANESWALKER_EQUIP_SEMANTIC_KEY
 
 
 _HISTORICAL_GAIN_LIFE_KEY = "builtin:food"
@@ -46,12 +47,15 @@ def builtin_activation_resolution(
             int(amount_text),
             reason="activated ability",
         )
-    if semantic_key and semantic_key.startswith("builtin:draw:"):
-        amount_text = semantic_key.rsplit(":", 1)[1]
+    if semantic_key == SHARD_RESOLUTION_KEY or (semantic_key and semantic_key.startswith("builtin:draw:")):
+        scry_first = semantic_key == SHARD_RESOLUTION_KEY
+        amount_text = "1" if scry_first else semantic_key.rsplit(":", 1)[1]
         if not amount_text.isdigit() or int(amount_text) < 1:
             return None
+        before_draw = (FrozenMap({"op": "scry", "player": controller, "count": 1}),) if scry_first else ()
         return BuiltinActivationResolution(
             effects=(
+                *before_draw,
                 FrozenMap(
                     {
                         "op": "draw",
@@ -61,7 +65,7 @@ def builtin_activation_resolution(
                     }
                 ),
             ),
-            note="Built-in draw ability resolved",
+            note="Scry and draw ability resolved" if scry_first else "Built-in draw ability resolved",
         )
     if semantic_key in _EXPLORE_KEYS:
         return BuiltinActivationResolution(
@@ -89,6 +93,15 @@ def builtin_activation_resolution(
                 ),
             ),
             note="Built-in Junk impulse access resolved",
+        )
+    if semantic_key == FORTIFY_SEMANTIC_KEY:
+        return BuiltinActivationResolution(
+            effects=(FrozenMap({
+                "op": "attach", "attachment_kind": "fortification",
+                "source": "$source.zone_object", "target": "$target.0",
+                "reason": "Fortify", FORTIFY_RESULT: 1,
+            }),),
+            note="Built-in Fortify ability resolved",
         )
     if semantic_key == PLANESWALKER_EQUIP_SEMANTIC_KEY:
         return BuiltinActivationResolution(

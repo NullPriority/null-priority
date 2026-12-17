@@ -18,6 +18,12 @@ from .model import (AutoContinue, ObjectChoice, SemanticChoiceCompletion, Semant
     SemanticChoicePreparation, SemanticChoiceRequest)
 
 
+def commit_manifest_dread(host, effect):
+    """CR 701.62b. Both automatic and answered paths finish after the last move."""
+    if effect.get("op") == "manifest_card" and effect.get("mode") == "dread":
+        host._dispatch_semantic_event("player.manifests_dread", {"player": effect["player"]})
+
+
 def manifest_dread_entry_is_prohibited(host, actor, effect):
     if effect.get("op") != "manifest_card" or effect.get("mode") != "dread":
         return False
@@ -74,6 +80,23 @@ def _manifest_aura_intents(context, rows):
                                   "target": row.logical_object_id.rpartition("@")[0],
                                   MANIFEST_AURA_RESULT: {"source": source,
                                                          "target": _manifest_result_incarnation(row, move)}}))
+def _manifest_prefix(query, actor, count, *, checkpoint=None):
+    """Use the same ordered prefix check before disclosure and resumed moves."""
+    refs = tuple(query.library_refs(actor, top_first=True)[:count])
+    if (any(type(ref) is not str or not ref for ref in refs) or len(set(refs)) != len(refs)):
+        raise SemanticChoiceError("Manifest library snapshot is unavailable or inconsistent")
+    if checkpoint is not None and refs != checkpoint:
+        raise SemanticChoiceError("Manifest looked-at library incarnations changed")
+    rows = tuple(query.object(ref, zones=("library",)) for ref in refs)
+    if (any(row is None or row.ref != ref or getattr(row, "owner", actor) != actor
+                   or getattr(row, "zone", "library") != "library"
+                   or type(row.logical_object_id) is not str
+                   or not row.logical_object_id.rpartition("@")[0]
+                   or not row.logical_object_id.rpartition("@")[2].isdecimal()
+                   for ref, row in zip(refs, rows, strict=True))
+            or len({row.logical_object_id for row in rows}) != len(rows)):
+        raise SemanticChoiceError("Manifest library snapshot is unavailable or inconsistent")
+    return refs, rows
 
 
 def _prepare_top_cards(effect, context):
@@ -85,10 +108,7 @@ def _prepare_top_cards(effect, context):
         raise SemanticChoiceError(str(exc)) from exc
     count = payload.get("count", 2)
     if "_manifest_top_entries" not in effect:
-        refs = context.query.library_refs(context.actor, top_first=True)[:count]
-        rows = tuple(context.query.object(ref, zones=("library",)) for ref in refs)
-        if any(row is None for row in rows):
-            raise SemanticChoiceError("Manifest library snapshot is unavailable")
+        _, rows = _manifest_prefix(context.query, context.actor, count)
         entries = tuple((row.ref, row.logical_object_id) for row in rows)
     if (not isinstance(entries, (list, tuple)) or len(entries) > count
             or any(not isinstance(entry, (list, tuple)) or len(entry) != 2
@@ -180,7 +200,7 @@ class ManifestChoiceHandler:
             raise SemanticChoiceError(str(exc)) from exc
         if effect["mode"] == "hand":
             return _prepare_hand_manifest(effect, context)
-        refs = context.query.library_refs(context.actor, top_first=True)[:2 if effect['mode'] == 'dread' else 1]
+        refs, rows = _manifest_prefix(context.query, context.actor, 2 if effect['mode'] == 'dread' else 1)
         if MANIFEST_AURA_VERSION in effect:
             rows = tuple(context.query.object(ref, zones=("library",)) for ref in refs)
             if any(row is None for row in rows):
@@ -191,9 +211,6 @@ class ManifestChoiceHandler:
         if not refs:
             return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue(reason='empty library manifests no card'))
-        rows = tuple(context.query.object(ref, zones=('library',)) for ref in refs)
-        if any(row is None for row in rows):
-            raise SemanticChoiceError('Manifest library snapshot is unavailable')
         if effect['mode'] == 'top':
             row, = rows
             move = _manifest_intent(row.ref, row.logical_object_id, context.actor, context.stack_label)
@@ -222,16 +239,30 @@ class ManifestChoiceHandler:
         effect = continuation.effect
         if effect.get("mode") == "hand":
             return _complete_hand_manifest(continuation, response, query)
-        actor = str(effect['_choice_actor'])
+        actor = effect.get('_choice_actor')
+        if type(actor) is not str or not actor:
+            raise SemanticChoiceError("Manifest dread lost its player")
+        fields = {'_choice_actor', '_looked_refs', '_looked_incarnations', '_equipment_incarnation'}
+        try:
+            validate_manifest_instruction(
+                {key: value for key, value in effect.items() if key not in fields}, actor, resolved=True,
+            )
+        except ValueError as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        if not all(isinstance(effect.get(key), (tuple, list))
+                   for key in ('_looked_refs', '_looked_incarnations')):
+            raise SemanticChoiceError("Manifest dread lost its original private choice")
         refs = tuple(effect['_looked_refs'])
+        if (effect.get("mode") != "dread" or not 1 <= len(refs) <= 2
+                or ('_equipment_incarnation' in effect) != (MANIFEST_ATTACHMENT_VERSION in effect)):
+            raise SemanticChoiceError("Manifest dread lost its original private choice")
         submitted = response.get('card')
         if isinstance(submitted, (list, tuple)) and len(submitted) == 1:
             submitted = submitted[0]
         if submitted not in refs:
             raise SemanticChoiceError('Manifest selection must be one original looked-at card')
-        rows = tuple(query.object(ref, zones=('library',)) for ref in refs)
-        if (any(row is None for row in rows) or tuple(row.logical_object_id for row in rows) != tuple(effect['_looked_incarnations'])
-                or query.library_refs(actor, top_first=True)[:len(refs)] != refs):
+        _, rows = _manifest_prefix(query, actor, 2, checkpoint=refs)
+        if tuple(row.logical_object_id for row in rows) != tuple(effect['_looked_incarnations']):
             raise SemanticChoiceError('Manifest looked-at library incarnations changed')
         chosen = next(row for row in rows if row.ref == submitted)
         remainder = tuple(row for row in rows if row.ref != submitted)
@@ -247,13 +278,6 @@ class ManifestChoiceHandler:
                 for row in remainder))
         if not attaches and not counters:
             return SemanticChoiceCompletion(intents=moves)
-        fields = {'_choice_actor', '_looked_refs', '_looked_incarnations', '_equipment_incarnation'}
-        try:
-            validate_manifest_instruction(
-                {key: value for key, value in effect.items() if key not in fields}, actor, resolved=True,
-            )
-        except ValueError as exc:
-            raise SemanticChoiceError(str(exc)) from exc
         if counters:
             return SemanticChoiceCompletion(intents=moves, prepend_effects=_manifest_counter_effects(effect, chosen, entered))
         if '_equipment_incarnation' not in effect:

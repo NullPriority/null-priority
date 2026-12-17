@@ -94,7 +94,7 @@ def collection_quantity(value: str, *, compile_count) -> CharacteristicQuantityS
             query=ObjectQuerySpec(zones=('battlefield',)),schema_version=2,
             reduction=CharacteristicQuantityReduction.DEVOTION,mana_colors=selected)
     symbol = re.fullmatch(
-        r"(?P<color>white|blue|black|red|green) mana symbols in the mana costs of (?P<objects>.+)",
+        r"(?P<color>white|blue|black|red|green|\{H\}) mana symbols in the mana costs of (?P<objects>.+)",
         value, re.IGNORECASE,
     )
     match = re.fullmatch(
@@ -135,7 +135,7 @@ def collection_quantity(value: str, *, compile_count) -> CharacteristicQuantityS
             quantity = replace(quantity, query=replace(quantity.query, token=False))
         mana_colors = ()
         if symbol is not None:
-            color_symbols = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
+            color_symbols = {"{h}": "H", "white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
             mana_colors = (color_symbols[symbol.group("color").casefold()],)
         return replace(quantity, schema_version=2, reduction=reduction, mana_colors=mana_colors)
     except ValueError:

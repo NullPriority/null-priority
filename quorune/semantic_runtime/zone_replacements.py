@@ -16,6 +16,7 @@ from ..composition_replacements import capture_composed_card_zone_components
 from ..entry_counters import (
     EntryCounterError,
     EffectEntryCounter,
+    IntrinsicEntryCounter,
     effect_entry_counter_effects,
     intrinsic_entry_counter_effects,
 )
@@ -37,7 +38,7 @@ from ..replacement_effects import (
     replacement_choice,
 )
 from ..rules.capabilities import load_default_capability_registry
-from ..turn_history import opponent_was_dealt_damage_this_turn
+from ..turn_history import opponent_damage_total_this_turn
 from ..flashback import flashed_back_subject_replacements
 from ..harmonize import harmonize_subject_replacements
 from ..cast_lifecycles import fixed_cast_lifecycle_subject_replacements
@@ -445,10 +446,20 @@ class ZoneChangeReplacementRegistry(
 def default_zone_change_replacement_registry(
 ) -> ZoneChangeReplacementRegistry:
     from .chosen_basic_land_entry import ChosenBasicLandEntryHandler
+    from .conditional_entry_counters import VariableBloodthirstHandler
 
+    capabilities = load_default_capability_registry()
+    variable = VariableBloodthirstHandler()
+    # Registry membership requires a verified closure. Dispatch still
+    # requires a current trusted program for the game's own profile.
+    enable_x = bool(variable.capability_dependencies) and any(
+        capabilities.closure(variable.capability_dependencies, profile=profile).trusted
+        for profile in capabilities.profiles
+    )
     registry = ZoneChangeReplacementRegistry(
         (
             ConditionalSelfEntryCounterHandler(),
+            *((variable,) if enable_x else ()),
             EntryStateReplacementHandler(),
             EntryRadChoiceHandler(),
             ExternalEntryStateHandler(),
@@ -517,7 +528,7 @@ def default_zone_change_replacement_registry(
             GraveyardExileTokenTriggerHandler(),
         )
     )
-    return registry.freeze_with_capabilities(load_default_capability_registry())
+    return registry.freeze_with_capabilities(capabilities)
 
 
 def _zone_change_programs_for_record(
@@ -727,6 +738,10 @@ def _zone_change_snapshot_subjects(
                 host, card, record, destination, destination_controller, characteristics,
                 card_types, subtypes, _zone_change_programs_for_record,
             )
+            if destination == "battlefield" and card.zone == "stack":
+                intrinsic_counters, counters = _compleated_counters(
+                    card, characteristics, intrinsic_counters, counters, card_types,
+                )
             subjects.append(
                 ZoneChangeSubjectSnapshot(
                     active_players=tuple(host.active_seats),
@@ -752,15 +767,15 @@ def _zone_change_snapshot_subjects(
                         if record is not None
                         else "front"
                     ),
-                    opponent_was_dealt_damage_this_turn=(
-                        opponent_was_dealt_damage_this_turn(
+                    opponent_damage_total_this_turn=(
+                        opponent_damage_total_this_turn(
                             host.state.turn_history,
                             turn_sequence=host.state.turn_sequence,
                             player=destination_controller,
                             active_players=host.active_seats,
                         )
                         if destination_controller is not None
-                        else False
+                        else 0
                     ),
                     mana_colors_spent=tuple(
                         mana_colors_spent.get(card.object_id, ())
@@ -829,6 +844,104 @@ def _zone_change_snapshot_subjects(
     return tuple(subjects)
 
 
+def _compleated_entry(card, characteristics, counters):
+    return _compleated_counters(card, characteristics, counters, (), ())[0]
+
+
+def _compleated_counters(card, characteristics, counters, effects, card_types):
+    """Spend one reduction across the proposed entry, preserving counter provenance."""
+    key = "compleated_life_symbols"
+    if key not in card.annotations or not any(
+        str(word).casefold() == "compleated" for word in characteristics.get("keywords") or ()
+    ):
+        return counters, effects
+    fact = card.annotations[key]
+    if (not isinstance(fact, Mapping) or set(fact) != {"object", "count"}
+            or type(fact["object"]) is not str or not fact["object"].strip()
+            or fact["object"] != card.logical_object_id
+            or type(fact["count"]) is not int or fact["count"] <= 0):
+        raise EntryCounterError("Invalid Compleated cast choices")
+    remaining = 2 * fact["count"]
+
+    def reduce_batch(batch, *, intrinsic):
+        nonlocal remaining
+        for counter in batch:
+            required = counter.required_type if intrinsic else counter.required_entry_type
+            if (not remaining or counter.counter_name != "loyalty"
+                    or (required and card_types and required not in card_types)
+                    or (not intrinsic and counter.destination != "battlefield")):
+                yield counter
+                continue
+            removed = min(remaining, counter.amount)
+            remaining -= removed
+            # Intrinsic zero retains the printed entry rule. Effect amounts must be positive.
+            if intrinsic or removed < counter.amount:
+                yield replace(counter, amount=counter.amount - removed)
+
+    return tuple(reduce_batch(counters, intrinsic=True)), tuple(reduce_batch(effects, intrinsic=False))
+
+
+def _printed_designations(effects, *, copy_possible):
+    """Keep printed choices off a donor form before the choice is issued."""
+    if not copy_possible:
+        return effects
+    from ..entry_designations import EntryDesignationKind
+    from ..replacement.operations import SetField
+
+    fields = {kind.event_field for kind in EntryDesignationKind}
+    return tuple(
+        replace(effect, conditions={**effect.conditions, "entry_copy_form": {"eq": None}})
+        if "entry_copy_form" not in effect.conditions and any(
+            isinstance(op, SetField) and op.field in fields for op in effect.operations
+        ) else effect
+        for effect in effects
+    )
+
+
+def form_intrinsic_entry_effects(
+    *,
+    object_ref: str,
+    destination_controller: str,
+    counters: Sequence[IntrinsicEntryCounter],
+    copy_possible: bool,
+) -> tuple[ReplacementEffect, ...]:
+    """Resolve printed seeds only after entry-copy choices (CR 616.1c, 616.1e)."""
+    effects = intrinsic_entry_counter_effects(
+        object_ref=object_ref, destination_controller=destination_controller, counters=counters,
+    )
+    if not copy_possible:
+        return effects
+    result = []
+    for effect in effects:
+        # Donor binding replaces the initial null guard with its own form.
+        # The lowering owner omits zero instructions but keeps each original
+        # sequence. Never infer an origin from the amount or counter name.
+        operation, = effect.operations
+        if counters[operation.sequence].from_printed_value:
+            effect = replace(
+                effect,
+                replacement_class=ReplacementClass.OTHER,
+                conditions={**effect.conditions, "entry_copy_form": {"eq": None}},
+            )
+        result.append(effect)
+    return tuple(result)
+
+
+def granted_chapter_effects(subject, *, copy_possible):
+    if not subject.granted_read_ahead_chapters:
+        return ()
+    effects = ReadAheadEntryChoiceHandler().subject_replacement_effects(
+        read_ahead_entry_handler_descriptor(subject.granted_read_ahead_chapters),
+        subject=subject, component_id="granted-read-ahead",
+    )
+    if not copy_possible:
+        return effects
+    # Copy choices precede the chapter selection, including a second acquired copy.
+    return tuple(replace(effect, replacement_class=ReplacementClass.OTHER,
+                         conditions={**effect.conditions, "entry_copy_form": {"eq": None}})
+                 for effect in effects)
+
+
 def _zone_change_snapshot_effects(
     host: ZoneReplacementHost,
     subjects: Sequence[ZoneChangeSubjectSnapshot],
@@ -845,11 +958,20 @@ def _zone_change_snapshot_effects(
     )
     subject_cards = {**host.state.cards, **prospective_objects}
     simultaneous_departures = tuple(subject.object_id for subject in subjects if subject.destination != "battlefield")
+    # Only entrants with a possible copy need the form-aware order. Preserve
+    # existing snapshots and ordering for unrelated simultaneous entrants.
+    copies = {
+        subject.object_id: entry_copy_replacement_effects(
+            host, subject, prospective_objects=prospective_objects, simultaneous_departures=simultaneous_departures,
+        )
+        for subject in subjects
+    }
     intrinsic_effects = tuple(
         effect
         for subject in subjects
         if subject.destination_controller is not None
-        for effect in intrinsic_entry_counter_effects(
+        for effect in form_intrinsic_entry_effects(
+            copy_possible=bool(copies[subject.object_id]),
             object_ref=subject.object_ref,
             destination_controller=subject.destination_controller,
             counters=subject.intrinsic_entry_counters,
@@ -907,11 +1029,7 @@ def _zone_change_snapshot_effects(
         subject_effects.extend(source_local_zone_replacement_effects(host, registry, record, card, subject, programs))
         if subject.destination != "battlefield":
             continue
-        if subject.granted_read_ahead_chapters:
-            self_entry_effects.extend(ReadAheadEntryChoiceHandler().subject_replacement_effects(
-                read_ahead_entry_handler_descriptor(subject.granted_read_ahead_chapters),
-                subject=subject, component_id="granted-read-ahead",
-            ))
+        self_entry_effects.extend(granted_chapter_effects(subject, copy_possible=bool(copies[subject.object_id])))
         for program in programs:
             if not program_matches_face(
                 record,
@@ -935,15 +1053,16 @@ def _zone_change_snapshot_effects(
                     self_entry_effects.extend(amplify_replacement_effects(host, subject, descriptor,
                         component_id=f"{program.key}:{descriptor_index}"))
                     continue
-                self_entry_effects.extend(
+                self_entry_effects.extend(_printed_designations(
                     registry.subject_replacement_effects(
                         descriptor,
                         subject=subject,
                         component_id=f"{program.key}:{descriptor_index}",
                         host=host,
                         simultaneous_departures=simultaneous_departures,
-                    )
-                )
+                    ),
+                    copy_possible=bool(copies[subject.object_id]),
+                ))
     effects=(
                 *ambient_effects,
                 *owned_graveyard_turn_play_replacements(host, host.state.players),
@@ -959,8 +1078,7 @@ def _zone_change_snapshot_effects(
                 *self_entry_effects,
                 *(effect for subject in subjects for effect in granted_riot_entry_effects(
                     host, subject, subject_cards[subject.object_id])),
-                *(effect for subject in subjects for effect in entry_copy_replacement_effects(
-                    host, subject, prospective_objects=prospective_objects, simultaneous_departures=simultaneous_departures)),
+                *(effect for subject in subjects for effect in copies[subject.object_id]),
                 *(effect for subject in subjects for effect in entry_reveal_replacement_effects(host, subject)),
                 *(effect for subject in subjects for effect in entry_land_discard_effects(
                     host, subject, prospective_objects=prospective_objects)),
@@ -1290,7 +1408,28 @@ def prepare_zone_change_replacement_snapshot(
         snapshot, selections=zone, error_type=error_type, event_ids=event_ids, host=host,
         prospective_objects=prospective_objects, prepare_entry_discards=prepare_entry_discards,
     )
+    _reserve_prepared_entry_costs(snapshot, prepared, error_type)
     return prepare_zone_life_followups(host, prepared, life, error_type=error_type)
+
+
+def _reserve_prepared_entry_costs(snapshot, prepared, error_type):
+    """Check the union of nested payments against the original simultaneous moves."""
+    from ..replacement.model import ReplacementEffectError
+    from .zone_replacement_inputs import snapshot_entry_scope
+
+    from .zone_life_followup import _all_zone_plans
+
+    # Share the life planner's traversal, omitting only each top-level move.
+    payments = tuple(
+        child.object_id for root in prepared.values()
+        for child in _all_zone_plans((root,)) if child is not root
+    )
+    if payments:
+        try:
+            snapshot_entry_scope(snapshot).reserve_zone_changes(payments)
+        except ReplacementEffectError as exc:
+            # A hidden payment identity must never be included in a choice error.
+            raise error_type("Simultaneous entry costs require distinct available objects") from exc
 
 
 def _prepare_zone_change_snapshot(
@@ -1302,6 +1441,13 @@ def _prepare_zone_change_snapshot(
         raise error_type(
             "Zone replacement preparation requires an immutable snapshot"
         )
+    if event_ids is not None:
+        refs = {subject.object_ref for subject in snapshot.subjects}
+        if (not isinstance(event_ids, Mapping) or set(event_ids) != refs
+                or len(refs) != len(snapshot.subjects)
+                or any(type(value) is not str or not value for value in event_ids.values())
+                or len(set(event_ids.values())) != len(event_ids)):
+            raise error_type('Explicit zone event identities must cover each original subject exactly once')
     denied = tuple(subject for subject in snapshot.subjects if subject.entry_admission is not None
                    and subject.entry_admission.prohibited)
     if denied:
@@ -1310,7 +1456,10 @@ def _prepare_zone_change_snapshot(
         prepared = {}
         for subject in denied:
             event = zone_change_snapshot_event(snapshot, subject)
-            unchanged = replace(event, payload={**event.payload, "destination": subject.origin})
+            unchanged = replace(
+                event, event_id=event.event_id if event_ids is None else event_ids[subject.object_ref],
+                payload={**event.payload, "destination": subject.origin},
+            )
             prepared[subject.object_id] = _prepared_from_event(
                 subject, unchanged, state_revision=snapshot.revision, event_sequence=snapshot.event_sequence,
                 effects=(), journal=(),
@@ -1338,11 +1487,6 @@ def _prepare_zone_change_snapshot(
         return costs
     events = zone_change_snapshot_events(snapshot)
     if event_ids is not None:
-        refs = {event.payload['object_ref'] for event in events}
-        if (not isinstance(event_ids, Mapping) or set(event_ids) != refs
-                or any(type(value) is not str or not value for value in event_ids.values())
-                or len(set(event_ids.values())) != len(event_ids)):
-            raise error_type('Explicit zone event identities must cover each original subject exactly once')
         events = tuple(replace(event, event_id=event_ids[event.payload['object_ref']]) for event in events)
     applicable = tuple(
         (subject, event)

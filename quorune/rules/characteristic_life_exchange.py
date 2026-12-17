@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from ..life_gain_permission import LifeGainPermissionSnapshot
 from ..replacement.immutable import thaw_value
 
 
@@ -83,14 +84,15 @@ class CharacteristicLifeExchange:
 
 
 def plan_characteristic_life_exchange(
-    *, life_total: int, effective_characteristic: int, can_gain_life: bool, can_lose_life: bool,
+    *, player: str, life_total: int, effective_characteristic: int,
+    permissions: LifeGainPermissionSnapshot,
 ) -> CharacteristicLifeExchange | None:
     """Derive both requests before either request can modify current values."""
     if type(life_total) is not int or type(effective_characteristic) is not int:
         raise ValueError("Exchange requires two exact numeric game values")
-    if type(can_gain_life) is not bool or type(can_lose_life) is not bool:
-        raise ValueError("Exchange requires both current life-change permissions")
+    if not isinstance(permissions, LifeGainPermissionSnapshot):
+        raise ValueError("Exchange requires current life-change permissions")
     delta = effective_characteristic - life_total
-    if (delta > 0 and not can_gain_life) or (delta < 0 and not can_lose_life):
+    if not permissions.allows_delta(player, delta):
         return None
     return CharacteristicLifeExchange(delta, life_total)

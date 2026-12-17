@@ -165,6 +165,86 @@ class StaticAbilityRuleTests(unittest.TestCase):
         )
         self.assertEqual(engineer.object_id, greaves.attached_to)
 
+    def test_suppression_and_blink_recompute_from_current_provider(self):
+        from quorune.continuous_effect_model import (
+            ContinuousEffect, ContinuousEffectDuration, ContinuousEffectOrigin,
+            ContinuousObjectIdentity, ContinuousOperation, Layer,
+        )
+        from quorune.continuous_effect_state import commit_continuous_effect
+        from quorune.object_predicate import ObjectQuerySpec
+
+        engine = self.make_engine(60407)
+        source = self.card(engine, "A", "Padeem, Consul of Innovation")
+        first = self.card(engine, "A", "Sol Ring")
+        second_ref, = engine.create_token(
+            "B", name="Artifact witness", characteristics={"type_line": "Token Artifact"},
+        )
+        second = next(card for card in engine.state.cards.values() if card.ref == second_ref)
+        for card in (source, first):
+            engine.move_card(card.object_id, "battlefield", controller=card.owner, log=False)
+
+        def granted():
+            return tuple("Hexproof" in engine._effective_card_data(card)["keywords"] for card in (first, second))
+
+        self.assertEqual((True, False), granted())
+        identity = ContinuousObjectIdentity(source.object_id, source.logical_object_id)
+        commit_continuous_effect(engine.state, ContinuousEffect(
+            effect_id="suppress-source", source_id=first.object_id, layer=Layer.ABILITY, sublayer="6",
+            timestamp=engine._next_zone_timestamp(), operations=(ContinuousOperation("remove_all_abilities"),),
+            origin=ContinuousEffectOrigin.RESOLUTION, duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
+            applies=ObjectQuerySpec(zones=("battlefield",)), locked_objects=(identity,),
+        ))
+        self.assertEqual((False, False), granted())
+        engine.move_card(source.object_id, "exile", log=False)
+        self.assertEqual((False, False), granted())
+        engine.move_card(source.object_id, "battlefield", controller="B", log=False)
+        self.assertNotEqual(identity.logical_object_id, source.logical_object_id)
+        self.assertEqual((False, True), granted())
+
+    def test_moving_aura_and_fortification_rebind_untargeted_effects(self):
+        from quorune.attachments import attach_objects, attached_object_identity
+        from quorune.compiler.continuous_templates import attached_fixed_characteristics_handler
+        from quorune.continuous_effects import CharacteristicState, evaluate_continuous_effects
+        from quorune.model import CardInstance
+        from quorune.semantic_runtime import AttachedFixedCharacteristicsHandler, ContinuousEffectSourceContext
+
+        for line, kind in (("Enchanted creature has flying.", "Creature"),
+                           ("Fortified land has flying.", "Land")):
+            with self.subTest(line=line):
+                cards = {
+                    name: CardInstance(name, name, name, name, "A", "A", "battlefield")
+                    for name in ("source", "first", "second")
+                }
+                source = cards["source"]
+                compiled = attached_fixed_characteristics_handler(line)
+                self.assertIsNotNone(compiled)
+
+                def abilities():
+                    current = ContinuousEffectSourceContext(
+                        source_object_id=source.object_id, source_ref=source.ref,
+                        source_controller=source.controller, source_timestamp=source.zone_timestamp,
+                        component_id="test:attached:0", attached_object=attached_object_identity(cards, source),
+                    )
+                    effects = AttachedFixedCharacteristicsHandler().lower(dict(compiled[1]), current)
+                    values = []
+                    for target in (cards["first"], cards["second"]):
+                        state = CharacteristicState(
+                            name=target.printed_name, controller="A", card_types={kind}, abilities=["Shroud"],
+                        )
+                        result = evaluate_continuous_effects(state, effects, context={
+                            "object_id": target.object_id, "logical_object_id": target.logical_object_id,
+                            "zone": "battlefield", "owner": "A",
+                        })
+                        values.append(set(result.characteristics["abilities"]))
+                    return values
+
+                attach_objects(cards, source, cards["first"], source_timestamp=5)
+                self.assertEqual([{"Flying", "Shroud"}, {"Shroud"}], abilities())
+                attach_objects(cards, source, cards["second"], source_timestamp=6)
+                self.assertEqual([{"Shroud"}, {"Flying", "Shroud"}], abilities())
+                source.phased_out = True
+                self.assertEqual([{"Shroud"}, {"Shroud"}], abilities())
+
 
 if __name__ == "__main__":
     unittest.main()

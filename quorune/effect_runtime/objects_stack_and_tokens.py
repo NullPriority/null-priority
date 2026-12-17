@@ -427,7 +427,10 @@ def _apply_create_token(
         copy_of=copy_source,
         characteristics=dict(effect.get("characteristics") or {}),
         temporary_keywords=list(effect.get("temporary_keywords") or []),
-        aura_target_ref=effect.get("aura_target_ref"),
+        # None means an omitted instruction to the internal planner. An
+        # explicit unresolved recipient must never open a fresh choice.
+        aura_target_ref=("" if "aura_target_ref" in effect and effect["aura_target_ref"] is None
+                         else effect.get("aura_target_ref")),
         reason=reason,
         replacement_selections=tuple(
             effect.get("_replacement_selections") or ()
@@ -790,16 +793,16 @@ def _apply_copy_until_end_of_turn(
             count=1,
             flags=re.IGNORECASE,
         )
-    from ..replacement.face_status_copy import COPY_HISTORY_FIELD
-    clock = host._next_zone_timestamp() if COPY_HISTORY_FIELD in source.annotations else 0
+    from ..entry_results import temporary_copy_timestamp
+    clock = temporary_copy_timestamp(host, (source,))
     _record_temporary_copy(source, characteristics, timestamp=clock)
     _log_temporary_copy(host, actor, source, target.ref, reason)
     return source.ref
 
 
 def _commit_temporary_creature_copies(host, actor, target_ref, recipients, values, reason):
-    from ..replacement.face_status_copy import COPY_HISTORY_FIELD
-    clock = host._next_zone_timestamp() if any(COPY_HISTORY_FIELD in recipient.annotations for recipient in recipients) else 0
+    from ..entry_results import temporary_copy_timestamp
+    clock = temporary_copy_timestamp(host, recipients)
     for recipient in recipients:
         _record_temporary_copy(recipient, copy.deepcopy(values), timestamp=clock)
     for recipient in recipients:

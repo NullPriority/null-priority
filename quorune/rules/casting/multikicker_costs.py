@@ -48,8 +48,22 @@ def expand_multikicker_costs(options, schema, *, response=None, hint=False):
 
 def expand_multikicker_options(host, seat, card, program, options, schema, *, response=None, hint=False):
     """Quote each payable declaration with one exact distinct-target form."""
+    from ...compiled_kicker import ANNOUNCED_KICKER_COUNT, KickerAnnouncement
+
+    expanded = _expand_target_options(host, seat, card, program, options, schema, response=response, hint=hint)
+    # Optional fixed and paired costs have already been assembled by
+    # expand_optional_mana_costs. Keep the aggregate with this option only,
+    # before cost modifiers, even when no repeated cost is represented.
+    quoted = []
+    for option in expanded:
+        count = KickerAnnouncement.from_option(option).count
+        quoted.append({**option, ANNOUNCED_KICKER_COUNT: count} if count else option)
+    return quoted
+
+
+def _expand_target_options(host, seat, card, program, options, schema, *, response, hint):
     from ...target_source import spell_targeting_source
-    from ..multikicker_target_shapes import TARGET_FIELD, bound_target_schema, is_closed_program
+    from ..multikicker_target_shapes import TARGET_FIELD, bound_target_schema, is_closed_program, target_count
 
     targets = getattr(program, "target_schema", None) or {}
     if TARGET_FIELD not in targets:
@@ -79,6 +93,9 @@ def expand_multikicker_options(host, seat, card, program, options, schema, *, re
         for paid in expand_multikicker_costs(options, schema, response={MULTIKICKER_COUNT_FIELD: count}):
             paid["id"] += f":{count}"
             paid["label"] += f" ({count})"
+            # Resolve the targeted form with the same source-linked owner
+            # as binding and commit. Never infer it from a UI choice range.
+            paid[TARGET_FIELD] = target_count(targets, paid)
             paid["choice_schema"][MULTIKICKER_COUNT_FIELD].update(minimum=count, maximum=count, default=count)
             result.append(paid)
     return result
@@ -93,16 +110,45 @@ def multikicker_payment_choice_schema(option, choice_schema):
     return {**option.get("choice_schema", {}), **choice_schema}
 
 
-def multikicker_cast_context(option):
+def multikicker_option_fact(option):
+    """Read the same paid instance at declaration, commitment and serialization."""
     value = option.get(MULTIKICKER_FIELD)
-    return {MULTIKICKER_FIELD: validate_multikicker_fact(value)} if value is not None else {}
+    option_id = option.get("id")
+    pieces = option_id.split("+") if type(option_id) is str else ()
+    selections = [piece for piece in pieces if piece.startswith("multikicker:")]
+    if value is None:
+        if selections:
+            raise ValueError("Multikicker declaration lost its payment fact")
+        return None
+    fact = validate_multikicker_fact(value)
+    # Standalone payment facts have no option ID. Every selected option
+    # must name exactly the printed instance, including colon-bearing IDs.
+    if "id" in option:
+        from ..multikicker_target_shapes import TARGET_FIELD
+
+        expected = "multikicker:" + fact["instance_id"]
+        if TARGET_FIELD in option:
+            expected += f":{fact['count']}"
+        if selections != [expected]:
+            raise ValueError("Multikicker declaration changed its paid instance")
+    return fact
+
+
+def multikicker_cast_context(option):
+    fact = multikicker_option_fact(option)
+    return {MULTIKICKER_FIELD: fact} if fact is not None else {}
 
 
 def validate_multikicker_commit(host, card, option):
-    value = option.get(MULTIKICKER_FIELD)
-    if value is None:
+    from ...compiled_kicker import KickerReceipt, KickerSource
+
+    fact = multikicker_option_fact(option)
+    if fact is None:
         return
-    fact = validate_multikicker_fact(value)
     spec = compiled_multikicker_spec(host, card)
     if spec is None or fact != spec.payment_fact(fact['count']):
         raise ValueError('Multikicker contract changed before commitment')
+    return KickerReceipt(
+        KickerSource.current(card), spec.instance_id, spec.fingerprint, (1,),
+        repetitions=fact["count"],
+    )

@@ -786,39 +786,56 @@ def fixed_public_alternative_condition_met(
             host, seat, condition.basic_land_type
         )
     if kind is FixedPublicAlternativeConditionKind.CONTROLLER_CAST_ANOTHER_SPELL:
+        from .team import TeamLedger
+
+        # Surge checks completed casts, even when the spell was countered.
+        # Keep the original descriptor for saved programs and checkpoints.
+        try:
+            members = TeamLedger.read(host.state).members(seat)
+        except ValueError:
+            return False
         return any(
-            event.actor == seat
+            event.actor in members
             for event in host._current_turn_history("spell_cast")
         )
-    opponents = set(host.active_seats) - {seat}
     if kind is FixedPublicAlternativeConditionKind.OPPONENT_LOST_LIFE:
+        opponents = set(host.active_seats) - {seat}
         return any(
             event.target in opponents and event.amount > 0
             for event in host._current_turn_history("player_lost_life")
         )
-    effective = host._effective_card_data(card)
-    card_types, card_subtypes, _ = host._type_parts(
-        str(effective.get("type_line") or "")
-    )
+    prowl = kind is FixedPublicAlternativeConditionKind.PROWL
+    spell_types: frozenset[str] = frozenset()
+    if prowl:
+        from .creature_subtypes import CREATURE_SUBTYPES
+
+        effective = host._effective_card_data(card)
+        _, subtypes, _ = host._type_parts(str(effective.get("type_line") or ""))
+        spell_types = CREATURE_SUBTYPES.intersection(subtypes)
+        if not spell_types:
+            return False
+    elif kind is not FixedPublicAlternativeConditionKind.FREERUNNING:
+        return False
+
+    # Both CR 702.76a and 702.173a say "a player". The original roster
+    # includes the caster and players eliminated after taking damage.
     for event in host._current_turn_history("player_damaged"):
-        history_types = set(event.types)
         if (
             event.actor != seat
-            or event.target not in opponents
+            or type(event.target) is not str
+            or event.target not in host.state.players
+            or event.target_kind not in (None, "player")
+            or event.target_object_incarnation is not None
+            or type(event.amount) is not int
             or event.amount <= 0
-            or COMBAT_DAMAGE_HISTORY_MARKER not in history_types
+            or COMBAT_DAMAGE_HISTORY_MARKER not in event.types
         ):
             continue
-        if kind is FixedPublicAlternativeConditionKind.PROWL:
-            if card_subtypes.intersection(history_types):
+        if prowl:
+            if not spell_types.isdisjoint(event.types):
                 return True
-        elif (
-            kind is FixedPublicAlternativeConditionKind.FREERUNNING
-            and "creature" in history_types
-            and (
-                "assassin" in history_types
-                or COMMANDER_DAMAGE_HISTORY_MARKER in history_types
-            )
+        elif "creature" in event.types and (
+            "assassin" in event.types or COMMANDER_DAMAGE_HISTORY_MARKER in event.types
         ):
             return True
     return False

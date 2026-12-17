@@ -661,6 +661,25 @@ def temporary_play_permission_is_current(
 ) -> bool:
     """Validate one zone-pinned temporary permission at its duration boundary."""
 
+    source = permission.get("source")
+    if isinstance(source, str) and source.startswith("warp:"):
+        from dataclasses import replace
+        from .cast_lifecycles import is_warped_in_exile, warp_exile_grant
+
+        # The delayed grant names the permanent immediately before exile.
+        # The warped marker names the resulting object, independently of access.
+        boundary = permission.get("not_before_turn_sequence")
+        if (not is_warped_in_exile(card) or card.face_down or card.zone_change_counter < 1
+                or type(boundary) is not int or boundary < 1):
+            return False
+        prior = replace(card, zone_change_counter=card.zone_change_counter - 1)
+        expected = warp_exile_grant(prior, boundary - 1)
+        if (source != expected.source or seat != expected.player
+                or permission.get("duration") != expected.duration.value
+                or permission.get("without_mana_cost") is not expected.without_mana_cost
+                or permission.get("allow_land") is not False or permission.get("allow_spell") is not True):
+            return False
+
     if (
         str(permission.get("player") or "") != seat
         or str(permission.get("zone") or "") != card.zone

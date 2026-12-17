@@ -23,6 +23,13 @@ def source_record(text=TEXT):
 
 
 class StationSymbolModelTests(unittest.TestCase):
+    def test_stat_boxes_remain_bound_to_their_own_thresholds(self):
+        for upper in (StationSymbolSpec(8), StationSymbolSpec(8, 6, 4)):
+            spec = StationSymbolsSpec((StationSymbolSpec(2, 1, 3), upper))
+            restored = StationSymbolsSpec.from_dict(json.loads(json.dumps(spec.to_dict())))
+            self.assertEqual(spec, restored)
+            self.assertEqual((1, upper.power), tuple(s.power for s in restored.symbols))
+
     def test_station_symbols_roundtrip_reject_ambiguous_boxes_members_and_counter_facts(self):
         spec = StationSymbolsSpec((StationSymbolSpec(2, semantic_keys=('lower',)), StationSymbolSpec(12, 3, 5, ('flying', 'lifelink'), ('upper',))))
         self.assertEqual(spec, StationSymbolsSpec.from_dict(json.loads(json.dumps(spec.to_dict()))))
@@ -31,7 +38,6 @@ class StationSymbolModelTests(unittest.TestCase):
                 StationSymbolSpec(*args)
         for symbols in ((), (StationSymbolSpec(2), StationSymbolSpec(1)),
                         (StationSymbolSpec(2), StationSymbolSpec(2)),
-                        (StationSymbolSpec(2, 1, 1), StationSymbolSpec(3)),
                         (StationSymbolSpec(2, semantic_keys=('x',)), StationSymbolSpec(3, semantic_keys=('x',)))):
             with self.assertRaises(ValueError):
                 StationSymbolsSpec(symbols)

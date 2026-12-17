@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Iterable, Sequence
 
 from ..errors import GameRuleError
+from ..hand_library_redraw_model import HandLibraryArrivalOrder
 from ..library_order_model import DepartedLibraryArrivalOrder, LibraryArrivalOrder, RandomGraveyardBottomOrder
 
 if TYPE_CHECKING:
@@ -151,7 +152,24 @@ def place_private_library_find_on_top(state, seat, object_id):
     card.revealed_to = []
 
 
+class WholeExchangeOrder(HandLibraryArrivalOrder):
+    """Internal only. Both complete zones must be in this same transaction."""
+    __slots__ = ()
+
+
 def validate_ordered_library_destination(host, cards_by_id, changes, order: LibraryArrivalOrder) -> str:
+    if type(order) is WholeExchangeOrder:
+        host._require_seat(order.chooser, in_game=True)
+        zones = host.state.players[order.chooser].zones
+        leaving = tuple(zones["library"])
+        if (not leaving or set(order.members) != set(zones["hand"])
+                or len(order.members) != len(zones["hand"])
+                or any(oid not in cards_by_id or cards_by_id[oid].zone != "library"
+                       or cards_by_id[oid].owner != order.chooser for oid in leaving)
+                or len(changes) != len(leaving) + len(order.members)
+                or {oid for oid, dest in changes if dest == "hand"} != set(leaving)):
+            raise GameRuleError("Ordered exchange requires both complete zones")
+        changes = tuple(pair for pair in changes if pair[1] != "hand")
     if not isinstance(order, LibraryArrivalOrder) or (
         len(changes) != len(order.members) or set(changes) != {(member, "library") for member in order.members}
     ):

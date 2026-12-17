@@ -39,8 +39,14 @@ def dispatch_received_damage_events(host, result, *, sources, source_zones, trig
     collect_controlled_combat_token_triggers(host, result.events, trigger_batch)
     from .trigger_processing import collect_received_damage_watch_items
 
+    # CR 120.10 uses all finalized hits against this incarnation. Neither a
+    # combat subset nor a later read of the damaged card has the right facts.
+    excess = {(row.object_id, row.logical_object_id): row.amount for row in result.excess}
     for occurrence in received_damage_occurrences(result.events, event_id=result.event_batch_id):
         context = occurrence.semantic_context()
+        amount = excess.get((occurrence.target_object_id, occurrence.target_logical_object_id))
+        if amount:
+            context["excess_amount"] = amount
         host._dispatch_semantic_event(
             RECEIVED_DAMAGE_EVENT, context, sources=sources,
             source_zones=source_zones, trigger_batch=trigger_batch,

@@ -67,13 +67,10 @@ class MillAdventuresToHand:
         )
 
     def from_committed_result(self, host, result):
-        from ..milling import current_public_milled_cards
+        from ..milling import PublicMillArrival, current_public_milled_cards
 
         cards = tuple(
-            {
-                "object_id": card.object_id, "logical_object_id": card.logical_object_id,
-                "zone": card.zone,
-            }
+            PublicMillArrival(card.object_id, card.logical_object_id, card.zone).snapshot()
             for card in current_public_milled_cards(host, result)
             if has_adventure_card_face(host.card_record(card))
         )
@@ -135,12 +132,15 @@ class MillOneLandToHandWithTownLife:
 
 def _choose_committed_milled_card_for_hand(host, result, *, card_type, move_fields=None):
     from ..milling import current_public_milled_cards
+    from .milled_creature_land_to_hand import MillAttackLandToHand, MillRequiredCreatureToHand, _eligible_card
 
+    # Share the printed type predicates, not the other spells' limits or
+    # mandatory choice. Combat and Town retain their optional wire format.
+    predicate = {"creature": MillRequiredCreatureToHand, "land": MillAttackLandToHand}[card_type]()
     options = [{"id": "decline", "label": "Put nothing into your hand"}]
     branches = {"decline": []}
     for card in current_public_milled_cards(host, result):
-        type_line = str(host._effective_card_data(card).get("type_line") or "")
-        if card_type not in host._type_parts(type_line)[0]:
+        if not _eligible_card(host, predicate, card):
             continue
         key = f"card:{card.ref}"
         options.append({"id": key, "label": card.printed_name})
@@ -349,27 +349,19 @@ def is_closed_committed_mill_card_program(program):
 
 
 def _current_mill_move_cards(host, snapshots, player):
-    from ..zone_transition_model import PUBLIC_ZONES
+    from ..milling import PublicMillArrival
 
     if not isinstance(snapshots, (list, tuple)) or not snapshots:
         raise GameRuleError("Committed Mill movement requires a nonempty identity group")
     result = []
     seen = set()
     for row in snapshots:
-        if (
-            not isinstance(row, Mapping) or set(row) != {"object_id", "logical_object_id", "zone"}
-            or any(type(value) is not str or not value for value in row.values())
-            or row["object_id"] in seen or row["zone"] not in PUBLIC_ZONES
-        ):
+        arrival = PublicMillArrival.from_snapshot(row)
+        if arrival.object_id in seen:
             raise GameRuleError("Committed Mill movement has malformed public identities")
-        object_id = row["object_id"]
-        seen.add(object_id)
-        card = host.state.cards.get(object_id)
-        if (
-            card is not None and card.zone == row["zone"] and card.owner == player
-            and card.logical_object_id == row["logical_object_id"] and card.is_card_object
-            and not card.face_down and has_adventure_card_face(host.card_record(card))
-        ):
+        seen.add(arrival.object_id)
+        card = arrival.current(host, player)
+        if card is not None and has_adventure_card_face(host.card_record(card)):
             result.append(card)
     return tuple(result)
 

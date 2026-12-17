@@ -37,13 +37,13 @@ def _vocabulary():
     from .continuous_effects import LANDWALK_KEYWORDS
     from .creature_subtypes import CREATURE_SUBTYPES
     from .qualified_hexproof import QUALIFIED_HEXPROOF_KEYWORDS
-    from .type_subtype_vocabulary import CARD_TYPE_SUBTYPES, PLANESWALKER_SUBTYPES
+    from .type_subtype_vocabulary import CORRELATED_CARD_TYPE_SUBTYPES
 
     return native.Vocabulary({
-        "correlated": {kind: set(values) for kind, values in CARD_TYPE_SUBTYPES.items()},
+        "correlated": {kind: set(values) for kind, values in CORRELATED_CARD_TYPE_SUBTYPES.items()},
         "creature_subtypes": set(CREATURE_SUBTYPES),
         "all_creature_subtypes_title": sorted(value.title() for value in CREATURE_SUBTYPES),
-        "planeswalker_subtypes": set(PLANESWALKER_SUBTYPES),
+        "planeswalker_subtypes": set(CORRELATED_CARD_TYPE_SUBTYPES["planeswalker"]),
         "landwalk": set(LANDWALK_KEYWORDS),
         "land_subtypes": set(LAND_SUBTYPES),
         "hexproof": set(QUALIFIED_HEXPROOF_KEYWORDS),
@@ -137,7 +137,10 @@ def _lower(effects, presorted=False):
             elif name == "replace_text":
                 if effect.layer is not Layer.TEXT:
                     return None
-                words = (str(value.get("from") or ""), str(value.get("to") or ""))
+                # The native literal editor cannot preserve names or edit type lines.
+                if _layers._text_domain(value["from"], value["to"]) is not None:
+                    return None
+                words = (value["from"], value["to"])
             elif name == "set_power":
                 power = int(value)
             elif name == "set_toughness":
@@ -279,6 +282,32 @@ def _evaluate_prepared(
         return None
     categories, pt, indices, (used, skipped, cycles), power, temporary, details, _ = result
     types, subtypes, supertypes, colors = map(set, categories)
+    # The wire carries base power only. Recover its partner using the native
+    # applied order and the shared scalar setter owner, without rerunning queries.
+    # CR 208.5. Animation alone may expose an undefined axis even
+    # without a 7c modifier. Retry before committing any native state
+    # so Python's default_creature_stats also owns this base snapshot.
+    if None in pt and any(kind.casefold() == "creature" for kind in types):
+        return None
+    toughness = pt[1]
+    if any(effect.sublayer in {"7c", "7d"} for effect in present):
+        from .continuous_stat_operations import apply_stat_operation
+
+        before = CharacteristicState(base.name, card_types=types, mana_value=base.mana_value,
+                                     power=base.power, toughness=base.toughness)
+        setters = {effect.effect_id: effect for effect in present if effect.sublayer in {"7a", "7b"}}
+        for key in used:
+            if key in setters:
+                for operation in setters[key].operations:
+                    if not apply_stat_operation(before, operation, context):
+                        return None
+        # Unset creature axes require defaulting before arithmetic. Retry on
+        # the canonical operation path while the input is still untouched.
+        if None in (before.power, before.toughness) and any(kind.casefold() == "creature" for kind in types):
+            return None
+        if power != before.power:
+            return None
+        toughness = before.toughness
     name, controller, text, executable_text, abilities, prohibited, cleared, clear_intrinsic, removed_keys = details
     is_land = any(value.casefold() == "land" for value in categories[0])
     if is_land and (clear_intrinsic or removed_keys):
@@ -300,14 +329,17 @@ def _evaluate_prepared(
     if existing is not base.activated_abilities or intrinsic:
         base.activated_abilities[:] = [*existing, *intrinsic]
     return ContinuousEvaluation(
-        characteristics=base.snapshot(
-            _ordered_categories=categories, _ordered_prohibited=prohibited,
-            _retain_activated_models=_retain_activated_models,
+        characteristics=_layers._stat_snapshot(
+            base.snapshot(
+                _ordered_categories=categories, _ordered_prohibited=prohibited,
+                _retain_activated_models=_retain_activated_models,
+            ), present, used,
         ),
         applied_effects=used,
         dependency_cycles=tuple(fixed_cycles) if fixed_cycles is not None else cycles,
         inapplicable_effects=tuple(inapplicable) + skipped,
         base_power=power,
+        base_toughness=toughness,
         temporary_pt=temporary,
     )
 
@@ -315,6 +347,10 @@ def _evaluate_prepared(
 def evaluate_static_layers(
     base, present, context, inapplicable, *, track_temporary_pt, type_order=None, _retain_activated_models=False,
 ):
+    from .continuous_type_dependencies import reads_live_stats
+
+    if any(reads_live_stats(effect.applies) for effect in present):
+        return None
     if type_order is not None:
         if type(type_order) is not TypeEffectOrder or any(effect.layer is Layer.COPY for effect in present):
             return None
@@ -370,6 +406,7 @@ def evaluate_static_layers(
         dependency_cycles=copied.dependency_cycles + remaining.dependency_cycles,
         inapplicable_effects=tuple(inapplicable) + copied.inapplicable_effects + remaining.inapplicable_effects,
         base_power=remaining.base_power,
+        base_toughness=remaining.base_toughness,
         temporary_pt=temporary,
     )
 

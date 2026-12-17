@@ -4,9 +4,13 @@ from .battlefield_mana_value_query import permanent_mana_value_matches
 from .qualified_hexproof import keyword_type_terms
 from . import object_predicate as _state_query_owner
 
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
+from enum import Enum
 from functools import lru_cache
-from typing import Any, Iterable, Mapping
+from typing import TYPE_CHECKING, Any, Iterable, Mapping
+
+if TYPE_CHECKING:
+    from .continuous_effect_model import ContinuousObjectIdentity
 
 from .object_predicate import (
     ObjectQueryError,
@@ -28,7 +32,7 @@ class ObjectQueryResult:
     ref: str
     printed_name: str
     owner: str
-    controller: str
+    controller: str | None
     zone: str
     types: tuple[str, ...] = ()
     subtypes: tuple[str, ...] = ()
@@ -60,6 +64,43 @@ class ObjectQueryResult:
     sacrifice_prohibited: bool = False
     public_rules_names: tuple[str, ...] = field(default=(), compare=False)
     double_faced_card: bool = False
+    object_kind: str = "card"
+
+    # Carry the remaining represented CR 109.3 fields without projecting
+    # arbitrary annotations, targeting state or ownership as characteristics.
+    name: str | None = field(default=None, compare=False)
+    mana_cost: str | None = field(default=None, compare=False)
+    rules_text: str | None = field(default=None, compare=False)
+    color_indicator: tuple[str, ...] | None = field(default=None, compare=False)
+    defense: int | None = None
+    loyalty: int | None = None
+    hand_modifier: int | None = None
+    life_modifier: int | None = None
+    abilities: FrozenMap | None = field(default=None, compare=False, repr=False)
+
+    @property
+    def characteristics(self) -> FrozenMap:
+        """Represented characteristic values only. Never expose private rows."""
+        if self.known_to_actor is not True:
+            raise ObjectQueryError("Hidden characteristic inquiry")
+        return FrozenMap({
+            key: value for key, value in (
+                ("name", self.name), ("mana_cost", self.mana_cost),
+                ("rules_text", self.rules_text), ("color_indicator", self.color_indicator),
+                ("types", self.types), ("subtypes", self.subtypes),
+                ("supertypes", self.supertypes), ("colors", self.colors),
+                ("keywords", self.keywords), ("power", self.effective_power),
+                ("toughness", self.effective_toughness), ("defense", self.defense),
+                ("loyalty", self.loyalty), ("hand_modifier", self.hand_modifier),
+                ("life_modifier", self.life_modifier), ("abilities", self.abilities),
+            ) if value is not None
+        })
+
+    @property
+    def asked_controller(self) -> str:
+        """CR 108.4a applies only to a request for a controller."""
+        from .replacement.model import AffectedObject
+        return AffectedObject(self.object_id, self.owner, self.controller).chooser
 
     def __post_init__(self) -> None:
         if not isinstance(self.counters, FrozenMap):
@@ -90,6 +131,10 @@ class ObjectQueryResult:
                     "Object query "
                     f"{field_name.replace('_', '-')} state must be a boolean"
                 )
+
+
+class SwitchedStats(dict):
+    """Layer snapshot with reversed modifier axes, without changing wire fields."""
 
 
 def exact_numeric_characteristic(
@@ -124,16 +169,111 @@ def exact_numeric_characteristic(
     if base is None:
         return None
     from .counter_names import power_toughness_counter_modifier
-    counter_delta=power_toughness_counter_modifier(card.counters,stat)
+    # Deferred additive modifiers commute with 7d only if we permute
+    # their axes too. The evaluated base has already been switched.
+    axis = stat
+    if isinstance(effective, SwitchedStats) or effective.get("_pt_switched") is True:
+        axis = "toughness" if stat == "power" else "power"
+    counter_delta = power_toughness_counter_modifier(card.counters, axis)
     if counter_delta is None:
         return None
     duration = card.annotations.get("until_end_of_turn") or {}
     if not isinstance(duration, Mapping):
         return None
-    delta = exact_integer(duration.get(stat, 0))
+    delta = exact_integer(duration.get(axis, 0))
     if delta is None:
         return None
     return base + counter_delta + delta
+
+
+def variant_controller(setup, uid: str, *, planes=None, expected_owner=None) -> str | None:
+    """Resolve private supplementary identities against current command membership."""
+    from .variant_setup import Kind, Profile, VariantSetup
+    from .rules.planes import PlanarState, Position
+
+    if not isinstance(setup, VariantSetup):
+        raise ObjectQueryError("Expected variant setup")
+    found = [(zone.owner, card) for zone in setup.command
+             for card in (*zone.placed, *zone.deck) if card.uid == uid]
+    if len(found) != 1:
+        raise ObjectQueryError("Missing or ambiguous variant card")
+    owner, card = found[0]
+    if expected_owner is not None and owner != expected_owner:
+        raise ObjectQueryError("Inconsistent command ownership")
+    if setup.profile is Profile.PLANECHASE and card.kind in (Kind.PLANE, Kind.PHENOMENON):
+        if not isinstance(planes, PlanarState):
+            raise ObjectQueryError("Missing current planar state")
+        current = next((item for item in planes.cards if item.ref.uid == uid), None)
+        if current is None or current.owner != owner or current.phenomenon != (card.kind is Kind.PHENOMENON):
+            raise ObjectQueryError("Inconsistent planar identity")
+        return planes.control.seat if current.position is Position.FACE_UP else None
+    if setup.profile in {
+        Kind.SCHEME: (Profile.ARCHENEMY, Profile.ARCHENEMY_COMMANDER, Profile.RUMBLE),
+        Kind.VANGUARD: (Profile.VANGUARD,),
+        Kind.CONSPIRACY: (Profile.CONSPIRACY_DRAFT, Profile.LIMITED),
+    }.get(card.kind, ()):
+        return owner
+    raise ObjectQueryError("Incompatible variant card")
+
+
+def _actual_controller(card: Any, zone: str) -> str | None:
+    """CR 108.4 and 109.4c. Storage may retain a former controller."""
+    from .model import CardInstance
+    if isinstance(card, ObjectQueryResult) and zone == card.zone:
+        return card.controller
+    return CardInstance.controller_in_zone(card, zone)
+
+
+def requested_controller(source: Any, *, zone: str | None = None) -> str:
+    """CR 108.4a. Resolve a seat request without changing control predicates."""
+    if isinstance(source, ObjectQueryResult) and zone is None:
+        return source.asked_controller
+    if zone is None and not hasattr(source, "zone"):
+        # Quantity contexts can carry just a resolved controller seat.
+        return source.controller
+    controller = _actual_controller(source, source.zone if zone is None else zone)
+    return source.owner if controller is None else controller
+
+
+_NO_ATTEMPT = object()
+
+
+def require_attempting_player(seat: object, state: Any = None) -> str:
+    """Validate an explicit attempt before any player-specific lookup."""
+    players = getattr(state, "players", None)
+    if (type(seat) is not str or not seat.strip()
+            or isinstance(players, Mapping) and seat not in players):
+        raise ObjectQueryError("Expected a would-be controller")
+    return seat
+
+
+def contextual_you(source: Any, *, attempting_player: object = _NO_ATTEMPT) -> str:
+    """CR 109.5. Activation and trigger records already own their locked seat."""
+    from .model import DelayedTrigger, StackItem
+    from .trigger_batches import TriggerOccurrence
+
+    from .triggered_mana import TriggeredManaOutput
+
+    if isinstance(source, (DelayedTrigger, StackItem, TriggerOccurrence, TriggeredManaOutput)):
+        if attempting_player is not _NO_ATTEMPT:
+            raise ObjectQueryError("An existing ability or spell has a locked controller")
+        if isinstance(source, TriggeredManaOutput) and source.controller is None:
+            raise ObjectQueryError("Legacy mana output has no recorded ability controller")
+        return requested_controller(source)
+    if attempting_player is not _NO_ATTEMPT:
+        return require_attempting_player(attempting_player)
+    return requested_controller(source)
+
+
+def _represented_stats(effective):
+    for key in ("loyalty", "defense", "hand_modifier", "life_modifier"):
+        value = effective.get(key)
+        if type(value) is int:
+            yield key, value
+        elif type(value) is str and value.isascii():
+            digits = value[1:] if value.startswith(("+", "-")) else value
+            if digits.isdecimal() and len(digits) <= 18:
+                yield key, int(value)
 
 
 def object_query_result(
@@ -151,15 +291,23 @@ def object_query_result(
     modified: bool | None = None,
     sacrifice_prohibited: bool = False,
     public_rules_names: tuple[str, ...] = (),
+    variant_setup=None,
+    planes=None,
 ) -> ObjectQueryResult:
     types, subtypes, supertypes = type_parts
+    kind = getattr(card, "object_kind", "token" if card.is_token else "card")
+    controller = _actual_controller(card, card.zone)
+    if variant_setup is not None and card.zone == "command" and kind == "card":
+        controller = variant_controller(variant_setup, card.object_id, planes=planes, expected_owner=card.owner)
     return ObjectQueryResult(
         object_id=str(card.object_id),
         logical_object_id=str(card.logical_object_id),
         ref=str(card.ref),
         printed_name=str(card.printed_name),
-        owner=str(card.owner),
-        controller=str(card.controller),
+        owner=(card.outside_owner(involved=card)
+               if card.zone == "outside" and kind == "card" and hasattr(card, "outside_owner")
+               else str(card.owner)),
+        controller=controller,
         zone=str(card.zone),
         types=tuple(sorted(str(value).casefold() for value in types)),
         subtypes=tuple(sorted(str(value).casefold() for value in subtypes)),
@@ -173,6 +321,23 @@ def object_query_result(
             str(value).casefold() for value in effective.get("keywords", ())
         ),
         counters=FrozenMap(card.counters),
+        # Use the effective programs after copy, losses and grants. Do not
+        # infer abilities from printed text or include live activation choices.
+        abilities=FrozenMap({
+            key: effective[key] for key in ("ability_fragments", "activated_abilities")
+            if key in effective
+        }) if known_to_actor is True and (
+            "ability_fragments" in effective or "activated_abilities" in effective
+        ) else None,
+        **(dict(_represented_stats(effective)) if known_to_actor is True else {}),
+        **{key: effective[key] for key in ("name", "mana_cost")
+           if known_to_actor is True and type(effective.get(key)) is str},
+        rules_text=(text if known_to_actor is True and type(text := effective.get(
+            "executable_oracle_text", effective.get("oracle_text")
+        )) is str else None),
+        color_indicator=(tuple(indicator) if known_to_actor is True
+                         and type(indicator := effective.get("color_indicator")) in (tuple, list)
+                         and all(type(term) is str for term in indicator) else None),
         mana_value=float(effective.get("mana_value") or 0),
         effective_power=exact_numeric_characteristic(
             card, effective, "power"
@@ -181,7 +346,8 @@ def object_query_result(
             card, effective, "toughness"
         ),
         token=bool(card.is_token),
-        physical_card=not card.is_token and getattr(card, "object_kind", "card") == "card",
+        object_kind=kind,
+        physical_card=not card.is_token and kind == "card",
         commander=bool(getattr(card,'is_commander',False)),
         tapped=bool(card.tapped),
         phased_out=bool(card.phased_out),
@@ -210,16 +376,139 @@ def object_query_result(
     )
 
 
+class ObjectDomain(Enum):
+    """The noun of a rules-text description, before characteristic filtering."""
+
+    UNQUALIFIED = "unqualified"
+    CARD = "card"
+    SPELL = "spell"
+    ABILITY = "ability"
+    SOURCE = "source"
+
+    @classmethod
+    def stack_categories(cls, *, includes_abilities: bool) -> tuple[str, ...]:
+        return (cls.SPELL.value, cls.ABILITY.value) if includes_abilities else (cls.SPELL.value,)
+
+
+def stack_domain(item: object) -> ObjectDomain | None:
+    from .model import StackItem
+
+    if isinstance(item, StackItem):
+        if item.kind in ("spell", "spell_copy"):
+            return ObjectDomain.SPELL
+        if item.kind in ("activated_ability", "triggered_ability"):
+            return ObjectDomain.ABILITY
+    return None
+
+
+def is_rules_object(value: object, *, stack: Iterable[object] = ()) -> bool:
+    """Use membership in the current stack, never equality with a stale item."""
+    from .model import CardInstance
+
+    if isinstance(value, CardInstance):
+        # Includes tokens, emblems, nontraditional cards and both copy kinds.
+        return True
+    return stack_domain(value) is not None and any(item is value for item in stack)
+
+
+@dataclass(frozen=True, slots=True)
+class ObjectDescription:
+    """CR 109.2 interpretation for object rows, separate from raw characteristic tests.
+
+    The caller supplies the visible rows and any captured source identity. Stacked
+    abilities have no card row and are classified by stack_domain directly.
+    """
+
+    query: ObjectQuerySpec
+    domain: ObjectDomain = ObjectDomain.UNQUALIFIED
+    source: ContinuousObjectIdentity | None = None
+
+    def __post_init__(self) -> None:
+        from .continuous_effect_model import ContinuousObjectIdentity
+
+        if not isinstance(self.query, ObjectQuerySpec) or not isinstance(self.domain, ObjectDomain):
+            raise ObjectQueryError("Expected a typed description and characteristic query")
+        if self.domain is ObjectDomain.ABILITY:
+            raise ObjectQueryError("Stacked abilities require stack items")
+        if self.domain is ObjectDomain.SOURCE:
+            if not isinstance(self.source, ContinuousObjectIdentity):
+                raise ObjectQueryError("A source requires a captured incarnation")
+        elif self.source is not None:
+            raise ObjectQueryError("Unexpected source identity")
+        spec = self.query
+        if self.domain is ObjectDomain.CARD and not spec.zones:
+            raise ObjectQueryError("A card description requires its stated zones")
+        if self.domain is ObjectDomain.SPELL:
+            if spec.zones and spec.zones != ("stack",):
+                raise ObjectQueryError("Spells exist only on the stack")
+            object.__setattr__(self, "query", replace(spec, zones=("stack",)))
+        elif self.domain is ObjectDomain.UNQUALIFIED and not spec.zones and (
+            spec.types_any or spec.types_all or spec.subtypes_any or spec.subtypes_all
+            or spec.excluded_types or spec.excluded_subtypes
+        ):
+            object.__setattr__(self, "query", replace(spec, zones=("battlefield",)))
+
+    @classmethod
+    def for_source(cls, query: ObjectQuerySpec, origin: object) -> ObjectDescription:
+        """Use event provenance, never a live card guessed from a display name."""
+        from .continuous_effect_model import ContinuousObjectIdentity
+        from .damage_source import DamageSourceSnapshot
+        from .mana_undo import ReversibleManaActivation
+        from .model import DelayedTrigger, StackItem
+
+        from .trigger_batches import TriggerOccurrence
+
+        from .triggered_mana import ManaProduction, _positive_production
+        if isinstance(origin, ManaProduction):
+            if origin.producer_identity is None or not _positive_production(origin.bundle):
+                raise ObjectQueryError("No represented producing incarnation")
+            oid, incarnation = origin.producer_identity
+        elif isinstance(origin, DamageSourceSnapshot):
+            oid, incarnation = origin.object_id, origin.logical_object_id
+        elif isinstance(origin, (ReversibleManaActivation, DelayedTrigger, TriggerOccurrence)):
+            oid, incarnation = origin.source_object_id, origin.source_logical_object_id
+        elif isinstance(origin, StackItem) and stack_domain(origin) is ObjectDomain.ABILITY:
+            oid = origin.source_object_id
+            incarnation = origin.context.get("source_logical_object_id")
+        else:
+            raise ObjectQueryError("Unsupported source origin")
+        if type(oid) is not str or not oid.strip() or type(incarnation) is not str or not incarnation.strip():
+            raise ObjectQueryError("Missing source incarnation")
+        return cls(query, ObjectDomain.SOURCE, ContinuousObjectIdentity(oid, incarnation))
+
+    @classmethod
+    def for_effect(cls, query: ObjectQuerySpec) -> ObjectDescription:
+        """CR 609.2. Other zones, including implicit ones, are supplied by the compiler."""
+        return cls(query if query.zones else replace(query, zones=("battlefield",)))
+
+    def admits(self, row: ObjectQueryResult) -> bool:
+        if not isinstance(row, ObjectQueryResult) or row.known_to_actor is not True:
+            return False
+        if self.domain is ObjectDomain.CARD:
+            return row.object_kind == "card" and row.physical_card and not row.token
+        if self.domain is ObjectDomain.SPELL:
+            return row.object_kind in ("card", "spell_copy", "card_copy") and not row.token
+        if self.source is not None:
+            return (row.object_id == self.source.object_id
+                    and row.logical_object_id == self.source.logical_object_id)
+        return True
+
+
 def object_matches_query(
     row: ObjectQueryResult,
-    spec: ObjectQuerySpec,
+    spec: ObjectQuerySpec | ObjectDescription,
 ) -> bool:
+    if isinstance(spec, ObjectDescription):
+        if not spec.admits(row):
+            return False
+        spec = spec.query
+    if spec.zones and row.zone not in spec.zones:
+        return False
     types = frozenset(row.types)
     subtypes = frozenset(row.subtypes)
     colors = frozenset(row.colors)
     return bool(
-        (not spec.zones or row.zone in spec.zones)
-        and (spec.owner is None or row.owner == spec.owner)
+        (spec.owner is None or row.owner == spec.owner)
         and (spec.controller is None or row.controller == spec.controller)
         and (not spec.controlled_by_nonowner or bool(row.owner and row.controller and row.owner != row.controller))
         and (spec.commander is None or row.commander is spec.commander)
@@ -486,9 +775,13 @@ def _query_numeric_creatures_native(rows, spec):
 
 def query_objects(
     rows: Iterable[ObjectQueryResult],
-    spec: ObjectQuerySpec,
+    spec: ObjectQuerySpec | ObjectDescription,
 ) -> tuple[ObjectQueryResult, ...]:
     """Filter immutable rules facts without applying target legality."""
+
+    if isinstance(spec, ObjectDescription):
+        rows = tuple(row for row in rows if spec.admits(row))
+        spec = spec.query
 
     if (_quorune_rules_native is not None and type(rows) in (list, tuple) and len(rows) >= 8
             and standard_object_matchers_active()):
@@ -543,6 +836,12 @@ def count_characteristic_matches(
 
 
 __all__ = [
+    "contextual_you",
+    "variant_controller",
+    "ObjectDescription",
+    "ObjectDomain",
+    "is_rules_object",
+    "stack_domain",
     "ObjectQueryError",
     "ObjectQueryResult",
     "ObjectQuerySpec",

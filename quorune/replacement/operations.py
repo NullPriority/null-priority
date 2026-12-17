@@ -450,9 +450,9 @@ class RedirectDamage:
                 "Damage redirection requires a player or permanent snapshot"
             )
         if self.maximum_damage is not None and (
-            type(self.maximum_damage) is not int or self.maximum_damage != 1 or target_kind != "permanent"
+            type(self.maximum_damage) is not int or self.maximum_damage <= 0 or target_kind != "permanent"
         ):
-            raise ReplacementOperationError("Finite redirection requires one damage and a permanent recipient")
+            raise ReplacementOperationError("Finite redirection requires positive damage and a permanent recipient")
         object_id = str(self.target_object_id or "") or None
         logical_id = str(self.target_logical_object_id or "") or None
         owner = str(self.target_owner or "") or None
@@ -480,7 +480,8 @@ class RedirectDamage:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            **({"maximum_damage": self.maximum_damage} if self.maximum_damage is not None else {}),
+            **({"maximum_damage" if self.maximum_damage == 1 else "maximum_damage_v2": self.maximum_damage}
+               if self.maximum_damage is not None else {}),
             **({'target_scope_facts':list(self.target_scope_facts)} if self.target_scope_facts else {}),
             **({'target_combat_partners':list(self.target_combat_partners)} if self.target_combat_partners else {}),
             **({'target_colors':list(self.target_colors)} if self.target_colors else {}),
@@ -1311,8 +1312,17 @@ def _redirect_damage_from_dict(
     operation: str,
 ) -> RedirectDamage:
     optional = {key: value[key] for key in (
-        'target_scope_facts', 'target_combat_partners', 'target_colors', 'target_supertypes', 'maximum_damage',
+        'target_scope_facts', 'target_combat_partners', 'target_colors', 'target_supertypes',
+        'maximum_damage', 'maximum_damage_v2',
     ) if key in value}
+    if "maximum_damage_v2" in optional:
+        if "maximum_damage" in optional:
+            raise ReplacementOperationError("Conflicting redirection limits")
+        optional["maximum_damage"] = _integer(
+            optional["maximum_damage_v2"], field="multi-point redirection", minimum=2,
+        )
+    elif "maximum_damage" in optional and optional["maximum_damage"] != 1:
+        raise ReplacementOperationError("Legacy redirection requires one damage")
     value={key:val for key,val in value.items() if key not in optional}
     _exact_fields(
         value,

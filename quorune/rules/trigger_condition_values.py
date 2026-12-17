@@ -53,10 +53,28 @@ def _extended_action_condition_actual(host,condition,*,source,context):
         except (TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
     from ..fixed_counter_movement_model import SOURCE_HAS_COUNTERS
-    from ..permanent_designations import INFINITY_SOURCE_FIELD, current_harnessed
+    from ..permanent_designations import (
+        INFINITY_SOURCE_FIELD, InfinityGrant, PermanentDesignationError, current_monstrosity_x,
+    )
+
+    if field == "source_monstrosity_x":
+        expected = condition.get("value")
+        if (set(condition) != {"field", "op", "value"}
+                or condition["op"] not in ("eq", "gte", "gt", "lte", "lt")
+                or type(expected) is not int or expected < 0):
+            raise GameRuleError("Monstrosity X requires an exact nonnegative comparison")
+        try:
+            return True, current_monstrosity_x(
+                source, context.get("source_logical_object_id", getattr(source, "logical_object_id", None))
+            )
+        except PermanentDesignationError as exc:
+            raise GameRuleError(str(exc)) from exc
 
     if field == INFINITY_SOURCE_FIELD:
-        return True, current_harnessed(source)
+        try:
+            return True, InfinityGrant.condition_holds(source, condition, context=context)
+        except PermanentDesignationError as exc:
+            raise GameRuleError(str(exc)) from exc
 
     if field == SOURCE_HAS_COUNTERS:
         from ..counter_snapshot import permanent_counter_total
@@ -212,12 +230,13 @@ def _source_attachment_condition_actual(
     source: CardInstance,
 ) -> str | None:
     if field == "source_attachment_target_ref":
-        attached = host.state.cards.get(source.attached_to or "")
-        return attached.ref if attached is not None else None
+        from ..attachments import current_attached_object_ref
+
+        return current_attached_object_ref(host.state.cards, source, players=host.state.players)
     if field == "source_attached_player":
         from ..attachments import current_attached_player_seat
 
-        return current_attached_player_seat(source, host.state.players)
+        return current_attached_player_seat(source, host.state.players, cards=host.state.cards)
     from ..scheduled_player import current_attachment_controller
 
     return current_attachment_controller(host, source, condition)

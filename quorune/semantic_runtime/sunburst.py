@@ -10,7 +10,8 @@ from ..replacement_effects import (
     ReplacementClass,
     ReplacementEffect,
 )
-from .component_registry import exact_fields
+from ..zone_trigger_events import ZoneTransitionKind
+from .component_registry import validate_handler_envelope
 from .context import SemanticNodeError
 from .zone_replacement_model import (
     ZoneChangeReplacementContext,
@@ -24,6 +25,22 @@ SUNBURST_LABEL = SUNBURST_MECHANIC_ID.title()
 SUNBURST_HANDLER_ID = "replacement.zone.sunburst.v1"
 SUNBURST_CREATURE_COUNTER = "+1/+1"
 SUNBURST_NONCREATURE_COUNTER = "charge"
+
+
+def spent_color_count(subject: ZoneChangeSubjectSnapshot) -> int:
+    """Use only the sealed cast receipt, including additional and alternative costs.
+
+    Casting normalizes repeated colors before publishing the stack item.
+    Uncast spell copies have no receipt. A countered spell does not resolve,
+    even when another effect redirects it to the battlefield.
+    """
+    if (
+        subject.origin != "stack"
+        or subject.destination != "battlefield"
+        or subject.transition_kind is not ZoneTransitionKind.ORDINARY
+    ):
+        return 0
+    return len(subject.mana_colors_spent)
 
 
 class SunburstError(ValueError):
@@ -68,20 +85,56 @@ class SunburstSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class SunburstValue:
+    """CR 702.44c as a quantity in Modular, independent of card type."""
+
+    @classmethod
+    def validate_entry_program(cls, program: Any) -> None:
+        """Keep Modular's variable entry paired with its own compiler template."""
+        template = program.provenance.get("template_id") == "modular-sunburst-entry-counter-v1"
+        variable = any(
+            handler.get("handler_id") == SUNBURST_HANDLER_ID
+            and handler.get("rule_id") == "702.44c"
+            for handler in program.handlers
+        )
+        if not (template or variable):
+            return
+        if (
+            not template
+            or tuple(program.handlers) != (cls().entry_handler_descriptor(),)
+            or (program.active_zone, program.event) != ("all", "zone.change")
+            or program.effects
+            or program.cost_schema is not None
+            or program.target_schema is not None
+            or program.event_condition is not None
+            or program.trigger_limit is not None
+        ):
+            raise SemanticNodeError("Modular Sunburst requires its single variable entry component")
+
+    def entry_handler_descriptor(self) -> dict[str, Any]:
+        return {
+            **SunburstSpec(SUNBURST_CREATURE_COUNTER).handler_descriptor(),
+            "rule_id": "702.44c",
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class SunburstNode:
     counter_name: str
     rule_id: str
 
     def __post_init__(self) -> None:
-        if self.counter_name not in {
+        if type(self.counter_name) is not str or self.counter_name not in {
             SUNBURST_CREATURE_COUNTER,
             SUNBURST_NONCREATURE_COUNTER,
         }:
             raise SemanticNodeError(
                 "Sunburst requires a typed +1/+1 or charge counter"
             )
-        if type(self.rule_id) is not str or not self.rule_id.strip():
-            raise SemanticNodeError("Sunburst requires rule identity")
+        if type(self.rule_id) is not str or self.rule_id not in ("702.44a", "702.44c"):
+            raise SemanticNodeError("Sunburst requires a known rule identity")
+        if self.rule_id == "702.44c" and self.counter_name != SUNBURST_CREATURE_COUNTER:
+            raise SemanticNodeError("Modular requires +1/+1 counters")
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,24 +159,27 @@ class SunburstEntryCounterHandler:
         "counter.producer.sunburst",
     )
 
+    def required_capabilities(self, descriptor: Mapping[str, Any]) -> tuple[str, ...]:
+        """Infer the minimum closure from the persisted component, even on replay."""
+        node = self.validate(descriptor)
+        if node.rule_id == "702.44c":
+            # Both forms place +1/+1 counters on creatures. The counter name
+            # alone cannot distinguish the variable from ordinary Sunburst.
+            return (
+                *self.capability_dependencies,
+                "counter.producer.modular",
+                "counter.placement.quantity_replacement",
+                "counter.producer.modular_sunburst",
+            )
+        return self.capability_dependencies
+
     def validate(self, descriptor: Mapping[str, Any]) -> SunburstNode:
-        exact_fields(
+        validate_handler_envelope(
+            self,
             descriptor,
-            {
-                "handler_id",
-                "schema_version",
-                "event",
-                "counter_name",
-                "rule_id",
-            },
-            field="Sunburst handler",
+            {"counter_name", "rule_id"},
+            require_integer_version=True,
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Sunburst handler identity changed")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError("Unsupported Sunburst schema version")
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError("Sunburst must handle zone changes")
         return SunburstNode(
             counter_name=descriptor["counter_name"],
             rule_id=descriptor["rule_id"],
@@ -145,11 +201,8 @@ class SunburstEntryCounterHandler:
         component_id: str,
     ) -> ReplacementEffect | None:
         node = self.validate(descriptor)
-        if (
-            subject.origin != "stack"
-            or subject.destination != "battlefield"
-            or not subject.mana_colors_spent
-        ):
+        amount = spent_color_count(subject)
+        if not amount:
             return None
         if subject.destination_controller is None:
             raise SemanticNodeError(
@@ -159,7 +212,6 @@ class SunburstEntryCounterHandler:
             raise SemanticNodeError(
                 "Sunburst requires stable component identity"
             )
-        amount = len(subject.mana_colors_spent)
         return ReplacementEffect(
             effect_id=f"{self.handler_id}:{subject.object_ref}:{component_id}",
             source_id=subject.object_ref,
@@ -196,4 +248,6 @@ __all__ = [
     "SunburstError",
     "SunburstNode",
     "SunburstSpec",
+    "SunburstValue",
+    "spent_color_count",
 ]

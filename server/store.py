@@ -1680,6 +1680,8 @@ class ServerStore(DeckLibraryStore):
                 (game_id, now, room_id),
             )
             connection.execute("DELETE FROM room_lobby_leases WHERE room_id = ?", (room_id,))
+            # Fail SQL constraints before publishing any new record.
+            save_record()
 
     def matches_frozen(self) -> bool:
         with self._connection() as connection:
@@ -1807,6 +1809,14 @@ class ServerStore(DeckLibraryStore):
             raise StoreForbidden(
                 "Only the room owner can control the game lifecycle"
             )
+
+    def game_absent(self, game_id: str) -> bool:
+        # A failed lookup must never be mistaken for a confirmed rollback.
+        try:
+            self.game_row(game_id)
+        except StoreNotFound:
+            return True
+        return False
 
     def game_row(self, game_id: str) -> dict[str, Any]:
         with self._connection() as connection:

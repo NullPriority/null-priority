@@ -2,13 +2,12 @@ from __future__ import annotations
 
 """Private ordered additions before one ordinary authoritative cast."""
 
-from ..effect_runtime.hand_inspection import validate_entry_hand_reveal
 from ..errors import GameRuleError
 from ..mana_payment_continuations import execute_mana_choice_capable_priority_action
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.casting.model import CastProposalRequest
 from ..rules.casting.proposal import _resolve_cast_source, _validate_offer_fingerprint, build_cast_offer
-from ..rules.casting.splice_costs import splice_source_identity
+from ..rules.casting.splice_costs import splice_source_identity, validate_splice_selection
 from ..rules.splice import SPLICE_SELECTION
 from .model import SelectionContinuation, SelectionContract, decode_selection_continuation
 
@@ -91,16 +90,8 @@ def _restore_splice_cast(host, decision):
     if (card is None or card.logical_object_id != draft["source_logical_id"]
         or card.zone != draft["zone"] or card.ref != selection.source_ref):
         raise GameRuleError("Splice spell changed during announcement")
-    if not isinstance(draft["selected"], list) or any(
-        not isinstance(row, dict) or row.get("player") != seat for row in draft["selected"]
-    ):
-        raise GameRuleError("Splice announcement lost its selected identities")
-    for row in draft["selected"]:
-        validate_entry_hand_reveal(host, row)
-    refs = tuple(row["ref"] for row in draft["selected"])
-    if len(set(refs)) != len(refs) or card.ref in refs:
-        raise GameRuleError("Splice requires distinct sources other than the casting card")
-    return seat, card, draft, refs
+    selected = validate_splice_selection(host, seat, card, draft["selected"])
+    return seat, card, draft, tuple(source.ref for source in selected)
 
 
 def complete_splice_cast(host, decision):

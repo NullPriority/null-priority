@@ -476,7 +476,9 @@ class AttachedFixedCharacteristicsHandler:
                 return ()
             node = replace(node, base_power=quantity, base_toughness=quantity, quantity=None)
         from ..protection_attachment_exceptions import bind_attached_protection_exceptions
-        node=bind_attached_protection_exceptions(node,context.source_logical_object_id)
+        node = bind_attached_protection_exceptions(
+            node, context.source_logical_object_id, context.attached_object.logical_object_id,
+        )
         node = replace(node, add_ability_fragments=_bind_granting_attachment(node.add_ability_fragments, context))
         common = {
             "source_id": context.source_object_id,

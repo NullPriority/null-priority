@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
+
+from ..team import TeamLedger
 
 from ..effect_contracts import effect_family_contract
 from ..errors import GameRuleError
@@ -15,6 +18,7 @@ from ..life_change import (
     summarize_life_change_batch,
 )
 from ..life_state import (
+    _current_life,
     LifeChange,
 )
 from ..player_result_events import dispatch_life_gain_records
@@ -56,6 +60,30 @@ class LifeEffectHost(LifeChangeHost, LifeReplacementHost, Protocol):
     ) -> LifeEffectCardRecord | None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class LifeTotalSnapshot:
+    """Original shared totals used to price and revalidate one instruction."""
+
+    ledger: TeamLedger
+    revision: int
+    sequence: int
+    totals: tuple[tuple[str, int], ...]
+
+    @classmethod
+    def read(cls, host: LifeEffectHost, participants=None) -> LifeTotalSnapshot:
+        state = host.state
+        try:
+            ledger = TeamLedger.read(state)
+            totals = tuple(
+                (seat, ledger.value(state, seat, "life"))
+                for seat in host.active_seats
+                if participants is None or seat in participants
+            )
+        except (KeyError, ValueError) as exc:
+            raise GameRuleError("Invalid shared life snapshot") from exc
+        return cls(ledger, state.revision, state.event_sequence, totals)
+
+
 def prepare_life_effect_changes(
     host: LifeEffectHost,
     changes: Sequence[LifeChange],
@@ -68,6 +96,12 @@ def prepare_life_effect_changes(
     source = effect.get("source")
     source_ref = str(source) if source is not None else None
     cause = str(effect.get("cause") or reason or "effect")
+    from ..rad_counter_model import RAD_EFFECT_FIELD, RADIATION_CAUSE
+    from ..rad_counters import RadiationOrigin
+
+    origin = None
+    if cause == RADIATION_CAUSE or RAD_EFFECT_FIELD in effect:
+        origin = RadiationOrigin.bind(host, effect, actor)
     if effect.get('cause') != 'cost':
         # A departed player cannot be affected; independent instructions still resolve.
         # Unknown players remain in the batch so the canonical validator rejects them.
@@ -101,6 +135,7 @@ def prepare_life_effect_changes(
             selections=selections,
             require_all_selections=False,
             batch_id=f"replacement:{event_prefix}",
+            radiation_origin=origin,
         )
     except LifeChangeError as exc:
         raise GameRuleError(str(exc)) from exc
@@ -121,6 +156,9 @@ def prepare_life_effect_changes(
 def commit_prepared_life_effect_changes(
     host: LifeEffectHost, prepared: PreparedLifeChangeBatch, *, radiation_counter_plan=None,
 ) -> PreparedLifeChangeBatch:
+    if isinstance(prepared, PreparedLifeChangeBatch) and prepared.plan.ledger.shared_life:
+        if collect_life_gain_permissions(host) != prepared.gain_permissions:
+            raise GameRuleError("Shared life permissions changed before commit")
     try:
         if radiation_counter_plan is None:
             commit_life_change_batch(host, prepared)
@@ -176,7 +214,7 @@ def _apply_artifact_life_batch(host, effect, *, actor, reason):
     host._log(actor, "effect.life", "The affected artifact controllers gained life.",
               {"requested_deltas": {change.player: change.amount for change in changes}, **result.to_dict()},
               importance=2, changed_players=list(result.changed_players))
-    return {change.player: host.state.players[change.player].life for change in changes}
+    return {change.player: _current_life(host, change.player) for change in changes}
 
 
 def _apply_selected_life(host, effect, *, actor, reason, field, source_ref=None):
@@ -201,7 +239,12 @@ def _apply_selected_life(host, effect, *, actor, reason, field, source_ref=None)
         {"players": list(players), "requested_delta": delta, **result.to_dict()},
         importance=1, changed_players=list(result.changed_players),
     )
-    return {player: host.state.players[player].life for player in players}
+    return {player: _current_life(host, player) for player in players}
+
+
+def _opponents(host: LifeEffectHost, actor: str, seats: Sequence[str]) -> tuple[str, ...]:
+    ledger = TeamLedger.read(host.state)
+    return tuple(seat for seat in seats if ledger.are_opponents(actor, seat))
 
 
 def _apply_life(
@@ -245,7 +288,9 @@ def _apply_life(
     if PUBLIC_LIFE_GAIN_FIELD in effect or "scope" in effect:
         try:validate_public_life_gain(effect,runtime=True)
         except (ValueError,TypeError) as exc:raise GameRuleError(str(exc)) from exc
-        players=[seat for seat in host.apnap_order() if effect['scope']=='all_active_players' or seat!=actor]
+        players = host.apnap_order()
+        if effect["scope"] == "controller_opponents":
+            players = list(_opponents(host, actor, players))
         selected={key:value for key,value in effect.items() if key not in {PUBLIC_LIFE_GAIN_FIELD,'scope'}}
         selected['players']=players
         # One public instruction enters the existing simultaneous batch. No
@@ -284,7 +329,7 @@ def _apply_life(
         importance=1,
         changed_players=list(result.changed_players),
     )
-    return host.state.players[seat].life
+    return _current_life(host, seat)
 
 
 def _apply_per_player_query_loss(host,effect,*,actor,reason):
@@ -367,7 +412,7 @@ def _apply_lose_life(
         importance=1,
         changed_players=list(result.changed_players),
     )
-    return host.state.players[seat].life
+    return _current_life(host, seat)
 
 
 def _apply_lose_life_each_opponent(
@@ -381,7 +426,7 @@ def _apply_lose_life_each_opponent(
     if isinstance(effect.get('amount'),Mapping) and effect['amount'].get('kind')=='bound_per_player_public_query_life_loss_amount':
         return _apply_per_player_query_loss(host,effect,actor=actor,reason=reason)
     amount = max(0, int(effect.get("amount", 0)))
-    opponents = tuple(seat for seat in host.active_seats if seat != actor)
+    opponents = _opponents(host, actor, host.active_seats)
     prepared = _commit(
         host,
         tuple(LifeChange(opponent, -amount) for opponent in opponents),
@@ -445,7 +490,7 @@ def _apply_lose_life_equal_mana_value(
         importance=1,
         changed_players=list(result.changed_players),
     )
-    return host.state.players[seat].life
+    return _current_life(host, seat)
 
 
 def _apply_drain_opponent(
@@ -458,7 +503,7 @@ def _apply_drain_opponent(
 ) -> int:
     target = str(effect["target"])
     amount = int(effect.get("amount", 1))
-    if target not in host.active_seats or target == actor:
+    if target not in _opponents(host, actor, host.active_seats):
         raise GameRuleError("Drain effect requires an active opponent")
     prepared = _commit(
         host,
@@ -498,7 +543,7 @@ def _apply_drain_each_opponent(
     reason: str,
 ) -> int:
     amount = int(effect.get("amount", 1))
-    opponents = tuple(seat for seat in host.active_seats if seat != actor)
+    opponents = _opponents(host, actor, host.active_seats)
     prepared = _commit(
         host,
         (

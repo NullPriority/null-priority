@@ -3,6 +3,7 @@ from __future__ import annotations
 """Canonical public source and recipient snapshots before damage replacement."""
 
 from typing import Any, Mapping
+from ..damage_recipient_types import damageable_types
 from ..damage_source import DamageSourceSnapshot,DamageError,represented_toxic_value
 from ..damage_values import DamageRecipientSnapshot
 from ..damage_scope_facts import current_damage_scope_facts,current_damage_combat_partners,canonical_damage_scope_facts
@@ -118,12 +119,14 @@ def source_snapshot(
     )
     if toxic_value != 0 and "toxic" not in keywords:
         keywords = tuple(sorted({*keywords, "toxic"}))
+    from ..ability_source_information import public_source_name
     from ..semantic_runtime.damage_permissions import source_has_unpreventable_damage
     from ..commander import physical_commander_damage_identities
     scope_facts = current_damage_scope_facts(host,source,data)
     if source_has_unpreventable_damage(host,data):
         scope_facts = canonical_damage_scope_facts((*scope_facts,UNPREVENTABLE_SOURCE_FACT))
     return DamageSourceSnapshot(
+        name=public_source_name(host.state, source, source.zone, data),
         had_plus_one_counter=_source_counter_presence(host, source, card_types) if combat else None,
         had_any_counter=_source_any_counter_presence(host, source, card_types) if combat else None,
         power_above_base=_source_power_above_base(host, source, card_types) if combat else None,
@@ -176,7 +179,7 @@ def recipient_snapshot(
     card_types, subtypes, supertypes = host._type_parts(
         str(data.get("type_line") or "")
     )
-    if not card_types.intersection({"battle", "creature", "planeswalker"}):
+    if not damageable_types(card_types):
         raise DamageError(
             f"Damage cannot be dealt to {card.ref}; it is not a Battle, "
             "creature, or planeswalker"

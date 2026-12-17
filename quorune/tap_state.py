@@ -259,6 +259,7 @@ def tap_declared_attackers(
             raise TapStateError("Effective attacker keywords are malformed")
         keywords = {keyword.casefold() for keyword in raw_keywords}
         prepared.append((card, VIGILANCE_KEYWORD not in keywords))
+    _tap_events_enabled(host)
 
     tapped_refs: list[str] = []
     for card, should_tap in prepared:
@@ -341,7 +342,7 @@ def _commit_permitted_untap(host, card, *, actor, reason):
 def untap_permanents_as_cost(host, cards, *, actor, reason):
     """Pay simultaneous untaps through the ordinary stun and event owners."""
     from .rules.untap_permissions import untap_is_permitted
-    from .trigger_processing import enqueue_trigger_batch
+    _tap_events_enabled(host)
 
     identities = {card.logical_object_id for card in cards}
     if len(identities) != len(cards) or any(
@@ -353,11 +354,7 @@ def untap_permanents_as_cost(host, cards, *, actor, reason):
     untapped = tuple(card for card in cards if _commit_permitted_untap(host, card, actor=actor, reason=reason))
     if untapped:
         synchronize_control_effects(host, reason="source tap state changed")
-        pending = []
-        for card in untapped:
-            dispatch_tap_state_occurrence(host, card, tapped=False, reason=reason, trigger_batch=pending)
-        if pending:
-            enqueue_trigger_batch(host, pending)
+        dispatch_tap_state_members(host, untapped, tapped=False, reason=reason)
 
 
 def set_permanent_tapped(
@@ -376,6 +373,11 @@ def set_permanent_tapped(
     activation_lock_source_id: str | None = None,
 ) -> str:
     """Commit one validated tap-state intent through authoritative state."""
+
+    if type(tapped) is not bool:
+        raise TapStateError("Requested tap state must be boolean")
+    if semantic_events and not revert:
+        _tap_events_enabled(host)
 
     if activation_lock_source_id is not None and (
         type(activation_lock_source_id) is not str or not activation_lock_source_id
@@ -413,6 +415,8 @@ def set_permanent_tapped(
         ContinuousObjectIdentity(card.object_id, card.logical_object_id)
         if untap_restraint is not None or activation_lock_source_id is not None else None
     )
+    if type(card.tapped) is not bool:
+        raise TapStateError("Permanent tap state must be boolean")
     previous_tapped = card.tapped
     if tapped:
         changed = not card.tapped
@@ -423,7 +427,10 @@ def set_permanent_tapped(
     elif untap_cost:
         from .rules.untap_permissions import untap_is_permitted
         if not untap_is_permitted(host,card):raise TapStateError('An absolute rule prohibits paying this untap cost')
-        changed=card.tapped;card.tapped=False
+        if not card.tapped:
+            raise TapStateError("Untap cost requires a tapped permanent")
+        # CR 118.11 and 122.1d: replacement pays the cost without a transition.
+        changed = _commit_permitted_untap(host, card, actor=actor, reason=reason)
     else:
         changed = untap_permanent(
             host,
@@ -431,7 +438,7 @@ def set_permanent_tapped(
             actor=actor,
             reason=reason,
         )
-    if changed and not revert and (tapped or untap_cost):
+    if changed and not revert and tapped:
         record_source_transition(host, card, previous_tapped=previous_tapped)
     if changed and not revert and semantic_events:
         synchronize_control_effects(host, reason="source tap state changed")
@@ -455,6 +462,29 @@ def set_permanent_tapped(
     return card.ref
 
 
+def _tap_events_enabled(host: TapStateHost) -> bool:
+    """Reject incompatible ledgers before mutating a tap instruction."""
+    version = getattr(host.state, "tap_state_event_version", None)
+    if version is None:
+        return False
+    if type(version) is not int or version != 1:
+        raise TapStateError("Unsupported tap-state occurrence version")
+    return True
+
+
+def _publish_tap_batch(
+    host: TapStateHost, pending: list[Any], tapped_contexts: list[dict[str, Any]],
+) -> None:
+    if tapped_contexts:
+        from .rules.grouped_tapped_merfolk import collect_grouped_tap_triggers
+
+        pending.extend(collect_grouped_tap_triggers(host, tapped_contexts))
+    if pending:
+        from .trigger_processing import enqueue_trigger_batch
+
+        enqueue_trigger_batch(host, pending)
+
+
 def dispatch_tap_state_occurrence(
     host: TapStateHost, card: Any, *, tapped: bool, reason: str,
     declared_attacker: bool = False, trigger_batch: list[Any] | None = None,
@@ -464,21 +494,19 @@ def dispatch_tap_state_occurrence(
     Entry state and rollback do not call this boundary. Coordinated groups
     commit every member before invoking it so discovery sees the whole event.
     """
+    enabled = _tap_events_enabled(host)
     from .soulbond_state import reconcile_soulbond_pairs
     reconcile_soulbond_pairs(host)
 
-    version = getattr(host.state, "tap_state_event_version", None)
-    if version is None:
-        return
-    if type(version) is not int or version != 1:
-        raise TapStateError("Unsupported tap-state occurrence version")
+    if not enabled:
+        return None
     context = tap_state_occurrence_context(
         host, card, reason=reason, declared_attacker=declared_attacker,
     )
     if tapped:
         from .rules.first_tap_untap import capture_first_tap
         context.update(capture_first_tap(host, card))
-    from .trigger_processing import collect_trigger_items, enqueue_trigger_batch
+    from .trigger_processing import collect_trigger_items
     pending = collect_trigger_items(
         host, "permanent.tap" if tapped else "permanent.untap", context,
         sources=sorted(host._semantic_event_sources(), key=lambda source: source.object_id),
@@ -486,12 +514,7 @@ def dispatch_tap_state_occurrence(
     if trigger_batch is not None:
         trigger_batch.extend(pending)
     else:
-        if tapped:
-            from .rules.grouped_tapped_merfolk import collect_grouped_tap_triggers
-
-            pending.extend(collect_grouped_tap_triggers(host, (context,)))
-        if pending:
-            enqueue_trigger_batch(host, pending)
+        _publish_tap_batch(host, pending, [context] if tapped else [])
     return context
 
 
@@ -544,29 +567,40 @@ def dispatch_tap_state_members(
     declared_attacker: bool = False,
 ) -> None:
     """Collect member and group triggers before the shared APNAP placement."""
+    # Validate the entire committed set before first-tap history or trigger
+    # discovery can observe a prefix. Callers supply only changed members.
+    members = tuple(cards)
+    if _tap_events_enabled(host):
+        if type(tapped) is not bool:
+            raise TapStateError("Committed tap direction must be boolean")
+        for member in members:
+            if (host.state.cards.get(member.object_id) is not member
+                    or member.zone != "battlefield" or member.phased_out
+                    or member.tapped is not tapped):
+                raise TapStateError("Tap occurrence requires a current committed permanent")
     pending: list[Any] = []
     contexts = []
-    for card in cards:
+    # A simultaneous instruction may name the same permanent through several
+    # selectors. Its state changes once. A later instruction has its own set.
+    seen: set[str] = set()
+    for card in members:
+        if card.object_id in seen:
+            continue
+        seen.add(card.object_id)
         context = dispatch_tap_state_occurrence(
             host, card, tapped=tapped, reason=reason, declared_attacker=declared_attacker,
             trigger_batch=pending,
         )
         if context is not None:
             contexts.append(context)
-    if tapped and contexts:
-        from .rules.grouped_tapped_merfolk import collect_grouped_tap_triggers
-
-        pending.extend(collect_grouped_tap_triggers(host, contexts))
-    if pending:
-        from .trigger_processing import enqueue_trigger_batch
-
-        enqueue_trigger_batch(host, pending)
+    _publish_tap_batch(host, pending, contexts if tapped else [])
 
 
 def untap_all_creatures(
     host: TapStateHost, *, actor: str, reason: str
 ) -> list[str]:
     """Commit the represented phased-in effective-creature untap set."""
+    _tap_events_enabled(host)
 
     changed: list[str] = []
     for seat in host.active_seats:
@@ -582,15 +616,10 @@ def untap_all_creatures(
             ):
                 changed.append(object_id)
     if changed:
-        pending: list[Any] = []
-        for object_id in changed:
-            dispatch_tap_state_occurrence(
-                host, host.state.cards[object_id], tapped=False,
-                reason=reason, trigger_batch=pending,
-            )
-        if pending:
-            from .trigger_processing import enqueue_trigger_batch
-            enqueue_trigger_batch(host, pending)
+        dispatch_tap_state_members(
+            host, (host.state.cards[object_id] for object_id in changed),
+            tapped=False, reason=reason,
+        )
         host._log(
             actor,
             "permanent.untap",

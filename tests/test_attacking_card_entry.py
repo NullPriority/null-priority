@@ -292,6 +292,10 @@ class AttackingCardEntryNativeTests(unittest.TestCase):
         self.assertEqual(["C"], observed)
         self.assertEqual("B", session.state.combat.attackers[captain.object_id])
         self.assertEqual("C", session.state.combat.attackers[soldier.object_id])
+        from quorune.combat_relationship_state import CombatCounts
+
+        self.assertEqual(("B",), session.state.combat.declared_player_attacks.players)
+        self.assertEqual((("B", 1), ("C", 1)), CombatCounts.live(session.state.combat).direct)
         self.assertTrue(session.state.cards[soldier.object_id].tapped)
         self.assertIsNone(self.resolve(session))
         self.assertTrue(all(session.state.players[seat].life == 40 for seat in "BCD"))

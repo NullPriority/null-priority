@@ -168,14 +168,9 @@ impl PreparedPriorityPass {
         let pass = transition.event.expect("a manual pass always has an event");
         let mut visibility: Vec<String> = field(checkpoint, "turn_order")?;
         visibility.extend(["arbiter".into(), "analyst".into(), "spectator".into()]);
-        let pass_event = GameEvent {
-            visibility,
-            ..events.base(
-                advance(starting_event_id, 2, "event_sequence")?,
-                PriorityPassEvent::CODE,
-                pass.summary(),
-            )
-        };
+        let pass_event = public_pass_event(
+            &response_event, advance(starting_event_id, 2, "event_sequence")?, visibility, pass,
+        );
 
         let players: BTreeMap<String, &RawValue> = checkpoint
             .state_member("players")
@@ -245,6 +240,27 @@ impl PreparedPriorityPass {
             event_ids: (self.starting_event_id + 1..=final_event_id).collect(),
             replayed: false,
         })
+    }
+}
+
+pub(crate) fn public_pass_event(
+    context: &GameEvent,
+    id: u64,
+    visibility: Vec<String>,
+    pass: PriorityPassEvent,
+) -> GameEvent {
+    let events = EventContext {
+        revision: context.revision,
+        turn: context.turn,
+        active_player: context.active_player.clone(),
+        phase: context.phase.clone(),
+        step: context.step.clone(),
+        actor: &pass.seat,
+    };
+    GameEvent {
+        visibility,
+        importance: i64::from(pass.importance()),
+        ..events.base(id, PriorityPassEvent::CODE, pass.summary())
     }
 }
 

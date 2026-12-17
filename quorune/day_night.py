@@ -109,6 +109,8 @@ def _commit_designation(
     if previous not in {None, "day", "night"}:
         raise DayNightError("Current day/night designation is invalid")
     host.state.day_night = designation
+    from .characteristic_read_frames import invalidate_characteristic_reads
+    invalidate_characteristic_reads(host)
     host._log(
         None,
         "game.day_night",
@@ -168,17 +170,56 @@ def synchronize_day_night(
         if designation == "day"
         else DayNightBoundMode.NIGHTBOUND
     )
-    mismatched = [
-        card for card, mode in bounds if mode is not expected_mode
-    ]
-    transformed = commit_transform_batch(
-        host,
-        mismatched,
-        reason=reason,
-        day_night_instruction=True,
-        trigger_batch=trigger_batch,
-    )
-    return designation, tuple(result.card_ref for result in transformed)
+    # Changing a face can grant another permanent a bound ability. Re-read
+    # after each simultaneous wave, before returning to the resolving effect.
+    changed = []
+    while True:
+        mismatched = [card for card, mode in bounds if mode is not expected_mode]
+        if not mismatched:
+            break
+        transformed = commit_transform_batch(
+            host, mismatched, reason=reason, day_night_instruction=True,
+            trigger_batch=trigger_batch,
+        )
+        if not transformed:  # All remaining candidates are prohibited.
+            break
+        changed.extend(result.card_ref for result in transformed)
+        bounds, _ = _bound_permanents(host)
+    return designation, tuple(changed)
+
+
+def _designation_after_casts(
+    current: str,
+    *,
+    previous_active_player: str,
+    previous_active_players: tuple[str, ...] | None,
+    cast_counts: Mapping[str, int],
+) -> str:
+    """CR 732.2a–b use the highest individual active count, never a team sum."""
+    # A legacy single-player turn has only its scalar journal entry. Do
+    # not reconstruct a team from surviving players or today's alliances.
+    players = previous_active_players
+    if players is None:
+        players = (previous_active_player,)
+    if (
+        type(players) is not tuple
+        or not players
+        or any(type(seat) is not str or not seat.strip() for seat in players)
+        or len(set(players)) != len(players)
+        or previous_active_player not in players
+    ):
+        raise DayNightError("Invalid previous active player snapshot")
+    if any(
+        type(seat) is not str or not seat.strip() or type(count) is not int or count < 0
+        for seat, count in cast_counts.items()
+    ):
+        raise DayNightError("Invalid previous spell counts")
+    maximum = max(cast_counts.get(seat, 0) for seat in players)
+    if current == "day" and maximum == 0:
+        return "night"
+    if current == "night" and maximum >= 2:
+        return "day"
+    return current
 
 
 def apply_untap_day_night_transition(
@@ -196,28 +237,46 @@ def apply_untap_day_night_transition(
         return synchronize_day_night(
             host, reason="day/night untap synchronization", trigger_batch=trigger_batch,
         )
+    history = host.state.turn_history
     counts = previous_turn_spell_cast_counts(
-        host.state.turn_history,
+        history,
         current_turn_sequence=host.state.turn_sequence,
     )
-    previous_active = (
-        host.state.turn_history.previous_active_player
-        if host.state.turn_history is not None
-        else None
-    )
     previous = host.state.day_night
-    target = previous
-    if counts is not None and previous_active is not None:
-        active_count = counts.get(previous_active, 0)
-        if target == "day" and active_count == 0:
-            target = "night"
-        elif target == "night" and active_count >= 2:
-            target = "day"
-    if target is not None:
+    if counts is not None:
+        team = getattr(history, "previous_active_players", None)
+        # Fixed sides survive rollover through config and the per-seat
+        # journal. A departed ally's casts still count. Ordinary alliances
+        # alone do not imply shared turns.
+        from .team import TeamLedger
+
+        try:
+            ledger = TeamLedger.read(host.state)
+            if ledger.pairs or ledger.archenemy is not None:
+                side = ledger.your_team(history.previous_active_player, tuple(host.state.players))
+                if team is not None and (
+                    type(team) is not tuple or len(team) != len(side)
+                    or any(type(seat) is not str for seat in team)
+                    or set(team) != set(side)
+                ):
+                    raise DayNightError("Previous active team conflicts with fixed turn team")
+                team = side
+        except ValueError as error:
+            raise DayNightError(str(error)) from error
+        target = _designation_after_casts(
+            previous,
+            previous_active_player=history.previous_active_player,
+            previous_active_players=team,
+            cast_counts=counts,
+        )
         _commit_designation(
             host,
             target,
-            reason="previous active player's spell count at untap",
+            reason=(
+                "previous active team's spell counts at untap"
+                if team is not None and len(team) > 1
+                else "previous active player's spell count at untap"
+            ),
         )
     result = synchronize_day_night(
         host,

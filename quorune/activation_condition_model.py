@@ -501,12 +501,11 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
                 fact=FixedPublicStateFact.CURRENT_COMBAT, schema_version=4,
             ),
         ),))
-    if normalized == "during combat after blockers are declared":
-        from .continuous_conditions import block_declaration_timing_condition
+    from .rules.combat_window import combat_condition
 
+    if (window := combat_condition(normalized)) is not None:
         return ActivationRestrictionSpec(conditions=(ActivationCondition(
-            ActivationConditionKind.FIXED_PUBLIC_STATE,
-            public_state=block_declaration_timing_condition(declare_blockers_only=False),
+            ActivationConditionKind.FIXED_PUBLIC_STATE, public_state=window,
         ),))
     fixed = {
         "once": ActivationRestrictionSpec(activation_limit=ActivationLimit.ONCE_PER_OBJECT),

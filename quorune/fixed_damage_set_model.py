@@ -5,6 +5,7 @@ from enum import Enum
 import hashlib
 from typing import Any, ClassVar, Mapping
 
+from .damage_recipient_types import guarantees_damageable
 from .affected_permanents import AffectedPermanentSetSpec, PermanentControllerRelation
 from .object_predicate import ObjectQueryError, ObjectQuerySpec
 from .util import stable_json
@@ -19,7 +20,6 @@ class PlayerDamageRelation(str, Enum):
     OPPONENTS = "opponents"
 
 
-_DAMAGEABLE_TYPES = frozenset({"battle", "creature", "planeswalker"})
 _PLAYER_GROUP_FIELDS = frozenset({"kind", "relation"})
 _LEGACY_PERMANENT_GROUP_FIELDS = frozenset(
     {"kind", "controller_relation", "target_controller", "query"}
@@ -100,13 +100,9 @@ class PermanentDamageGroup:
             not self.exclude_source or self.query != ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
         ):
             raise FixedDamageSetError("Actor-controlled damage requires the exact other-creature group")
-        represented_by_all = bool(
-            set(self.query.types_all).intersection(_DAMAGEABLE_TYPES)
-        )
-        represented_by_any = bool(self.query.types_any) and set(
-            self.query.types_any
-        ).issubset(_DAMAGEABLE_TYPES)
-        if not represented_by_all and not represented_by_any:
+        if not guarantees_damageable(
+            types_all=self.query.types_all, types_any=self.query.types_any
+        ):
             raise FixedDamageSetError(
                 "Fixed permanent damage queries must select only damageable types"
             )

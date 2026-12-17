@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""One ordinary Conspire instance and its two paid object incarnations."""
+"""Conspire declarations and disjoint payments in declaration order."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -58,3 +58,75 @@ class FixedConspireSpec:
 
     def payment_fact(self, objects):
         return validate_conspire_fact({**self.to_dict(), 'objects': list(objects)})
+
+
+@dataclass(frozen=True, slots=True)
+class _PaidPair:
+    """Detached identities used by the ledger. Mutable wire rows never back its indexes."""
+    instance_id: str
+    objects: tuple[tuple[str, str], ...]
+
+    @classmethod
+    def from_wire(cls, raw) -> _PaidPair:
+        fact = validate_conspire_fact(raw)
+        return cls(fact['instance_id'], tuple(
+            (row['ref'], row['logical_object_id']) for row in fact['objects']))
+
+    def to_wire(self) -> dict:
+        return {'schema_version': 1, 'instance_id': self.instance_id,
+            'objects': [{'ref': ref, 'logical_object_id': identity} for ref, identity in self.objects]}
+
+
+@dataclass(frozen=True, slots=True)
+class ConspireLedger:
+    """Shared accumulation for option generation, commitment and trigger verification."""
+    _pairs: tuple[_PaidPair, ...] = ()
+
+    @property
+    def facts(self) -> tuple[dict, ...]:
+        return tuple(pair.to_wire() for pair in self._pairs)
+
+    @property
+    def refs(self) -> frozenset[str]:
+        return frozenset(ref for pair in self._pairs for ref, _ in pair.objects)
+
+    def extend(self, fact: dict) -> ConspireLedger | None:
+        """Validate on every ingress, including option assembly outside wire decoding."""
+        pair = _PaidPair.from_wire(fact)
+        if any(previous.instance_id == pair.instance_id for previous in self._pairs):
+            raise ValueError('Duplicate Conspire payment')
+        identities = {identity for previous in self._pairs for _, identity in previous.objects}
+        refs = self.refs
+        if any(ref in refs or identity in identities for ref, identity in pair.objects):
+            return None
+        return ConspireLedger((*self._pairs, pair))
+
+    @classmethod
+    def from_wire(cls, raw) -> ConspireLedger:
+        if isinstance(raw, Mapping):
+            raw = (raw,)
+        elif not isinstance(raw, (list, tuple)) or len(raw) < 2:
+            raise ValueError('Malformed Conspire payments')
+        ledger = cls()
+        for row in raw:
+            updated = ledger.extend(row)
+            if updated is None:
+                raise ValueError('Conspire cannot reuse a creature')
+            ledger = updated
+        return ledger
+
+    def to_wire(self):
+        # Preserve the original singleton wire shape for saved casts.
+        if not self._pairs:
+            raise ValueError('An unpaid spell must omit the Conspire field')
+        return self._pairs[0].to_wire() if len(self._pairs) == 1 else list(self.facts)
+
+
+def bind_conspire_payments(specs: tuple[FixedConspireSpec, ...], raw) -> tuple[tuple[FixedConspireSpec, dict], ...]:
+    facts = ConspireLedger.from_wire(raw).facts
+    selected = {fact['instance_id'] for fact in facts}
+    paid = tuple(spec for spec in specs if spec.instance_id in selected)
+    if (len({spec.instance_id for spec in specs}) != len(specs)
+            or [spec.instance_id for spec in paid] != [fact['instance_id'] for fact in facts]):
+        raise ValueError('Conspire source contract changed')
+    return tuple(zip(paid, facts, strict=True))

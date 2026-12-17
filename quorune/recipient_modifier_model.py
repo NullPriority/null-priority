@@ -95,6 +95,8 @@ def same_name_objects(values):
     """Read current incarnations and the public rules names of controlled creatures."""
     from .continuous_effect_model import ContinuousObjectIdentity
 
+    from .carddb_characteristics import _rules_name_keys
+
     if not isinstance(values, (list, tuple)):
         raise ValueError("Same-name quantity requires a sealed object array")
     members = {}
@@ -110,5 +112,5 @@ def same_name_objects(values):
         if identity.object_id in physical_ids:
             raise ValueError("Same-name quantity cannot repeat an original physical object")
         physical_ids.add(identity.object_id)
-        members[identity] = frozenset(names)
+        members[identity] = frozenset(_rules_name_keys(tuple(names)))
     return members

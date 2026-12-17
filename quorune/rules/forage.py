@@ -3,6 +3,10 @@ from __future__ import annotations
 """Closed activation payment for one Forage resource choice."""
 
 from dataclasses import dataclass
+import re
+
+from ..util import mana_cost_to_vector
+from .forage_mana import has_forage_mana_choice as has_forage_cost
 
 from ..additional_cost_vocabulary import EXILE_ONE_FROM_GRAVEYARD_COST, SACRIFICE_ONE_COST
 from ..errors import GameRuleError
@@ -23,20 +27,32 @@ _GRAVEYARD_PAYMENT = FixedZoneChangeAdditionalCost(
 )
 
 
-def has_forage_cost(ability):
-    return any(choice.kind == FORAGE_COST_KIND for choice in ability.choices)
-
-
 def validate_forage_activation(ability):
     from .forage_mana import forage_mana_text
 
-    mana = ability.mana_ability and ability.tap_source and not any(ability.mana.values()) and forage_mana_text(
-        ability.cost_text, ability.effect_text)
+    mana = forage_mana_text(ability.cost_text, ability.effect_text)
+    if mana:
+        if any(ability.mana.values()):
+            raise ValueError("Tap and forage cannot include a mana price")
+    else:
+        price, separator, action = ability.cost_text.strip().partition(",")
+        if not separator or action.strip().casefold() != "forage" or not re.fullmatch(
+            r"(?:\{[0-9]+\}|\{[WUBRGC]\})+", price, re.I,
+        ):
+            raise ValueError("Expected a fixed mana price followed by Forage")
+        fixed, complex_symbols = mana_cost_to_vector(price)
+        if complex_symbols or {**dict.fromkeys(fixed, 0), **ability.mana} != fixed:
+            raise ValueError("Forage mana requirements disagree with the printed price")
     if (
         len(ability.choices) != 1 or ability.choices[0].kind != FORAGE_COST_KIND
         or ability.zones != ("battlefield",) or ability.mana_ability != mana
         or ability.tap_source != mana or ability.untap_source or ability.sacrifice_source
         or ability.exile_source or ability.discard_source or ability.life_payment or ability.energy_payment
+        or ability.random_discard_payment or ability.discard_hand or ability.mill_library_cost
+        or ability.exile_library_top or ability.exert_source or ability.source_library_bottom
+        or ability.source_hand_return or ability.source_counter_placement_cost is not None
+        or ability.granting_attachment_payment is not None or ability.variable_colored_reveal_price is not None
+        or ability.loyalty_x or ability.crew_threshold is not None or ability.saddle_threshold is not None
         or ability.mana_cost_options or ability.complex_symbols or ability.uncompiled_costs
         or ability.announced_x_symbols is not None or ability.loyalty_delta is not None
         or ability.source_counter_removal_cost is not None or ability.waterbend is not None
@@ -73,7 +89,7 @@ def forage_choice_schema(host, actor):
         "type": "array",
         "label": labels[counts[0]] if len(counts) == 1 else "Forage by sacrificing one Food or exiling three cards from your graveyard",
         "legal_refs": [ref for _cost, refs in branches for ref in refs],
-        "minimum": min(counts), "maximum": max(counts), "allowed_counts": counts,
+        "minimum": min(counts), "maximum": max(counts), "allowed_counts": counts, "distinct": True,
     }}
 
 

@@ -4,17 +4,22 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+import re
 
 from .replacement.immutable import FrozenMap
-from .spell_text_variants import validated_variant_mana, spell_body_fingerprint
+from .spell_text_variants import SpellTextVariantKind, validated_variant_mana, spell_body_fingerprint
 
 
-OVERLOAD_CAPABILITY = 'casting.alternative_cost.overload_fixed_mana'
-OVERLOAD_FIELD = 'overload'
-OVERLOAD_BOUNDARY = 'fixed_overload_cast_variant'
-OVERLOAD_NORMAL = 'overload_body_normal'
-OVERLOAD_PAID = 'overload_body_paid'
-_MANA_KEYS = frozenset({'GENERIC', 'W', 'U', 'B', 'R', 'G', 'C'})
+OVERLOAD_CAPABILITY = SpellTextVariantKind.OVERLOAD.capability
+OVERLOAD_FIELD = SpellTextVariantKind.OVERLOAD.value
+OVERLOAD_BOUNDARY = SpellTextVariantKind.OVERLOAD.boundary
+OVERLOAD_NORMAL = SpellTextVariantKind.OVERLOAD.normal_role
+OVERLOAD_PAID = SpellTextVariantKind.OVERLOAD.paid_role
+
+
+def overloaded_rules_text(rules_text: str) -> str:
+    """CR 702.96a,c / 612.1. Input is rules text without reminder text."""
+    return re.sub(r'\btarget\b', 'each', rules_text, flags=re.IGNORECASE)
 
 
 def overload_body_fingerprint(effects, target_schema):

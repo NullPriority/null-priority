@@ -10,7 +10,7 @@ from ..replacement import ReplacementChoiceRequired
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.fixed_opponent_land_search import FIELD, opponent_land_search_effect, opponent_land_search_program_dependencies
 from ..rules.library_search_rules import (
-    controlled_own_library_search, library_search_constraint, library_search_object_ids,
+    library_search_constraint,
 )
 from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..rules.opponent_library_search import (
@@ -97,12 +97,21 @@ def coordinated_controller_search_scope(host, context):
         return
     _search_window(host, context.effect, player)
     state = context.item.context[_STATE]
-    if state[_CONTROLLER_SEARCH_COMMITTED]:
+    with grouped_search_scope(host, player, state, _CONTROLLER_SEARCH_COMMITTED):
+        yield
+
+
+@contextmanager
+def grouped_search_scope(host, player, state, key):
+    """Commit the search occurrence only after the find survives replacement choices."""
+    if type(state.get(key)) is not bool:
+        raise GameRuleError("The original search occurrence is missing")
+    if state[key]:
         yield
         return
     with own_library_search_scope(host, searcher=player, owner=player):
         yield
-        state[_CONTROLLER_SEARCH_COMMITTED] = True
+        state[key] = True
 
 
 def _accepted(state):
@@ -143,12 +152,9 @@ def _record_controller_view(host, item, state):
     constraint = library_search_constraint(host, item.controller)
     state["controller_searched"] = not constraint.prohibited
     if not constraint.prohibited:
-        if constraint.top_count is not None:
-            ids = library_search_object_ids(host, item.controller, "library")
-            state["controller_view"] = [
-                LibrarySelectionObjectIdentity(card.object_id, card.logical_object_id, card.ref).to_dict()
-                for object_id in ids if (card := host.state.cards.get(object_id)) is not None
-            ]
+        from .searching import SearchWindow
+
+        state["controller_view"] = SearchWindow.capture(host, item.controller, item.controller).identities()
         if item.controller not in state["searchers"]:
             state["searchers"].append(item.controller)
 
@@ -158,22 +164,19 @@ def _search_window(host, effect, player):
     item = _require_item(host)
     state = item.context.get(_STATE, {})
     phase = state.get("phase")
-    if role == "opponent" and phase == "opponent_search":
-        accepted = _accepted(state)
-        index = len(state["finds"])
-        expected = accepted[index] if index < len(accepted) else None
-    else:
-        expected = item.controller if role == "controller" and phase in {"offers", "bonus"} else None
     descriptor = {key: value for key, value in effect.items() if key not in {"_search_completion", _REPLACEMENTS}}
-    if player != expected or thaw_value(descriptor) != _land_search_effect(player, role):
-        raise GameRuleError("The private land search changed its original stage or player")
-    if role != "controller" or state["controller_view"] is None:
+    if role == "opponent":
+        if not opponent_inspection_seats(item, player, descriptor):
+            raise GameRuleError("The simultaneous land search lost its original participants")
         return None
-    identities = tuple(LibrarySelectionObjectIdentity.from_dict(row) for row in state["controller_view"])
-    return frozenset(identity.ref for identity in identities
-                     if (card := host.state.cards.get(identity.object_id)) is not None
-                     and card.zone == "library" and card.owner == player and card.ref == identity.ref
-                     and card.logical_object_id == identity.logical_object_id)
+    if (role != "controller" or phase not in {"offers", "bonus"} or player != item.controller
+            or thaw_value(descriptor) != _land_search_effect(player, role)):
+        raise GameRuleError("The private land search changed its original stage or player")
+    if state["controller_view"] is None:
+        return None
+    from .searching import SearchWindow
+
+    return SearchWindow.remaining_refs(host, player, state["controller_view"])
 
 
 def filter_coordinated_search_rows(host, player, effect, options):
@@ -183,32 +186,34 @@ def filter_coordinated_search_rows(host, player, effect, options):
     return options if eligible is None else [option for option in options if option["id"] in eligible]
 
 
-def _matching_search_controller(host, item, player, controller):
-    control = controlled_own_library_search(host, item, player, ("library",))
-    return control is not None and control.controller is not None and control.controller.controller == controller
+def opponent_inspection_seats(item, actor, effect):
+    state = item.context.get(_STATE)
+    if not state or state["phase"] != "opponent_search" or thaw_value(effect) != _land_search_effect(actor, "opponent"):
+        return ()
+    seats = _accepted(state)
+    index = len(state["finds"])
+    return tuple(seats) if index < len(seats) and seats[index] == actor else ()
+
+
+def opponent_inspection_payload(host, item, actor, effect):
+    if effect.get(SEARCH_ROLE) != "opponent":
+        return {}
+    from .targeted_search_round import capture_search_windows, inspection_payload
+
+    _require_state(host, item, "opponent_search")
+    seats = opponent_inspection_seats(item, actor, effect)
+    if not seats:
+        raise GameRuleError("The simultaneous land search lost its original participants")
+    windows = capture_search_windows(host, seats)
+    if len(windows) != len(seats):
+        raise GameRuleError("An accepted simultaneous search became prohibited")
+    return inspection_payload(host, item, windows)
 
 
 def coordinated_search_private_view(host, item, seat, effect, view):
-    if SEARCH_ROLE not in effect:
+    if SEARCH_ROLE not in effect or "search_window" not in view:
         return view
-    if "search_window" in view:
-        view = {**view, "search_window": filter_coordinated_search_rows(host, seat, effect, view["search_window"])}
-    if effect[SEARCH_ROLE] != "opponent":
-        return view
-    state = _require_state(host, item, "opponent_search")
-    control = controlled_own_library_search(host, item, seat, ("library",))
-    if control is None or control.controller is None:
-        return view
-    seats = [player for player in _accepted(state) if _matching_search_controller(host, item, player, control.controller.controller)]
-    if len(seats) < 2:
-        return view
-    return {**view, "parallel_search_views": {
-        player: [
-            {"id": card.ref, "name": card.printed_name}
-            for object_id in library_search_object_ids(host, player, "library")
-            if (card := host.state.cards.get(object_id)) is not None
-        ] for player in seats
-    }}
+    return {**view, "search_window": filter_coordinated_search_rows(host, seat, effect, view["search_window"])}
 
 
 def _offer_next(host, item, state, resume):
@@ -309,6 +314,9 @@ def complete_staged_opponent_find(host, decision, context, refs, zones):
     from .controlled_search import controlled_find_recipients
 
     _search_window(host, context.effect, context.seat)
+    from .targeted_search_round import validate_inspection
+
+    validate_inspection(decision, opponent_inspection_payload(host, context.item, context.seat, context.effect))
     recipients = controlled_find_recipients(
         host, decision, item=context.item, actor=context.seat, zones=zones, refs=refs,
     )

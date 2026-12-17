@@ -19,9 +19,10 @@ class ThirdQuantitySpec:
                 or type(self.rounding) is not str or self.rounding not in {'up','down'}):
             raise ValueError('Third quantity requires version one, divisor three and explicit rounding')
 
-    def amount(self,value):
-        if type(value) is not int:raise ValueError('Third quantity requires an integer domain')
-        return (max(0,value)+(2 if self.rounding=='up' else 0))//3
+    def amount(self, value: int) -> int:
+        from .rules.game_numbers import ordinary_fraction
+
+        return ordinary_fraction(value, self.divisor, self.rounding)
 
     def to_dict(self):
         return {'kind':THIRD_QUANTITY_KIND,'schema_version':1,'divisor':3,'rounding':self.rounding}

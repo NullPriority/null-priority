@@ -222,7 +222,7 @@ pub(crate) fn stage_turn_command(
         .and_then(|config| config.trace_level)
         .unwrap_or(TraceLevel::Standard);
     let mut event_suffix = Vec::new();
-    for event in pass.events.iter().chain(&events) {
+    for event in pass.round_events(round).chain(&events) {
         if let Some(row) = event.trace_row(trace) {
             append_jsonl(&mut event_suffix, &row)?;
         }
@@ -247,8 +247,7 @@ pub(crate) fn stage_turn_command(
             event_suffix,
             opportunity_suffix,
             live_events: pass
-                .events
-                .iter()
+                .round_events(round)
                 .chain(&events)
                 .map(ObservationEvent::from)
                 .collect(),

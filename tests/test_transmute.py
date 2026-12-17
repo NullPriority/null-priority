@@ -39,12 +39,103 @@ class TransmuteCompilerTests(unittest.TestCase):
         self.assertEqual((TRANSMUTE_CAPABILITY,),transmute_node_capabilities(effects=node.effects,
             target_schema=None,mechanic_ids=('transmute',)))
         program=SimpleNamespace(event='activate',active_zone='hand',effects=node.effects,target_schema=None,
+            cost_schema=node.cost,
             coverage=('generated_oracle_ir','runtime_static_handler','transmute'),
             capability_dependencies=node.capability_dependencies,handlers=node.handlers)
         self.assertTrue(is_closed_transmute_program(program))
         for field,value in (('discard_source',False),('sorcery_speed',False),('tap_source',True),('zones',['battlefield'])):
             handlers=json.loads(json.dumps(node.handlers));handlers[0]['ability'][field]=value
             self.assertFalse(is_closed_transmute_program(SimpleNamespace(**{**vars(program),'handlers':handlers})),field)
+
+    def test_transmute_price_and_search_must_match_the_printed_catalog(self):
+        from quorune.transmute import capture_transmute_discard
+
+        node = self.compile().faces[0].nodes[0]
+        program = dict(
+            event='activate', active_zone='hand', effects=node.effects,
+            target_schema=None, coverage=('transmute',), cost_schema=node.cost,
+            capability_dependencies=node.capability_dependencies, handlers=node.handlers,
+        )
+        self.assertTrue(is_closed_transmute_program(SimpleNamespace(**program)))
+        self.assertEqual((TRANSMUTE_CAPABILITY,), transmute_node_capabilities(
+            effects=node.effects, target_schema=None, mechanic_ids=('transmute',), cost_schema=node.cost,
+        ))
+        bad_version = {**node.handlers[0], 'schema_version': True}
+        self.assertFalse(is_closed_transmute_program(
+            SimpleNamespace(**{**program, 'handlers': (bad_version,)})
+        ))
+        source = SimpleNamespace(zone='hand')
+        for field, value in (
+            ('reveal', 1), ('shuffle_after', 1.0), ('shuffle_after', False),
+            ('count', {'minimum': True, 'maximum': 1}),
+            ('count', {'minimum': 1, 'maximum': 1.0}),
+            ('selector', {'mana_value': {'equal': 0}}),
+        ):
+            with self.subTest(field=field, value=value):
+                effects = ({**node.effects[0], field: value},)
+                self.assertEqual((), transmute_node_capabilities(
+                    effects=effects, target_schema=None, mechanic_ids=('transmute',),
+                ))
+                changed = SimpleNamespace(**{**program, 'effects': effects})
+                self.assertFalse(is_closed_transmute_program(changed))
+                with self.assertRaisesRegex(ValueError, 'Transmute requires'):
+                    capture_transmute_discard(None, changed, source)
+        undeclared = SimpleNamespace(**{
+            **program, 'coverage': (), 'capability_dependencies': (),
+            'effects': ({**node.effects[0], 'reveal': 1},),
+        })
+        with self.assertRaisesRegex(ValueError, 'Transmute requires'):
+            capture_transmute_discard(None, undeclared, source)
+        unrelated = SimpleNamespace(effects=({'op': 'draw', 'count': 1},))
+        self.assertEqual({}, capture_transmute_discard(None, unrelated, source))
+
+        for field, value in (
+            ('mana', {**node.cost['mana'], 'U': 1}),
+            ('cost_text', '{1}{U}'), ('oracle_line', 'Transmute {B}'),
+            ('effect_text', 'Draw a card.'), ('builtin_semantic_key', 'other'),
+        ):
+            with self.subTest(field=field, value=value):
+                handlers = json.loads(json.dumps(node.handlers))
+                handlers[0]['ability'][field] = value
+                self.assertFalse(is_closed_transmute_program(
+                    SimpleNamespace(**{**program, 'handlers': handlers})
+                ))
+        for price in (None, {**node.cost, 'discard_source': 1},
+                      {**node.cost, 'mana': {**node.cost['mana'], 'U': 0}}):
+            with self.subTest(price=price):
+                if price is not None:
+                    self.assertEqual((), transmute_node_capabilities(
+                        effects=node.effects, target_schema=None, mechanic_ids=('transmute',), cost_schema=price,
+                    ))
+                self.assertFalse(is_closed_transmute_program(
+                    SimpleNamespace(**{**program, 'cost_schema': price})
+                ))
+
+    def test_capture_and_replay_reject_the_same_invalid_mana_values(self):
+        from quorune.transmute import capture_transmute_discard
+
+        node = self.compile().faces[0].nodes[0]
+        program = SimpleNamespace(
+            event='activate', active_zone='hand', effects=node.effects, target_schema=None,
+            coverage=('transmute',), cost_schema=node.cost, handlers=node.handlers,
+            capability_dependencies=node.capability_dependencies,
+        )
+        source = SimpleNamespace(zone='hand', ref='card', object_id='source', logical_object_id='source@1')
+        host = SimpleNamespace(_target_snapshot=lambda ref: {'mana_value': 0})
+        snapshot = capture_transmute_discard(host, program, source)
+        item = SimpleNamespace(source_object_id='source', context={
+            **snapshot, 'source_logical_object_id': source.logical_object_id,
+        })
+        self.assertEqual(0, retained_transmute_mana_value(item))
+        for value in (None, False, -1, float('inf'), float('nan'), 10 ** 400):
+            with self.subTest(value=value):
+                host._target_snapshot = lambda ref: {'mana_value': value}
+                with self.assertRaises(ValueError):
+                    capture_transmute_discard(host, program, source)
+                item.context['transmute_discard_snapshot']['mana_value'] = value
+                with self.assertRaises(ValueError):
+                    retained_transmute_mana_value(item)
+
 
     def test_transmute_open_costs_companions_shape_and_dependency_mutants_fail_closed(self):
         for text in ('Transmute {X}', 'Transmute {U/B}', 'Transmute {S}', 'Transmute—Pay 2 life',
@@ -166,6 +257,114 @@ class TransmuteRuntimeTests(unittest.TestCase):
                 for seat in 'BCD':self.assertIn(match.ref,json.dumps(pending.packet('pilot:'+seat,full=True)))
                 self.assertEqual(1,sum(e.code=='library.shuffle' for e in pending.state.events))
                 self.replay(pending)
+
+    def test_transmute_only_permanent_qualifies_outside_hand_without_activation(self):
+        from quorune.rules.activated_companion import qualify_starting_deck
+        from quorune.rules.activation.query import activation_actor_allowed
+
+        session = self.session(702541)
+        engine = session.engine
+        # CR 702.53b. No intrinsic land ability or second printed activation
+        # can satisfy this companion filter on behalf of Transmute.
+        for name, qualifies in (('Drift of Phantasms', True), ('Generic Bound Body', False)):
+            deck = DeckDefinition('Companion filter', [DeckEntry(name, 1)], [])
+            self.assertEqual(qualifies, qualify_starting_deck(self.db, engine.semantics, deck))
+        source, action = self.prepare(session, 'Drift of Phantasms')
+        printed, = engine._activated_abilities(source)
+        self.assertTrue(printed.oracle_line.startswith('Transmute '))
+        self.assertEqual(('hand',), printed.zones)
+        self.assertTrue(activation_actor_allowed(engine, 'A', source, printed))
+        self.assertFalse(activation_actor_allowed(engine, 'B', source, printed))
+
+        for zone in ('library', 'graveyard', 'exile', 'battlefield'):
+            with self.subTest(zone=zone):
+                engine.permissions.invalidate_current()
+                engine.state.pending_decision = None
+                engine.state.priority_passes = []
+                engine.move_card(source.object_id, zone, log=False)
+                current = session.state.cards[source.object_id]
+                self.assertEqual(zone, current.zone)
+                self.assertEqual((printed,), engine._activated_abilities(current))
+                for seat in 'ABCD':
+                    self.assertFalse(activation_actor_allowed(engine, seat, current, printed))
+                engine._grant_priority('A')
+                engine.pump()
+                actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
+                self.assertNotIn(action, {row['id'] for row in actions})
+                before = authoritative_state_hash(session.state)
+                rejected = session.act('pilot:A', {'action_id': action, 'pay': 'auto'})
+                self.assertFalse(rejected.ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+
+    def test_transmute_late_shuffle_fault_restores_private_choice_and_replays_retry(self):
+        from quorune.errors import GameRuleError
+
+        session = self.session(702542)
+        source, action = self.prepare(session)
+        match = self.add(session.engine, 'Generic Bound Plains', zone='library', ref='zero-to-reveal')
+        hidden = self.add(session.engine, 'Generic Bound Plains', zone='library', ref='zero-kept-secret')
+        wrong = self.add(session.engine, 'Generic Bound Body', zone='library', ref='one-kept-secret')
+        self.checkpoint(session)
+        accepted = session.act('pilot:A', {'action_id': action, 'pay': 'auto'})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
+        self.assertEqual('semantic.search', self.resolve(session).kind)
+        session = self.replay(session, load=True)
+        options = session.packet('pilot:A', full=True)['decision']['ctx']['search_cards']
+        choices = {row['id'] for row in options}
+        self.assertTrue({match.ref, hidden.ref} <= choices)
+        self.assertNotIn(wrong.ref, choices)
+        before = authoritative_state_hash(session.state)
+        shuffle = session.engine.shuffle_library
+
+        def fail_after_shuffle(seat, **kwargs):
+            self.assertEqual('A', seat)
+            self.assertEqual('hand', session.state.cards[match.object_id].zone)
+            shuffle(seat, **kwargs)
+            raise GameRuleError('Injected transmute shuffle failure')
+
+        command = {'action_id': 'choose', 'cards': [match.ref]}
+        with patch.object(session.engine, 'shuffle_library', side_effect=fail_after_shuffle) as inject:
+            self.assertFalse(session.act('pilot:A', command).ok)
+            inject.assert_called_once()
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertEqual('library', session.state.cards[match.object_id].zone)
+        self.assertEqual('semantic.search', session.state.pending_decision.kind)
+        for seat in 'BCD':
+            packet = json.dumps(session.packet('pilot:' + seat, full=True))
+            for card in (match, hidden, wrong):
+                self.assertNotIn(card.ref, packet)
+        accepted = session.act('pilot:A', command)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual('hand', session.state.cards[match.object_id].zone)
+        self.assertEqual(1, sum(event.code == 'library.shuffle' for event in session.state.events))
+        for seat in 'BCD':
+            packet = json.dumps(session.packet('pilot:' + seat, full=True))
+            self.assertIn(match.ref, packet)
+            self.assertNotIn(hidden.ref, packet)
+            self.assertNotIn(wrong.ref, packet)
+        self.replay(session)
+
+    def test_transmute_can_decline_an_available_match_without_revealing_it(self):
+        # CR 701.23b applies even with an exact match in the hidden zone.
+        session = self.session(702543)
+        source, action = self.prepare(session, 'Dizzy Spell')
+        match = self.add(session.engine, 'Generic Bound Body', zone='library', ref='declined-match')
+        self.checkpoint(session)
+        accepted = session.act('pilot:A', {'action_id': action, 'pay': 'auto'})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual('semantic.search', self.resolve(session).kind)
+        options = session.packet('pilot:A', full=True)['decision']['ctx']['search_cards']
+        self.assertIn(match.ref, {row['id'] for row in options})
+        accepted = session.act('pilot:A', {'action_id': 'choose', 'cards': []})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
+        self.assertEqual('library', session.state.cards[match.object_id].zone)
+        self.assertEqual(1, sum(event.code == 'library.shuffle' for event in session.state.events))
+        for seat in 'BCD':
+            self.assertNotIn(match.ref, json.dumps(session.packet('pilot:' + seat, full=True)))
+        self.replay(session)
+
 
     def test_transmute_timing_zone_and_unpayable_offers_match_rejection_and_rollback(self):
         session=self.session(702533);source,action=self.prepare(session)

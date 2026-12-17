@@ -340,7 +340,11 @@ class SemanticChoiceIntentHostMixin:
                 raise GameRuleError("The linked land-name choice lost its original entry scope")
             card.annotations[DESIGNATION_FIELD] = land_name_designation_fact(card, program, intent.value)
         note = annotation_key == "last_noted_mana_type"
-        value = {"logical_object_id": card.logical_object_id, "mana_type": intent.value} if note else intent.value
+        value = intent.value
+        if note:
+            from ..rules.noted_mana import linked_note
+
+            value = linked_note(self, card, intent.noted_charge_key, intent.value)
         card.annotations[annotation_key] = value
         if intent.apply_as_subtype:
             card.annotations["chosen_creature_type_adds_subtype"] = True
@@ -407,6 +411,11 @@ class SemanticChoiceIntentHostMixin:
             raise GameRuleError(str(exc)) from exc
 
     def record_choice_intent(self, intent: RecordChoiceIntent) -> None:
+        from .amass import AMASS_COMPLETED, commit_amass_completion
+
+        if intent.event_code == AMASS_COMPLETED:
+            return commit_amass_completion(self, intent)
+
         changed_objects = [
             card.object_id
             for ref in intent.changed_object_refs
@@ -1066,6 +1075,8 @@ class SemanticChoiceIntentHostMixin:
             )
         except CounterPlacementError as exc:
             raise GameRuleError(str(exc)) from exc
+        from ..evolve import record_evolution
+        record_evolution(self, intent, results)
         return tuple(
             self.state.cards[result.object_id].ref for result in results
         )
@@ -1324,16 +1335,49 @@ class SemanticChoiceIntentHostMixin:
     counter_stack_intent = execute_stack_counter
 
     def player_outcome_intent(self, intent: EliminatePlayersIntent | WinGameIntent) -> None:
-        from ..rules.match_outcome_restrictions import current_match_outcome_restrictions
-        from ..state_based_execution import commit_game_win
+        from ..state_based_execution import OutcomeRoster, StateBasedExecutionError, commit_effect_outcomes, outcome_seats
 
-        restrictions = current_match_outcome_restrictions(self)
+        # Resolve one instruction before any departing source can change
+        # restrictions. Keep prior no-op semantics for absent recipients.
+        active = frozenset(self.active_seats)
+        from ..semantic_runtime.intents import SimultaneousResultIntent
+
+        wins = draws = losses = ()
         if isinstance(intent, WinGameIntent):
-            if intent.player in self.active_seats and intent.player not in restrictions.win_prohibited:
-                commit_game_win(self, intent.player)
-            return
-        allowed = [seat for seat in intent.players if seat not in restrictions.loss_prohibited]
-        self._eliminate_players(allowed, reason=intent.reason)
+            wins = (intent.player,) if intent.player in active else ()
+            reason = "win effect"
+        else:
+            # Validate before filtering. A scalar seat must not expand into
+            # multiple losses, nor can empty text stand in for a draw.
+            try:
+                recipients = outcome_seats(intent.players)
+            except StateBasedExecutionError as exc:
+                raise GameRuleError(str(exc)) from exc
+            losses = tuple(s for s in recipients if s in active)
+            reason = intent.reason
+            if isinstance(intent, SimultaneousResultIntent):
+                resolving = None
+                for frame in reversed(getattr(self.state, "stack", ())):
+                    marker = frame.context.get("currently_resolving", False)
+                    if type(marker) is not bool or (marker and resolving is not None):
+                        raise GameRuleError("Invalid resolving outcome frame")
+                    if marker:
+                        resolving = frame
+                if (type(intent.actor) is not str or intent.actor not in active
+                        or (resolving is not None and resolving.controller != intent.actor)
+                        or type(intent.players) is not tuple or type(intent.win_for_actor) is not bool
+                        or intent.win_for_actor != bool(intent.players)
+                        or len(losses) != len(intent.players) or len(set(losses)) != len(losses)):
+                    raise GameRuleError("Invalid simultaneous outcome roster")
+                if intent.win_for_actor:
+                    wins = (intent.actor,)
+                else:
+                    draws = (intent.actor,)
+        if wins or losses or draws:
+            commit_effect_outcomes(
+                self, OutcomeRoster.current(self), wins=wins, losses=losses,
+                draw_controllers=draws, reason=reason,
+            )
 
     def copy_stack_item_intent(self, intent: CopyStackItemIntent) -> str | None:
         return execute_stack_copy(self, intent)

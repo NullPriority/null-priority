@@ -21,6 +21,32 @@ _SUBTYPE_ENTRY_HANDLER_IDS = _CROSS_ZONE_HANDLER_IDS | {
 _FOOD_ENTRY_HANDLER_IDS = frozenset({SUBTYPE_COMPOSITE_GRANT_HANDLER})
 
 
+def project_live_stats(zone: str, result: dict[str, object]) -> None:
+    """Project CR 208 after type changes, keeping layer-one copy seeds untouched.
+
+    Effective stat strings precede counters and journal deltas. Those belong to
+    exact_numeric_characteristic. A base query remains numeric and independent.
+    """
+    from ..characteristic_evaluation import type_parts
+
+    if zone != "battlefield" and result.get("power") is not None and result.get("toughness") is not None:
+        return
+    creature = "creature" in type_parts(str(result.get("type_line") or ""))[0]
+    for field in ("power", "toughness"):
+        missing = result.get(field) is None
+        if creature:
+            if missing:
+                result[field] = "0"
+        elif field in result:
+            result[field] = None
+        base = f"base_{field}"
+        if base in result:
+            if not creature:
+                result[base] = None
+            elif result[base] is None:
+                result[base] = 0
+
+
 def _cross_zone_program_effects(host, handler_ids, layer):
     def read():
         if not any(descriptor.get("handler_id") in handler_ids

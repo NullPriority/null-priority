@@ -12,10 +12,12 @@ def public_value_cost_dependencies(value):
     if isinstance(value, Mapping):
         own = set()
         if "spell_qualification" in value:
-            from ..cast_cost_modifiers import ADVENTURE_PERMANENT_COST_CAPABILITY, PublicCastCostModifierV2Spec
+            from ..cast_cost_modifiers import PublicCastCostModifierV2Spec
 
-            PublicCastCostModifierV2Spec.from_dict(value)
-            own.add(ADVENTURE_PERMANENT_COST_CAPABILITY)
+            qualification = PublicCastCostModifierV2Spec.from_dict(value).qualification
+            if qualification is None:
+                raise ValueError("Missing permanent spell qualification")
+            own.add(qualification.capability)
         if "minimum_spell_power" in value:
             from ..cast_cost_modifiers import MINIMUM_SPELL_POWER_COST_CAPABILITY, PublicCastCostModifierV2Spec
 

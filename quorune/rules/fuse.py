@@ -9,10 +9,43 @@ from .fuse_model import FuseSpec, FUSE_HANDLER, FUSE_ANNOTATION
 from .fuse_shapes import closed_fused_program
 
 
+def single_rules_name(name: object) -> bool:
+    return (type(name) is str and bool(name) and name == name.strip()
+            and "//" not in name and len(name.splitlines()) == 1)
+
+
+def split_face_names(record) -> tuple[str, str] | None:
+    """CR 709.1. Preserve printed order and reject ambiguous half selectors."""
+    from collections.abc import Mapping
+
+    if getattr(record, "layout", None) != "split":
+        return None
+    faces = getattr(record, "faces", None)
+    raw = getattr(record, "raw", {})
+    if (not isinstance(faces, (tuple, list)) or len(faces) != 2
+            or not isinstance(raw, Mapping) or raw.get("layout", "split") != "split"):
+        return None
+    normal_back = "0aeebaf5-8c7d-4636-9e82-8c27447861f7"
+    if raw.get("card_back_id", normal_back) != normal_back:
+        return None
+    names = []
+    for face in faces:
+        if not isinstance(face, Mapping) or face.get("card_back_id", normal_back) != normal_back:
+            return None
+        name = face.get("name")
+        if not single_rules_name(name):
+            return None
+        names.append(name)
+    if names[0].casefold() == names[1].casefold():
+        return None
+    return names[0], names[1]
+
+
 def compiled_fuse_spec(host, card, *, record=None):
     if record is None:
         record = host.card_record(card)
-    if record is None or record.layout != 'split' or len(record.faces) != 2 or card.is_spell_copy or card.annotations.get('copy_overrides') is not None:
+    names = split_face_names(record)
+    if names is None or card.is_spell_copy or card.annotations.get('copy_overrides') is not None:
         return None
     result = []
     for program in host.semantics.runtime_handler_programs_for_oracle(record.oracle_id,
@@ -22,6 +55,8 @@ def compiled_fuse_spec(host, card, *, record=None):
         for descriptor in program.handlers:
             if descriptor.get('handler_id') == FUSE_HANDLER:
                 spec = FuseAbilityHandler().validate(descriptor)
+                if (spec.left.name, spec.right.name) != names:
+                    continue
                 fused = host.semantics.get(f'{record.oracle_id}:{spec.ability_id}')
                 halves=[host.semantics.get(f'{record.oracle_id}:spell:{half.face_id}') for half in (spec.left,spec.right)]
                 if (fused is not None and host.semantic_program_is_current_trusted(fused) and closed_fused_program(fused)

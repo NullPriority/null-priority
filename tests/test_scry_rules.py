@@ -22,6 +22,8 @@ from quorune.record import (
 )
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.node_capability_shapes import fixed_scry_node_capabilities
+from quorune.semantic_choices.model import SemanticChoiceError
+from quorune.semantic_choices.scry import LibraryPartitionRound
 from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database
 
@@ -352,6 +354,206 @@ class ScryRuntimeTests(unittest.TestCase):
         for seat in "ABD":
             packet = str(session.packet(f"pilot:{seat}", full=True))
             self.assertTrue(all(ref not in packet for ref in expected))
+
+    def test_scry_short_library_cannot_expand_under_pending_choice(self):
+        session = self.session(73014)
+        engine = session.engine
+        library = engine.state.players["A"].zones["library"]
+        removed = list(library[:-2])
+        for key in removed:
+            engine.move_card(key, "graveyard", log=False)
+        looked = self.begin_scry(session, count=3)
+        self.assertEqual(2, len(looked))
+        engine.move_card(removed[0], "library", position="bottom", log=False)
+        # The old two-card prefix still matches. The requested three-card window does not.
+        self.assertEqual(looked, tuple(engine.state.cards[k].ref for k in reversed(library[-2:])))
+        before = authoritative_state_hash(engine.state)
+        response = session.act("pilot:A", {
+            "action_id": "choose",
+            "cards": {"top": list(looked), "bottom": []},
+        })
+        self.assertFalse(response.ok)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+
+    def test_simultaneous_scry_projects_together_and_moves_after_apnap(self):
+        engine = self.session(73009, players=4).engine
+        seats = tuple(engine.state.turn_order)
+        start = seats.index(engine.state.active_player) if engine.state.active_player else 0
+        order = seats[start:] + seats[:start]
+        game = engine.state
+        before = {s: list(game.players[s].zones["library"]) for s in order}
+        round_ = LibraryPartitionRound.scry(engine, tuple(reversed(order)), 3)
+        self.assertEqual((), round_.project(engine, "spectator"))
+        for s in order:
+            self.assertEqual(
+                tuple((game.cards[k].ref, game.cards[k].printed_name)
+                      for k in reversed(before[s][-3:])),
+                round_.project(engine, s),
+            )
+        digest = authoritative_state_hash(game)
+        responses = {}
+        for s in order:
+            a, b, c = [game.cards[k].ref for k in reversed(before[s][-3:])]
+            responses[s] = {"cards": {"top": [c, a], "bottom": [b]}}
+        with self.assertRaises(SemanticChoiceError):
+            round_.choose(engine, order[-1], responses[order[-1]])
+        for s in order:
+            self.assertEqual(s, round_.pending)
+            with self.assertRaises(SemanticChoiceError):
+                round_.commit(engine)
+            round_.choose(engine, s, responses[s])
+            self.assertEqual((), round_.project(engine, s))
+            self.assertEqual(digest, authoritative_state_hash(game))
+        expected = {s: [v[-2], *v[:-3], v[-1], v[-3]] for s, v in before.items()}
+        observed = []
+
+        def observe(event, context):
+            self.assertEqual("player.scried", event)
+            observed.append(context["player"])
+            for s in order:
+                self.assertEqual(expected[s], engine.state.players[s].zones["library"])
+
+        with patch.object(type(engine), "_dispatch_semantic_event", side_effect=observe):
+            round_.commit(engine)
+        self.assertEqual(list(order), observed)
+        with self.assertRaises(SemanticChoiceError):
+            round_.commit(engine)
+
+    def test_fateseal_scopes_view_and_orders_only_bound_opponent(self):
+        engine = self.session(73010, players=4).engine
+        game = engine.state
+        for owner in ("A", "spectator"):
+            with self.assertRaises(SemanticChoiceError):
+                LibraryPartitionRound.fateseal(engine, "A", owner, 4)
+        before = {s: list(game.players[s].zones["library"]) for s in "ABCD"}
+        digest = authoritative_state_hash(game)
+        round_ = LibraryPartitionRound.fateseal(engine, "A", "C", 4)
+        library = before["C"]
+        expected = tuple((game.cards[k].ref, game.cards[k].printed_name)
+                         for k in reversed(library[-4:]))
+        self.assertEqual(expected, round_.project(engine, "A"))
+        for viewer in ("B", "C", "D", "spectator"):
+            self.assertEqual((), round_.project(engine, viewer))
+        a, b, c, d = (r for r, _ in expected)
+        cards = {"top": [d, b], "bottom": [c, a]}
+        foreign = game.cards[before["D"][-1]].ref
+        for viewer, response in (
+            ("C", {"cards": cards}),
+            ("A", {"cards": cards, "owner": "D"}),
+            ("A", {"cards": {**cards, "top": [foreign, b]}}),
+            ("A", {"cards": {**cards, "top": [c, b]}}),
+        ):
+            with self.assertRaises(SemanticChoiceError):
+                round_.choose(engine, viewer, response)
+            self.assertEqual(digest, authoritative_state_hash(game))
+        round_.choose(engine, "A", {"cards": cards})
+        with patch.object(type(engine), "_dispatch_semantic_event") as dispatch:
+            round_.commit(engine)
+        dispatch.assert_not_called()
+        self.assertEqual((), round_.project(engine, "A"))
+        self.assertEqual(
+            [library[-3], library[-1], *library[:-4], library[-2], library[-4]],
+            game.players["C"].zones["library"],
+        )
+        for s in "ABD":
+            self.assertEqual(before[s], game.players[s].zones["library"])
+
+    def test_fateseal_resume_rejects_different_scope_and_incarnation(self):
+        engine = self.session(73012, players=4).engine
+        round_ = LibraryPartitionRound.fateseal(engine, "B", "C", 2)
+        data = json.loads(json.dumps(round_.private_checkpoint(engine)))
+        expected = round_.project(engine, "B")
+        for viewer, owner, count in (("A", "C", 2), ("B", "A", 2), ("B", "C", 1)):
+            changed = LibraryPartitionRound.fateseal(engine, viewer, owner, count)
+            with self.assertRaises(SemanticChoiceError):
+                changed.restore(engine, data)
+        resumed = LibraryPartitionRound.fateseal(engine, "B", "C", 2)
+        with self.assertRaises(SemanticChoiceError):
+            resumed.restore(engine, {**data, "scope": ["wrong-game", 0, None]})
+        resumed.restore(engine, data)
+        self.assertEqual(expected, resumed.project(engine, "B"))
+        self.assertEqual((), resumed.project(engine, "C"))
+        card = engine.state.cards[engine.state.players["C"].zones["library"][-1]]
+        card.zone_change_counter += 1
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaises(SemanticChoiceError):
+            resumed.project(engine, "B")
+        with self.assertRaises(SemanticChoiceError):
+            resumed.choose(engine, "B", {"cards": {"top": [], "bottom": [r for r, _ in expected]}})
+        with self.assertRaises(SemanticChoiceError):
+            LibraryPartitionRound.fateseal(engine, "B", "C", 2).restore(engine, data)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+
+    def test_simultaneous_zero_and_empty_library_event_distinction(self):
+        engine = self.session(73013, players=4).engine
+        seats = tuple(engine.apnap_order()[:2])
+        first, last = seats
+        for count in (-1, True, None):
+            with self.assertRaises(SemanticChoiceError):
+                LibraryPartitionRound.scry(engine, seats, count)
+        for players in ((), (first, first), (first, "spectator")):
+            with self.assertRaises(SemanticChoiceError):
+                LibraryPartitionRound.scry(engine, players, 1)
+        with patch.object(type(engine), "_dispatch_semantic_event") as dispatch:
+            zero = LibraryPartitionRound.scry(engine, seats, 0)
+            self.assertIsNone(zero.pending)
+            zero.commit(engine)
+            dispatch.assert_not_called()
+        for key in list(engine.state.players[first].zones["library"]):
+            engine.move_card(key, "graveyard", log=False)
+        positive = LibraryPartitionRound.scry(engine, seats, 1)
+        self.assertEqual(last, positive.pending)
+        self.assertEqual((), positive.project(engine, first))
+        (ref, _), = positive.project(engine, last)
+        positive.choose(engine, last, {"cards": {"top": [], "bottom": [ref]}})
+        with patch.object(type(engine), "_dispatch_semantic_event") as dispatch:
+            positive.commit(engine)
+        self.assertEqual([
+            ("player.scried", {"player": first, "count": 1, "looked_count": 0}),
+            ("player.scried", {"player": last, "count": 1, "looked_count": 1}),
+        ], [call.args for call in dispatch.call_args_list])
+
+    def test_partition_checkpoint_rejects_stale_and_rolls_back_dispatch(self):
+        engine = self.session(73011, players=4).engine
+        players = ("A", "C")
+        original = LibraryPartitionRound.scry(engine, players, 2)
+
+        def answer(round_):
+            seat = round_.pending
+            top, second = (r for r, _ in round_.project(engine, seat))
+            round_.choose(engine, seat, {"cards": {"top": [second], "bottom": [top]}})
+
+        answer(original)
+        save = json.loads(json.dumps(original.private_checkpoint(engine)))
+        resumed = LibraryPartitionRound.scry(engine, players, 2)
+        with self.assertRaises(SemanticChoiceError):
+            resumed.restore(engine, {**save, "answers": save["answers"] * 2})
+        self.assertEqual(original.pending, save["windows"][1][0])
+        self.assertEqual(resumed.pending, save["windows"][0][0])
+        resumed.restore(engine, save)
+        self.assertEqual((), resumed.project(engine, save["windows"][0][0]))
+        self.assertEqual(original.pending, resumed.pending)
+        answer(resumed)
+        answer(original)
+        library = engine.state.players["A"].zones["library"]
+        library[-1], library[-2] = library[-2], library[-1]
+        stale = authoritative_state_hash(engine.state)
+        with self.assertRaises(SemanticChoiceError):
+            resumed.commit(engine)
+        self.assertEqual(stale, authoritative_state_hash(engine.state))
+        library[-1], library[-2] = library[-2], library[-1]
+        before = authoritative_state_hash(engine.state)
+        with patch.object(type(engine), "_dispatch_semantic_event", side_effect=RuntimeError):
+            with self.assertRaises(RuntimeError):
+                resumed.commit(engine)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        with self.assertRaisesRegex(RuntimeError, "rewind"):
+            with engine.transaction():
+                original.commit(engine)
+                uninterrupted = authoritative_state_hash(engine.state)
+                raise RuntimeError("rewind")
+        resumed.commit(engine)
+        self.assertEqual(uninterrupted, authoritative_state_hash(engine.state))
 
     def test_legacy_subset_response_preserves_historical_behavior(self):
         session = self.session(73008)

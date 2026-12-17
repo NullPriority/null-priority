@@ -120,6 +120,28 @@ class FixedPublicStateFact(StrEnum):
     CONTROLS_A_GREATEST_MANA_VALUE_ARTIFACT = "controls_a_greatest_mana_value_artifact"
     CONTROLS_A_GREATEST_POWER_CREATURE = "controls_a_greatest_power_creature"
     CONTROLS_EACH_GREATEST_POWER_CREATURE = "controls_each_greatest_power_creature"
+    FIRST_COMBAT_BEFORE_ATTACKERS = "first_combat_before_attackers"
+    FIRST_COMBAT_BEFORE_BLOCKERS = "first_combat_before_blockers"
+    FIRST_COMBAT_BEFORE_DAMAGE = "first_combat_before_damage"
+    FIRST_COMBAT_BEFORE_END = "first_combat_before_end"
+    FIRST_COMBAT_BEFORE_COMBAT = "first_combat_before_combat"
+    FIRST_COMBAT_AFTER_ATTACKERS = "first_combat_after_attackers"
+    FIRST_COMBAT_AFTER_BLOCKERS = "first_combat_after_blockers"
+    FIRST_COMBAT_AFTER_DAMAGE = "first_combat_after_damage"
+    FIRST_COMBAT_AFTER_END = "first_combat_after_end"
+    FIRST_COMBAT_AFTER_COMBAT = "first_combat_after_combat"
+    CURRENT_COMBAT_BEFORE_ATTACKERS = "current_combat_before_attackers"
+    CURRENT_COMBAT_BEFORE_DAMAGE = "current_combat_before_damage"
+    CURRENT_COMBAT_BEFORE_END = "current_combat_before_end"
+    CURRENT_COMBAT_AFTER_ATTACKERS = "current_combat_after_attackers"
+    CURRENT_COMBAT_AFTER_DAMAGE = "current_combat_after_damage"
+    OWN_COMBAT_BEFORE_ATTACKERS = "own_combat_before_attackers"
+    OWN_COMBAT_BEFORE_BLOCKERS = "own_combat_before_blockers"
+    OWN_COMBAT_BEFORE_DAMAGE = "own_combat_before_damage"
+    OWN_COMBAT_BEFORE_END = "own_combat_before_end"
+    OWN_COMBAT_AFTER_ATTACKERS = "own_combat_after_attackers"
+    OWN_COMBAT_AFTER_BLOCKERS = "own_combat_after_blockers"
+    OWN_COMBAT_AFTER_DAMAGE = "own_combat_after_damage"
     CURRENT_COMBAT = "current_combat"
     CURRENT_COMBAT_BEFORE_BLOCKERS = "current_combat_before_blockers"
     CURRENT_COMBAT_AFTER_BLOCKERS = "current_combat_after_blockers"
@@ -188,9 +210,31 @@ class FixedPublicStateFact(StrEnum):
 
 
 BLOCK_DECLARATION_TIMING_FACTS = frozenset({
-    FixedPublicStateFact.CURRENT_COMBAT,
+    FixedPublicStateFact.FIRST_COMBAT_BEFORE_ATTACKERS,
+    FixedPublicStateFact.FIRST_COMBAT_BEFORE_BLOCKERS,
+    FixedPublicStateFact.FIRST_COMBAT_BEFORE_DAMAGE,
+    FixedPublicStateFact.FIRST_COMBAT_BEFORE_END,
+    FixedPublicStateFact.FIRST_COMBAT_BEFORE_COMBAT,
+    FixedPublicStateFact.FIRST_COMBAT_AFTER_ATTACKERS,
+    FixedPublicStateFact.FIRST_COMBAT_AFTER_BLOCKERS,
+    FixedPublicStateFact.FIRST_COMBAT_AFTER_DAMAGE,
+    FixedPublicStateFact.FIRST_COMBAT_AFTER_END,
+    FixedPublicStateFact.FIRST_COMBAT_AFTER_COMBAT,
+    FixedPublicStateFact.CURRENT_COMBAT_BEFORE_ATTACKERS,
+    FixedPublicStateFact.CURRENT_COMBAT_BEFORE_DAMAGE,
+    FixedPublicStateFact.CURRENT_COMBAT_BEFORE_END,
+    FixedPublicStateFact.CURRENT_COMBAT_AFTER_ATTACKERS,
+    FixedPublicStateFact.CURRENT_COMBAT_AFTER_DAMAGE,
+    FixedPublicStateFact.OWN_COMBAT_BEFORE_ATTACKERS,
+    FixedPublicStateFact.OWN_COMBAT_BEFORE_BLOCKERS,
+    FixedPublicStateFact.OWN_COMBAT_BEFORE_DAMAGE,
+    FixedPublicStateFact.OWN_COMBAT_BEFORE_END,
+    FixedPublicStateFact.OWN_COMBAT_AFTER_ATTACKERS,
+    FixedPublicStateFact.OWN_COMBAT_AFTER_BLOCKERS,
+    FixedPublicStateFact.OWN_COMBAT_AFTER_DAMAGE,
     FixedPublicStateFact.CURRENT_COMBAT_BEFORE_BLOCKERS,
     FixedPublicStateFact.CURRENT_COMBAT_AFTER_BLOCKERS,
+    FixedPublicStateFact.CURRENT_COMBAT,
     FixedPublicStateFact.CURRENT_DECLARE_BLOCKERS_STEP,
 })
 

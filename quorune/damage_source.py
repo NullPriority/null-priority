@@ -8,6 +8,7 @@ from .permanent_event_state_model import (
 from dataclasses import dataclass
 from math import isfinite
 from typing import Any, Iterable, Mapping
+from .ability_source_information import PUBLIC_SOURCE_NAME_ZONES
 from .commander_damage_identity_model import PhysicalCommanderDamageIdentities
 
 from .ability_fragments import (
@@ -166,8 +167,13 @@ class DamageSourceSnapshot:
     had_any_counter: bool | None = None
     power_above_base: bool | None = None
     is_creature_token: bool | None = None
+    name: str | None = None
 
     def __post_init__(self) -> None:
+        if self.name is not None and (
+            type(self.name) is not str or self.zone not in PUBLIC_SOURCE_NAME_ZONES
+        ):
+            raise DamageError("Damage source name requires public characteristics")
         for present in (self.had_plus_one_counter, self.had_any_counter, self.power_above_base):
             if present is not None and (
                 type(present) is not bool or self.zone != "battlefield" or "creature" not in self.types
@@ -235,11 +241,19 @@ class DamageSourceSnapshot:
             object.__setattr__(self, field, tuple(sorted(set(raw))))
 
     @property
+    def characteristics_known(self) -> bool:
+        """The compatibility source in source_snapshot carries identity only."""
+        return self.zone != "unknown" or self.object_id != f"unrepresented:{self.ref}"
+
+    @property
     def identity_key(self) -> str:
-        return f"{self.logical_object_id}|{self.zone}"
+        from .object_query import ObjectDescription, ObjectQuerySpec
+        captured = ObjectDescription.for_source(ObjectQuerySpec(), self).source
+        return f"{captured.logical_object_id}|{self.zone}"
 
     def to_dict(self) -> dict[str, object]:
         return {
+            **({"name": self.name} if self.name is not None else {}),
             **({"had_plus_one_counter": self.had_plus_one_counter} if self.had_plus_one_counter is not None else {}),
             **({"had_any_counter": self.had_any_counter} if self.had_any_counter is not None else {}),
             **({"power_above_base": self.power_above_base} if self.power_above_base is not None else {}),
@@ -289,6 +303,10 @@ class DamageSourceSnapshot:
             "is_commander",
             "toxic_value",
         }
+        if "name" in value:
+            if type(value["name"]) is not str or "mana_value" not in value:
+                raise DamageError("Damage source snapshot name is malformed")
+            expected.add("name")
         legacy_expected = expected - {"mana_value"}
         if frozenset(set(value)-{'scope_facts','combat_partners','physical_commander_identities','permanent_state',
                                  'had_plus_one_counter','had_any_counter','power_above_base','is_creature_token'}) not in {
@@ -333,6 +351,7 @@ class DamageSourceSnapshot:
             permanent=(PermanentEventState.from_dict(value['permanent_state']) if 'permanent_state' in value else None)
         except (ValueError,TypeError) as exc:raise DamageError(str(exc)) from exc
         return cls(
+            name=value.get("name"),
             had_plus_one_counter=value.get("had_plus_one_counter"),
             had_any_counter=value.get("had_any_counter"),
             power_above_base=value.get("power_above_base"),

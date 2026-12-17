@@ -70,7 +70,9 @@ def apply_attachment_source_return(host, effect, *, actor, operation, reason):
     face = None
     if spec.transformed:
         from .linked_exile_return import transformed_return_face
-        face = transformed_return_face(host.card_record(card))
+        from .permanent_transform import _physical_record
+
+        face = transformed_return_face(_physical_record(host, card), origin=card.zone)
         if face is None:
             return None
     moved = host.move_card(card.object_id, 'battlefield', controller=actor, putting_player=actor, enter_face=face,

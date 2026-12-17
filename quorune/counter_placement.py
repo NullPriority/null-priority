@@ -492,7 +492,10 @@ def prepare_counter_placement_specs(
     from .semantic_runtime.counter_permissions import collect_counter_permissions
     try:
         permissions = collect_counter_permissions(host, sources=sources, source_zones=source_zones)
-        events = tuple(apply_counter_permissions(event, permissions) for event in events)
+        from .team import TeamLedger
+        ledger = TeamLedger.read(host.state)
+        events = tuple(apply_counter_permissions(event, permissions, ledger=ledger)
+                       for event in events)
     except ValueError as exc:
         raise CounterPlacementError(str(exc)) from exc
     if for_cost and any(counter_event_is_prohibited(event) for event in events):

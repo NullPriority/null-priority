@@ -7,7 +7,9 @@ from ..continuous_effect_model import ContinuousObjectIdentity
 from ..creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
 from ..object_predicate import ObjectQuerySpec
 from ..object_query import query_objects
-from ..replacement.immutable import FrozenMap
+from ..all_colors import ALL_COLORS
+from ..replacement.immutable import FrozenMap, thaw_value
+from ..resolution_color_model import is_targeted_color_choice, targeted_color_response
 from ..resolution_characteristic_model import (
     CHARACTERISTIC_OPERATION, CHOSEN_SUBTYPE_SETTING_VERSION, decode_temporary_creature_type_choice,
     CHOSEN_CREATURE_TYPE_MODIFIER_FIELD, CHOSEN_CREATURE_TYPE_RESULT_FIELD,
@@ -186,7 +188,7 @@ class ChooseCardNameHandler:
     continuation_fields: tuple[str, ...] = (
         "_choice_actor", "_source_ref", "player", NAMED_COPY_MARKER,
         "stage", "name", "cards", "options_fingerprint", LAND_NAME_FIELD, SOURCE_LOGICAL_FIELD, SOURCE_PHYSICAL_FIELD,
-        SOURCE_PROGRAM_FIELD,
+        SOURCE_PROGRAM_FIELD, "required_types", "nonland",
     )
     private_data: tuple[str, ...] = ('actor casting payment options',)
     projected_fields: tuple[str, ...] = (
@@ -234,13 +236,23 @@ class ChooseCardNameHandler:
                     SOURCE_PROGRAM_FIELD: context.semantic_program_id,
                 }),
             )
+        from ..entry_designations import ResolvingNameRestriction
+
+        try:
+            restriction = ResolvingNameRestriction.from_effect(effect)
+        except ValueError as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        traits = (("nonland",) if restriction.nonland else ()) + restriction.required_types
+        prompt = "Choose a Magic card name."
+        if traits:
+            prompt = "Choose a card name matching all of these characteristics. " + ", ".join(traits)
         if context.source_ref is None:
             raise SemanticChoiceError(
                 "The naming effect no longer has a source object"
             )
         return SemanticChoicePreparation(
             request=SemanticChoiceRequest(
-                prompt="Choose a Magic card name.",
+                prompt=prompt,
                 choice=ScalarChoice(
                     field_name="card_name",
                     value_type="card_name",
@@ -855,9 +867,24 @@ class ChooseOptionHandler:
             from .venture import complete_venture_choice
 
             return complete_venture_choice(continuation, response, query)
-        choice = str(
-            response.get("choice") or response.get("option") or ""
-        )
+        if is_targeted_color_choice(continuation.effect):
+            if "choice_schema" in response and (
+                not isinstance(response["choice_schema"], Mapping)
+                or FrozenMap(response["choice_schema"]) != FrozenMap(ScalarChoice("choice", ALL_COLORS).choice_schema())
+            ):
+                raise SemanticChoiceError("The color choice schema changed")
+            stack = query.stack_object(continuation.stack_ref)
+            if stack is None or stack.controller != continuation.semantic_frame.controller:
+                raise SemanticChoiceError("The resolving color choice lost its controller")
+            try:
+                choice = targeted_color_response(
+                    thaw_value(continuation.effect), response,
+                    controller=stack.controller, targets=stack.targets,
+                )
+            except ValueError as exc:
+                raise SemanticChoiceError(str(exc)) from exc
+        else:
+            choice = str(response.get("choice") or response.get("option") or "")
         legal_values = {
             str(value)
             for value in continuation.effect.get("_legal_values", ())

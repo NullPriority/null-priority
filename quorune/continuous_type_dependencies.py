@@ -35,14 +35,21 @@ def uses_live_type_dependencies(effect):
     return effect.recipient_scope_anchor is not None or _locked_creature_subtype_scope(effect)
 
 
-def bind_type_applicability_dependencies(effects,base,context):
+def bind_type_applicability_dependencies(effects, base, context, live_layer=None):
+    """Bind a current layer's edges, retaining historical land-only snapshot semantics."""
+    if live_layer is not None:
+        remaining = {effect.effect_id: effect for effect in effects}
+        if any(effect.layer is not live_layer for effect in remaining.values()):
+            raise ValueError("Live dependency probes require one layer")
+        current = _current_type_dependencies(remaining, base, context)
+        return tuple(
+            replace(effect, depends_on=tuple(sorted(current[key])))
+            for key, effect in remaining.items()
+        )
+
     from .continuous_effects import _matches,_apply_operation
     values=tuple(effects);result=[]
-    def bound_to_object(effect):
-        related=effect.related_object
-        if related is not None and (related.object_id!=context.get('object_id') or related.logical_object_id!=context.get('logical_object_id')):return False
-        if effect.locked_objects and not any(i.object_id==context.get('object_id') and i.logical_object_id==context.get('logical_object_id') for i in effect.locked_objects):return False
-        return True
+    from .continuous_effects import _recipient_identity_matches
     for effect in values:
         if (effect.layer is not Layer.TYPE or effect.applies.types_all!=('land',) or not effect.applies.subtypes_any
                 or not set(effect.applies.subtypes_any)<=set(BASIC_LAND_MANA)):
@@ -51,86 +58,173 @@ def bind_type_applicability_dependencies(effects,base,context):
         for candidate in values:
             if candidate.effect_id==effect.effect_id or candidate.layer is not Layer.TYPE or candidate.sublayer!=effect.sublayer:
                 continue
+            if effect.characteristic_defining != candidate.characteristic_defining:
+                continue
             if not any(op.op in {'set_basic_land_types','set_types','add_types','remove_types'} for op in candidate.operations):continue
-            if not bound_to_object(candidate) or not _matches(candidate.applies,base,context):continue
+            if not _recipient_identity_matches(candidate, context) or not _matches(candidate.applies,base,context):continue
             changed=deepcopy(base)
             for operation in candidate.operations:_apply_operation(changed,operation,context)
             if _matches(effect.applies,changed,context)!=original:dependencies.add(candidate.effect_id)
         result.append(replace(effect,depends_on=tuple(sorted(dependencies))))
     return tuple(result)
 
-def _type_effect_matches_object(effect, base, context):
+def _type_effect_matches_object(effect, base, context, memberships=None):
     from .continuous_effects import _matches
 
-    identity = context.get("object_id"), context.get("logical_object_id")
-    related = effect.related_object
-    if related is not None and (related.object_id, related.logical_object_id) != identity:
+    from .continuous_effects import _recipient_identity_matches
+
+    if not _recipient_identity_matches(effect, context):
         return False
-    if effect.locked_objects and not any(
-        (item.object_id, item.logical_object_id) == identity for item in effect.locked_objects
-    ):
-        return False
+    if effect.layer is Layer.POWER_TOUGHNESS or effect.recipient_scope_anchor not in (None, effect.effect_id):
+        from .continuous_effects import _matches_effect_recipient
+
+        return _matches_effect_recipient(effect, base, context, dict(memberships or {}))
     return _matches(effect.applies, base, context)
 
 
-def _current_type_dependencies(remaining, base, context, enabled=None):
-    from .continuous_effects import _apply_operation
+def _has_subtype_result(operation):
+    return (operation.op in {"set_basic_land_types", "set_creature_subtype", "set_creature_subtypes",
+                             "set_creature_subtype_set", "set_linked_exile_creature_subtypes"}
+            or operation.op in {"set_types", "add_types"} and operation.field == "subtypes")
 
-    matches = {key: (enabled is None or key in enabled) and _type_effect_matches_object(effect, base, context)
+
+def _subtype_grants(effect, state):
+    """Compare the applicable instructions, including earlier operations in this effect."""
+    from .continuous_effects import _as_words, _apply_operation
+    from .type_subtype_vocabulary import correlated_subtypes
+
+    results = []
+    for index, operation in enumerate(effect.operations):
+        if not _has_subtype_result(operation):
+            continue
+        current = state
+        if index:
+            current = deepcopy(state)
+            for prior in effect.operations[:index]:
+                if (prior.op in {"remove_planeswalker_card_type", "remove_creature_card_type",
+                                 "add_creature_for_enchantment_threshold"}
+                        or prior.op in {"add_types", "set_types", "remove_types"}
+                        and prior.field in {None, "card_types"}):
+                    _apply_operation(current, prior, {})
+        kinds = {kind.casefold() for kind in current.card_types}
+        if operation.op == "set_basic_land_types":
+            results.append("land" in kinds)
+        elif operation.field == "subtypes":
+            results.append(correlated_subtypes(_as_words(operation.value), kinds))
+        else:
+            results.append(bool(kinds.intersection({"creature", "kindred"})))
+    return tuple(results)
+
+
+def _current_type_dependencies(remaining, base, context, enabled=None, *, memberships=None):
+    from .continuous_effects import _apply_operation, _recipient_operations
+
+    matches = {key: (enabled is None or key in enabled) and _type_effect_matches_object(effect, base, context, memberships)
                for key, effect in remaining.items()}
     dependencies = {key: set(effect.depends_on).intersection(remaining) for key, effect in remaining.items()}
     for earlier_id, earlier in remaining.items():
         if not matches[earlier_id]:
             continue
+        if earlier.layer is Layer.TEXT and any(op.op == "transfer_text" for op in earlier.operations):
+            continue
         preview = deepcopy(base)
-        for operation in earlier.operations:
-            _apply_operation(preview, operation, context)
+        for operation in _recipient_operations(earlier, context):
+            _apply_operation(preview, operation, context, effect_timestamp=earlier.timestamp)
         for later_id, later in remaining.items():
             if (earlier_id != later_id and earlier.characteristic_defining == later.characteristic_defining
+                    and earlier.layer == later.layer and earlier.sublayer == later.sublayer
                     and (enabled is None or later_id in enabled)):
-                if _type_effect_matches_object(later, preview, context) != matches[later_id]:
+                if (_type_effect_matches_object(later, preview, context, memberships) != matches[later_id]
+                        or matches[later_id] and later.layer is Layer.TYPE
+                        and base.card_types != preview.card_types
+                        and _subtype_grants(later, base) != _subtype_grants(later, preview)):
                     dependencies[later_id].add(earlier_id)
     return dependencies
 
 
-def _dependency_cycle_ready(dependencies, order_key):
-    """Return one dependency loop whose outside prerequisites have all applied."""
-    def reachable(start):
-        seen = {start}
-        pending = [start]
-        while pending:
-            for child in dependencies[pending.pop()] - seen:
-                seen.add(child)
-                pending.append(child)
-        return seen
-
-    paths = {key: reachable(key) for key in dependencies}
-    for key in sorted(dependencies, key=order_key):
-        component = {peer for peer in paths[key] if key in paths[peer]}
-        if not any(dependencies[peer] - component for peer in component):
-            return tuple(sorted(component, key=order_key))
-    raise AssertionError("A finite type-dependency graph has a terminal component")
-
-
 def live_dependency_effect_order(effects, dependencies_for, cycles):
-    """Apply one graph step at a time, rebuilding dependencies against the new state."""
-    remaining = {effect.effect_id: effect for effect in effects}
-    def order_key(key):
-        effect = remaining[key]
-        return not effect.characteristic_defining, effect.timestamp, key
+    """Use only the first native choice. Later edges can change after the yield."""
+    from .continuous_effects import _order_layer_rows
+    from .continuous_effect_model import ContinuousEffectError
 
+    effects = tuple(effects)
+    remaining = {effect.effect_id: effect for effect in effects}
+    if len(remaining) != len(effects):
+        raise ContinuousEffectError("Live dependency identifiers must be unique")
     ignored = set()
     while remaining:
         dependencies = dependencies_for(remaining)
-        for key, depends in dependencies.items():
-            depends.difference_update(prerequisite for prerequisite in tuple(depends) if (key, prerequisite) in ignored)
-        ready = [key for key, depends in dependencies.items() if not depends]
-        if not ready:
-            cycle = _dependency_cycle_ready(dependencies, order_key)
+        group = tuple(remaining.values())
+        # This is one layer/sublayer, including when the caller supplies
+        # activation grants instead of ContinuousEffect descriptors.
+        rows = [
+            (0, 0, effect.characteristic_defining, effect.timestamp, key,
+             tuple(peer for peer in dependencies[key]
+                   if peer in remaining and (key, peer) not in ignored))
+            for key, effect in remaining.items()
+        ]
+        ordered, loops = _order_layer_rows(group, rows)
+        first = ordered[0].effect_id
+        if loops and first in loops[0]:
+            cycle = loops[0]
             cycles.append(cycle)
             ignored.update((key, peer) for key in cycle for peer in cycle)
-            ready = list(cycle)
-        yield remaining.pop(min(ready, key=order_key))
+        yield remaining.pop(first)
+
+
+def reads_live_stats(query):
+    return query.numeric_characteristic is not None or any(map(reads_live_stats, query.any_of))
+
+
+def live_scope_layers(effects, context, board_order):
+    """Select local plans needing scope probes at the actual layer boundary."""
+    from .continuous_effect_model import CONTINUOUS_DEPENDENCY_ORDER_FIELD, CONTINUOUS_DEPENDENCY_ORDER_VERSION
+
+    if context.get(CONTINUOUS_DEPENDENCY_ORDER_FIELD, CONTINUOUS_DEPENDENCY_ORDER_VERSION) is None:
+        return frozenset()
+    layers = set()
+    if any(effect.layer is Layer.POWER_TOUGHNESS and reads_live_stats(effect.applies)
+           for effect in effects):
+        layers.add(Layer.POWER_TOUGHNESS)
+    for layer in (Layer.COPY, Layer.CONTROL, Layer.TEXT, Layer.COLOR, Layer.TYPE, Layer.ABILITY):
+        if layer is Layer.TYPE and board_order is not None:
+            continue
+        group = [effect for effect in effects if effect.layer is layer]
+        if len(group) < 2 or (layer is Layer.TYPE and any(
+                effect.recipient_scope_anchor is not None for effect in group)):
+            # Layer four has its own battlefield planner. A later retained
+            # grant must not suppress live queries on unrelated abilities.
+            continue
+        if layer is Layer.TEXT and any(
+                op.op == "transfer_text" for effect in group for op in effect.operations):
+            # Transfers read a visible pair in the evaluator. Probe local edits
+            # between those boundaries without reading a hidden donor.
+            layers.add(layer)
+            continue
+        for effect in group:
+            query = effect.applies
+            if layer is Layer.COPY:
+                # Copied characteristics can enable or disable another copy.
+                conditional = query != ObjectQuerySpec()
+            elif layer is Layer.TEXT:
+                # Printed subtype edits can enable or disable another edit.
+                conditional = query.subtypes_all or query.subtypes_any or query.excluded_subtypes
+            elif layer is Layer.CONTROL:
+                conditional = query.controller is not None or query.excluded_controllers
+            elif layer is Layer.ABILITY:
+                conditional = query.keywords_all or query.keywords_none
+            elif layer is Layer.COLOR:
+                conditional = (query.colors_all or query.colors_any or query.colors_none
+                               or query.colorless is not None or query.minimum_color_count is not None)
+            else:
+                conditional = (query.types_all or query.types_any or query.excluded_types
+                               or query.subtypes_all or query.subtypes_any or query.excluded_subtypes
+                               or query.supertypes_all or query.excluded_supertypes
+                               or any(_has_subtype_result(op) for op in effect.operations))
+            if conditional or query.any_of:
+                layers.add(layer)
+                break
+    return frozenset(layers)
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +276,7 @@ def _enchantment_threshold_dependencies(result, remaining, rows, counts, enabled
                 _is_battlefield_enchantment(base, context))
         for later_id, later in conditional.items():
             if (earlier_id != later_id and earlier.characteristic_defining == later.characteristic_defining
+                    and earlier.sublayer == later.sublayer
                     and _meets_enchantment_threshold(later, updated) != (later_id in enabled)):
                 result[later_id].add(earlier_id)
 
@@ -242,15 +337,43 @@ def battlefield_type_effect_order(views):
     return TypeEffectOrder(tuple(ordered), tuple(cycles), frozenset(inactive))
 
 
-def effects_with_live_type_recipient_scopes(ordered, present, base, context, cycles, board_order=None):
+def effects_with_live_type_recipient_scopes(
+    ordered, present, base, context, cycles, board_order=None, *, live_layers=frozenset(), memberships=None,
+):
     """Retain the existing order except where a new grouped recipient can participate."""
     from .continuous_effects import _matches
 
-    if not any(uses_live_type_dependencies(effect) for effect in present):
+    if not live_layers and not any(uses_live_type_dependencies(effect) for effect in present):
         yield from ordered
         return
     for layer, grouped in groupby(ordered, key=lambda effect: effect.layer):
         group = tuple(grouped)
+        if layer in live_layers:
+            # Only declared edges survive from the preliminary static plan.
+            ids = {effect.effect_id for effect in group}
+            cycles[:] = [cycle for cycle in cycles if not ids.issuperset(cycle)]
+
+            def current_edges(remaining):
+                if layer in (Layer.ABILITY, Layer.POWER_TOUGHNESS):
+                    return _current_type_dependencies(remaining, base, context, memberships=memberships)
+                bound = bind_type_applicability_dependencies(remaining.values(), base, context, layer)
+                return {effect.effect_id: set(effect.depends_on) for effect in bound}
+
+            # Preserve the native sublayer order. No dependency can move
+            # a face-down mask ahead of a copy, even for an older mask.
+            stages = dict.fromkeys(effect.sublayer for effect in group)
+            for stage in stages:
+                if layer is Layer.POWER_TOUGHNESS and stage in {"7c", "7d"}:
+                    # Probe the same defaulted stats the consumer will see.
+                    from .continuous_effects import _apply_operation, ContinuousOperation
+
+                    _apply_operation(base, ContinuousOperation("default_creature_stats"), context)
+                yield from live_dependency_effect_order(
+                    (effect for effect in present
+                     if effect.layer is layer and effect.sublayer == stage),
+                    current_edges, cycles,
+                )
+            continue
         if layer is Layer.TYPE and board_order is not None:
             by_id = {effect.effect_id: effect for effect in group}
             cycles[:] = [cycle for cycle in cycles if not set(cycle).issubset(by_id)]

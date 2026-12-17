@@ -195,7 +195,7 @@ class PriorityWindowHolds:
             raise ValueError("Deferred concession requires a Pass Turn scope")
 
     def returned_turn(self, state: GameState, seat: str | None) -> bool:
-        return (self.resume_turn_after is not None and seat == state.active_player
+        return (self.resume_turn_after is not None and seat in priority_members(state, state.active_player)
                 and state.turn_sequence > self.resume_turn_after)
 
     def matches(self, state: GameState, seat: str | None = None) -> bool:
@@ -204,14 +204,14 @@ class PriorityWindowHolds:
             step = "first_strike_damage"
         if self.preserve_empty or step in self.steps or state.phase in self.steps:
             return True
-        if any(active == state.active_player and (step in steps or state.phase in steps)
+        if any(active in priority_members(state, state.active_player) and (step in steps or state.phase in steps)
                for active, steps in self.seat_steps):
             return True
         if self.returned_turn(state, seat):
             return True
         return (
             seat is not None and step == "end_step" and "before_my_turn" in self.steps
-            and upcoming_turn_player(state) == seat
+            and seat in priority_members(state, upcoming_turn_player(state))
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -240,12 +240,49 @@ class PriorityWindowHolds:
                    value.get("concede_on_return", False), tuple((seat, tuple(steps)) for seat, steps in seat_steps.items()))
 
 
+def priority_members(state: GameState, seat: str | None) -> tuple[str, ...]:
+    """The scalar holder anchors one live team. Keep its seat first for replay."""
+    if seat is None:
+        return ()
+    from .rules.team_combat import TeamCombat
+    group = TeamCombat.turn_members(state, seat)
+    if seat not in group:
+        return ()
+    return (seat, *(other for other in group if other != seat))
+
+
+@dataclass(frozen=True)
+class PriorityRotation:
+    """Present one representative per turn group to the native pass planner."""
+
+    active_seats: tuple[str, ...]
+
+    @classmethod
+    def read(cls, state: GameState, live: Sequence[str], seat: str) -> PriorityRotation:
+        seen = set()
+        anchors = []
+        for candidate in live:
+            if candidate in seen:
+                continue
+            members = priority_members(state, candidate)
+            if not members or seen.intersection(members):
+                raise ValueError("Invalid priority group")
+            seen.update(members)
+            anchors.append(seat if seat in members else candidate)
+        if seen != set(live) or seat not in anchors:
+            raise ValueError("Invalid priority seating")
+        return cls(tuple(anchors))
+
+    def _next_active_after(self, seat: str) -> str:
+        return self.active_seats[(self.active_seats.index(seat) + 1) % len(self.active_seats)]
+
+
 def manual_main_priority(state: GameState, seat: str | None) -> bool:
     """The active player's configured main-phase decision requires their input."""
     return bool(
         state.config.manual_active_main_phase
         and seat is not None
-        and seat == state.active_player
+        and seat in priority_members(state, state.active_player)
         and not state.stack
         and state.phase in {"precombat_main", "postcombat_main"}
         and state.step == "main"

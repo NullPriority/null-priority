@@ -84,6 +84,11 @@ from . import temporary_declaration_templates as declaration_templates
 from .public_quantity_mana_nodes import public_quantity_activated_mana_node
 
 
+def _reminder_only(line: str) -> bool:
+    text = line.strip()
+    return text.startswith("(") and text.endswith(")")
+
+
 def fixed_activated_mana_node(
     ability: Any,
     node_id: str,
@@ -100,6 +105,8 @@ def fixed_activated_mana_node(
         ability_id=f"ab{span.line}",
         line_index=span.line - 1,
     )
+    if _reminder_only(line):
+        return ability, None
     from .exile_creature_value_mana import selected_exile_mana_node
 
     if result := selected_exile_mana_node(ability, node_id, line, span, capability_registry, capability_profile, residuals):
@@ -110,24 +117,15 @@ def fixed_activated_mana_node(
         return storage
     custom=token_tap_mana_node(ability,node_id,line,span,capability_registry,capability_profile,residuals)
     if custom is not None:return custom
-    reminder_line = line.strip()
-    reminder_only = (
-        reminder_line.startswith("(") and reminder_line.endswith(")")
-    )
-    spec = (
-        None
-        if reminder_only
-        else compile_fixed_activated_mana_ability(ability,source_name=source_name)
-    )
+    spec = compile_fixed_activated_mana_ability(ability, source_name=source_name)
     if spec is None:
         from .land_mana_potential_nodes import land_potential_mana_node
 
-        if not reminder_only:
-            land_potential = land_potential_mana_node(
-                ability, node_id, line, span, capability_registry, capability_profile, residuals,
-            )
-            if land_potential is not None:
-                return ability, land_potential
+        land_potential = land_potential_mana_node(
+            ability, node_id, line, span, capability_registry, capability_profile, residuals,
+        )
+        if land_potential is not None:
+            return ability, land_potential
         return public_quantity_activated_mana_node(
             ability, node_id, line, span, capability_registry,
             capability_profile, residuals, source_name=source_name,
@@ -229,6 +227,8 @@ def color_set_activated_mana_node(
     capability_profile: str,
     residuals: list[OracleResidual],
 ) -> OracleNode | None:
+    if _reminder_only(line):
+        return None
     spec = compile_color_set_activated_mana_ability(ability)
     if spec is None:
         return None
@@ -311,10 +311,7 @@ def unresolved_activated_mana_residual(
     *,
     source_line: str | None = None,
 ) -> str:
-    reminder_text = str(source_line or ability.oracle_line).strip()
-    reminder_only = (
-        reminder_text.startswith("(") and reminder_text.endswith(")")
-    )
+    reminder_only = _reminder_only(str(source_line or ability.oracle_line))
     return append_residual(
         residuals,
         kind="mana_ability",
@@ -1420,6 +1417,8 @@ def activated_oracle_node(
             capability_profile=capability_profile,
             residuals=residuals,
         )
+    if _reminder_only(line):
+        return None
     abilities, public_timing = parse_compiled_activation_line(
         line if parse_line is None else parse_line, card_name=card_name, keywords=keywords,
     )

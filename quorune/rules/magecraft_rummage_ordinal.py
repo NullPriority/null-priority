@@ -54,7 +54,7 @@ def bind_magecraft_result(host,item,effects,record_ordinal):
     program=host.semantics.get(item.semantic_key) if item.semantic_key else None
     try:
         required=magecraft_ordinal_program_dependencies(program) if program is not None else ()
-        if (not required or item.kind!="triggered_ability" or item.targets
+        if (not required or item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.targets
                 or not host.semantic_program_is_current_trusted(program)
                 or not set(required)<=set(program.capability_dependencies)
                 or FrozenMap({"effects":effects})!=FrozenMap({"effects":program.effects})):

@@ -497,8 +497,15 @@ class TurnHistory:
     entry_creature_subtype_history_version: int | None = None
     combat_phase_history_version: int | None = field(default=None, kw_only=True)
     combat_phases_begun: int | None = field(default=None, kw_only=True)
+    first_combat_progress: str | None = field(default=None, kw_only=True)
 
     def _validate_envelope(self) -> None:
+        if self.first_combat_progress is not None:
+            from .rules.combat_window import FIRST_COMBAT_PROGRESS
+
+            if (self.combat_phase_history_version is None or type(self.first_combat_progress) is not str
+                    or self.first_combat_progress not in FIRST_COMBAT_PROGRESS):
+                raise ValueError("Invalid first combat progress")
         if self.combat_phase_history_version is not None or self.combat_phases_begun is not None:
             from _quorune_rules_native import native_validate_combat_phase_count
 
@@ -669,6 +676,8 @@ class TurnHistory:
             "schema_version": self.schema_version,
             "turn_sequence": self.turn_sequence,
             "events": [event.to_dict() for event in self.events],
+            **({"first_combat_progress": self.first_combat_progress}
+               if self.first_combat_progress is not None else {}),
             **({"combat_phase_history_version": 1, "combat_phases_begun": self.combat_phases_begun}
                if self.combat_phase_history_version is not None else {}),
             **({"arrival_history_version":1} if self.arrival_history_version is not None else {}),
@@ -732,6 +741,8 @@ class TurnHistory:
     def from_dict(cls, data: dict[str, Any]) -> "TurnHistory":
         previous = data.get("previous_turn")
         _validate_serialized_spell_cast_values(data)
+        if "first_combat_progress" in data and data["first_combat_progress"] is None:
+            raise ValueError("Missing first combat progress")
         if "combat_phase_history_version" in data or "combat_phases_begun" in data:
             from _quorune_rules_native import native_validate_combat_phase_count
 
@@ -790,6 +801,7 @@ class TurnHistory:
             permanent_entry_token_history_version=data.get("permanent_entry_token_history_version"),
             entry_creature_subtype_history_version=data.get("entry_creature_subtype_history_version"),
             combat_phase_history_version=data.get("combat_phase_history_version"),
+            first_combat_progress=data.get("first_combat_progress"),
             combat_phases_begun=data.get("combat_phases_begun"),
             creature_spell_counter_history_version=data.get("creature_spell_counter_history_version"),
             graveyard_type_history_version=data.get("graveyard_type_history_version"),

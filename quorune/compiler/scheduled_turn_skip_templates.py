@@ -66,6 +66,33 @@ def scheduled_turn_skip_effect_template(text: str):
     return "fixed-scheduled-turn-skip-v1", (effect,), schema, mechanics
 
 
+def resolving_skip_spell_effects(text: str):
+    """Produce arbiter resolution instructions without admitting a card descriptor."""
+    from ..turn_skip_model import decode_resolving_turn_skip
+
+    text = " ".join(text.split())
+    prefix = "Target player skips their next turn. That player skips "
+    mixed = text.casefold().startswith(prefix.casefold())
+    if mixed:
+        text = "Target player skips " + text[len(prefix):]
+    match = re.fullmatch(
+        rf"(?P<skip>Skip your next turn|Target player skips their next turn), "
+        rf"then (?P<verb>lose|loses) (?P<amount>{FIXED_COUNT_PATTERN}) life\.?",
+        " ".join(text.split()), re.I,
+    )
+    if match is None:
+        return None
+    _, (effect,), targets, _ = scheduled_turn_skip_effect_template(match["skip"])
+    if match["verb"].casefold() != ("loses" if targets else "lose"):
+        return None
+    rider = {**effect, "then_lose_life": fixed_number(match["amount"].casefold())}
+    try:
+        decode_resolving_turn_skip(rider)
+    except ValueError:
+        return None
+    return (effect, rider) if mixed else (rider,)
+
+
 def target_player_untap_skip_tap_template(text: str):
     match = re.fullmatch(
         r"Target player skips their next untap step\. Tap up to "

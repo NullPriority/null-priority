@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping, TypeAlias, get_args
 
 from .ability_fragment_primitives import (
     AbilityFragmentError,
+    CANT_CREW_VEHICLES_KIND, CrewProhibitionSpec,
     CREW_POWER_BONUS_KIND,
     CrewPowerBonusSpec, CREW_TOUGHNESS_KIND, CrewToughnessSpec,
     normalized_protection_terms as _normalized_protection_terms,
@@ -102,6 +103,7 @@ class ProtectionQualityKind(str, Enum):
     SUBTYPE = "subtype"
     PREDICATE = "predicate"
     PLAYER = "player"
+    NAME = "name"
 
 
 class CombatKeywordTriggerKind(str, Enum):
@@ -397,6 +399,7 @@ StaticAbilityFragment: TypeAlias = (
     | ProtectionSpec
     | GrantedActivatedAbilitySpec
     | LinkedExileActivatedGrant
+    | CrewProhibitionSpec
     | CrewPowerBonusSpec
     | CrewToughnessSpec
     | AttachedUntapRestraintSpec
@@ -502,6 +505,7 @@ _FRAGMENT_WIRE_LAYOUT = (
     (LinkedGraveyardCreatureEnchantSpec, 'enchant_linked_graveyard_creature'),
     (ProtectionSpec, 'protection'),
     (GrantedActivatedAbilitySpec, 'granted_activated', partial(_read_compiled_fragment, GrantedActivatedAbilitySpec)),
+    (CrewProhibitionSpec, CANT_CREW_VEHICLES_KIND),
     (CrewPowerBonusSpec, CREW_POWER_BONUS_KIND),
     (CrewToughnessSpec, CREW_TOUGHNESS_KIND),
     (AttachedUntapRestraintSpec, 'attached_untap_restraint'),

@@ -83,28 +83,38 @@ def zone_change_subject_characteristics(host, card, destination, entry_character
     controller = prospective_destination_controller(card, destination_controllers)
     if destination == 'battlefield':
         from .fixed_characteristic_settings import prospective_creature_type_characteristics
-        characteristics = prospective_creature_type_characteristics(host, card, characteristics,
-            destination_controller=controller)
-    card_types, subtypes, supertypes = host._type_parts(str(characteristics.get('type_line') or ''))
-    if destination == "battlefield" and "saga" in subtypes and current_saga_intrinsic_abilities(host.state):
-        from ..ability_fragment_primitives import INTRINSIC_ABILITIES_REMOVED
         from ..card_program_faces import prospective_face_view
 
         entrant = prospective_face_view(host.card_record(card), card, characteristics.get("name"))
-        from ..ability_fragment_primitives import current_saga_read_ahead_grants
-        from ..continuous_effects import Layer
-        from ..keyword_abilities import normalized_characteristic_keywords
-        from ..read_ahead import GRANTED_READ_AHEAD_ENTRY
-
-        _, prospective = _entry_layer_characteristics(host, entrant, controller, maximum_layer=Layer.ABILITY)
-        if prospective.get(INTRINSIC_ABILITIES_REMOVED) is True:
-            characteristics[INTRINSIC_ABILITIES_REMOVED] = True
-        if (current_saga_read_ahead_grants(host.state)
-                and "read ahead" not in normalized_characteristic_keywords(characteristics)
-                and "read ahead" in normalized_characteristic_keywords(prospective)):
-            characteristics[GRANTED_READ_AHEAD_ENTRY] = True
-            characteristics["keywords"] = (*characteristics.get("keywords", ()), "Read Ahead")
+        characteristics = prospective_creature_type_characteristics(host, entrant, characteristics,
+            destination_controller=controller)
+    card_types, subtypes, supertypes = host._type_parts(str(characteristics.get('type_line') or ''))
+    if destination == "battlefield" and "saga" in subtypes and current_saga_intrinsic_abilities(host.state):
+        characteristics = prospective_saga_entry(host, entrant, controller, characteristics)
     return characteristics, controller, card_types, subtypes, supertypes
+
+
+def prospective_saga_entry(host, entrant, controller, characteristics, *, copy_values=None):
+    """Evaluate layer six on the entering object without changing copiable values."""
+    characteristics = dict(characteristics)
+    from ..ability_fragment_primitives import INTRINSIC_ABILITIES_REMOVED
+    from ..ability_fragment_primitives import current_saga_read_ahead_grants
+    from ..continuous_effects import Layer
+    from ..keyword_abilities import normalized_characteristic_keywords
+    from ..read_ahead import GRANTED_READ_AHEAD_ENTRY
+
+    _, prospective = _entry_layer_characteristics(
+        host, entrant, controller, maximum_layer=Layer.ABILITY,
+        copy_values=copy_values, entry_face=getattr(entrant, "active_face", None),
+    )
+    if prospective.get(INTRINSIC_ABILITIES_REMOVED) is True:
+        characteristics[INTRINSIC_ABILITIES_REMOVED] = True
+    if (current_saga_read_ahead_grants(host.state)
+            and "read ahead" not in normalized_characteristic_keywords(characteristics)
+            and "read ahead" in normalized_characteristic_keywords(prospective)):
+        characteristics[GRANTED_READ_AHEAD_ENTRY] = True
+        characteristics["keywords"] = (*characteristics.get("keywords", ()), "Read Ahead")
+    return characteristics
 
 
 def _entry_layer_characteristics(host, card, controller, *, maximum_layer, copy_values=None, entry_face=None):
@@ -127,24 +137,6 @@ def _entry_layer_characteristics(host, card, controller, *, maximum_layer, copy_
     return preview, host._effective_card_data(preview, maximum_layer=maximum_layer)
 
 
-def prospective_entry_loses_intrinsic_abilities(host, card, controller, *, copy_values=None):
-    from ..ability_fragment_primitives import INTRINSIC_ABILITIES_REMOVED
-    from ..continuous_effects import Layer
-
-    _, data = _entry_layer_characteristics(
-        host, card, controller, maximum_layer=Layer.ABILITY, copy_values=copy_values,
-    )
-    if copy_values is not None:
-        from ..ability_fragment_primitives import current_saga_read_ahead_grants
-        from ..keyword_abilities import normalized_characteristic_keywords
-
-        if (current_saga_read_ahead_grants(host.state)
-                and "read ahead" in normalized_characteristic_keywords(data)
-                and "read ahead" not in normalized_characteristic_keywords(copy_values)):
-            raise SemanticNodeError("Granted Read Ahead on a Saga entry copy requires a represented copy plan")
-    return data.get(INTRINSIC_ABILITIES_REMOVED) is True
-
-
 def conditional_counter_entry_types(host, card, controller, *, copy_values=None, entry_face=None):
     """Read the entrant's type layer without adding it to the battlefield."""
     from ..continuous_effects import Layer
@@ -163,11 +155,14 @@ def subject_entry_counter_fields(host, card, destination, controller, characteri
     """Capture type facts used by entry-counter instructions and their replacements."""
     from .impending import prospective_impending_entry_types
 
-    tags = (
-        conditional_counter_entry_types(host, card, controller)
-        if any(counter.required_entry_type is not None for counter in counters)
-        else tuple(sorted(set().union(*type_parts)))
-    )
+    tags = tuple(sorted(set().union(*type_parts)))
+    if any(counter.required_entry_type is not None for counter in counters):
+        from ..card_program_faces import prospective_face_view
+
+        entrant = prospective_face_view(host.card_record(card), card, characteristics.get("name"))
+        tags = conditional_counter_entry_types(
+            host, entrant, controller, entry_face=getattr(entrant, "active_face", None),
+        )
     return {
         "object_types": tags,
         "entry_time_counter_types": prospective_impending_entry_types(
@@ -214,6 +209,10 @@ def validated_zone_change_snapshot_inputs(
     if len(object_ids) != len(set(object_ids)):
         raise error_type("Zone replacement snapshots cannot repeat one object")
 
+    for supplied_map in (destination_controllers, entry_characteristics, effect_entry_counters,
+                         mana_colors_spent, requested_tapped, entry_pay_life, transition_kinds):
+        if supplied_map is not None and not isinstance(supplied_map, Mapping):
+            raise error_type("Zone replacement inputs require object-keyed mappings")
     controllers = destination_controllers or {}
     characteristics = entry_characteristics or {}
     effect_counters = effect_entry_counters or {}
@@ -241,7 +240,7 @@ def validated_zone_change_snapshot_inputs(
         )
     if any(
         not isinstance(values, (list, tuple))
-        or any(type(value) is not str or value not in "WUBRG" for value in values)
+        or any(type(value) is not str or len(value) != 1 or value not in "WUBRG" for value in values)
         or len(values) != len(set(values))
         for values in cast_colors.values()
     ):
@@ -384,8 +383,9 @@ def zone_change_snapshot_events(snapshot: ZoneChangeReplacementSnapshot) -> tupl
     from .entry_cost_preparation import has_entry_land_discard
 
     events = tuple(zone_change_snapshot_event(snapshot, subject) for subject in snapshot.subjects)
-    if not has_entry_land_discard(snapshot) and not any(isinstance(operation, AmplifyEntryOperation)
-        for effect in snapshot.effects for operation in effect.operations):
+    from ..replacement.operations import CreateNestedEvent
+    if not has_entry_land_discard(snapshot) and not any(isinstance(operation, (AmplifyEntryOperation, CreateNestedEvent))
+        for effect in snapshot.effects for operation in (*effect.operations, *effect.decline_operations)):
         return events
     scope = snapshot_entry_scope(snapshot)
     return tuple(replace(event, entry_scope=scope) for event in events)
@@ -446,6 +446,15 @@ def intrinsic_subject_replacement_effects(
     from .linked_graveyard_entry import LinkedGraveyardEntryHandler
     from .entry_state import EntryRadChoiceHandler
     from .self_entry_counters import EntryCounterTransferHandler
+
+    from .entry_choices import ReadAheadEntryChoiceHandler
+
+    # The grant already emitted one replacement for this subject. A printed
+    # instance is redundant only if its validated chapters agree (702.155c).
+    if isinstance(handler, ReadAheadEntryChoiceHandler) and subject.granted_read_ahead_chapters:
+        if handler.validate(descriptor).chapter_numbers != subject.granted_read_ahead_chapters:
+            raise SemanticNodeError("Printed and granted Read Ahead chapters disagree")
+        return ()
 
     if isinstance(handler, (CountedCreatureTypeEntryDesignationHandler, EntryOpponentDesignationHandler,
                             LinkedGraveyardEntryHandler, EntryCounterTransferHandler, DayNightEntryHandler,

@@ -120,6 +120,11 @@ class FixedManaFaceDownMethodSpec:
         *,
         method: str = MORPH_CAST_METHOD,
     ) -> "FixedManaFaceDownMethodSpec":
+        # The generic vector parser also accepts mixed activation costs.
+        # A fixed reveal descriptor must consume the entire cost.
+        match = _FACE_DOWN_METHOD_LINE.fullmatch(f"{method} {cost}") if type(cost) is str else None
+        if match is None or match["cost"] != cost:
+            raise MorphError("Expected a complete fixed face-down mana cost")
         requirements, complex_symbols = mana_cost_to_vector(cost)
         return cls(
             tuple(int(requirements[field]) for field in _MANA_FIELDS),
@@ -282,36 +287,133 @@ def morph_face_down_annotation(
     }
 
 
+def physical_face_down_record(host, card):
+    """Bind printed queries to a physical card, never its copiable identity."""
+    identity = card.oracle_id
+    if (card.is_token is not False or card.object_kind != "card"
+            or type(identity) is not str or not identity.strip()):
+        return None
+    try:
+        record = host.card_db.by_oracle_id(identity)
+    except KeyError:
+        return None
+    record_identity = getattr(record, "oracle_id", None)
+    if type(record_identity) is not str or record_identity != identity:
+        return None
+    if getattr(record, "layout", None) in ("transform", "modal_dfc"):
+        faces = getattr(record, "faces", None)
+        if (not isinstance(faces, (tuple, list)) or len(faces) != 2
+                or any(not isinstance(face, Mapping) or type(face.get("name")) is not str
+                       or not face["name"].strip() or face["name"] != face["name"].strip()
+                       for face in faces)
+                or faces[0]["name"].casefold() == faces[1]["name"].casefold()):
+            return None
+    return record
+
+
+def validated_face_down_mask(card: Any) -> dict[str, Any]:
+    """Accept only the listed layer-1b characteristics for the declared method."""
+    from .manifest import CLOAK_MARKER, MANIFEST_MARKER
+    from .replacement.immutable import immutable_fingerprint
+
+    if getattr(card, "face_down", None) is not True:
+        raise MorphError("Expected literal face-down status")
+    annotations = getattr(card, "annotations", None)
+    if not isinstance(annotations, Mapping):
+        raise MorphError("Invalid face-down annotations")
+    mask = annotations.get(MORPH_FACE_DOWN_ANNOTATION)
+    if not isinstance(mask, Mapping):
+        raise MorphError('Face-down copying requires represented status characteristics')
+    markers = (CLOAK_MARKER, MANIFEST_MARKER, EFFECT_FACE_DOWN_ANNOTATION, MORPH_METHOD_ANNOTATION)
+    present = [key for key in markers if key in annotations]
+    if len(present) > 1:
+        raise MorphError("Conflicting face-down methods")
+    method = MORPH_CAST_METHOD
+    if present:
+        key = present[0]
+        marker = annotations[key]
+        if (not isinstance(marker, Mapping) or type(marker.get("schema_version")) is not int
+                or marker["schema_version"] != 1):
+            raise MorphError("Invalid face-down method version")
+        if key == MORPH_METHOD_ANNOTATION:
+            if (set(marker) != {"schema_version", "kind", "spec_fingerprint"}
+                    or type(marker["kind"]) is not str or marker["kind"] not in FACE_DOWN_CAST_METHODS
+                    or type(marker["spec_fingerprint"]) is not str or not re.fullmatch(r"[0-9a-f]{64}", marker["spec_fingerprint"])):
+                raise MorphError("Invalid face-down cast method")
+            method = marker["kind"]
+        elif set(marker) != {"schema_version"}:
+            raise MorphError("Invalid face-down effect marker")
+        elif key == CLOAK_MARKER:
+            method = CLOAK_CHARACTERISTIC_METHOD
+    elif mask == face_down_characteristics(CLOAK_CHARACTERISTIC_METHOD):
+        # Prospective casts can carry just the listed mask, without the paid method.
+        method = CLOAK_CHARACTERISTIC_METHOD
+    expected = face_down_characteristics(method)
+    try:
+        matches = immutable_fingerprint(mask) == immutable_fingerprint(expected)
+    except (TypeError, ValueError) as exc:
+        raise MorphError("Malformed face-down characteristics") from exc
+    if not matches:
+        raise MorphError("Face-down characteristics disagree with the represented method")
+    return expected
+
+
+def public_face_down_status(card: Any) -> tuple[str, dict[str, Any]] | None:
+    """Pair the cause with detached listed values, never a printed or payment record."""
+    from .manifest import CLOAK_MARKER, MANIFEST_MARKER
+
+    if getattr(card, "zone", "battlefield") not in ("battlefield", "stack"):
+        return None
+    try:
+        values = validated_face_down_mask(card)
+    except MorphError:
+        return None
+    for key, label in ((CLOAK_MARKER, "cloak"), (MANIFEST_MARKER, "manifest"),
+                       (EFFECT_FACE_DOWN_ANNOTATION, "effect")):
+        if key in card.annotations:
+            return label, values
+    marker = card.annotations.get(MORPH_METHOD_ANNOTATION)
+    return (marker["kind"], values) if marker else None
+
+
+def public_face_down_method(card: Any) -> str | None:
+    status = public_face_down_status(card)
+    return status[0] if status else None
+
+
+def validate_retained_face_down_status(card: Any) -> None:
+    """Allow historical unannotated snapshots, never partial method records."""
+    from .manifest import CLOAK_MARKER, MANIFEST_MARKER
+
+    annotations = getattr(card, "annotations", {})
+    if not isinstance(annotations, Mapping) or card.face_down is not True:
+        raise MorphError("Invalid retained face-down status")
+    markers = (CLOAK_MARKER, MANIFEST_MARKER, EFFECT_FACE_DOWN_ANNOTATION, MORPH_METHOD_ANNOTATION)
+    if any(key in annotations for key in markers) or MORPH_FACE_DOWN_ANNOTATION in annotations:
+        validated_face_down_mask(card)
+
+
 def validate_morph_face_down_state(
     card: Any,
     spec: FixedManaFaceDownMethodSpec,
 ) -> None:
     marker = getattr(card, "annotations", {}).get(MORPH_METHOD_ANNOTATION)
-    if (
-        not getattr(card, "face_down", False)
-        or not isinstance(marker, Mapping)
-        or set(marker) != {"schema_version", "kind", "spec_fingerprint"}
-        or marker.get("schema_version") != 1
-        or marker.get("kind") != spec.method
-        or marker.get("spec_fingerprint") != spec.fingerprint
-        or getattr(card, "annotations", {}).get(MORPH_FACE_DOWN_ANNOTATION)
-        != face_down_characteristics(spec.method)
-    ):
-        raise MorphError(
-            "Face-down permanent is not the represented method object"
-        )
+    if getattr(card, "face_down", False) is not True or not isinstance(marker, Mapping):
+        raise MorphError("Face-down permanent is not the represented method object")
+    validated_face_down_mask(card)
+    if marker["kind"] != spec.method or marker["spec_fingerprint"] != spec.fingerprint:
+        raise MorphError("Face-down permanent is not the represented method object")
 
 
 def is_turned_face_down_by_effect(card: Any) -> bool:
     annotations = getattr(card, "annotations", {})
-    marker = annotations.get(EFFECT_FACE_DOWN_ANNOTATION)
-    if marker is None:
+    if not isinstance(annotations, Mapping):
+        raise MorphError("Invalid face-down annotations")
+    if EFFECT_FACE_DOWN_ANNOTATION not in annotations:
         return False
-    if (not getattr(card, "face_down", False) or not isinstance(marker, Mapping)
-            or set(marker) != {"schema_version"} or type(marker["schema_version"]) is not int
-            or marker["schema_version"] != 1 or MORPH_METHOD_ANNOTATION in annotations
-            or annotations.get(MORPH_FACE_DOWN_ANNOTATION) != face_down_characteristics(MORPH_CAST_METHOD)):
+    if not getattr(card, "face_down", False):
         raise MorphError("Effect face-down state has a closed physical representation")
+    validated_face_down_mask(card)
     return True
 
 
@@ -364,6 +466,7 @@ __all__ = [
     "FACE_DOWN_CAST_METHODS",
     "FACE_DOWN_METHOD_CAPABILITY_IDS",
     "FACE_DOWN_METHOD_HANDLER_IDS",
+    "validated_face_down_mask",
     "FACE_DOWN_METHOD_RUNTIME_EVENTS",
     "face_down_characteristics",
     "face_down_method_handler_descriptor",

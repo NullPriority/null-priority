@@ -40,6 +40,7 @@ from quorune.semantic_choices.model import (
     SemanticChoiceFrame,
 )
 from quorune.semantic_choices.modular import ModularCounterTransferHandler
+from quorune.semantic_runtime.sunburst import SunburstValue
 from quorune.semantics import VALID_EFFECT_OPERATIONS
 from scripts.build_test_database import build_fixture_database
 
@@ -164,11 +165,34 @@ class ModularCompilerTests(unittest.TestCase):
         self.assertEqual(4, len(programs))
         self.assertEqual(4, len({program.key for program in programs}))
 
+    def test_modular_sunburst_uses_one_variable_entry_and_existing_lki(self):
+        spec = ModularSpec(SunburstValue())
+        self.assertEqual(SunburstValue().entry_handler_descriptor(), spec.entry_handler_descriptor())
+        self.assertEqual(ModularSpec(1).departure_effect_descriptor(), spec.departure_effect_descriptor())
+        self.assertEqual("$context.modular_counter_count", spec.departure_effect_descriptor()["amount"])
+        self.assertEqual(4, modular_counter_count({"+1/+1": 4, "charge": 2}))
+        with self.assertRaises(ModularError):
+            ModularSpec("sunburst")
+        ir = compile_oracle_card(
+            replace(self.record, oracle_text="Modular — Sunburst", keywords=("Modular",)),
+            capability_registry=self.capabilities,
+            capability_profile="commander_review",
+        )
+        entries = [node for node in ir.faces[0].nodes if node.event == "zone.change"]
+        self.assertEqual(1, len(entries))
+        self.assertEqual((spec.entry_handler_descriptor(),), entries[0].handlers)
+        self.assertFalse(entries[0].exact)
+        self.assertTrue(ir.material_residuals)
+        self.assertEqual(
+            [spec.departure_effect_descriptor()],
+            [effect for node in ir.faces[0].nodes for effect in node.effects],
+        )
+
     def test_modular_sunburst_and_malformed_values_fail_closed(self):
         for text in (
             "Modular 0",
             "Modular X",
-            "Modular — Sunburst",
+            "Modular — Sunburst 2",
             "Modular — Whenever this enters",
         ):
             with self.subTest(text=text):

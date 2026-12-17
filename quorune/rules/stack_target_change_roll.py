@@ -11,7 +11,7 @@ from ..stack_target_change_model import (
     matches_announced_stack_target,
     power_adjusted_retarget_roll,
 )
-from .random_selection import roll_fixed_die
+from .night_shift_dice import roll_adjusted_game_die
 
 
 _GREATEST_POWER = PublicCharacteristicAggregateSpec(
@@ -31,15 +31,11 @@ def bind_power_adjusted_retarget_roll(host, item, effect, *, instruction_pointer
         return None
     controller = item.controller
     modifier = current_public_characteristic_aggregate(host, controller, _GREATEST_POWER)
-    natural = roll_fixed_die(
-        20, seed=host.state.config.seed, instruction_key=f"{item.ref}|{instruction_pointer}", seat=controller,
+    occurrence = roll_adjusted_game_die(
+        host, item, sides=20, count=1, instruction_pointer=instruction_pointer,
+        adjustment=modifier, report_modifier=True,
     )
-    result = max(0, natural + modifier)
-    host._log(
-        controller, "die.roll", f"{controller} rolled {natural} on a d20 with a modifier of {modifier}.",
-        {"player": controller, "sides": 20, "natural_result": natural, "modifier": modifier,
-         "result": result, "stack": item.ref}, importance=2,
-    )
+    result = max(0, occurrence.single_result)
     if not result:
         return None
     change, = OptionalStackTargetChangeSpec(True).effects

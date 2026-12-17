@@ -19,7 +19,15 @@ _ORDER_CHOICES = {LOWEST_COST: 'minimum_first', MINIMUM_COST: 'unrestricted_firs
 
 
 def _ordinary_prices(host, seat, source, ability, modifiers, response=None):
-    value = ability.announced_x_minimum if response is None else chosen_activation_x(ability, response)
+    # Quote the same legal declaration as submission, including the minimum
+    # for artifact surrender. Fixed prices still use zero for previews.
+    if response is None:
+        from ...activation_x import activation_x_minimum
+
+        minimum = activation_x_minimum(ability)
+        value = chosen_activation_x(ability, {"x": minimum}) or 0
+    else:
+        value = chosen_activation_x(ability, response)
     from ..activation_counter_cost import announced_named_counter_cost, named_counter_x
 
     if (counter_cost := announced_named_counter_cost(ability)) is not None:
@@ -32,7 +40,17 @@ def _ordinary_prices(host, seat, source, ability, modifiers, response=None):
             "The activating player cannot pay the announced energy",
             status="unpayable", reason="energy_x_unpayable",
         )
-    if ability.loyalty_x and value > source.counters.get("loyalty", 0):
+    if ability.loyalty_x:
+        from .cost_modifiers import loyalty_quote
+        delta = loyalty_quote(host, seat, source, ability, announced_x=value).delta
+        available = source.counters.get("loyalty", 0)
+        if type(available) is not int or available < 0:
+            raise ActivationProposalError("Invalid loyalty counters", reason="invalid_loyalty_counters")
+        if delta > 0 and response is not None:
+            from ...semantic_runtime.counter_permissions import allows_counter_placement_on_card
+            if not allows_counter_placement_on_card(host, source, "loyalty", delta):
+                raise ActivationProposalError("Cannot place loyalty", status="unpayable", reason="counter_placement_prohibited")
+    if ability.loyalty_x and available + delta < 0:
         raise ActivationProposalError(
             "The source has fewer loyalty counters than the announced cost",
             status="unpayable",
@@ -42,10 +60,10 @@ def _ordinary_prices(host, seat, source, ability, modifiers, response=None):
     if ability.linked_exile_mana_value:
         from ..imprint_tokens import current_price
         base["GENERIC"] = current_price(host, source, ability)
-    coefficient = ability.generic_reduction_per_legendary_creature
-    reduction = coefficient * max(0, host._legendary_creatures_controlled(seat)) if coefficient else 0
+    from ...activation_mana_cost import legendary_activation_reduction
+    reduction = legendary_activation_reduction(host, seat, ability)
     legendary = ()
-    if type(reduction) is not int or reduction != 0:
+    if reduction:
         legendary = (ActivationManaReduction(FrozenMap({'GENERIC': reduction})),)
     prices = activation_cost_prices(base, modifiers,
         own_reductions=(*legendary, *ability_local_mana_reductions(host, seat, source, ability)))
@@ -173,7 +191,12 @@ def activation_target_price_preview(host, seat, source, ability, public_schema):
             requirements = price['requirements']
             mana = (f"{{{requirements['GENERIC']}}}" if requirements.get('GENERIC') else '')
             mana += ''.join(('{'+key+'}') * requirements.get(key, 0) for key in 'WUBRGC')
-            value = {**public, **price, 'label': 'Pay ' + (mana or '{0}')}
+            mana += "{S}" * price.get("snow_payment", 0)
+            life = price.get("life_payment", 0)
+            parts = [mana] if mana else []
+            if life:
+                parts.append(f"{life} life")
+            value = {**public, **price, 'label': 'Pay ' + (' and '.join(parts) or '{0}')}
             prices.setdefault(stable_json(value), value)
     if not witnesses:
         raise ValueError('No payable target assignment for this activation')

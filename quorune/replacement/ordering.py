@@ -7,6 +7,7 @@ from .applicability import canonical_effects, replacement_choice
 from .application import (
     apply_replacement,
     canonical_replacement_selection,
+    validate_nested_move_uniqueness,
 )
 from .model import (
     PreventionAllocationChoice,
@@ -129,6 +130,8 @@ def _replace_event_at_path(
     children[index] = _replace_event_at_path(
         children[index], path[1:], replacement
     )
+    if event.entry_scope is not None:
+        validate_nested_move_uniqueness(children)
     return project_entry_time_counter_types(ReplaceableEvent(
         event_id=event.event_id,
         kind=event.kind,
@@ -154,6 +157,7 @@ def apply_tree_replacement(
         raise ReplacementEffectError(
             "Replacement tree choice is stale or out of order"
         )
+    pending = current  # Apply the canonical event, never the submitted snapshot.
     from .entry_counter_ordering import entry_counter_order_effects
     if pending.counter_instruction_members:
         result = event
@@ -214,16 +218,51 @@ def _available_batch_effects(batch, effects):
         return eligible
     eligible = exclusive_damage_scope_effects(batch.journal, eligible)
     used = {selection.effect_id for selection in batch.journal}
-    return tuple(effect for effect in eligible if effect.effect_id not in used or not (
-        finite_damage_redirection(effect) is not None
-        or any(isinstance(operation, PreventUsingShield) for operation in effect.operations)
-    ))
+    available = []
+    for effect in eligible:
+        if effect.effect_id not in used:
+            available.append(effect)
+            continue
+        if finite_damage_redirection(effect) is not None:
+            continue
+        shield = next((op for op in effect.operations if isinstance(op, PreventUsingShield)), None)
+        if shield is None:
+            available.append(effect)
+            continue
+        if shield.consume_on_application or shield.remaining is None:
+            continue
+        # A finite batch budget (CR 702.64b) may see new recipients after
+        # redirection. Replay only the amounts actually allocated. Each
+        # previously processed row still carries its own applied_effects.
+        spent = sum(
+            sum((entry.allocation or {}).values()) for entry in batch.journal
+            if entry.effect_id == effect.effect_id
+        )
+        if spent > shield.remaining or len(effect.operations) != 1:
+            raise ReplacementEffectError("Invalid batch prevention budget")
+        if spent < shield.remaining:
+            residual = replace(shield, remaining=shield.remaining - spent)
+            available.append(replace(effect, operations=(residual,)))
+    return tuple(available)
+
+
+def _validate_simultaneous_nested_moves(events):
+    # Tree validation cannot see a different root claiming the same top
+    # card. Group by the immutable entry set, independent of reservations.
+    groups = {}
+    for event in events:
+        scope = event.entry_scope
+        if scope is not None and event.children:
+            groups.setdefault(frozenset(scope.entering_objects), []).extend(event.children)
+    for children in groups.values():
+        validate_nested_move_uniqueness(children)
 
 
 def next_batch_replacement_choice(
     batch: ReplacementEventBatch,
     effects: Iterable[ReplacementEffect],
 ) -> ReplacementBatchChoice | None:
+    _validate_simultaneous_nested_moves(batch.events)
     from .chosen_basic_land_entry import pending_basic_land_payment
     from .tribute import pending_tribute_entry_choice
     all_effects = canonical_effects(effects)
@@ -584,6 +623,7 @@ def apply_batch_replacement(
         raise ReplacementEffectError(
             "Replacement batch choice is stale or violates APNAP order"
         )
+    pending = current  # Apply the canonical event, never the submitted snapshot.
     selected_value, supplied_allocation, selected_event_id, supplied_objects, card_name = _selection_parts(
         selected_effect_id
     )
@@ -681,6 +721,7 @@ def apply_batch_replacement(
     else:
         events[index] = apply_tree_replacement(events[index], available_effects, pending.tree_choice,
                                                canonical_selection, objects=supplied_objects, card_name=card_name)
+    _validate_simultaneous_nested_moves(events)
     return ReplacementEventBatch(
         batch_id=batch.batch_id,
         events=share_entry_reservations(events),

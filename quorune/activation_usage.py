@@ -104,11 +104,26 @@ def _annotations(source: Any) -> Mapping[str, Any]:
     return value
 
 
-def _second_per_turn_uses(annotations):
-    raw = annotations.get(_SECOND_PER_TURN_FIELD, {})
-    if not isinstance(raw, Mapping) or any(type(key) is not str or not key or type(turn) is not int or turn < 0
-                                           for key, turn in raw.items()):
-        raise ActivationUsageError("Second boast usage is malformed")
+def _turn_uses(annotations, field):
+    raw = annotations.get(field, {})
+    if not isinstance(raw, Mapping) or any(
+        type(key) is not str or not key or type(turn) is not int or turn < 0
+        for key, turn in raw.items()
+    ):
+        label = "Second boast" if field == _SECOND_PER_TURN_FIELD else "Once-per-turn activation"
+        raise ActivationUsageError(f"{label} usage is malformed")
+    return raw
+
+
+def _object_uses(annotations, field):
+    raw = annotations.get(field, ())
+    label = "Once-per-object" if field == _ONCE_PER_OBJECT_FIELD else "Exhaust"
+    if not isinstance(raw, (list, tuple)) or any(
+        type(value) is not str or not value for value in raw
+    ):
+        raise ActivationUsageError(f"{label} activation usage is malformed")
+    if len(raw) != len(set(raw)):
+        raise ActivationUsageError(f"{label} activation usage contains duplicate abilities")
     return raw
 
 
@@ -127,6 +142,9 @@ def activation_usage_verdict(
         raise ActivationUsageError(
             "Activation usage requires a nonnegative turn sequence"
         )
+    # String enum equality must not route a raw limit to a different identity branch.
+    if limit is not None and not isinstance(limit, ActivationLimit):
+        raise ActivationUsageError("Expected a typed activation limit")
     if type(maximum) is not int or maximum not in {1, 2} or (
             maximum == 2 and limit is not ActivationLimit.ONCE_PER_TURN):
         raise ActivationUsageError("A second use requires its once-per-turn activation limit")
@@ -134,17 +152,15 @@ def activation_usage_verdict(
         return ActivationUsageVerdict(True)
     annotations = _annotations(source)
     if limit in {ActivationLimit.ONCE_PER_TURN, ActivationLimit.TWICE_PER_TURN}:
-        raw = annotations.get(_ONCE_PER_TURN_FIELD, {})
-        if not isinstance(raw, Mapping) or any(
-            type(key) is not str or not key or type(value) is not int
-            for key, value in raw.items()
-        ):
-            raise ActivationUsageError(
-                "Once-per-turn activation usage is malformed"
-            )
+        raw = _turn_uses(annotations, _ONCE_PER_TURN_FIELD)
+        second = _turn_uses(annotations, _SECOND_PER_TURN_FIELD)
+        if any(turn > raw.get(key, -1) for key, turn in second.items()):
+            raise ActivationUsageError("Second activation lacks a corresponding first use")
+        if any(turn > turn_sequence for turn in raw.values()):
+            raise ActivationUsageError("Activation usage is from a future turn")
         permits_second_use = maximum == 2 or limit is ActivationLimit.TWICE_PER_TURN
         if (permits_second_use and raw.get(identity) == turn_sequence
-                and _second_per_turn_uses(annotations).get(identity) != turn_sequence):
+                and second.get(identity) != turn_sequence):
             return ActivationUsageVerdict(True)
         return (
             ActivationUsageVerdict(False, "already_activated_this_turn")
@@ -153,22 +169,66 @@ def activation_usage_verdict(
         )
     if limit in {ActivationLimit.EXHAUST_ONCE,ActivationLimit.POWER_UP_ONCE,ActivationLimit.ONCE_PER_OBJECT}:
         field=_ONCE_PER_OBJECT_FIELD if limit is ActivationLimit.ONCE_PER_OBJECT else _EXHAUST_FIELD
-        label='Once-per-object' if limit is ActivationLimit.ONCE_PER_OBJECT else 'Exhaust'
-        raw = annotations.get(field, ())
-        if not isinstance(raw, (list, tuple)) or any(
-            type(value) is not str or not value for value in raw
-        ):
-            raise ActivationUsageError(f"{label} activation usage is malformed")
-        if len(raw) != len(set(raw)):
-            raise ActivationUsageError(
-                f"{label} activation usage contains duplicate abilities"
-            )
+        raw = _object_uses(annotations, field)
         return (
             ActivationUsageVerdict(False, 'ability_already_activated_for_object' if limit is ActivationLimit.ONCE_PER_OBJECT else "exhaust_ability_already_activated")
             if identity in raw
             else ActivationUsageVerdict(True)
         )
     raise ActivationUsageError(f"Unsupported activation limit {limit!r}")
+
+
+_ACTIVATED_FIELD = "last_permanent_activation"
+
+
+def activation_marker(source):
+    value = _annotations(source).get(_ACTIVATED_FIELD)
+    if value is None:
+        return None
+    if (type(value) is not list or len(value) != 2 or type(value[0]) is not str
+            or not value[0] or type(value[1]) is not int or value[1] < 0):
+        raise ActivationUsageError("Invalid permanent activation history")
+    return tuple(value)
+
+
+def record_permanent_activation(source, incarnation, turn_sequence):
+    if source.zone == "battlefield" and incarnation and source.logical_object_id == incarnation:
+        if type(turn_sequence) is not int or turn_sequence < 0:
+            raise ActivationUsageError("Invalid activation turn")
+        source.annotations[_ACTIVATED_FIELD] = [incarnation, turn_sequence]
+
+
+def restore_permanent_activation(source, previous):
+    if previous is None:
+        source.annotations.pop(_ACTIVATED_FIELD, None)
+    else:
+        source.annotations[_ACTIVATED_FIELD] = list(previous)
+
+
+def permanent_activated_this_turn(source: Any, *, turn_sequence: int) -> bool:
+    """CR 700.10 follows the permanent, independent of controller and ability."""
+    if type(turn_sequence) is not int or turn_sequence < 0:
+        raise ActivationUsageError("Activation history requires a nonnegative turn")
+    if getattr(source, "zone", None) != "battlefield":
+        return False
+    return activation_marker(source) == (source.logical_object_id, turn_sequence)
+
+
+def exhaust_begun_this_turn(player, turn_sequence: int) -> bool:
+    if type(turn_sequence) is not int or turn_sequence < 0:
+        raise ActivationUsageError("Invalid exhaust turn")
+    if not isinstance(getattr(player, "stats", None), dict):
+        raise ActivationUsageError("Invalid exhaust history")
+    previous = player.stats.get("last_exhaust_begun_turn", -1)
+    if type(previous) is not int or previous > turn_sequence or previous < -1:
+        raise ActivationUsageError("Invalid exhaust history")
+    return previous == turn_sequence
+
+
+def begin_activation_usage(player, limit, turn_sequence: int) -> None:
+    """Seat history is transaction state, separate from per-object limits."""
+    if limit is ActivationLimit.EXHAUST_ONCE and not exhaust_begun_this_turn(player, turn_sequence):
+        player.stats["last_exhaust_begun_turn"] = turn_sequence
 
 
 def commit_activation_usage(
@@ -192,13 +252,15 @@ def commit_activation_usage(
         raise ActivationUsageError(
             verdict.reason or "Activation usage limit was already consumed"
         )
+    if getattr(source, "zone", None) == "battlefield" and getattr(source, "logical_object_id", None):
+        record_permanent_activation(source, source.logical_object_id, turn_sequence)
     if limit is None:
         return
     annotations = source.annotations
     if limit in {ActivationLimit.ONCE_PER_TURN, ActivationLimit.TWICE_PER_TURN}:
         values = dict(annotations.get(_ONCE_PER_TURN_FIELD, {}))
         if values.get(ability_id) == turn_sequence:
-            annotations[_SECOND_PER_TURN_FIELD] = {**_second_per_turn_uses(annotations), ability_id: turn_sequence}
+            annotations[_SECOND_PER_TURN_FIELD] = {**_turn_uses(annotations, _SECOND_PER_TURN_FIELD), ability_id: turn_sequence}
             return
         values[ability_id] = turn_sequence
         annotations[_ONCE_PER_TURN_FIELD] = values
@@ -219,14 +281,11 @@ def reset_copied_activation_usage(source, *, ability_ids) -> None:
     for field in (_ONCE_PER_TURN_FIELD, _SECOND_PER_TURN_FIELD, _ONCE_PER_OBJECT_FIELD, _EXHAUST_FIELD):
         if field not in annotations:
             continue
-        stored = annotations[field]
         if field in {_ONCE_PER_TURN_FIELD, _SECOND_PER_TURN_FIELD}:
-            if not isinstance(stored, Mapping):
-                raise ActivationUsageError("Once-per-turn activation usage is malformed")
+            stored = _turn_uses(annotations, field)
             updated[field] = {identity: turn for identity, turn in stored.items() if identity not in selected}
         else:
-            if not isinstance(stored, (tuple, list)):
-                raise ActivationUsageError("Once-per-object activation usage is malformed")
+            stored = _object_uses(annotations, field)
             updated[field] = [identity for identity in stored if identity not in selected]
     for field, retained in updated.items():
         if retained:
@@ -244,6 +303,7 @@ __all__ = [
     "ActivationUsageVerdict",
     "activation_usage_verdict",
     "commit_activation_usage",
+    "permanent_activated_this_turn",
     "trigger_usage_available",
     "commit_trigger_usage",
     "cast_grant_usage_available",

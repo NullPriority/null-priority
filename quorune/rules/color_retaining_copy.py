@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from ..all_colors import ALL_COLORS
 from ..token_copy_recipes import TokenCopyExceptionSpec
 
 
@@ -11,24 +12,21 @@ def retain_copiable_colors(source_values, exception: TokenCopyExceptionSpec) -> 
     """Read the receiving object's layer-one palette before applying the copy."""
     if not isinstance(exception, TokenCopyExceptionSpec) or exception.colors is not None:
         raise ValueError("Retained colors require a copy without a separate color exception")
-    palette = source_values.get("colors")
-    if (not isinstance(palette, (tuple, list)) or any(type(color) is not str or color not in "WUBRG"
-                                                      for color in palette)
+    from ..copy_value_types import require_copy_colors
+
+    palette = require_copy_colors(source_values).get("colors")
+    if (not isinstance(palette, (tuple, list))
+            or any(type(color) is not str or color not in ALL_COLORS for color in palette)
             or len(set(palette)) != len(palette)):
         raise ValueError("A copy that retains color requires a canonical source palette")
-    return replace(exception, colors=tuple(color for color in "WUBRG" if color in palette))
+    return replace(exception, colors=tuple(color for color in ALL_COLORS if color in palette))
 
 
 def apply_color_retaining_copy(source_values, model_values, exception: TokenCopyExceptionSpec) -> dict:
     """Apply the retained palette and omit the model's color-defining ability."""
     from ..token_copy_recipes import apply_copy_exception
 
-    result = apply_copy_exception(model_values, retain_copiable_colors(source_values, exception))
-    result["ability_fragments"] = [
-        fragment for fragment in result["ability_fragments"]
-        if fragment.get("kind") != "all_colors_characteristic_definition"
-    ]
-    return result
+    return apply_copy_exception(model_values, retain_copiable_colors(source_values, exception))
 
 
 RETAINED_COLOR_ENTRY_HANDLER = "replacement.zone.entry-copy.v14"

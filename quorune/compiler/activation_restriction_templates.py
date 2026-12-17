@@ -80,6 +80,12 @@ def static_activation_restriction_handler(
     """Lower only the exact chosen-name nonmana prohibition sentence."""
 
     normalized = text.strip()
+    if re.fullmatch(r"Players can['’]t cycle cards\.?", normalized, re.I):
+        return (
+            "cycling-activation-prohibition-v1",
+            _fixed_descriptor(relation="cycling_players", ability_scope="cycling"),
+            "activation.restriction.fixed_public_query",
+        )
     if _CHOSEN_NAME_NONMANA_PROHIBITION.fullmatch(normalized) is not None:
         return (
             "chosen-name-nonmana-activation-prohibition-v1",

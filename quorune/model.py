@@ -1,13 +1,23 @@
 from __future__ import annotations
 
+from .ninjutsu_reveal_version import read_reveal_version, reveal_fields
+
 import copy
 import json
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
-from typing import Any, Literal, Mapping
+from typing import TYPE_CHECKING, Any, Literal, Mapping
+
+if TYPE_CHECKING:
+    from .variant_setup import CommandZone
+    from .planar import PlanarTable
+    from .rules.influence_snapshot import InfluenceSnapshot
+    from .rules.variant_spec import VariantSpec
+
 from .card_printing import CardPrinting
+from .designated_construction import IdentitySnapshot, registered_identity_version
 from .commander_pairing_model import CommanderPairingKind, pairing_fields
 from .composition_storage import PermanentCompositionStorage
 from .dungeon_progress import DungeonJourney
@@ -133,6 +143,7 @@ from .cast_source_placement_model import (
 from .phasing_model import PREPARED_PHASE_IN_VERSION, PhasingRecord, phasing_lifecycle_version
 from .printed_mana_cost_model import (
     CURRENT_PRINTED_MANA_COST_VERSION,
+    MANA_ORIGIN_VERSION, mana_origin_fields, read_mana_origin_version,
     printed_mana_cost_format_fields,
     read_printed_mana_cost_version,
 )
@@ -154,6 +165,9 @@ from .life_payment_log_model import LIFE_PAYMENT_LOG_VERSION, life_payment_log_v
 from .characteristic_query_boundary_model import BATTLEFIELD_FRONT_FACE_VERSION, characteristic_query_boundary_version
 from .stack_resolution_authority_model import (
     COPIED_SPELL_ENTRY_AUTHORITY_VERSION,
+    PERMANENT_ENTRY_IDENTITY_VERSION,
+    permanent_entry_identity_version,
+    read_permanent_entry_identity,
     stack_resolution_authority_version,
     ward_discard_order_version,
     ward_mana_offer_version,
@@ -243,6 +257,7 @@ class CardInstance:
     # CR 903.3 designation belongs to this physical card, not its Oracle
     # identity or current logical incarnation. ``None`` is retained for
     # historical Game Record v3 checkpoints created before identity v2.
+    initial_identity: IdentitySnapshot | None = field(default=None, kw_only=True)
     commander_designation_id: str | None = None
     # CR 903.9a offers one command-zone state action per graveyard/exile
     # incarnation. ``None`` preserves historical Game Record v3 payloads.
@@ -302,9 +317,15 @@ class CardInstance:
     battle_protector: str | None = None
     object_kind: ObjectKind = "card"
     permanent_composition: PermanentCompositionStorage | None = None
+    keyword_counter_timestamps: dict[str, int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Keep legacy token state compatible with the typed object kind."""
+
+        if not isinstance(self.keyword_counter_timestamps, dict):
+            raise ValueError("Malformed keyword counter timestamps")
+        if self.keyword_counter_timestamps:
+            _validate_counter_stamps(self.keyword_counter_timestamps, self.counters)
 
         if self.is_token:
             self.object_kind = "token"
@@ -325,6 +346,12 @@ class CardInstance:
             self.zone != "command" or self.owner != self.controller or self.is_commander
         ):
             raise ValueError("A dungeon is a nontraditional object owned in the command zone")
+        if self.initial_identity is not None and (
+            type(self.initial_identity) is not IdentitySnapshot
+            or self.initial_identity.oracle_id != self.oracle_id
+            or self.initial_identity.chosen is not None
+        ):
+            raise ValueError("Invalid physical identity binding")
         if self.commander_designation_id == "":
             raise ValueError("Commander designation IDs cannot be empty")
         if self.commander_designation_id is not None and not self.is_commander:
@@ -397,6 +424,32 @@ class CardInstance:
                 raise ValueError('Live permanent composition requires typed physical storage')
             self.permanent_composition.validate_carrier(self)
 
+    @staticmethod
+    def controller_in_zone(card, zone: str) -> str | None:
+        """Storage can retain a seat after control has ended."""
+        if zone == "command" and isinstance(card, OwnerControlledCommandCard):
+            return card.owner
+        if zone in ("battlefield", "stack") or (
+            zone == "command" and getattr(card, "object_kind", None) == "emblem"
+        ):
+            return card.controller
+        return None
+
+    @staticmethod
+    def outside_owner(*, involved: CardInstance | None = None,
+                      sideboard_starter: str | None = None,
+                      legal_owner: str | None = None) -> str:
+        """CR 108.3b. An involved game's registration has precedence."""
+        if involved is not None:
+            if not isinstance(involved, CardInstance) or not involved.is_card_object:
+                raise ValueError("Expected a registered physical card")
+            seat = involved.owner
+        else:
+            seat = sideboard_starter if sideboard_starter is not None else legal_owner
+        if type(seat) is not str or not seat.strip():
+            raise ValueError("Missing outside owner")
+        return seat
+
     @property
     def logical_object_id(self) -> str:
         """Authoritative identity for the object's current incarnation."""
@@ -432,6 +485,14 @@ class CardInstance:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "CardInstance":
         payload = dict(data)
+        if "owner_controlled_command_version" in payload:
+            version = payload.pop("owner_controlled_command_version")
+            if (type(version) is not int or version != 1 or payload.get("zone") != "command"
+                    or payload.get("owner") != payload.get("controller")):
+                raise ValueError("Invalid owner-controlled command projection")
+            cls = OwnerControlledCommandCard
+        if "initial_identity" in payload:
+            payload["initial_identity"] = IdentitySnapshot.from_dict(payload["initial_identity"])
         if "printing" in payload:
             payload["printing"] = CardPrinting.from_dict(payload["printing"])
         if 'permanent_composition' in payload:
@@ -458,6 +519,7 @@ _CARD_OMIT_FALSE = 2
 _CARD_SERIALIZE = 3
 _CARD_WIRE_RULES = {
     "printing": _CARD_SERIALIZE,
+    "initial_identity": _CARD_SERIALIZE,
     "permanent_composition": _CARD_SERIALIZE,
     "source_continuity": _CARD_OMIT_NONE,
     "phasing_record": _CARD_SERIALIZE,
@@ -471,6 +533,7 @@ _CARD_WIRE_RULES = {
     "unearthed": _CARD_OMIT_FALSE,
     "regeneration_shields": _CARD_OMIT_FALSE,
     "acquired_control_timestamp": _CARD_OMIT_FALSE,
+    "keyword_counter_timestamps": _CARD_OMIT_FALSE,
     "transform_count": _CARD_OMIT_FALSE,
     "shared_type_doors": _CARD_SERIALIZE,
 }
@@ -534,6 +597,17 @@ def _copy_checkpoint_dto(value, layout, nested=None):
     ):
         return None
     return _NATIVE_PLAYER_CHECKPOINT(value, layout, nested)
+
+
+class OwnerControlledCommandCard(CardInstance):
+    """Live Vanguard and Scheme projections (CR 109.4e-f)."""
+
+    __slots__ = ()
+
+    def to_dict(self, *, copy_payload: bool = True) -> dict[str, Any]:
+        payload = super().to_dict(copy_payload=copy_payload)
+        payload["owner_controlled_command_version"] = 1
+        return payload
 
 
 @dataclass(slots=True)
@@ -618,6 +692,7 @@ class PlayerState:
     yield_policy: YieldPolicy = field(default_factory=YieldPolicy)
     dungeon_journey: DungeonJourney | None = None
     commander_pairing: CommanderPairingKind | None = None
+    counter_timestamps: dict[str, int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.dungeon_journey is not None and not isinstance(self.dungeon_journey, DungeonJourney):
@@ -649,6 +724,10 @@ class PlayerState:
                     )
                 normalized[name] = raw_amount
         self.counters = normalized
+        if self.counter_timestamps or not isinstance(self.counter_timestamps, dict):
+            from .counter_state import player_counter_snapshot
+
+            _validate_counter_stamps(self.counter_timestamps, player_counter_snapshot(self))
         if any(
             type(object_id) is not str or not object_id
             for object_id in self.attachments
@@ -669,7 +748,7 @@ class PlayerState:
             payload = asdict(self)
             payload["yield_policy"] = self.yield_policy.to_dict()
         # Preserve historical v3 checkpoints by omitting empty optional fields.
-        for key in (PLAYER_COUNTERS_FIELD, "last_upkeep_timestamp", "attachments"):
+        for key in (PLAYER_COUNTERS_FIELD, "last_upkeep_timestamp", "attachments", "counter_timestamps"):
             if not getattr(self, key):
                 payload.pop(key)
         payload.pop("commander_pairing")
@@ -724,8 +803,16 @@ class StackItem:
     # semantic context so private implementation data is never searched.
     referred_object_ids: list[str] = field(default_factory=list)
     mana_spent_counts: SpellManaSpentCounts | None = None
+    y_value: int | None = None
+
+    def _validate_variables(self) -> None:
+        if self.y_value is not None and any(
+            type(n) is not int or n < 0 for n in (self.x_value, self.y_value)
+        ):
+            raise ValueError("Y requires independent nonnegative X and Y values")
 
     def __post_init__(self) -> None:
+        self._validate_variables()
         mana_colors = self.mana_colors_spent
         self.mana_spent_counts=normalize_stack_mana_counts(self.kind,self.card_object_id,self.mana_spent_counts)
         if not isinstance(mana_colors, (list, tuple)) or any(
@@ -753,6 +840,9 @@ class StackItem:
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
+        self._validate_variables()
+        if self.y_value is None:
+            payload.pop("y_value")
         if not self.mana_colors_spent:
             # Preserve historical Game Record v3 checkpoint payloads.
             payload.pop("mana_colors_spent")
@@ -892,11 +982,26 @@ class CombatState:
     attack_bands: tuple = ()
     attack_requirements: tuple[ContinuousObjectIdentity, ...] = ()
 
+    # CR 802.2a / 805.10e, independent of live damage destinations.
+    last_attacks: dict[str, dict[str, str]] = field(default_factory=dict)
+
     def __post_init__(self):
         if isinstance(self.declared_player_attacks, Mapping):
             self.declared_player_attacks = DeclaredPlayerAttackFact.from_dict(self.declared_player_attacks)
         elif self.declared_player_attacks is not None and not isinstance(self.declared_player_attacks, DeclaredPlayerAttackFact):
             raise ValueError('Combat declaration facts require a typed snapshot')
+        if not isinstance(self.last_attacks, dict):
+            raise ValueError("Expected per-attacker combat history")
+        for oid, row in self.last_attacks.items():
+            from .combat_relationship_state import AttackDeclarationAssignment
+            if not isinstance(row, dict) or type(row.get("attacker")) is not str or not row["attacker"]:
+                raise ValueError("Expected attacker incarnation")
+            checked = AttackDeclarationAssignment(
+                oid, row.get("target"), row.get("kind"), row.get("defending_player"),
+                row.get("logical_object_id"),
+            )
+            if row != {"attacker": row["attacker"], **checked.target_context}:
+                raise ValueError("Malformed attack history")
         self.blocking_requirements=normalize_blocking_requirements(self.blocking_requirements)
         self.attack_requirements = normalize_combat_attack_requirements(self.attack_requirements)
         self.attack_bands=normalize_attack_bands(self.attack_bands)
@@ -925,6 +1030,8 @@ class CombatState:
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
+        if not self.last_attacks:
+            payload.pop("last_attacks")
         # Historical Game Record v3 checkpoints predate this additive field.
         if self.declared_player_attacks is None:
             payload.pop('declared_player_attacks')
@@ -1118,37 +1225,128 @@ class GameConfig:
     connive_occurrence_type_version: int | None = 1
     mulligan_bottom_on_keep_version: int | None = None
     opening_draw_step_version: int | None = 1
+    giant_teams: dict[str, str] | None = None
+    vanguard_modifiers: dict[str, int] | None = None
+    archenemy_seat: str | None = None
+    multiplayer: VariantSpec | None = None
+
+    giant_order: tuple[tuple[str, str], tuple[str, str]] | None = None
+
+    def __post_init__(self) -> None:
+        if self.giant_order is not None:
+            from .team import TeamLedger
+
+            if (self.multiplayer is not None or type(self.giant_teams) is not dict
+                    or self.format_name.strip().casefold() != "two_headed_giant"):
+                raise ValueError("Unexpected Giant seating")
+            TeamLedger.from_config(self, self.giant_teams)
+
+    def validate_seating(self, order, players):
+        """A sealed ring permits rotation to the starter, never permutation."""
+        spec = self.multiplayer
+        if spec is None:
+            return
+        from .rules.influence_snapshot import InfluenceError
+        from .rules.variant_spec import VariantSpec
+        if (type(spec) is not VariantSpec or not isinstance(players, Mapping)
+                or set(players) != set(spec.seats)):
+            raise InfluenceError("Multiplayer setup disagrees with players")
+        if (type(order) not in (tuple, list) or not order or order[0] not in spec.seats
+                or tuple(order) != SeatingPlan.rotate(spec.seats, order[0])):
+            raise InfluenceError("Multiplayer seat order disagrees with setup")
+
+    def multiplayer_fields(self):
+        if self.multiplayer is None:
+            return {}
+        from .rules.influence_snapshot import encode_options
+        return {"multiplayer": encode_options(self.multiplayer)}
+
+    @staticmethod
+    def commander_profile_for_count(player_count: int) -> str:
+        return "commander_duel" if player_count == 2 else "commander_multiplayer"
 
     def effective_profile(self, player_count: int) -> str:
         if self.profile != "auto":
             return self.profile
-        return "commander_duel" if player_count == 2 else "commander_multiplayer"
+        return self.commander_profile_for_count(player_count)
 
     def effective_free_mulligans(self, player_count: int) -> int:
         if self.free_mulligans is not None:
             return self.free_mulligans
-        return 0 if self.effective_profile(player_count) == "commander_duel" else 1
+        # CR 103.5c, 903.12g. Profile names may be stale after a seat change.
+        return int(player_count >= 3 or self.format_name.strip().casefold() == "brawl")
 
     def effective_first_player_draws(self, player_count: int) -> bool:
-        # CR 103.8 applies the starting-player draw exception only to a
-        # two-player game.  Player count is authoritative here: a stale or
-        # deliberately mismatched profile must never suppress the starting
-        # player's draw in a multiplayer game.
+        # CR 103.8b, 800.7. The first Giant team skips its draw step.
+        if self.format_name.strip().casefold() == "two_headed_giant":
+            return False
         if player_count >= 3:
             return True
         return self.first_player_draws_on_turn_one if self.first_player_draws_on_turn_one is not None else False
 
     def to_dict(self) -> dict[str, Any]:
         return {name: value for name, value in asdict(self).items()
-                if value is not None or name not in _CONFIG_VERSION_ERRORS}
+                if value is not None or (name not in _CONFIG_VERSION_ERRORS and name not in
+                                         {"giant_order", "giant_teams", "vanguard_modifiers", "archenemy_seat",
+                                          "multiplayer"})} | self.multiplayer_fields()
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "GameConfig":
+        if "giant_order" in data:
+            order = data["giant_order"]
+            if type(order) not in (list, tuple) or any(type(pair) not in (list, tuple) for pair in order):
+                raise ValueError("Invalid Giant seating checkpoint")
+            data = data | {"giant_order": tuple(tuple(pair) for pair in order)}
+        if "multiplayer" in data:
+            from .rules.influence_snapshot import decode_options
+            data = data | {"multiplayer": decode_options(data["multiplayer"])}
         for field_name, error in _CONFIG_VERSION_ERRORS.items():
             supported = (1, 2) if field_name == "identical_trigger_order_version" else (1,)
             if field_name in data and (type(data[field_name]) is not int or data[field_name] not in supported):
                 raise ValueError(error)
         return cls(**({field_name: None for field_name in _CONFIG_VERSION_ERRORS} | data))
+
+
+def read_enlist_offer_version(data: Mapping[str, Any]) -> int | None:
+    if "enlist_offer_version" not in data:
+        return None
+    value = data["enlist_offer_version"]
+    if type(value) is not int or value != 1:
+        raise ValueError("Unsupported enlist offer version")
+    return value
+
+
+def enlist_offer_fields(state: Any) -> dict[str, int]:
+    value = getattr(state, "enlist_offer_version", None)
+    if value is None:
+        return {}
+    fields = {"enlist_offer_version": value}
+    read_enlist_offer_version(fields)
+    return fields
+
+
+def keyword_counter_timestamp_version(value: Any) -> int | None:
+    if value is not None and (type(value) is not int or value not in (1, 2)):
+        raise ValueError("Invalid keyword counter timestamp version")
+    return value
+
+
+def read_evoke_resolution_version(data: Mapping[str, Any]) -> int | None:
+    if "evoke_resolution_version" not in data:
+        return None
+    value = data["evoke_resolution_version"]
+    if type(value) is not int or value != 3:
+        raise ValueError("Unsupported Evoke resolution version")
+    return value
+
+
+def evoke_resolution_fields(state: Any) -> dict[str, int]:
+    version = getattr(state, "evoke_resolution_version", None)
+    if version is None:
+        return {}
+    fields = {"evoke_resolution_version": version}
+    read_evoke_resolution_version(fields)
+    return fields
 
 
 def unearth_leave_replacement_version(value: Any) -> int | None:
@@ -1159,6 +1357,40 @@ def unearth_leave_replacement_version(value: Any) -> int | None:
 
 
 LAND_ENTRY_PAYMENT_VALIDATION_FIELD = "land_entry_affordability_version"
+
+
+def _validate_counter_stamps(stamps, counters):
+    if not isinstance(stamps, dict):
+        raise ValueError("Malformed counter timestamps")
+    for name, stamp in stamps.items():
+        if (type(name) is not str or not name.strip() or type(stamp) is not int or stamp <= 0
+                or type(counters.get(name)) is not int or counters[name] <= 0):
+            raise ValueError("Invalid counter timestamp")
+
+
+def _decode_cards_with_counter_times(data, players=None):
+    from .keyword_counters import keyword_counter_abilities
+
+    cards = {oid: CardInstance.from_dict(card) for oid, card in data["cards"].items()}
+    version = keyword_counter_timestamp_version(data.get("keyword_counter_timestamp_version"))
+    clock = data.get("timestamp_sequence", 0)
+    for player in (players or {}).values():
+        if player.counter_timestamps and (
+            version != 2 or type(clock) is not int or max(player.counter_timestamps.values()) > clock
+        ):
+            raise ValueError("Player counter timestamps disagree with checkpoint clock")
+    for card in cards.values():
+        if version == 1 and any(
+            not keyword_counter_abilities({name: card.counters[name]})
+            for name in card.keyword_counter_timestamps
+        ):
+            raise ValueError("Invalid keyword counter timestamp")
+        if card.keyword_counter_timestamps and (
+            version is None or type(clock) is not int
+            or max(card.keyword_counter_timestamps.values()) > clock
+        ):
+            raise ValueError("Keyword counter timestamps disagree with checkpoint clock")
+    return cards
 
 
 def land_entry_affordability_version(value: Any) -> int | None:
@@ -1226,6 +1458,12 @@ class GameState:
     players: dict[str, PlayerState]
     cards: dict[str, CardInstance]
     deck_names: dict[str, str]
+    # Trusted private opening only. Never project hidden order into Game Records.
+    _draft_colors: tuple = field(default=(), init=False, repr=False)
+    _registered_reveals: tuple = field(default=(), init=False, repr=False)
+    _scheme_registration: tuple[CommandZone, ...] | None = field(
+        default=None, kw_only=True, repr=False,
+    )
     commander_oracle_ids: dict[str, list[str]]
     turn_order: list[str]
     current_turn: TurnEntry | None
@@ -1272,6 +1510,7 @@ class GameState:
     # Additive Game Record v3 duration journal. ``None`` preserves historical
     # checkpoints whose temporary continuous effects used annotations.
     continuous_dependency_order_version: int | None = CONTINUOUS_DEPENDENCY_ORDER_VERSION
+    evoke_resolution_version: int | None = 3
     fetch_entry_placement_version: int | None = FETCH_ENTRY_PLACEMENT_VERSION
     committed_library_search_version: int | None = COMMITTED_LIBRARY_SEARCH_VERSION
     continuous_effects: list[ContinuousJournalEffect] | None = field(
@@ -1312,6 +1551,7 @@ class GameState:
     ref_counters: dict[str, int] = field(default_factory=dict)
     spell_mana_counts_version: int | None = 1
     treasure_mana_origin_version: int | None = 1
+    mana_origin_version: int | None = MANA_ORIGIN_VERSION
     mana_source_counter_payment_version: int | None = 1
     mana_cost_order_version: int | None = 1
     mana_auto_payment_preference_version: int | None = MANA_AUTO_PAYMENT_PREFERENCE_VERSION
@@ -1332,10 +1572,13 @@ class GameState:
     discard_effect_origin_version: int | None = discard_provenance.DISCARD_EFFECT_ORIGIN_VERSION
     # Absent on earlier v3 records, whose event sequence omits silent discard batches.
     discard_event_journal_version: int | None = discard_provenance.DISCARD_EVENT_JOURNAL_VERSION
+    entry_timestamp_version: int | None = 1
     transform_timestamp_version: int | None = 1
     modal_dfc_transform_version: int | None = 1
     transform_event_characteristics_version: int | None = 1
     face_status_timestamp_version: int | None = 1
+    keyword_counter_timestamp_version: int | None = 2
+    registered_identity_version: int | None = 1
     split_permanent_face_values_version: int | None = SHARED_TYPE_DOORS_VERSION
     face_down_characteristics_version: int | None = 1
     face_down_departure_reveal_version: int | None = FACE_DOWN_DEPARTURE_REVEAL_VERSION
@@ -1345,6 +1588,8 @@ class GameState:
     rad_trigger_version: int | None = RAD_TRIGGER_VERSION
     life_payment_log_version: int | None = LIFE_PAYMENT_LOG_VERSION
     characteristic_query_boundary_version: int | None = BATTLEFIELD_FRONT_FACE_VERSION
+    ninjutsu_reveal_version: int | None = 1
+    permanent_entry_identity_version: int | None = PERMANENT_ENTRY_IDENTITY_VERSION
     stack_resolution_authority_version: int | None = COPIED_SPELL_ENTRY_AUTHORITY_VERSION
     token_copy_value_version: int | None = 1
     predefined_token_name_version: int | None = 1
@@ -1353,6 +1598,7 @@ class GameState:
     battle_cry_resolution_version: int | None = 1
     ninjutsu_band_retention_version: int | None = 1
     attacking_entry_publication_version: int | None = 2
+    enlist_offer_version: int | None = 1
     ward_discard_order_version: int | None = 1
     block_characteristics_version: int | None = 1
     unblocked_attacker_event_version: int | None = CURRENT_UNBLOCKED_ATTACKER_EVENT_VERSION
@@ -1370,6 +1616,22 @@ class GameState:
     departed_turn_boundary_version: int | None = None
     # Absence retains historical Game Record v3 behavior.
     mandatory_linked_loop: MandatoryLinkedLoopWatch | None = None
+    influence_snapshot: InfluenceSnapshot | None = None
+    planar_table: PlanarTable | None = field(default=None, repr=False)
+    departed_life: dict[str, int] = field(default_factory=dict)
+
+    @staticmethod
+    def _life_history(values, players):
+        if type(values) is not dict or any(
+            type(key) is not str or key not in players or players[key].in_game or type(total) is not int
+            for key, total in values.items()
+        ):
+            raise ValueError("Invalid departed life history")
+        return dict(values)
+
+    def __post_init__(self) -> None:
+        if isinstance(self.config, GameConfig):
+            self.config.validate_seating(self.turn_order, self.players)
 
     @staticmethod
     def _effect_destruction_replacement_version(value: Any) -> int | None:
@@ -1385,6 +1647,11 @@ class GameState:
 
     def active_seats(self) -> list[str]:
         return [seat for seat in self.turn_order if self.players[seat].in_game]
+
+    def _range_fields(self):
+        from .rules.influence_snapshot import checkpoint_range
+
+        return checkpoint_range(self)
 
     def _turn_schedule_fields(self) -> dict[str, Any]:
         saga_intrinsic_ability_version(self.saga_intrinsic_ability_version)
@@ -1435,18 +1702,24 @@ class GameState:
             "battle_cry_resolution_version": battle_cry_resolution_version(self.battle_cry_resolution_version),
             "ninjutsu_band_retention_version": ninjutsu_band_retention_version(self.ninjutsu_band_retention_version),
             "attacking_entry_publication_version": entry_attack_publication_version(self.attacking_entry_publication_version),
+            **enlist_offer_fields(self),
             "ward_discard_order_version": ward_discard_order_version(self.ward_discard_order_version),
             "unearth_leave_replacement_version": unearth_leave_replacement_version(self.unearth_leave_replacement_version),
             "block_characteristics_version": block_characteristics_version(self.block_characteristics_version),
             "unblocked_attacker_event_version": unblocked_attacker_event_version(self.unblocked_attacker_event_version),
             "ward_mana_offer_version": ward_mana_offer_version(self.ward_mana_offer_version),
             LEGENDARY_SORCERY_FIELD: legendary_sorcery_rule_version(self.legendary_sorcery_rule_version),
+            "entry_timestamp_version": self.entry_timestamp_version,
             "transform_timestamp_version": self.transform_timestamp_version,
             "modal_dfc_transform_version": self.modal_dfc_transform_version,
             "transform_event_characteristics_version": self.transform_event_characteristics_version,
             "face_status_timestamp_version": self.face_status_timestamp_version,
+            "keyword_counter_timestamp_version": keyword_counter_timestamp_version(self.keyword_counter_timestamp_version),
+            "registered_identity_version": registered_identity_version(self.registered_identity_version),
             "face_down_characteristics_version": self.face_down_characteristics_version,
             "face_down_departure_reveal_version": self.face_down_departure_reveal_version,
+            **reveal_fields(self),
+            "permanent_entry_identity_version": permanent_entry_identity_version(self.permanent_entry_identity_version),
             "stack_resolution_authority_version": self.stack_resolution_authority_version,
             "life_payment_log_version": life_payment_log_version(self.life_payment_log_version),
         }
@@ -1458,6 +1731,7 @@ class GameState:
         read_elimination_event_version(present)
         read_post_resolution_priority_version(present)
         present.update(continuous_dependency_order_fields(self.continuous_dependency_order_version))
+        present.update(evoke_resolution_fields(self))
         present.update(fetch_entry_placement_fields(self.fetch_entry_placement_version))
         present.update(evolve_entrant_lki_fields(self.evolve_entrant_lki_version))
         present.update(discard_provenance.discard_state_fields(self))
@@ -1530,6 +1804,8 @@ class GameState:
         declare_attack_cast_version(self.declare_attack_cast_version)
         phasing_version = phasing_lifecycle_version(self.phasing_lifecycle_version)
         explore_action_version(self.explore_action_version)
+        from .rules.batched_entry_choices import read_entry_timestamp_version
+        read_entry_timestamp_version(record_versions)
         transform_timestamp_version(self.transform_timestamp_version)
         modal_dfc_transform_version(self.modal_dfc_transform_version)
         transform_event_characteristics_version(self.transform_event_characteristics_version)
@@ -1550,6 +1826,9 @@ class GameState:
         return {
             "game_id": self.game_id,
             "config": self.config.to_dict(),
+            **({"departed_life": self._life_history(self.departed_life, self.players)}
+               if self.departed_life else {}),
+            **self._range_fields(),
             "players": {seat: player.to_dict() for seat, player in self.players.items()},
             "cards": _checkpoint_card_rows(self.cards, copy_journal_context),
             **({"tap_state_event_version": self.tap_state_event_version} if self.tap_state_event_version is not None else {}),
@@ -1577,6 +1856,7 @@ class GameState:
             **({'spell_mana_counts_version':self.spell_mana_counts_version} if self.spell_mana_counts_version is not None else {}),
             **({TREASURE_MANA_ORIGIN_VERSION_FIELD: treasure_mana_origin_version(self.treasure_mana_origin_version)}
                if self.treasure_mana_origin_version is not None else {}),
+            **mana_origin_fields(self.mana_origin_version),
             **mana_source_counter_payment_fields(self.mana_source_counter_payment_version),
             **mana_cost_order_fields(self.mana_cost_order_version),
             **mana_auto_payment_preference_fields(self.mana_auto_payment_preference_version),
@@ -1666,7 +1946,16 @@ class GameState:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "GameState":
-        return cls(
+        from .mana_provenance import mana_origin_lots
+
+        from .rules.batched_entry_choices import read_entry_timestamp_version
+        origin_version = read_mana_origin_version(data)
+        players = {seat: PlayerState.from_dict(player) for seat, player in data["players"].items()}
+        for player in players.values():
+            lots = mana_origin_lots(player)
+            if origin_version is None and any(lot.source_ref is not None for lot in lots):
+                raise ValueError("Attributed mana requires the mana origin version")
+        state = cls(
             battlefield_entry_player_version=read_battlefield_entry_player_version(data),
             priority_concession_stabilization_version=read_priority_concession_stabilization_version(data),
             priority_concession_resume_from=read_priority_concession_resume(data),
@@ -1676,6 +1965,7 @@ class GameState:
             land_entry_affordability_version=land_entry_affordability_version(
                 data.get(LAND_ENTRY_PAYMENT_VALIDATION_FIELD)
             ),
+            departed_life=cls._life_history(data.get("departed_life", {}), players),
             departed_turn_boundary_version=cls._departed_turn_boundary_version(data.get("departed_turn_boundary_version")),
             mandatory_linked_loop=(MandatoryLinkedLoopWatch.from_dict(data["mandatory_linked_loop"])
                                    if "mandatory_linked_loop" in data else None),
@@ -1696,12 +1986,15 @@ class GameState:
             explore_action_version=explore_action_version(data.get('explore_action_version')),
             evolve_entrant_lki_version=evolve_entrant_lki_version(data.get(EVOLVE_ENTRANT_LKI_VERSION_FIELD)),
             **discard_provenance.read_discard_state_fields(data),
+            entry_timestamp_version=read_entry_timestamp_version(data),
             transform_timestamp_version=transform_timestamp_version(data.get('transform_timestamp_version')),
             modal_dfc_transform_version=modal_dfc_transform_version(data.get("modal_dfc_transform_version")),
             transform_event_characteristics_version=transform_event_characteristics_version(
                 data.get("transform_event_characteristics_version"),
             ),
             face_status_timestamp_version=face_status_timestamp_version(data.get('face_status_timestamp_version')),
+            keyword_counter_timestamp_version=keyword_counter_timestamp_version(data.get('keyword_counter_timestamp_version')),
+            registered_identity_version=registered_identity_version(data.get('registered_identity_version')),
             split_permanent_face_values_version=split_permanent_face_values_version(
                 data.get("split_permanent_face_values_version"),
             ),
@@ -1716,13 +2009,15 @@ class GameState:
             rad_trigger_version=read_rad_trigger_version(data),
             life_payment_log_version=life_payment_log_version(data.get("life_payment_log_version")),
             characteristic_query_boundary_version=characteristic_query_boundary_version(data.get('characteristic_query_boundary_version')),
+            ninjutsu_reveal_version=read_reveal_version(data),
+            permanent_entry_identity_version=read_permanent_entry_identity(data),
             stack_resolution_authority_version=stack_resolution_authority_version(data.get("stack_resolution_authority_version")),
             token_copy_value_version=token_copy_value_version(data.get('token_copy_value_version')),
             predefined_token_name_version=predefined_token_name_version(data.get("predefined_token_name_version")),
             game_id=str(data["game_id"]),
             config=GameConfig.from_dict(data["config"]),
-            players={seat: PlayerState.from_dict(player) for seat, player in data["players"].items()},
-            cards={oid: CardInstance.from_dict(card) for oid, card in data["cards"].items()},
+            players=players,
+            cards=_decode_cards_with_counter_times(data, players),
             tap_state_event_version=data.get("tap_state_event_version"),
             soulbond_pairs=(cls._soulbond_pairs_from_dict(data["soulbond_pairs"])
                             if "soulbond_pairs" in data else None),
@@ -1733,6 +2028,7 @@ class GameState:
             last_normal_turn_player=data.get("last_normal_turn_player"),
             spell_mana_counts_version=spell_mana_counts_version(data.get('spell_mana_counts_version')),
             treasure_mana_origin_version=treasure_mana_origin_version(data.get(TREASURE_MANA_ORIGIN_VERSION_FIELD)),
+            mana_origin_version=origin_version,
             **read_mana_payment_state_versions(data),
             ability_source_information_version=ability_source_information_version(data.get('ability_source_information_version')),
             declare_attack_cast_version=declare_attack_cast_version(data.get('declare_attack_cast_version')),
@@ -1744,6 +2040,7 @@ class GameState:
             battle_cry_resolution_version=battle_cry_resolution_version(data.get('battle_cry_resolution_version')),
             ninjutsu_band_retention_version=ninjutsu_band_retention_version(data.get('ninjutsu_band_retention_version')),
             attacking_entry_publication_version=entry_attack_publication_version(data.get('attacking_entry_publication_version')),
+            enlist_offer_version=read_enlist_offer_version(data),
             ward_discard_order_version=ward_discard_order_version(data.get("ward_discard_order_version")),
             block_characteristics_version=block_characteristics_version(data.get('block_characteristics_version')),
             unblocked_attacker_event_version=unblocked_attacker_event_version(data.get('unblocked_attacker_event_version')),
@@ -1771,6 +2068,7 @@ class GameState:
             delayed_triggers=[DelayedTrigger.from_dict(item) for item in data.get("delayed_triggers", [])],
             **_read_damage_replacement_fields(data),
             continuous_dependency_order_version=read_continuous_dependency_order_version(data),
+            evoke_resolution_version=read_evoke_resolution_version(data),
             fetch_entry_placement_version=read_fetch_entry_placement_version(data),
             continuous_effects=(
                 cls._continuous_effects_from_dict(data["continuous_effects"], data["players"])
@@ -1809,6 +2107,17 @@ class GameState:
             mulligan_round=int(data.get("mulligan_round", 0)),
             ref_counters=dict(data.get("ref_counters", {})),
         )
+        for item in state.stack:
+            if item.controller not in players:
+                raise ValueError("Stack object has an unknown controller")
+        if state.config.multiplayer is not None:
+            if (type(data["turn_order"]) is not list
+                    or any(player.seat != key for key, player in players.items())):
+                raise ValueError("Invalid multiplayer checkpoint roster")
+        if state.config.multiplayer is not None or {"influence_seats", "influence_turn_marker", "influence_turn_version"}.intersection(data):
+            from .rules.influence_snapshot import restore_range
+            state.influence_snapshot = restore_range(state, data)
+        return state
 
     @staticmethod
     def _soulbond_pairs_from_dict(value: Any) -> tuple[SoulbondPair, ...]:
@@ -1841,6 +2150,7 @@ class GameState:
     def _continuous_effects_from_dict(
         data: Any, players: Mapping[str, Any],
     ) -> list[ContinuousJournalEffect]:
+        from .all_player_turn_rule_model import ResolvedTurnLandManaTrigger
         from .game_hand_size_model import ResolvedNoMaximumHandSize
         from .next_turn_attack_restriction_model import ResolvedNextTurnAttackRestriction
         from .counter_bound_attack_model import ResolvedCounterBoundAttackRestriction
@@ -1853,6 +2163,10 @@ class GameState:
             expiry_player = getattr(effect, "expires_on_next_turn_of", None)
             if expiry_player is not None and expiry_player not in players:
                 raise ValueError("Continuous effect names an unknown expiry player")
+            if isinstance(effect, ResolvedTurnLandManaTrigger):
+                provider = getattr(effect, "controller", None)
+                if provider is not None and provider not in players:
+                    raise ValueError("Turn mana trigger names an unknown controller")
             if isinstance(effect, ResolvedTurnMatchOutcomeProtection) and effect.controller not in players:
                 raise ValueError("Turn outcome protection names an unknown resolving player")
             if isinstance(effect, ResolvedNoMaximumHandSize) and effect.controller not in players:
@@ -1871,3 +2185,308 @@ class GameState:
     @classmethod
     def load(cls, path: str | Path) -> "GameState":
         return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+@dataclass(frozen=True, slots=True)
+class SeatingPlan:
+    registered: tuple[str, ...]
+    starter: str
+    seed: int
+    order: tuple[str, ...] = field(init=False)
+
+    @staticmethod
+    def rotate(seats: tuple[str, ...], starter: str) -> tuple[str, ...]:
+        if (type(seats) is not tuple or type(starter) is not str
+                or any(type(s) is not str or not s.strip() for s in seats)
+                or len(set(seats)) != len(seats) or starter not in seats):
+            raise ValueError("Invalid seat ring or starter")
+        pivot = seats.index(starter)
+        return seats[pivot:] + seats[:pivot]
+
+    @classmethod
+    def sample(cls, seats: tuple[str, ...], starter: str, seed: int) -> SeatingPlan:
+        return cls(seats, starter, seed)
+
+    def __post_init__(self) -> None:
+        from random import Random
+
+        self.rotate(self.registered, self.starter)
+        if type(self.seed) is not int or len(self.registered) < 3:
+            raise ValueError("Random seating requires a recorded integer seed and three seats")
+        permutation = list(self.registered)
+        Random(f"{self.seed}|seating|1").shuffle(permutation)
+        object.__setattr__(self, "order", self.rotate(tuple(permutation), self.starter))
+
+
+@dataclass(slots=True)
+class MarkerTurn:
+    holder: str
+    active: bool = False
+    sequence: int = 0
+    removals: int = 0
+    extra: bool = False
+    waiting_extra: bool = False
+    normal_due: bool = False
+    priority: str | None = None
+    stack: list[StackItem] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class ConfirmedSeating:
+    order: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.order) is not tuple or not self.order:
+            raise ValueError("Expected confirmed seats")
+        SeatingPlan.rotate(self.order, self.order[0])
+
+
+@dataclass(slots=True)
+class MarkerPlan:
+    """Public Grand Melee planning state. Left is increasing ring index."""
+
+    seating: SeatingPlan | ConfirmedSeating
+
+    @classmethod
+    def confirmed(cls, order: tuple[str, ...]) -> MarkerPlan:
+        return cls(ConfirmedSeating(order))
+
+    live: tuple[str, ...] = field(init=False)
+    markers: dict[int, MarkerTurn] = field(init=False)
+    deferred: dict[str, int] = field(init=False)
+    range_ring: tuple[str, ...] = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.live = self.seating.order
+        if len(self.live) < 4:
+            raise ValueError("No complete group of four")
+        self.markers = {i + 1: MarkerTurn(self.live[4 * i])
+                        for i in range(len(self.live) // 4)}
+        self.deferred = dict.fromkeys(self.live, 0)
+        self._start_ready()
+
+    def validate(self) -> None:
+        """Check a restored public scheduler before accepting turn operations."""
+        order = self.seating.order
+        for ring, parent in ((self.range_ring, order), (self.live, self.range_ring)):
+            if type(ring) is not tuple or ring != tuple(s for s in parent if s in ring):
+                raise ValueError("Invalid marker roster")
+        if (tuple(self.deferred) != self.live or any(
+                type(n) is not int or n < 0 for n in self.deferred.values())):
+            raise ValueError("Invalid extra turn queue")
+        ids = tuple(self.markers)
+        if (any(type(i) is not int or not 1 <= i <= len(order) // 4 for i in ids)
+                or ids != tuple(sorted(ids))):
+            raise ValueError("Invalid marker numbers")
+        stack_ids = set()
+        for m in self.markers.values():
+            if not m.active and (m.priority is not None or m.stack):
+                raise ValueError("Waiting marker has no priority or stack")
+            for item in m.stack:
+                if (not isinstance(item, StackItem) or type(item.stack_id) is not str
+                        or not item.stack_id or item.stack_id in stack_ids or item.controller not in self.live):
+                    raise ValueError("Invalid marker stack")
+                stack_ids.add(item.stack_id)
+            if (m.holder not in order or type(m.sequence) is not int or m.sequence < 1
+                    or type(m.removals) is not int or m.removals < 0
+                    or any(type(v) is not bool for v in
+                           (m.active, m.extra, m.normal_due, m.waiting_extra))
+                    or (m.waiting_extra and (m.active or not m.extra))
+                    or (m.normal_due and not m.extra)
+                    or (not m.active and (m.removals or m.holder not in self.live
+                                         or not self._near(m, 1)))):
+                raise ValueError("Invalid marker turn")
+        if len(ids) - sum(m.removals for m in self.markers.values()) != len(self.live) // 4:
+            raise ValueError("Marker count disagrees with departures")
+
+        # A player leaving mid-turn retains that marker to turn end.
+        # Only a waiting marker can move before sequence two begins.
+        for number, turn in self.markers.items():
+            if turn.sequence != 1:
+                continue
+            origin = (number - 1) * 4
+            if turn.active:
+                if turn.holder != order[origin] or turn.extra:
+                    raise ValueError("Invalid first marker assignment")
+            elif turn.waiting_extra:
+                if turn.holder != order[origin] or turn.normal_due:
+                    raise ValueError("Invalid first extra turn")
+            else:
+                # A waiting recipient who departs passes immediately, so
+                # skip exactly the eliminated seats in the original ring.
+                successors = order[origin + 1:] + order[:origin]
+                expected = next((s for s in successors if s in self.live), None)
+                if turn.holder != expected or turn.extra:
+                    raise ValueError("Invalid first marker pass")
+
+    def live_holders(self) -> tuple[str, ...]:
+        """Departed active players retain a marker but no planar authority."""
+        self.validate()
+        return tuple(turn.holder for turn in self.markers.values() if turn.holder in self.live)
+
+    def _around(self, seat: str, direction: int) -> list[str]:
+        ring = SeatingPlan.rotate(self.seating.order, seat)
+        return [s for s in ring[1:] if s in self.live][::direction]
+
+    def _near(self, marker: MarkerTurn, direction: int) -> bool:
+        # A departing active player retains their marker until turn end.
+        ring = SeatingPlan.rotate(self.seating.order, marker.holder)
+        holders = {other.holder for other in self.markers.values() if other is not marker}
+        distance = 0
+        for seat in ring[1:][::direction]:
+            if seat in holders:
+                return True
+            distance += seat in self.live
+            if distance == 3:
+                break
+        return False
+
+    def _start_ready(self) -> None:
+        for turn in self.markers.values():
+            if turn.active or self._near(turn, 1):
+                continue
+            self.range_ring = self.live
+            turn.active = True
+            turn.sequence += 1
+            if turn.waiting_extra:
+                turn.waiting_extra = False
+                turn.extra = True
+                continue
+            turn.extra = bool(self.deferred[turn.holder])
+            if turn.extra:
+                self.deferred[turn.holder] -= 1
+                turn.normal_due = True
+
+    def _right(self, seat: str, ids: set[int]) -> int:
+        ring = SeatingPlan.rotate(self.seating.order, seat)
+        return min(ids, key=lambda i: (ring[::-1].index(self.markers[i].holder), i))
+
+    def _remove(self, number: int) -> None:
+        turn = self.markers.pop(number)
+        if turn.removals > 1 and self.markers:
+            right = self._right(turn.holder, set(self.markers))
+            self.markers[right].removals += turn.removals - 1
+
+    def _settle(self) -> None:
+        while True:
+            flagged = [i for i, m in self.markers.items() if m.removals and not m.active]
+            if not flagged:
+                break
+            self._remove(min(flagged))
+        for turn in self.markers.values():
+            if not turn.active and turn.holder not in self.live:
+                turn.waiting_extra = turn.normal_due = turn.extra = False
+                turn.holder = self._around(turn.holder, 1)[0]
+        self._start_ready()
+
+    def depart(self, seats: tuple[str, ...]) -> None:
+        self.validate()
+        if (type(seats) is not tuple or not seats or any(s not in self.live for s in seats)
+                or len(set(seats)) != len(seats)):
+            raise ValueError("Expected distinct live departures")
+        self.live = tuple(s for s in self.live if s not in seats)
+        # Each pending designation eventually consumes one marker, including
+        # surplus designations passed to the right at removal.
+        excess = len(self.markers) - sum(m.removals for m in self.markers.values()) - len(self.live) // 4
+        available = set(self.markers)
+        for i, m in self.markers.items():
+            for _ in range(m.removals):
+                if available:
+                    available.remove(i if i in available else self._right(m.holder, available))
+        remaining = set(seats)
+        for _ in range(excess):
+            number, seat = min((self._right(s, available), s) for s in remaining)
+            remaining.remove(seat)
+            self.markers[number].removals += 1
+        for seat in seats:
+            del self.deferred[seat]
+        for turn in self.markers.values():
+            turn.stack[:] = [item for item in turn.stack if item.controller in self.live]
+        self._settle()
+        for turn in self.markers.values():
+            if turn.priority is not None and not self._eligible(turn, turn.priority):
+                turn.priority = next((seat for seat in self._around(turn.priority, 1)
+                                      if self._eligible(turn, seat)), None)
+
+    def grant_extra(self, seat: str) -> None:
+        self.validate()
+        if seat not in self.live:
+            raise ValueError("Extra turn requires a live seat")
+        self.deferred[seat] += 1
+
+    def _active(self, number: int) -> MarkerTurn:
+        if type(number) is not int or number not in self.markers or not self.markers[number].active:
+            raise ValueError("Expected an active marker")
+        return self.markers[number]
+
+    def finish(self, number: int) -> None:
+        self.validate()
+        turn = self._active(number)
+        if turn.stack:
+            raise ValueError("Resolve marker stack first")
+        turn.active = False
+        turn.priority = None
+        if turn.removals:
+            self._remove(number)
+        elif not self.live:
+            self.markers.pop(number)
+        elif turn.normal_due and turn.holder in self.live:
+            turn.normal_due = False
+        elif self.deferred.get(turn.holder) and not self._near(turn, -1):
+            self.deferred[turn.holder] -= 1
+            # _start_ready owns every start, including an immediate extra.
+            turn.extra = turn.waiting_extra = True
+        else:
+            turn.extra = turn.normal_due = False
+            turn.holder = self._around(turn.holder, 1)[0]
+        self._settle()
+
+    def _eligible(self, turn: MarkerTurn, seat: str) -> bool:
+        from .rules.influence_snapshot import InfluenceSnapshot
+
+        snapshot = InfluenceSnapshot(self.range_ring, (1,) * len(self.range_ring), grand_melee=True)
+        origins = [turn.holder, *(item.controller for item in turn.stack)]
+        return seat in self.live and any(
+            origin in self.live and snapshot.reaches(seat, origin) for origin in origins
+        )
+
+    def give_priority(self, number: int, seat: str) -> None:
+        self.validate()
+        turn = self._active(number)
+        if not self._eligible(turn, seat):
+            raise ValueError("Stack out of range")
+        turn.priority = seat
+
+    def push(self, item: StackItem, *, choice: int | None = None,
+             cause: str | None = None, targets: tuple[str, ...] = ()) -> None:
+        self.validate()
+        locations = {entry.stack_id: i for i, m in self.markers.items() for entry in m.stack}
+        if (not isinstance(item, StackItem) or item.controller not in self.live
+                or type(item.stack_id) is not str or not item.stack_id or item.stack_id in locations):
+            raise ValueError("Invalid stack entry")
+        refs = targets if cause is None else (*targets, cause)
+        if any(ref not in locations for ref in refs):
+            raise ValueError("Missing stack reference")
+        forced = {locations[ref] for ref in refs}
+        eligible = {i for i, m in self.markers.items() if m.active and m.priority == item.controller
+                    and self._eligible(m, item.controller)}
+        if cause is None:
+            eligible = eligible & forced if forced else eligible
+        else:
+            eligible = forced
+        if len(forced) > 1 or (choice is None and len(eligible) != 1):
+            raise ValueError("Choose one compatible marker stack")
+        number = next(iter(eligible)) if choice is None else choice
+        if number not in eligible:
+            raise ValueError("Illegal stack selection")
+        self._active(number).stack.append(copy.deepcopy(item))
+
+    def resolve_top(self, number: int) -> StackItem:
+        self.validate()
+        turn = self._active(number)
+        if not turn.stack:
+            raise ValueError("Empty marker stack")
+        item = turn.stack.pop()
+        if turn.priority is not None and not self._eligible(turn, turn.priority):
+            turn.priority = None
+        return item

@@ -122,6 +122,39 @@ class RalCoinAndEntryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("A", result.details["player"])
         self.replay(game, load=True)
 
+    def test_flip_has_one_public_score_and_only_the_controller_sees_the_followup(self):
+        game, source, private = self.game_with_flip(self.ordinary_scene, won=True)
+        trigger = self.trigger(game, source)
+        self.assertNotIn(OUTCOME_FIELD, trigger.context)
+        self.assertEqual([], self.flip_events(game))
+        for observer in "ACD":
+            packet = json.dumps(game.packet("pilot:" + observer, full=True))
+            self.assertNotIn(private.ref, packet)
+            self.assertNotIn(OUTCOME_FIELD, packet)
+
+        expected = {"schema_version": 1, "stack": trigger.ref, "player": "A", "won": True}
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        self.assertEqual(expected, self.trigger(game, source).context[OUTCOME_FIELD])
+        event, = self.flip_events(game)
+        self.assertEqual(expected, dict(event.details))
+        self.assertIs(type(event.details["won"]), bool)
+        before = authoritative_state_hash(game.state)
+        for observer in "BCD":
+            principal = "pilot:" + observer
+            self.assertIsNone(game.packet(principal, full=True)["decision"])
+            self.assertFalse(game.act(principal, {"action_id": "choose", "choice": "apply"}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        command = {"action_id": "choose", "choice": "decline"}
+        accepted = game.act("pilot:A", command)
+        self.assertTrue(accepted.ok, accepted.summary)
+        game = self.replay(game, load=True)
+        after = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", command).ok)
+        self.assertEqual(after, authoritative_state_hash(game.state))
+        event, = self.flip_events(game)
+        self.assertEqual(expected, dict(event.details))
+
     def test_winning_borrower_choice_returns_to_owner_and_counts_that_players_casts(self):
         game, source, _ = self.game_with_flip(self.borrowed_scene, won=True)
         old = game.state.cards[source.object_id].logical_object_id

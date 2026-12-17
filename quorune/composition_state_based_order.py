@@ -38,8 +38,8 @@ def prepare_state_based_compositions(host,execution,selections,zone_selections):
         if frame.request!=batch.request or frame.state_based_frame!=current:
             raise GameRuleError('State-based physical batch changed before resumption')
         _ORDERS.set((frame,True))
-        return replace(execution,composition_departure_batch=batch.with_orders(frame.orders))
-    if not batch.request.choices:return replace(execution,composition_departure_batch=batch.with_orders(()))
+        return replace(execution,composition_departure_batch=batch.with_responses(frame.orders))
+    if not batch.request.decisions:return replace(execution,composition_departure_batch=batch.with_orders(()))
     _issue(host,CompositionStateBasedOrderContinuation(batch.request,current,tuple(selections),tuple(zone_selections)))
     return None
 

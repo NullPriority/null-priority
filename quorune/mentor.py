@@ -273,6 +273,29 @@ def mentor_trigger_stack_item(
     )
 
 
+MENTOR_RESOLVED_EVENT = "creature.mentors"
+
+
+def dispatch_resolved_mentor(host, item: StackItem) -> None:
+    """CR 702.134c. Called only at successful completion, independent of counters."""
+    if item.semantic_key != MENTOR_TRIGGER_SEMANTIC_KEY:
+        return
+    occurrence = MentorTriggerOccurrence.from_dict(item.context.get("mentor_trigger"))
+    if (item.source_object_id != occurrence.source.object_id
+            or item.controller != occurrence.controller or len(item.targets) != 1):
+        raise AttackTransitionError("Resolved Mentor lost its source or target")
+    target = _identity(item.targets[0], field="Mentor target")
+    if host.semantics.programs_for_event(MENTOR_RESOLVED_EVENT):
+        host._dispatch_semantic_event(
+            MENTOR_RESOLVED_EVENT,
+            {"card": occurrence.source.reference,
+             "card_object_identity": occurrence.source.logical_object_id,
+             "target": target, "controller": occurrence.controller,
+             "resolved_ability": item.ref},
+            sources=host._semantic_event_sources(zones={"battlefield"}),
+        )
+
+
 def mentor_counter_effect() -> dict[str, Any]:
     return {
         "op": "place_counters",

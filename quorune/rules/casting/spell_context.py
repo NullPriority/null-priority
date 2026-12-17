@@ -7,7 +7,7 @@ from typing import Any
 from ...announced_damage import ANNOUNCED_DAMAGE_CONTEXT
 from ..action_proposals import thaw_json
 from ...evoke import EVOKE_PAYMENT_FIELD
-from ...kicker import KICKER_MECHANIC_ID
+from ...compiled_kicker import KickerAnnouncement
 from ...morph import MORPH_CAST_METHOD
 from ...mutate_model import MUTATE_PAYMENT_FIELD
 from ...object_query import exact_numeric_characteristic
@@ -149,7 +149,7 @@ def declared_spell_context(proposal,details,selected_option,costs,*,provenance,l
         "granted_improvise": used_improvise or "improvise" in next_payments,
         **({"next_spell_payment_grants": list(next_payments)} if next_payments else {}),
         "cost_option": proposal.cost_option_id,
-        'kicked': selected_option.get('kind') == KICKER_MECHANIC_ID,
+        "kicked": KickerAnnouncement.from_option(selected_option).count > 0,
         **({MUTATE_PAYMENT_FIELD:copy.deepcopy(selected_option[MUTATE_PAYMENT_FIELD])}
             if MUTATE_PAYMENT_FIELD in selected_option else {}),
         **characteristic_stack_context(details),

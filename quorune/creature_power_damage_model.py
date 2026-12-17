@@ -207,15 +207,11 @@ def validate_trample_bite(effect, *, resolved=False):
 
 def split_trample_bite_damage(amount, *, toughness, marked, deathtouch, loyalty=None, defense=None):
     """Return the permanent amount and CR 120.4a excess before prevention or replacement."""
-    if (type(amount) is not int or amount < 0 or type(toughness) is not int
-            or type(marked) is not int or marked < 0 or type(deathtouch) is not bool
-            or any(value is not None and (type(value) is not int or value < 0) for value in (loyalty, defense))):
-        raise ValueError("Creature-power excess damage requires valid current permanent facts")
-    lethal = max(0, toughness - marked)
-    if deathtouch:
-        lethal = min(lethal, 1)
-    retained = min(amount, lethal, *(value for value in (loyalty, defense) if value is not None))
-    return retained, amount - retained
+    from .excess_damage import ExcessThreshold
+
+    threshold = ExcessThreshold((toughness, marked, False), loyalty, defense)
+    spill = threshold.excess(amount, deathtouch)
+    return amount - spill, spill
 
 
 def creature_power_damage_runtime_dependencies(effect: Mapping[str, Any]) -> tuple[str, ...]:

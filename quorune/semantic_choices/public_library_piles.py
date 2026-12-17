@@ -20,6 +20,8 @@ from ..public_library_piles_model import (
     searched_pile_effect,
 )
 from ..replacement.immutable import FrozenMap, thaw_value
+from ..rules.influence import ChoiceKind, InfluenceChoice, eligible_choosers, opponents_for
+from ..rules.influence_snapshot import influence_snapshot
 from ..rules.library_partition import partition_refs
 from ..rules.library_selection import LibrarySelectionArrangement, LibrarySelectionObjectIdentity
 from ..semantic_runtime.intents import (
@@ -75,7 +77,8 @@ def _effect(effect, spec, state):
 
 
 def _opponents(query, controller):
-    return tuple(seat for seat in query.active_seats if seat != controller)
+    appropriate = opponents_for(query.active_seats, controller, getattr(query, "team_groups", ()))
+    return eligible_choosers(influence_snapshot(query), controller, appropriate)
 
 
 def _bind(effect, spec, query, controller, stack_ref):
@@ -252,7 +255,13 @@ def _bind_searched_state(effect, query, controller, stack_ref):
             or target_present and tuple(stack.targets) != (state.target,)
             or state.stage == "choose_opponent" and target_present
             or state.stage == "choose_card" and (
-                state.chooser not in _opponents(query, controller) or target_present and state.chooser != state.target
+                state.chooser not in _opponents(query, controller)
+                or target_present and (
+                    state.chooser != state.target
+                    or not InfluenceChoice(controller, controller, ChoiceKind.TARGET_PLAYER).authorize(
+                        influence_snapshot(query), state.target,
+                    )
+                )
             )):
         raise SemanticChoiceError("Searched public choices lost their resolving source or chooser")
     if state.stage != "shuffle":
@@ -332,15 +341,7 @@ def _complete_searched_pile(continuation, response, query):
             raise SemanticChoiceError("A replacement chooser must be a current opponent")
         updated = replace(state, chooser=chooser, stage="choose_card")
     elif state.stage == "choose_card":
-        selected = partition_refs(response[field], field="cards")
-        if state.chooses_for_graveyard:
-            if len(selected) != 2 or any(ref not in state.refs for ref in selected):
-                raise SemanticChoiceError("Choose exactly two distinct revealed searched cards")
-            updated = replace(state, chosen=tuple(selected), stage="commit")
-            return SemanticChoiceCompletion(repeat_effect=FrozenMap(searched_pile_effect(updated)))
-        if len(selected) != 1 or selected[0] not in state.refs:
-            raise SemanticChoiceError("Choose exactly one revealed searched card")
-        updated = replace(state, chosen=selected[0], stage="commit")
+        updated = state.select(response[field])
     else:
         orders, selections = _retained_order(effect, state)
         issued = _searched_request(state, query, orders).choice.choice_schema()
@@ -535,6 +536,10 @@ class PublicLibraryPilesHandler:
                 if not isinstance(value, (list, tuple)) or len(value) != 1 or value[0] not in state.refs:
                     raise SemanticChoiceError("Choose exactly one publicly revealed card")
                 value = PILE_NAMES[state.refs.index(value[0])]
+            elif not InfluenceChoice(state.controller, spec.player, ChoiceKind.OPTION).authorize(
+                influence_snapshot(query), value,
+            ):
+                raise SemanticChoiceError("Unavailable pile option")
             if value not in PILE_NAMES:
                 raise SemanticChoiceError("Choose the first or second pile")
             next_state = replace(state, chosen=value, stage="commit")

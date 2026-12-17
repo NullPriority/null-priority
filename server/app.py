@@ -656,15 +656,16 @@ class ServerRuntime:
             game_id = session.state.game_id
             with ExitStack() as opening:
                 lease = opening.enter_context(self._acquire_game_writer(game_id))
-                self.store.commit_started_game(
-                    room_id,
-                    game_id,
-                    str(self.records.game_directory(game_id)),
-                    session.state.revision,
-                    expected_roster=spec.roster,
-                    save_record=lambda: self.records.save(service),
-                    token=token,
-                )
+                with self.records.initial_save(service, self.store.game_absent) as save_record:
+                    self.store.commit_started_game(
+                        room_id,
+                        game_id,
+                        str(self.records.game_directory(game_id)),
+                        session.state.revision,
+                        expected_roster=spec.roster,
+                        save_record=save_record,
+                        token=token,
+                    )
                 opening.pop_all()
                 return service, lease
 

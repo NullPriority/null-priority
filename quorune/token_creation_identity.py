@@ -10,12 +10,16 @@ import copy
 from typing import Any, Mapping, Protocol
 
 from .fixed_token_production import (
+    PREDEFINED_TOKENS,
     TOKEN_LITERAL_NAME_VERSION_FIELD,
+    predefined_token_identity,
     FixedTokenProductionError,
     literal_token_name_version,
+    fixed_ordinary_token_name,
 )
 from .runtime_alias import lookup_runtime_alias
 from .model import CardInstance
+from .token_copy_value_model import predefined_token_name_mode
 from .token_copy_value_model import token_copy_value_mode,token_copy_value_annotations
 from .face_down_characteristics_model import face_down_characteristics_mode
 from .face_down_copy import anonymous_face_down_values,token_snapshot_identity
@@ -70,6 +74,34 @@ def token_copy_snapshot(
     }
 
 
+def _validate_copy_snapshot(snapshot: Mapping[str, Any]) -> None:
+    """Validate the envelope before disqualifying a model or applying exceptions."""
+    if not isinstance(snapshot, Mapping) or set(snapshot) != {"oracle_id", "printed_name", "annotations", "characteristics"}:
+        raise TokenCreationError("Token copy snapshot fields are closed")
+    if (not isinstance(snapshot["annotations"], Mapping)
+            or not isinstance(snapshot["characteristics"], Mapping)
+            or type(snapshot["oracle_id"]) is not str or not snapshot["oracle_id"]
+            or type(snapshot["printed_name"]) is not str):
+        raise TokenCreationError("Malformed token copy snapshot")
+    # Recipes, direct snapshots and no-exception batches consume the same
+    # envelope. Aftercare is separate from the object's copiable values.
+    _validate_token_projection(snapshot["characteristics"])
+    _validate_token_projection(snapshot["annotations"])
+    if "copy_overrides" in snapshot["annotations"]:
+        _validate_token_projection(snapshot["annotations"]["copy_overrides"])
+
+
+def _validate_token_projection(values: Mapping[str, Any]) -> None:
+    from .copy_value_types import validate_copy_fields
+
+    if not isinstance(values, Mapping):
+        raise TokenCreationError("Expected projected token values")
+    try:
+        validate_copy_fields(values)
+    except ValueError as exc:
+        raise TokenCreationError(str(exc)) from exc
+
+
 def _copied_token_identity(
     host: TokenIdentityHost,
     controller: str,
@@ -81,23 +113,22 @@ def _copied_token_identity(
     copy_source_zone: str = "battlefield",
     copy_snapshot: Mapping[str, Any] | None = None,
 ) -> tuple[str, str, str, dict[str, Any]]:
+    _validate_token_projection(characteristics)
     if copy_snapshot is not None:
-        if set(copy_snapshot) != {
-            "oracle_id",
-            "printed_name",
-            "annotations",
-            "characteristics",
-        }:
-            raise TokenCreationError("Token copy snapshot fields are closed")
+        _validate_copy_snapshot(copy_snapshot)
         annotations = copy.deepcopy(dict(copy_snapshot["annotations"]))
-        overrides = dict(copy_snapshot["characteristics"])
+        from .copy_value_types import require_copy_colors
+
+        overrides = copy.deepcopy(dict(copy_snapshot["characteristics"]))
+        if token_copy_value_mode(host) == 1:
+            overrides = require_copy_colors(overrides)
         if name:
             if DEFINED_TOKEN_FACES_FIELD in overrides:
                 from .token_copy_recipes import TokenCopyExceptionSpec, apply_copy_exception
                 overrides = apply_copy_exception(overrides, TokenCopyExceptionSpec(name=name,schema_version=3))
             else:
                 overrides["name"] = name
-        overrides.update(characteristics)
+        overrides.update(copy.deepcopy(dict(characteristics)))
         annotations["copy_overrides"] = overrides
         annotations.update(token_copy_value_annotations(host))
         annotations.pop(DEFINED_TOKEN_IDENTITY_FIELD, None)
@@ -130,27 +161,90 @@ def _copied_token_identity(
         copy_snapshot=token_copy_snapshot(host, original))
 
 
+def _ordinary_token_inputs(
+    host: TokenIdentityHost, name: str, characteristics: Mapping[str, Any] | None,
+) -> tuple[str, dict[str, Any]]:
+    """Use the same typed definitions as the fixed-token compiler for bare subtypes."""
+    from .standard_token_abilities import standard_token_characteristics
+
+    # A color override or keyword rider modifies the predefined definition. An explicit
+    # typed body (including a literal name) owns its own characteristics.
+    if name and predefined_token_name_mode(host) == 1 and set(characteristics or ()) <= {"keywords", "colors"}:
+        rider = (characteristics or {}).get("keywords", ())
+        profile = PREDEFINED_TOKENS.get(f"{name.casefold()} token")
+        if profile is not None:
+            modifiers = characteristics or {}
+            name, characteristics = predefined_token_identity(profile.name, profile.characteristics)
+            if "colors" in modifiers:
+                colors = modifiers["colors"]
+                if (not isinstance(colors, (tuple, list))
+                        or any(type(color) is not str or color not in "WUBRG" or len(color) != 1
+                               for color in colors) or len(set(colors)) != len(colors)):
+                    raise TokenCreationError("Expected distinct token colors")
+                characteristics["colors"] = list(colors)
+            if not isinstance(rider, (list, tuple)) or any(
+                    type(word) is not str or not word.strip() for word in rider):
+                raise TokenCreationError("Expected token keyword modifiers")
+            if rider:
+                keywords = list(characteristics.get("keywords", ()))
+                seen = {word.casefold() for word in keywords}
+                for word in rider:
+                    if word.casefold() not in seen:
+                        seen.add(word.casefold())
+                        keywords.append(word)
+                characteristics["keywords"] = keywords
+        elif name.casefold() in {
+            "incubator", "heartwood", "cursed role", "monster role", "royal role",
+            "sorcerer role", "virtuous role", "wicked role", "young hero role",
+        }:
+            raise TokenCreationError("Predefined token needs its specialized definition")
+    try:
+        return name, standard_token_characteristics(characteristics)
+    except ValueError as exc:
+        raise TokenCreationError(str(exc)) from exc
+
+
+def _token_catalog_record(host: TokenIdentityHost, name: str, values: Mapping[str, Any]):
+    """CR 111.11. Only a bare name requests Oracle characteristics in current games."""
+    try:
+        literal = literal_token_name_version(values)
+    except FixedTokenProductionError as exc:
+        raise TokenCreationError(str(exc)) from exc
+    if literal is not None and DEFINED_TOKEN_FACES_FIELD in values:
+        raise TokenCreationError("A literal token name cannot override defined faces")
+    if literal is not None or DEFINED_TOKEN_FACES_FIELD in values:
+        return None
+    if predefined_token_name_mode(host) == 1 and (values or not name):
+        return None
+    record = lookup_runtime_alias(host.card_db, name)
+    if record is not None and predefined_token_name_mode(host) == 1:
+        from .carddb import _NONCARD_LAYOUTS
+
+        if getattr(record, "layout", None) in _NONCARD_LAYOUTS:
+            try:
+                return host.card_db.lookup(name, fuzzy=False, nameable_only=True, prefer_deck_cards=False)
+            except KeyError as exc:
+                raise TokenCreationError("Token name requires an Oracle card") from exc
+    return record
+
+
 def _new_token_definition(
     host: TokenIdentityHost,
     name: str,
     characteristics: Mapping[str, Any],
 ) -> tuple[str | None, str, dict[str, Any]]:
     """Share source-owned identity and historical lookup between preview and entry."""
-    values = dict(characteristics)
-    try:
-        name_version = literal_token_name_version(values)
-    except FixedTokenProductionError as exc:
-        raise TokenCreationError(str(exc)) from exc
-    oracle_id = None
-    printed_name = name
-    if name_version is not None:
-        if DEFINED_TOKEN_FACES_FIELD in values:
-            raise TokenCreationError("A literal token name cannot override defined faces")
-        del values[TOKEN_LITERAL_NAME_VERSION_FIELD]
-    elif DEFINED_TOKEN_FACES_FIELD not in values:
-        record = lookup_runtime_alias(host.card_db, name)
-        if record is not None:
-            oracle_id, printed_name = record.oracle_id, record.name
+    if characteristics and set(characteristics) - {"keywords", "colors"}:
+        values = dict(characteristics)
+    else:
+        name, values = _ordinary_token_inputs(host, name, characteristics)
+    record = _token_catalog_record(host, name, values)
+    values.pop(TOKEN_LITERAL_NAME_VERSION_FIELD, None)
+    oracle_id = record.oracle_id if record is not None else None
+    printed_name = record.name if record is not None else name
+    if not printed_name:
+        subtypes = str(values.get("type_line") or "").partition("—")[2].strip()
+        printed_name = fixed_ordinary_token_name(subtypes)
     annotations = {
         "token_characteristics": copy.deepcopy(values),
         **defined_token_creation_identity(values),
@@ -169,9 +263,13 @@ def _new_token_identity(
     ref: str,
 ) -> tuple[str, str, str, dict[str, Any]]:
     oracle_id, printed_name, annotations = _new_token_definition(host, name, characteristics)
+    return ref, _token_oracle_id(host, oracle_id, ref), printed_name, annotations
+
+
+def _token_oracle_id(host: TokenIdentityHost, oracle_id: str | None, ref: str) -> str:
     if oracle_id is None:
-        oracle_id = "custom-token:" + host._stable_runtime_id("token-oracle", ref)
-    return ref, oracle_id, printed_name, annotations
+        return "custom-token:" + host._stable_runtime_id("token-oracle", ref)
+    return oracle_id
 
 
 def _preview_token_object(
@@ -191,14 +289,16 @@ def _preview_token_object(
     copy_of = spec.get("copy_of")
     raw_name = spec.get("name")
     name = str(raw_name) if raw_name is not None else ""
+    if spec.get("copy_snapshot") is not None and not copy_of:
+        raise TokenCreationError("Token copy snapshot requires a source reference")
     if copy_of:
         snapshot = spec.get("copy_snapshot")
         _,oracle_id,printed_name,annotations = _copied_token_identity(
             host,controller,copy_of=copy_of,name=name,characteristics=characteristics,
             ref='aura-entry-preview',copy_source_zone=str(spec.get('copy_source_zone') or 'battlefield'),
-            copy_snapshot=snapshot if isinstance(snapshot,Mapping) else None)
+            copy_snapshot=snapshot)
     else:
-        if not name:
+        if not name and predefined_token_name_mode(host) is None:
             name = "Token"
         oracle_id, printed_name, annotations = _new_token_definition(host, name, characteristics)
         if oracle_id is None:

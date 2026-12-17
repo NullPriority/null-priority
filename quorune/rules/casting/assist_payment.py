@@ -115,10 +115,14 @@ def _apply_step(host, frame, step, index, spend_context, excluded):
            for event_id in step.replacements):
         raise GameRuleError("Assist replacement history names a different mana activation")
     replay = ExactManaReplacementReplay(thaw_value(step.replacements), payment_id, extra_event_ids={sacrifice_id})
-    host._activate_mana_plan(
-        step.seat, [step.activation()], spend_context=spend_context,
-        payment_id=payment_id, replacement_selections_by_event=replay,
-    )
+    from ...mana_activation import requested_mana_step
+
+    activation = step.activation()
+    with requested_mana_step(host, step.seat, payment_id, activation):
+        host._activate_mana_plan(
+            step.seat, [activation], spend_context=spend_context,
+            payment_id=payment_id, replacement_selections_by_event=replay,
+        )
     replay.validate()
 
 

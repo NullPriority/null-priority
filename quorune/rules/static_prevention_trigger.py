@@ -73,7 +73,7 @@ def targeted_prevention_source_binding(occurrence):
         object_id=source.object_id, object_ref=source.ref, logical_object_id=source.logical_object_id,
         zone=source.zone, controller=source.controller, type_line=type_line, colors=source.colors,
         mana_value=source.mana_value, schema_version=BOUND_TARGETING_SOURCE_VERSION,
-        is_commander=source.is_commander,
+        is_commander=source.is_commander, name=source.name,
     )
     return {"source_logical_object_id": source.logical_object_id, TARGETING_SOURCE_CONTEXT: binding.to_dict()}
 

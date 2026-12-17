@@ -422,6 +422,20 @@ def optional_player_controlled_target_groups(plan: TargetPlan) -> tuple[tuple[st
     )
 
 
+def validate_target_distinctness(plan, grouped):
+    """Check slot constraints without consulting a target's current zone."""
+    used_global: set[str] = set()
+    for group in plan.groups:
+        chosen = grouped[group.group_id]
+        if group.distinct and not group.allow_reuse and len(set(chosen)) != len(chosen):
+            raise GameRuleError(f"Target group {group.group_id} requires distinct targets")
+        if any(ref in grouped.get(other, ()) for other in group.different_from_groups for ref in chosen):
+            raise GameRuleError("Selected targets violate a different-target restriction")
+        if plan.globally_distinct and any(ref in used_global for ref in chosen):
+            raise GameRuleError("Target groups require globally distinct targets")
+        used_global.update(chosen)
+
+
 def validate_grouped_target_assignment(
     host: TargetSnapshotQuery,
     plan: TargetPlan,
@@ -437,7 +451,7 @@ def validate_grouped_target_assignment(
             return copy_targets.retained_snapshots[ref]
         return host._target_snapshot(ref)
 
-    used_global: set[str] = set()
+    validate_target_distinctness(plan, grouped)
     for group in plan.groups:
         chosen = grouped[group.group_id]
         if not group.min_targets <= len(chosen) <= group.max_targets:
@@ -445,12 +459,18 @@ def validate_grouped_target_assignment(
             raise GameRuleError(
                 f"{label} requires between {group.min_targets} and {group.max_targets} target(s)"
             )
-        if group.distinct and not group.allow_reuse and len(set(chosen)) != len(chosen):
-            raise GameRuleError(f"Target group {group.group_id} requires distinct targets")
         legal = set(candidates[group.group_id])
+        fresh = chosen
         if copy_targets is not None:
-            legal.update(copy_targets.retained_groups.get(group.group_id, ()))
-        if any(ref not in legal for ref in chosen):
+            from collections import Counter
+
+            # Retention exempts occurrences, never every future use of a ref.
+            retained = Counter(copy_targets.retained_groups.get(group.group_id, ()))
+            counts = Counter(chosen)
+            if retained - counts:
+                raise GameRuleError("Retained targets disagree with the submitted group")
+            fresh = counts - retained
+        if any(ref not in legal for ref in fresh):
             raise GameRuleError("Selected target is not legal for this target group")
         _distinct_target_controllers(host,group,chosen,copy_targets)
         _validate_distinct_mana_values(host, group, chosen, copy_targets)
@@ -462,11 +482,6 @@ def validate_grouped_target_assignment(
             owners = [snapshot(ref).get("owner") for ref in chosen]
             if any(type(owner) is not str or not owner for owner in owners) or len(set(owners)) != 1:
                 raise GameRuleError("Selected targets must have the same owner")
-        if any(ref in grouped.get(other, ()) for other in group.different_from_groups for ref in chosen):
-            raise GameRuleError("Selected targets violate a different-target restriction")
-        if plan.globally_distinct and any(ref in used_global for ref in chosen):
-            raise GameRuleError("Target groups require globally distinct targets")
-        used_global.update(chosen)
     optional_relations = optional_player_controlled_target_groups(plan)
     for left_group, right_group in plan.same_player_groups:
         left, right = grouped.get(left_group, ()), grouped.get(right_group, ())

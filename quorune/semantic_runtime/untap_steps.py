@@ -61,7 +61,11 @@ class UntapStepHost(Protocol):
         self, *, zones: set[str] | None = None
     ) -> list[Any]: ...
 
-    def _effective_card_data(self, card: Any) -> Mapping[str, Any]: ...
+    def _effective_static_component_key_map(self) -> Mapping[str, Sequence[str]]: ...
+    def _battlefield_program_characteristic_effects(
+        self, *, maximum_layer: Any, enforce_static_components: bool, keys: Mapping[str, Sequence[str]],
+    ) -> tuple[Any, ...]: ...
+    def _effective_card_data(self, card: Any, *, _include_display: bool = False) -> Mapping[str, Any]: ...
 
     def _type_parts(
         self, type_line: str
@@ -496,6 +500,50 @@ def _active_step_programs(host: UntapStepHost, event: str):
 
     if event == UNTAP_EVENT:
         yield from command_step_programs(host, event)
+
+
+def current_phasing_object_ids(host: UntapStepHost, candidates: set[str]) -> frozenset[str]:
+    """Require printed authority or an applied grant for each effective keyword."""
+    from ..continuous_effect_model import ContinuousEffect, ContinuousEffectOrigin, Layer
+    from ..continuous_effect_state import active_resolution_effects
+    from ..continuous_effects import _recipient_operations
+
+    static_effects = None
+
+    def trusted_grant(effect, active):
+        nonlocal static_effects
+        if effect.origin is ContinuousEffectOrigin.RESOLUTION:
+            return effect in active
+        if effect.origin is not ContinuousEffectOrigin.STATIC_ABILITY:
+            return False
+        # Reuse the same trusted program collection and layer-six keys as
+        # characteristic evaluation. A display row by itself confers no authority.
+        if static_effects is None:
+            static_effects = tuple(host._battlefield_program_characteristic_effects(
+                maximum_layer=None, enforce_static_components=True,
+                keys=host._effective_static_component_key_map(),
+            ))
+        return effect in static_effects
+
+    printed = current_printed_phasing_object_ids(host)
+    supported = candidates.intersection(printed)
+    for oid in sorted(candidates - printed):
+        card = host.state.cards[oid]
+        # Use the evaluator's applied effects, never the raw journal or public
+        # inspection rows. In particular, a locked grant may have been denied.
+        snapshot = host._effective_card_data(card, _include_display=True)
+        active = active_resolution_effects(host.state, card)
+        context = {"object_id": oid, "logical_object_id": card.logical_object_id}
+        if any(
+            trusted_grant(effect, active)
+            for effect in snapshot.get("_display_effects", ())
+            if isinstance(effect, ContinuousEffect)
+            and effect.layer is Layer.ABILITY
+            for operation in _recipient_operations(effect, context)
+            if operation.op == "add_ability" and operation.value.casefold() == "phasing"
+        ):
+            supported.add(oid)
+    return frozenset(supported)
 
 
 def current_printed_phasing_object_ids(host: UntapStepHost) -> frozenset[str]:

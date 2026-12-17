@@ -265,6 +265,68 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
         self.assertEqual(9,len(session.state.players['A'].zones['hand']))
         self.replay(session,load=True)
 
+    def test_entry_controller_and_explicit_opponent_credit_distinct_placements(self):
+        from quorune.entry_counter_model import EffectEntryCounter
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        session = self.session(286058)
+        engine = session.engine
+        patron = self.add(engine, "Generous Patron")
+        default = self.add(engine, "Generic Counter Put Entry Observer", seat="C", zone="hand")
+        explicit = self.add(engine, "Generic Bound Body", seat="C", zone="hand")
+        ZoneTransitionOwner(engine).move_cards_simultaneously(
+            ((default.object_id, "battlefield"), (explicit.object_id, "battlefield")),
+            reason="Check counter placement attribution on entry",
+            destination_controllers={default.object_id: "B", explicit.object_id: "B"},
+            effect_entry_counters={
+                explicit.object_id: (EffectEntryCounter("+1/+1", 2, "A", patron.ref, "122.6a"),),
+            },
+        )
+        queued = [
+            item for batch in session.state.pending_trigger_batches
+            for group in batch.groups for item in group.items
+            if item.normalized_event_id in {"counter.put", "counter.single_put"}
+        ]
+        self.assertCountEqual([
+            (default.object_id, default.ref, "B", "B"),
+            (default.object_id, default.ref, "B", "B"),
+            (patron.object_id, explicit.ref, "A", "B"),
+        ], [
+            (item["source_object_id"], item.event_facts["card"],
+             item.event_facts["placing_player"], item.event_facts["controller"])
+            for item in queued
+        ])
+        for card in (default, explicit):
+            self.assertEqual(2, session.state.cards[card.object_id].counters["+1/+1"])
+
+    def test_entry_and_later_addition_each_draw_twice_on_one_replay(self):
+        session = self.session(286057)
+        source = self.add(session.engine, "Generic Counter Put Entry Observer", zone="hand")
+        later = self.add(session.engine, "Generic Counter Event Two", zone="hand")
+        entry = self.ready(session, source, {})
+        self.checkpoint(session)
+        initial = len(session.state.players["A"].zones["hand"])
+        accepted = session.act("pilot:A", {"action_id": entry["id"], "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(initial + 1, len(session.state.players["A"].zones["hand"]))
+        self.assertEqual(2, session.state.cards[source.object_id].counters["+1/+1"])
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action = next(row for row in actions if row.get("card") == later.ref)
+        request = {"action_id": action["id"], "pay": "auto", "targets": [source.ref]}
+        before = authoritative_state_hash(session.state)
+        self.assertFalse(session.act("pilot:C", dict(request)).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertNotIn(later.ref, str(session.packet("pilot:C", full=True)))
+        accepted = session.act("pilot:A", request)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(initial + 2, len(session.state.players["A"].zones["hand"]))
+        self.assertEqual(4, session.state.cards[source.object_id].counters["+1/+1"])
+        resumed = self.replay(session, load=True)
+        self.assertEqual(initial + 2, len(resumed.state.players["A"].zones["hand"]))
+        self.assertEqual(4, resumed.state.cards[source.object_id].counters["+1/+1"])
+
     def test_counter_occurrences_pending_replacement_save_load_and_stale_subject(self):
         session=self.session(286004);engine=session.engine
         source=self.add(engine,'Fathom Mage');self.add(engine,'Branching Evolution');self.add(engine,'Hardened Scales')

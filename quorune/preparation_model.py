@@ -8,6 +8,7 @@ from dataclasses import dataclass
 PREPARATION_CAPABILITY='card.preparation.fixed_entry_spell'
 PREPARATION_HANDLER='replacement.zone.prepared-entry.v1'
 PREPARATION_RESULT_OPERATION = "prepare_source"
+UNPREPARE_SOURCE_OPERATION = "unprepare_source"
 PREPARATION_RESULT_MECHANIC = "fixed-source-preparation"
 PREPARATION_RESULT_CAPABILITY = "card.preparation.source_result"
 PREPARATION_RESULT_RULES = ("400.7", "722.2b", "722.3a", "722.3c")
@@ -70,6 +71,15 @@ def preparation_result_node_capabilities(*, effects, target_schema, mechanic_ids
 class PrepareSourceIntent:
     object_id: str | None
     logical_object_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class UnprepareSourceIntent(PrepareSourceIntent):
+    """Removal uses the same source binding and never reads a current inset."""
+
+    def __post_init__(self):
+        if any(type(value) is not str or not value for value in (self.object_id, self.logical_object_id)):
+            raise ValueError("Unprepare requires a retained permanent incarnation")
 
 
 @dataclass(frozen=True,slots=True)

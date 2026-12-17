@@ -25,12 +25,24 @@ class SourceLandPlayChoice:
             raise ValueError('Source land choice requires a shared land grant and numeric allowance')
 
 
-def source_land_play_choices(host,player,card):
+def source_land_play_choices(host, player, card, *, face_name=None):
     from .zone_action_permissions import compiled_land_play_permission
     from .casting.turn_cast_grants import current_turn_cast_grants,finalize_turn_cast_grant_option
     numeric=land_play_permission_options(host,player)
     if not numeric:return ()
-    independent=compiled_land_play_permission(host,player,card,include_source_grants=False)
+    # A grant for one face cannot pay for another face's play.
+    face = None
+    if face_name:
+        record = host.card_record(card)
+        if record is None:
+            return ()
+        face = next((candidate for candidate in host._land_play_faces(record)
+                     if candidate and candidate.get("name", "").casefold() == str(face_name).casefold()), None)
+        if face is None:
+            return ()
+    independent = compiled_land_play_permission(
+        host, player, card, include_source_grants=False, land_face=face,
+    )
     grants=current_turn_cast_grants(host,player,card,for_land=True)
     result=[]
     if independent:result.append(numeric[0])
@@ -44,7 +56,7 @@ def source_land_play_choices(host,player,card):
 
 def source_land_offer_variants(host,player,card,offer):
     variants=[]
-    for index,choice in enumerate(source_land_play_choices(host,player,card)):
+    for index,choice in enumerate(source_land_play_choices(host, player, card, face_name=offer.get("face"))):
         row=deepcopy(offer)
         identity=choice.permission_id if isinstance(choice,SourceLandPlayChoice) else choice
         row['land_play_permission']=identity

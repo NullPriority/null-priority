@@ -41,6 +41,14 @@ def _room_program(host, room: DungeonRoomRef):
             or program.provenance.get("source_oracle_hash") != definition.source_oracle_hash
             or not host.semantic_program_is_current_trusted(program)):
         raise GameRuleError("The pinned dungeon room program is unavailable")
+    from .carddb import supplementary_card
+    from .characteristic_evaluation import type_parts
+
+    record = host.card_db.by_oracle_id(program.oracle_id)
+    if (record is None or record.name != definition.source_name
+            or "dungeon" not in type_parts(record.type_line.split("//", 1)[0])[0]
+            or not supplementary_card(record)):
+        raise GameRuleError("The room requires its nontraditional Dungeon front face")
     return program
 
 
@@ -70,11 +78,30 @@ def _current_source(host, owner: str, visit: DungeonVisit) -> CardInstance:
             or source.owner != owner or source.controller != owner
             or source.object_id not in host.state.players[owner].zones["command"]):
         raise StateInvariantError("The active dungeon lost its command-zone incarnation")
+    if isinstance(source, CardInstance):
+        if source.oracle_id != _room_program(host, visit.room).oracle_id:
+            raise StateInvariantError("Dungeon source differs from its current room")
     return source
 
 
 def validate_dungeon_membership(host) -> None:
+    # Each seat has its own virtual copy of every catalog entry. Only a
+    # committed visit may materialize a copy in the game object store.
+    for oid, card in host.state.cards.items():
+        if card.object_kind == "dungeon":
+            player = host.state.players.get(card.owner)
+            journey = player.dungeon_journey if player else None
+            if (not journey or not journey.active or card.zone != "command"
+                    or oid != _source_id(host, card.owner, journey.active)):
+                raise StateInvariantError("Dungeon source outside its owner's active visit")
     for owner, player in host.state.players.items():
+        for zone, members in player.zones.items():
+            if zone != "command" and any(
+                (card := host.state.cards.get(oid)) is not None and card.object_kind == "dungeon"
+                for oid in members
+            ):
+                raise StateInvariantError("Dungeon cannot occupy another zone")
+
         active = player.dungeon_journey.active if player.dungeon_journey is not None else None
         sources = tuple(oid for oid in player.zones["command"]
                         if host.state.cards.get(oid) is not None and host.state.cards[oid].object_kind == "dungeon")
@@ -153,11 +180,53 @@ def _trigger_room(host, owner: str, source: CardInstance, program) -> None:
 
 def commit_venture_progress(host, intent: VentureProgressIntent) -> str:
     owner = intent.offer.owner
-    stack = next((item for item in host.state.stack if item.ref == intent.stack_ref), None)
-    if (owner not in host.active_seats or stack is None
+    from .stack_resolution import live_resolution_item
+    from .semantic_choices.venture import ResumedVenture
+
+    try:
+        stack = live_resolution_item(host, intent.stack_ref)
+    except StateInvariantError as exc:
+        raise GameRuleError(str(exc)) from exc
+    if (owner not in host.active_seats
             or initiative_effect_player(stack, INHERENT_INITIATIVE_VENTURE) != owner
-            or not stack.context.get("currently_resolving")):
+            or stack.context.get("currently_resolving") is not True):
         raise GameRuleError("Venture lost the active resolving controller")
+    # A structurally valid offer alone is not permission to enter a dungeon.
+    if stack.semantic_key == INHERENT_INITIATIVE_VENTURE:
+        program = None
+        effects = stack.context.get("dynamic_effects") or ()
+        actor = owner
+    else:
+        program = host.semantics.get(stack.semantic_key) if stack.semantic_key else None
+        effects = stack.context.get("cast_option_effects")
+        if effects is None:
+            effects = program.effects if program else ()
+        elif not program or any(
+            effect not in program.effects for effect in effects if DUNGEON_VENTURE_FIELD in effect
+        ):
+            raise GameRuleError("Cast option introduced an unrelated venture instruction")
+        actor = "$controller"
+    if isinstance(intent, ResumedVenture):
+        frame = intent.frame
+        index = frame.instruction_pointer
+        if (frame.stack_object != stack.ref or frame.controller != stack.controller
+                or frame.semantic_program_id != stack.semantic_key
+                or frame.semantic_program_version != (program.version if program else None)
+                or type(index) is not int or not 0 <= index < len(effects)):
+            raise GameRuleError("Venture lost its resolving program frame")
+        # A venture elsewhere in the program cannot authorize this choice.
+        effects = (effects[index],)
+    try:
+        authorized = any(venture_instruction(effect, actor=actor) is intent.offer.mode
+                         for effect in effects if DUNGEON_VENTURE_FIELD in effect)
+    except (ValueError, KeyError, TypeError) as exc:
+        raise GameRuleError("Invalid resolving venture instruction") from exc
+    if authorized and stack.semantic_key != INHERENT_INITIATIVE_VENTURE:
+        authorized = program is not None and host.semantic_program_is_current_trusted(program)
+    if not authorized or (stack.semantic_key == INHERENT_INITIATIVE_VENTURE
+                          and intent.offer.mode is not VentureMode.UNDERCITY):
+        raise GameRuleError("No matching resolving venture instruction")
+    validate_dungeon_membership(host)
     player = host.state.players[owner]
     if not current_venture_allowed(host, owner):
         raise GameRuleError("Venture permission changed before committing the room choice")

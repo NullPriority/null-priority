@@ -39,13 +39,20 @@ def compiled_fixed_mana_face_down_method_spec(
     if method not in FACE_DOWN_CAST_METHODS:
         return None
     record = host.card_record(card)
+    identity = card.oracle_id
     if use_copiable_source:
         from .entry_copy import copiable_oracle_id
         identity = copiable_oracle_id(card)
         if record is None or identity != record.oracle_id:
-            record = host.card_db.by_oracle_id(identity)
+            if type(identity) is not str or not identity:
+                return None
+            try:
+                record = host.card_db.by_oracle_id(identity)
+            except KeyError:
+                return None
     if (
-        method not in printed_face_down_cast_methods(record)
+        record is None or not identity or record.oracle_id != identity
+        or method not in printed_face_down_cast_methods(record)
         or not use_copiable_source and card.annotations.get("copy_overrides") is not None
     ):
         return None
@@ -85,13 +92,14 @@ def compiled_fixed_mana_morph_spec(
 def current_face_down_spell_is_trusted(host,item,card):
     """Validate a current empty creature resolution against its whole cast source."""
     from collections.abc import Mapping
-    from .morph import MORPH_METHOD_ANNOTATION,MorphError,validate_morph_face_down_state
-    if (card is None or item.kind!='spell' or item.card_object_id!=card.object_id
+    from .morph import public_face_down_method, MorphError, validate_morph_face_down_state
+    if (card is None or host.state.cards.get(card.object_id) is not card
+            or not isinstance(card.annotations, Mapping) or item.kind!='spell' or item.card_object_id!=card.object_id
+            or getattr(item, "chosen_face", None) is not None
+            or getattr(card, "active_face", None) is not None
             or card.zone!='stack' or card.face_down is not True or item.default_destination!='battlefield'):
         return False
-    marker=card.annotations.get(MORPH_METHOD_ANNOTATION)
-    if not isinstance(marker,Mapping) or type(marker.get('schema_version')) is not int:return False
-    method=marker.get('kind')
+    method = public_face_down_method(card)
     if method not in FACE_DOWN_CAST_METHODS or item.semantic_key!=f'builtin:{method}-face-down':return False
     spec=compiled_fixed_mana_face_down_method_spec(host,card,method=method)
     if spec is None:return False

@@ -5,6 +5,7 @@ from typing import Any, Mapping, MutableMapping, Protocol
 
 from .rules.mana_pool_payment import ManaPoolAllocation, PoolManaUnit, mana_pool_units
 from .spell_mana_counts import TREASURE_MANA_ORIGIN_VERSION_FIELD
+from .printed_mana_cost_model import records_mana_origins
 from .tap_state import set_permanent_tapped
 from .util import normalize_mana_bundle
 
@@ -48,6 +49,7 @@ class ReversibleManaActivation:
     phase: str
     step: str
     priority_epoch: int
+    previous_activation: tuple[str, int] | None = None
 
     def __post_init__(self) -> None:
         if not all(
@@ -63,6 +65,13 @@ class ReversibleManaActivation:
             raise ManaUndoError("Mana rollback identity is incomplete")
         if self.turn_sequence < 0 or self.priority_epoch < 0:
             raise ManaUndoError("Mana rollback window values are invalid")
+        previous = self.previous_activation
+        if previous is not None and (
+            type(previous) is not tuple or len(previous) != 2
+            or type(previous[0]) is not str or not previous[0]
+            or type(previous[1]) is not int or not 0 <= previous[1] <= self.turn_sequence
+        ):
+            raise ManaUndoError("Invalid previous activation")
         normalized = normalize_mana_bundle(dict(self.bundle))
         expected = tuple(
             (color, normalized[color])
@@ -87,6 +96,7 @@ class ReversibleManaActivation:
         phase: str,
         step: str,
         priority_epoch: int,
+        previous_activation: tuple[str, int] | None = None,
     ) -> "ReversibleManaActivation":
         normalized = normalize_mana_bundle(bundle)
         return cls(
@@ -103,6 +113,7 @@ class ReversibleManaActivation:
             phase=str(phase),
             step=str(step),
             priority_epoch=int(priority_epoch),
+            previous_activation=previous_activation,
         )
 
     @classmethod
@@ -120,6 +131,12 @@ class ReversibleManaActivation:
             "step",
             "priority_epoch",
         }
+        previous = None
+        if "previous_activation" in value:
+            expected.add("previous_activation")
+            if type(value["previous_activation"]) is not list:
+                raise ManaUndoError("Invalid previous activation")
+            previous = tuple(value["previous_activation"])
         if set(value) != expected:
             raise ManaUndoError("Mana rollback entry fields are invalid")
         bundle = value["bundle"]
@@ -137,6 +154,7 @@ class ReversibleManaActivation:
             phase=str(value["phase"]),
             step=str(value["step"]),
             priority_epoch=int(value["priority_epoch"]),
+            previous_activation=previous,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -150,6 +168,8 @@ class ReversibleManaActivation:
             "phase": self.phase,
             "step": self.step,
             "priority_epoch": self.priority_epoch,
+            **({"previous_activation": list(self.previous_activation)}
+               if self.previous_activation is not None else {}),
         }
 
 
@@ -232,6 +252,11 @@ def available_mana_undo(
     pool = state.players[seat].mana_pool
     if any(pool[color] < amount for color, amount in entry.bundle):
         return None
+    if records_mana_origins(state):
+        from .mana_provenance import undo_production_balance
+
+        if undo_production_balance(state.players[seat], entry.source_ref, dict(entry.bundle)) is None:
+            return None
     return entry
 
 
@@ -280,9 +305,14 @@ def undo_mana_activation(
     ):
         raise ManaUndoError("That mana activation can no longer be undone")
     source = host.state.cards[entry.source_object_id]
-    allocation = _undo_with_treasure_in_pool(host.state, seat, entry.bundle)
-    host._apply_mana_spend(seat, dict(entry.bundle), None,
-                          **({"pool_allocation": allocation} if allocation is not None else {}))
+    if records_mana_origins(host.state):
+        from .mana_provenance import reverse_mana_production
+
+        reverse_mana_production(host.state.players[seat], entry.source_ref, dict(entry.bundle))
+    else:
+        allocation = _undo_with_treasure_in_pool(host.state, seat, entry.bundle)
+        host._apply_mana_spend(seat, dict(entry.bundle), None,
+                              **({"pool_allocation": allocation} if allocation is not None else {}))
     set_permanent_tapped(
         host,
         source.ref,
@@ -292,6 +322,9 @@ def undo_mana_activation(
         revert=True,
         log=False,
     )
+    from .activation_usage import restore_permanent_activation
+
+    restore_permanent_activation(source, entry.previous_activation)
     pop_mana_undo(host.state.players[seat].stats)
     host._log(
         seat,

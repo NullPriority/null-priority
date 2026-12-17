@@ -348,6 +348,53 @@ class LevelerBandModelAndCompilerTests(unittest.TestCase):
                     level_up.runtime_coverage,
                 )
 
+    def test_unprefixed_keyword_stays_outside_level_symbol_scope(self):
+        record = leveler_record(
+            "Flying\n" + BEASTBREAKER_TEXT,
+            keywords=("Level Up", "Flying", "Trample"),
+        )
+        ir = self.compile(record)
+        self.assertEqual("exact", ir.status)
+        flying, = (node for node in ir.faces[0].nodes if node.text == "Flying")
+        self.assertTrue(flying.exact)
+        self.assertNotIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, flying.runtime_coverage)
+        scope, = (
+            handler["fragment"]["value"]
+            for node in ir.faces[0].nodes
+            for handler in node.handlers
+            if handler.get("handler_id") == STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID
+        )
+        self.assertEqual(["Trample"], scope["keywords"])
+        self.assertEqual(1, len(scope["child_semantic_keys"]))
+
+    def test_unknown_prefix_cannot_be_hidden_by_valid_level_symbols(self):
+        record = leveler_record(
+            BEASTBREAKER_TEXT.replace(
+                "\nLEVEL 1-3",
+                "\nAt the beginning of each end step, take an extra turn.\nLEVEL 1-3",
+            ),
+            keywords=("Level Up", "Trample"),
+        )
+        ir = self.compile(record)
+        self.assertNotEqual("exact", ir.status)
+        prefix, = (
+            node for node in ir.faces[0].nodes if "extra turn" in node.text
+        )
+        self.assertFalse(prefix.exact)
+        self.assertNotIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, prefix.runtime_coverage)
+
+    def test_level_selection_validates_only_the_level_counter(self):
+        spec = LevelerBandsSpec((
+            LevelerBandSpec(minimum_level=1, maximum_level=2, power=2, toughness=3),
+            LevelerBandSpec(minimum_level=3, maximum_level=None, power=2, toughness=4),
+        ))
+        self.assertIsNone(spec.active_band({"class_level": 3}))
+        self.assertIs(spec.bands[0], spec.active_band({"level": 2, "class_level": 3}))
+        self.assertIs(spec.bands[1], spec.active_band({"level": 100}))
+        for value in (True, -1, "2", None):
+            with self.subTest(value=value), self.assertRaises(LevelerBandError):
+                spec.active_band({"level": value})
+
     def test_leveler_parser_rejects_malformed_ranges_and_open_children(self):
         malformed_texts = (
             BEASTBREAKER_TEXT.replace("Level up {2}{G}", "Level up {X}"),
@@ -358,10 +405,7 @@ class LevelerBandModelAndCompilerTests(unittest.TestCase):
                 "LEVEL 4+\n6/6",
                 "LEVEL 4-5\n6/6\nLEVEL 6+\n7/7",
             ),
-            BEASTBREAKER_TEXT.replace(
-                "\nLEVEL 1-3",
-                "\nFlying\nLEVEL 1-3",
-            ),
+            BEASTBREAKER_TEXT.replace("LEVEL 1-3", "LEVEL 3-1"),
         )
         for index, text in enumerate(malformed_texts):
             with self.subTest(index=index):
@@ -516,6 +560,38 @@ class LevelerBandModelAndCompilerTests(unittest.TestCase):
 
 def focused_card_database(directory: str) -> CardDatabase:
     database = Path(directory) / "leveler-bands.sqlite3"
+    base = ROOT / "tests" / "fixtures" / "fixed-counter-keyword-activations.json"
+    fixture = json.loads(base.read_text(encoding="utf-8"))
+    independent = next(
+        card for card in fixture["cards"] if card["name"] == "Beastbreaker of Bala Ged"
+    ).copy()
+    independent.update(
+        oracle_id="00000000-0000-4000-8000-000071100004",
+        name="Independent Leveler",
+        oracle_text=BEASTBREAKER_TEXT.replace("\nLEVEL 1-3", "\nFlying\nLEVEL 1-3"),
+        keywords=["Level Up", "Flying", "Trample"],
+    )
+    mage = next(
+        card for card in json.loads(LEVELER_FIXTURE.read_text(encoding="utf-8"))["cards"]
+        if card["name"] == "Brimstone Mage"
+    ).copy()
+    mage.update(
+        oracle_id="00000000-0000-4000-8000-000071100005",
+        name="Independent Mage",
+        oracle_text=BRIMSTONE_TEXT.replace(
+            "\nLEVEL 1-2",
+            "\n{T}: This creature deals 2 damage to any target.\nLEVEL 1-2",
+        ),
+    )
+    constructed = Path(directory) / "independent-leveler.json"
+    payload = {
+        "schema_version": 1,
+        "fixture_kind": fixture["fixture_kind"],
+        "source": "Constructed independent levelers",
+        "cards": [independent, mage],
+        "rulings": [],
+    }
+    constructed.write_text(json.dumps(payload), encoding="utf-8")
     build_fixture_database(
         [
             ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
@@ -524,6 +600,8 @@ def focused_card_database(directory: str) -> CardDatabase:
             / "tests"
             / "fixtures"
             / "fixed-counter-keyword-activations.json",
+            ROOT / "tests" / "fixtures" / "class-lifecycle-cards.json",
+            constructed,
             LEVELER_FIXTURE,
         ],
         database,
@@ -598,6 +676,7 @@ class LevelerBandRuntimeTests(unittest.TestCase):
                 capability_profile=engine.state.config.review_profile,
                 promote_exact_runtime_handlers=True,
                 promote_exact_effect_programs=True,
+                promote_exact_capability_declarations=(record.layout == "class"),
             )
         return card
 
@@ -660,6 +739,160 @@ class LevelerBandRuntimeTests(unittest.TestCase):
             for ability in engine._activated_abilities(card)
             if " deals " in ability.effect_text
         }
+
+    def test_independent_keyword_survives_level_gain_and_loss(self):
+        session = self.session(71105)
+        card = self.add_card(session, name="Independent Leveler", ref="A-independent")
+        for count in (0, 1, 4, 5, 2, 0):
+            with self.subTest(count=count):
+                card.counters["level"] = count
+                keywords = session.engine._effective_card_data(card)["keywords"]
+                self.assertIn("Flying", keywords)
+                self.assertEqual(count >= 4, "Trample" in keywords)
+
+    def test_unprefixed_activation_is_usable_at_maximum_and_survives_counter_loss(self):
+        session = self.session(71108, players=4)
+        engine = session.engine
+        mage = self.add_card(session, name="Independent Mage", ref="A-independent-mage")
+        self.assertEqual({2}, self.damage_abilities(engine, mage))
+        mage.counters["level"] = 1
+        self.assertEqual({1, 2}, self.damage_abilities(engine, mage))
+        mage.counters["level"] = 4
+        self.assertEqual({2, 3}, self.damage_abilities(engine, mage))
+        self.prepare_priority(session)
+        independent, = (
+            ability for ability in engine._activated_abilities(mage)
+            if "deals 2 damage" in ability.effect_text
+        )
+        action = f"activate:{mage.ref}:{independent.ability_id}"
+        projector = StateProjector(self.db, session.state)
+        self.assertIsNotNone(projector._decision("pilot:A"))
+        for seat in ("B", "C", "D"):
+            self.assertIsNone(projector._decision(f"pilot:{seat}"))
+        result = session.act("pilot:A", {"action_id": action, "targets": ["D"]})
+        self.assertTrue(result.ok, result.summary)
+        self.pass_until(session, lambda: not session.state.stack)
+        self.assertEqual(38, session.state.players["D"].life)
+        self.assertEqual(40, session.state.players["B"].life)
+        self.assertEqual(40, session.state.players["C"].life)
+        mage = session.state.cards[mage.object_id]
+        self.assertTrue(mage.tapped)
+        mage.counters.clear()
+        self.assertEqual({2}, self.damage_abilities(session.engine, mage))
+
+    def test_level_up_beyond_last_band_keeps_only_current_damage_row(self):
+        session = self.session(71104, players=4)
+        engine = session.engine
+        mage = self.add_card(session, name="Brimstone Mage", ref="A-cap")
+        mage.counters["level"] = 2
+        lower = next(
+            ability for ability in engine._activated_abilities(mage)
+            if "deals 1 damage" in ability.effect_text
+        )
+        mage.counters["level"] = 3
+        self.prepare_priority(session)
+        before = authoritative_state_hash(engine.state)
+        rejected = session.act("pilot:A", {
+            "action_id": f"activate:{mage.ref}:{lower.ability_id}",
+            "targets": ["B"],
+        })
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+
+        mage = session.state.cards[mage.object_id]
+        level_up, = (
+            ability for ability in engine._activated_abilities(mage)
+            if "level counter" in ability.effect_text
+        )
+        session.initial_checkpoint = checkpoint_envelope(session.state)
+        session.commands.clear()
+        session.decisions.clear()
+        mana = sum(session.state.players["A"].mana_pool.values())
+        result = session.act("pilot:A", {
+            "action_id": f"activate:{mage.ref}:{level_up.ability_id}",
+        })
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(mana - 4, sum(session.state.players["A"].mana_pool.values()))
+        self.assertEqual(1, len(session.state.stack))
+        self.assertEqual(3, session.state.cards[mage.object_id].counters["level"])
+        self.pass_until(session, lambda: not session.state.stack)
+        mage = session.state.cards[mage.object_id]
+        self.assertEqual(4, mage.counters["level"])
+        self.assertEqual({3}, self.damage_abilities(session.engine, mage))
+        self.assertIn(level_up.ability_id, {
+            ability.ability_id for ability in session.engine._activated_abilities(mage)
+        })
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "above-cap"
+            session.save(directory)
+            replay = replay_record(directory, self.db, verify=True)
+            self.assertTrue(replay["ok"], replay)
+            self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+
+    def test_only_battlefield_can_apply_level_stats_to_counter_bearing_card(self):
+        session = self.session(71106)
+        engine = session.engine
+        card = self.add_card(session, name="Beastbreaker of Bala Ged", ref="A-zones")
+        zones = session.state.players["A"].zones
+        card.counters["level"] = 4
+
+        def stats():
+            return tuple(engine._numeric_stat(card.object_id, stat)
+                         for stat in ("power", "toughness"))
+
+        self.assertEqual((6, 6), stats())
+        # Isolate zone applicability from the normal zone-change counter reset.
+        for zone in ("hand", "library", "command", "exile", "graveyard", "stack"):
+            with self.subTest(zone=zone):
+                zones["battlefield"].remove(card.object_id)
+                card.zone = zone
+                if zone != "stack":
+                    zones[zone].append(card.object_id)
+                self.assertEqual((2, 2), stats())
+                self.assertNotIn("Trample", engine._effective_card_data(card)["keywords"])
+                self.assertEqual(4, card.counters["level"])
+                if zone != "stack":
+                    zones[zone].remove(card.object_id)
+                card.zone = "battlefield"
+                zones["battlefield"].append(card.object_id)
+                self.assertEqual((6, 6), stats())
+        card.counters.clear()
+        self.assertEqual((2, 2), stats())
+
+    def test_class_advancement_and_level_counters_are_independent(self):
+        session = self.session(71107, players=4)
+        engine = session.engine
+        source = self.add_card(session, name="Generic Training Class", ref="A-class")
+        source.counters["level"] = 3
+        self.prepare_priority(session)
+        actions = {
+            ability.effect_text: f"activate:{source.ref}:{ability.ability_id}"
+            for ability in engine._activated_abilities(source)
+            if ability.effect_text.startswith("Level ")
+        }
+        offered = {
+            row["id"] for row in
+            session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        }
+        self.assertIn(actions["Level 2"], offered)
+        self.assertNotIn(actions["Level 3"], offered)
+        self.assertNotIn("Lifelink", engine._effective_card_data(source)["keywords"])
+        self.assertIsNone(source.class_level)
+        before = authoritative_state_hash(session.state)
+        denied = session.act("pilot:A", {"action_id": actions["Level 3"]})
+        self.assertFalse(denied.ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        result = session.act("pilot:A", {"action_id": actions["Level 2"]})
+        self.assertTrue(result.ok, result.summary)
+        self.pass_until(session, lambda: not session.state.stack)
+        source = session.state.cards[source.object_id]
+        self.assertEqual(2, source.class_level)
+        self.assertEqual({"level": 3}, source.counters)
+        source.counters.clear()
+        keywords = engine._effective_card_data(source)["keywords"]
+        self.assertIn("Lifelink", keywords)
+        self.assertNotIn("Vigilance", keywords)
+        self.assertEqual(2, source.class_level)
 
     def test_level_counters_gate_power_keywords_static_and_activated_abilities(self):
         session = self.session(71101)

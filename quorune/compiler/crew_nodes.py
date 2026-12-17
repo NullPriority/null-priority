@@ -19,6 +19,20 @@ from .dependency_gate import explicit_capability_gate
 from .ir_model import append_residual, OracleNode, OracleResidual, SourceSpan
 
 
+def crew_prohibition_handler(text: str):
+    """Exact source-local restriction. Granting other objects remains distinct."""
+    if not re.fullmatch(r"This creature can['\u2019]t crew Vehicles\.?", text, re.IGNORECASE):
+        return None
+    from ..crew import CREW_PROHIBITION_HANDLER, CREW_PROHIBITION_CAPABILITY, CrewProhibitionSpec
+
+    return "cant-crew-vehicles-v1", {
+        "handler_id": CREW_PROHIBITION_HANDLER,
+        "schema_version": 1,
+        "event": "characteristics.evaluate",
+        "fragment": ability_fragment_to_dict(CrewProhibitionSpec()),
+    }, CREW_PROHIBITION_CAPABILITY
+
+
 def crew_power_bonus_handler(text: str):
     """Compile a complete fixed self-relative Crew or Crew-and-Saddle clause."""
     match = re.fullmatch(

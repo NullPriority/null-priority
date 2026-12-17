@@ -624,6 +624,24 @@ class DeckLoaderTests(unittest.TestCase):
                 with self.assertRaisesRegex(StoreConflict, message):
                     _validate_upload(self.loader, deck)
 
+    def test_printed_identity_includes_faces_and_ignores_reminder_symbols(self):
+        from quorune.designated_construction import printed_identity
+
+        base = replace(self.db.lookup("Island"), type_line="Creature", raw={}, colors=(),
+                       mana_cost="{R}", oracle_text="Extort (Pay {W/B}.)", color_identity=())
+        for layout, cost, second, expected in (
+            ("transform", "{R}", {"color_indicator": ["U"]}, "RU"),
+            ("adventure", "{G}", {"mana_cost": "{W}"}, "GW"),
+            ("modal_dfc", "{R}", {"oracle_text": "{U/P}: Draw a card."}, "RU"),
+        ):
+            with self.subTest(layout=layout):
+                card = replace(base, layout=layout, mana_cost=cost, faces=({"mana_cost": cost}, second))
+                self.assertEqual(set(expected), printed_identity(card))
+                self.assertEqual(set(expected), CommanderDeckConstraints.from_commanders([card]).colors)
+                self.assertFalse(CommanderDeckConstraints.from_commanders([base]).permits_identity(card))
+        self.assertEqual({"G", "R"}, printed_identity(replace(base, color_identity=("G",))))
+
+
     def test_commander_identity_combines_leaders_and_checks_colorless_and_multicolor(self):
         base = self.db.lookup("Island")
         for colors, required, allowed in (

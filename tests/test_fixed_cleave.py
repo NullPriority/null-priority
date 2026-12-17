@@ -15,6 +15,9 @@ from quorune.carddb import CardDatabase, CardRecord
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.cleave_model import FixedManaCleaveSpec, CLEAVE_CAPABILITY
+from quorune.characteristic_evaluation import evaluate_card_characteristics
+from quorune.compiler.cleave_spell_faces import cleave_stack_effects
+from quorune.continuous_effect_model import ContinuousEffect, ContinuousOperation, Layer
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -44,6 +47,100 @@ class FixedCleaveModelCompilerTests(unittest.TestCase):
     def compile(self, record=None, registry=None):
         return compile_oracle_card(record or self.record(), capability_registry=registry or self.registry,
             capability_profile='commander_review')
+
+    def test_cleave_is_a_layer_three_change_before_later_replacements(self):
+        from quorune.model import CardInstance, StackItem
+
+        card = CardInstance('object', 'source', 'fixture', 'Cleave Witness', 'A', 'A', 'stack',
+                            zone_timestamp=7)
+        normal = StackItem('stack', 'spell', 'spell', 'A', 'Cleave Witness',
+                           card_object_id=card.object_id, semantic_key='fixture:spell:front')
+        paid = replace(normal, semantic_key='fixture:spell:front:cleave')
+        body = 'Destroy target [red] creature. Draw a card [for each red creature].'
+        display = 'Cleave {5}{W} (Reminder.)\n' + body
+        base = {'oracle_text': display, 'executable_oracle_text': body, 'type_line': 'Instant'}
+        later = ContinuousEffect(
+            effect_id='later', source_id='other', layer=Layer.TEXT, sublayer='3', timestamp=8,
+            operations=(ContinuousOperation('replace_text', {'from': 'target creature', 'to': 'target Elf'}),
+                        ContinuousOperation('replace_text', {'from': 'red', 'to': 'blue'})),
+        )
+        effects = cleave_stack_effects([paid], card, base)
+        self.assertEqual(1, len(effects))
+        self.assertEqual((Layer.TEXT, 7), (effects[0].layer, effects[0].timestamp))
+        for ordering in ((later, *effects), (*effects, later)):
+            early = evaluate_card_characteristics(card, base, runtime_effects=ordering, maximum_layer=Layer.COPY)
+            self.assertEqual(display, early['oracle_text'])
+            result = evaluate_card_characteristics(card, base, runtime_effects=ordering)
+            self.assertEqual('Cleave {5}{W} (Reminder.)\nDestroy target Elf. Draw a card.', result['oracle_text'])
+            self.assertEqual('Destroy target Elf. Draw a card.', result['executable_oracle_text'])
+
+        self.assertEqual((), cleave_stack_effects([normal, replace(paid, card_object_id='other')], card, base))
+        ordinary = evaluate_card_characteristics(card, base, runtime_effects=(later,))
+        self.assertEqual(display.replace('red', 'blue'), ordinary['oracle_text'])
+        self.assertEqual(body.replace('red', 'blue'), ordinary['executable_oracle_text'])
+        self.assertEqual(display, base['oracle_text'])
+        self.assertEqual(body, base['executable_oracle_text'])
+
+    def test_cleave_rejects_malformed_text_and_ignores_unrelated_stack_items(self):
+        from quorune.model import CardInstance, StackItem
+
+        card = CardInstance('object', 'source', 'fixture', 'Cleave Witness', 'A', 'A', 'stack')
+        paid = StackItem('stack', 'spell', 'spell', 'A', 'Cleave Witness',
+                         card_object_id=card.object_id, semantic_key='fixture:spell:front:cleave')
+        base = {'oracle_text': 'Destroy target [attacking] creature.'}
+        for item in (replace(paid, semantic_key='wrong:spell:front:cleave'),
+                     replace(paid, kind='triggered_ability'), replace(paid, kind='spell_copy')):
+            self.assertEqual((), cleave_stack_effects([item], card, base))
+        self.assertEqual((), cleave_stack_effects([paid, replace(paid, semantic_key=None)], card, base))
+        for other in (replace(card, zone='graveyard'), replace(card, face_down=True)):
+            self.assertEqual((), cleave_stack_effects([paid], other, base))
+        for body in ('[red', 'red]', '[]', '[red [or blue]]', '[red] []'):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                cleave_stack_effects([paid], card, {'oracle_text': body})
+
+    def test_cleave_reads_copied_values_without_promoting_display_only_text(self):
+        from quorune.model import CardInstance, StackItem
+
+        copied_text = 'Destroy target [attacking] creature.'
+        card = CardInstance('copy', 'source', 'fixture', 'Cleave Witness', 'B', 'B', 'stack',
+                            object_kind='spell_copy', zone_timestamp=9,
+                            annotations={'copy_overrides': {'display_text': copied_text}})
+        item = StackItem('stack', 'spell', 'spell_copy', 'B', 'Cleave Witness',
+                         card_object_id=card.object_id, semantic_key='fixture:spell:front:cleave')
+        base = {'oracle_text': 'Unrelated text.', 'type_line': 'Instant'}
+        effects = cleave_stack_effects([item], card, base)
+        result = evaluate_card_characteristics(card, base, runtime_effects=effects)
+        self.assertEqual('Destroy target creature.', result['oracle_text'])
+        self.assertEqual('', result['executable_oracle_text'])
+        self.assertEqual(copied_text, card.annotations['copy_overrides']['display_text'])
+
+    def test_cleave_compiler_and_stack_agree_on_multiple_deletions(self):
+        from quorune.compiler.cleave_spell_faces import CleaveTextChange, cleave_bodies
+        from quorune.model import CardInstance, StackItem
+
+        card = CardInstance('object', 'source', 'fixture', 'Cleave Witness', 'A', 'A', 'stack')
+        item = StackItem('stack', 'spell', 'spell', 'A', 'Cleave Witness',
+                         card_object_id=card.object_id, semantic_key='fixture:spell:front:cleave')
+        cases = (
+            ('Search for a [basic land] card, [reveal it,] then shuffle.',
+             'Search for a basic land card, reveal it, then shuffle.',
+             'Search for a card, then shuffle.'),
+            ('Return target [Wolf or Werewolf] creature.\nDraw a card.',
+             'Return target Wolf or Werewolf creature.\nDraw a card.',
+             'Return target creature.\nDraw a card.'),
+            ('Draw three cards. [Discard a card.]\nExile this spell.',
+             'Draw three cards. Discard a card.\nExile this spell.',
+             'Draw three cards.\nExile this spell.'),
+        )
+        for text, normal, paid in cases:
+            with self.subTest(text=text):
+                self.assertEqual(CleaveTextChange(normal, paid), cleave_bodies(text))
+                base = {'oracle_text': text, 'type_line': 'Instant'}
+                effects = cleave_stack_effects([item], card, base)
+                self.assertEqual(1, len(effects[0].operations))
+                actual = evaluate_card_characteristics(card, base, runtime_effects=effects)
+                self.assertEqual(paid, actual['oracle_text'])
+                self.assertEqual(paid, actual['executable_oracle_text'])
 
     def test_cleave_spec_has_closed_price_and_distinct_body_fingerprints(self):
         vector = mana_cost_to_vector('{5}{W}')[0]
@@ -161,10 +258,35 @@ class FixedCleaveRuntimeTests(unittest.TestCase):
         self.assertEqual(2, session.engine._effective_card_data(session.state.cards[source.object_id])['mana_value'])
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
         session = self.replay(session, load=True)
+        restored = session.state.cards[source.object_id]
+        base = session.engine._read_live_compiled_base(restored)
+        effects = cleave_stack_effects(session.state.stack, restored, base)
+        result = evaluate_card_characteristics(restored, base, runtime_effects=effects)
+        self.assertIn('Destroy target creature.', result['oracle_text'])
+        self.assertIn('Destroy target creature.', result['executable_oracle_text'])
+        for viewer in 'ABC':
+            self.assertNotIn(private.ref, json.dumps(session.packet('pilot:' + viewer, full=True)))
         self.resolve(session)
         self.assertEqual('graveyard', session.state.cards[target.object_id].zone)
         self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
         self.replay(session)
+
+    def assert_retrieval_text(self, session, item, *, paid):
+        card = session.state.cards[item.card_object_id]
+        base = session.engine._read_live_compiled_base(card)
+        effects = cleave_stack_effects(session.state.stack, card, base)
+        self.assertEqual(int(paid), len(effects))
+        later = ContinuousEffect(
+            effect_id='later-retrieval', source_id='other', layer=Layer.TEXT, sublayer='3',
+            timestamp=card.zone_timestamp + 1,
+            operations=(ContinuousOperation('replace_text', {'from': 'you control', 'to': 'they control'}),),
+        )
+        evaluated = evaluate_card_characteristics(card, base, runtime_effects=(later, *effects))
+        expected = ("Return target nonland permanent to its owner's hand." if paid else
+                    "Return target nonland permanent [they control] to its owner's hand.")
+        self.assertIn(expected, evaluated['oracle_text'])
+        self.assertIn(expected, evaluated['executable_oracle_text'])
+        self.assertIn('[you control]', base['oracle_text'])
 
     def test_normal_retrieval_keeps_controller_restriction_and_printed_price(self):
         session = self.session(70214802)
@@ -181,6 +303,7 @@ class FixedCleaveRuntimeTests(unittest.TestCase):
         self.assertFalse(session.state.stack[-1].semantic_key.endswith(':cleave'))
         self.assertEqual([], session.state.stack[-1].modes)
         session = self.replay(session, load=True)
+        self.assert_retrieval_text(session, session.state.stack[-1], paid=False)
         self.resolve(session)
         self.assertEqual('hand', session.state.cards[own.object_id].zone)
         self.assertEqual('battlefield', session.state.cards[enemy.object_id].zone)
@@ -202,6 +325,7 @@ class FixedCleaveRuntimeTests(unittest.TestCase):
         self.cast_cleaved(session, source, [first.ref], reserve={'R': 2})
         original = session.state.stack[-1]
         self.assertTrue(original.semantic_key.endswith(':cleave'))
+        self.assert_retrieval_text(session, original, paid=True)
         self.cast(session, 'A', copy, [original.ref])
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         self.reject(session, 'choose', 'B', targets=[second.ref])
@@ -212,6 +336,10 @@ class FixedCleaveRuntimeTests(unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
         copied = next(item for item in session.state.stack if item.kind == 'spell_copy')
         self.assertEqual((original.semantic_key, [second.ref], []), (copied.semantic_key, copied.targets, copied.modes))
+        self.assert_retrieval_text(session, copied, paid=True)
+        session = self.replay(session, load=True)
+        restored = next(item for item in session.state.stack if item.kind == 'spell_copy')
+        self.assert_retrieval_text(session, restored, paid=True)
         self.resolve(session)
         for card, seat in ((first, 'B'), (second, 'C')):
             current = session.state.cards[card.object_id]

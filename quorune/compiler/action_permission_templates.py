@@ -3,10 +3,12 @@ from __future__ import annotations
 """Closed Oracle grammar for controller-wide static action permissions."""
 
 from . import regex_working_set as re
+from dataclasses import replace
 from typing import Any, Mapping
 
 from ..creature_subtypes import canonical_creature_subtype
 from ..object_predicate import ObjectQuerySpec
+from ..rules.general_object_qualities import CurrentQuality
 from ..rules.source_references import SourceReferenceSpec
 from ..semantic_runtime.action_permissions import (
     ACTION_PERMISSION_EVENT,
@@ -161,12 +163,14 @@ def _spell_query(**kwargs: Any) -> dict[str, Any]:
 
 
 def _historic_queries(*, land: bool) -> list[dict[str, Any]]:
-    query = _query if land else _spell_query
     required = ("land",) if land else ()
     return [
-        query(types_all=(*required, "artifact")),
-        query(types_all=required, supertypes_all=("legendary",)),
-        query(types_all=required, subtypes_all=("saga",)),
+        replace(
+            query,
+            types_all=(*required, *query.types_all),
+            excluded_types=() if land else ("land",),
+        ).to_dict()
+        for query in CurrentQuality.HISTORIC.queries
     ]
 
 

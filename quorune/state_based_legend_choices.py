@@ -37,9 +37,6 @@ def state_based_legend_choices(host, plan):
 def _current_groups(host) -> tuple[LegendConflictSnapshot, ...]:
     from .rules.legend_rule import current_legend_conflicts
 
-    # An exemption can only remove candidates from a possible conflict.
-    if not host._legend_groups():
-        return ()
     return tuple(
         LegendConflictSnapshot(group.controller, group.name, tuple(
             LegendCandidateSnapshot(object_id, host.state.cards[object_id].logical_object_id,
@@ -88,9 +85,7 @@ def coordinate_state_based_legend_choices(
         host._begin_state_based_legend_choice(plan)
         return None
     validate_legend_choice_plan(host, pending)
-    kept = set(pending.kept)
-    moving = tuple(candidate.object_id for group in pending.groups for candidate in group.candidates
-                   if candidate.object_id not in kept)
+    moving = tuple(candidate.object_id for _, losers in pending.outcomes for candidate in losers)
     # Keep both causes when a completed Saga loses a legend choice. Execution
     # deduplicates physical moves and carries the sacrifice through replacements.
     direct = tuple(dict.fromkeys((*batch.put_in_graveyard, *moving)))

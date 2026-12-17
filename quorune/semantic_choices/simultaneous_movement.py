@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Commit a typed simultaneous-movement intent through the canonical zone port."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
 from ..semantic_runtime.zone_move_intent import (
@@ -102,6 +102,69 @@ def _capture_counted_sacrifice(intent, cards):
     return origins, (original, excluded, intent.payload["followup"]["selection"]["schema_version"])
 
 
+@dataclass(frozen=True)
+class IndividualAction:
+    """A player or an object with its controller captured before execution."""
+
+    seat: str
+    object_ref: str | None = None
+
+
+def order_individual_actions(
+    host, actions: tuple[IndividualAction, ...], *, stack_ref: str | None = None,
+    chooser: str | None = None, ordered_ties: tuple[IndividualAction, ...] = (),
+) -> tuple[IndividualAction, ...]:
+    """CR 608.2f. Validate the entire order before executing any individual action."""
+    from ..errors import GameRuleError
+    from ..target_cardinality import TargetCardinalityError, ordered_selected_players
+
+    if not isinstance(actions, tuple) or not isinstance(ordered_ties, tuple):
+        raise GameRuleError("Expected immutable action sequences")
+    seats = host.apnap_order()
+    groups: dict[str, list[IndividualAction]] = {}
+    objects = set()
+    for action in actions:
+        if not isinstance(action, IndividualAction) or type(action.seat) is not str:
+            raise GameRuleError("Invalid individual action")
+        ref = action.object_ref
+        if ref is not None:
+            if type(ref) is not str or not ref or ref in objects:
+                raise GameRuleError("Invalid or duplicate individual object")
+            objects.add(ref)
+        group = groups.setdefault(action.seat, [])
+        if action in group:
+            raise GameRuleError("Duplicate individual subject")
+        group.append(action)
+    try:
+        order = ordered_selected_players(tuple(groups), seats)
+    except TargetCardinalityError as exc:
+        raise GameRuleError("Invalid individual action controller") from exc
+    tied = tuple(action for seat in order if len(groups[seat]) > 1 for action in groups[seat])
+    if tied:
+        from ..errors import StateInvariantError
+        from ..stack_resolution import live_resolution_item
+
+        try:
+            source = live_resolution_item(host, stack_ref)
+        except StateInvariantError as exc:
+            raise GameRuleError("Ordering requires one live resolving parent") from exc
+        if (source.context.get("currently_resolving") is not True
+                or source.controller not in seats or chooser != source.controller):
+            raise GameRuleError("Only the resolving controller can order tied actions")
+        if (len(ordered_ties) != len(tied)
+                or any(not isinstance(row, IndividualAction) or row not in tied for row in ordered_ties)
+                or len(set(ordered_ties)) != len(tied)
+                or tuple(row.seat for row in ordered_ties) != tuple(row.seat for row in tied)):
+            raise GameRuleError("Expected an APNAP permutation of tied actions")
+    elif chooser is not None or ordered_ties:
+        raise GameRuleError("Unexpected order for untied actions")
+    choices = iter(ordered_ties)
+    return tuple(
+        next(choices) if len(groups[seat]) > 1 else action
+        for seat in order for action in groups[seat]
+    )
+
+
 def _settle_committed_target_exile(host, intent, moved, exile_controllers):
     """Settle the selected follow-up for the actual new exile incarnations."""
     committed = dict.fromkeys(card.object_id for card in moved
@@ -122,7 +185,11 @@ def _settle_committed_target_exile(host, intent, moved, exile_controllers):
         return token_followup_from_committed_controllers(intent.followup.token, creators)
     from ..rules.opponent_exile_draw_results import opponent_exile_draw_followup
 
-    return opponent_exile_draw_followup(tuple(seat for seat in host.apnap_order() if seat in creators))
+    # Only the subsequent draws are individual. Keep the exile atomic.
+    draws = order_individual_actions(
+        host, tuple(IndividualAction(seat) for seat in creators),
+    )
+    return opponent_exile_draw_followup(tuple(draw.seat for draw in draws))
 
 
 def _commit_movement_batch(host, intent, cards, move_batch, entry, prepared, *, log):

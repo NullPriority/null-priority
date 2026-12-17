@@ -8,6 +8,7 @@ from typing import Any, Mapping
 
 from .convoke import canonical_mana_requirements
 from .object_predicate import ObjectQueryError, ObjectQuerySpec
+from .rules.general_object_qualities import CurrentQuality
 
 
 AFFINITY_MECHANIC_ID = "affinity"
@@ -53,22 +54,8 @@ _AFFINITY_QUERIES: dict[str, tuple[ObjectQuerySpec, ...]] = {
     "artifacts": (_query(types_all=("artifact",)),),
     "creatures": (_query(types_all=("creature",)),),
     "enchantments": (_query(types_all=("enchantment",)),),
-    "historic permanents": (
-        _query(types_all=("artifact",)),
-        _query(supertypes_all=("legendary",)),
-        _query(subtypes_all=("saga",)),
-    ),
-    "outlaws": (
-        _query(
-            subtypes_any=(
-                "assassin",
-                "mercenary",
-                "pirate",
-                "rogue",
-                "warlock",
-            )
-        ),
-    ),
+    "historic permanents": CurrentQuality.HISTORIC.queries,
+    "outlaws": CurrentQuality.OUTLAW.queries,
     "planeswalkers": (_query(types_all=("planeswalker",)),),
     "snow lands": (
         _query(types_all=("land",), supertypes_all=("snow",)),

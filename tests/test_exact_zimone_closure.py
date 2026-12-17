@@ -63,6 +63,8 @@ class ExactZimoneClosureTests(unittest.TestCase):
         engine._prepare_stack_resolution()
 
     def prepare_main(self, engine, seat: str) -> None:
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine.state.active_player = seat
         engine.state.phase = "precombat_main"
         engine.state.step = "main"
@@ -1447,6 +1449,7 @@ class ExactZimoneClosureTests(unittest.TestCase):
                 if amount
             },
         )
+        engine.state.priority_player = "B"
         engine._activate_mana_plan(
             "B",
             [{"source": plants[0].ref, "bundle": {"G": 1}}],

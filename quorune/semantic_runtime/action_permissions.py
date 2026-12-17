@@ -3,6 +3,8 @@ from __future__ import annotations
 """Typed controller-wide permissions discovered from active CardPrograms."""
 
 from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import lru_cache
@@ -30,6 +32,114 @@ from .component_registry import (
 from .context import SemanticNodeError
 from .current_ability_components import battlefield_program_sources, program_is_current_on_source
 from ..opening_reveal_model import OpeningRevealSpec,OPENING_REVEAL_CAPABILITY,OPENING_REVEAL_HANDLER
+
+
+class GrantedKind(StrEnum):
+    STOP = "stop_delayed"
+    IGNORE = "ignore_static"
+    DISCARD = "discard_self"
+
+
+@dataclass(frozen=True, slots=True)
+class GrantedSpecial:
+    """Current trusted permission, never decoded from the player's response."""
+
+    kind: GrantedKind
+    actor: str
+    object_id: str
+    incarnation: str
+    authority: str  # delayed trigger ID, static component key or Oracle ID
+    turn: int
+    generic: int = 0
+    # Exclusive event boundary supplied by the trusted effect, never the reply.
+    before_event: int | None = None
+
+    @property
+    def requirements(self):
+        return {"GENERIC": self.generic, **dict.fromkeys("WUBRGC", 0)}
+
+    def target_trigger(self, state):
+        matches = [row for row in state.delayed_triggers if row.trigger_id == self.authority]
+        if len(matches) != 1:
+            return None
+        row = matches[0]
+        if (row.active is True and row.source_object_id == self.object_id
+                and row.source_logical_object_id == self.incarnation
+                and row.created_turn_sequence <= state.turn_sequence
+                and (row.expires_turn_sequence is None
+                     or state.turn_sequence <= row.expires_turn_sequence)):
+            return row
+        return None
+
+    def current(self, host, seat):
+        state = host.state
+        if (not isinstance(self.kind, GrantedKind) or seat != self.actor
+                or seat not in host.active_seats or state.priority_player != seat
+                or state.game_over or type(self.turn) is not int or self.turn != state.turn_sequence
+                or type(self.generic) is not int or self.generic < 0
+                or any(type(value) is not str or not value for value in (
+                    self.authority, self.object_id, self.incarnation))):
+            return False
+        card = state.cards.get(self.object_id)
+        if self.before_event is not None and (
+            type(self.before_event) is not int or type(state.event_sequence) is not int
+            or state.event_sequence >= self.before_event
+        ):
+            return False
+        if card is None or card.logical_object_id != self.incarnation:
+            return False
+        if self.kind is GrantedKind.DISCARD:
+            if (self.generic or card.annotations.get("copy_overrides") is not None
+                    or card.zone != "hand" or card.owner != seat
+                    or card.object_id not in state.players[seat].zones["hand"]
+                    or not card.is_card_object or self.authority != card.oracle_id):
+                return False
+            record = host.card_record(card)
+            return bool(record and record.oracle_id == card.oracle_id
+                        and record.name == "Circling Vultures"
+                        and "You may discard Circling Vultures any time you could cast an instant."
+                        in record.oracle_text.splitlines())
+        if card.zone != "battlefield" or card.phased_out:
+            return False
+        if self.kind is GrantedKind.STOP:
+            return not self.generic and self.target_trigger(state) is not None
+        return (self.generic > 0 and not self.ignored(state)
+                and host._cost_is_affordable(seat, self.requirements, spend_context=None))
+
+    def _receipts(self, state):
+        from ..errors import GameRuleError
+
+        rows = state.players[self.actor].stats.get("ignored_static_this_turn", [])
+        if type(rows) is not list or any(
+            type(row) is not list or len(row) != 4 or row[0] != self.actor
+            or any(type(field) is not str or not field for field in row[:3])
+            or type(row[-1]) is not int or row[-1] > state.turn_sequence
+            for row in rows
+        ):
+            raise GameRuleError("Invalid static permission payment history")
+        return rows
+
+    def ignored(self, state):
+        if (self.kind is not GrantedKind.IGNORE or type(self.turn) is not int
+                or state.turn_sequence != self.turn):
+            return False
+        card = state.cards.get(self.object_id)
+        if card is None or card.logical_object_id != self.incarnation:
+            return False
+        return [self.actor, self.incarnation, self.authority, self.turn] in self._receipts(state)
+
+    def record_payment(self, state):
+        from ..errors import GameRuleError
+
+        if (self.kind is not GrantedKind.IGNORE or self.turn != state.turn_sequence
+                or type(self.turn) is not int or self.ignored(state)):
+            raise GameRuleError("Static exception payment is stale or already recorded")
+        stats = state.players[self.actor].stats
+        rows = self._receipts(state)
+        stats["ignored_static_this_turn"] = [
+            row for row in rows if row[-1] == self.turn
+        ] + [[self.actor, self.incarnation, self.authority, self.turn]]
+
 
 
 ACTION_PERMISSION_EVENT = "action.permission"
@@ -859,10 +969,20 @@ def _is_owned_library_top(
 
 
 def _opponent_controls_more_lands(host: ActionPermissionHost, player: str) -> bool:
+    from ..rules.influence_snapshot import influence_snapshot
+    from ..team import TeamLedger
+
+    seats = tuple(host.active_seats)
+    snapshot = influence_snapshot(host.state)
+    if snapshot is not None:
+        seats = snapshot.participants(player, seats)
+    ledger = TeamLedger.read(host.state)
+    opponents = tuple(seat for seat in seats if ledger.are_opponents(player, seat))
     counts = Counter(card.controller for card in host.state.cards.values()
         if card.zone == 'battlefield' and not card.phased_out
+        and (card.controller == player or card.controller in opponents)
         and object_matches_query(host._public_object_query_result(card), _BATTLEFIELD_LAND))
-    return any(counts[seat] > counts[player] for seat in host.active_seats if seat != player)
+    return any(counts[seat] > counts[player] for seat in opponents)
 
 
 def _bound_library_top_queries(host: ActionPermissionHost, permission: StaticActionPermission, *, spell: bool):
@@ -1112,11 +1232,62 @@ def land_play_permission_options(
     )
 
 
+_announcement_tops: ContextVar[tuple | None] = ContextVar("announcement_tops", default=None)
+
+
+def _top_identity(state, seat):
+    library = state.players[seat].zones["library"]
+    return state.cards[library[-1]].logical_object_id if library else None
+
+
+def _held_game(hold, state):
+    """Payment and special action transactions can stage a copy of this game."""
+    if hold is None:
+        return False
+    origin = hold[0]
+    game = getattr(origin, "game_id", None)
+    return origin is state or (
+        type(game) is str and bool(game) and game == getattr(state, "game_id", None)
+    )
+
+
+@contextmanager
+def hold_library_tops(state):
+    """Keep a changed top private until the enclosing priority action exits."""
+    previous = _announcement_tops.get()
+    if _held_game(previous, state):
+        yield
+        return
+    token = _announcement_tops.set((state, {
+        seat: _top_identity(state, seat) for seat in state.players
+    }))
+    try:
+        yield
+    finally:
+        _announcement_tops.reset(token)
+
+
+def finish_special_action_visibility(state) -> None:
+    """Resume top queries before stabilization can issue subsequent offers."""
+    hold = _announcement_tops.get()
+    if _held_game(hold, state):
+        _announcement_tops.set(None)
+
+
+def library_top_held(state, library_owner: str) -> bool:
+    """Apply the announcement boundary to both grants and remembered positions."""
+    hold = _announcement_tops.get()
+    return (_held_game(hold, state)
+            and hold[1].get(library_owner) != _top_identity(state, library_owner))
+
+
 def library_top_visibility(
     host: ActionPermissionHost,
     library_owner: str,
     viewer: str,
 ) -> LibraryTopVisibility | None:
+    if library_top_held(host.state, library_owner):
+        return None
     permissions = controller_action_permissions(host, library_owner)
     if any(
         permission.kind is ActionPermissionKind.LIBRARY_TOP_VISIBILITY

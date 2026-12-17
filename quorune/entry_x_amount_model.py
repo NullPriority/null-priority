@@ -123,12 +123,19 @@ def resolve_entry_x_amount(value, item):
 
 def resolve_entry_x_for_occurrence(value, *, source_object_id, context):
     spec = EntryXAmountSpec.from_dict(value)
-    info = EntryXInformation.from_dict(context.get(ENTRY_X_FIELD))
+    if not isinstance(context, Mapping) or type(source_object_id) is not str:
+        raise PublicQueryAmountError("Entry X requires a sealed source occurrence")
+    try:
+        info = EntryXInformation.from_dict(context.get(ENTRY_X_FIELD))
+    except ValueError as exc:
+        raise PublicQueryAmountError("Invalid entry X information") from exc
     if (info.object_id != source_object_id or info.logical_object_id != context.get("source_logical_object_id")
+            or context.get("card_object_identity", info.logical_object_id) != info.logical_object_id
             or context.get("event") != "permanent.enter"):
         raise PublicQueryAmountError("Entry X result lost its original committed entry identity")
-    if spec.schema_version == 2:
-        return (info.amount + 1) // 2
-    if spec.schema_version == 3:
-        return info.amount // 2
+    if spec.schema_version in (2, 3):
+        from .rules.game_numbers import ordinary_fraction
+
+        # The version fixes direction. Replay must not accept a separate override.
+        return ordinary_fraction(info.amount, 2, "up" if spec.schema_version == 2 else "down")
     return spec.coefficient * info.amount

@@ -100,8 +100,16 @@ def grant_turn_land_plays(host, effect, *, actor, reason):
     return True
 
 
+def _has_land_turn(state, player: str) -> bool:
+    """CR 805.4c shares the turn, while quota accounting stays per player."""
+    from .team_combat import TeamCombat
+
+    anchor = state.active_player
+    return anchor is not None and player in TeamCombat.turn_members(state, anchor)
+
+
 def land_play_timing_window(state, player) -> Literal["ordinary", "next_creature_card"] | None:
-    if player != state.active_player:
+    if not _has_land_turn(state, player):
         return None
     if not state.stack and (state.phase, state.step) in {("precombat_main", "main"), ("postcombat_main", "main")}:
         return "ordinary"
@@ -122,6 +130,13 @@ def land_play_timing_matches(window, card, record, face) -> bool:
             and TemporaryCastTimingScope.NEXT_CREATURE_CARD.matches(type_line, physical_card=card.object_kind == "card"))
 
 
+def current_land_play_options(host: Any, actor: str) -> tuple[str, ...]:
+    """Share the active-seat and current quota gates across both timing modes."""
+    if actor not in host.active_seats or not _has_land_turn(host.state, actor):
+        return ()
+    return land_play_permission_options(host, actor)
+
+
 def resolving_exile_land_play_options(host, actor, card, *, hideaway=False, supplier=None):
     return resolving_land_play_options(host, actor, card, origin="exile", hideaway=hideaway, supplier=supplier)
 
@@ -133,8 +148,7 @@ def resolving_land_play_options(host, actor, card, *, origin, hideaway=False, su
 
     owner = actor if supplier is None else supplier
     if (origin not in {"library", "exile", "graveyard"} or supplier is not None and origin != "exile"
-            or actor not in host.active_seats or host.state.active_player != actor
-            or not land_play_permission_options(host, actor) or card.zone != origin
+            or not current_land_play_options(host, actor) or card.zone != origin
             or not card.is_card_object or not hideaway and (card.owner != owner or card.face_down)):
         return ()
     record = host.card_record(card)
@@ -206,7 +220,7 @@ def selected_land_play_permission(
     if raw_card:
         from .source_land_plays import source_land_play_choices,SourceLandPlayChoice
         card=host._resolve_object(player,str(raw_card),zones={str(response.get('from') or 'hand')},owned_only=False)
-        choices=source_land_play_choices(host,player,card)
+        choices = source_land_play_choices(host, player, card, face_name=response.get("face"))
         if not choices:raise GameRuleError('No current source permission allows this land play')
         if not selected:return choices[0]
         legacy_selections={'base',*additional_land_play_permission_slots(host,player)}

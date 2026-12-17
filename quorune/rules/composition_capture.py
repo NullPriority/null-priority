@@ -45,14 +45,31 @@ def capture_composition_object(host:CompositionReadPort,identity:ContinuousObjec
         spell=spells[0];controller=spell.controller;stack_ref=spell.ref;stack_kind=spell.kind
         if controller not in host.state.players:raise ValueError('Composition spell controller is unknown')
     else:raise ValueError('Composition capture requires a battlefield object or stack spell')
-    if card.face_down:
-        values=dict(host._effective_card_data(card,maximum_layer=Layer.COPY))
-        values['activated_abilities']=[]
-        values[COPIABLE_ORACLE_FIELD]='custom-copy:face-down';values[COPIABLE_FACE_FIELD]='front'
-    else:
-        values=dict(host._copyable_characteristics(card))
-        values.setdefault(COPIABLE_ORACLE_FIELD,copiable_oracle_id(card,values))
-        record=host.card_record(card)
-        values.setdefault(COPIABLE_FACE_FIELD,selected_face_id(record,card) if record is not None else 'front')
+    values = projected_copy_values(host, card)
     return CompositionObjectSnapshot.capture(card,copiable_values=values,controller=controller,
         stack_ref=stack_ref,stack_kind=stack_kind)
+
+
+def projected_copy_values(host: CompositionReadPort, card: CardInstance) -> dict:
+    """One detached donor projection before entry exceptions or physical capture."""
+    from ..copy_value_types import CopySnapshot
+
+    if card.face_down:
+        from ..face_down_copy import ANONYMOUS_FACE_DOWN_SOURCE, current_face_down_copy_values
+
+        values = current_face_down_copy_values(host, card)
+        if values is None:
+            # Historical captures serialized the full effective row. Keep that
+            # wire shape only for records predating the status-copy boundary.
+            values = dict(host._effective_card_data(card, maximum_layer=Layer.COPY))
+            values["activated_abilities"] = []
+            values[COPIABLE_ORACLE_FIELD] = ANONYMOUS_FACE_DOWN_SOURCE
+            values[COPIABLE_FACE_FIELD] = "front"
+            return values
+    else:
+        values=dict(host._copyable_characteristics(card))
+        if COPIABLE_ORACLE_FIELD not in values:
+            values[COPIABLE_ORACLE_FIELD] = copiable_oracle_id(card)
+        record=host.card_record(card)
+        values.setdefault(COPIABLE_FACE_FIELD,selected_face_id(record,card) if record is not None else 'front')
+    return CopySnapshot(values).materialize()

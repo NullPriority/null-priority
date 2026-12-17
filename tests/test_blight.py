@@ -53,6 +53,16 @@ class FixedBlightCompilerTests(unittest.TestCase):
                 CostChoice.from_dict({**choice.to_dict(), **changes})
 
 
+def _blight_contexts(dispatch):
+    """Inspect dispatch without swallowing other events or skipping real discovery."""
+    contexts = []
+    for call in dispatch.call_args_list:
+        event = call.args[0] if call.args else call.kwargs["event"]
+        if event == "player.blight":
+            contexts.append(call.args[1] if len(call.args) > 1 else call.kwargs["context"])
+    return contexts
+
+
 class FixedBlightRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
     Witnesses = reflexive_witnesses.ReflexivePaymentRuntimeTests
@@ -75,6 +85,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/counter-prohibition-cards.json",
             ROOT / "tests/fixtures/counter-replacement-cards.json",
             ROOT / "tests/fixtures/blight-cards.json",
+            ROOT / "tests/fixtures/ward-sacrifice-cards.json",
             ROOT / "tests/fixtures/fixed-mana-result-cards.json",
             ROOT / "tests/fixtures/fixed-self-cost-surface-cards.json",
         ], path)
@@ -129,8 +140,21 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         self.assertIsNone(packet["decision"])
         self.assertNotIn(private.ref, json.dumps(packet))
         session = self.replay(session, load=True)
+        declined = self.replay(session, load=True)
+        with patch.object(declined.engine, "_dispatch_semantic_event",
+                          wraps=declined.engine._dispatch_semantic_event) as events:
+            self.choose(declined, cards=[])
+            self.assertIsNone(self.resolve(declined))
+            self.assertEqual([], _blight_contexts(events))
+        self.assertEqual({}, declined.state.cards[small.object_id].counters)
+        self.replay(declined)
         event_start = len(session.state.events)
-        self.choose(session, cards=[small.ref])
+        original_identity = session.state.cards[small.object_id].logical_object_id
+        with patch.object(session.engine, "_dispatch_semantic_event",
+                          wraps=session.engine._dispatch_semantic_event) as events:
+            self.choose(session, cards=[small.ref])
+            self.assertEqual([{"player": "A", "card": small.ref, "amount": 2,
+                               "card_object_identity": original_identity}], _blight_contexts(events))
         self.assertIsNone(self.resolve(session))
         events = [event for event in session.state.events[event_start:]
                   if event.code in {"counter.add", "token.create", "state.creatures_died"}]
@@ -179,7 +203,11 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         parent = session.state.stack[-1]
         self.assertFalse(parent.targets)
         self.assertIn(price.ref, self._choice_schema(session)["legal_refs"])
-        self.choose(session, cards=[price.ref])
+        original_identity = price.logical_object_id
+        with patch.object(engine, "_dispatch_semantic_event", wraps=engine._dispatch_semantic_event) as events:
+            self.choose(session, cards=[price.ref])
+            self.assertEqual([{"player": "A", "card": price.ref, "amount": 1,
+                               "card_object_identity": original_identity}], _blight_contexts(events))
         self.assertEqual("semantic.target", session.state.pending_decision.kind)
         child = session.state.stack[-1]
         self.assertEqual(parent.ref, child.context["reflexive_parent"])
@@ -193,6 +221,113 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         self.assertIsNone(self.resolve(session))
         self.assertIn("haste", session.engine._combat_keywords(session.state.cards[recipient.object_id]))
         self.replay(session)
+
+    def test_blight_control_single_choice_privacy_and_replay(self):
+        session = self.session(734131)
+        engine = session.engine
+        source = self.add(engine, "Chaos Spewer", zone="hand")
+        borrowed = self.add(engine, "Ancient Brontodon", seat="B", zone="hand")
+        engine.move_card(borrowed.object_id, "battlefield", controller="A", semantic_events=False)
+        other = self.add(engine, "Ancient Brontodon", ref="other-brontodon")
+        private = self.add(engine, "Ancient Brontodon", zone="hand", ref="private-brontodon")
+        self.prepare(session, mana={"C": 20, "B": 4, "R": 4})
+        self.checkpoint(session)
+        self._cast(session, source)
+        self.assertEqual("semantic.choice", self.resolve(session).kind)
+        self.choose(session, pay=False)
+        self.assertEqual("semantic.choice", self.resolve(session).kind)
+        self.assertIn(borrowed.ref, self._choice_schema(session)["legal_refs"])
+        before = authoritative_state_hash(session.state)
+        for refs in ([borrowed.ref, other.ref], [other.ref, other.ref], [private.ref]):
+            self.assertFalse(session.act("pilot:A", {"action_id": "choose", "cards": refs}).ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        for seat in "BCD":
+            packet = session.packet("pilot:" + seat, full=True)
+            self.assertIsNone(packet["decision"])
+            self.assertNotIn(private.ref, json.dumps(packet))
+        self.choose(session, cards=[borrowed.ref])
+        self.assertIsNone(self.resolve(session))
+        recipient = session.state.cards[borrowed.object_id]
+        self.assertEqual(("B", "A"), (recipient.owner, recipient.controller))
+        self.assertEqual({"-1/-1": 2}, recipient.counters)
+        self.assertEqual({}, session.state.cards[other.object_id].counters)
+        for seat in "BCD":
+            self.assertNotIn(private.ref, json.dumps(session.packet("pilot:" + seat, full=True)))
+        self.replay(session)
+
+    def test_blight_remaining_candidate_and_stale_incarnation(self):
+        from types import SimpleNamespace
+        from quorune.semantic_choices.blight import FixedBlightChoiceHandler
+        from quorune.semantic_choices.model import SemanticChoiceError
+
+        session = self.session(734132)
+        engine = session.engine
+        card = self.add(engine, "Ancient Brontodon")
+        self.add(engine, "Ancient Brontodon", seat="B", ref="opposing")
+        self.prepare(session, mana={})
+        effect = {"op": "blight", "player": "A", "amount": 2, "schema_version": 1}
+        handler = FixedBlightChoiceHandler()
+
+        def context():
+            return SimpleNamespace(actor="A", query=engine._semantic_choice_query("A", effect=effect),
+                                   stack_ref="stack-1", stack_label="Blight 2")
+
+        prepared = handler.prepare(effect, context())
+        self.assertEqual((card.ref,), prepared.request.choice.legal_refs)
+        saved = SimpleNamespace(effect=prepared.continuation_effect)
+        answer = {"cards": [card.ref]}
+        intent, = handler.complete(saved, answer, context().query).intents
+        self.assertEqual(((card.ref,), 2, "-1/-1"), (intent.object_refs, intent.amount, intent.counter_name))
+        engine.move_card(card.object_id, "exile", semantic_events=False)
+        engine.move_card(card.object_id, "battlefield", controller="A", semantic_events=False)
+        self.assertIn(card.ref, handler.prepare(effect, context()).request.choice.legal_refs)
+        before = authoritative_state_hash(session.state)
+        with self.assertRaises(SemanticChoiceError):
+            handler.complete(saved, answer, context().query)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.add(engine, "Solemnity", seat="C")
+        engine.permissions.invalidate_current()
+        blocked = handler.prepare(effect, context())
+        self.assertIsNone(blocked.request)
+        self.assertIsNotNone(blocked.auto_continue)
+
+    def test_blight_batch_requires_all_eligible_and_dispatches_original_choices(self):
+        from quorune.errors import GameRuleError
+        from quorune.rules.opponent_blight import OpponentBlightBatchIntent, OpponentBlightSelection
+        from quorune.semantic_choices.blight import BlightCompleted, commit_opponent_blight_batch
+
+        session = self.session(734133)
+        engine = session.engine
+        source = self.add(engine, "Ancient Brontodon")
+        cards = [self.add(engine, "Ancient Brontodon", seat=seat, ref="body-" + seat) for seat in "BC"]
+        self.prepare(session, mana={})
+        choices = tuple(OpponentBlightSelection(card.controller, card.ref, card.logical_object_id)
+                        for card in cards)
+        before = authoritative_state_hash(session.state)
+        with patch.object(engine, "_dispatch_semantic_event") as dispatch:
+            with self.assertRaises(GameRuleError):
+                commit_opponent_blight_batch(engine, OpponentBlightBatchIntent("A", source.ref, choices[:1]))
+            dispatch.assert_not_called()
+        self.assertEqual(before, authoritative_state_hash(session.state))
+
+        # Simulate a committed replacement with no surviving counter leaves.
+        calls = []
+        with patch("quorune.counter_placement.place_counters",
+                   side_effect=lambda *a, **kw: calls.append("committed") or ()), patch.object(
+                       engine, "_dispatch_semantic_event",
+                       side_effect=lambda event, ctx, **kw: calls.append((event, ctx))):
+            refs = commit_opponent_blight_batch(engine, OpponentBlightBatchIntent("A", source.ref, choices))
+        self.assertEqual(tuple(card.ref for card in cards), refs)
+        self.assertEqual(["committed", *[
+            ("player.blight", {"player": card.controller, "card": card.ref,
+                               "card_object_identity": card.logical_object_id, "amount": 1})
+            for card in cards
+        ]], calls)
+        completed = BlightCompleted(choices[0], 1)
+        self.assertEqual(cards[0].object_id, completed.current_creature(engine._semantic_choice_query("B")).object_id)
+        engine.move_card(cards[0].object_id, "exile", semantic_events=False)
+        engine.move_card(cards[0].object_id, "battlefield", controller="B", semantic_events=False)
+        self.assertIsNone(completed.current_creature(engine._semantic_choice_query("B")))
 
     def test_actual_chaos_declined_mana_runs_mandatory_effect_blight(self):
         session = self.session(734130)
@@ -212,12 +347,282 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         self.assertEqual("cards", offered["field"])
         self.assertIn(payer.ref, offered["legal_refs"])
         before = authoritative_state_hash(session.state)
-        self.assertFalse(session.act("pilot:A", {"action_id": "choose", "cards": []}).ok)
+        observed = []
+        original = engine._dispatch_semantic_event
+
+        from quorune.errors import GameRuleError
+
+        def reject_after_placement(event, context, **kwargs):
+            if event == "player.blight":
+                self.assertEqual({"-1/-1": 4}, session.state.cards[payer.object_id].counters)
+                raise GameRuleError("Injected Blight trigger discovery failure")
+            return original(event, context, **kwargs)
+
+        with patch.object(engine, "_dispatch_semantic_event", side_effect=reject_after_placement):
+            denied = session.act("pilot:A", {"action_id": "choose", "cards": [payer.ref]})
+        self.assertFalse(denied.ok)
+        self.assertIn("Injected Blight trigger discovery failure", denied.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        self.choose(session, cards=[payer.ref])
-        self.assertIsNone(self.resolve(session))
+        self.assertEqual({}, session.state.cards[payer.object_id].counters)
+
+        def observe(event, context, **kwargs):
+            if event == "player.blight":
+                observed.append((dict(context), dict(session.state.cards[payer.object_id].counters)))
+            return original(event, context, **kwargs)
+
+        with patch.object(engine, "_dispatch_semantic_event", side_effect=observe):
+            self.assertFalse(session.act("pilot:A", {"action_id": "choose", "cards": []}).ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+            self.assertEqual([], observed)
+            self.choose(session, cards=[payer.ref])
+            self.assertIsNone(self.resolve(session))
+        self.assertEqual([(
+            {"player": "A", "card": payer.ref, "card_object_identity": payer.logical_object_id, "amount": 2},
+            {"-1/-1": 4},
+        )], observed)
         self.assertEqual(4, session.state.cards[payer.object_id].counters["-1/-1"])
         self.replay(session)
+
+    def test_fixed_blight_replacement_waits_for_resume_and_dispatches_once(self):
+        session = self.session(734135)
+        engine = session.engine
+        source = self.add(engine, "Chaos Spewer", zone="hand")
+        payer = self.add(engine, "Ancient Brontodon")
+        private = self.add(engine, "Generic Bound Growth", zone="hand", ref="hidden-growth")
+        # Successive opposing halves reduce two counters to one, then zero.
+        self.add(engine, "Vorinclex, Monstrous Raider", seat="B", ref="halver-b")
+        self.add(engine, "Vorinclex, Monstrous Raider", seat="C", ref="halver-c")
+        self.prepare(session, mana={"C": 20, "B": 4, "R": 4})
+        self.checkpoint(session)
+        self._cast(session, source)
+        self.assertEqual("semantic.choice", self.resolve(session).kind)
+        self.choose(session, pay=False)
+        self.assertEqual("semantic.choice", self.resolve(session).kind)
+        expected = {"player": "A", "card": payer.ref,
+                    "card_object_identity": payer.logical_object_id, "amount": 2}
+        with patch.object(engine, "_dispatch_semantic_event", wraps=engine._dispatch_semantic_event) as events:
+            self.choose(session, cards=[payer.ref])
+            self.assertEqual("replacement.order", self.resolve(session).kind)
+            self.assertEqual([], _blight_contexts(events))
+        self.assertEqual({}, session.state.cards[payer.object_id].counters)
+        options = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        self.assertEqual(2, len(options))
+        for seat in "BCD":
+            packet = session.packet("pilot:" + seat, full=True)
+            self.assertIsNone(packet["decision"])
+            self.assertNotIn(private.ref, json.dumps(packet))
+        session = self.replay(session, load=True)
+        engine = session.engine
+        before = authoritative_state_hash(session.state)
+        with patch.object(engine, "_dispatch_semantic_event", wraps=engine._dispatch_semantic_event) as events:
+            for principal, choice in (("pilot:B", options[0]["id"]), ("pilot:A", "not-offered")):
+                action = {"action_id": "choose", "replacement": choice}
+                self.assertFalse(session.act(principal, action).ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+            self.assertEqual([], _blight_contexts(events))
+            self.choose(session, replacement=options[0]["id"])
+            self.assertIsNone(self.resolve(session))
+            self.assertEqual([expected], _blight_contexts(events))
+        self.assertEqual({}, session.state.cards[payer.object_id].counters)
+        for seat in "BCD":
+            self.assertNotIn(private.ref, json.dumps(session.packet("pilot:" + seat, full=True)))
+        self.replay(session)
+
+    def test_warren_blight_replaced_to_zero_still_creates_exactly_one_reflexive_child(self):
+        session = self.session(734139)
+        engine = session.engine
+        self.add(engine, "Warren Torchmaster")
+        price = self.add(engine, "Gladecover Scout")
+        self.add(engine, "Vorinclex, Monstrous Raider", seat="B")
+        self.prepare(session)
+        self.checkpoint(session)
+        self.advance_to(session, "semantic.choice")
+        parent = session.state.stack[-1].ref
+        self.assertIn(price.ref, self._choice_schema(session)["legal_refs"])
+        declined = self.replay(session, load=True)
+        with patch.object(declined.engine, "_dispatch_semantic_event",
+                          wraps=declined.engine._dispatch_semantic_event) as events:
+            self.choose(declined, cards=[])
+            self.assertEqual([], _blight_contexts(events))
+        self.assertFalse(any(item.context.get("reflexive_parent") == parent for item in declined.state.stack))
+        self.replay(declined)
+        identity = price.logical_object_id
+        start = len(session.state.events)
+        with patch.object(engine, "_dispatch_semantic_event", wraps=engine._dispatch_semantic_event) as events:
+            self.choose(session, cards=[price.ref])
+            self.assertEqual([{"player": "A", "card": price.ref, "amount": 1,
+                               "card_object_identity": identity}], _blight_contexts(events))
+        self.assertEqual({}, session.state.cards[price.object_id].counters)
+        self.assertFalse(any(event.code == "counter.add" for event in session.state.events[start:]))
+        self.assertEqual("semantic.target", session.state.pending_decision.kind)
+        child, = [item for item in session.state.stack if item.context.get("reflexive_parent") == parent]
+        self.assertEqual(child.ref, session.state.stack[-1].ref)
+        legal = session.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]["legal_refs"]
+        self.assertIn(price.ref, legal)
+        session = self.replay(session, load=True)
+        self.choose(session, targets=[price.ref])
+        self.assertIsNone(self.resolve(session))
+        self.assertIn("haste", session.engine._combat_keywords(session.state.cards[price.object_id]))
+        self.replay(session)
+
+    def test_ward_blight_uses_the_payer_and_decline_has_no_completion(self):
+        session = self.session(734138)
+        engine = session.engine
+        ward = self.add(engine, "Auntie Ool, Cursewretch", seat="B")
+        cost = self.add(engine, "Trial Empty Vessel", seat="C")
+        engine.change_control(cost.object_id, "A", reason="Ward payer controls the selected creature")
+        spell = self.add(engine, "Trial Ward Mark", zone="hand")
+        self.prepare(session, mana={"G": 1})
+        self.checkpoint(session)
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        cast = next(row for row in actions if row.get("card") == spell.ref)
+        accepted = session.act("pilot:A", {"action_id": cast["id"], "targets": [ward.ref], "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual("semantic.choice", self.resolve(session).kind)
+        self.assertEqual([cost.ref], list(self._choice_schema(session)["legal_refs"]))
+        declined = self.replay(session, load=True)
+        with patch.object(declined.engine, "_dispatch_semantic_event",
+                          wraps=declined.engine._dispatch_semantic_event) as events:
+            self.choose(declined, cards=[])
+            self.assertEqual([], _blight_contexts(events))
+        self.assertEqual("battlefield", declined.state.cards[cost.object_id].zone)
+        self.replay(declined)
+        identity = cost.logical_object_id
+        with patch.object(engine, "_dispatch_semantic_event", wraps=engine._dispatch_semantic_event) as events:
+            self.choose(session, cards=[cost.ref])
+            self.assertEqual([{"player": "A", "card": cost.ref, "amount": 2,
+                               "card_object_identity": identity}], _blight_contexts(events))
+        self.assertIn(cost.object_id, session.state.players["C"].zones["graveyard"])
+        self.assertEqual(1, sum(item.context.get("event") == "counter.put" for item in session.state.stack))
+        self.replay(session)
+
+    def test_fixed_blight_skipped_by_mana_payment_emits_nothing(self):
+        session = self.session(734136)
+        engine = session.engine
+        source = self.add(engine, "Chaos Spewer", zone="hand")
+        payer = self.add(engine, "Ancient Brontodon")
+        self.prepare(session, mana={"C": 20, "B": 4, "R": 4})
+        self.checkpoint(session)
+        self._cast(session, source)
+        self.assertEqual("semantic.choice", self.resolve(session).kind)
+        with patch.object(engine, "_dispatch_semantic_event", wraps=engine._dispatch_semantic_event) as events:
+            self.choose(session, pay=True)
+            self.assertIsNone(self.resolve(session))
+            self.assertEqual([], _blight_contexts(events))
+        self.assertEqual({}, session.state.cards[payer.object_id].counters)
+        self.assertEqual({}, session.state.cards[source.object_id].counters)
+        self.replay(session)
+
+    def test_fixed_blight_commit_rejects_changed_placement_and_blink_before_mutation(self):
+        from dataclasses import replace
+        from types import SimpleNamespace
+        from quorune.semantic_choices.blight import FixedBlightChoiceHandler, pending_blight_selection
+        from quorune.semantic_choices.model import SemanticChoiceError
+
+        session = self.session(734134)
+        engine = session.engine
+        card = self.add(engine, "Ancient Brontodon")
+        other = self.add(engine, "Ancient Brontodon", ref="alternate")
+        self.prepare(session, mana={})
+        handler = FixedBlightChoiceHandler()
+        effect = {"op": "blight", "player": "A", "amount": 1, "schema_version": 1}
+        query = engine._semantic_choice_query("A", effect=effect)
+        prepared = handler.prepare(effect, SimpleNamespace(
+            actor="A", query=query, stack_ref="stack-1", stack_label="Blight 1",
+        ))
+        saved = SimpleNamespace(handler_id=handler.handler_id, handler_version=handler.schema_version,
+                                effect=prepared.continuation_effect)
+        response = {"cards": [card.ref]}
+        intent, = handler.complete(saved, response, query).intents
+
+        def bind(*intents, actor="A"):
+            return pending_blight_selection(
+                lambda: engine._semantic_choice_query(actor, effect=effect), saved, actor, response, intents,
+            )
+
+        before = authoritative_state_hash(session.state)
+        self.assertEqual(card.logical_object_id, bind(intent).logical_object_id)
+        for changed in (
+            replace(intent, object_refs=(other.ref,)), replace(intent, amount=True),
+            replace(intent, amount=2), replace(intent, counter_name="+1/+1"),
+            replace(intent, effect_generated=False), replace(intent, actor="B"),
+        ):
+            with self.subTest(intent=changed), self.assertRaises(SemanticChoiceError):
+                bind(changed)
+        with self.assertRaises(SemanticChoiceError):
+            bind(intent, intent)
+        with self.assertRaises(SemanticChoiceError):
+            bind(intent, actor="B")
+        for version in (True, 2):
+            saved.handler_version = version
+            with self.assertRaises(SemanticChoiceError):
+                bind(intent)
+        saved.handler_version = handler.schema_version
+        ordinary = SimpleNamespace(handler_id="choice.permanent.other", effect={"op": "other"})
+        self.assertIsNone(pending_blight_selection(
+            lambda: self.fail("Unrelated counter placement queried Blight"), ordinary, "A", response, (intent,),
+        ))
+        with self.assertRaises(SemanticChoiceError):
+            pending_blight_selection(lambda: query, saved, "A", {"cards": [other.ref]}, (intent,))
+        with self.assertRaises(SemanticChoiceError):
+            pending_blight_selection(lambda: query, saved, "A", response, (replace(intent, reason="changed"),))
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        engine.move_card(card.object_id, "exile", semantic_events=False)
+        engine.move_card(card.object_id, "battlefield", controller="A", semantic_events=False)
+        before = authoritative_state_hash(session.state)
+        with self.assertRaises(SemanticChoiceError):
+            bind(intent)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+
+    def test_opponent_blight_offer_and_commit_share_control_and_identity(self):
+        from quorune.rules.blight_model import blight_creature_predicate
+        from quorune.rules.casting_additional_costs import (
+            FixedCounterPlacementAdditionalCost, fixed_counter_cost_candidates,
+        )
+        from quorune.rules.opponent_blight import OpponentBlightSelection
+        from quorune.rules.selected_counter_costs import selected_counter_cost_candidates
+        from quorune.selection.opponent_blight import opponent_blight_candidates
+        from quorune.semantic_choices.blight import BlightCompleted, blight_candidates
+
+        session = self.session(734137)
+        engine = session.engine
+        borrowed = self.add(engine, "Ancient Brontodon", seat="A", zone="hand")
+        engine.move_card(borrowed.object_id, "battlefield", controller="B", semantic_events=False)
+        other = self.add(engine, "Ancient Brontodon", seat="B", ref="other-body")
+        self.add(engine, "Doubling Season", seat="B")
+        self.add(engine, "Ancient Brontodon", seat="C", ref="foreign")
+        self.prepare(session, mana={})
+        expected = {card.ref: card.logical_object_id for card in (borrowed, other)}
+        offered = opponent_blight_candidates(engine, "B")
+        self.assertEqual(expected, offered)
+        self.assertEqual(sorted(expected), list(offered))
+        self.assertEqual(offered, blight_candidates(engine._semantic_choice_query("B"), "B", 1))
+        self.assertEqual({}, opponent_blight_candidates(engine, "A"))
+        casting = FixedCounterPlacementAdditionalCost(
+            "-1/-1", 1, "counter_cost_card", blight_creature_predicate("$actor"), schema_version=2,
+        )
+        activation = CostChoice(BLIGHT_ACTIVATION_COST_KIND, card_type="creature", counter_amount=1)
+        self.assertEqual(set(expected), set(fixed_counter_cost_candidates(engine, actor="B", cost=casting)))
+        self.assertEqual(set(expected), set(selected_counter_cost_candidates(engine, "B", activation)))
+        chosen = OpponentBlightSelection("B", borrowed.ref, offered[borrowed.ref])
+        completed = BlightCompleted(chosen, 1)
+        self.add(engine, "Solemnity", seat="D")
+        engine.permissions.invalidate_current()
+        self.assertEqual({}, opponent_blight_candidates(engine, "B"))
+        self.assertEqual((), fixed_counter_cost_candidates(engine, actor="B", cost=casting))
+        self.assertEqual((), selected_counter_cost_candidates(engine, "B", activation))
+        self.assertEqual(borrowed.object_id, completed.current_creature(
+            engine._semantic_choice_query("B")).object_id)
+        engine.change_control(borrowed.object_id, "C", reason="Control changed after Blight")
+        current = completed.current_creature(engine._semantic_choice_query("B"))
+        self.assertEqual(("C", borrowed.object_id), (current.controller, current.object_id))
+        self.assertEqual("B", completed.context()["player"])
+        engine.move_card(borrowed.object_id, "exile", semantic_events=False)
+        engine.move_card(borrowed.object_id, "battlefield", controller="B", semantic_events=False)
+        self.assertIsNone(completed.current_creature(engine._semantic_choice_query("B")))
+        self.assertEqual(offered[borrowed.ref], completed.context()["card_object_identity"])
+        self.assertNotEqual(session.state.cards[borrowed.object_id].logical_object_id,
+                            completed.context()["card_object_identity"])
 
     def test_original_blight_producer_and_capability_withdrawal_keep_residuals(self):
         card = self.db.lookup("Sourbread Auntie", fuzzy=False)

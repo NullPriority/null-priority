@@ -24,10 +24,10 @@ def capture_event_spell_copy_source(host,item,*,departed=False):
     if (program is not None and not host.semantic_program_is_current_trusted(program)
             or program is None and trusted_generic_empty_resolution(host,item,None) is None):
         raise ValueError('Referenced spell has no current trusted resolution program')
-    raw=item.to_dict();context=dict(raw['context'])
-    for key in ('semantic_frame','currently_resolving','declared_scalar_amounts','targets_revalidated','target_groups_current'):
-        context.pop(key,None)
-    raw['context']=context
+    from ..selection.copy_targets import announced_copy_context
+
+    raw = item.to_dict()
+    raw["context"] = announced_copy_context(raw["context"])
     from ..token_copy_faces import spell_copy_characteristics
     return EventSpellCopySource(raw,spell_copy_characteristics(host,card),host._stack_target_schema(item,program),card.logical_object_id,departed)
 

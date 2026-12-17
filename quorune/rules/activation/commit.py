@@ -5,12 +5,13 @@ from .transform_snapshot import activation_transform_context
 
 from collections.abc import Mapping, Sequence
 import copy
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
     from ...cost_payments import ManaCostPayment
 
-from ...abilities import ActivatedAbility
+from ...abilities import ActivatedAbility, activation_origin_allowed
 from ...characteristic_read_frames import characteristic_read_frame, characteristic_read_method
 from ...activation_mana_cost import (
     ActivationManaCostOption,
@@ -25,6 +26,7 @@ from ...counter_state import (
     CounterChange,
     commit_counter_changes,
     plan_counter_changes,
+    ticket_debit,
 )
 from ...counter_placement import (
     commit_prepared_counter_placements,
@@ -67,12 +69,7 @@ from ...combat_entry_activations import (
 )
 from ...trigger_processing import collect_ward_occurrences
 from ...trigger_processing import enqueue_trigger_batch
-from ...cycling_abilities import (
-    CYCLING_HANDLER_ID,
-    CYCLING_MECHANIC_ID,
-    TYPECYCLING_HANDLER_ID,
-    VARIABLE_CYCLING_HANDLER_ID,
-)
+from ...cycling_abilities import CYCLING_MECHANIC_ID, CyclingActivation
 from ..action_proposals import ActivationProposal, thaw_json
 from .model import ActivationProposalError
 from .conditions import activation_condition_status
@@ -147,6 +144,21 @@ class ActivationCommitHost(Protocol):
 
 
 @characteristic_read_method
+def _recheck_waterbend(host, seat, source, ability, requirements, receipt):
+    from ...waterbend import WaterbendPayment
+    from ..waterbend_payments import activation_waterbend_plan
+
+    payment = WaterbendPayment.from_dict(receipt)
+    plan = activation_waterbend_plan(
+        host, seat, source, ability, requirements,
+        {"waterbend_cards": [obj.ref for obj in payment.objects], "_waterbend_payment": receipt},
+        hint=False,
+    )
+    if plan is None:
+        raise ValueError("Waterbend can no longer pay the quoted activation cost")
+    return plan[0]
+
+
 def _revalidate_activation(
     host: ActivationCommitHost, proposal: ActivationProposal
 ) -> tuple[Any, ActivatedAbility, ActivationManaCostOption | None, ActivatedAbility]:
@@ -162,25 +174,26 @@ def _revalidate_activation(
             "The activation source changed after proposal construction",
             reason="stale_source",
         )
-    ability = next(
-        (
-            value
-            for value in host._activated_abilities(source)
-            if value.ability_id == proposal.ability_id
-            and source.zone in value.zones
-        ),
-        None,
+    from .proposal import unique_activation_instance, validate_activation_price, validate_activation_window
+
+    ability = unique_activation_instance(
+        (a for a in host._activated_abilities(source) if activation_origin_allowed(a, source.zone)),
+        proposal.ability_id,
     )
     if ability is None:
         raise ActivationProposalError(
             "The selected ability is no longer available",
             reason="stale_ability",
         )
-    if ability.activation_grantor is not None:
-        from .query import activation_actor_allowed
+    validate_activation_price(source, ability)
+    from .query import activation_actor_allowed
 
-        if not activation_actor_allowed(host, proposal.seat, source, ability):
+    if not activation_actor_allowed(host, proposal.seat, source, ability):
+        if ability.activation_grantor is not None:
             raise ActivationProposalError("Only the original grantor may activate this ability", reason="wrong_grantor")
+        if ability.tap_source or ability.untap_source:
+            raise ActivationProposalError("The source activation permission changed", reason="stale_source")
+        raise ActivationProposalError("Activation permission changed", reason="stale_activation_authority")
     condition_status, condition_reason = activation_condition_status(
         host,
         proposal.seat,
@@ -197,9 +210,20 @@ def _revalidate_activation(
             ),
             reason=condition_reason or "stale_activation_condition",
         )
+    validate_activation_window(host, proposal.seat, source, ability)
     details = thaw_json(proposal.details)
+    if ability.loyalty_delta is not None:
+        from .cost_modifiers import loyalty_quote
+        current = loyalty_quote(host, proposal.seat, source, ability, announced_x=details.get("announced_x"))
+        locked = details.get("loyalty_cost_delta")
+        if type(locked) is not int or current.delta != locked:
+            raise ActivationProposalError("Loyalty price changed after proposal", reason="stale_loyalty_cost")
     original = ability
     ability = selected_equip_price(host, proposal.seat, source, original, details.get(EQUIP_PAYMENT_FIELD))
+    if ability.tap_source or ability.untap_source:
+        from .proposal import validate_source_symbols
+
+        validate_source_symbols(host, proposal.seat, source, ability)
     from .commander_identity_life import ACTIVATION_COMMANDER_LIFE_FIELD, commander_identity_life_details
 
     current_life_price = commander_identity_life_details(host, proposal.seat, ability)
@@ -224,9 +248,10 @@ def _revalidate_activation(
             response={'x':details.get('announced_x')}
             if snapshot:response['cost_reduction_order']=snapshot['order']
             expected, value = activation_requirements(host,proposal.seat,source,ability,response,targets=proposal.targets)
+            if value != details.get("announced_x") or (snapshot and snapshot["requirements"] != expected):
+                raise ValueError("Activation quote changed before payment")
             if ability.waterbend is not None:
-                payment=details.get('waterbend_payment') or {}
-                expected['GENERIC']-=len(payment.get('objects',()))
+                expected = _recheck_waterbend(host, proposal.seat, source, ability, expected, details.get("waterbend_payment"))
             if expected != dict(thaw_json(proposal.requirements)):raise ValueError('Activation mana price changed after proposal')
             if ability.waterbend is None:validate_activation_x_payment(host,proposal.seat,source,ability,expected)
         except ValueError as exc:raise ActivationProposalError(str(exc),reason='stale_activation_price') from exc
@@ -312,9 +337,10 @@ def _commit_resource_costs(
     response: Mapping[str, Any],
     mana_option: ActivationManaCostOption | None,
 ) -> None:
-    loyalty_delta = ability.loyalty_delta
-    if ability.loyalty_x:
-        loyalty_delta = -thaw_json(proposal.details)["announced_x"]
+    # Use the price locked before paying any component, even if another
+    # payment removed a modifier from the battlefield.
+    loyalty_delta = (thaw_json(proposal.details)["loyalty_cost_delta"]
+                     if ability.loyalty_delta is not None else None)
     loyalty_prepared = None
     loyalty_event_id = ""
     if loyalty_delta is not None and loyalty_delta > 0:
@@ -374,6 +400,9 @@ def _commit_resource_costs(
                 reason="life_cost_unpayable",
             ) from exc
     counter_changes = []
+    ticket_payment = getattr(ability, "ticket_payment", 0)
+    if type(ticket_payment) is not int or ticket_payment != 0:
+        counter_changes.append(ticket_debit(proposal.seat, ticket_payment))
     energy_payment = activation_energy_payment(ability, thaw_json(proposal.details).get("announced_x"))
     if energy_payment:
         counter_changes.append(
@@ -447,6 +476,21 @@ def _commit_resource_costs(
             changed_objects=[source.object_id],
             changed_players=[proposal.seat],
         )
+
+
+def _craft_exile_receipt(cards, materials, paid_objects):
+    """Only cards actually in exile can be referenced by a crafted permanent."""
+    if [identity for identity, _ in materials] != list(paid_objects):
+        raise ActivationProposalError("Craft payment differs from its announcement")
+    result = []
+    for identity, prior in materials:
+        card = cards[identity]
+        if card.zone != "exile" or card.is_token:
+            continue
+        if not card.logical_object_id or card.logical_object_id == prior:
+            raise ActivationProposalError("Missing new craft exile identity")
+        result.append({"object_id": identity, "logical_object_id": card.logical_object_id})
+    return result
 
 
 def _pay_activation_object_choices(host, proposal, source, ability, response):
@@ -526,12 +570,22 @@ def _pay_activation_object_choices(host, proposal, source, ability, response):
             except ValueError as exc:
                 raise ActivationProposalError(str(exc)) from exc
             paid_stat_context = (PAID_GRAVEYARD_COPY_FIELD, receipt)
+        materials = getattr(proposal, "materials", ())
+        if materials:
+            from ..activation_costs import craft_materials
+
+            if materials != craft_materials(host, proposal.seat, source, ability, response):
+                raise ActivationProposalError("Craft material changed during payment")
         from .. import artifact_model_activation as model
         if model.kind(ability) == "paid":
             paid_objects = model.pay(host, proposal.seat, source, ability, response)
             paid_stat_context = model.receipt(host, paid_objects)
         else:
             paid_objects = _pay_selected_object_costs(host, proposal, source, ability, response)
+        if materials:
+            if paid_stat_context is not None:
+                raise ActivationProposalError("Conflicting craft payment facts")
+            paid_stat_context = ("craft_materials", _craft_exile_receipt(host.state.cards, materials, paid_objects))
         special_cost_context = (
             (FIXED_COMBAT_RETURN_CONTEXT, combat_return_context)
             if combat_return_context is not None
@@ -718,9 +772,6 @@ def _commit_source_cost(
     if is_whole_hand_mana_ability(ability):
         return "battlefield"
     origin = source.zone
-    if ability.forecast:
-        from ...forecast import begin_forecast_reveal
-        begin_forecast_reveal(host, actor, source)
     destination = None
     if ability.discard_source:
         if source.zone != "hand":
@@ -739,6 +790,11 @@ def _commit_source_cost(
             )
         destination = "graveyard"
     elif ability.exile_source:
+        if ability.ability_id.startswith("craft_") and (
+            origin != "battlefield" or source.controller != actor
+            or source.logical_object_id != source_incarnation or source.phased_out
+        ):
+            raise ActivationProposalError("The original craft source is no longer available")
         destination = "exile"
     elif ability.announced_energy_reanimation or ability.source_hand_return:
         if origin != "battlefield" or source.controller != actor or source.logical_object_id != source_incarnation:
@@ -821,7 +877,9 @@ def _activation_payment_context(host,paid_objects,special_cost_context):
                 and list(paid_objects) != [special_cost_context[1]["paid_object_id"]]):
             raise ActivationProposalError("The paid enchantment did not match the captured mana value")
         validate_paid_damage_mana_value_payment(paid_objects, special_cost_context)
-    snapshots = [host._target_snapshot(host.state.cards[object_id].ref) for object_id in paid_objects]
+    from copy import deepcopy
+
+    snapshots = [deepcopy(host._target_snapshot(host.state.cards[object_id].ref)) for object_id in paid_objects]
     return {
         "cost_objects": [
             host.state.cards[object_id].ref for object_id in paid_objects
@@ -829,9 +887,7 @@ def _activation_payment_context(host,paid_objects,special_cost_context):
         "cost_object_snapshots": snapshots,
         **(
             {
-                special_cost_context[0]: thaw_value(
-                    special_cost_context[1]
-                )
+                special_cost_context[0]: deepcopy(thaw_value(special_cost_context[1]))
             }
             if special_cost_context is not None
             else {}
@@ -859,6 +915,11 @@ def _activation_stack_item(
 ) -> StackItem:
     details = dict(thaw_json(proposal.details))
     payment_context = _activation_payment_context(host,paid_objects,special_cost_context)
+    if "craft_materials" in payment_context:
+        # The pre-cost source snapshot identifies the ability, not its return subject.
+        payment_context["craft_exile_identity"] = (
+            source.logical_object_id if source.zone == "exile" and not source.is_token else None
+        )
     if announcement is not None:
         announcement.context.update(payment_context)
         announcement.context.update(source_activation_context or {})
@@ -914,36 +975,38 @@ def _cycling_event_snapshot(
     proposal: ActivationProposal,
     source: Any,
     program: Any,
+    ability: Any,
 ) -> tuple[Any, Mapping[str, Any], str] | None:
-    handler_ids = {
-        str(descriptor.get("handler_id") or "")
-        for descriptor in (program.handlers if program is not None else ())
-        if isinstance(descriptor, Mapping)
-        and isinstance(descriptor.get("ability"), Mapping)
-        and descriptor["ability"].get("ability_id") == proposal.ability_id
-    }.intersection({CYCLING_HANDLER_ID, TYPECYCLING_HANDLER_ID, VARIABLE_CYCLING_HANDLER_ID})
-    if program is not None and not handler_ids:
-        coverage = {
-            str(value).casefold()
-            for value in getattr(program, "coverage", ())
-        }
-        if CYCLING_MECHANIC_ID in coverage:
-            # Reviewed legacy Cycling programs can retain their exact typed
-            # mechanic coverage while the executable handler is shadowed by
-            # the source-pinned activation catalog.  The coverage marker is
-            # compiler-authored semantic identity, not an Oracle-text read.
-            handler_ids.add(CYCLING_HANDLER_ID)
-    if len(handler_ids) > 1:
-        raise GameRuleError(
-            "An activated ability cannot be both Cycling and Typecycling"
-        )
-    if not handler_ids:
+    if program is None or not ability.discard_source:
         return None
-    kind = {
-        TYPECYCLING_HANDLER_ID: "typecycling",
-        CYCLING_HANDLER_ID: "cycling",
-        VARIABLE_CYCLING_HANDLER_ID: "variable_cycling",
-    }[next(iter(handler_ids))]
+
+    from ...semantic_runtime.cycling_abilities import cycling_specs_from_descriptors
+    from .ability_kinds import activation_matches_cost_scope
+
+    try:
+        specs = cycling_specs_from_descriptors(program.handlers)
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
+    if specs:
+        spec = next((s for s in specs if s.ability_id == proposal.ability_id), None)
+        if spec is None:
+            # Never fall back to program-wide coverage for a different ability.
+            return None
+        # Use the same trusted descriptor comparison as cost modifiers. A
+        # matching line number alone does not establish payment identity.
+        if (ability.builtin_semantic_key != program.key
+                or not activation_matches_cost_scope(host, source, ability, "cycling")):
+            raise GameRuleError("Cycling cost does not match its bound activation")
+        kind = CyclingActivation(spec).event_kind
+    elif CYCLING_MECHANIC_ID in {str(value).casefold() for value in program.coverage}:
+        # Legacy reviewed programs may retain only the catalog activation.
+        if ability.zones != ("hand",) or ability.effect_text != "Draw a card.":
+            return None
+        kind = "cycling"
+    else:
+        return None
+    if source.zone != "hand" or proposal.source_zone != "hand":
+        raise GameRuleError("Cycling requires the original hand source")
     return (
         copy.deepcopy(source),
         copy.deepcopy(host._effective_card_data(source)),
@@ -951,15 +1014,43 @@ def _cycling_event_snapshot(
     )
 
 
+@dataclass(frozen=True)
+class _PaidCycling:
+    """Keep the destination private to commit, separate from paid X and replay."""
+    origin: tuple[Any, Mapping[str, Any], str]
+    incarnation: str
+    destination: str
+
+    def __iter__(self):
+        return iter(self.origin)
+
+
+def _cycling_discard(host, source):
+    discarded = host.state.cards.get(source.object_id)
+    if (discarded is None or discarded.ref != source.ref
+            or discarded.logical_object_id == source.logical_object_id):
+        raise GameRuleError("Cycling requires a committed discard of the activation source")
+    return discarded
+
+
 def _dispatch_cycling_event(
     host: ActivationCommitHost,
     proposal: ActivationProposal,
     item: StackItem,
-    snapshot: tuple[Any, Mapping[str, Any], str] | None,
+    snapshot: _PaidCycling | tuple[Any, Mapping[str, Any], str] | None,
 ) -> None:
     if snapshot is None:
         return
     source, characteristics, cycling_kind = snapshot
+    # A redirected discard still pays the cost. Discovery uses the printed
+    # hand ability, while the resulting card must be its new incarnation.
+    discarded = _cycling_discard(host, source)
+    if item.source_object_id != source.object_id:
+        raise GameRuleError("Cycling requires a committed discard of the activation source")
+    if isinstance(snapshot, _PaidCycling) and (
+        discarded.logical_object_id != snapshot.incarnation or discarded.zone != snapshot.destination
+    ):
+        raise GameRuleError("Cycling discard changed before trigger discovery")
     paid_x = {}
     if cycling_kind == "variable_cycling":
         from ..cycling_activation_x import paid_cycling_x_context
@@ -967,7 +1058,8 @@ def _dispatch_cycling_event(
         paid_x = paid_cycling_x_context(item, source)
         cycling_kind = "cycling"
     event_sources = tuple(
-        host._semantic_event_sources(zones={"battlefield"})
+        observer for observer in host._semantic_event_sources(zones={"battlefield"})
+        if observer.object_id != source.object_id
     ) + (source,)
     trigger_batch: list[StackItem] = []
     host._dispatch_semantic_event(
@@ -1016,7 +1108,9 @@ def _activation_attachment_effects(program, proposal):
 
 def _source_attachment_snapshot(host: ActivationCommitHost, source: Any, effects):
     relation = required_attachment_relation(effects)
-    return capture_source_attachment_snapshot(host.state.cards, source, relation) if relation is not None else None
+    return capture_source_attachment_snapshot(
+        host.state.cards, source, relation, players=getattr(host.state, "players", None),
+    ) if relation is not None else None
 
 
 def _dispatch_ninjutsu_activation(host, proposal, item, program, ability):
@@ -1040,7 +1134,7 @@ def _dispatch_ninjutsu_activation(host, proposal, item, program, ability):
 def _dispatch_completed_activation_triggers(host, proposal, item, program, ability, cycling_snapshot, creature_activation):
     _dispatch_cycling_event(host, proposal, item, cycling_snapshot)
     _dispatch_ninjutsu_activation(host, proposal, item, program, ability)
-    publish_creature_ability_activation(host, creature_activation)
+    publish_creature_ability_activation(host, creature_activation, ability=ability)
     from ..nonmana_activation_copy import publish_nonmana_activation_copy_occurrence
 
     publish_nonmana_activation_copy_occurrence(
@@ -1056,6 +1150,10 @@ def commit_activation(
     proposal: ActivationProposal,
     response: Mapping[str, Any],
 ) -> None:
+    if "cost_option" in response:
+        quoted = thaw_json(proposal.details).get("mana_cost_option")
+        if quoted is not None and response["cost_option"] != ActivationManaCostOption.from_dict(quoted).option_id:
+            raise ActivationProposalError("Activation option changed after proposal", reason="stale_activation_mana_cost")
     from ...conditional_exile_return import commit_activation_with_conditional_returns
     commit_activation_with_conditional_returns(host,proposal,response)
 
@@ -1068,8 +1166,10 @@ def _publish_activation_stack_placement(host, proposal, source, ability, item, *
         host.state.stack.append(item)
     from .variable_colored_reveal import commit_activation_reveal_price
     commit_activation_reveal_price(host, proposal, source, ability, item)
-    from .revealed_hand_land_entry import reveal_activated_hand_land_entry_source
-    reveal_activated_hand_land_entry_source(host, proposal, source, item)
+    if append:
+        # Earlier replay versions can lack a prepayment stack frame.
+        from .revealed_hand_land_entry import reveal_activated_hand_land_entry_source
+        reveal_activated_hand_land_entry_source(host, proposal, source, item)
     if not targets_announced:
         dispatch_target_announcements(host, item)
     from ..crime import record_crime_for_stack_placement
@@ -1082,6 +1182,8 @@ def _log_committed_activation(host, proposal, source, item, ability, *, origin,
                               spent, activations, paid_objects, mana_option):
     from .commander_identity_life import activation_life_from_proposal
     from ..activation_counter_cost import committed_counter_cost_log
+
+    from copy import deepcopy
 
     host._log(
         proposal.seat,
@@ -1097,18 +1199,19 @@ def _log_committed_activation(host, proposal, source, item, ability, *, origin,
             "mana_sources": [
                 {
                     "source": activation.get("source_ref"),
-                    "bundle": activation.get("bundle"),
+                    "bundle": deepcopy(activation.get("bundle")),
                 }
                 for activation in activations
             ],
             "cost_objects": [
                 host.state.cards[object_id].ref for object_id in paid_objects
             ],
-            "targets": item.targets,
-            "modes": item.modes,
+            "targets": list(item.targets),
+            "modes": list(item.modes),
             "life_paid": activation_life_from_proposal(ability, proposal.details) + (
                 mana_option.life_payment if mana_option is not None else 0
             ),
+            **({"tickets_paid": ability.ticket_payment} if getattr(ability, "ticket_payment", 0) else {}),
             "energy_paid": activation_energy_payment(ability, thaw_json(proposal.details).get("announced_x")),
             "source_counter_cost": committed_counter_cost_log(ability, thaw_json(proposal.details).get("announced_x")),
         },
@@ -1134,6 +1237,28 @@ def _activation_source_and_mana_information(
             host, proposal.seat, source, ability, paid_objects=paid_objects, paid_cost_fact=paid_cost_fact,
         )
     sacrificed_source_facts = capture_sacrificed_source_inheritance(host, program, source)
+    if sacrificed_source_facts and (
+        not ability.sacrifice_source or source.logical_object_id != source_incarnation
+        or source.phased_out or source.controller != proposal.seat
+    ):
+        raise ActivationProposalError("The original sacrifice source changed before payment", reason="stale_source")
+    if sacrificed_source_facts:
+        from ..sacrificed_source_inheritance import CONTEXT
+
+        # Every retry pays again after rollback. Compare the native receipt
+        # against this attempt's live source immediately before zone change.
+        receipt = sacrificed_source_facts.get(CONTEXT)
+        if (
+            host.state.cards.get(source.object_id) is not source
+            or not isinstance(receipt, dict)
+            or receipt.get("source") != source.ref
+            or receipt.get("source_identity") != source_incarnation
+            or receipt.get("semantic_key") != program.key
+            or receipt.get("counters") != sorted(
+                (name, count) for name, count in source.counters.items() if count
+            )
+        ):
+            raise ActivationProposalError("Stale sacrifice counter snapshot", reason="stale_source")
     origin = _commit_source_cost(host, source, ability, response, actor=proposal.seat, source_incarnation=source_incarnation)
     return ("battlefield" if selected_creature_mana else origin), information, sacrificed_source_facts
 
@@ -1145,14 +1270,26 @@ def _commit_activation_costs_and_stack(
 ) -> bool | None:
     """Commit one revalidated activation proposal through typed state owners."""
 
-    from ...loyalty_permission_history import capture_planeswalker_loyalty_payment, record_planeswalker_loyalty_payment
+    from ...cost_payments import mana_payment_mode
+    from ...loyalty_permission_history import capture_planeswalker_loyalty_payment
     from ..matching_discard_counter import bound_target, is_matching_counter, validate_pair
     from ...spell_mana_counts import is_treasure_mana_source
 
+    # Zero and special prices can skip pay_for_cost. Check the submitted
+    # declaration before any announcement, symbol cost or resource change.
+    mana_payment_mode(response)
     # These checks read the same state before payment or continuity mutations.
     with characteristic_read_frame(host):
         source, ability, mana_option, original = _revalidate_activation(host, proposal)
 
+        from .proposal import validate_activation_announcement
+
+        if ability.mana_ability:
+            from ...mana_ability_runtime import require_untargeted_mana
+            require_untargeted_mana(ability)
+        validate_activation_announcement(proposal, source, response, host=host, original=original)
+        if proposal.delegated is not None:
+            response = proposal.delegated.response()
         loyalty_payment = capture_planeswalker_loyalty_payment(host, proposal.seat, source, ability)
         program = host.semantics.get(proposal.semantic_key)
 
@@ -1170,9 +1307,29 @@ def _commit_activation_costs_and_stack(
         ) if ability.mana_ability else ((), (), ())
         source_was_treasure = source.zone == "battlefield" and is_treasure_mana_source(host.state, mana_types, mana_subtypes)
 
+    from contextlib import nullcontext
+    from ...mana_activation import pending_mana_ability
+
+    guard = pending_mana_ability(host, source, ability.ability_id) if ability.mana_ability else nullcontext()
+    with guard:
+        return _pay_and_publish_activation(
+            host, proposal, response, source, ability, mana_option, original, loyalty_payment, program,
+            creature_activation, source_logical_object_id, mana_supertypes, source_was_treasure,
+        )
+
+
+def _pay_and_publish_activation(
+    host, proposal, response, source, ability, mana_option, original, loyalty_payment, program,
+    creature_activation, source_logical_object_id, mana_supertypes, source_was_treasure,
+):
+    from ...loyalty_permission_history import record_planeswalker_loyalty_payment
     from ..ordered_source_owner_hand_entry import capture_source_owner_draw_land
     from ..linked_exile_activations import capture_self_linked_activation, retain_committed_self_activation_form
 
+    from ..casting.commit import _StackPayment
+    from ..casting.model import CastProposalError
+
+    prior_payments = () if ability.mana_ability else _StackPayment.history(host.state.stack)
     source_owner_context = capture_source_owner_draw_land(program, source)
     try:
         linked_exile_context = capture_self_linked_activation(host, program, source, original)
@@ -1189,6 +1346,7 @@ def _commit_activation_costs_and_stack(
         proposal,
         source,
         program,
+        original,
     )
     from ...transmute import capture_transmute_discard
     transmute_context = capture_transmute_discard(host, program, source)
@@ -1206,16 +1364,36 @@ def _commit_activation_costs_and_stack(
     from .payment_commit import commit_activation_payments, announce_targeted_activation
     from ...triggered_mana import ability_mana_source, land_ability_origin
     mana_origin = {} if ability.mana_ability else land_ability_origin(host, source)
+    producer_ref = source.ref
+    if ability.mana_ability:
+        from ...mana_ability_runtime import activated_mana_spending_rule
+
+        # A source can leave as a cost, losing both its incarnation and choices.
+        spending_rule = activated_mana_spending_rule(ability, source, proposal.seat)
+    from ...activation_usage import ActivationUsageError, activation_marker, begin_activation_usage
+
+    try:
+        begin_activation_usage(host.state.players[proposal.seat], ability.activation_limit, host.state.turn_sequence)
+    except ActivationUsageError as exc:
+        raise ActivationProposalError(str(exc), reason="malformed_exhaust_history") from exc
+    # A tap can publish nested events. Reserve the seat before that boundary.
     trigger_source = ability_mana_source(host, source, tap_source=ability.tap_source) if ability.mana_ability else None
+    if ability.forecast:
+        from ...forecast import begin_forecast_reveal
+        begin_forecast_reveal(host, proposal.seat, source)
     announcement = announce_targeted_activation(host,proposal,source,ability,response,attachment_snapshot,transmute_context)
     from ..target_announcements import announce_initial_target_triggers
     initial_targets_announced = announce_initial_target_triggers(host, announcement)
+    previous_activation = activation_marker(source) if ability.mana_ability else None
     paid_objects, activations, spent, special_cost_context = commit_activation_payments(
         host, proposal, source, ability, response, mana_option,
     )
     origin, mana_source_information, sacrificed_source_facts = _activation_source_and_mana_information(
         host, proposal, program, source, ability, response, source_logical_object_id, paid_objects, special_cost_context,
     )
+    if cycling_snapshot is not None:
+        moved = _cycling_discard(host, cycling_snapshot[0])
+        cycling_snapshot = _PaidCycling(cycling_snapshot, moved.logical_object_id, moved.zone)
     retain_committed_self_activation_form(source, linked_exile_context)
     record_planeswalker_loyalty_payment(host, proposal.seat, loyalty_payment)
     from ...transmute import finalize_transmute_discard
@@ -1255,6 +1433,10 @@ def _commit_activation_costs_and_stack(
     if ability.mana_ability:
         complete_mana_activation(
             host,
+            producer_ref=producer_ref,
+            previous_activation=previous_activation,
+            captured_spending_rule=spending_rule,
+            producer_identity=(source.object_id, source_logical_object_id),
             seat=proposal.seat,
             source=source,
             ability=ability,
@@ -1286,6 +1468,7 @@ def _commit_activation_costs_and_stack(
     begin_ninjutsu_reveal(host, source, item)
     if duration_tracked:
         item.context["control_duration_snapshot"] = duration_snapshot.to_dict() if duration_snapshot is not None else None
+    current_payment = _StackPayment.capture(item)
     _publish_activation_stack_placement(
         host, proposal, source, ability, item, append=announcement is None,
         targets_announced=initial_targets_announced,
@@ -1297,6 +1480,12 @@ def _commit_activation_costs_and_stack(
         from ..waterbend_payments import dispatch_waterbend_occurrence
         from ...waterbend import WaterbendPayment
         dispatch_waterbend_occurrence(host,proposal.seat,WaterbendPayment.from_dict(thaw_json(proposal.details)['waterbend_payment']),source_ref=source.ref,reason='Waterbend activation cost')
+    try:
+        _StackPayment.validate_stack(host.state.stack, prior_payments, current_payment)
+    except CastProposalError as exc:
+        raise ActivationProposalError(
+            "Stack payment changed during activation", reason="stale_activation_mana_cost"
+        ) from exc
     return False
 
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from copy import deepcopy
 import errno
@@ -634,6 +634,38 @@ class DirectoryGamePersistence:
                 raise GameWriterBusy("The match has another writable owner") from exc
             raise
         return handle
+
+    @contextmanager
+    def initial_save(
+        self, service: GameService, confirmed_absent: Callable[[str], bool],
+    ) -> Iterator[Callable[[], None]]:
+        """Caller holds the writer lease through commit and any compensation."""
+        game_id = service.session.state.game_id
+        directory = self.root / game_id
+        if self.game_directory(game_id) != directory:
+            raise ValueError("Invalid initial game directory")
+        created = None
+
+        def publish() -> None:
+            nonlocal created
+            directory.mkdir()  # Never adopt even an incomplete existing record.
+            created = directory.lstat()
+            self.save(service)
+
+        try:
+            yield publish
+        except BaseException as failure:
+            # A commit acknowledgement can be lost. Require a fresh negative
+            # lookup after the store transaction closes, and the original inode.
+            try:
+                if created is not None and confirmed_absent(game_id) is True and os.path.samestat(
+                    created, directory.lstat(),
+                ):
+                    with TemporaryDirectory(prefix=".failed-start-", dir=self.root) as scratch:
+                        _rename_record_directory(directory, Path(scratch) / "record")
+            except Exception as recovery_error:
+                raise failure from recovery_error
+            raise
 
     def save(self, service: GameService, *, defer_terminal_review: bool = False) -> dict[str, float]:
         session = service.session

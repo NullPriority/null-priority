@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator, Mapping
 
 from . import native_rules
+from .printed_mana_cost_model import MANA_TYPES, PrintedSymbol
 from .mana_spending_model import mana_count
 
 MANA_SYMBOL_RE = re.compile(r"\{([^{}]+)\}")
@@ -103,10 +104,12 @@ def parse_mana_symbols(cost: str | None) -> list[str]:
     return [symbol.upper() for symbol in MANA_SYMBOL_RE.findall(cost)]
 
 
-ORDINARY_FIXED_MANA_PATTERN = r"(?:\{(?:0|[1-9]\d*|[WUBRGC])\})+"
+_FIXED_MANA_TOKEN = r"0|[1-9][0-9]*|[WUBRGC]"
+ORDINARY_FIXED_MANA_PATTERN = rf"(?:\{{(?:{_FIXED_MANA_TOKEN})\}})+"
+ORDINARY_VARIABLE_MANA_PATTERN = rf"(?:\{{(?:{_FIXED_MANA_TOKEN}|X)\}})+"
 
 
-def mana_cost_to_vector(cost: str | None) -> tuple[dict[str, int], list[str]]:
+def mana_cost_to_vector(cost: str | None, *, printed: bool = False) -> tuple[dict[str, int], list[str]]:
     """
     Parse an ordinary printed mana cost into a conservative payment vector.
 
@@ -117,10 +120,22 @@ def mana_cost_to_vector(cost: str | None) -> tuple[dict[str, int], list[str]]:
     """
     fixed: dict[str, int] = {"GENERIC": 0, "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0}
     complex_symbols: list[str] = []
-    for symbol in parse_mana_symbols(cost):
-        if symbol.isdigit():
+    if printed:
+        # Preserve the land preflight sentinel. All other printed inputs
+        # require complete inventory validation before accumulating any mana.
+        symbols = [] if type(cost) is str and cost == "" else [
+            symbol.token for symbol in PrintedSymbol.parse_cost(cost)
+        ]
+    else:
+        # Mixed activation costs ("{R}, {T}") retain their own grammar.
+        residue = MANA_SYMBOL_RE.sub("", cost or "")
+        if "{" in residue or "}" in residue:
+            raise ValueError("Malformed mana cost delimiters")
+        symbols = parse_mana_symbols(cost)
+    for symbol in symbols:
+        if re.fullmatch(r"0|[1-9][0-9]*", symbol):
             fixed["GENERIC"] += int(symbol)
-        elif symbol in {"W", "U", "B", "R", "G", "C"}:
+        elif symbol in MANA_TYPES:
             fixed[symbol] += 1
         else:
             complex_symbols.append(symbol)
@@ -128,7 +143,7 @@ def mana_cost_to_vector(cost: str | None) -> tuple[dict[str, int], list[str]]:
 
 
 def normalize_mana_bundle(bundle: Mapping[str, int] | None) -> dict[str, int]:
-    result = {key: 0 for key in ("W", "U", "B", "R", "G", "C")}
+    result = dict.fromkeys(MANA_TYPES, 0)
     if not bundle:
         return result
     for raw_key, raw_value in bundle.items():

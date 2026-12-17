@@ -4,7 +4,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import AbstractSet, Any, Mapping
 
+from .external_entry_state_model import PERMANENT_CARD_TYPES
 from .target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
+from .type_subtype_vocabulary import CARD_TYPES
 
 EVENT_PLAYER_TARGET_REFERENCES = frozenset({
     '$context.defending_player', '$context.target', '$context.player', '$context.defender',
@@ -47,6 +49,8 @@ class TargetCharacteristicForm:
                 field_name,
                 _values(getattr(self, field_name), field_name=field_name),
             )
+        if any(kind not in CARD_TYPES for kind in self.types_all):
+            raise ValueError("A target alternative requires a recognized card type")
         numeric = self.numeric_characteristic
         if self.black is not None and (
             type(self.black) is not bool or self.types_all != ("creature",) or numeric is not None
@@ -180,10 +184,10 @@ class SharedPermanentTypeScope(StrEnum):
     ARTIFACT_OR_CREATURE = "artifact_or_creature"
 
     @property
-    def types(self):
+    def types(self) -> frozenset[str]:
         if self is self.ARTIFACT_OR_CREATURE:
             return frozenset(("artifact", "creature"))
-        return frozenset(("artifact", "battle", "creature", "enchantment", "land", "planeswalker"))
+        return PERMANENT_CARD_TYPES
 
 
 @dataclass(frozen=True, slots=True)

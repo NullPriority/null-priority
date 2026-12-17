@@ -206,6 +206,9 @@ class SquadRuntimeTests(unittest.TestCase):
         self.assertFalse(session.act('pilot:A', {'action_id': action['id'], 'cost_option': 'normal',
             'squad_count': 2, 'pay': 'auto'}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertFalse(session.act('pilot:A', {'action_id': action['id'], 'cost_option': paid['id'],
+            'squad_count:stale': 2, 'pay': 'auto'}).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
         self.squad_cast(session, source, 2)
         self.drain(session)
         self.assertEqual(2, len(self.tokens(session, source)))

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-ABILITY_SOURCE_INFORMATION_VERSION = 3
+ABILITY_SOURCE_INFORMATION_VERSION = 4
+PUBLIC_SOURCE_NAME_ZONES = frozenset({"battlefield", "stack", "graveyard"})
 ABILITY_SOURCE_INFORMATION_CAPABILITY = 'target.ability_source.current_or_lki'
 DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_FILTER = "different_legendary_noncommander_ability_source"
 DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_CAPABILITY = "target.ability_source.another_legendary_noncommander"
@@ -23,7 +24,7 @@ ABILITY_SOURCE_FILTERS = frozenset({
 
 
 def ability_source_information_version(value):
-    if value is not None and (type(value) is not int or value not in {1, 2, ABILITY_SOURCE_INFORMATION_VERSION}):
+    if value is not None and (type(value) is not int or value not in {1, 2, 3, ABILITY_SOURCE_INFORMATION_VERSION}):
         raise ValueError('Unsupported ability-source information version')
     return value
 
@@ -34,11 +35,23 @@ def complete_ability_source_information(state):
 
 def retains_original_source_tap_status(state):
     version = ability_source_information_version(getattr(state, "ability_source_information_version", None))
-    return version in {2, ABILITY_SOURCE_INFORMATION_VERSION}
+    return version in {2, 3, ABILITY_SOURCE_INFORMATION_VERSION}
 
 
 def retains_ability_source_commander_status(state):
-    return ability_source_information_version(getattr(state, "ability_source_information_version", None)) == 3
+    version = ability_source_information_version(getattr(state, "ability_source_information_version", None))
+    return version in {3, ABILITY_SOURCE_INFORMATION_VERSION}
+
+
+def public_source_name(state, card, zone, characteristics):
+    """Keep earlier checkpoints and private zones free of name-bearing facts."""
+    version = ability_source_information_version(getattr(state, "ability_source_information_version", None))
+    if version != ABILITY_SOURCE_INFORMATION_VERSION or zone not in PUBLIC_SOURCE_NAME_ZONES:
+        return None
+    if getattr(card, "face_down", False):
+        return "" if zone in {"battlefield", "stack"} else None
+    name = characteristics.get("name")
+    return name if type(name) is str else None
 
 
 def ability_source_filter_dependencies(value):

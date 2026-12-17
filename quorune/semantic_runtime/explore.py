@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-"""Pinned source/LKI support for the single-permanent Explore family."""
+"""Retained source facts and individual Explore resolution."""
 
 from collections.abc import Mapping, MutableMapping
+from dataclasses import dataclass, replace
 from typing import Any
 from ..explore_action_model import CREATURE_EXPLORE_EVENT
 
@@ -95,6 +96,42 @@ def explore_source_controller(item: Any, cards: Mapping[str, Any]) -> str:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class ExploreSubject:
+    """Pinned battlefield facts, refreshed by the caller on departure."""
+
+    object_id: str
+    logical_object_id: str
+    ref: str
+    controller: str
+    types: tuple[str, ...]
+
+
+def prepare_batch_explore(context, remaining: tuple[ExploreSubject, ...], cards):
+    """Prepare just one CR 701.44d reveal against this step's fresh snapshot.
+
+    The caller must finish the normal Explore choice and commit its intents
+    before preparing the remainder. This does not authorize a new card shape.
+    """
+    from ..rules.entry_explore import FIELD
+    from ..semantic_choices.connive import next_subject, subject_groups
+    from ..semantic_choices.library_and_hand import ExploreChoiceHandler
+
+    query = context.query
+    groups = subject_groups(query.apnap_order, remaining,
+                            lambda row: query.object(row.ref, zones=("battlefield",)))
+    selected = next_subject(groups, context.actor, cards)
+    # Retain last observed controllers for identities that depart during this reveal.
+    observed = {row.ref: seat for seat, rows in groups for row in rows}
+    remaining = tuple(replace(row, controller=observed.get(row.ref, row.controller))
+                      for row in remaining if row.ref != selected.ref)
+    bound = {"reference": selected.ref, "logical_object_id": selected.logical_object_id,
+             "types": selected.types}
+    effect = {"op": "explore", "player": context.actor, "card": selected.ref, FIELD: bound}
+    return (ExploreChoiceHandler().prepare(effect, context),
+            remaining)
+
+
 def materialize_explore_source_types(host, item, effect):
     """Reuse the canonical ability current/LKI snapshot without new saved data."""
     if item is None or effect.get('op') != 'explore' or item.kind not in {'activated_ability', 'triggered_ability'}:
@@ -139,6 +176,8 @@ def commit_explore_completion(host, intent):
 
 
 __all__ = [
+    "ExploreSubject",
+    "prepare_batch_explore",
     "capture_explore_source_departure",
     "explore_source_controller",
     "materialize_explore_source_types",

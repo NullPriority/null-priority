@@ -19,6 +19,25 @@ from quorune.util import stable_json
 
 
 class ObjectReferenceResolutionTests(unittest.TestCase):
+    def test_stack_arrival_requires_exact_versioned_permanent_successor(self):
+        from quorune.event_motion_projection import PublicSpellPosition, PublicZonePosition, attach_stack_arrivals
+
+        event = SimpleNamespace(event_id=9, code="stack.resolve", revision=2, actor="A", details={"stack": "s"})
+        spell = PublicSpellPosition("internal", "public", "A", 4)
+        for version, expected in ((None, 4), (1, 5)):
+            state = SimpleNamespace(events=[event], revision=2, permanent_entry_identity_version=version)
+            for counter in (4, 5, 6, 7):
+                for copied in (False, True):
+                    with self.subTest(version=version, counter=counter, copied=copied):
+                        motion = {"kind": "stack", "ref": "s"}
+                        row = {"id": 9, "c": event.code, "pub": True, "motion": motion}
+                        current = {"internal": PublicZonePosition("public", "B", "battlefield", counter)}
+                        attach_stack_arrivals(state, [row], {"s": spell._replace(copied=copied)}, current)
+                        if counter == expected and not copied:
+                            self.assertEqual({"ref": "public", "seat": "B", "zone": "bf"}, motion["arrival"])
+                        else:
+                            self.assertNotIn("arrival", motion)
+
     def host(self, *cards, names=None):
         from quorune.engine import CommanderEngine
 
@@ -280,12 +299,22 @@ class ObjectIdentityAndTokenLifecycleTests(unittest.TestCase):
         self.assertNotIn("until_end_of_turn", card.annotations)
 
     def test_permanent_spell_keeps_its_logical_incarnation(self):
+        # Keep this registered selector for historical records.
+        self.check_permanent_spell_entry(legacy=True)
+
+    def test_resolving_permanent_rejects_the_spell_incarnation(self):
+        self.check_permanent_spell_entry(legacy=False)
+
+    def check_permanent_spell_entry(self, *, legacy):
         engine = self.make_engine(4017)
+        if legacy:
+            engine.state.permanent_entry_identity_version = None
         card = self.card(engine, "A", "Sol Ring")
         engine._remove_from_zone(card)
         engine._reset_zone_change(card, "stack")
         card.zone = "stack"
         stack_incarnation = card.logical_object_id
+        spell_counter = card.zone_change_counter
         stack_timestamp = card.zone_timestamp
 
         engine.move_card(
@@ -295,10 +324,28 @@ class ObjectIdentityAndTokenLifecycleTests(unittest.TestCase):
             log=False,
         )
 
-        self.assertEqual(
-            stack_incarnation,
-            card.logical_object_id,
-        )
+        if legacy:
+            self.assertEqual(stack_incarnation, card.logical_object_id)
+            self.assertEqual(spell_counter, card.zone_change_counter)
+        else:
+            self.assertNotEqual(stack_incarnation, card.logical_object_id)
+            self.assertEqual(spell_counter + 1, card.zone_change_counter)
+            # The physical ref and zone match. Only the incarnation is stale.
+            before = len(engine.state.events)
+            result = engine.apply_effect({
+                "op": "move_if_in_zone",
+                "card": card.ref,
+                "from": "battlefield",
+                "destination": "graveyard",
+                "expected_zone_change_counter": spell_counter,
+                "reason": "stale spell reference",
+            }, actor="A")
+            self.assertIsNone(result)
+            self.assertEqual("battlefield", engine.state.cards[card.object_id].zone)
+            self.assertTrue(any(
+                event.code == "effect.linked_object_missing" and event.details.get("reason") == "object_identity_changed" and event.details.get("object") == card.ref
+                for event in engine.state.events[before:]
+            ))
         self.assertGreater(card.zone_timestamp, stack_timestamp)
 
         card.counters["test"] = 1

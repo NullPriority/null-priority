@@ -355,7 +355,7 @@ class LoyaltyAbilityRuleTests(unittest.TestCase):
             side_effect=current_trusted,
         ):
             self.assertEqual(
-                ("unresolved", "unresolved_loyalty_cost_modification"),
+                ("payable", None),
                 engine._ability_availability("A", daretti, ability),
             )
             source.phased_out = True
@@ -365,39 +365,30 @@ class LoyaltyAbilityRuleTests(unittest.TestCase):
             )
             source.phased_out = False
             self.assertEqual(
-                ("unresolved", "unresolved_loyalty_cost_modification"),
+                ("payable", None),
                 engine._ability_availability("A", daretti, ability),
             )
+            from quorune.rules.activation.cost_modifiers import loyalty_quote
+            with mock.patch("quorune.semantic_runtime.casting_activation_metadata.active_loyalty_cost_modifiers",
+                            return_value=()):
+                self.assertEqual(
+                    ("unresolved", "unresolved_loyalty_cost_modification"),
+                    engine._ability_availability("A", daretti, ability),
+                )
+            self.assertEqual(ability.loyalty_delta + 1, loyalty_quote(engine, "A", daretti, ability).delta)
+            source.phased_out = True
+            self.assertEqual(ability.loyalty_delta, loyalty_quote(engine, "A", daretti, ability).delta)
+            source.phased_out = False
             hints = engine._priority_action_hints("A")
-            self.assertFalse(
-                any(
-                    hint.get("s") == daretti.ref
-                    for hint in hints["abilities"]
-                )
-            )
-            self.assertTrue(
-                any(
-                    hint.get("s") == daretti.ref
-                    and hint.get("reason")
-                    == "unresolved_loyalty_cost_modification"
-                    for hint in hints["diagnostic"][
-                        "unresolved_cost_semantics"
-                    ]
-                )
-            )
+            self.assertTrue(any(hint.get("s") == daretti.ref for hint in hints["abilities"]))
 
-    def test_multiple_loyalty_costs_fail_closed_until_combined(self):
+    def test_multiple_loyalty_costs_combine_before_payment(self):
         ability = parse_activated_abilities(
             card_name="Combined Loyalty Relic",
             oracle_text="+1, −2: Draw a card.",
         )[0]
-
-        self.assertIsNone(ability.loyalty_delta)
-        self.assertFalse(ability.compiled_cost)
-        self.assertIn(
-            "multiple loyalty-symbol costs require combined-cost semantics",
-            ability.uncompiled_costs,
-        )
+        self.assertEqual(-1, ability.loyalty_delta)
+        self.assertTrue(ability.compiled_cost)
 
 
 if __name__ == "__main__":

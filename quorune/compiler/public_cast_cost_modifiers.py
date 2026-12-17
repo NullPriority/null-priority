@@ -5,8 +5,8 @@ from __future__ import annotations
 from . import regex_working_set as re
 
 from ..cast_cost_modifiers import (
-    ADVENTURE_PERMANENT_SPELL,
-    ADVENTURE_PERMANENT_TYPES,
+    QUALIFIED_PERMANENT_TYPES,
+    PermanentSpellQualification,
     CastCostAffectedController,
     CastCostModifierError,
     CastCostOrdinal,
@@ -449,13 +449,17 @@ def public_cast_cost_modifier_v2_template(
             mana_adjustment=(("GENERIC", -1),),
             multiplier=CastReductionMetric(kind=CastReductionMetricKind.CONTROLLER_EXPERIENCE, schema_version=7).to_dict(),
         )
-    if normalized.casefold() == "permanent spells you cast that have an adventure cost {1} less to cast.":
+    for qualification in PermanentSpellQualification:
+        if normalized.casefold() != (
+            f"permanent spells you cast that have an {qualification.noun} cost {{1}} less to cast."
+        ):
+            continue
         return _build_v2_cost_modifier(
             affected_controller=CastCostAffectedController.SOURCE_CONTROLLER,
-            predicates_any=(ObjectQuerySpec(types_any=ADVENTURE_PERMANENT_TYPES),),
+            predicates_any=(ObjectQuerySpec(types_any=QUALIFIED_PERMANENT_TYPES),),
             mana_adjustment=(("GENERIC", -1),),
-            schema_version=3,
-            spell_qualification=ADVENTURE_PERMANENT_SPELL,
+            schema_version=qualification.version,
+            spell_qualification=qualification.wire,
         )
     power = re.fullmatch(r'(?P<subject>.+?) costs? \{X\} less to cast, where X is (?P<metric>.+?)\.?', normalized, re.I)
     if power is not None:

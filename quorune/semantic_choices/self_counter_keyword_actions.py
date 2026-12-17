@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from ..object_query import ObjectQueryResult
+from ..permanent_designations import PermanentDesignationError, monstrosity_x
 from ..replacement.immutable import FrozenMap
 from ..zone_trigger_events import ZoneTransitionKind
 from ..semantic_runtime import (
@@ -226,13 +227,10 @@ class FixedSelfCounterKeywordActionHandler:
                 ),
             )
         if action == "monstrosity":
-            monstrous_value = source.monstrous_value
-            if monstrous_value is not None and (
-                type(monstrous_value) is not int or monstrous_value < 0
-            ):
-                raise SemanticChoiceError(
-                    "The source permanent's monstrous designation is malformed"
-                )
+            try:
+                monstrous_value = monstrosity_x(source)
+            except PermanentDesignationError as exc:
+                raise SemanticChoiceError(str(exc)) from exc
             if monstrous_value is not None:
                 return SemanticChoicePreparation(
                     request=None,

@@ -1,6 +1,7 @@
 """Collect resolved defender payments alongside ordinary declaration costs."""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from _quorune_rules_native import native_player_only_attack_tax
 
 from ..continuous_effect_model import Layer
@@ -84,23 +85,64 @@ def offered_attack_declaration_costs(host, payer, costs):
     return rows
 
 
+def _declaration_payment_order(response: Mapping, *, mana: bool, life: int) -> tuple[str, ...]:
+    """Order the two represented resource totals, preserving old receipts by default."""
+    due = tuple(kind for kind, required in (("mana", mana), ("life", life)) if required)
+    raw = response.get("declaration_payment_order", due)
+    if (not isinstance(raw, (list, tuple)) or len(raw) != len(due)
+            or any(type(kind) is not str for kind in raw) or set(raw) != set(due)):
+        raise GameRuleError("Order each required declaration payment exactly once")
+    return tuple(raw)
+
+
+@dataclass(frozen=True, slots=True)
+class LockedDeclarationPayment:
+    payer: str
+    mana: tuple[tuple[str, int], ...]
+    selected: tuple[DeclarationCost, ...]
+    life: int
+    methods: tuple[tuple[str, str], ...]
+
+    @classmethod
+    def capture(cls, payer, costs, declaration, response):
+        requirements, selected, life, methods = lock_declaration_payment(
+            costs, declaration, payer=payer, phyrexian_payments=response.get("phyrexian_payments"))
+        return cls(payer, tuple(requirements.items()), selected, life, tuple(methods.items()))
+
+
 def pay_attack_declaration_costs(host, *, payer, costs, declaration, response):
-    """Commit the whole locked declaration using the existing mana and life owners."""
-    requirements, selected, life, methods = lock_declaration_payment(costs, declaration, payer=payer,
-        phyrexian_payments=response.get('phyrexian_payments'))
+    plan = LockedDeclarationPayment.capture(payer, costs, declaration, response)
+    return pay_locked_declaration(host, plan, response)
+
+
+def pay_locked_declaration(host, plan: LockedDeclarationPayment, response):
+    """Commit one locked payment after all members of the side have locked."""
+    requirements, selected = dict(plan.mana), plan.selected
+    payer, life, methods = plan.payer, plan.life, dict(plan.methods)
+    order = _declaration_payment_order(response, mana=any(requirements.values()), life=life)
     spent = normalize_mana_bundle(None)
     activations = ()
     try:
         if life:
             prepare_life_payment(host, payer, life)
-        if sum(requirements.values()):
-            payment = host._pay_for_cost(payer, requirements, response, spend_context='combat_declaration')
+        if "mana" in order:
+            # Funding must finish before either debit, including exact pool payments.
+            from ..cost_payments import pay_for_cost
+
+            def debit_life() -> None:
+                pay_life_cost(host, payer, life)
+
+            payment = pay_for_cost(
+                host, payer, requirements, response, spend_context="combat_declaration",
+                before_spend=debit_life if order[0] == "life" else None,
+            )
             spent, activations = payment.spent, payment.activations
-        if life:
+        if life and order[-1] == "life":
             pay_life_cost(host, payer, life)
     except LifeStateError as exc:
         raise GameRuleError(str(exc)) from exc
     return {
+        **({"declaration_payment_order": list(order)} if "declaration_payment_order" in response else {}),
         'costs': [cost.cost_id for cost in selected],
         'requirements': {key: value for key, value in requirements.items() if value},
         'payment': {key: value for key, value in spent.items() if value},
