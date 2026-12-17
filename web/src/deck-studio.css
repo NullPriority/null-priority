@@ -34,7 +34,7 @@
 .deck-artwork-page .art-upload fieldset label:has(input[type=checkbox]) { justify-content: start; text-transform: none; letter-spacing: 0; font-size: .9rem; }
 .deck-artwork-page .art-upload-row button { background: var(--panel); border: 1px solid var(--line); color: inherit; }
 @media (min-width: 1050px) {
-  .deck-artwork-page .artwork-rail-workbench:has(.studio-design) { grid-template-columns: clamp(22rem,30%,30rem) minmax(0,1fr); }
+  .deck-artwork-page .artwork-rail-workbench:has(.studio-design) { grid-template-columns: clamp(23rem,34%,62rem) minmax(0,1fr); }
   .deck-workspace .deck-workspace-header > :not(.deck-properties,.workspace-actions) { grid-column: 1/-1; }
   .deck-workspace .deck-workspace-header .workspace-actions { justify-content: flex-end; }
 }
@@ -146,4 +146,39 @@
 @media (max-width: 48rem) {
   .deck-artwork-page .studio-actions button { min-height: 44px; }
   .studio-scope { width: 100%; }
+}
+
+/* Keep editing controls in reach while browsing a large deck. */
+.studio-design { container: design / inline-size; }
+.studio-design .artwork-template-lab { display: grid; gap: .65rem; grid-template-columns: minmax(0,1fr); }
+.studio-design .artwork-template-lab > .artwork-recipe-gallery { order: 2; }
+.studio-design .artwork-recipe-overview { order: 1; }
+.studio-design .artwork-remix-controls button { display: inline-flex; gap: .5rem; align-items: center; justify-content: center; }
+.studio-design .artwork-ingredient-pickers { grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); }
+.studio-design .artwork-ingredient-pickers > div { min-width: 0; }
+.studio-design .artwork-ingredient-pickers small { font-size: .78rem; }
+.studio-design .artwork-creative-distance, .studio-design .artwork-lettering-slider { margin: 0; }
+@container design (min-width: 32rem) {
+  .studio-design .artwork-template-lab { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .studio-design .artwork-template-lab > :not(.artwork-creative-distance,.artwork-lettering-slider) { grid-column: 1/-1; }
+  .studio-design .artwork-template-lab .artwork-template-finder-fields { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .studio-design .artwork-template-finder-fields label:last-child { grid-column: auto; }
+}
+@media (min-width: 1050px) {
+  .deck-artwork-page .studio-design { max-height: max(36rem,calc(100dvh - 11rem)); overflow: auto; scrollbar-gutter: stable; }
+  .deck-artwork-page .workbench-card-rail { max-height: max(26rem,calc(100dvh - 26rem)); }
+}
+
+.recipe-source { display: flex; align-items: center; flex-wrap: wrap; gap: .85rem; }
+.recipe-source-fields { flex: 1 1 17rem; min-width: 0; }
+.recipe-sample { width: clamp(5.4rem, 17%, 8.5rem); }
+.recipe-sample button.quiet-button { display: block; min-height: 0; width: 100%; padding: 0; cursor: zoom-in; border-radius: .5rem; overflow: hidden; }
+.recipe-sample img { display: block; width: 100%; aspect-ratio: 63 / 88; object-fit: contain; }
+.recipe-sample dialog { width: min(90vw, 52vh); border: 1px solid var(--line); background: #101e24; padding: .8rem; border-radius: .8rem; }
+.recipe-sample dialog::backdrop { background: #040c10cc; }
+.recipe-sample dialog button { width: 100%; margin-top: .65rem; }
+@container design (width < 28rem) {
+  .recipe-source { align-items: start; }
+  .recipe-source-fields { flex-basis: 11rem; }
+  .studio-design .recipe-source .artwork-template-finder-fields { grid-template-columns: minmax(0,1fr); }
 }

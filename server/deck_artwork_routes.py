@@ -1476,7 +1476,10 @@ def _register_storage_routes(router: APIRouter, store: ArtworkStore, owned_deck,
         image = store.image(owned.key, revision, face=(oracle, face), copy_number=copy_number)
         payload = _artwork_image(owned.cards, image, preview=preview, preview_width=488 if preview_width == "488" else 976)
         if include_recipe:
-            payload["recipe_sha256"] = sha256((store.applied_recipe(owned.key, image) or "").encode()).hexdigest()
+            brief = store.applied_recipe(owned.key, image) or ""
+            payload["recipe_sha256"] = sha256(brief.encode()).hexdigest()
+            if brief and preview:
+                payload["recipe_brief"] = brief
         return _private(payload)
 
     @router.get("/storage")

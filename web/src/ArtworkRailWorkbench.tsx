@@ -49,7 +49,7 @@ type Job = {
 };
 type CardWork = { recipe?: ArtworkRecipe; preset?: string; job?: Job; basePrinting?: DeckPrinting };
 type LocalWork = { selected: string; height: number; cards: Record<string, CardWork> };
-type Portrait = ArtworkPixels & { card: ArtworkFace; image_sha256: string; recipe_sha256?: string;
+type Portrait = ArtworkPixels & { card: ArtworkFace; image_sha256: string; recipe_sha256?: string; recipe_brief?: string;
   frame?: ArtworkFrameSpec; crop?: ArtworkCrop };
 type AppliedPreview = { key: string; revision: string; url: string; portrait: Portrait; refreshing: boolean };
 type Correction = { tile: string; oracle: string; face: number; url: string; candidate?: string; revision?: string; text: string };
@@ -281,7 +281,14 @@ export function ArtworkRailWorkbench({
     : sourceJob?.status === "ready" && !sourceJob.applied ? sourceJob.id
     : sourceFace ? sourceFace.oracle + "/" + sourceFace.face : "";
   const index = workspace.printing_recipes;
-  const original = index?.briefs[index.keys[sourceKey]];
+  const appliedKey = sourceFace && sourceFace.oracle + "/" + sourceFace.face;
+  // A locally retained generation ID can outlive the draft that produced this printing.
+  const saved = index?.briefs[index.keys[sourceKey]] ?? (!copy && appliedKey ? index?.briefs[index.keys[appliedKey]] : undefined);
+  const printed = copy ?? sourceFace;
+  const fallbackPath = workspace.generation_available && !saved && revisions && printed
+    ? path + selectedImage(revisions.id, printed.oracle, printed.face, copy?.copy_number) : undefined;
+  const metadata = usePortrait(fallbackPath && fallbackPath + (copy ? "&" : "?") + "include_recipe=true", undefined, undefined, undefined, 488);
+  const original = saved || metadata?.portrait?.recipe_brief;
   const local = focused ? work.cards[focused.key] : undefined;
   const carried = reuse?.key === focused?.key ? reuse : undefined;
   const exact = carried?.brief ?? (focused && !edited.has(focused.key) ? original : undefined);

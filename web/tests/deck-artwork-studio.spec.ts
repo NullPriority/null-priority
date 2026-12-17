@@ -576,7 +576,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
             started_at: index < 2 ? 1700000100 + index : undefined }),
         } as object))],
         printing_recipes: selected === originalRevision ? {
-          briefs: ["Template recipe:\nCreative distance: new-scene"], keys: { [thalia.oracle + "/0"]: 0 },
+          briefs: ["Template recipe:\nIllustration [cel]: Painted cel.\nComposition [procession]: Street.\nCreative distance: new-scene"], keys: { [thalia.oracle + "/0"]: 0 },
         } : undefined,
         selected_revision: selected, revisions: selected ? [{ id: selected, name: "Applied", faces: [{ oracle: appliedOracle, face: 0 }] }] : [],
         publication: { deck_public: false, shared_revision: null },
@@ -637,6 +637,10 @@ test("deck rail keeps independent renders across navigation and applies the revi
   const names = rail.locator(".workbench-card-tile").getByRole("button", { name: /^Select / });
   await expect(names).toHaveText([thalia.name, "Sol Ring", vivi.name, "Counterspell", "Forest", "Swamp"]);
   await expect(studio.getByText("Using the recipe from " + thalia.name, {exact:false})).toBeVisible();
+  await expect(studio.getByRole("combobox", {name:"Illustration ingredient"})).toHaveValue("cel");
+  await expect(studio.getByRole("combobox", {name:"Composition ingredient"})).toHaveValue("procession");
+  await expect(studio.getByRole("slider", {name:"Creative distance"})).toHaveAttribute("aria-valuetext","New scene");
+  await expect(studio.getByRole("button", {name:"Remix recipe"}).locator("svg")).toBeVisible();
   await rail.getByRole("button", {name:"Select Forest"}).click();
   await expect(studio.getByText("Using the recipe from " + thalia.name, {exact:false})).toBeVisible();
   await expect(studio.getByRole("button", {name:"Test recipe"})).toBeEnabled();
@@ -654,6 +658,13 @@ test("deck rail keeps independent renders across navigation and applies the revi
   const cardSize = rail.getByRole("slider", { name: "Card size" });
   await cardSize.fill("275");
   await expect(rail.locator(".workbench-card-image").first()).toHaveCSS("height", "275px");
+  await pick.selectOption({ label: "Prismatic Ink Wash" });
+  await expect(studio.getByLabel("Frame ingredient", {exact:true})).toHaveValue("optical-spell-diagram-frame");
+  await studio.getByLabel("Illustration ingredient", {exact:true}).selectOption("ink-and-ember");
+  await expect(studio.getByLabel("Illustration ingredient", {exact:true})).toHaveValue("ink-and-ember");
+  await studio.getByRole("button", {name:"Restore printing recipe"}).click();
+  await expect(studio.getByLabel("Illustration ingredient", {exact:true})).toHaveValue("cel");
+  await expect(studio.getByLabel("Composition ingredient", {exact:true})).toHaveValue("procession");
   await pick.selectOption({ label: "Prismatic Ink Wash" });
   await studio.getByRole("slider", { name: "Creative distance" }).press("Home");
   await rail.getByRole("button", { name: "Generate " + thalia.name }).click();

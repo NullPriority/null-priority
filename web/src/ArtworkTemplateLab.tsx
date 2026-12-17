@@ -73,8 +73,15 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
   const [hover, setHover] = useState<string>();
   const previewFor = useTemplatePreviews();
   const { presets, rows } = useArtworkGalleryCatalog();
-  const basePreset = findArtworkPreset(presetName ?? loadedRecipe);
+  // Older saved recipes retain ingredient IDs but no explicit template ID.
+  // Infer a source only when several template-specific IDs agree.
+  const ids = [...Object.values(recipe.choices), ...artworkEffects(recipe).map(item => item.id)];
+  const matches = presets.filter(item => ids.filter(id => id?.startsWith(item.id + "-")).length >= 2);
+  const explicit = findArtworkPreset(presetName ?? loadedRecipe);
+  const basePreset = explicit ?? (matches.length === 1 ? matches[0] : undefined);
+  const zoom = useRef<HTMLDialogElement>(null);
   const selected = presets.find(preset => preset.id === basePreset?.id);
+  const sample = selected && previewFor(selected.id, rows.get(selected.id)?.published);
   const [focus, setFocus] = useState<RecipeFocus>("character");
   const [pinned, setPinned] = useState<Set<ArtworkTemplateGroup>>(new Set());
   const extras = new Map((recipe.ingredients ?? []).map(item => [item.id, item]));
@@ -144,8 +151,20 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
   }
 
   return <section className="artwork-template-lab" aria-label="Template library" tabIndex={-1} ref={sectionRef}>
+    <div className="recipe-source">
+    {selected && sample?.url && <div className="recipe-sample">
+      <button type="button" className="quiet-button" aria-label={"Enlarge " + selected.name + " sample"}
+        onClick={() => zoom.current?.showModal()}>
+        <img src={sample.url} onError={sample.onError} alt={selected.name + " template sample"} />
+      </button>
+      <dialog ref={zoom} aria-label={selected.name + " template preview"}>
+        <img src={sample.url} alt={selected.card} />
+        <button type="button" onClick={() => zoom.current?.close()}>Close preview</button>
+      </dialog>
+    </div>}
+    <div className="recipe-source-fields">
     <div className="artwork-library-heading">
-      <h3>Template library</h3>
+      <h3>{selected ? (explicit ? "Template" : "Based on") + " · " + selected.name : "Template library"}</h3>
       <button type="button" className="quiet-button" disabled={disabled} aria-haspopup="dialog"
         onClick={() => { setChoosing(true); chooser.current?.showModal(); }}>Browse gallery</button>
       {createPortal(<dialog ref={chooser} className="studio-gallery-picker" aria-label="Choose a card template" onClose={e => { if (e.target === e.currentTarget) setChoosing(false); }}>
@@ -156,7 +175,7 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
           chooser.current?.close();
         }} />}
       </dialog>, document.body)}
-      <span>{selectableArtworkRecipes.length} presets</span>
+      {!selected && <span>{selectableArtworkRecipes.length} presets</span>}
     </div>
     <fieldset className="artwork-recipe-finder" disabled={disabled}>
       <legend>Find a starting template</legend>
@@ -175,7 +194,7 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
         </select></label>
         <label>Recipe preset<select value={selected && matchingPresets.some(item => item.id === selected.id) ? selected.id : ""}
           disabled={!matchingPresets.length} onChange={event => loadPreset(event.currentTarget.value)}>
-          <option value="">{matchingPresets.length ? "Choose a recipe" : "No matching recipes"}</option>
+          <option value="">{!selected && directions.length ? "Custom recipe" : matchingPresets.length ? "Choose a recipe" : "No matching recipes"}</option>
           {recipeFamilies.map(collection => {
             const matches = matchingPresets.filter(item => item.family === collection);
             return matches.length ? <optgroup key={collection} label={collection}>
@@ -186,6 +205,7 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
       </div>
       {recipeSearch && <p role="status">{matchingPresets.length} matching {matchingPresets.length === 1 ? "recipe" : "recipes"}</p>}
     </fieldset>
+    </div></div>
     <div ref={previewShelf} className="artwork-recipe-gallery" data-all={family === "all" || undefined}
       aria-label={(family === "all" ? "All templates" : family) + " card previews"} tabIndex={0}
       onScrollCapture={() => {
@@ -240,10 +260,9 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
     <ArtworkLetteringSlider value={recipe.letteringIntegration} disabled={disabled}
       onChange={letteringIntegration => onChange({...recipe, letteringIntegration})} />
     {hover && createPortal(<img className="artwork-template-hover" ref={popup} src={hover} alt="" aria-hidden="true" />, document.body)}
-    <details className="artwork-ingredient-editor" open={compact ? undefined : true}>
-      <summary>Adjust recipe</summary>
+    <section className="artwork-ingredient-editor" aria-label="Adjust recipe">
       <fieldset disabled={disabled} className="artwork-prompt-combine">
-        <legend>Build a recipe</legend>
+        <legend>Adjust recipe</legend>
       <div className="artwork-remix-controls">
         <label>Recipe focus<select value={focus} onChange={event => setFocus(event.currentTarget.value as RecipeFocus)}>
           <option value="character">Character</option><option value="landscape">Landscape</option>
@@ -252,7 +271,10 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
         <button type="button" className="secondary-button" onClick={() => {
           onChange(generateArtworkRecipe(recipe, focus, pinned));
           setLoadedRecipe("");
-        }}>Remix recipe</button>
+        }}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="currentColor">
+          <rect x="1.5" y="1.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" strokeWidth="1.5"/>
+          {[5.5,14.5].flatMap(x => [5.5,14.5].map(y => <circle key={x+"-"+y} cx={x} cy={y} r="1.4"/>))}
+          <circle cx="10" cy="10" r="1.4"/></svg>Remix recipe</button>
       </div>
       <div className="artwork-ingredient-pickers">
         {artworkTemplateGroups.filter(([group]) => group !== "overlap").map(([group, label]) => {
@@ -372,6 +394,6 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
         }}>Clear recipe</button>
       </div>
       </fieldset>
-    </details>
+    </section>
   </section>;
 }
