@@ -1590,7 +1590,10 @@ def register_deck_artwork_routes(
             workspace["full_card_editing_available"] and workspace["full_card_generation_available"]
         )
         workspace["style_analysis_available"] = workspace["generation_available"] and callable(getattr(provider, "analyze_artwork_style", None))
-        if not data["revisions"] and (prior := previous_artwork(runtime.store, owned.key)):
+        # Recovery joins the library and its sibling artwork database. An
+        # independent studio store must never read another store's revisions.
+        if (not data["revisions"] and storage.resolve() == runtime.store.path.with_name("deck-artwork.sqlite3").resolve()
+                and (prior := previous_artwork(runtime.store, owned.key))):
             workspace["previous_selection"] = prior.selected
         return _private(workspace)
 
@@ -1600,6 +1603,8 @@ def register_deck_artwork_routes(
         runtime: ArtworkRuntime = Depends(_runtime),
     ) -> JSONResponse:
         owned.check_revision(body)
+        if storage.resolve() != runtime.store.path.with_name("deck-artwork.sqlite3").resolve():
+            raise ArtworkConflict("Recovery requires the saved deck’s artwork store.")
         prior = await run_in_threadpool(previous_artwork, runtime.store, owned.key)
         if not prior or prior.selected != body.previous_selection:
             raise ArtworkConflict("The previous selection is unavailable. Reopen the artwork studio.")

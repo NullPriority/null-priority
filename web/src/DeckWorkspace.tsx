@@ -321,6 +321,9 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
         deck_revision: selection.deck_revision, artwork_revision: selection.artwork_revision,
       } } : {}),
     });
+    // Visibility can change without a new revision ID. Refresh publication
+    // metadata on the next visit while retaining immutable image previews.
+    artSession.invalidate(deck.id);
     const committedPrimer = { ...primer, markdown: primer.markdown.trimEnd() };
     const savedMessage = deck.draft ? "Saved draft · revision " + deck.draft.revision : "Saved deck";
     const message = artwork_carry ? savedMessage + " · " + carryResult(artwork_carry) : savedMessage;

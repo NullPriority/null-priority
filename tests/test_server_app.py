@@ -3266,6 +3266,8 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(before, stored_decks())
 
         hidden = save(auth, {**body, "previous_id": current_id, "public": False})
+        # The peer opened this public deck once before its owner hid it.
+        current = {**current, "viewer_count": 1, "like_count": 0, "follower_count": 0}
         self.assertEqual({**current, "public": False}, hidden)
         self.assertEqual(404, self.client.get(public_url, headers=peer_auth).status_code)
         self.assertEqual(expected_pair, compare(current_id, auth).json())

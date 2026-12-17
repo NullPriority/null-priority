@@ -2480,6 +2480,7 @@ test("@browser-rules @T17 @T29 queues only confirmed contact and yields to cance
 });
 
 test("@browser-rules @T17 shows walker and battle damage and caps explicitly enabled flights", async ({ page }) => {
+  await page.clock.install();
   const contactEnabled = process.env.VITE_TABLETOP_CONTACT_ENABLED !== "0";
   const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
   const attackers = Array.from({ length: 4 }, (_, index) => ({
@@ -2494,6 +2495,9 @@ test("@browser-rules @T17 shows walker and battle damage and caps explicitly ena
   const canvas = page.getByTestId("meridian-field").locator("canvas");
   await expect(canvas).toHaveAttribute("data-texture-ready", "6");
   await expect(page.getByTestId("meridian-combat-cues")).toHaveCount(1);
+  // Measure the cap on a fresh batch. Software rendering can otherwise
+  // spend the entire late-contact budget before React commits the frame.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5_000));
   await page.evaluate(expected => {
     const witness = window as unknown as { contactBatch?: Array<[string, string, string]> };
     const observer = new MutationObserver(() => {
@@ -2513,10 +2517,14 @@ test("@browser-rules @T17 shows walker and battle damage and caps explicitly ena
     })),
   } }]);
   await fixture.publish(cuePriority("contact"), "active", [], attackers, [walker, battle]);
-  await expect.poll(() => page.evaluate(() => (window as unknown as { contactBatch?: unknown }).contactBatch))
+  await expect.poll(async () => {
+    await page.clock.runFor(16);
+    return page.evaluate(() => (window as unknown as { contactBatch?: unknown }).contactBatch);
+  })
     .toEqual(contactEnabled ? [
       ["flight", "walker", "−1"], ["flight", "battle", "−2"], ["flight", "B", "−3"], ["amount", "B", "−9"],
     ] : [["amount", "walker", "−1"], ["amount", "battle", "−2"], ["amount", "B", "−12"]]);
+  await page.clock.resume();
   const field = page.getByTestId("meridian-field");
   await expect(field).toHaveAttribute("data-field-renderer", "dom");
   await expect(page.getByTestId("meridian-combat-cues").locator("[data-combat-cue]")).toHaveCount(0);

@@ -957,12 +957,13 @@ test("@browser-lifecycle reviews and saves a complete portrait artwork card", as
   await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
   await workspace.getByLabel("Deck name", { exact: true }).fill("Different saved deck revision");
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(workspace.getByText("Saved draft · revision 2", { exact: true })).toBeVisible();
+  await expect(workspace.getByText("Saved draft · revision 2 · 1 face carried forward.", { exact: true })).toBeVisible();
   await expect(artwork).toHaveCount(0);
   await workspace.getByRole("link", { name: "Artwork", exact: true }).click();
   await artwork.getByRole("button", { name: "Edit & publish", exact: true }).click();
   await expect(artwork.getByText("No candidates for this face.", { exact: true })).toBeVisible();
-  await expect(artwork.getByRole("button", { name: "Preview selected artwork", exact: true })).toHaveCount(0);
+  await artwork.getByRole("button", { name: "Preview selected artwork", exact: true }).click();
+  await expect(frame.getByTestId("artwork-card-rules")).toContainText("Whenever Krenko");
 });
 
 test("@browser-lifecycle previews Codex advice and saves the generated Markdown primer", async ({ page, context }) => {
