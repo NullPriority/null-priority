@@ -987,6 +987,7 @@ fn paid_mana_value<'py>(item: &Value<'py>) -> PyResult<Value<'py>> {
 }
 
 fn paid_revealed_amount<'py>(
+    host: &Value<'py>,
     item: &Value<'py>,
     characteristic: &Value<'py>,
 ) -> PyResult<Value<'py>> {
@@ -1003,6 +1004,13 @@ fn paid_revealed_amount<'py>(
             "Paid reveal characteristics require the committed spell or its copy",
         ));
     }
+    let paid = call(
+        item.py(),
+        "quorune.rules.casting.reveal_costs",
+        "current_paid_reveal",
+        (host, &paid),
+        None,
+    )?;
     paid.getattr(characteristic.extract::<&str>()?)
 }
 
@@ -1218,7 +1226,9 @@ fn evaluate_amount<'py>(
             None,
         ),
         "paid_sacrifice_mana_value" => call(py, OWNER, "_paid_sacrifice_mana_value", (item,), None),
-        "paid_revealed_creature_characteristic" => paid_revealed_amount(item, &characteristic),
+        "paid_revealed_creature_characteristic" => {
+            paid_revealed_amount(host, item, &characteristic)
+        }
         "reflexive_paid_creature_stat" => reflexive_power(item, spec),
         "committed_cast_spell_mana_value" => event_facts.get_item("mana_value"),
         "cast_mana_color_count" => call(
@@ -1350,7 +1360,7 @@ fn resolve_amount<'py>(
             py,
             "quorune.rules.activation.paid_mana_value_damage",
             "resolve_paid_damage_mana_value",
-            (item,),
+            (item, spec.getattr("offset")?),
             None,
         )?;
         return call(py, "operator", "add", (paid, spec.getattr("offset")?), None);

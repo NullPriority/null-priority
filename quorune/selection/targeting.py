@@ -1330,6 +1330,12 @@ class TargetSelectionOwnerMixin:
         program = self.semantics.get(item.semantic_key)
         target_schema = self._stack_target_schema(item, program)
         legality_controller = seat
+        from ..attached_defender import is_attacker_choice
+
+        if continuation_payload.get("trigger_creation") and is_attacker_choice(program):
+            if seat != item.context.get("player"):
+                raise GameRuleError("Only the declaring player chooses this target")
+            legality_controller = item.controller
         if continuation_payload.get("trigger_creation") and target_schema and ENTRY_EXCHANGE_TARGET_FIELD in target_schema:
             from ..rules.entry_control_exchange import entry_exchange_target_chooser
             if seat != entry_exchange_target_chooser(target_schema):
@@ -1555,6 +1561,17 @@ class TargetSelectionOwnerMixin:
         valid_count -= self._invalidate_changed_target_pair(item, plan, grouped, current_groups, updated)
         item.targets = updated
         item.context["target_groups_current"] = current_groups
+        if "target_0" in current_groups and program and program.effects:
+            last = program.effects[-1]
+            if last.get("op") == "apply_if_public_condition" and last.get("schema_version") == 10:
+                from ..kicked_target_model import PREFIX_MANA
+                if last["effects"][0].get("amount") == PREFIX_MANA:
+                    refs = current_groups["target_0"]
+                    ref = refs[0] if refs else None
+                    mana = self._target_snapshot(ref)["mana_value"] if ref else 0
+                    if mana < 0 or int(mana) != mana:
+                        raise ValueError("Invalid revalidated mana value")
+                    item.context["kicked_prefix_mana_value"] = int(mana)
         item.context["targets_revalidated"] = True
         if selected_count and valid_count == 0:
             from ..rules.mutate_resolution import mutating_spell_spec

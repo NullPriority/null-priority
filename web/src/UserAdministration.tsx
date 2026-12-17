@@ -2,6 +2,9 @@ import { lazy, Suspense, type ReactNode, useCallback, useEffect, useRef, useStat
 import { request, type Guest } from "./api";
 import { type AdministrationSection } from "./lobbyRoutes";
 import "./userAdministration.css";
+import "./admin-workflow.css";
+import type { PlayerView } from "./AdminPlayers";
+import { AdminPlayerStats } from "./AdminPlayerStats";
 
 type Permission = { key: string; label: string; match_scope: boolean };
 type Role = { role_id: string; name: string; permissions: string[] };
@@ -15,6 +18,7 @@ type Notice = { kind: "success" | "error"; text: string };
 type AccountAction = "revoke-sessions" | "delete";
 
 const ArtworkTemplateManagement = lazy(() => import("./ArtworkTemplateManagement"));
+const AdminAnalytics = lazy(() => import("./AdminAnalytics"));
 const AdminDashboard = lazy(() => import("./AdminDashboard"));
 const GamePerformancePanel = lazy(() => import("./GamePerformance"));
 const artworkControl = "artwork.manage_templates";
@@ -25,8 +29,38 @@ const matchControls = ["match.pause", "match.resume", "match.abandon"];
 const accountControls = ["account.read", "account.credentials", "account.delete", "admin.manage_roles"];
 const sectionLabels: Record<AdministrationSection, string> = {
   accounts: "Accounts", roles: "Roles", permissions: "Permissions", matches: "Matches", artwork: "Artwork templates",
-  performance: "Game performance", dashboard: "Dashboard", tokens: "Token usage",
+  performance: "Game performance", dashboard: "Dashboard", analytics: "Analytics", tokens: "Token usage",
 };
+
+const destinations: { name: string; pages: AdministrationSection[] }[] = [
+  { name: "Overview", pages: ["dashboard", "analytics", "tokens"] },
+  { name: "People", pages: ["accounts", "roles", "permissions"] },
+  { name: "Games", pages: ["matches", "performance"] },
+  { name: "Artwork", pages: ["artwork"] },
+];
+
+function AdministrationNav({ sections, selected }: { sections: AdministrationSection[]; selected?: AdministrationSection }) {
+  const available = destinations.map(group => ({
+    name: group.name,
+    pages: group.pages.filter(page => sections.includes(page)),
+  })).filter(group => group.pages.length > 0);
+  const active = available.find(group => selected && group.pages.includes(selected));
+  return <>
+    <nav className="admin-nav admin-categories" aria-label="Administration">
+      {available.map(group => {
+        const only = group.pages.length === 1;
+        return <a key={group.name} href={"#/admin/" + group.pages[0]}
+          aria-current={active === group ? (only ? "page" : "location") : undefined}>
+          {only ? sectionLabels[group.pages[0]] : group.name}
+        </a>;
+      })}
+    </nav>
+    {active && active.pages.length > 1 && <nav className="admin-nav admin-context" aria-label={active.name}>
+      {active.pages.map(item => <a key={item} href={"#/admin/" + item}
+        aria-current={selected === item ? "page" : undefined}>{sectionLabels[item]}</a>)}
+    </nav>}
+  </>;
+}
 
 function send<T>(path: string, method: string, body?: unknown) {
   return request<T>(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -68,13 +102,13 @@ export function useAdministrationAccess(guestId: string) {
   return { access: result?.guestId === guestId ? result.access : undefined, refresh };
 }
 
-export function AdministrationPage({ guest, access, section, refreshAccess }: {
-  guest: Guest; access: Access | null | undefined; section?: AdministrationSection; refreshAccess: () => void;
+export function AdministrationPage({ guest, access, section, profile, refreshAccess }: {
+  guest: Guest; access: Access | null | undefined; section?: AdministrationSection; profile?: string; refreshAccess: () => void;
 }) {
   const sections: AdministrationSection[] = [];
   if (hasAdministrationAccess(access)) {
     const can = (key: string) => access.permissions.includes(key);
-    if (can("admin.manage_roles") && can("account.read")) sections.push("dashboard", "tokens");
+    if (can("admin.manage_roles") && can("account.read")) sections.push("dashboard", "analytics", "tokens");
     if (accountControls.some(can)) sections.push("accounts");
     if (can("admin.manage_roles")) sections.push("roles", "permissions");
     if (access.has_match_roles || matchControls.some(can)) sections.push("matches");
@@ -83,6 +117,7 @@ export function AdministrationPage({ guest, access, section, refreshAccess }: {
   }
   const selected = section ?? sections[0];
   const heading = useRef<HTMLHeadingElement>(null);
+  const playerView = useRef<PlayerView | undefined>(undefined);
   const [visitedAccounts, setVisitedAccounts] = useState(false);
   const [roleRevision, setRoleRevision] = useState(0);
 
@@ -109,19 +144,18 @@ export function AdministrationPage({ guest, access, section, refreshAccess }: {
       : !hasAdministrationAccess(access) ? <p className="admin-page-state" role="status">
         You don’t have access to administration.
       </p> : <>
-        <nav className="admin-nav" aria-label="Administration">
-          {sections.map(item => <a key={item} href={"#/admin/" + item}
-            aria-current={selected === item ? "page" : undefined}>{sectionLabels[item]}</a>)}
-        </nav>
+        <AdministrationNav sections={sections} selected={selected} />
         {sections.includes("accounts") && (selected === "accounts" || visitedAccounts) &&
           <div hidden={selected !== "accounts"}>
-            <AccountsPanel guestId={guest.guest_id} access={access} refreshAccess={refreshAccess}
+            <AccountsPanel key={profile ?? "all"} profile={profile} guestId={guest.guest_id} access={access} refreshAccess={refreshAccess}
               active={selected === "accounts"} roleRevision={roleRevision} />
           </div>}
         {selected && !sections.includes(selected) ? <p className="admin-page-state" role="status">
           You don’t have access to {sectionLabels[selected].toLowerCase()}.
-        </p> : selected === "dashboard" || selected === "tokens" ? <Suspense fallback={<p role="status">Loading dashboard…</p>}>
-          <AdminDashboard key={guest.guest_id} tokens={selected === "tokens"} />
+        </p> : selected === "analytics" ? <Suspense fallback={<p role="status">Loading analytics…</p>}>
+          <AdminAnalytics key={guest.guest_id} operator={guest.guest_id} />
+        </Suspense> : selected === "dashboard" || selected === "tokens" ? <Suspense fallback={<p role="status">Loading dashboard…</p>}>
+          <AdminDashboard playerView={playerView} key={guest.guest_id} tokens={selected === "tokens"} />
         </Suspense> : selected === "roles" ? <RolesPanel access={access} refreshAccess={refreshAccess}
           onRoleChange={() => setRoleRevision(revision => revision + 1)} />
           : selected === "permissions" ? <PermissionsPanel />
@@ -182,17 +216,19 @@ function SelectionHint({ title, children }: { title: string; children: ReactNode
   </div>;
 }
 
-function getDirectory(query = "", signal?: AbortSignal) {
-  return request<Directory>(admin + "?query=" + encodeURIComponent(query), { signal, cache: "no-store" });
+function getDirectory(query = "", signal?: AbortSignal, profile?: string) {
+  const params = new URLSearchParams({ query });
+  if (profile) params.set("profile", profile);
+  return request<Directory>(admin + "?" + params, { signal, cache: "no-store" });
 }
 
-function useDirectory(roleRevision = 0) {
+function useDirectory(roleRevision = 0, profile?: string) {
   const [directory, setDirectory] = useState<Directory>();
   const [directoryError, setDirectoryError] = useState("");
   const submittedQuery = useRef("");
   useEffect(() => {
     const controller = new AbortController();
-    void getDirectory(submittedQuery.current, controller.signal).then(value => {
+    void getDirectory(submittedQuery.current, controller.signal, profile).then(value => {
       if (!controller.signal.aborted) {
         setDirectory(value);
         setDirectoryError("");
@@ -201,14 +237,15 @@ function useDirectory(roleRevision = 0) {
       if (!controller.signal.aborted) setDirectoryError(errorText(error));
     });
     return () => controller.abort();
-  }, [roleRevision]);
+  }, [roleRevision, profile]);
   return { directory, setDirectory, directoryError, setDirectoryError, submittedQuery };
 }
 
-function AccountsPanel({ guestId, access, refreshAccess, active, roleRevision }: {
+function AccountsPanel({ guestId, access, refreshAccess, active, roleRevision, profile }: {
+  profile?: string;
   guestId: string; access: Access; refreshAccess: () => void; active: boolean; roleRevision: number;
 }) {
-  const { directory, setDirectory, directoryError, setDirectoryError, submittedQuery } = useDirectory(roleRevision);
+  const { directory, setDirectory, directoryError, setDirectoryError, submittedQuery } = useDirectory(roleRevision, profile);
   const [query, setQuery] = useState("");
   const [account, setAccount] = useState<Account>();
   const [grants, setGrants] = useState<Grant[]>();
@@ -271,6 +308,13 @@ function AccountsPanel({ guestId, access, refreshAccess, active, roleRevision }:
     if (manageRoles) void run(() => refreshGrants(row.guest_id));
   }
 
+  const selectedInitial = useRef(false);
+  useEffect(() => {
+    if (!profile || !active || !directory || selectedInitial.current) return;
+    selectedInitial.current = true;
+    if (directory.accounts.length === 1) selectAccount(directory.accounts[0]);
+  }, [active, profile, directory]);
+
   function changeGrant(roleId: string, matchId: string | null, enabled: boolean) {
     if (!account) return;
     setFeedbackSection("grants");
@@ -302,6 +346,7 @@ function AccountsPanel({ guestId, access, refreshAccess, active, roleRevision }:
     <section className="admin-panel admin-directory" aria-labelledby="account-directory-title">
       <div className="admin-panel-heading">
         <h2 id="account-directory-title">Account directory</h2>
+        {profile && <a href="#/admin/dashboard">← Back to players</a>}
         {directory && <span className="admin-count" role="status">{directory.accounts.length} {directory.accounts.length === 60
           ? "shown" : directory.accounts.length === 1 ? "result" : "results"}</span>}
       </div>
@@ -342,6 +387,7 @@ function AccountsPanel({ guestId, access, refreshAccess, active, roleRevision }:
             {account.bootstrap && <span className="admin-badge admin-badge-protected">Bootstrap administrator</span>}
           </div>
         </header>
+        {active && manageRoles && can("account.read") && <AdminPlayerStats key={account.guest_id} id={account.guest_id} />}
         <div className="admin-change-selection">
           <button type="button" className="secondary-button" disabled={busy} onClick={() => {
             setAccount(undefined);
@@ -390,12 +436,17 @@ function AccountsPanel({ guestId, access, refreshAccess, active, roleRevision }:
             </div>
             {grantScope === "match" && selectedRole?.permissions.some(key => !matchPermission(key)) &&
               <p className="admin-muted">Only this role’s match permissions apply.</p>}
+            {selectedRole && <p className="admin-action-target">
+              <strong>{selectedRole.name}</strong> for <strong>{account.display_name}</strong>
+              {grantScope === "system" ? " · System-wide" : scope ? <> · Match <code>{scope}</code></> : " · Enter a match ID"}
+            </p>}
             <button type="submit" disabled={busy || !selectedRole || grantScope === "match" && !scope}>Grant role</button>
           </form>
           {feedbackSection === "grants" && <Feedback notice={notice} />}
         </section>}
         {(showRevoke || showDelete || account.bootstrap) && <section className="admin-detail-section" aria-labelledby="security-title">
           <h3 id="security-title">Account security</h3>
+          <p className="admin-action-target"><strong>{account.display_name}</strong> · All devices</p>
           {account.bootstrap && <p className="admin-muted">This bootstrap administrator account is protected.</p>}
           {confirmation ? <Confirmation label={confirmation === "delete" ? "Confirm account deletion" : "Confirm session revocation"}
             danger={confirmation === "delete"} busy={busy} onConfirm={() => changeAccount(confirmation)} onCancel={() => {

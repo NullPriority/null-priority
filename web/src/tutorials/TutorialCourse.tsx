@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 import type { Room } from "../api";
-import { complete } from "./TutorialHub";
+import { complete } from "./courseProgress";
 
 const BoardCourse = lazy(() => import("./board/BoardCourse"));
 const Gameplay = lazy(() => import("./gameplay/StartLesson"));

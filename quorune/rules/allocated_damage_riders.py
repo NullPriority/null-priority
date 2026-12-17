@@ -10,6 +10,12 @@ from .temporary_cast_restrictions import apply_temporary_cast_restriction
 def allocated_damage_rider_dependencies(effect, *, group=None, max_targets=None):
     if ALLOCATED_DAMAGE_RIDERS_FIELD not in effect:
         return ()
+    if effect[ALLOCATED_DAMAGE_RIDERS_FIELD] == 2:
+        from .damage_capability_shapes import _FIXED_DAMAGE_TARGET_SCHEMAS
+
+        if group is not None and (max_targets != 0 or group != _FIXED_DAMAGE_TARGET_SCHEMAS["creature"]):
+            raise ValueError("Death populate requires a paid-X creature allocation")
+        return ("damage.allocation.death_populate", "token.creation.fixed_copy", "trigger.placement.apnap")
     if group is not None:
         from .damage_capability_shapes import _FIXED_DAMAGE_TARGET_SCHEMAS
 
@@ -32,6 +38,18 @@ def apply_allocated_damage_riders(host, intent, events):
     if recipients is None:
         raise GameRuleError("Committed allocated damage carried invalid recipient identities.")
     permanents, players = recipients
+    if intent.populate_on_death:
+        from ..trigger_processing import schedule_delayed_trigger
+
+        for object_id, logical_id in sorted(set(permanents)):
+            schedule_delayed_trigger(
+                host, controller=intent.actor, label="Populate", event_kind="creature.dies.allocated_populate",
+                condition={"damaged_object": object_id, "damaged_incarnation": logical_id},
+                stack_template={"context": {"dynamic_effects": [{"op": "populate"}]}},
+                source_object_id=dealt[0].source_object_id, source_logical_object_id=dealt[0].source_logical_object_id,
+                referred_object_ids=(object_id,), once=True, expires_turn_sequence=host.state.turn_sequence,
+            )
+        return
     snapshot = []
     for object_id, logical_id in permanents:
         card = host.state.cards.get(object_id)

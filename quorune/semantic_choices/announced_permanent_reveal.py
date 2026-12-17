@@ -6,6 +6,9 @@ from collections.abc import Mapping
 from ..graveyard_arrival_order_model import GraveyardArrivalOrders
 from ..public_zone_moves import PublicBattlefieldController
 from ..replacement.immutable import FrozenMap
+from _quorune_rules_native import native_cast_x_nonland_eligible
+from ..rules.cast_x_nonland import OPERATION as SINGLE
+from ..semantic_runtime.intents import ShuffleLibraryIntent
 from ..rules.announced_permanent_reveal import (
     CAPABILITY, DEPENDENCIES, OPERATION, PERMANENT_TYPES, validate_announced_permanent_reveal,
 )
@@ -40,12 +43,19 @@ def _snapshot(query, actor, count):
     return rows
 
 
-def _eligible(rows, count):
+def _eligible(rows, count, operation=OPERATION):
+    if operation == SINGLE:
+        return tuple(row.ref for row in rows
+                     if native_cast_x_nonland_eligible(list(row.types), row.mana_value, count))
     return tuple(row.ref for row in rows if PERMANENT_TYPES.intersection(row.types) and row.mana_value <= count)
 
 
 def _state(effect, *, actor):
     base = {key: value for key, value in effect.items() if key in _BASE_FIELDS}
+    if base.get("op") == SINGLE:
+        if _ORDER in effect:
+            raise SemanticChoiceError("A shuffled remainder cannot have a graveyard order")
+        base["op"] = OPERATION
     validate_announced_permanent_reveal(base, actor=actor)
     if set(effect) == _BASE_FIELDS:
         return None, (), ()
@@ -64,6 +74,8 @@ def _state(effect, *, actor):
             or len({identity.object_id for identity in looked}) != len(refs)):
         raise SemanticChoiceError("Reveal continuation lost its original public library group")
     selected = partition_refs(raw["selected"], field="selected revealed cards")
+    if effect["op"] == SINGLE and (len(selected) > 1 or phase == "enter" and not selected):
+        raise SemanticChoiceError("Only one revealed nonland permanent may enter")
     if any(ref not in refs for ref in selected) or phase == "select" and selected:
         raise SemanticChoiceError("The selected entry set must belong to the original reveal")
     return phase, looked, selected
@@ -78,7 +90,8 @@ def _next(effect, phase, looked, selected=()):
 
 def _validate_entry_selection(effect, query, actor, looked, selected):
     rows = _snapshot(query, actor, effect["amount"])
-    if tuple(_identity(row) for row in rows) != looked or set(selected) - set(_eligible(rows, effect["amount"])):
+    if (tuple(_identity(row) for row in rows) != looked or effect["op"] == SINGLE and len(selected) > 1
+            or set(selected) - set(_eligible(rows, effect["amount"], effect["op"]))):
         raise SemanticChoiceError("Selected revealed cards no longer match their locked value or incarnation")
 
 
@@ -114,12 +127,14 @@ def _remainder_intent(query, actor, looked, selected, reason, *, orders=None, re
     ) if refs else None
 
 
-def _choose_entry_request(rows, eligible, context):
+def _choose_entry_request(rows, eligible, context, operation=OPERATION):
     return SemanticChoiceRequest(
+        "Choose up to one revealed nonland permanent card to put onto the battlefield." if operation == SINGLE else
         "Choose any number of eligible revealed permanent cards to put onto the battlefield.",
         ObjectChoice(field_name="cards", legal_refs=eligible, zones=("library",), minimum=0,
-                     maximum=len(eligible), optional=True, visibility="public", owner_relation="actor"),
-        FrozenMap({"stack": context.stack_ref, "operation": OPERATION, "revealed": tuple(row.ref for row in rows),
+                     maximum=1 if operation == SINGLE else len(eligible), optional=True,
+                     visibility="public", owner_relation="actor"),
+        FrozenMap({"stack": context.stack_ref, "operation": operation, "revealed": tuple(row.ref for row in rows),
                    "objects": tuple({"id": row.ref, "name": row.printed_name} for row in rows)}),
     )
 
@@ -175,7 +190,16 @@ class AnnouncedPermanentRevealHandler:
         actor = context.actor
         if actor != context.stack_controller:
             raise SemanticChoiceError("Only the current resolving spell controller can make these choices")
+        if effect.get("op") != self.operation:
+            raise SemanticChoiceError("The reveal operation changed")
         phase, looked, selected = _state(effect, actor=actor)
+        if self.operation == SINGLE and (phase == "remainder" or phase is None and (
+                not effect["amount"] or not context.query.library_refs(actor, top_first=True))):
+            return SemanticChoicePreparation(
+                None, FrozenMap(effect),
+                preparation_intents=(ShuffleLibraryIntent(actor, actor, context.stack_label),),
+                auto_continue=AutoContinue("Shuffle the library."),
+            )
         if phase == "enter":
             intent = _entry_intent(effect, context.query, actor, looked, selected, context.stack_label)
             return SemanticChoicePreparation(
@@ -195,7 +219,7 @@ class AnnouncedPermanentRevealHandler:
         if not rows:
             return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("No cards to reveal."))
         looked = tuple(_identity(row) for row in rows)
-        eligible = _eligible(rows, effect["amount"])
+        eligible = _eligible(rows, effect["amount"], self.operation)
         reveal = RevealLibraryCardsIntent(
             actor, actor, actor, tuple(row.ref for row in rows), context.stack_label, public=True, announce_public_prefix=True,
         )
@@ -206,12 +230,15 @@ class AnnouncedPermanentRevealHandler:
                                            (_next(effect, "remainder", looked),)),
             )
         return SemanticChoicePreparation(
-            _choose_entry_request(rows, eligible, context), _next(effect, "select", looked), preparation_intents=(reveal,),
+            _choose_entry_request(rows, eligible, context, self.operation), _next(effect, "select", looked),
+            preparation_intents=(reveal,),
         )
 
     def complete(self, continuation, response, query):
         effect = continuation.effect
         actor = continuation.semantic_frame.controller
+        if effect.get("op") != self.operation:
+            raise SemanticChoiceError("The reveal continuation changed operation")
         phase, looked, selected = _state(effect, actor=actor)
         if PENDING_ENTRY_CHOICE in effect:
             return complete_revealed_entry_choice(continuation, response, query, selected)
@@ -235,7 +262,7 @@ class AnnouncedPermanentRevealHandler:
         if phase != "select":
             raise SemanticChoiceError("The revealed permanent selection is not current")
         selected = partition_refs(response["cards"], field="selected revealed cards")
-        if selected:
+        if selected or self.operation == SINGLE:
             _validate_entry_selection(effect, query, actor, looked, selected)
         return SemanticChoiceCompletion(prepend_effects=(
             _next(effect, "enter" if selected else "remainder", looked, selected),

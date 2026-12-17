@@ -17,4 +17,8 @@ def resolve_target_player_query_amount(host,value,item):
         return 0
     if type(player) is not str or player not in host.state.active_seats():
         raise PublicQueryAmountError('Target public query requires its current legal player target')
-    return resolve_public_query_amount(host,spec.amount.to_dict(),item,query_player=player)
+    amount = spec.amount
+    if spec.schema_version == 3:
+        from dataclasses import replace
+        amount = replace(amount, schema_version=2, binding_id="declared:target-graveyard-creatures")
+    return resolve_public_query_amount(host, amount.to_dict(), item, query_player=player)

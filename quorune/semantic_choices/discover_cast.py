@@ -111,6 +111,8 @@ class DiscoverCastChoiceHandler:
             prompt = 'Cast the discovered card without paying its mana cost, or put it into your hand?'
         elif progress.nonland_cast_limit is not None:
             prompt = 'Cast the exiled card without paying its mana cost, or put it into your hand?'
+        elif all(option["id"].startswith("energy-nonland:") for option in options):
+            prompt = "Cast the exiled card for energy equal to the spell's mana value, or leave it exiled?"
         else:
             prompt = 'Cast the exiled card without paying its mana cost, or leave it exiled?'
         return SemanticChoicePreparation(request=SemanticChoiceRequest(

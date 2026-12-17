@@ -55,6 +55,11 @@ def _distributed_creators(raw, actor, apnap):
         return creators, tuple(counts[seat] for seat in creators)
 
     scope = fixed_token_creator_scope(raw)
+    if scope is FixedTokenCreatorScope.EACH_PLAYER_EXCEPT_TARGET:
+        target = raw["target"]
+        if type(target) is not str or target not in apnap:
+            raise ValueError("Excluded token creator must be a current player")
+        return tuple(seat for seat in apnap if seat != target), ()
     if scope is FixedTokenCreatorScope.CONTROLLER_AND_TARGET_OPPONENT:
         target = raw["target"]
         if type(target) is not str or target == actor or target not in apnap:
@@ -94,7 +99,15 @@ class DistributedTokenCreationHandler:
                 **token, "controller": "$controller", **({"quantity": 1} if zero else {}),
             }):
                 raise ValueError("Distributed token creation requires one closed token definition")
-            creators, quantities = _distributed_creators(raw, actor, context.query.apnap_order)
+            totals = ()
+            if 'committed_exiled_power' in raw:
+                creators, quantities = tuple(context.query.apnap_order), ()
+                power = raw['committed_exiled_power']
+                if set(raw) != {'op','token','controller','committed_exiled_power'} or set(power) != set(creators):
+                    raise ValueError('Exile totals require all current players')
+                totals = tuple(power[seat] for seat in creators)
+            else:
+                creators, quantities = _distributed_creators(raw, actor, context.query.apnap_order)
             if not isinstance(selections, (list, tuple)):
                 raise ValueError("Distributed token replacement choices must be ordered")
             if zero:
@@ -111,6 +124,7 @@ class DistributedTokenCreationHandler:
                 actor, creators, FrozenMap(token), source.stack_ref,
                 source.instruction_pointer, context.default_reason, tuple(selections),
                 creator_quantities=quantities, reward_treasure_creators=TREASURE_REWARD_FIELD in raw,
+                exiled_power=totals,
             )
         except (ValueError, TypeError, KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc

@@ -27,13 +27,19 @@ class QuickGatePlanTests(unittest.TestCase):
                 self.assertLess(names.index(ownership.name), names.index('generated-owner-plan'))
         root = Path(__file__).resolve().parents[1]
         hook = (root / '.githooks' / 'pre-push').read_text(encoding='utf-8')
-        guard = hook.index('--phase pre-corpus --base origin/main')
-        self.assertNotIn('scripts/validate_repository.py', hook)
-        self.assertNotIn('scripts/test_shards.py', hook)
-        self.assertNotIn('--validate-text-io', hook)
-        self.assertLess(guard, hook.index('validate-ci-dependencies'))
-        self.assertLess(guard, hook.index('authorized cloud source checkpoint:'))
+        guard = hook.index('scripts/validate_repository.py" --tracked-only')
+        self.assertLess(hook.index('scripts/validate_push_refs.py'), guard)
+        self.assertLess(guard, hook.index('source validation and generation will run in CI'))
         self.assertLess(guard, hook.index('--verify-receipt'))
+        self.assertIn('elif ! verify_generated_receipt; then', hook)
+        self.assertIn('--check-source-readiness', hook)
+        self.assertNotIn('scripts/quick_gate.py', hook)
+        cloud = (root / '.github/workflows/generated-artifacts.yml').read_text(encoding='utf-8')
+        plan = cloud.split('\n  database:', 1)[0]
+        self.assertIn('python scripts/quick_gate.py', plan)
+        self.assertIn('--phase pre-corpus', plan)
+        self.assertIn('--base "${{ steps.source.outputs.base_sha }}"', plan)
+        self.assertNotIn('continue-on-error: true', plan)
 
     def test_grammar_and_trust_changes_run_self_hosted_interaction_promotion_contract(self):
         for source in ('quorune/compiler/fixed_damage_roles.py', 'quorune/rules/temporary_keyword_removal.py',

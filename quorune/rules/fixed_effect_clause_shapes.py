@@ -387,6 +387,10 @@ def fixed_optional_mana_payment_node_capabilities(
     if marks_paid_entrant_artifact_copy(effects):
         return paid_entrant_artifact_copy_node_dependencies(effects, target_schema)
 
+    if any("shared_type_return" in effect for effect in effects):
+        from .shared_return_shapes import shared_return_dependencies
+        return shared_return_dependencies(effects=effects, target_schema=target_schema)
+
     if any(effect.get('schema_version') == 13 and effect.get('op') == OPTIONAL_MANA_PAYMENT_OPERATION for effect in effects):
         from .optional_sacrifice_stats import optional_sacrifice_stat_node_capabilities
         return optional_sacrifice_stat_node_capabilities(effects=effects, target_schema=target_schema)
@@ -401,6 +405,9 @@ def fixed_optional_mana_payment_node_capabilities(
 
     if any(uses_life_gain_life_draw(effect) for effect in effects):
         return life_gain_life_draw_node_capabilities(effects=effects, target_schema=target_schema)
+    if any("energy_result" in effect for effect in effects):
+        from ..semantic_choices.energy_entry import requirements
+        return requirements(effects, target_schema)
     if any(uses_entrant_x_payment(effect) for effect in effects):
         return entrant_x_node_capabilities(effects=effects, target_schema=target_schema)
     if any(uses_capped_life_gain_draw(effect) for effect in effects):
@@ -409,6 +416,9 @@ def fixed_optional_mana_payment_node_capabilities(
         from .life_gain_counted_results import life_gain_counter_payment_node_capabilities
         return life_gain_counter_payment_node_capabilities(effects=effects, target_schema=target_schema)
 
+    if any(effect.get("action") == "attacker_discard_draw" for effect in effects):
+        from .attack_discard import DEPS, closed
+        return DEPS if target_schema is None and closed(effects) else ()
     if any(effect.get('schema_version') == 5 and effect.get('op') == OPTIONAL_MANA_PAYMENT_OPERATION for effect in effects):
         from .commander_learn_shapes import commander_learn_node_capabilities
         return commander_learn_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
@@ -480,6 +490,13 @@ def fixed_optional_mana_payment_node_capabilities(
 
 
 def is_closed_optional_composed_effect_program(program):
+    from .other_attacker_power import dependencies as bonus_dependencies
+
+    try:
+        if bonus := bonus_dependencies(program):
+            return set(bonus) <= set(program.capability_dependencies)
+    except (TypeError, ValueError):
+        return False
     from .as_unblocked_effect import is_closed_optional_as_unblocked_program
     from ..replacement.face_status_copy import is_closed_upkeep_refacing_program
     from .color_retaining_copy import is_closed_retained_color_upkeep_program
@@ -532,6 +549,16 @@ def fixed_optional_effect_node_capabilities(
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if FIXED_OPTIONAL_EFFECT_MECHANIC not in mechanics or len(effects) != 1:
         return ()
+    from .attack_batches import attacker_offer_closed
+    if attacker_offer_closed(effects):
+        from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+        return fixed_token_creation_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    from .other_attacker_power import node_dependencies as bonus_dependencies
+
+    if bonus := bonus_dependencies(effects, target_schema, mechanics):
+        return bonus
     if isinstance(target_schema, Mapping) and target_schema.get("owner_seat") == "$context.target":
         from _quorune_rules_native import EventPlayerTargets
 

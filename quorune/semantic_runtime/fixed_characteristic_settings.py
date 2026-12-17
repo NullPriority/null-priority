@@ -32,6 +32,12 @@ CREATURE_TYPE_REMOVAL_CAPABILITY = 'continuous.characteristics.conditional_creat
 
 def validate_setting_condition(condition: Mapping[str, Any], *, allow_devotion=False) -> FixedPublicStateConditionSpec:
     parsed = FixedPublicStateConditionSpec.from_dict(condition)
+    if (allow_devotion and parsed.kind is FixedPublicStateConditionKind.QUERY_COUNT_AT_MOST
+            and parsed.quantity == CharacteristicQuantitySpec(
+                scope=CharacteristicQuantityScope.CONTROLLER_ZONE,
+                query=ObjectQuerySpec(zones=('battlefield',), controlled_by_nonowner=True),
+            )):
+        return parsed
     for leaf in parsed.leaf_conditions():
         if leaf.kind in {
             FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY,

@@ -82,7 +82,21 @@ def _parse_compiled_activation_material(material, *, card_name, keywords):
     return tuple(_compile_fixed_activation_costs(ability, card_name) for ability in abilities)
 
 
+def specialize_copy_price(ability):
+    from ..rules import artifact_model_activation as model
+    from ..rules.imprint_tokens import defined_price
+
+    if model.kind(ability) == "paid":
+        return replace(ability, choices=model.choices(), uncompiled_costs=())
+    if ability.linked_exile_mana_value:
+        return ability
+    if defined_price(ability) and ability.complex_symbols == ("X",):
+        return replace(ability, complex_symbols=(), linked_exile_mana_value=True)
+
+
 def _compile_fixed_activation_costs(ability, card_name):
+    if (copy_price := specialize_copy_price(ability)) is not None:
+        return copy_price
     ability = _compile_commander_identity_life_cost(ability)
     from .public_quantity_activation_costs import compile_ability_local_mana_reduction
 
@@ -396,6 +410,8 @@ def activated_ability_cost(
     if ability.granting_attachment_payment is not None:
         from ..granted_activation_model import GRANTING_ATTACHMENT_PAYMENT_FIELD
         result[GRANTING_ATTACHMENT_PAYMENT_FIELD] = ability.granting_attachment_payment.to_dict()
+    if ability.linked_exile_mana_value:
+        result["linked_exile_mana_value"] = True
     if ability.announced_x_symbols is not None:result['announced_x_symbols']=ability.announced_x_symbols
     if ability.announced_x_minimum:result['announced_x_minimum']=ability.announced_x_minimum
     if ability.loyalty_x:

@@ -28,6 +28,7 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         database = folder / "land-count-library.sqlite3"
         fixtures = ROOT / "tests/fixtures"
         selections = {
+            "precons-finish-cards.json": {"Aethermage's Touch"},
             "battlefield-library-selection-cards.json": {"Loot, Exuberant Explorer", "Kinnan, Bonder Prodigy"},
             "graveyard-exile-replacement-cards.json": {"Murder", "Forest", "Island", "Grizzly Bears", "Isamaru, Hound of Konda", "Plains"},
             "bounded-hand-cast-cards.json": {"Hill Giant", "Sol Ring", "Stonecoil Serpent"},
@@ -54,6 +55,73 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         cls.deck = DeckDefinition("Land-count library choice", [
             DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
         ], [commander])
+
+    def test_revealed_return_binding_and_withdrawal(self):
+        from common import ROOT
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.library_battlefield_model import RETURN_ENTRY, validate_entry_trigger
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        record = self.db.lookup("Aethermage's Touch", fuzzy=False)
+        opts = dict(capability_registry=self.registry, capability_profile="commander_review")
+        ir = compile_oracle_card(record, **opts)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        outer, child = ir.faces[0].nodes
+        self.assertIn(RETURN_ENTRY, outer.capability_dependencies)
+        self.assertEqual("granted_triggered_ability", child.kind)
+        self.assertEqual(({"op": "bounce", "card": "$source.zone_object"},),
+                         tuple(child.effects))
+        self.assertEqual("step.begin", validate_entry_trigger(outer.effects[0]).event)
+        for old, new in (("your end step", "the next end step"), ("owner's", "controller's"),
+                         ("any order", "a random order"), ("a creature", "an artifact")):
+            altered = replace(record, oracle_text=record.oracle_text.replace(old, new))
+            self.assertTrue(compile_oracle_card(altered, **opts).material_residuals)
+        with self.assertRaises(ValueError):
+            validate_entry_trigger({**outer.effects[0], "maximum": 2})
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        next(row for row in raw["capabilities"] if row["id"] == RETURN_ENTRY).update(
+            status="blocked", blockers=["Entry grant withdrawn"])
+        withdrawn = CapabilityRegistry(raw)
+        withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+        opts["capability_registry"] = withdrawn
+        self.assertTrue(compile_oracle_card(record, **opts).material_residuals)
+
+    def test_revealed_return_choice_rollback_end_step_replay(self):
+        from quorune.engine import TURN_STEPS
+
+        for accept in (True, False):
+            game = self.session(577017093 + int(accept))
+            cards = self.library(game, ("Hill Giant", "Island", "Forest", "Plains"), prefix="RETURN")
+            spell = self.add(game.engine, "Aethermage's Touch", zone="hand")
+            self.prepare(game, mana={"C": 2, "W": 1, "U": 1})
+            self.checkpoint(game)
+            self.cast(game, "A", spell)
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                view = json.dumps(game.packet(viewer, full=True))
+                self.assertIn("Seat A revealed Hill Giant, Island, Forest, Plains.", view)
+                for card in cards:
+                    if viewer == "spectator":
+                        self.assertNotIn(card.ref, view)
+                    else:
+                        self.assertIn(card.ref, view)
+            game = self.replay(game, load=True)
+            refs = [card.ref for card in cards]
+            self.reject_pick(game, "A", {"battlefield": [refs[1]], "bottom": refs[:1] + refs[2:]})
+            take = int(accept)
+            choice = {"battlefield": refs[:take], "bottom": refs[take:]}
+            self.reject_pick(game, "B", choice)
+            result = game.act("pilot:A", {"action_id": "choose", "cards": choice})
+            self.assertTrue(result.ok, result.summary)
+            self.assertIsNone(self.resolve(game))
+            game = self.replay(game, load=True)
+            self.assertEqual([c.object_id for c in cards[take:]], game.state.players["A"].zones["library"])
+            if accept:
+                self.assertEqual("battlefield", game.state.cards[cards[0].object_id].zone)
+                game.state.phase_index = TURN_STEPS.index(("ending", "end_step"))
+                game.engine._enter_step()
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("hand", game.state.cards[cards[0].object_id].zone)
 
     def test_loot_strictly_binds_both_abilities_and_the_closed_resolution_shape(self):
         from unittest.mock import patch

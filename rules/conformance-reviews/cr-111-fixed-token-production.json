@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 111 — Fixed predefined and copy-token production",
   "cases": [
     {
@@ -53,7 +53,7 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.standard_token_abilities.StandardTokenAbilityProfile", "quorune.rules.activation.resolution.builtin_activation_resolution", "quorune.semantic_runtime.impulse_access"],
+      "implementation_components": ["quorune.standard_token_abilities.StandardTokenAbilityProfile", "quorune.rules.activation.resolution.builtin_activation_resolution", "quorune.semantic_runtime.impulse_access_handlers.FixedImpulseAccessHandler.lower"],
       "executable_test_ids": ["tests.test_fixed_token_production.FixedTokenProductionTests.test_predefined_token_profiles_enforce_mana_and_impulse_rules"],
       "required_scenarios": ["positive", "negative", "interaction", "replay", "hidden_information"],
       "covered_scenarios": ["positive", "negative", "interaction", "replay", "hidden_information"],

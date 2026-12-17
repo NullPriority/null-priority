@@ -137,6 +137,10 @@ def fixed_resolution_characteristic_set_node_capabilities(
 ) -> tuple[str, ...]:
     """Own one fixed or chosen resolution-locked public characteristic result."""
     from .attacking_target_ability_loss import FIELD as ATTACK_SUPPRESSION, node_dependencies as attack_suppression_deps
+    from .other_attacker_power import DIRECT, node_dependencies as bonus_dependencies
+
+    if any(DIRECT in effect for effect in effects):
+        return bonus_dependencies(effects, target_schema, mechanic_ids)
 
     if any(ATTACK_SUPPRESSION in effect for effect in effects):
         return attack_suppression_deps(effects, target_schema, mechanic_ids)
@@ -444,6 +448,10 @@ def fixed_resolution_characteristics_runtime_dependencies(program):
     if targeted_type := _targeted_chosen_type_result_runtime_dependencies(program):
         return targeted_type
     from .attack_food_bonus import attack_food_stats_program_dependencies
+    from .other_attacker_power import dependencies as bonus_dependencies
+
+    if bonus := bonus_dependencies(program):
+        return bonus
     from .target_player_stat_untap import target_player_stat_untap_runtime_dependencies
 
     if attack_food := attack_food_stats_program_dependencies(program):

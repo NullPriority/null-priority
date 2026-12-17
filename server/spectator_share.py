@@ -184,7 +184,8 @@ def owner_spectator_shares(store: ServerStore, game_id: str, owner_id: str) -> l
         if not any(occupant.guest_id == owner_id for occupant in occupants.values()):
             raise SpectatorShareError(403, "Only a seated player can review their own sharing requests.")
         rows = connection.execute("""
-            SELECT share.*, guest.display_name FROM game_spectator_shares share
+            SELECT share.*, CASE WHEN guest.is_system_account THEN 'Viewer' ELSE guest.display_name END AS display_name
+            FROM game_spectator_shares share
             JOIN guest_sessions guest ON guest.guest_id = share.viewer_id
             WHERE share.game_id = ? AND share.occupant_id = ? AND share.status IN ('pending', 'approved')
             ORDER BY share.status DESC, guest.display_name COLLATE NOCASE, share.scope, share.id

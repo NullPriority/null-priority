@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 310 — Battles",
   "cases": [
     {
@@ -214,7 +214,8 @@
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._effective_card_data",
-        "CommanderEngine._change_permanent_counter"
+        "quorune.damage_results.commit_damage_result_plan",
+        "quorune.counter_removal.commit_counter_removals"
       ],
       "executable_test_ids": [
         "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_enters_with_printed_defense_and_copies_reset_it",
@@ -278,7 +279,8 @@
       "reviewed": true,
       "implementation_components": [
         "damage.apply_damage_results_to_permanent",
-        "CommanderEngine._change_permanent_counter",
+        "quorune.damage_results.commit_damage_result_plan",
+        "quorune.counter_removal.commit_counter_removals",
         "CommanderEngine._apply_combat_assignments"
       ],
       "executable_test_ids": [

@@ -39,6 +39,9 @@ def _ordinary_prices(host, seat, source, ability, modifiers, response=None):
             reason="loyalty_cost_unpayable",
         )
     base = base_activation_requirements(ability, announced_x=value or 0)
+    if ability.linked_exile_mana_value:
+        from ..imprint_tokens import current_price
+        base["GENERIC"] = current_price(host, source, ability)
     coefficient = ability.generic_reduction_per_legendary_creature
     reduction = coefficient * max(0, host._legendary_creatures_controlled(seat)) if coefficient else 0
     legendary = ()

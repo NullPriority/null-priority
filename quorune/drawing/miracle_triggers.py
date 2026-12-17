@@ -14,18 +14,22 @@ MIRACLE_HAND_CONTEXT_FIELD = "miracle_revealed_hand"
 def miracle_trigger_context(*, source, program, event, context, trigger_ref):
     if "miracle_linked_cast_window" not in program.coverage:
         return {}
+    granted = "miracle_hand_grant" in program.coverage
     if (event != MIRACLE_TRIGGER_EVENT.removesuffix('.self')
             or program.event != MIRACLE_TRIGGER_EVENT
-            or program.oracle_id != source.oracle_id
+            or (not granted and program.oracle_id != source.oracle_id)
             or not program_has_complete_card_program_admission(program)
             or len(program.handlers) != 1):
         raise MiracleModelError('Miracle trigger lost its complete source declaration')
     cost = MiracleCastTriggerHandler().validate(program.handlers[0])
     opportunity = MiracleDrawOpportunity.from_dict(context.get('miracle_opportunity'))
-    if opportunity.cost != cost or opportunity.drawer != source.owner:
+    from .miracle_model import EnchantmentMiracleGrant
+    if (isinstance(cost, EnchantmentMiracleGrant) != granted
+            or (not granted and opportunity.cost != cost) or opportunity.drawer != source.owner):
         raise MiracleModelError('Miracle trigger disagrees with the revealed draw')
     hand = opportunity.bind_revealed_hand(source, reveal_trigger_ref=trigger_ref)
-    return {MIRACLE_HAND_CONTEXT_FIELD: hand.to_dict()}
+    return {MIRACLE_HAND_CONTEXT_FIELD: hand.to_dict(),
+            **({"miracle_grant": cost.to_dict()} if granted else {})}
 
 
 def revealed_hand_for_trigger(item) -> MiracleRevealedHand | None:

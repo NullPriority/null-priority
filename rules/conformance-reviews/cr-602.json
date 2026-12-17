@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 602 — Activating Activated Abilities",
   "cases": [
     {
@@ -104,7 +104,7 @@
     },
     {
       "rule_id": "602.2",
-      "rule_text_sha256": "3a1371d495f26f69558c028728580aeb92f6835a9e2b5645e1c68b44468cd141",
+      "rule_text_sha256": "2a2b69a414ffc7b10d11b21de7bd3f022b623644fd123c7cb87a83f365dc8109",
       "classification": "behavioral",
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
@@ -113,7 +113,7 @@
       "executable_test_ids": ["tests.test_activated_abilities.ActivatedAbilityAndCostTests.test_zimone_cost_selection_is_validated_and_paid_by_kernel"],
       "required_scenarios": ["positive", "negative", "interaction", "hidden_information", "replay"],
       "covered_scenarios": ["positive", "negative"],
-      "blockers": ["activation is not implemented as a universal rollback transaction for every announcement and payment step", "complete other-player permission and owner-without-controller exceptions are absent", "full CR 733 illegal-action restoration is incomplete"],
+      "blockers": ["activation is not implemented as a universal rollback transaction for every announcement and payment step", "complete other-player permission and owner-without-controller exceptions are absent", "full CR 734 illegal-action restoration is incomplete"],
       "notes": ["The authority path requires priority, current control or scoped ownership, a server-advertised ability, and payable compiled costs."]
     },
     {
@@ -221,7 +221,7 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._is_summoning_sick", "CommanderEngine._ability_availability", "CommanderEngine._activate"],
+      "implementation_components": ["quorune.haste.summoning_sickness_prohibits_tap_or_untap_cost", "CommanderEngine._ability_availability", "CommanderEngine._activate"],
       "executable_test_ids": ["tests.test_activating_abilities_rules.ActivatingAbilityRuleTests.test_untap_symbol_obeys_summoning_sickness_and_haste", "tests.test_activated_abilities.ActivatedAbilityAndCostTests.test_zimone_cost_selection_is_validated_and_paid_by_kernel"],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": ["positive", "negative", "interaction"],

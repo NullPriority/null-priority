@@ -63,7 +63,8 @@ def illustration_prompt(*, theme: str, subject: str, reference: str = "", feedba
         )
     return (
         "Art-direct one original illustration for this card face. Use the visual reference and theme brief "
-        "to choose a distinct scene suited to the card subject. Honor any commander character mapping for that card. "
+        "to depict the subject according to the scene direction when specified. "
+        "Honor any commander character mapping for that card. "
         "Center the important figures and effects with room for a card artwork crop. Use frame directions as palette "
         "and atmosphere. Return artwork without text, logos or a card frame. The app renders the layout.\n"
         + json.dumps(directions, ensure_ascii=False)
@@ -74,7 +75,7 @@ def illustration_reference_prompt(*, theme: str, subject: str, reference: str, n
     if not isinstance(notes, str) or len(notes) > ARTWORK_REFERENCE_NOTES_LIMIT:
         raise ArtworkGenerationError("The reference notes are outside the supported limits.")
     return (
-        "Use the attached PNG as visual inspiration for a new original composition. "
+        "Use the attached PNG as visual inspiration within the requested scene direction. "
         "Apply the reference notes to the intended palette, motifs, or framing.\n"
         + illustration_prompt(theme=theme, subject=subject, reference=reference)
         + "\n" + json.dumps({"reference_notes": notes}, ensure_ascii=False)

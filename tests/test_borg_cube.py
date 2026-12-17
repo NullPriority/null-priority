@@ -39,7 +39,8 @@ class BorgCubeTests(InheritedNativeFixture,unittest.TestCase):
         with patch('quorune.compiler.borg_assimilation.native_borg_assimilation_line',return_value=False):
             self.assertNotEqual('exact',compile_oracle_card(record,**opts).status)
         from quorune.creature_subtypes import canonical_creature_subtype
-        self.assertIsNone(canonical_creature_subtype('borg'))
+        self.assertEqual('borg', canonical_creature_subtype('Borg'))
+        self.assertIsNone(canonical_creature_subtype('Borg Cube'))
 
     def test_exile_then_assimilate_original_card_with_live_entry_type_and_replay(self):
         game=self.session(925239);source=self.add(game.engine,'Borg Cube',zone='hand')

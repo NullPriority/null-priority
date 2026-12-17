@@ -6,6 +6,7 @@ from ..compiler.fixed_library_selection_templates import (
     FIXED_LIBRARY_SELECTION_CAPABILITY,
     FIXED_LIBRARY_SELECTION_MECHANIC,
     LIBRARY_SELECTION_SUBTYPES,
+    _PERMANENT_TYPES,
 )
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 
@@ -536,6 +537,36 @@ def _fixed_hand_and_top_capabilities(effect):
         return (FIXED_LIBRARY_SELECTION_CAPABILITY,)
 
 
+def private_hand_top_shape(effect, *, player="$controller"):
+    from ..replacement.immutable import thaw_value
+
+    count = {"library_top": 5, "library_top_then_bottom": 3}.get(str(effect.get("remainder_destination")))
+    return count is not None and all(type(effect.get(k)) is int for k in ("look_count", "minimum", "maximum")) and (
+        effect.get("public_reveal") is False and effect.get("selected_reveal") is False and
+        thaw_value(effect) == {
+            "op": "fixed_library_selection", "player": player, "look_count": count,
+            "public_reveal": False, "selected_reveal": False, "selection_policy": "fixed_any",
+            "minimum": 1, "maximum": 1, "predicate_groups": [],
+            "remainder_destination": effect["remainder_destination"], "remainder_order": "chosen",
+        }
+    )
+
+
+REVEALED_PERMANENT_COUNTER_VERSION = 50
+REVEALED_PERMANENT_QUERY = ObjectQuerySpec(zones=("library",), types_any=_PERMANENT_TYPES)
+REVEALED_PERMANENT_COUNTER_CAPABILITY = "library.select.revealed_permanent_counter_hand"
+
+
+def revealed_permanent_counter_effect(player="$controller"):
+    return {"op": "fixed_library_selection", "schema_version": REVEALED_PERMANENT_COUNTER_VERSION,
+            "look_count": 6, "player": player, "entry_counter": "indestructible"}
+
+
+def valid_revealed_permanent_counter(effect, player="$controller"):
+    return (type(effect.get("schema_version")) is int and type(effect.get("look_count")) is int
+            and dict(effect) == revealed_permanent_counter_effect(player))
+
+
 def fixed_library_selection_node_capabilities(
     *,
     effects: Sequence[Mapping[str, object]],
@@ -553,6 +584,18 @@ def fixed_library_selection_node_capabilities(
         return ()
     effect = effects[0]
     from .defender_land_reveal import is_reveal, reveal_dependencies
+
+    if effect.get("schema_version") == REVEALED_PERMANENT_COUNTER_VERSION:
+        from ..semantic_runtime.entry_admission import ENTRY_ADMISSION_CAPABILITY
+
+        if not valid_revealed_permanent_counter(effect):
+            return ()
+        return (FIXED_LIBRARY_SELECTION_CAPABILITY, REVEALED_PERMANENT_COUNTER_CAPABILITY,
+                "library.select.battlefield_controller", "counter.producer.effect_entry",
+                "zone.change.destination_replacement", ENTRY_ADMISSION_CAPABILITY)
+
+    if private_hand_top_shape(effect):
+        return (FIXED_LIBRARY_SELECTION_CAPABILITY,)
 
     if is_reveal(effect):
         try:
@@ -629,6 +672,15 @@ def fixed_library_selection_node_capabilities(
         except (TypeError, ValueError):
             pass
         return ()
+    from .revealed_land_hand import VERSION, valid
+
+    if effect.get("schema_version") == VERSION:
+        from ..semantic_runtime.entry_admission import ENTRY_ADMISSION_CAPABILITY
+
+        if not valid(effect):
+            return ()
+        return (FIXED_LIBRARY_SELECTION_CAPABILITY, "library.select.battlefield_controller",
+                "zone.change.destination_replacement", "zone.entry.tapped_state", ENTRY_ADMISSION_CAPABILITY)
     from .private_look_land_or_hand import PRIVATE_LOOK_LAND_OR_HAND_VERSION, private_land_hand_capabilities
 
     if effect.get("schema_version") == PRIVATE_LOOK_LAND_OR_HAND_VERSION:

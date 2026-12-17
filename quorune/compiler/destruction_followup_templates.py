@@ -295,10 +295,16 @@ def _optional_destroyed_creature_toughness(text, *, compile_literal):
     ).compiled()
 
 
-def destruction_followup_template(text, *, compile_literal):
+def destruction_followup_template(text, *, compile_literal, source_name=""):
     from ..native_rules import native
 
     normalized = text.strip()
+    if source_name and native.DestructionCompiler.committed_zombie_text(normalized, source_name):
+        _, destroy, target_schema, mechanics = compile_literal("Destroy all creatures.")
+        if len(destroy) == 1 and destroy[0].get("op") == "destroy_all" and target_schema is None:
+            followup = DestructionFollowup.zombie_return()
+            return ("destroy-committed-zombie-exile-v1", ({**destroy[0], "followup": followup.to_dict()},),
+                    None, (*mechanics, DESTRUCTION_RESULT_MECHANIC))
     if native.DestructionCompiler.creature_destruction_controller_life_loss_text(normalized):
         _, destroy, target_schema, mechanics = compile_literal("Destroy all creatures.")
         if len(destroy) == 1 and destroy[0].get("op") == "destroy_all" and target_schema is None:

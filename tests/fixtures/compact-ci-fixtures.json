@@ -1,6 +1,17 @@
 {
   "dynamic_requirements": [
     {
+      "card_names": [],
+      "deck_files": [],
+      "fixture_files": [
+        "tests/fixtures/scryfall-exact-lists.json"
+      ],
+      "oracle_ids": [],
+      "rationale": "The two wording checks read every Oracle ID in the reviewed exact-list fixture and compare each record and its faces with the database.",
+      "source": "tests/oracle_wording_support.py",
+      "symbol": "check_catalog_wording"
+    },
+    {
       "card_names": [
         "Falkenrath Aristocrat",
         "Falkenrath Torturer"
@@ -8327,6 +8338,7 @@
     "tests/fixtures/commander-entry-mana-cards.json",
     "tests/fixtures/commander-identity-life-draw-cards.json",
     "tests/fixtures/commander-identity-mana-cards.json",
+    "tests/fixtures/commander-land-identity-cards.json",
     "tests/fixtures/commander-learn-cards.json",
     "tests/fixtures/commander-permanent-keyword-cards.json",
     "tests/fixtures/commander-target-timing-cards.json",
@@ -9277,6 +9289,8 @@
     "tests/fixtures/power-toughness-switch-cards.json",
     "tests/fixtures/power-up-and-exile-costs-cards.json",
     "tests/fixtures/power-up-cards.json",
+    "tests/fixtures/precons-wave3-cards.json",
+    "tests/fixtures/precons-wave5-kirtar-cards.json",
     "tests/fixtures/predefined-artifact-token-set-cards.json",
     "tests/fixtures/predefined-role-cards.json",
     "tests/fixtures/predefined-token-view-cards.json",

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 
-from ..cast_timing import CAST_PERMISSION_ACTIVE_ZONE, ControllerCombatCastWindow, OpponentUpkeepCastWindow, OpponentUpkeepWindow
+from ..cast_timing import (
+    CAST_PERMISSION_ACTIVE_ZONE, CombatCastWindow, CombatTurn, ControllerCombatCastWindow,
+    OpponentUpkeepCastWindow, OpponentUpkeepWindow,
+)
 from ..continuous_conditions import (
     FixedPublicStateConditionKind, FixedPublicStateConditionSpec, FixedPublicStateFact,
     block_declaration_timing_condition,
@@ -68,6 +71,12 @@ def self_cast_restriction_nodes(*, node_id, line, material_line, span, source_na
     elif surface == "cast this spell only during your turn":
         condition = FixedPublicStateConditionSpec(FixedPublicStateConditionKind.CONTROLLER_TURN)
         version = 3
+    elif surface == "cast this spell only during combat":
+        condition = CombatCastWindow(CombatTurn.ANY)
+        version = 6
+    elif surface == "cast this spell only during combat on an opponent's turn":
+        condition = CombatCastWindow(CombatTurn.OPPONENT)
+        version = 6
     elif surface == "cast this spell only during combat on your turn":
         condition = ControllerCombatCastWindow()
         version = 5
@@ -106,6 +115,7 @@ def self_cast_restriction_nodes(*, node_id, line, material_line, span, source_na
             3: 'fixed-self-cast-own-turn-v3',
             4: 'fixed-self-cast-opponent-upkeep-v4',
             5: 'fixed-self-cast-own-combat-v5',
+            6: 'fixed-self-cast-combat-v6',
         }[version], descriptor, handler.capability_dependencies),
         kind='static_ability', event=handler.event, active_zone=CAST_PERMISSION_ACTIVE_ZONE,
         dependency_reason='Intrinsic cast restrictions require their public-condition and proposal owners',

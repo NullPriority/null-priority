@@ -5,6 +5,7 @@ from __future__ import annotations
 from operator import attrgetter
 from typing import Any, Mapping, Protocol
 
+from .card_program_faces import printed_face_id
 from .abilities import ActivatedAbility, snapshot_activation_models
 from .defined_token_faces import DEFINED_TOKEN_FACES_FIELD, defined_token_characteristic_values, defined_token_current_characteristics
 from .card_programs.admission import (
@@ -35,14 +36,6 @@ class CompiledActivatedAbilityHost(Protocol):
     semantics: Any
 
     def card_record(self, card: Any) -> Any: ...
-
-
-def _face_id(record: Any, card: Any) -> str:
-    if getattr(card, "active_face", None):
-        return str(card.active_face)
-    if getattr(record, "faces", ()):
-        return str(record.faces[0].get("name") or "front")
-    return "front"
 
 
 def _custom_activated_abilities(
@@ -102,7 +95,7 @@ def compiled_activated_abilities(
             and has_stock_slots(CardInstance, vars(CardInstance), _CARD_FACE_FIELDS))
         else None
     )
-    expected_face = _face_id(record, card) if prepared_faces is None else prepared_faces[0]
+    expected_face = printed_face_id(record, card) if prepared_faces is None else prepared_faces[0]
     from .card_program_faces import current_shared_type_doors, room_program_face_is_active
     doors = current_shared_type_doors(card)
     face_ids = (

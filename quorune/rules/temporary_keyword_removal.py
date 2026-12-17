@@ -38,11 +38,28 @@ def _is_opponent_permanent_keyword_removal(effect, query, *, actor="$controller"
     )
 
 
+PAIR_MECHANIC = 'temporary-opponent-keyword-prohibition'
+PAIR_FIELD = 'prohibit_removed_keywords'
+
+
+def paired_prohibition(actor='$controller'):
+    query = ObjectQuerySpec(zones=('battlefield',), types_all=('creature',), excluded_controllers=(actor,))
+    return {'op': OPERATION, 'schema_version': 11, 'predicate': query.to_dict(),
+            'power': 0, 'toughness': 0, 'remove_keywords': ['Hexproof', 'Shroud'],
+            'keywords': [], PAIR_FIELD: True}
+
+
 def temporary_keyword_removal_instruction(effect, *, actor='$controller'):
     fields={'op','schema_version','power','toughness','remove_keywords','keywords'}
     if not isinstance(effect, Mapping):
         raise ValueError('Temporary keyword removal has a closed selection/result schema')
     effect, next_turn = split_next_turn_effect(effect)
+    if PAIR_FIELD in effect:
+        from ..replacement.immutable import thaw_value
+        if (next_turn or effect[PAIR_FIELD] is not True
+                or thaw_value(effect) != paired_prohibition(actor)):
+            raise ValueError('Expected a fixed opposing creature keyword prohibition')
+        fields.add(PAIR_FIELD)
     if set(effect) not in (fields|{'card'},fields|{'predicate'}):
         raise ValueError('Temporary keyword removal has a closed selection/result schema')
     if effect['op']!=OPERATION or type(effect['schema_version']) is not int or effect['schema_version']!=11:
@@ -161,6 +178,13 @@ def temporary_keyword_removal_capabilities(*,effects,target_schema,mechanic_ids)
     except (ValueError,TypeError,KeyError):return ()
     dependencies={CAPABILITY,'continuous.resolution.fixed_characteristics_until_end_of_turn',
                   *damage_dependencies, *next_turn_effect_dependencies(effects[0])}
+    if (PAIR_FIELD in effects[0]) != (PAIR_MECHANIC in mechanics):
+        return ()
+    if PAIR_FIELD in effects[0]:
+        if damage_dependencies or target_schema is not None:
+            return ()
+        dependencies.update(('continuous.ability.opponent_keyword_prohibition',
+                             'target.protection.hexproof_qualified'))
     if isinstance(selection,ObjectQuerySpec):
         from ..compiler.fixed_resolution_characteristic_queries import fixed_resolution_characteristic_query_is_closed
         if _is_opponent_permanent_keyword_removal(effects[0], selection):
@@ -320,6 +344,8 @@ def apply_temporary_keyword_removal(host,effect,*,actor,reason):
                 operation = ContinuousOperation('remove_color_protection', 'B')
             elif keyword == ALL_LANDWALK_ABILITIES:
                 operation = ContinuousOperation('remove_landwalk_abilities')
+            elif PAIR_FIELD in instruction:
+                operation = ContinuousOperation('prohibit_ability', keyword)
             else:
                 operation = ContinuousOperation('remove_ability', keyword)
             operations.append(operation)

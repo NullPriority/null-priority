@@ -38,6 +38,7 @@ OUTPUTS = (
     "rules/conformance-cases.json",
     "rules/manifest.json",
     "mechanics/registry.json",
+    "rules/profile-applicability.json",
     "coverage/mechanics-coverage.json",
     "coverage/mechanics-coverage.md",
     "coverage/rules-conformance.json",
@@ -80,6 +81,33 @@ def _pinned_manifest_metadata(manifest: Mapping[str, Any], documents: Mapping[st
     result['glossary_count'] = len(documents['glossary-index.json']['entries'])
     result['mechanic_count'] = len(documents['mechanic-index.json']['mechanics'])
     return result
+
+
+def profile_applicability(source, rule_index):
+    """Bind human decisions to the selected text without issuing review digests."""
+    if (set(source) != {"profile", "source_sha256", "entries"}
+            or source["source_sha256"] != rule_index["source_sha256"]
+            or source["profile"] != "commander_review"
+            or not isinstance(source["entries"], list)):
+        raise RulesDerivedError("Invalid profile review source or different pinned rules snapshot")
+    rules = {row["rule_id"]: row["text_sha256"] for row in rule_index["rules"]}
+    seen = set()
+    entries = []
+    fields = {"rule_id", "scope", "predicate", "dependencies", "capabilities", "rationale", "review"}
+    for row in source["entries"]:
+        if not isinstance(row, dict) or set(row) != fields:
+            raise RulesDerivedError("Invalid profile review fields")
+        key = row["rule_id"]
+        if not isinstance(key, str) or key not in rules or key in seen:
+            raise RulesDerivedError(f"Unknown or duplicate profile review {key}")
+        seen.add(key)
+        dependencies = row["dependencies"]
+        if (not isinstance(dependencies, list) or not all(
+            isinstance(dep, str) and dep in rules for dep in dependencies
+        )):
+            raise RulesDerivedError(f"Invalid profile dependencies for {key}")
+        entries.append({**row, "text_sha256": rules[key]})
+    return {**source, "entries": entries}
 
 
 def expected_outputs() -> dict[str, bytes]:
@@ -130,6 +158,10 @@ def expected_outputs() -> dict[str, bytes]:
         "rules/manifest.json": _json_bytes(derived_manifest),
         "mechanics/registry.json": _json_bytes(mechanics_registry),
     }
+    profile = profile_applicability(_load("platform/profile-reviews.json"), rule_index)
+    result["rules/profile-applicability.json"] = (
+        json.dumps(profile, indent=2, ensure_ascii=False) + "\n"
+    ).encode("utf-8")
     with TemporaryDirectory() as raw:
         temporary = Path(raw)
         (temporary / "rules").mkdir(parents=True)
@@ -148,7 +180,9 @@ def expected_outputs() -> dict[str, bytes]:
             rule_conformance_coverage(conformance),
         )
         _write_coverage(temporary, rules_coverage(temporary))
-        for relative in OUTPUTS[3:]:
+        for relative in OUTPUTS:
+            if relative in result:
+                continue
             result[relative] = _normalized_generated_bytes(
                 temporary / relative
             )

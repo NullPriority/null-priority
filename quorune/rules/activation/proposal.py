@@ -360,6 +360,8 @@ def _activation_effect_context(
 
 def _collect_activation_payment(host, actor, source, ability, response, targets, announced_x):
     """Collect the same announced mana and object choices for proposal and commit."""
+    if ability.linked_exile_mana_value and "x" in response:
+        raise ActivationProposalError("Only the linked card defines this activation's X")
     mana_option = None
     if ability.mana_cost_options:
         try:
@@ -634,6 +636,19 @@ def _activation_intrinsic_choice_schema(
 
     if is_exile_creature_mana(ability):
         return exile_creature_mana_offer(host, seat, source, ability)
+    from .. import artifact_model_activation as model
+    if model.kind(ability) == "paid":
+        sacrifices, exile = hint["choose_cost"]
+        return {"cost_objects": {
+            "type": "object_ref_array", "label": "Two artifact tokens, then one graveyard card",
+            "legal_refs": [*sacrifices["legal_refs"], *exile["legal_refs"]],
+            "minimum": 3, "maximum": 3, "distinct": True,
+        }}
+    from ..storage_mana import colors as storage_colors
+    if pair := storage_colors(ability):
+        return {"mana_output": {"type": "mana_bundle", "label": "Distribute X mana",
+                                "count_parameter": "x",
+                                "allowed_colors": list(pair), "single_color": False}}
     from ..selected_counter_costs import selected_counter_cost_choice_schema
     from ...artifact_hand_mana_model import ARTIFACT_HAND_MANA_REVEAL_FIELD, is_artifact_hand_mana
     if is_artifact_hand_mana(ability):
@@ -746,6 +761,9 @@ def _activation_announced_cost_choices(host, seat, source, selected, hint, publi
         from .graveyard_copy import announced_activation_choice
 
         x_choice = announced_activation_choice(public_schema)
+        from ..storage_mana import colors as storage_colors
+        if storage_colors(selected):
+            x_choice["maximum"] = source.counters.get("storage", 0)
         if selected.announced_x_minimum:
             x_choice.update(minimum=selected.announced_x_minimum, default=selected.announced_x_minimum)
         if selected.loyalty_x:

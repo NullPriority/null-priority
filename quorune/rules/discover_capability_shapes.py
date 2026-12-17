@@ -13,6 +13,7 @@ from .elected_nonland_exile import (
 )
 from ..land_exile_source_return_model import LAND_EXILE_RETURN_MECHANIC, LAND_EXILE_RETURN_SCOPE
 from ..mana_value_exile_model import TOTAL_MANA_EXILE_SCOPE, TOTAL_MANA_EXILE_MECHANIC
+from ..fixed_top_exile import TYPE_GRANT_MECHANIC, TYPE_GRANT_SCOPE
 from ..targeted_exile_land_entry import TARGETED_EXILE_LAND_ENTRY_MECHANIC, TARGETED_EXILE_LAND_ENTRY_SCOPE
 from ..fixed_top_exile import (
     CHOSEN_IMPULSE_MECHANIC,
@@ -105,6 +106,7 @@ def discover_node_capabilities(*,effects,target_schema,mechanic_ids):
                     LAND_EXILE_RETURN_SCOPE: LAND_EXILE_RETURN_MECHANIC,
                     ELECTED_NONLAND_EXILE_SCOPE: ELECTED_NONLAND_EXILE_MECHANIC,
                     TARGETED_EXILE_LAND_ENTRY_SCOPE: TARGETED_EXILE_LAND_ENTRY_MECHANIC,
+                    TYPE_GRANT_SCOPE: TYPE_GRANT_MECHANIC,
                     }.get(effects[0].get("scope"), mechanic)
     if mechanic is None or mechanic not in mechanic_ids:
         return ()
@@ -261,6 +263,13 @@ def validate_fixed_top_exile_program_scope(program, values):
         raise ValueError("Fixed top exile requires a single closed instruction")
     scope = validate_fixed_top_exile(legacy[0])
     from . import opponent_nonland_permission as targeted_nonland
+    from ..fixed_top_exile import ANNOUNCED_SUBSET
+
+    if scope == ANNOUNCED_SUBSET:
+        if ((program.event, program.active_zone) != ("resolve", "stack") or program.handlers
+                or program.target_schema is not None or program.event_condition is not None or program.cost_schema is not None):
+            raise ValueError("Announced exile requires one untargeted resolving spell")
+        return
 
     if scope == targeted_nonland.SCOPE:
         targeted_nonland.runtime_dependencies(program)
@@ -273,6 +282,13 @@ def validate_fixed_top_exile_program_scope(program, values):
         return
     if scope == LAND_EXILE_RETURN_SCOPE:
         _validate_land_exile_return_program(program)
+        return
+    if scope == TYPE_GRANT_SCOPE:
+        if ((program.event, program.active_zone) != ("resolve", "stack")
+                or not program.ability_id.startswith("spell:") or program.handlers
+                or program.target_schema is not None or program.event_condition is not None
+                or program.cost_schema is not None or TYPE_GRANT_MECHANIC not in program.coverage):
+            raise ValueError("Type-limited exile requires its original untargeted resolving spell")
         return
     if scope == TARGETED_EXILE_LAND_ENTRY_SCOPE:
         _validate_targeted_exile_land_entry_program(program)

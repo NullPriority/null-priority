@@ -188,9 +188,11 @@ def _add_program_specific_dependencies(program, required, blockers):
     from ..rules.current_base_power_counters import current_base_power_runtime_dependencies
     from ..rules.relative_exile_protection import relative_exile_protection_runtime_dependencies
     from ..rules.death_toughness_return import death_toughness_runtime_dependencies
+    from ..rules.multikicker_entry_return import dependencies as entry_return_dependencies
     from ..rules.lesser_mana_value_death_return import runtime_dependencies as lesser_death_mana_dependencies
     from ..rules.exile_distributed_copy import runtime_dependencies as exile_distributed_copy_runtime_dependencies
     from ..rules.life_gained_target_reanimation import life_gained_reanimation_runtime_dependencies
+    from ..rules.combat_departure import dependencies as combat_departure_dependencies
     from ..rules.depleted_pilot_tokens import program_dependencies as depleted_pilot_dependencies
     from ..rules.paid_vehicle_equipment_search import program_dependencies as paid_equipment_search_dependencies
     from ..rules.replacing_linked_exile import program_dependencies as replacing_linked_exile_dependencies
@@ -202,6 +204,7 @@ def _add_program_specific_dependencies(program, required, blockers):
                      attack_token_damage_dependencies, upkeep_subtype_dependencies, artifact_animation_dependencies,
                      vehicle_dwarf_equipment_dependencies, counter_artifact_hand_cast_runtime_dependencies,
                      source_power_legendary_search_dependencies,
+                     entry_return_dependencies,
                      death_toughness_runtime_dependencies, lesser_death_mana_dependencies, exile_distributed_copy_runtime_dependencies,
                      departing_attacking_token_dependencies, first_combat_outcome_dependencies,
                      first_tap_untap_dependencies, opposing_token_copy_dependencies,
@@ -210,6 +213,7 @@ def _add_program_specific_dependencies(program, required, blockers):
                      countered_death_land_runtime_dependencies,
                      current_base_power_runtime_dependencies, relative_exile_protection_runtime_dependencies,
                      life_gained_reanimation_runtime_dependencies, depleted_pilot_dependencies,
+                     combat_departure_dependencies,
                      paid_equipment_search_dependencies, replacing_linked_exile_dependencies,
                      linked_characteristic_exile_dependencies, linked_entry_vehicle_copy_dependencies):
         try:
@@ -444,12 +448,19 @@ def bind_card_program_runtime(
     from ..rules.nonhuman_undying_anthem import nonhuman_undying_anthem_linkage_blockers
     blockers.update(nonhuman_undying_anthem_linkage_blockers(card_program.abilities))
     from ..rules.linked_death_upkeep import linked_graveyard_combat_pair_blockers
+    from ..rules.linked_death_cast import pair_blockers as linked_death_cast_blockers
 
+    blockers.update(linked_death_cast_blockers(card_program.abilities))
     blockers.update(linked_graveyard_combat_pair_blockers(card_program.abilities))
     from ..rules.linked_entry_vehicle_copy import pair_blockers as linked_vehicle_copy_pair_blockers
     blockers.update(linked_vehicle_copy_pair_blockers(card_program.abilities))
     abilities_by_key = {ability.key: ability for ability in card_program.abilities}
     for ability in card_program.abilities:
+        try:
+            from ..rules.temporary_land_forms import validate_child
+            validate_child(ability, abilities_by_key.get)
+        except (TypeError, ValueError, KeyError) as exc:
+            blockers.add(f"ability:{ability.ability_id}:runtime_land_form_child:invalid:{exc}")
         try:
             validate_indestructible_damage_counter_child(ability, abilities_by_key.get)
         except (TypeError, ValueError, KeyError) as exc:

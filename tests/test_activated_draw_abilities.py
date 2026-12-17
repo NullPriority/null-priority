@@ -216,6 +216,23 @@ class ActivatedDrawCompilerTests(unittest.TestCase):
             record.oracle_text[draw.span.start : draw.span.end],
         )
 
+    def test_ornament_closed_grammar(self):
+        from quorune.rules.named_controller_draw import FIELD, valid
+
+        record = self.db.lookup("Bonder's Ornament")
+        ir = compile_oracle_card(record, capability_registry=self.capabilities,
+                                 capability_profile="commander_review")
+        self.assertEqual("exact", ir.status)
+        node = ir.faces[0].nodes[1]
+        self.assertEqual("draw-named-permanent-controllers-v1", node.template_id)
+        self.assertTrue(valid(node.effects[0]))
+        self.assertFalse(valid(dict(node.effects[0], count=True)))
+        self.assertFalse(valid(dict(node.effects[0], players=["A"])))
+        self.assertFalse(valid({k: v for k, v in node.effects[0].items() if k != FIELD}))
+        self.assertNotEqual("exact", self.compile(
+            "{4}, {T}: Each player who owns a permanent named Activated Draw Fixture draws a card."
+        ).status)
+
     def test_each_player_and_target_draw_use_the_same_closed_family(self):
         cases = (
             (
@@ -755,6 +772,39 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
             any(event.code == "card.draw.empty" for event in engine.state.events)
         )
         self.assert_replays(session)
+
+    def test_ornament_named_draw(self):
+        name = "Bonder's Ornament"
+        session = self.session_with_cards(a_cards=(name,), b_cards=(name,), players=4, seed=121604)
+        engine = session.engine
+        source = self.card(engine, "A", name)
+        for owner, controller in (("B", "A"), ("C", "D")):
+            other = self.card(engine, owner, name)
+            engine.move_card(other.object_id, "battlefield", controller=controller, log=False)
+        self.prepare_priority(session, source, mana=4)
+        action_id = f"activate:{source.ref}:ab2"
+        self.action(session, action_id)
+        before = {s: len(p.zones["hand"]) for s, p in engine.state.players.items()}
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        result = session.act("pilot:A", {"action_id": action_id})
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(source.tapped)
+        self.assertEqual(0, sum(engine.state.players["A"].mana_pool.values()))
+        self.pass_until(session, lambda: not engine.state.stack)
+        for seat, count in before.items():
+            self.assertEqual(count + (seat in {"A", "D"}), len(engine.state.players[seat].zones["hand"]))
+        self.assert_replays(session)
+
+    def test_ornament_denied(self):
+        name = "Bonder's Ornament"
+        session = self.session_with_cards(a_cards=(name,), seed=121604)
+        source = self.card(session.engine, "A", name)
+        self.prepare_priority(session, source, mana=3)
+        state = session.engine.state
+        before = authoritative_state_hash(state)
+        self.assertFalse(session.act("pilot:A", {"action_id": f"activate:{source.ref}:ab2"}).ok)
+        self.assertEqual(before, authoritative_state_hash(session.engine.state))
+        self.assertFalse(source.tapped)
 
     def test_each_player_activation_draws_in_four_player_game(self):
         session = self.session_with_cards(

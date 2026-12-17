@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 510 — Combat Damage Step",
   "cases": [
     {
@@ -61,7 +61,7 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CombatState.attack_target_context", "CommanderEngine._combat_damage_source_options", "CommanderEngine._validated_combat_damage_assignments", "CommanderEngine._apply_combat_damage_assignments"],
+      "implementation_components": ["CombatState.attack_target_context", "CommanderEngine._combat_damage_source_options", "CommanderEngine._validated_combat_damage_assignments", "quorune.engine.CommanderEngine._apply_combat_assignments", "quorune.engine.CommanderEngine._combat_damage_target_exists"],
       "executable_test_ids": [
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_unblocked_attacker_damages_planeswalker_loyalty",
         "tests.test_combat_damage_rules.CombatDamageRuleTests.test_lethal_planeswalker_combat_damage_applies_state_action",
@@ -107,7 +107,7 @@
     },
     {
       "rule_id": "510.1e",
-      "rule_text_sha256": "21feddd21ec3cf7e89f0bd7c49f33c57500569aedb4b80434627ad96551d7743",
+      "rule_text_sha256": "0919d85f4804d2df7ed56b46a106632b6c29027cf30bfd5992944ee969063cd6",
       "classification": "behavioral",
       "status": "passing",
       "assertion_kind": "executable_engine",
@@ -159,7 +159,7 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["DamageEvent", "CommanderEngine._apply_combat_assignments", "CommanderEngine._enqueue_semantic_trigger_batch", "CommanderEngine._stabilize"],
+      "implementation_components": ["DamageEvent", "CommanderEngine._apply_combat_assignments", "quorune.trigger_processing.enqueue_trigger_batch", "CommanderEngine._stabilize"],
       "executable_test_ids": ["tests.test_combat_damage_rules.CombatDamageRuleTests.test_damage_and_resulting_death_triggers_share_one_order_batch"],
       "required_scenarios": ["positive", "interaction", "multiplayer"],
       "covered_scenarios": ["positive", "interaction", "multiplayer"],

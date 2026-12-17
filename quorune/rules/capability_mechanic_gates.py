@@ -39,6 +39,7 @@ from ..resolution_characteristic_model import FIXED_TARGET_COLOR_MECHANIC
 from ..block_capacity_rule_model import REQUIRED_BLOCK_CAPACITY_MECHANIC
 from ..fixed_top_exile import FIXED_TOP_EXILE_MECHANIC_CAPABILITIES
 from .departing_x_reflexive import (
+    COUNTER_MECHANIC as PAID_COUNTER_MECHANIC,
     MECHANIC as DEPARTURE_X_MECHANIC,
     RED_DEATH_MECHANIC,
 )
@@ -94,6 +95,7 @@ CLOSED_CARD_MECHANIC_DEPENDENCIES = {
     "attached-attacker-opponent-pump-or-controller-loss": ("trigger.attached_creature.attack_opponent_or_controller_loss",),
     "mixed-target-life-discard-damage-counters": ("activation.resolution.mixed_target_life_discard_damage_counters",),
     "fixed-red-green-mana-artifact-token": ("token.creation.red_green_mana_artifact",),
+    "cast-x-nonland-entry": ("library.reveal.announced_permanent_set", "library.shuffle.fixed_controller"),
     "cast-x-creature-reveal-partition": ("library.reveal_until.cast_x_creature_graveyard",),
     "owned-legendary-graveyard-turn-play": ("casting.permission.owned_legendary_graveyard_until_cleanup",),
     "loot-spell-discard-opponent-life": ("activation.resolution.loot_spell_discard_life",),
@@ -158,6 +160,7 @@ _SHAPE_GATED_MECHANICS = frozenset(
         *FIXED_TOP_EXILE_MECHANIC_CAPABILITIES,
         DEPARTURE_X_MECHANIC,
         RED_DEATH_MECHANIC,
+        PAID_COUNTER_MECHANIC,
         DEPARTURE_X_MECHANIC,
         NAME_STICKER_MECHANIC,
         BUDGETED_CAST_MECHANIC,
@@ -219,6 +222,7 @@ _SHAPE_GATED_MECHANICS = frozenset(
         "return-to-owner-hand",
         _FIXED_TARGET_SEQUENCE_MECHANIC,
         _FIXED_SOURCE_SEQUENCE_MECHANIC,
+        "temporary-opponent-keyword-prohibition",
         FIXED_SOURCE_CHARACTERISTIC_MECHANIC, "fixed-temporary-defender-permission", "temporary-as-unblocked-assignment", "temporary-toughness-assignment", "fixed-temporary-block-capacity", REQUIRED_BLOCK_CAPACITY_MECHANIC, "fixed-temporary-keyword-removal",
         _FIXED_CONTROLLER_SEQUENCE_MECHANIC,
         _FIXED_COUNTER_CONTROLLER_SEQUENCE_MECHANIC,
@@ -266,6 +270,7 @@ def _shape_gated_covered_mechanics(supplied: set[str]) -> set[str]:
         EXILE_LAND_SEARCH_CAPABILITY: EXILE_LAND_SEARCH_MECHANIC,
         REVEAL_TOP_CAPABILITY: REVEAL_TOP_MECHANIC,
         "zone.mill.required_land_from_current_owned_graveyard": "scoped-committed-controller-mill",
+        "zone.mill.required_creature_from_current_owned_graveyard": "scoped-committed-controller-mill",
         'resolution.target_set.ordered_results':'shared-target-set-result-sequence',
         'zone.reanimate.entry_counters':'fixed-target-entry-counter-reanimation',
         'zone.reanimate.conditional_entry_counters':'conditional-target-entry-counter-reanimation',
@@ -310,6 +315,7 @@ def _shape_gated_covered_mechanics(supplied: set[str]) -> set[str]:
         "continuous.resolution.temporary_target_interactions": "temporary-target-interaction",
         "continuous.resolution.chosen_land_count_target_modifier": "chosen-land-count-target-modifier",
         "continuous.resolution.chosen_color_target_grants": "chosen-color-temporary-target-grants",
+        "continuous.ability.opponent_keyword_prohibition": "temporary-opponent-keyword-prohibition",
         "continuous.resolution.source_keyword_choice": "temporary-source-keyword-choice",
         "continuous.resolution.attached_stat_choice": "temporary-attached-stat-choice",
         'damage.batch.fixed_target_and_controller': 'fixed-target-controller-damage',
@@ -364,4 +370,36 @@ def _return_to_hand_covered_mechanics(supplied: set[str]) -> set[str]:
         covered.update(
             {_entry.FIXED_ENTRY_RETURN_MECHANIC, "return-to-owner-hand", SPELL_CASTER_LAND_RETURN_MECHANIC, "upkeep-participant-creature-return"}
         )
+    return covered
+
+
+
+def additional_cost_covered_mechanics(supplied: set[str]) -> set[str]:
+    from .tap_additional_cost import PAYMENT_COMPOSITION_CAPABILITY, PAYMENT_COMPOSITION_MECHANIC
+
+    covered: set[str] = set()
+    if "casting.additional_cost.fixed_counter_placement" in supplied:
+        covered.update({"cr-601-casting-spells", "cr-122-counters"})
+    if "casting.additional_cost.fixed_sacrifice" in supplied:
+        covered.add("cr-601-casting-spells")
+    if PAYMENT_COMPOSITION_CAPABILITY in supplied:covered.add(PAYMENT_COMPOSITION_MECHANIC)
+    from ..waterbend import WATERBEND_COMPOSITION_CAPABILITY,WATERBEND_COMPOSITION_MECHANIC
+    if WATERBEND_COMPOSITION_CAPABILITY in supplied:covered.add(WATERBEND_COMPOSITION_MECHANIC)
+    if supplied.intersection(
+        {
+            "casting.additional_cost.fixed_alternative",
+            "casting.additional_cost.fixed_life_payment",
+            "casting.additional_cost.fixed_tap",
+            "cost.waterbend.fixed",
+        }
+    ):
+        covered.add("cr-601-casting-spells")
+    if supplied.intersection(
+        {
+            "casting.additional_cost.zone_change.fixed_discard",
+            "casting.additional_cost.zone_change.fixed_exile",
+            "casting.additional_cost.zone_change.fixed_return_to_owner_hand",
+        }
+    ):
+        covered.add("cr-601-casting-spells")
     return covered

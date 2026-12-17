@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 103 — Starting player and opening turn",
+  "cases": [
+    {
+      "rule_id": "103",
+      "rule_text_sha256": "27ab3dfdcb80c75196ab60ea254f49f9f897d3e641f1c7b9c0f8abc0c34ffa22",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_starting_game_heading"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The pinned section title has eight direct children. Each procedure requires independent evidence."
+      ]
+    },
+    {
+      "rule_id": "103.8",
+      "rule_text_sha256": "51efcd5c55e2f2a8e62084060e4cc40a831a5742fed4cc8ec52c2166c76bfb46",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander.initial_commander_state",
+        "quorune.turn_step_owner.TurnStepOwner.start_game",
+        "quorune.turn_step_owner.TurnStepOwner.start_first_turn",
+        "quorune.turn_step_owner.TurnStepOwner.begin_turn"
+      ],
+      "executable_test_ids": [
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_nondefault_starter_after_plain_keeps",
+        "tests.test_opening_hand_battlefield.OpeningHandBattlefieldRuntimeTests.test_starting_player_order_and_entry_trigger_wait_for_first_upkeep"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Given an already selected starter, ordinary keeps and deferred opening actions start the correct seat. Rotated seats exclude a fixed first seat. Selection under 103.1 remains separate."
+      ]
+    },
+    {
+      "rule_id": "103.8a",
+      "rule_text_sha256": "27637e7302531fc5ed6cb5b07e3c58cf9f7fb9505d054b45d88bd2a366cddf99",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.model.GameConfig.effective_first_player_draws",
+        "quorune.turn_skip_replacements.apply_step_skip_replacement",
+        "quorune.turn_step_owner.TurnStepOwner.enter_draw_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_browser_gameplay_regressions.CommanderDuelTurnStateTests.test_duel_first_player_skips_only_turn_one_draw",
+        "tests.test_browser_gameplay_regressions.CommanderDuelTurnStateTests.test_duel_second_player_draws_on_turn_two",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_duel_opening_version_preserves_historical_replay_and_explicit_draw",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_first_turn_profile_modifier_and_exact_replay",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_omitted_duel_draw_has_no_step_event_trigger_or_priority",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_omitted_opening_step_does_not_spend_a_scheduled_skip"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Standard current duels omit the step, its trigger and priority. A separately scheduled skip remains available and turn two draws. Legacy records and explicit house overrides are compatibility controls only."
+      ]
+    },
+    {
+      "rule_id": "103.8c",
+      "rule_text_sha256": "f84e98c6b953a7bd4f00695cbe362a833025d6223f3b43266c6b3b9694f5abd1",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.model.GameConfig.effective_first_player_draws",
+        "quorune.turn_skip_replacements.apply_step_skip_replacement",
+        "quorune.turn_step_owner.TurnStepOwner.enter_draw_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_browser_gameplay_regressions.CommanderDuelTurnStateTests.test_every_multiplayer_seat_draws_on_its_first_turn",
+        "tests.test_browser_gameplay_regressions.CommanderDuelTurnStateTests.test_multiplayer_draw_cannot_be_disabled_by_duel_profile_or_override",
+        "tests.test_browser_gameplay_regressions.CommanderDuelTurnStateTests.test_three_player_commander_starting_player_draws_on_turn_one",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_false_override_still_draws_for_non_a_starter",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_first_turn_profile_modifier_and_exact_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Ordinary nonteam multiplayer draws through a full three-seat rotation and with a nondefault starter at both three and four seats. A false override cannot impose the duel exception. Team play remains separate."
+      ]
+    }
+  ]
+}

@@ -3,7 +3,7 @@ import type { JsonValue } from "../../generated/protocol.ts";
 import type { BoardLayout, CardPlacement } from "../scene/boardLayout.ts";
 import { consecutiveMotion, recentPublicEvents, type BoardMotion } from "./planCues.ts";
 import { landingFor, type Landing } from "./landingWeight.ts";
-import { bottomArrivalMs, publicBottomMove } from "./planOutcomeMotion.ts";
+import { bottomArrivalMs, publicBottomMove, publicTransferMs } from "./planOutcomeMotion.ts";
 import { landContact, spellContact } from "./cardTravel.ts";
 
 export const arrivalDuration = 420;
@@ -54,7 +54,7 @@ function markTransferDelay(motion: Record<string, JsonValue>, delays: Map<string
   const landing = record(motion.arrival);
   if (motion.v !== 1 || typeof motion.ref !== "string") return;
   if (motion.kind === "land") delays.set(motion.ref, landContact - arrivalContact);
-  if (motion.kind === "transfer" && record(motion.to).zone === "bf") delays.set(motion.ref, 200);
+  if (motion.kind === "transfer" && record(motion.to).zone === "bf") delays.set(motion.ref, publicTransferMs - arrivalContact);
   if (motion.kind === "stack" && landing.zone === "bf" && typeof landing.ref === "string") delays.set(landing.ref, spellContact - arrivalContact);
 }
 

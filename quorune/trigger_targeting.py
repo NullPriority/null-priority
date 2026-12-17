@@ -316,6 +316,12 @@ def begin_pending_trigger_target_selection(
                 removed_invalid_trigger = True
                 break
             chooser = item.controller
+            from .attached_defender import is_attacker_choice
+
+            if is_attacker_choice(program):
+                chooser = item.context.get("player")
+                if chooser not in host.active_seats:
+                    chooser = None
             if ENTRY_EXCHANGE_TARGET_FIELD in target_schema:
                 from .rules.entry_control_exchange import entry_exchange_target_chooser
                 chooser = entry_exchange_target_chooser(target_schema)

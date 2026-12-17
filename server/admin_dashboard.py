@@ -210,18 +210,24 @@ def usage_rows(db, root):
     return list(games.values())
 
 def dashboard(db, game_root):
+    from .admin_analytics import player_statistics
+
     now = datetime.now(timezone.utc)
     threshold = (now - timedelta(seconds=ONLINE_SECONDS)).isoformat()
     users = [dict(row) for row in db.execute("""
-        SELECT g.display_name AS name, a.last_login, a.last_seen,
+        SELECT g.guest_id, p.public_id AS profile, g.display_name AS name, a.last_login, a.last_seen,
+               EXISTS(SELECT 1 FROM guest_discord_identities d WHERE d.guest_id=g.guest_id) AS discord_linked,
                COALESCE(a.last_seen >= ? AND (g.expires_at > ? OR EXISTS (
                    SELECT 1 FROM guest_extra_sessions e WHERE e.guest_id=g.guest_id AND e.expires_at > ?
                )),0) AS online
-        FROM guest_sessions g LEFT JOIN dashboard_activity a USING(guest_id)
+        FROM guest_sessions g LEFT JOIN dashboard_activity a USING(guest_id) LEFT JOIN profile_social p USING(guest_id)
         WHERE g.is_system_account=0 AND g.revoked_at IS NULL
         ORDER BY online DESC,last_seen DESC,name""", (threshold, now.isoformat(), now.isoformat()))]
+    stats = player_statistics(db)
     for user in users:
+        user["stats"] = stats.get(user.pop("guest_id"))
         user["online"] = bool(user["online"])
+        user["discord_linked"] = bool(user["discord_linked"])
     games = [dict(row) for row in db.execute("""
         SELECT g.game_id AS id, g.status,r.format_profile AS format,r.seat_count AS seats,
             g.updated_at,g.state_revision AS revision,
@@ -231,7 +237,7 @@ def dashboard(db, game_root):
         AND NOT EXISTS (SELECT 1 FROM practice_rooms p WHERE p.room_id=g.room_id)
         ORDER BY g.updated_at DESC""")]
     lobbies = [dict(row) for row in db.execute("""
-        SELECT r.room_id AS id,g.display_name AS host,r.format_profile AS format,r.visibility,
+        SELECT r.room_id AS id,CASE WHEN g.is_system_account = 0 THEN g.display_name ELSE '—' END AS host,r.format_profile AS format,r.visibility,
             r.seat_count AS seats,r.created_at,
             (SELECT COUNT(*) FROM room_seats s WHERE s.room_id=r.room_id AND s.guest_id IS NOT NULL) AS occupied
         FROM rooms r JOIN guest_sessions g ON g.guest_id=r.owner_guest_id

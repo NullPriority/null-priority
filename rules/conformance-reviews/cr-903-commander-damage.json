@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 903.10 — Commander damage",
   "cases": [
     {
@@ -11,8 +11,8 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["commander.commander_damage_losers", "state_based_actions.evaluate_state_based_actions"],
-      "executable_test_ids": ["tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_same_named_commanders_remain_separate_and_drive_four_player_sba"],
+      "implementation_components": ["commander.commander_damage_losers", "quorune.state_based_actions.player_loss_seats"],
+      "executable_test_ids": ["tests.test_rules_corpus.RulesCorpusTests.test_commander_section_heading_and_parent_traces", "tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_same_named_commanders_remain_separate_and_drive_four_player_sba"],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],

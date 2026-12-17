@@ -48,6 +48,38 @@ def _placement_capabilities(base, *, effects, target_schema, mechanic_ids):
     return (_NAMED_COUNTER_CAPABILITY,*caps) if relative and caps else caps
 
 
+def entrant_source_counters():
+    from ..event_counter_reference import EVENT_ENTRY_OBJECT
+
+    return tuple({"op": "place_counters", "source": "$source", "card": recipient,
+                  "counter": "+1/+1", "amount": 1}
+                 for recipient in (EVENT_ENTRY_OBJECT, SOURCE_ZONE_OBJECT))
+
+
+def entrant_source_runtime_dependencies(program):
+    from ..replacement.immutable import FrozenMap
+    from .entrant_x_reflexive import entrant_x_condition
+
+    markers = {"fixed-entry-event-object-counter", "fixed-public-event-source-counter"}
+    if not markers <= set(program.coverage) and not (
+        len(program.effects) == 2 and all(e.get("op") == "place_counters" for e in program.effects)
+        and any(e.get("card") == "$event.entry_object" for e in program.effects)
+    ):
+        return ()
+    if ((program.event, program.active_zone) != ("creature.enter", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(entrant_x_condition())
+            or program.cost_schema is not None or program.handlers
+            or tuple(program.effects) != entrant_source_counters()):
+        raise ValueError("Expected the original other controlled creature and source")
+    required = fixed_counter_placement_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if not required:
+        raise ValueError("Invalid paired counter placements")
+    return (*required, "counter.producer.fixed_event_trigger", "trigger.placement.apnap")
+
+
+
 def fixed_counter_placement_node_capabilities(*, effects, target_schema, mechanic_ids):
     from ..reflexive_trigger_model import SOURCE_COUNTER_REFLEXIVE_FIELD, THIRD_SOURCE_TRIGGER_FIELD
     from .equipped_death_counters import equipped_death_counter_node_dependencies, uses_equipped_death_counter_amount
@@ -81,6 +113,14 @@ def fixed_counter_placement_node_capabilities(*, effects, target_schema, mechani
         return source_counter_reflexive_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
         )
+    if len(effects) == 2 and tuple(effects) == entrant_source_counters():
+        mechanics = set(mechanic_ids)
+        if not {"fixed-entry-event-object-counter", "fixed-public-event-source-counter"} <= mechanics:
+            return ()
+        leaves = [_base_fixed_counter_placement_node_capabilities(
+            effects=(effect,), target_schema=target_schema, mechanic_ids=mechanics,
+        ) for effect in effects]
+        return tuple(dict.fromkeys((*leaves[0], *leaves[1]))) if all(leaves) else ()
     return _placement_capabilities(_base_fixed_counter_placement_node_capabilities,
         effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)
 

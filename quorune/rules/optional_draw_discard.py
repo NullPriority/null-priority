@@ -67,11 +67,33 @@ def validate_entry_exempt_draw_discard(effect, *, actor=None):
 
 
 def is_source_shared_type_draw_discard(value):
+    from .variable_private_draw import VERSION
+    if (isinstance(value, Mapping) and value.get("op") == "offer_optional_effect"
+            and value.get("schema_version") == VERSION):
+        return True
     return (isinstance(value, Mapping) and value.get("op") == "offer_optional_effect"
             and value.get("schema_version") == SOURCE_SHARED_TYPE_DRAW_DISCARD_VERSION)
 
 
 def validate_source_shared_type_draw_discard(value, *, actor=None):
+    from .variable_private_draw import VERSION, dependencies, power_offer
+    if isinstance(value, Mapping) and value.get("schema_version") == VERSION:
+        if actor is None:
+            result = dependencies((value,))
+            if not result:
+                raise ValueError("Invalid power draw")
+            return result
+        draw, discard = value["effects"]
+        if (type(value["schema_version"]) is not int or value["player"] != actor
+                or set(value) != set(power_offer(discard)) or draw["player"] != actor
+                or set(draw) != {"op", "count", "player", "private"} or draw["op"] != "draw"
+                or draw["private"] is not True or type(draw["count"]) is not int or draw["count"] < 0
+                or type(discard["count"]) is not int or discard["count"] != 2):
+            raise ValueError("Invalid materialized power draw")
+        result = _controller_discard_dependencies(discard, actor, requires_fixed_controller=True)
+        if not result:
+            raise ValueError("Invalid power draw discard")
+        return result
     from ..query_effect_amount_model import PublicQueryAmountSpec, source_shared_type_amount_spec
 
     player = "$controller" if actor is None else actor
@@ -105,5 +127,8 @@ def source_shared_type_draw_discard_dependencies(value):
     from ..query_effect_amount_model import public_query_amount_runtime_dependencies
 
     discard = validate_source_shared_type_draw_discard(value)
+    from .variable_private_draw import VERSION
+    if value["schema_version"] == VERSION:
+        return discard
     draw = public_query_amount_runtime_dependencies(value["effects"][0]["count"])
     return tuple(sorted({"effect.choice.optional_fixed", "zone.draw.library_to_hand", *discard, *draw}))

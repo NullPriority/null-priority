@@ -41,6 +41,7 @@ EXPECTED_PR_JOB_IDS = frozenset(
         "windows_compatibility",
         "windows_package",
         "windows_certification",
+        "artifact_verification",
         "browser",
         "certification",
     }
@@ -214,7 +215,9 @@ def ci_concurrency_budget(
         if browser_required
         else 0
     )
-    fixed_jobs = 1 + int(package_required) + int(windows_package_required)
+    # The reusable PR workflow waits for both package jobs and then
+    # occupies at most their two slots, even when one was skipped.
+    fixed_jobs = 1 + max(2, int(package_required) + int(windows_package_required))
     available_shard_jobs = (
         PUBLIC_JOB_CONCURRENCY_LIMIT
         - PUBLIC_JOB_RECOVERY_HEADROOM

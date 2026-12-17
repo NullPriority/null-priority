@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 import unittest
 from pathlib import Path
 
@@ -332,26 +331,9 @@ class BattlefieldRuleTests(unittest.TestCase):
     def test_pinned_oracle_data_uses_battlefield_not_legacy_in_play_terms(
         self,
     ):
-        fixture = (
-            Path(__file__).resolve().parent
-            / "fixtures"
-            / "scryfall-exact-lists.json"
-        )
-        cards = json.loads(
-            fixture.read_text(encoding="utf-8")
-        )["cards"]
-        legacy = re.compile(
-            r"\b(?:in play|from play|into play)\b",
-            re.IGNORECASE,
-        )
+        from oracle_wording_support import check_catalog_wording, exact_list_cards
 
-        self.assertFalse(
-            [
-                card["name"]
-                for card in cards
-                if legacy.search(str(card.get("oracle_text") or ""))
-            ]
-        )
+        check_catalog_wording(self.db, "battlefield", exact_list_cards())
 
 
 if __name__ == "__main__":

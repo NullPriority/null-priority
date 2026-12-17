@@ -24,6 +24,9 @@ def attacking_token_result_closure(effect):
 
     if uses_graveyard_mobilize(effect):
         return graveyard_mobilize_closure(effect)
+    from .graveyard_attack_tokens import uses_count, closure
+    if uses_count(effect):
+        return closure(effect)
     if uses_experience_attacking_tokens(effect):
         return experience_attacking_token_closure(effect)
     if uses_source_counter_attacking_tokens(effect):

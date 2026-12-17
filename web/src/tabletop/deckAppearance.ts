@@ -30,20 +30,28 @@ function write(guest: string, type: string, id: string, value: unknown) {
   } catch { return false; }
 }
 
-export function readLook(guest: string, deck: string): DeckLook {
-  const data = read(guest, "look", deck);
+// Deck and profile values are deliberately stored separately. A revision copies
+// only its own overrides, so later profile changes still reach inherited fields.
+export function readLook(guest: string, deck?: string): DeckLook {
+  const data = deck ? read(guest, "look", deck) : read(guest, "defaults", "");
   if (!data || typeof data !== "object") return {};
-  return {
+  const result: DeckLook = {
     figure: isFigure(data.figure) ? data.figure : undefined,
     sleeve: sleeveStyles.find(name => data.sleeve === name),
     entry: arrivalStyles.find(name => data.entry === name),
-    environment: data.environment ? worldSetting(data.environment) : undefined,
-    effects: data.effects ? readEffects(data.effects) : undefined,
+    environment: data.environment && worldSetting(data.environment) === data.environment ? data.environment : undefined,
+    effects: data.effects && typeof data.effects === "object" && Object.keys(data.effects).length
+      ? readEffects(data.effects) : undefined,
   };
+  return Object.fromEntries(Object.entries(result).filter(([, value]) => value !== undefined));
 }
 
-export function saveLook(guest: string, deck: string, look: DeckLook) {
-  return write(guest, "look", deck, Object.values(look).some(Boolean) ? look : null);
+export function resolveLook(guest: string, deck?: string): DeckLook {
+  return { ...readLook(guest), ...(deck ? readLook(guest, deck) : {}) };
+}
+
+export function saveLook(guest: string, deck: string | undefined, look: DeckLook) {
+  return write(guest, deck ? "look" : "defaults", deck ?? "", Object.values(look).some(Boolean) ? look : null);
 }
 
 // A submitted revision can have a different ID than the saved deck. Remember
@@ -58,8 +66,8 @@ export function sourceDeck(guest: string, type: "submitted" | "practice", id: st
 }
 
 export function dressGame(guest: string, game: string, deck?: string, seat = "A") {
-  pinSleeve(guest, game, seat, deck ? readLook(guest, deck).sleeve : undefined);
-  if (!deck || !Object.values(readLook(guest, deck)).some(Boolean)) return;
+  pinSleeve(guest, game, seat, resolveLook(guest, deck).sleeve);
+  if (!deck) return;
   const previous = read(guest, "matches", "");
   const entries: unknown[] = Array.isArray(previous) ? previous : [];
   write(guest, "matches", "", [[game, deck], ...entries.filter(v => Array.isArray(v) && v[0] !== game).slice(0, 99)]);
@@ -67,6 +75,7 @@ export function dressGame(guest: string, game: string, deck?: string, seat = "A"
 
 export function dressRoom(guest: string, room: Room, game = room.game_id) {
   if (game && room.seats.length) {
+    write(guest, "table-map", game, room.table_map);
     write(guest, "map-seed", game, room.room_id);
     write(guest, "codex", game, room.seats.filter(row => row.codex).map(row => row.seat));
   }
@@ -103,6 +112,10 @@ export function progress(guest: string, style: Evolving) {
   return { points, wins, games: played.length, rank: rankOf(points) };
 }
 
+export function useLobbyMap(guest: string, game: string) {
+  return useMemo(() => worldSetting(read(guest, "table-map", game)), [guest, game]);
+}
+
 export function useBoardSeed(guest: string, game: string): string {
   return useMemo(() => {
     const seed = read(guest, "map-seed", game);
@@ -110,12 +123,14 @@ export function useBoardSeed(guest: string, game: string): string {
   }, [guest, game]);
 }
 
+export function matchLook(guest: string, game: string) {
+  const rows = read(guest, "matches", "");
+  const deck = Array.isArray(rows) && rows.find(v => Array.isArray(v) && v[0] === game)?.[1];
+  return resolveLook(guest, typeof deck === "string" ? deck : undefined);
+}
+
 export function useDeckLook(guest: string, game: string) {
-  return useMemo(() => {
-    const rows = read(guest, "matches", "");
-    const deck = Array.isArray(rows) && rows.find(v => Array.isArray(v) && v[0] === game)?.[1];
-    return typeof deck === "string" ? readLook(guest, deck) : {};
-  }, [game, guest]);
+  return useMemo(() => matchLook(guest, game), [game, guest]);
 }
 
 export const tableSleeveKey = (guest: string) => "np:meridian:sleeve:1:" + guest;

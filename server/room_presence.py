@@ -190,7 +190,7 @@ def _public_rooms(store: ServerStore) -> list[dict]:
                    EXISTS (SELECT 1 FROM room_seats s WHERE s.room_id = r.room_id AND {AVAILABLE_SEAT}) AS joinable
             FROM rooms r JOIN guest_sessions host ON host.guest_id = r.owner_guest_id
             JOIN room_lobby_leases l ON l.room_id = r.room_id AND l.expires_at > ?
-            WHERE r.status = 'open' AND host.revoked_at IS NULL
+            WHERE r.status = 'open' AND host.revoked_at IS NULL AND host.is_system_account = 0
               AND NOT EXISTS (SELECT 1 FROM practice_rooms practice WHERE practice.room_id = r.room_id)
             ORDER BY r.updated_at DESC, r.room_id LIMIT ?
         """, (lobby_time().isoformat(), _ROOM_LIMIT)).fetchall()
@@ -271,7 +271,8 @@ def _pending_invites(connection: sqlite3.Connection, guest_id: str, now: str) ->
         JOIN room_members sender ON sender.room_id = i.room_id AND sender.guest_id = i.inviter_guest_id
         JOIN room_seats seat ON seat.room_id = i.room_id AND seat.guest_id = i.inviter_guest_id
         JOIN guest_sessions inviter ON inviter.guest_id = i.inviter_guest_id AND inviter.revoked_at IS NULL
-        WHERE i.target_guest_id = ? AND i.expires_at > ? AND sender.spectator = 0 AND r.status != 'closed'
+        WHERE i.target_guest_id = ? AND i.expires_at > ? AND host.is_system_account = 0
+          AND inviter.is_system_account = 0 AND sender.spectator = 0 AND r.status != 'closed'
           AND (r.status != 'open' OR EXISTS (SELECT 1 FROM room_lobby_leases l WHERE l.room_id = r.room_id AND l.expires_at > ?))
           AND NOT EXISTS (SELECT 1 FROM room_guest_admission a WHERE a.room_id = r.room_id AND a.guest_id = i.target_guest_id AND a.decision = 'ban')
           AND ((i.kind = 'watch' AND r.visibility = 'public') OR (i.kind = 'seat' AND r.status = 'open' AND EXISTS (
@@ -530,7 +531,7 @@ _PLAYGROUP_ROSTER = """
     FROM room_seats s
     JOIN room_members m ON m.room_id = s.room_id AND m.guest_id = s.guest_id AND m.spectator = 0
     JOIN guest_sessions g ON g.guest_id = s.guest_id AND g.revoked_at IS NULL
-    WHERE s.room_id = {room} AND s.guest_id != :owner
+    WHERE s.room_id = {room} AND s.guest_id != :owner AND g.is_system_account = 0
       AND NOT EXISTS (SELECT 1 FROM room_codex_seats codex WHERE codex.room_id = s.room_id AND codex.seat = s.seat)
 """
 
@@ -582,7 +583,7 @@ def _playgroup_views(connection: sqlite3.Connection, rows: list[sqlite3.Row]) ->
     members = connection.execute(f"""
         SELECT member.playgroup_id, g.display_name, member.preferred_seat
         FROM saved_playgroup_members member JOIN guest_sessions g ON g.guest_id = member.guest_id
-        WHERE member.playgroup_id IN ({placeholders}) AND g.revoked_at IS NULL
+        WHERE member.playgroup_id IN ({placeholders}) AND g.revoked_at IS NULL AND g.is_system_account = 0
         ORDER BY member.preferred_seat
     """, tuple(groups))
     for member in members:

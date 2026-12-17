@@ -27,7 +27,8 @@ def _instruction(effect):
 
 def apply_each_opponent_top_exile(host, effect, *, actor, operation, reason):
     from .rules.poison_private_exile import VERSION as POISON_PRIVATE_VERSION, apply_poison_private_exile
-    if effect.get('schema_version') == POISON_PRIVATE_VERSION:
+    from .opponent_library_exile_model import PRIVATE_BOTTOM_VERSION
+    if effect.get('schema_version') in (POISON_PRIVATE_VERSION, PRIVATE_BOTTOM_VERSION):
         return apply_poison_private_exile(host, effect, actor=actor, reason=reason)
     del operation
     try:
@@ -196,7 +197,7 @@ def current_opponent_library_exile_play_permission(state, seat, card):
     }
 
 
-def opponent_library_exile_spend_context(state, seat, card, spend_context):
+def opponent_library_exile_spend_context(state, seat, card, spend_context, *, selected_type_line=None):
     from .rules.opponents_graveyards_exile_cast import current_graveyard_exile_cast_permission
     from .combat_damage_library_exile import COMBAT_DAMAGE_COLOR_CAST_INCARNATION_FIELD
     from .impulse_access import current_temporary_play_permission, linked_emblem_play_source_for_view
@@ -211,9 +212,14 @@ def opponent_library_exile_spend_context(state, seat, card, spend_context):
         if temporary is not None and COMBAT_DAMAGE_COLOR_CAST_INCARNATION_FIELD in temporary:
             return exile_play_mana_spend_context(spend_context, seat, color_only=True)
 
+    if permission and permission.get("permanent_only"):
+        from _quorune_rules_native import native_private_permanent_face
+        if not native_private_permanent_face(selected_type_line or ""):
+            return spend_context
     if exiled_spell_any_type_payer(spend_context) == seat:
         return spend_context
-    if permission is None or (permission["duration"] == DURATION and not permission.get("allow_any_mana_type")):
+    if permission is None or (permission["duration"] == DURATION and not permission.get("allow_any_mana_type")
+                              and not permission.get("color_only")):
         if linked_emblem_play_source_for_view(state, seat, card) is not None:
             return exile_play_mana_spend_context(spend_context, seat, color_only=True)
         return spend_context
@@ -244,7 +250,10 @@ def commit_opponent_library_exile_spend_context(host, proposal, card, selected_o
 
     spend_context = cast_mana_spend_context(host, proposal.seat, card, details.get(type_line_field, proposal.type_line))
     if not (details.get("during_resolution") or selected_option.get(LEGACY_FREE_EXILE_CAST_FIELD)):
-        spend_context = opponent_library_exile_spend_context(host.state, proposal.seat, card, spend_context)
+        spend_context = opponent_library_exile_spend_context(
+            host.state, proposal.seat, card, spend_context,
+            selected_type_line=details.get(type_line_field, proposal.type_line),
+        )
     return spend_context
 
 

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 702.124 — Typed Commander pairing declarations",
   "cases": [
     {
@@ -64,15 +64,15 @@
       "rule_id": "702.124d",
       "rule_text_sha256": "3ea1e3434eb32a806dd055302b277f65dc69ae1c6621b186bfed14876e9d5459",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.commander.commander_damage_key", "quorune.commander.initial_commander_state"],
-      "executable_test_ids": ["tests.test_commander_pairing.CommanderPairingTests.test_partner_pair_is_designated_in_four_player_public_state_and_round_trips", "tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_same_named_commanders_remain_separate_and_drive_four_player_sba"],
-      "required_scenarios": ["positive", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "interaction", "multiplayer", "replay"],
-      "blockers": ["the bounded pairing tests do not yet prove independent commander tax for both members through a complete cast replay"],
-      "notes": ["Physical commander identity and damage ledgers are already independent for every designation."]
+      "implementation_components": ["quorune.commander.commander_damage_key", "quorune.commander.initial_commander_state", "quorune.rules.casting.costs._initial_options", "quorune.rules.casting.proposal._cast_program_and_cost", "quorune.rules.casting.commit._commit_cast_costs_and_stack", "quorune.commander.commander_damage_losers"],
+      "executable_test_ids": ["tests.test_command_zone_commander_return.CommandZoneReturnGameplayTests.test_countered_partner_alone_costs_two_more_in_either_order", "tests.test_command_zone_commander_return.CommandZoneReturnGameplayTests.test_same_owner_partners_track_combat_damage_separately", "tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_same_named_commanders_remain_separate_and_drive_four_player_sba", "tests.test_commander_pairing.CommanderPairingTests.test_partner_pair_is_designated_in_four_player_public_state_and_round_trips"],
+      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
+      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
+      "blockers": [],
+      "notes": ["Countering and returning either partner leaves the other first cast unchanged. Both orders verify actual balances and replay. Damage checks use two partners with one owner and a separate same-name control."]
     },
     {
       "rule_id": "702.124e",
@@ -134,15 +134,15 @@
       "rule_id": "702.124i",
       "rule_text_sha256": "be54224c8286f0d66708cabf68f66bfdf44f67366f73842e6f0d824257d613bd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.commander_pairing_nodes.commander_pairing_keyword_node", "quorune.commander_pairing.validate_commander_pair"],
-      "executable_test_ids": ["tests.test_commander_pairing.CommanderPairingTests.test_pairing_keywords_compile_as_exact_typed_setup_declarations", "tests.test_commander_pairing.CommanderPairingTests.test_unsupported_or_mismatched_pairings_fail_closed_without_mutation"],
-      "required_scenarios": ["negative"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["Character select, Father and son, Friends forever, and Survivors require distinct exact declaration identities"],
-      "notes": ["Named variants do not fall back to broad Scryfall Partner keyword metadata."]
+      "implementation_components": ["quorune.compiler.commander_pairing_nodes.commander_pairing_keyword_node", "quorune.commander_pairing.validate_commander_pair", "quorune.commander_pairing.commander_pairing_declaration", "quorune.commander_pairing.tagged_partner_kinds_match"],
+      "executable_test_ids": ["tests.test_commander_pairing.CommanderPairingTests.test_pairing_keywords_compile_as_exact_typed_setup_declarations", "tests.test_commander_pairing.CommanderPairingTests.test_unsupported_or_mismatched_pairings_fail_closed_without_mutation", "tests.test_tagged_partner.TaggedPartnerTests.test_current_canonical_tag_declaration_rejects_missing_ambiguous_and_stale_authority", "tests.test_tagged_partner.TaggedPartnerTests.test_four_closed_tags_form_only_identical_distinct_legendary_pairs", "tests.test_tagged_partner.TaggedPartnerTests.test_real_six_form_native_hundred_card_pairs_and_reject_mixed_variants"],
+      "required_scenarios": ["positive", "negative", "interaction"],
+      "covered_scenarios": ["positive", "negative", "interaction"],
+      "blockers": [],
+      "notes": ["All four printed identities are checked in both orders with distinct legal cards. Mismatched tags, duplicate cards, nonlegendary cards in either position and stale declarations are rejected."]
     },
     {
       "rule_id": "702.124j",

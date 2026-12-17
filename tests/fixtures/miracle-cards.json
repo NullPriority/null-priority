@@ -3,6 +3,43 @@
   "fixture_kind": "intrinsic_miracle_originals",
   "source": "Pinned original Commander Oracle records and rulings; no name-based token selection.",
   "cards": [
+    {
+      "oracle_id": "bf45f5ee-4d5f-4920-b612-b5492c2f035d",
+      "name": "Aminatou, Veil Piercer",
+      "mana_cost": "{1}{W}{U}{B}",
+      "cmc": 4.0,
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "At the beginning of your upkeep, surveil 2. (Look at the top two cards of your library, then put any number of them into your graveyard and the rest on top of your library in any order.)\nEach enchantment card in your hand has miracle. Its miracle cost is equal to its mana cost reduced by {4}. (You may cast a card for its miracle cost when you draw it if it's the first card you drew this turn.)",
+      "power": "2", "toughness": "4",
+      "colors": ["W", "U", "B"], "color_identity": ["W", "U", "B"],
+      "keywords": ["Surveil", "Miracle"], "layout": "normal",
+      "legalities": {"commander": "legal"}
+    },
+    {
+      "oracle_id": "00000000-0000-4000-8000-000070209589",
+      "name": "Generic Enchantment Herald",
+      "mana_cost": "{5}{W}",
+      "cmc": 6.0,
+      "type_line": "Enchantment Creature — Spirit",
+      "oracle_text": "Flying",
+      "power": "3", "toughness": "3",
+      "colors": ["W"], "color_identity": ["W"],
+      "keywords": ["Flying"], "layout": "normal",
+      "legalities": {"commander": "legal"}
+    },
+    {
+      "oracle_id": "b349f018-c20b-48b0-9e65-d5fd56b24b88",
+      "name": "Entreat the Angels",
+      "mana_cost": "{X}{X}{W}{W}{W}",
+      "cmc": 3.0,
+      "type_line": "Sorcery",
+      "oracle_text": "Create X 4/4 white Angel creature tokens with flying.\nMiracle {X}{W}{W} (You may cast this card for its miracle cost when you draw it if it's the first card you drew this turn.)",
+      "colors": ["W"],
+      "color_identity": ["W"],
+      "keywords": ["Miracle"],
+      "layout": "normal",
+      "legalities": {"commander": "legal"}
+    },
     {"fixture_card": "Counterspell"},
     {"fixture_card": "Grizzly Bears"},
     {"fixture_card": "Inspiration"},

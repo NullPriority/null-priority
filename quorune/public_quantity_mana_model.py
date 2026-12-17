@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Mapping
 from .characteristic_fragments import CharacteristicQuantityReduction, CharacteristicQuantitySpec
 from .entry_designations import ENTRY_DESIGNATION_CAPABILITY
+from .rules.opponents_attacked import OpponentsAttacked, CAPABILITY as ATTACK_HISTORY_CAPABILITY
 from .object_predicate import ObjectQuerySpec
 from .target_numeric import TargetNumericCharacteristic, TargetNumericComparison
 from .scalar_effect_amount_model import ScalarEffectAmountSpec, ScalarAmountOrigin, SCALAR_AMOUNT_KIND
@@ -168,6 +169,7 @@ class PublicQuantityManaOutput:
     amount: (
         CharacteristicQuantitySpec | ScalarEffectAmountSpec | LiveBattlefieldQuantitySpec
         | ControlledLandSubtypePairManaAmount | ControlledCreatureThresholdManaAmount | PublicBoardManaAmount
+        | OpponentsAttacked
     )
     restriction: str | None = None
     schema_version: int = 1
@@ -188,7 +190,13 @@ class PublicQuantityManaOutput:
             raise ValueError('Public quantity mana color selection is malformed')
         if self.selection!='fixed' and 'C' in colors:
             raise ValueError('Any-color selection cannot include colorless')
+        if isinstance(self.amount, OpponentsAttacked) and (
+            self.schema_version != 1 or self.selection != "choose_one"
+            or colors != tuple(sorted("WUBRG")) or self.restriction is not None
+        ):
+            raise ValueError("Attack mana requires one unrestricted color choice")
         if not isinstance(self.amount, (
+            OpponentsAttacked,
             CharacteristicQuantitySpec, ScalarEffectAmountSpec, LiveBattlefieldQuantitySpec,
             ControlledLandSubtypePairManaAmount, ControlledCreatureThresholdManaAmount, PublicBoardManaAmount,
         )):
@@ -249,6 +257,8 @@ class PublicQuantityManaOutput:
 
     @property
     def capability_dependencies(self) -> tuple[str, ...]:
+        if isinstance(self.amount, OpponentsAttacked):
+            return (PUBLIC_QUANTITY_MANA_CAPABILITY, ATTACK_HISTORY_CAPABILITY)
         if self.schema_version == CONTROLLED_CREATURE_POWER_MANA_VERSION:
             return (PUBLIC_QUANTITY_MANA_CAPABILITY, CONTROLLED_CREATURE_POWER_MANA_CAPABILITY,
                     *self.amount.capability_dependencies)
@@ -282,6 +292,7 @@ class PublicQuantityManaOutput:
             raise ValueError('Public quantity mana colors and amount are malformed')
         raw=value['amount']
         amount=(ControlledLandSubtypePairManaAmount.from_dict(raw) if raw.get("kind") == _LAND_SUBTYPE_PAIR_MANA_KIND
+            else OpponentsAttacked.from_dict(raw) if raw.get("kind") == "opponents_attacked_this_turn"
             else ControlledCreatureThresholdManaAmount.from_dict(raw) if raw.get("kind") == _CREATURE_THRESHOLD_MANA_KIND
             else PublicBoardManaAmount.from_dict(raw) if raw.get("kind") == "public_board_mana"
             else ScalarEffectAmountSpec.from_dict(raw) if raw.get('kind')==SCALAR_AMOUNT_KIND
@@ -294,6 +305,9 @@ def validate_dynamic_mana_output(ability):
     from .replacement.immutable import FrozenMap
     value=ability.dynamic_mana_output
     if value is None or value=='opponent_land_colors':
+        return
+    from .rules.storage_mana import colors
+    if colors(ability):
         return
     from .fixed_mana_abilities import LUCK_COUNTER_MANA_OUTPUT, fixed_mana_modes_from_effect
 

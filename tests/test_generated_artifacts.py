@@ -155,6 +155,61 @@ class SharedCompilerCensusTests(unittest.TestCase):
         self.assertFalse(reports["oracle_full"]["current_snapshot_complete"])
         validate_reports(reports)
 
+    def test_shared_frontier_matches_standalone_bytes_without_recompiling(self):
+        from quorune.compiler import unlock_frontier
+        from scripts import update_card_unlock_frontier as owner
+        from scripts import update_compiler_corpus_coverage as updater
+
+        original = updater._compile_best_available_card_program_from_ir
+
+        def compile_program(db, record, ir, **kwargs):
+            if record.oracle_id in ("fixture:1", "fixture:2"):
+                raise ValueError("construction boundary diagnostic")
+            return original(db, record, ir, **kwargs)
+
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            shared = root / "frontier"
+            outputs = {key: root / path.name for key, path in updater.OUTPUTS.items()}
+            with (
+                mock.patch.object(owner, "CardDatabase", return_value=self.database()),
+                mock.patch.object(unlock_frontier, "_compile_best_available_card_program_from_ir", compile_program),
+            ):
+                expected = owner._build(Path("unused"), limit=None)
+            with (
+                mock.patch.object(os, "environ", dict(os.environ, QUORUNE_SHARED_FRONTIER_PATH=str(shared))),
+                mock.patch("sys.argv", ["coverage", "--write", "--db", "unused"]),
+                mock.patch.object(updater, "OUTPUTS", outputs),
+                mock.patch.object(updater, "CardDatabase", return_value=self.database()),
+                mock.patch.object(updater, "compile_oracle_card", wraps=updater.compile_oracle_card) as compiler,
+                mock.patch.object(updater, "_compile_best_available_card_program_from_ir",
+                                  side_effect=compile_program) as lower,
+                mock.patch.object(unlock_frontier, "compile_oracle_card", side_effect=AssertionError),
+                mock.patch.object(unlock_frontier, "_compile_best_available_card_program_from_ir",
+                                  side_effect=AssertionError),
+            ):
+                self.assertEqual(0, updater.main())
+                validate_reports(updater._load())
+            self.assertEqual(4, compiler.call_count)
+            self.assertEqual(4, lower.call_count)
+            self.assertEqual(3, expected["cards_considered"])
+            self.assertEqual(["fixture:2"], [r["oracle_id"] for r in expected["hard_construction_failures"]])
+            self.assertEqual(owner._canonical_gzip(owner._canonical_report_bytes(expected)),
+                             (shared / owner.JSON_GZIP_OUTPUT.name).read_bytes())
+            self.assertEqual(owner.render_card_unlock_frontier_markdown(expected).encode("utf-8"),
+                             (shared / owner.MARKDOWN_OUTPUT.name).read_bytes())
+
+    def test_shared_frontier_rejects_census_drift_before_writing(self):
+        from quorune.compiler.unlock_frontier import CardUnlockFrontierCollector
+        from scripts import update_compiler_corpus_coverage as updater
+
+        with TemporaryDirectory() as raw, mock.patch.object(
+            updater, "CardDatabase", return_value=self.database()
+        ), mock.patch.object(CardUnlockFrontierCollector, "observe"):
+            with self.assertRaisesRegex(ValueError, "Oracle card count is stale"):
+                updater._generate(Path("unused"), frontier_dir=Path(raw))
+            self.assertEqual([], list(Path(raw).iterdir()))
+
     def test_compilation_errors_stay_in_their_selected_scope_and_do_not_erase_oracle_evidence(self):
         from scripts import update_compiler_corpus_coverage as updater
 
@@ -1183,48 +1238,50 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
             command = "python " + " ".join(spec.check)
             self.assertNotIn(command, combined)
 
+    def test_shared_frontier_requires_matching_digest_and_exact_outputs(self):
+        from scripts import cloud_generated_artifacts as cloud
+
+        outputs = ("coverage/cards.gz", "coverage/cards.md")
+        with TemporaryDirectory() as base, mock.patch.object(cloud, "ROOT", Path(base)), mock.patch.object(
+            os, "environ", {**os.environ, "GITHUB_ACTIONS": "true", "QUORUNE_FRONTIER_EXPECTED": "a"*64,
+                         "QUORUNE_FRONTIER_RECEIVED": "b"*64}
+        ):
+            folder = Path(base) / "local/shared-frontier"
+            folder.mkdir(parents=True)
+            (Path(base) / "coverage").mkdir()
+            install = cloud._install_shared_frontier
+            self.assertFalse(install("platform-status", outputs))
+            with self.assertRaisesRegex(cloud.CloudGeneratedArtifactError, "digest"):
+                install("card-unlock-frontier", outputs)
+            os.environ["QUORUNE_FRONTIER_RECEIVED"] = "a"*64
+            (folder / "cards.gz").write_bytes(b"compressed")
+            with self.assertRaisesRegex(cloud.CloudGeneratedArtifactError, "Incomplete"):
+                install("card-unlock-frontier", outputs)
+            self.assertFalse((Path(base) / outputs[0]).exists())
+            (folder / "cards.md").write_bytes(b"report")
+            self.assertTrue(install("card-unlock-frontier", outputs))
+            self.assertEqual((Path(base) / outputs[1]).read_bytes(), b"report")
+            os.environ["QUORUNE_FRONTIER_EXPECTED"] = ""
+            self.assertFalse(install("card-unlock-frontier", outputs))
+
     def test_generated_pre_push_hook_uses_worktree_python_and_stops_on_changes(self):
         hook = (ROOT / ".githooks" / "pre-push").read_text(
             encoding="utf-8"
         )
         self.assertIn(".venv/bin/python", hook)
         self.assertIn(".venv/Scripts/python.exe", hook)
-        self.assertIn("data/scryfall-current.sqlite3", hook)
-        source_check = '--phase pre-corpus --base origin/main'
-        self.assertIn("QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON", hook)
-        self.assertIn(
-            '"$ROOT/scripts/quick_gate.py" \\\n        --phase pre-corpus --base origin/main',
-            hook,
-        )
-        source_ref_check = '"$ROOT/scripts/validate_push_refs.py" --head "$HEAD_OID" --branch "$BRANCH" --source-checkpoint'
-        checked_ref = '"$ROOT/scripts/validate_push_refs.py" --head "$HEAD_OID" --branch "$BRANCH"'
-        self.assertIn(source_ref_check, hook)
-        self.assertIn(checked_ref + "\n", hook)
-        self.assertLess(hook.index(source_ref_check), hook.index(source_check))
+        self.assertIn("--source-checkpoint", hook)
+        self.assertIn("validate_push_refs.py", hook)
         self.assertIn("git diff --quiet --ignore-submodules --", hook)
         self.assertIn("git diff --cached --quiet --ignore-submodules --", hook)
-        self.assertLess(
-            hook.index("git diff --quiet --ignore-submodules --"),
-            hook.index('--phase pre-corpus --base origin/main'),
-        )
+        self.assertIn("validate_repository.py", hook)
         self.assertIn("--verify-receipt", hook)
-        self.assertLess(hook.index(source_check), hook.index("--verify-receipt"))
-        self.assertIn("--write --fail-on-change", hook)
-        self.assertIn(
-            "generated-finalization receipt covers compact dependencies",
-            hook,
-        )
-        self.assertLess(
-            hook.index("if verify_generated_receipt; then"),
-            hook.index('--write --fail-on-change --db "$ROOT/data/scryfall-current.sqlite3"'),
-        )
-        self.assertLess(
-            hook.index("--verify-receipt"),
-            hook.index("--write --fail-on-change"),
-        )
-        self.assertNotIn("python scripts/finalize_generated.py", hook)
+        self.assertNotIn("--write", hook)
+        workflow = (ROOT / ".github/workflows/generated-artifacts.yml").read_text(encoding="utf-8")
+        self.assertLess(workflow.index("--phase pre-corpus"), workflow.index("  corpus:"))
+        self.assertIn("--owner compact-ci-card-dependencies", workflow)
 
-    def _run_pre_push_fixture(self, *, pre_corpus=0, receipt=0, compact=0,
+    def _run_pre_push_fixture(self, *, safety=0, receipt=0,
                               checkpoint=False, pinned_database=None):
         shell=shutil.which('sh')
         if shell is None and (git:=shutil.which('git')) is not None:
@@ -1247,9 +1304,8 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
                 "#!/bin/sh\n"
                 "printf '%s\\n' \"$*\" >> hook-calls.txt\n"
                 "case \"$*\" in\n"
-                f"  *\"--phase pre-corpus\"*) exit {pre_corpus} ;;\n"
+                f"  *\"--tracked-only\"*) exit {safety} ;;\n"
                 f"  *\"--verify-receipt\"*) exit {receipt} ;;\n"
-                f"  *\"validate-ci-dependencies\"*) exit {compact} ;;\n"
                 "esac\n",
                 encoding="utf-8",
                 newline="\n",
@@ -1267,36 +1323,22 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
             calls=(root/'hook-calls.txt').read_text(encoding='utf-8').splitlines()
         return result, calls
 
-    def test_normal_receipt_push_cannot_bypass_pre_corpus_failure(self):
+    def test_pre_push_never_bypasses_repository_safety(self):
         for checkpoint in (False, True):
-            with self.subTest(checkpoint=checkpoint):
-                result, calls = self._run_pre_push_fixture(pre_corpus=79, checkpoint=checkpoint)
-                self.assertEqual(79, result.returncode, result.stdout + result.stderr)
-                self.assertEqual(1, sum(
-                    "quick_gate.py" in call and "--phase pre-corpus" in call for call in calls
-                ))
-                self.assertFalse(any("finalize_generated.py" in call for call in calls))
-                self.assertFalse(any("validate-ci-dependencies" in call for call in calls))
+            result, calls = self._run_pre_push_fixture(safety=79, checkpoint=checkpoint)
+            self.assertEqual(result.returncode, 79, result.stderr)
+            self.assertFalse(any("finalize_generated.py" in call for call in calls))
 
-    def test_pre_push_only_reuses_compact_closure_with_an_ordinary_exact_receipt(self):
-        cases = (
-            ("warm", {"pinned_database": "card snapshot.sqlite3"}, 0, False, False),
-            ("stale", {"receipt": 1}, 0, True, True),
-            ("unclosed", {"receipt": 1, "compact": 41}, 41, True, False),
-            ("checkpoint", {"checkpoint": True}, 0, True, False),
-            ("open-checkpoint", {"checkpoint": True, "compact": 41}, 41, True, False),
-        )
-        for label, options, exit_code, audit_compact, write_generated in cases:
-            with self.subTest(label=label):
-                result, calls = self._run_pre_push_fixture(**options)
-                self.assertEqual(exit_code, result.returncode, result.stdout + result.stderr)
-                self.assertEqual(audit_compact, any("validate-ci-dependencies" in call for call in calls))
-                self.assertEqual(write_generated, any("--write --fail-on-change" in call for call in calls))
-                if options.get("checkpoint"):
-                    self.assertFalse(any("--verify-receipt" in call for call in calls))
-                if label == "warm":
-                    self.assertTrue(any("--verify-receipt --db card snapshot.sqlite3" in call for call in calls))
-                    self.assertTrue(any("--check-source-readiness" in call for call in calls))
+    def test_pre_push_checks_receipts_without_writing_or_starting_tests(self):
+        for checkpoint, receipt in ((True, 1), (False, 0), (False, 1)):
+            result, calls = self._run_pre_push_fixture(
+                checkpoint=checkpoint, receipt=receipt, pinned_database="card snapshot.sqlite3")
+            self.assertEqual(result.returncode, 0 if checkpoint else receipt, result.stderr)
+            self.assertFalse(any("--write" in call or "quick_gate.py" in call for call in calls))
+            self.assertEqual(not checkpoint, any(
+                "--verify-receipt --db card snapshot.sqlite3" in call for call in calls))
+            self.assertEqual(not checkpoint and not receipt, any(
+                "--check-source-readiness" in call for call in calls))
 
     def test_finalizer_checks_the_architecture_policy_before_publication(self):
         self.assertIn(

@@ -141,11 +141,23 @@ def shuffled_top_free_play_runtime_dependencies(program):
 
 def declared_impulse_access_dependencies(effect):
     from .noncombat_damage_impulse import noncombat_impulse_child_dependencies
+    from .combat_hit_results import CAST, DEPS, HIT_CAST_VERSION, effects
+    if effect.get("op") == "fixed_impulse_access" and effect.get("schema_version") == HIT_CAST_VERSION:
+        if type(effect["schema_version"]) is not int or effect != effects(CAST)[0]:
+            raise ValueError("Combat hit requires its original controller cast result")
+        return DEPS[CAST]
 
     if effect.get("op") == "fixed_impulse_access" and (required := noncombat_impulse_child_dependencies(effect)):
         return required
     if effect.get("op") != "fixed_impulse_access":
         return ()
+    from ..impulse_access_model import GRAVEYARD_PRICE_CAPABILITY, GRAVEYARD_PRICE_VERSION, graveyard_price_effect
+
+    if effect.get("schema_version") == GRAVEYARD_PRICE_VERSION:
+        if (effect != graveyard_price_effect() or type(effect["schema_version"]) is not int
+                or type(effect["count"]) is not int):
+            raise ValueError("Conditional impulse requires the original controller result")
+        return (IMPULSE_ACCESS_CAPABILITY_ID, GRAVEYARD_PRICE_CAPABILITY)
     if _is_shuffled_top_free_play(effect):
         validate_shuffled_top_free_play(effect)
         return SHUFFLED_TOP_FREE_PLAY_CAPABILITIES
@@ -218,7 +230,15 @@ def declared_impulse_access_dependencies(effect):
         return required
     if count.get("kind") == ENTRY_X_AMOUNT_KIND and EntryXAmountSpec.from_dict(count).coefficient == 1:
         return (*required, ENTRY_X_AMOUNT_CAPABILITY)
-    raise ValueError("Impulse access count requires the unscaled cast or sealed entry X")
+    from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND, PublicQueryAmountSpec, public_query_amount_runtime_dependencies
+    from .opponents_attacked import OpponentsAttacked
+
+    if count.get("kind") == PUBLIC_QUERY_AMOUNT_KIND:
+        spec = PublicQueryAmountSpec.from_dict(count)
+        if (isinstance(spec.quantity, OpponentsAttacked) and spec.schema_version == 2
+                and spec.coefficient == 1 and effect["duration"] == "until_end_of_next_turn"):
+            return tuple(dict.fromkeys((*required, *public_query_amount_runtime_dependencies(count))))
+    raise ValueError("Impulse access requires a supported unscaled declared count")
 
 
 def next_end_step_impulse_dependencies(effect):

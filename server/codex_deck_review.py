@@ -8,11 +8,11 @@ from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints
 
+from .review_brackets import bracket_issues, bracket_guidance, review_target
 from quorune import CardDatabase, DeckLoader
 from quorune.carddb import CardRecord
 from quorune.commander_pairing import validated_commander_counts
-from quorune.compiler.deck_copy_limits import compiled_deck_copy_limit
-from quorune.deck import DeckDefinition, DeckEntry
+from quorune.deck import CommanderDeckConstraints, DeckDefinition, DeckEntry
 
 from .request_auth import StrictModel
 
@@ -116,8 +116,7 @@ class CodexDeckBuild(StrictModel):
 _REVIEW_GUIDE = """
 Use this priority: current author brief, then deck-specific format and declared preferences,
 then general defaults. Actual cards and Oracle text remain evidence at every priority.
-Treat the requested bracket and playstyle as the intended table experience. Use the saved
-bracket when no review bracket is given. If there is no target,
+Treat the resolved bracket target and playstyle as the intended table experience. If there is no target,
 describe the play pattern and identify the pacing decision for the author.
 Honor explicit tutor, fast-mana, combo, denial, budget, ownership and protected-card constraints.
 Assume no collection, unlimited budget, prices, or pod behavior. Consider Sol Ring by default
@@ -244,28 +243,6 @@ def _construction_issues(loader: DeckLoader, deck: DeckDefinition) -> list[str]:
     return issues
 
 
-# Wizards' October 2025 list, plus the February 2026 additions.
-_GAME_CHANGERS = frozenset((
-    "Ad Nauseam", "Ancient Tomb", "Aura Shards", "Biorhythm", "Bolas's Citadel", "Braids, Cabal Minion",
-    "Chrome Mox", "Coalition Victory", "Consecrated Sphinx", "Crop Rotation", "Cyclonic Rift", "Demonic Tutor",
-    "Drannith Magistrate", "Enlightened Tutor", "Farewell", "Field of the Dead", "Fierce Guardianship",
-    "Force of Will", "Gaea's Cradle", "Gamble", "Gifts Ungiven", "Glacial Chasm", "Grand Arbiter Augustin IV",
-    "Grim Monolith", "Humility", "Imperial Seal", "Intuition", "Jeska's Will", "Lion's Eye Diamond",
-    "Mana Vault", "Mishra's Workshop", "Mox Diamond", "Mystical Tutor", "Narset, Parter of Veils",
-    "Natural Order", "Necropotence", "Notion Thief", "Opposition Agent", "Orcish Bowmasters", "Panoptic Mirror",
-    "Rhystic Study", "Seedborn Muse", "Serra's Sanctum", "Smothering Tithe", "Survival of the Fittest",
-    "Teferi's Protection", "Tergrid, God of Fright // Tergrid's Lantern", "Thassa's Oracle", "The One Ring",
-    "The Tabernacle at Pendrell Vale", "Underworld Breach", "Vampiric Tutor", "Worldly Tutor",
-))
-_BRACKET_GUIDANCE = {
-    1: "Exhibition. Put the deck's theme first. Avoid Game Changers, extra turns, mass land denial and game-ending combos.",
-    2: "Core. Build for slower social games. Avoid Game Changers, mass land denial and game-ending combos. Avoid chaining extra turns.",
-    3: "Upgraded. Build a tuned, resilient deck. Use at most three Game Changers. Avoid mass land denial, early game-ending combos and chained extra turns.",
-    4: "Optimized. Optimize for high-power games within format legality and the requested playstyle.",
-    5: "Competitive. Build for a cEDH metagame with compact wins, interaction and resilience within format legality.",
-}
-
-
 def commander_only_review(deck: DeckDefinition, replacement_row: int | None) -> bool:
     return (replacement_row is None and bool(deck.commanders)
             and all(entry.board != "mainboard" for entry in deck.entries))
@@ -274,8 +251,9 @@ def commander_only_review(deck: DeckDefinition, replacement_row: int | None) -> 
 def validate_commander_review_seed(loader: DeckLoader, deck: DeckDefinition, bracket: int | None) -> None:
     seed = replace(deck, entries=[entry for entry in deck.entries if entry.board == "commander"])
     validated_commander_counts(loader.card_db, None, seed, strict_profile="commander_review")
-    if bracket in (1, 2) and any(name in _GAME_CHANGERS for name in deck.commanders):
-        raise ValueError("This commander is a Game Changer. Select Bracket 3 or higher, or choose another commander.")
+    issues = bracket_issues(deck.commanders, bracket)
+    if issues:
+        raise ValueError("The commander exceeds this bracket. " + issues[0])
 
 
 def commander_build_issues(report: dict, bracket: int | None) -> list[str]:
@@ -283,13 +261,9 @@ def commander_build_issues(report: dict, bracket: int | None) -> list[str]:
     if validation["starting_count"] != 100 or validation["issues"]:
         return [f"The proposal contains {validation['starting_count']} starting cards. Exactly 100 are required.",
                 *validation["issues"]]
-    if bracket in (1, 2, 3):
-        game_changers = [entry["name"] for entry in report["proposed_entries"]
-                         if entry["board"] in STARTING_BOARDS and entry["name"] in _GAME_CHANGERS]
-        limit = 3 if bracket == 3 else 0
-        if len(game_changers) > limit:
-            return [f"Bracket {bracket} permits {limit} Game Changers. Replace: " + ", ".join(game_changers)]
-    return []
+    return bracket_issues(
+        [entry["name"] for entry in report["proposed_entries"] if entry["board"] in STARTING_BOARDS], bracket,
+    )
 
 
 def deck_advice_prompt(
@@ -312,12 +286,12 @@ def deck_advice_prompt(
             ]
     starting_count = sum(entry.quantity for _, entry in indexed if entry.board in STARTING_BOARDS)
     build_from_commander = purpose == "review" and commander_only_review(deck, replacement_row)
-    target_bracket = review_bracket if review_bracket is not None else saved_bracket
+    target_bracket = review_target(review_bracket, brief, saved_bracket)
     if build_from_commander:
         validate_commander_review_seed(loader, deck, target_bracket)
     review_context = {
         "review_bracket": review_bracket, "playstyle": playstyle, "build_from_commander": build_from_commander,
-        "bracket_guidance": _BRACKET_GUIDANCE.get(target_bracket),
+        "bracket_guidance": bracket_guidance(target_bracket),
         "starting_count": starting_count,
         "missing_slots": max(0, 100 - starting_count) if replacement_row is None else 0,
     } if purpose == "review" else {}
@@ -337,7 +311,7 @@ def deck_advice_prompt(
         raise ValueError("The deck is too large for a Codex request.")
     if purpose == "review":
         schema = json.dumps(CodexDeckReview.model_json_schema(), separators=(",", ":"))
-        task = _REVIEW_GUIDE
+        task = _REVIEW_GUIDE + "\nUse bracket_guidance for every package, including single-card replacements."
         if build_from_commander:
             task += (
                 "\n\nBuild a whole Commander deck around the supplied commander configuration. When playstyle is blank, "
@@ -348,8 +322,6 @@ def deck_advice_prompt(
                 "using one row per canonical card name. Keep the commander and every accessory board unchanged. "
                 "Explain sequencing and tradeoffs in the thesis and engine. Treat Game Changers as a cap, never a quota."
             )
-            if target_bracket in (1, 2, 3):
-                task += "\nGame Changers: " + ", ".join(sorted(_GAME_CHANGERS)) + "."
         task += "\n\nReturn the review JSON object as the string value of the outer review field."
         task += "\nReview object schema (aim for 8–10 KB of compact JSON):\n" + schema
     else:
@@ -423,7 +395,9 @@ def _add_rows(
     if package.adds and not commanders:
         raise ValueError("Select the commander configuration before checking additions.")
     try:
-        colors = {color for name in commanders for color in loader.card_db.lookup(name, fuzzy=False).color_identity}
+        constraints = CommanderDeckConstraints.from_commanders(
+            loader.card_db.lookup(name, fuzzy=False) for name in commanders
+        )
     except KeyError as exc:
         raise ValueError("The commander configuration is incomplete in the pinned catalog.") from exc
     added = {}
@@ -435,14 +409,12 @@ def _add_rows(
             raise ValueError(f"{addition.name} is unavailable in the pinned catalog.") from exc
         if card.legalities.get("commander") != "legal":
             raise ValueError(f"The pinned catalog does not list {card.name} as Commander-legal.")
-        if not set(card.color_identity).issubset(colors):
+        if not constraints.permits_identity(card):
             raise ValueError(f"{card.name} is outside the designated commanders’ color identity.")
         quantity = added.get(card.name, 0) + addition.quantity
         total = counts[card.name] + quantity
-        if total > 1 and "Basic" not in card.type_line:
-            limit = compiled_deck_copy_limit(card)
-            if limit is None or limit.maximum is not None and total > limit.maximum:
-                raise ValueError(f"Adding {card.name} would exceed its permitted copy count.")
+        if constraints.copy_issue(card, total):
+            raise ValueError(f"Adding {card.name} would exceed its permitted copy count.")
         added[card.name] = quantity
         catalog[card.name] = _card_facts(card)
     return [DeckEntry(name, quantity) for name, quantity in added.items()], catalog
@@ -572,7 +544,8 @@ def deck_build_prompt(loader: DeckLoader, commander_name: str, brief: str, brack
     data = {
         "commander": _card_facts(commander),
         "brief": brief,
-        "bracket_target": bracket,
+        "bracket_target": review_target(bracket, brief, None),
+        "bracket_guidance": bracket_guidance(review_target(bracket, brief, None)),
         "catalog_updated_at": loader.card_db.metadata().get("scryfall_oracle_updated_at"),
     }
     guide = """

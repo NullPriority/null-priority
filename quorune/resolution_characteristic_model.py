@@ -450,6 +450,10 @@ class DerivedResolutionCharacteristicsSpec:
     def __post_init__(self) -> None:
         from .query_effect_amount_model import CastXAmountSpec
 
+        if self.quantity == "greatest_owned_commander_mana_value":
+            if type(self.offset) is not int or self.offset or self.settings != commander_plant_settings():
+                raise ValueError("Commander mana value requires the retaining Plant form")
+            return
         if (not isinstance(self.settings, FixedResolutionCharacteristicsSpec)
                 or self.settings.base_power or self.settings.base_toughness
                 or self.settings.keywords or self.settings.remove_all_abilities
@@ -484,7 +488,7 @@ class DerivedResolutionCharacteristicsSpec:
                 or {"base_power", "base_toughness"} & set(value["settings"])):
             raise ValueError("Derived characteristic fields are malformed")
         quantity = value["quantity"]
-        if quantity != RECIPIENT_MANA_VALUE:
+        if quantity != RECIPIENT_MANA_VALUE and quantity != "greatest_owned_commander_mana_value":
             if resolved:
                 if type(quantity) is not int:
                     raise ValueError("The declared base amount was not resolved")
@@ -805,11 +809,14 @@ class ChosenCreatureTypeResult(str, Enum):
     NONMATCHING_CREATURE_RETURN = "nonmatching_creature_return"
     OWN_GRAVEYARD_CREATURE_RETURN = "own_graveyard_creature_return"
     REVEAL_UNTIL_ENTRY = "reveal_until_entry"
+    CONTROLLED_COUNT_REVEAL_ENTRY = "controlled_count_reveal_entry"
     OTHER_CONTROLLED_PERMANENT_PROTECTION = "other_controlled_permanent_protection"
     CONTROLLED_CREATURE_POWER_INDESTRUCTIBLE = "controlled_creature_power_indestructible"
 
     @property
     def schema_version(self):
+        if self is self.CONTROLLED_COUNT_REVEAL_ENTRY:
+            return 6
         if self is self.CONTROLLED_CREATURE_TREASURE:
             return 4
         if self is self.TARGET_PLAYER_CREATURE_DRAW_AND_LOSS:
@@ -873,7 +880,7 @@ class ChosenCreatureTypeResult(str, Enum):
                 "trigger.event.normalized_zone_change",
                 "trigger.placement.apnap",
             )
-        if self is self.REVEAL_UNTIL_ENTRY:
+        if self in {self.REVEAL_UNTIL_ENTRY, self.CONTROLLED_COUNT_REVEAL_ENTRY}:
             from .rules.chosen_type_library_entry import CHOSEN_TYPE_LIBRARY_ENTRY_CAPABILITY
             return (CHOSEN_TYPE_LIBRARY_ENTRY_CAPABILITY, "library.select.reveal_until_controller",
                     "library.select.battlefield_controller", "library.shuffle.fixed_controller")
@@ -905,7 +912,7 @@ class ChosenCreatureTypeResult(str, Enum):
         if self is self.OTHER_CONTROLLED_PERMANENT_PROTECTION:
             return ObjectQuerySpec(zones=("battlefield",), controller=actor, subtypes_all=(subtype,),
                                    exclude_ref=exclude_source)
-        if self is self.CONTROLLED_CREATURE_POWER_INDESTRUCTIBLE:
+        if self in {self.CONTROLLED_CREATURE_POWER_INDESTRUCTIBLE, self.CONTROLLED_COUNT_REVEAL_ENTRY}:
             return ObjectQuerySpec(zones=("battlefield",), controller=actor, types_all=("creature",), subtypes_all=(subtype,))
         if self is self.CONTROLLED_PERMANENT_DRAW:
             return ObjectQuerySpec(zones=("battlefield",), controller=actor, subtypes_all=(subtype,))
@@ -1209,10 +1216,24 @@ def fixed_resolution_characteristic_instruction(
     return _validate_selected_characteristic_predicate(has_next_turn, resolved, source_tapped, spec, value)
 
 
+def commander_plant_settings():
+    return FixedResolutionCharacteristicsSpec(
+        card_types=("Creature",), colors=("G",), creature_subtypes=("Plant",),
+        keywords=("Reach",), retain_types=True, retain_creature_subtypes=True,
+    )
+
+
+
 def _decode_derived_characteristic_instruction(
     value: Mapping[str, Any], *, resolved: bool, source_tapped: bool, has_next_turn: bool,
 ) -> tuple[DerivedResolutionCharacteristicsSpec, str | ObjectQuerySpec]:
     spec = DerivedResolutionCharacteristicsSpec.from_dict(value["characteristics"], resolved=resolved)
+    if spec.quantity == "greatest_owned_commander_mana_value":
+        card = value.get("card")
+        if (type(card) is not str or not card or source_tapped or has_next_turn
+                or (card.startswith("$") if resolved else card != "$source.zone_object")):
+            raise ValueError("Commander-based animation requires the resolving source")
+        return spec, card
     if spec.is_base_only:
         predicate = value.get("predicate")
         controller = predicate.get("controller") if isinstance(predicate, Mapping) else None
@@ -1222,6 +1243,11 @@ def _decode_derived_characteristic_instruction(
                 or source_tapped or has_next_turn):
             raise ValueError("Base-only X requires exactly the resolving controller's creatures until end of turn")
         return _validate_selected_characteristic_predicate(has_next_turn, resolved, source_tapped, spec, value)
+    if not resolved and value.get("card") == "$source.zone_object":
+        from .activation_x import positive_animation_effect
+        if source_tapped or has_next_turn or spec.to_dict() != positive_animation_effect()["characteristics"]:
+            raise ValueError("Invalid announced source animation")
+        return spec, value["card"]
     if "card" not in value or not resolved and value["card"] != "$target.0":
         raise ValueError("Derived animation requires one declared target")
     card = value["card"]

@@ -33,6 +33,8 @@ def available_payment_mana_steps(host, seat, spend_context, excluded=(), *, incl
         from .mana_source_discovery import available_mana_sources
 
         sources = available_mana_sources(host, seat, spend_context=spend_context, include_unspendable=True)
+        from .rules.storage_mana import append_sources
+        append_sources(host, seat, sources)
     else:
         sources = host.available_mana_sources(seat, spend_context=spend_context)
     modes = {}

@@ -16,8 +16,8 @@ from quorune.record import database_fingerprint
 from quorune.session import PreparedDeckRules
 
 from .community_games import describe_game_open_status
-from .deck_readiness import has_integrity_blocker
-from .guided_practice import COURSES, DUEL, TABLE, opponent_decks
+from .deck_readiness import has_integrity_blocker, programs_ready
+from .guided_practice import COURSES, DUEL, opponent_decks
 from .lesson_warmup import LessonPool
 from .lesson_positions import RECIPES, TOPICS, position
 from .practice import (
@@ -80,6 +80,8 @@ def _review_deck(runtime: _Runtime, deck: DeckDefinition, guided: bool = False) 
     report, prepared = review(deck, retained_snapshots=runtime.retained_card_databases)
     if has_integrity_blocker(report):
         raise StoreConflict("A practice deck needs its original card data reviewed before starting.")
+    if not programs_ready(report):
+        raise StoreConflict("Check the practice decks in the visual editor. Every card needs a trusted program.")
     return report, prepared
 
 
@@ -171,7 +173,7 @@ def register_practice_routes(app: FastAPI) -> None:
                 opponents = (position(topic)[2][1],)
             else:
                 opponents = opponent_decks(setup.opponent_recipe) if guided else (practice_opponent_deck(setup.opponent_recipe),)
-            profile = "commander_multiplayer" if setup.opponent_recipe == TABLE else "commander_duel"
+            profile = GameConfig().effective_profile(1 + len(opponents))
             config = GameConfig(
                 seed=setup.seed, profile=profile, review_profile=BROWSER_REVIEW_PROFILE,
                 semantic_policy="trusted_only", auto_pass_empty_priority=guided,

@@ -1,4 +1,4 @@
-import { perspectiveBounds, placementFace, rectCenter, type BoardLayout, type Point, type Rect, type Size } from "../boardLayout";
+import { perspectiveBounds, placementFace, rectCenter, type BoardLayout, type Point, type Rect, type Size } from "../boardLayout.ts";
 
 export type Visit = { seat:string; x:number; y:number; face:Point; amount:number; accent:string };
 export type Path = { points:Point[]; radius:number; face:Point; near:number; length:number; clearance:Rect[] };
@@ -19,6 +19,8 @@ export function captions(layout:BoardLayout,size:Size,perspective:boolean) {
 export function obstructions(layout:BoardLayout,size:Size,perspective:boolean) {
   const box=(r:Rect,y=0)=>perspective?perspectiveBounds(r,size,y):r;
   return [...layout.cards.map(row=>box(row,placementFace(row))),
+    ...layout.seats.flatMap(s=>s.zoneDock?[box(s.zoneDock)]:[]),
+    ...layout.lanes.map(lane=>box(lane)),
     ...layout.seats.map(s=>box({...s.avatar,height:s.avatar.height*1.86})),
     ...captions(layout,size,perspective)];
 }
@@ -28,6 +30,11 @@ export function obstructions(layout:BoardLayout,size:Size,perspective:boolean) {
 export function scenery(canvas:HTMLCanvasElement):Rect[] {
   const {relicBox,stagBox,residentBox,fittings}=canvas.dataset;
   const bounds:Rect[]=[];
+  for(const bank of [canvas.dataset.livingBox,canvas.dataset.westBank]) {
+    if(!bank)continue;
+    const [x,y,r,h]=JSON.parse(bank) as number[];
+    bounds.push({x:x-r,y:y-h,width:r*2,height:h*2});
+  }
   if(fittings)for(const [x,y,r] of JSON.parse(fittings) as number[][]){
     bounds.push({x:x-r,y:y-r,width:r*2,height:r*2});
   }

@@ -133,6 +133,10 @@ class SystemAccountsAndHistoryTests(unittest.TestCase):
         self.assertEqual([], self.operator.get(f"/api/v1/rooms/{room['room_id']}/online-players").json()["players"])
         joined = self.store.join_room(maybe_system, invite_code=invite, seat="B")
         self.assertTrue(next(seat for seat in joined["seats"] if seat["seat"] == "B")["mine"])
+        other_view = self.store.room(room["room_id"], self.operator_id)
+        self.assertNotIn(maybe_system, str(other_view))
+        self.assertNotIn("QA sparring account", str(other_view))
+        self.assertIn("Seat B", str(other_view))
         self.assertEqual({"system_account": False}, self.operator.put(endpoint, headers=_CS, json={"system_account": False}).json())
         self.assertEqual(profile_id, observer.get(_PROFILES, params={"q": "QA"}).json()["profiles"][0]["id"])
 

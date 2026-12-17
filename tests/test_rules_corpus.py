@@ -63,6 +63,22 @@ Credits
 
 
 class RulesCorpusTests(unittest.TestCase):
+    def test_profile_derivation_binds_text_and_never_signs_reviews(self):
+        from scripts.update_rules_derived import profile_applicability, RulesDerivedError
+
+        index = {"source_sha256": "pin", "rules": [{"rule_id": "1", "text_sha256": "hash"}]}
+        row = dict(rule_id="1", scope="outside", predicate="never", rationale="fixture",
+                   review=None, dependencies=[], capabilities=[])
+        source = dict(profile="commander_review", source_sha256="pin", entries=[row])
+        self.assertEqual([{**row, "text_sha256": "hash"}], profile_applicability(source, index)["entries"])
+        self.assertNotIn("text_sha256", row)
+        for invalid in (dict(source, source_sha256="stale"), dict(source, entries=[row, row]),
+                        dict(source, entries=[dict(row, rule_id="2")]),
+                        dict(source, entries=[dict(row, text_sha256="forged")]),
+                        dict(source, entries=[dict(row, dependencies=["unknown"])])):
+            with self.subTest(invalid=invalid), self.assertRaises(RulesDerivedError):
+                profile_applicability(invalid, index)
+
     def test_official_url_normalization_encodes_spaces_without_widening_hosts(self):
         self.assertEqual(
             (
@@ -136,6 +152,167 @@ class RulesCorpusTests(unittest.TestCase):
         self.assertEqual('Start Your Engines!',by_id['702.179']['heading']);self.assertIsNone(by_id['702.179a']['heading'])
         self.assertIn('start-your-engines',{r['mechanic_id'] for r in parsed['mechanics']})
 
+    def test_standalone_scope_reviews_keep_variant_records_in_global_accounting(self):
+        from scripts.nightly_rules import applicability, read
+        from scripts.update_rules_derived import profile_applicability
+
+        root = Path(__file__).resolve().parents[1]
+        index = read(root / "rules/rule-index.json")
+        source = read(root / "platform/profile-reviews.json")
+        generated = read(root / "rules/profile-applicability.json")
+        self.assertEqual(profile_applicability(source, index), generated)
+        variants = {"901": "Planechase", "902": "Vanguard",
+                    "904": "Archenemy", "905": "Conspiracy Draft"}
+        rules = {row["rule_id"]: row for row in index["rules"]}
+        for key, title in variants.items():
+            self.assertEqual(title, rules[key]["heading"])
+        expected = {key for key, row in rules.items() if row["section"]["id"] in variants}
+        cases = read(root / "rules/conformance-cases.json")["cases"]
+        self.assertEqual(set(rules), {case["rule_id"] for case in cases})
+        entries = {row["rule_id"]: row for row in generated["entries"]}
+        for key in expected:
+            with self.subTest(key=key):
+                self.assertEqual("outside", entries[key]["scope"])
+                self.assertEqual("never", entries[key]["predicate"])
+                self.assertEqual([], entries[key]["capabilities"])
+                self.assertEqual([], entries[key]["dependencies"])
+        # No card catalog is needed to prove a standalone configuration boundary.
+        selection = {**generated, "entries": [entries[key] for key in sorted(expected)]}
+        audit = applicability(rules, selection, {}, index["source_sha256"])
+        self.assertEqual(expected, set(rules) - set(audit["gaps"]))
+        for retained in ("903", "903.3", "701.31a", "607.2e", "800.4a", "806"):
+            self.assertIn(retained, rules)
+            self.assertNotEqual("outside", entries.get(retained, {}).get("scope"))
+        for edit in ({"rationale": "unreviewed change"}, {"predicate": "always"},
+                     {"text_sha256": "0" * 64}, {"review": None}):
+            with self.subTest(edit=edit):
+                changed = {**entries["904.13"], **edit}
+                result = applicability(rules, {**selection, "entries": [changed]}, {},
+                                       index["source_sha256"])
+                self.assertEqual(0, result["reviewed"])
+
+
+    def test_scope_decisions_do_not_remove_global_gaps_or_cross_profiles(self):
+        from scripts.audit_format_readiness import attach_profile_scope
+        from scripts.nightly_rules import read
+
+        root = Path(__file__).resolve().parents[1]
+        index = read(root / "rules/rule-index.json")
+        document = read(root / "rules/profile-applicability.json")
+        source = read(root / "platform/profile-reviews.json")
+        rows = {r["rule_id"]: {"tasks": ["review_profile_scope", "review_semantics"]}
+                for r in index["rules"]}
+        other = attach_profile_scope(index, rows, {}, "traditional", source, document)
+        self.assertFalse(other["available"])
+        self.assertEqual(len(rows), other["pending"])
+        self.assertIn("review_profile_scope", rows["901"]["tasks"])
+        with self.assertRaisesRegex(ValueError, "Stale profile"):
+            attach_profile_scope(index, rows, {}, "commander_review", source, {**document, "entries": []})
+        summary = attach_profile_scope(index, rows, {}, "commander_review", source, document)
+        self.assertEqual(len(rows), summary["reviewed"] + summary["pending"])
+        self.assertEqual(["review_semantics"], rows["901"]["tasks"])
+        self.assertIn("review_profile_scope", rows["903.3"]["tasks"])
+        self.assertIn("903.3", rows["903.9a"]["profile_dependencies"])
+        self.assertLessEqual({"120.2a", "510.2"}, set(rows["903.10a"]["profile_dependencies"]))
+        self.assertIn("review_semantics", rows["903.9a"]["tasks"])
+
+    def _check_pinned_parent(self, key, parent, children, start, length, text_hash):
+        root = Path(__file__).resolve().parents[1] / "rules"
+        pin = "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"
+        index = json.loads((root / "rule-index.json").read_text(encoding="utf-8"))
+        self.assertEqual(pin, index["source_sha256"])
+        record, = (row for row in index["rules"] if row["rule_id"] == key)
+        self.assertEqual(pin, record["source_sha256"])
+        self.assertEqual("2026-11-06", record["effective_date"])
+        self.assertEqual(text_hash, record["text_sha256"])
+        self.assertEqual(length, record["text_length"])
+        self.assertEqual({"start_line": start, "end_line": start + 1}, record["source_span"])
+        self.assertEqual(parent, record["parent_rule_id"])
+        self.assertEqual([parent] if parent else [], record["dependency_ids"])
+        direct = [row for row in index["rules"] if row["parent_rule_id"] == key]
+        self.assertCountEqual(children, [r["rule_id"] for r in direct])
+        for child in direct:
+            self.assertIn(key, child["dependency_ids"])
+            self.assertEqual(record["section"], child["section"])
+
+    def test_pinned_game_ending_heading(self):
+        self._check_pinned_parent(
+            "104", None, [f"104.{n}" for n in range(1, 7)], 325, 15,
+            "6682290fa7b73d729d984188f9154f30950278193da6ebc7c464653815fd85d6",
+        )
+
+    def test_pinned_loss_category(self):
+        self._check_pinned_parent(
+            "104.3", "104", ["104.3" + suffix for suffix in "abcdefghijk"], 339, 40,
+            "af139fb430a3355640e1dd12a0c30437f63cb594fb4a1f15f2e1e69c9fce23e5",
+        )
+
+    def test_pinned_keyword_abilities_heading(self):
+        self._check_pinned_parent(
+            "702", None, [f"702.{n}" for n in range(1, 197)], 3912, 17,
+            "aca10ccbf4beb7bf263d05acf0fcae79ef63c2c0a8b04cd1f585015970e619f9",
+        )
+
+    def test_pinned_starting_game_heading(self):
+        self._check_pinned_parent(
+            "103", None, [f"103.{n}" for n in range(1, 9)], 259, 17,
+            "27ab3dfdcb80c75196ab60ea254f49f9f897d3e641f1c7b9c0f8abc0c34ffa22",
+        )
+
+    def test_pinned_state_based_heading(self):
+        self._check_pinned_parent(
+            "704", None, [f"704.{n}" for n in range(1, 9)], 5530, 19,
+            "55cda3ecfaf7361647947287bcfdcf0990e82fc0c6ccaf113caee6eb19657e86",
+        )
+
+    def test_pinned_state_based_actions_category(self):
+        self._check_pinned_parent(
+            "704.5", "704", ["704.5" + s for s in [*"abcdefghijkmnpqrstuvwxyz", "aa"]],
+            5543, 39, "50859f5708352c7b7e618dd0a2e72f83aff3aed1a05d0c37bd1546cf029da25e",
+        )
+
+    def test_pinned_variant_state_action_category(self):
+        self._check_pinned_parent(
+            "704.6", "704", ["704.6" + suffix for suffix in "abcdef"], 5595, 90,
+            "a33a65fb6b8e0c95cc1024b143f2c837cd4da3c9764149bf31b6dd9e6976ce20",
+        )
+
+
+    def test_commander_section_heading_and_parent_traces(self):
+        root = Path(__file__).resolve().parents[1] / "rules"
+        index = json.loads((root / "rule-index.json").read_text(encoding="utf-8"))
+        manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+        source = "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"
+        self.assertEqual(source, manifest["source_sha256"])
+        self.assertEqual(source, index["source_sha256"])
+        self.assertEqual("2026-11-06", index["effective_date"])
+        sections = [s for s in index["sections"] if s["section_id"] == "903"]
+        self.assertEqual(1, len(sections))
+        self.assertEqual("Commander", sections[0]["title"])
+        self.assertEqual("9", sections[0]["major_section_id"])
+        self.assertEqual(6963, sections[0]["source_line"])
+        records = {r["rule_id"]: r for r in index["rules"]}
+        self.assertEqual(len(index["rules"]), len(records))
+        # The title accounts for the entire root. No descendant inherits credit.
+        title = b"Commander"
+        expected = {
+            "903": (6963, len(title), hashlib.sha256(title).hexdigest()),
+            "903.9": (7021, 67, "8f37a49a00da035b63764181538849f1a02769a41c482d87bf716d0585dfb880"),
+            "903.10": (7029, 155, "15c4fd4a5477800da9f6120f4d4a46e499c325aa031e7b69d3317e42775a7c2f"),
+        }
+        for key, (line, size, digest) in expected.items():
+            row = records[key]
+            self.assertEqual(source, row["source_sha256"])
+            self.assertEqual({"start_line": line, "end_line": line + 1}, row["source_span"])
+            self.assertEqual(size, row["text_length"])
+            self.assertEqual(digest, row["text_sha256"])
+            self.assertEqual({"id": "903", "title": "Commander"}, row["section"])
+        self.assertIsNone(records["903"]["parent_rule_id"])
+        for key, parent in (("903.9", "903"), ("903.10", "903"), ("903.9a", "903.9"),
+                            ("903.9b", "903.9"), ("903.9c", "903.9"), ("903.10a", "903.10")):
+            self.assertEqual(parent, records[key]["parent_rule_id"])
+            self.assertIn(parent, records[key]["dependency_ids"])
+
     def test_current_snapshot_indexes_august_additions_and_multi_letter_rule(self):
         root = Path(__file__).resolve().parents[1]
         manifest = json.loads(
@@ -146,12 +323,26 @@ class RulesCorpusTests(unittest.TestCase):
         )
         by_id = {row["rule_id"]: row for row in rule_index["rules"]}
 
-        self.assertEqual("2026-08-07", manifest["effective_date"])
+        self.assertEqual("2026-11-06", manifest["effective_date"])
         self.assertEqual("cr-index-v2", manifest["parser_version"])
+        self.assertEqual("Meld Cards", by_id["713"]["heading"])
+        self.assertEqual("The Monarch", by_id["726"]["heading"])
+        self.assertEqual("Handling Illegal Actions", by_id["734"]["heading"])
+        self.assertEqual("903.5", by_id["903.5f"]["parent_rule_id"])
         self.assertEqual("Recruit", by_id["701.70"]["heading"])
         self.assertEqual("Storied", by_id["702.195"]["heading"])
         self.assertGreater(by_id["122.1j"]["text_length"], 0)
         self.assertEqual("704.5", by_id["704.5aa"]["parent_rule_id"])
+
+    def test_renumbered_sections_preserve_persisted_mechanic_ids(self):
+        root = Path(__file__).resolve().parents[1]
+        mechanics = json.loads((root / "rules/mechanic-index.json").read_text(encoding="utf-8"))
+        by_id = {r["mechanic_id"]: r for r in mechanics["mechanics"]}
+        for identity, section in (
+            ("cr-716-class-cards", "717"), ("cr-721-station-cards", "722"),
+            ("cr-725-the-monarch", "726"), ("cr-726-the-initiative", "727"),
+        ):
+            self.assertEqual([section], by_id[identity]["rule_references"])
 
     def test_sync_writes_compact_derived_files_and_verifies_raw_hash(self):
         with tempfile.TemporaryDirectory() as temporary:

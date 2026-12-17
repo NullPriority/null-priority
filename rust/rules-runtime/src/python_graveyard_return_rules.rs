@@ -243,6 +243,9 @@ fn native_return_option<'py>(selection: &Value<'py>, name: &str) -> PyResult<boo
                 && between_0_20(&maximum)?
         }
         "mandatory_hand_return" => {
+            if matches_version(&version, "LAND_OR_SUBTYPE_DRAW_VERSION")? {
+                return Ok(types_are(&types, &["land"])? && no_subtype && maximum.is_none());
+            }
             (matches_version(&version, "MANDATORY_CREATURE_OR_PLANESWALKER_VERSION")?
                 || matches_version(
                     &version,
@@ -314,6 +317,25 @@ fn validate_selection(selection: &Value<'_>) -> PyResult<()> {
         return Err(error(
             "Graveyard return needs one closed card-type predicate",
         ));
+    }
+    let alternate = selection.getattr("alternate_subtype")?;
+    if matches_version(&version, "LAND_OR_SUBTYPE_DRAW_VERSION")? {
+        if !typed_string(py, &alternate, false)?
+            || !call(
+                py,
+                "quorune.creature_subtypes",
+                "canonical_creature_subtype",
+                (&alternate,),
+                None,
+            )?
+            .eq(&alternate)?
+        {
+            return Err(error(
+                "Land alternative requires a canonical creature subtype",
+            ));
+        }
+    } else if !alternate.is_none() {
+        return Err(error("Unexpected alternate graveyard subtype"));
     }
     if !selection.getattr("committed_count")?.is_none()
         && !native_return_option(selection, "committed_creature_return")?
@@ -404,6 +426,10 @@ fn selection_to_dict<'py>(value: &Value<'py>) -> PyResult<Value<'py>> {
     let result =
         fields!(py, "schema_version" => value.getattr("schema_version")?, "types_any" => types);
     let subtype = value.getattr("excluded_creature_subtype")?;
+    let alternate = value.getattr("alternate_subtype")?;
+    if !alternate.is_none() {
+        result.set_item("alternate_subtype", alternate)?;
+    }
     if !subtype.is_none() {
         result.set_item("excluded_creature_subtype", subtype)?;
     }
@@ -432,6 +458,9 @@ fn selection_from_dict<'py>(class: &Value<'py>, value: &Value<'py>) -> PyResult<
     }
     let mut fields = vec!["schema_version", "types_any"];
     let version = get(value, "schema_version")?;
+    if matches_version(&version, "LAND_OR_SUBTYPE_DRAW_VERSION")? {
+        fields.push("alternate_subtype");
+    }
     if version_is(&version, 3)? {
         fields.push("excluded_creature_subtype");
     }
@@ -471,6 +500,7 @@ fn selection_from_dict<'py>(class: &Value<'py>, value: &Value<'py>) -> PyResult<
     }
     let kwargs = fields!(py,
         "schema_version" => version, "excluded_creature_subtype" => get(value, "excluded_creature_subtype")?,
+        "alternate_subtype" => get(value, "alternate_subtype")?,
         "mana_value_max" => get(value, "mana_value_max")?, "committed_count" => get(value, "committed_count")?,
         "total_mana_value_max" => get(value, "total_mana_value_max")?,
         "excluded_object_ids" => PyTuple::new(py, values(&value.call_method1("get", ("excluded_object_ids", PyTuple::empty(py)))?)?)?);
@@ -482,6 +512,9 @@ fn selection_query<'py>(selection: &Value<'py>) -> PyResult<Value<'py>> {
     let zone = ("graveyard",);
     let kwargs = if native_return_option(selection, "defending_nonland")? {
         fields!(py, "zones" => zone, "excluded_types" => ("land",), "token" => false)
+    } else if !selection.getattr("alternate_subtype")?.is_none() {
+        // The union includes noncreature kindred cards. Filter both branches in selection_matches.
+        fields!(py, "zones" => zone, "token" => false)
     } else {
         let kw = fields!(py, "zones" => zone, "types_any" => selection.getattr("types_any")?);
         if native_return_option(selection, "returns_to_battlefield")? {
@@ -752,6 +785,24 @@ fn return_node_dependencies<'py>(
             return all_graveyard_spell_dependencies(effects, target, mechanics);
         }
     }
+    if effects.len()? == 2
+        && map(&effects.get_item(1)?)?
+        && effects.get_item(1)?.contains("opponent_hand_return")?
+    {
+        let module = "quorune.rules.opponent_graveyard_return";
+        let compiled = call(py, module, "compiled_return_sequence", (), None)?;
+        let expected = compiled.get_item(1)?;
+        if !mechanics.contains("own-graveyard-return-choice")?
+            || !map(target)?
+            || !map(&effects.get_item(0)?)?
+            || !same(target, &compiled.get_item(2)?)?
+            || !same(&effects.get_item(0)?, &expected.get_item(0)?)?
+            || !same(&effects.get_item(1)?, &expected.get_item(1)?)?
+        {
+            return Ok(empty_tuple(py));
+        }
+        return attr(py, module, "DEPENDENCIES");
+    }
     if !mechanics.contains("own-graveyard-return-choice")?
         || !target.is_none()
         || effects.len()? != 1
@@ -787,6 +838,10 @@ fn return_node_dependencies<'py>(
         return attr(py, RULES, "DIFFERENT_NAME_RETURN_CAPABILITIES");
     }
     let mut deps = vec![attr(py, RULES, "CAPABILITY")?];
+    if !selection.getattr("alternate_subtype")?.is_none() {
+        deps.push(attr(py, RULES, "QUALIFIED_CHOICE_CAPABILITY")?);
+        deps.push(string(py, "zone.draw.library_to_hand"));
+    }
     if native_return_option(&selection, "mandatory_creature_battlefield_return")? {
         deps.extend([
             attr(py, RULES, "BOUNDED_BATTLEFIELD_RETURN_CAPABILITY")?,
@@ -956,6 +1011,41 @@ fn program_deps_walk<'py>(
     if map(value)? {
         let effects = tuple(py, &[value.clone()])?;
         let mechanics = program.getattr("coverage")?;
+        if value.contains("opponent_hand_return")? {
+            if get(value, "opponent_hand_return")?.eq("target_creature_card")? {
+                let required = call(
+                    py,
+                    "quorune.rules.modal_zone_choices",
+                    "target_return_dependencies",
+                    (program, value),
+                    None,
+                )?;
+                for cap in required.try_iter()? {
+                    output.add(cap?)?;
+                }
+                return Ok(());
+            }
+            let sequence = program.getattr("effects")?;
+            let required = return_node_dependencies(
+                &sequence,
+                &program.getattr("target_schema")?,
+                &mechanics,
+            )?;
+            if !truth(&required)?
+                || sequence.len()? != 2
+                || !sequence.get_item(1)?.eq(value)?
+                || truth(&program.getattr("handlers")?)?
+                || !has_event_zone(program, "permanent.enter.self", "battlefield")?
+            {
+                return Err(error(
+                    "Opponent return requires the original targeted entry sequence",
+                ));
+            }
+            for cap in required.try_iter()? {
+                output.add(cap?)?;
+            }
+            return Ok(());
+        }
         if is_marked(value, PAIRED_FIELD)? {
             let required =
                 return_node_dependencies(&effects, &program.getattr("target_schema")?, &mechanics)?;
@@ -1213,6 +1303,13 @@ impl GraveyardReturnRules {
         let py = selection.py();
         let excluded = selection.getattr("excluded_object_ids")?;
         let subtype = selection.getattr("excluded_creature_subtype")?;
+        let alternate = selection.getattr("alternate_subtype")?;
+        if !alternate.is_none()
+            && !row.getattr("types")?.contains("land")?
+            && !row.getattr("subtypes")?.contains(alternate)?
+        {
+            return Ok(false);
+        }
         Ok(truth(&call(
             py,
             "quorune.object_query",
@@ -1303,7 +1400,10 @@ impl GraveyardReturnRules {
                 ));
             }
         }
-        let rows = if !selection.getattr("excluded_creature_subtype")?.is_none() || grouped {
+        let rows = if !selection.getattr("excluded_creature_subtype")?.is_none()
+            || !selection.getattr("alternate_subtype")?.is_none()
+            || grouped
+        {
             let mut prepared = Vec::new();
             for row in host
                 .call_method1("public_zone_move_object_rows", (actor,))?

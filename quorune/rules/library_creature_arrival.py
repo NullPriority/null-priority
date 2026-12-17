@@ -129,9 +129,27 @@ def arrival_program_dependencies(program):
     return owned
 
 
+FIRST_LAND_DEPENDENCIES = (
+    *ANY_ORIGIN_LAND_DEPENDENCIES[:-1], "condition.history.graveyard_card_types", "token.creation.fixed_definition",
+)
+
+
+def first_land_condition():
+    return {"all": [arrival_condition(), {"field": "first_owned_land_batch", "op": "eq", "value": True}]}
+
+
 def owned_land_arrival_program_dependencies(program):
     if program.event != ANY_ORIGIN_LAND_EVENT and ANY_ORIGIN_LAND_CAPABILITY not in program.capability_dependencies:
         return ()
+    if FrozenMap(program.event_condition or {}) == FrozenMap(first_land_condition()):
+        from .controlled_creature_counter_tokens import _insect_token
+
+        if not native.native_closed_turn_result(
+            program, ("trigger:", ANY_ORIGIN_LAND_EVENT, "battlefield"),
+            ((_insect_token("$controller", 1),), None, first_land_condition()), (),
+        ):
+            raise ValueError("First land arrival requires a fixed Insect token")
+        return FIRST_LAND_DEPENDENCIES
     if (not native.owned_land_graveyard_draw_program(program, ANY_ORIGIN_LAND_EVENT)
             or FrozenMap(program.event_condition or {}) != FrozenMap(arrival_condition())):
         raise ValueError("Owned land arrival needs its exact group owner and fixed controller draw")
@@ -146,8 +164,16 @@ def dispatch_grouped_owned_land_arrivals(host, occurrences, *, trigger_batch):
     groups = native.grouped_physical_graveyard_arrivals(occurrences, sealed_public_characteristic_facts, None, "land")
     for owner in host.apnap_order():
         if group := groups.get(owner):
-            host._dispatch_semantic_event(ANY_ORIGIN_LAND_EVENT, {"owner": owner, "owned_land_arrivals": group},
-                                         trigger_batch=trigger_batch)
+            payload = {"owner": owner, "owned_land_arrivals": group}
+            history = getattr(host.state, "turn_history", None)
+            if getattr(history, "graveyard_type_history_version", None) == 1:
+                from ..turn_history import current_turn_history_events
+
+                arrivals = current_turn_history_events(
+                    history, turn_sequence=host.state.turn_sequence, kind="card_arrived_graveyard",
+                )
+                payload["first_owned_land_batch"] = native.first_owned_land_batch(arrivals, owner, group)
+            host._dispatch_semantic_event(ANY_ORIGIN_LAND_EVENT, payload, trigger_batch=trigger_batch)
 
 
 def dispatch_grouped_library_arrivals(host, occurrences, *, trigger_batch):

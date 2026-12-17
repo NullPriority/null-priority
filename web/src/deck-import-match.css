@@ -1,0 +1,16 @@
+.deck-import-match {
+  width: min(30rem, 94vw); max-height: 90dvh; overflow: auto; padding: 1.4rem;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 1rem;
+  box-shadow: 0 18px 60px #0009;
+}
+.deck-import-match[open] { display: grid; gap: .8rem; }
+.deck-import-match::backdrop { background: #030b10b8; }
+.deck-import-match :is(h2,p) { margin: 0; }
+.deck-import-match h2 { font-size: 1.47rem; }
+.deck-import-match p { color: var(--muted); line-height: 1.45; }
+.deck-import-match strong, .deck-import-match ul { overflow-wrap: anywhere; }
+.deck-import-match summary { cursor: pointer; color: var(--accent); }
+.deck-import-match ul { padding-left: 1.15rem; max-height: 24vh; overflow-y: auto; }
+.deck-import-match :is(button,select) { width: 100%; min-width: 0; min-height: 44px; text-transform: none; letter-spacing: normal; }
+.deck-import-match > * { min-width: 0; }
+.deck-import-match [role=alert] { color: #ffb9ad; }

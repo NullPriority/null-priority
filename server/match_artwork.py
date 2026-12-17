@@ -12,6 +12,7 @@ from quorune.match_artwork_subject import MatchArtworkSubject
 from .artwork_frames import ArtworkCrop, ArtworkFrame
 from .deck_artwork import ArtworkDeck, ArtworkPresentation, ArtworkStore
 from .deck_artwork_media import portrait_cache_key
+from .deck_primers import active_revision_id
 
 if TYPE_CHECKING:
     from .store import ServerStore
@@ -54,7 +55,7 @@ def room_artwork_decks(store: ServerStore, room: str) -> dict[str, ArtworkDeck]:
 def _artwork_decks(store: ServerStore, *, game: str | None = None, room: str | None = None) -> dict[str, ArtworkDeck]:
     with store._connection() as db:
         rows = db.execute("""
-            SELECT seat.seat,
+            SELECT seat.seat, source.library_removed_at AS archived,
                    COALESCE(source.owner_guest_id, submitted.owner_guest_id) AS owner,
                    COALESCE(source.deck_id, submitted.deck_id) AS deck_id,
                    COALESCE(source.definition_json, submitted.definition_json) AS definition_json
@@ -73,16 +74,18 @@ def _artwork_decks(store: ServerStore, *, game: str | None = None, room: str | N
             ) AND source.owner_guest_id = CASE WHEN codex.source_deck_id IS NOT NULL
                 THEN room.owner_guest_id ELSE seat.guest_id END
                 AND source.deck_list_fingerprint = submitted.deck_list_fingerprint
-                AND source.library_removed_at IS NULL
             WHERE room.room_id = COALESCE(?, (SELECT room_id FROM games WHERE game_id = ?))
             ORDER BY seat.seat
         """, (room, game)).fetchall()
-    return {
-        row["seat"]: ArtworkDeck.from_deck(
-            row["owner"], row["deck_id"], DeckDefinition.from_dict(json.loads(row["definition_json"])),
-        )
-        for row in rows
-    }
+        # A revision archives its predecessor. The match keeps its submitted
+        # face selections, never the contents of a later, potentially different
+        # deck. Deleting the whole lineage still withdraws the saved source.
+        return {
+            row["seat"]: ArtworkDeck.from_deck(
+                row["owner"], row["deck_id"], DeckDefinition.from_dict(json.loads(row["definition_json"])),
+            )
+            for row in rows if row["archived"] is None or active_revision_id(db, row["deck_id"])
+        }
 
 
 def _appearance(row):
@@ -222,7 +225,9 @@ class MatchArtworkStore(ArtworkStore):
         own_deck: ArtworkDeck | None = None, shared_revision: str | None = None,
     ) -> PublicArtwork | None:
         with self.connection() as db:
-            # The caller passes own_deck only for the authenticated subject's seat.
+            # The route checks visibility before resolving the submitted
+            # seat's selection. Opponents can see a revealed face, never
+            # the seat's private preload manifest or other candidate art.
             owner_scope = own_deck.key if own_deck else (None, None, None)
             row = db.execute(
                 """SELECT f.asset, portrait.kind AS presentation_kind,

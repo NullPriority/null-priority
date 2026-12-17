@@ -8,7 +8,7 @@ from ..bounded_hand_cast_model import (
     BOUNDED_HAND_CAST_MECHANIC, BoundedHandCastSpec, LEGENDARY_WIZARD_HAND_CAST_CONDITION,
     EQUIPPED_DAMAGE_HAND_CAST_VERSION, EQUIPPED_DAMAGE_INSTANT_SORCERY_VERSION,
     SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION, damaged_player_hand_cast_effect, legendary_wizard_hand_cast_effect,
-    announced_x_hand_cast_effect, own_combat_hand_cast_effect,
+    announced_x_hand_cast_effect, own_combat_hand_cast_effect, COMBAT_COMMANDER_VERSION,
 )
 from ..mana_value_limit import ManaValueLimitSpec
 from ..replacement.immutable import FrozenMap
@@ -82,10 +82,12 @@ def own_combat_hand_cast_trigger_result(binding, body):
             != ("damage.dealt.self", "source_combat_damage_player", "battlefield")
             or body != binding.body
             or FrozenMap(binding.event_condition or {}) != SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION
-            or not native.own_combat_free_cast_result(body)):
+            or not (native.own_combat_free_cast_result(body) or native.combat_commander_result(body))):
         return None
     return (
-        OWN_COMBAT_HAND_CAST_TEMPLATE, (own_combat_hand_cast_effect(),),
+        OWN_COMBAT_HAND_CAST_TEMPLATE,
+        (BoundedHandCastSpec(None, COMBAT_COMMANDER_VERSION).effect()
+         if native.combat_commander_result(body) else own_combat_hand_cast_effect(),),
         None, (BOUNDED_HAND_CAST_MECHANIC,),
     ), True
 

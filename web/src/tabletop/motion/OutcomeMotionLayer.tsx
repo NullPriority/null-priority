@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } from "./planCues";
-import { bottomArrivalMs, departureNotice, planOutcomeCues, zoneShowsTransferCard, type OutcomeCue } from "./planOutcomeMotion";
+import { bottomArrivalMs, publicTransferMs, departureNotice, planOutcomeCues, zoneShowsTransferCard, type OutcomeCue } from "./planOutcomeMotion";
 import { captureFans } from "./fanTravel";
 import { meridianCardBackImage } from "../cardBack";
 import { list, record } from "../../choices";
@@ -184,9 +184,25 @@ function exileSeries(layer: DocumentFragment, root: HTMLElement, previous: Previ
   return { node, animation: advance()!, anchor, rect: to, advance, valid };
 }
 
+function flyAcrossZones(node: HTMLElement, from: DOMRect, to: DOMRect, table: DOMRect) {
+  const width = Math.min(table.width * .26, Math.max(from.width, to.width, table.height * .15));
+  const height = width * 1.396;
+  const cx = (from.left + to.left + (from.width + to.width) / 2) / 2;
+  const cy = (from.top + to.top + (from.height + to.height) / 2) / 2;
+  const mid = new DOMRect(Math.max(table.left, Math.min(table.right - width, cx - width / 2)),
+    Math.max(table.top, Math.min(table.bottom - height, cy - height * .96)), width, height);
+  const roll = Math.sign(to.left - from.left) * 6;
+  return node.animate([
+    { ...box(from, table), transform: "rotate(0deg)", easing: "cubic-bezier(.22,.58,.48,1)" },
+    { ...box(mid, table), transform: "rotate(" + roll + "deg)", offset: .46, easing: "cubic-bezier(.4,0,.6,1)" },
+    { ...box(to, table), transform: "rotate(0deg)" },
+  ], { duration: publicTransferMs, fill: "both" });
+}
+
 function playTransfer(layer: DocumentFragment, root: HTMLElement, table: DOMRect, previous: Previous,
-  cue: Transfer, reduced: boolean): Array<[string, Effect]> {
-  const from = previous.wells.get(cue.from.seat + ":" + cue.from.zone);
+  cue: Transfer, reduced: boolean, prints: PublicPrints): Array<[string, Effect]> {
+  const from = cue.from.zone === "bf" ? previous.cards.get(cue.ref)
+    : previous.wells.get(cue.from.seat + ":" + cue.from.zone);
   const anchor = seatAnchor(root, cue.to.seat, cue.to.zone === "bf"
     ? cardAnchor + "[data-card-ref='" + CSS.escape(cue.ref) + "']"
     : "[data-zone-well='" + cue.to.zone + "']");
@@ -195,14 +211,18 @@ function playTransfer(layer: DocumentFragment, root: HTMLElement, table: DOMRect
 
   // A pile proxy is meaningful for a buried card, without showing another print.
   const travel = !reduced && from && !overlaps(from, rect);
-  const node = shell(layer, travel ? styles.transfer : styles.pile, cue);
+  const src = prints.get(cue.ref)?.src || previous.prints.get(cue.ref)?.src;
+  const node = shell(layer, travel ? (src ? styles.bottomCard : styles.transfer) : styles.pile, cue);
+  if (travel && src) {
+    node.style.backgroundImage = "url(" + JSON.stringify(src) + ")";
+    node.dataset.printFlight = cue.ref;
+  }
   node.dataset.outcomeFrom = cue.from.zone;
   node.dataset.outcomeTo = cue.to.zone;
   node.dataset.outcomeTravel = travel ? "true" : "false";
   const end = box(rect, table);
   const animation = travel
-    ? node.animate([{ ...box(from, table), opacity: .86 }, { ...end, opacity: .25 }],
-      { duration: 200, fill: "both", easing: "ease-out" })
+    ? flyAcrossZones(node, from!, rect, table)
     : node.animate([{ ...end, opacity: .9 }, { ...end, opacity: reduced ? .9 : 0 }],
       { duration: 270, fill: "both" });
   return [["transfer:" + cue.ref, { node, animation, anchor, rect, transfer: cue }]];
@@ -273,7 +293,7 @@ function play(layer: DocumentFragment, root: HTMLElement, previous: Previous, cu
     { duration: 450, fill: "both" });
     return [["values:" + (cue.ref ?? cue.seat + ":" + (cue.commander ?? "player")), { node, animation, anchor, rect }]];
   }
-  if (cue.kind === "transfer") return playTransfer(layer, root, origin, previous, cue, reduced);
+  if (cue.kind === "transfer") return playTransfer(layer, root, origin, previous, cue, reduced, prints);
   if (cue.kind === "mill") {
     const anchor = seatAnchor(root, cue.seat, "[data-zone-well='gy']");
     const rect = anchor?.getBoundingClientRect();
@@ -309,6 +329,11 @@ function play(layer: DocumentFragment, root: HTMLElement, previous: Previous, cu
     ], { duration: 485, fill: "both" });
     if (face) face.dataset.dealing = "true";
     return [["return:" + cue.ref, { node, animation, release() { if (face) delete face.dataset.dealing; } }]];
+  }
+  if (cue.kind === "leave" && !cue.stateDeath && cue.seat && cue.pile && !reduced) {
+    const move: Transfer = { kind: "transfer", ref: cue.ref, from: { zone: "bf", seat: cue.seat },
+      to: { zone: cue.pile, seat: cue.seat } };
+    return playTransfer(layer, root, origin, previous, move, reduced, prints);
   }
   if (cue.kind === "leave" && cue.stateDeath && !reduced) {
     const target = cue.seat && cue.pile ? seatAnchor(root, cue.seat, "[data-zone-well='gy']") : null;
@@ -377,8 +402,8 @@ function resetGeometry(previous: Previous | undefined, effects: Map<string, Effe
   }
 }
 
-export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, prints, edition, sleeves, onBottomFlight }: {
-  onBottomFlight: (ref?: string) => void;
+export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, prints, edition, sleeves, onZoneFlights }: {
+  onZoneFlights: (refs: ReadonlySet<string>) => void;
   sleeves: ReadonlyMap<string, { image: string }>; prints: PublicPrints; edition: string;
   motion?: BoardMotion; renderer: "scene" | "flat"; layout: object; motionEnabled: boolean;
 }) {
@@ -386,6 +411,7 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
   const announcement = useRef<HTMLSpanElement>(null);
   const prior = useRef<Previous>(undefined);
   const effects = useRef(new Map<string, Effect>());
+  const flying = useRef(new Set<string>());
 
   useLayoutEffect(() => {
     const layer = layerRef.current;
@@ -447,7 +473,7 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
     // Stack it over the sleeve only for the same public destination.
     for (const effect of effects.current.values()) {
       const ref = effect.transfer?.ref;
-      if (!ref || effect.node.dataset.outcome !== "bottom") continue;
+      if (!ref || !(effect.node.dataset.outcome === "bottom" || effect.node.dataset.printFlight)) continue;
       const src = prints.get(ref)?.src;
       if (src && zoneShowsTransferCard(motion.view.state.players, effect.transfer!.to, ref)) {
         effect.node.style.backgroundImage = "url(" + JSON.stringify(src) + ")";
@@ -497,7 +523,7 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
       if (group && cue.kind === "transfer" && group.includes(cue)) {
         if (group[0] !== cue) continue;
         const series = !reduced && exileSeries(batch, root, previous, motion, group, prints);
-        started = series ? [["exile:" + group[0].to.seat, series]] : playTransfer(batch, root, root.getBoundingClientRect(), previous, group[0], reduced);
+        started = series ? [["exile:" + group[0].to.seat, series]] : playTransfer(batch, root, root.getBoundingClientRect(), previous, group[0], reduced, prints);
       } else started = play(batch, root, previous, cue, reduced, occupied, prints, sleeves);
       for (const [key, effect] of started) {
         const old = effects.current.get(key);
@@ -506,9 +532,16 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
           discard(effect);
           continue;
         }
-        if (!reduced && effect.node.dataset.outcome === "bottom" && effect.transfer) {
-          onBottomFlight(effect.transfer.ref);
-          effect.release = () => onBottomFlight(undefined);
+        if (!reduced && effect.transfer && (effect.node.dataset.outcome === "bottom" || effect.node.dataset.printFlight)) {
+          const ref = effect.transfer.ref;
+          const target = effect.anchor;
+          if (effect.transfer.to.zone === "bf" && target) target.dataset.bottomArrival = ref;
+          flying.current.add(ref);
+          onZoneFlights(new Set(flying.current));
+          effect.release = () => {
+            flying.current.delete(ref);
+            onZoneFlights(new Set(flying.current));
+          };
         }
         effects.current.set(key, effect);
         const finish = () => {
@@ -545,7 +578,7 @@ export function OutcomeMotionLayer({ motion, renderer, layout, motionEnabled, pr
     } else if (reduced && announcement.current && notices.length) {
       announcement.current.textContent = notices.length === 1 ? notices[0] : notices.slice(0, 2).join(". ");
     }
-  }, [motion, renderer, layout, motionEnabled, prints, edition]);
+  }, [motion, renderer, layout, motionEnabled, prints, edition, onZoneFlights]);
 
   return <>
     <div ref={layerRef} className={styles.layer} aria-hidden="true" />

@@ -100,9 +100,30 @@ def _destroy_then_self_suspend_capabilities(effects, target_schema, mechanics):
     return (SELF_SUSPEND_CAPABILITY, *_SELF_SUSPEND_MOVEMENT_DEPENDENCIES, *prefix) if prefix else ()
 
 
+HAND_MANA_SUSPEND = "opponent-hand-retained-red-self-suspend"
+
+
+def hand_mana_suspend_shape():
+    from ..compiler.life_templates import _player_target_schema
+
+    return (draw_then_self_suspend_effects()[1:], _player_target_schema("opponent"),
+            (SELF_SUSPEND_MECHANIC, HAND_MANA_SUSPEND))
+
+
+
 def cast_spell_suspend_node_capabilities(*, effects, target_schema, mechanics):
     if SELF_SUSPEND_MECHANIC in mechanics or any(
             effect.get(FIELD) == SELF_SUSPEND_VERSION for effect in nested_effects(effects)):
+        if HAND_MANA_SUSPEND in mechanics:
+            expected, schema, required = hand_mana_suspend_shape()
+            if (not set(required) <= set(mechanics) or thaw_value(target_schema) != schema
+                    or thaw_value(tuple(effects)) != list(expected)
+                    or type(target_schema.get("count")) is not int
+                    or type(effects[0].get(FIELD)) is not int):
+                return ()
+            return (SELF_SUSPEND_CAPABILITY, *_SELF_SUSPEND_MOVEMENT_DEPENDENCIES,
+                    "target.public.player_or_damageable_permanent", "target.revalidate_resolution",
+                    "mana.production.opponent_hand_self_suspend")
         if target_schema is not None:
             return _destroy_then_self_suspend_capabilities(effects, target_schema, mechanics)
         if (SELF_SUSPEND_MECHANIC not in mechanics or len(effects) != 2

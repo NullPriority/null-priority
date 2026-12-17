@@ -17,7 +17,7 @@ from .deck_discovery import (
 )
 from .deck_follows import (
     FollowedDeckSource, draft_lineage_id, followed_deck_rows, followed_deck_summary,
-    followed_revision_row, public_deck_view, published_revision_rows,
+    followed_revision_row, public_deck_view, published_revision_rows, revision_counts,
 )
 from .deck_primers import DeckPrimer, active_revision_id, read_primer, visible_primer
 from .deck_tokens import project_saved_token_oracles
@@ -82,10 +82,12 @@ class DeckLibraryStore:
 
     def public_decks(
         self, query: str, page: int, *, bracket: int | None = None, creator: str = "", facets: bool = False,
+        commander: str = "", alphabetical: bool = False, most_liked: bool = False,
     ) -> dict[str, Any]:
         with self._connection() as connection:
             connection.execute("BEGIN")
-            return list_public_decks(connection, query, page, bracket=bracket, creator=creator, facets=facets)
+            return list_public_decks(connection, query, page, bracket=bracket, creator=creator, facets=facets,
+                                     commander=commander, alphabetical=alphabetical, most_liked=most_liked)
 
     def public_deck(
         self, deck_id: str, *, viewer_id: str | None = None, include_revisions: bool = False,
@@ -118,17 +120,42 @@ class DeckLibraryStore:
         with self._connection() as connection:
             return export_public_deck(connection, deck_id)
 
-    def followed_decks(self, guest_id: str) -> list[dict[str, Any]]:
-        with self._connection() as connection:
-            return [followed_deck_summary(row) for row in followed_deck_rows(connection, guest_id)]
+    def set_public_deck_like(self, guest_id: str, deck_id: str, *, liked: bool) -> bool:
+        return self._set_deck_relationship(guest_id, deck_id, enabled=liked, like=True)
 
-    def followed_deck_for_play(self, guest_id: str, lineage_id: str) -> FollowedDeckSource:
+    def set_public_deck_follow(self, guest_id: str, deck_id: str, *, following: bool) -> bool:
+        return self._set_deck_relationship(guest_id, deck_id, enabled=following, like=False)
+
+    def _set_deck_relationship(self, guest_id: str, deck_id: str, *, enabled: bool, like: bool) -> bool:
+        table, timestamp = ("public_deck_likes", "liked_at") if like else ("public_deck_follows", "followed_at")
+        with self._connection(write=True) as connection:
+            lineage_id = draft_lineage_id(connection, deck_id)
+            if not enabled:
+                connection.execute(f"DELETE FROM {table} WHERE guest_id = ? AND lineage_id = ?",
+                                   (guest_id, lineage_id))
+                return False
+            row = public_deck_row(connection, deck_id)
+            if row is None or lineage_id is None:
+                raise StoreNotFound("Public deck not found")
+            if row["owner_guest_id"] == guest_id:
+                raise StoreForbidden("You already own this deck")
+            connection.execute(f"""
+                INSERT INTO {table}(guest_id, lineage_id, {timestamp}) VALUES (?, ?, ?)
+                ON CONFLICT(guest_id, lineage_id) DO NOTHING
+            """, (guest_id, lineage_id, datetime.now(timezone.utc).isoformat()))
+            return True
+
+    def followed_decks(self, guest_id: str, *, liked: bool = False) -> list[dict[str, Any]]:
         with self._connection() as connection:
-            rows = followed_deck_rows(connection, guest_id, lineage_id)
-        if not rows or rows[0]["deck_id"] is None:
+            return [followed_deck_summary(row) for row in followed_deck_rows(connection, guest_id, liked=liked)]
+
+    def followed_deck_for_play(self, guest_id: str, lineage_id: str, *, liked: bool = False) -> FollowedDeckSource:
+        with self._connection() as connection:
+            rows = followed_deck_rows(connection, guest_id, lineage_id, liked=liked)
+        if not rows or rows[0]["deck_id"] is None or rows[0]["creator"] is None:
             raise StoreNotFound("Followed deck is no longer public or in your library")
         row = rows[0]
-        return FollowedDeckSource(lineage_id, row["deck_id"], public_deck_definition(row))
+        return FollowedDeckSource(lineage_id, row["deck_id"], public_deck_definition(row), liked=liked)
 
     def followed_deck_revision(
         self, guest_id: str, lineage_id: str, revision_id: str,
@@ -190,6 +217,7 @@ class DeckLibraryStore:
             if row is None:
                 raise StoreNotFound("Saved deck not found")
             summary = library_deck_summary(row)
+            summary.update(revision_counts(connection, deck_id))
             if row["library_removed_at"] is None:
                 primer = read_primer(connection, deck_id)
             else:
@@ -257,3 +285,14 @@ class DeckLibraryStore:
                 raise StoreNotFound("The reviewed revision is no longer the active saved deck")
             return (DeckDefinition.from_dict(json.loads(row["definition_json"])), _saved_review(connection, review_id, deck_id),
                     _review_decisions(connection, review_id))
+
+
+def share_revision_definition(connection: sqlite3.Connection, guest_id: str, deck_id: str) -> str:
+    row = connection.execute(
+        """SELECT definition_json FROM decks
+           WHERE deck_id = ? AND owner_guest_id = ? AND library_removed_at IS NULL""",
+        (deck_id, guest_id),
+    ).fetchone()
+    if row is None:
+        raise StoreNotFound("Saved deck not found")
+    return row["definition_json"]

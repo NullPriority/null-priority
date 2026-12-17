@@ -89,6 +89,7 @@ _FIXED_NAMED_ZONE_CHANGE_FIELDS = _FIXED_ZONE_CHANGE_FIELDS | {NAMED_SACRIFICE_N
 ANNOUNCED_X_EXILE_CAPABILITY = 'casting.additional_cost.announced_x_graveyard_exile'
 ANNOUNCED_X_DISCARD_CAPABILITY = 'casting.additional_cost.announced_x_hand_discard'
 ANNOUNCED_X_LIFE_CAPABILITY = 'casting.additional_cost.announced_x_life'
+ANNOUNCED_X_SACRIFICE_CAPABILITY = "casting.additional_cost.announced_creature_sacrifice"
 
 
 def announced_cost_x(value: Any) -> int:
@@ -317,6 +318,11 @@ class FixedSacrificeAdditionalCost:
 
 
 def _validate_announced_zone_cost(cost):
+    if cost.operation == SACRIFICE_ONE_COST:
+        if (cost.count is not None or cost.count_parameter != "x" or cost.unblocked_attacker
+                or cost.predicate != controlled_creature_sacrifice_predicate()):
+            raise AdditionalCostError("Declared-X sacrifice requires controlled creatures")
+        return
     if (cost.count is not None or cost.count_parameter!='x' or cost.unblocked_attacker
             or cost.operation not in {EXILE_ONE_FROM_GRAVEYARD_COST,DISCARD_ONE_COST}):
         raise AdditionalCostError('Declared-X zone costs require one owned graveyard exile or hand discard parameter')
@@ -345,6 +351,10 @@ CAST_COPY_SACRIFICE_PRICE_VERSION = 10
 
 
 def damage_qualified_sacrifice_predicate() -> ObjectQuerySpec:
+    return controlled_creature_sacrifice_predicate()
+
+
+def controlled_creature_sacrifice_predicate() -> ObjectQuerySpec:
     return ObjectQuerySpec(zones=("battlefield",), controller="$actor", known_to_actor=True,
                            types_all=("creature",))
 
@@ -686,6 +696,7 @@ def announced_zone_cost_capabilities(cost):
         raise AdditionalCostError('Declared zone resource authority requires a typed cost')
     if cost.count_parameter is None:return ()
     return ({EXILE_ONE_FROM_GRAVEYARD_COST:ANNOUNCED_X_EXILE_CAPABILITY,
+             SACRIFICE_ONE_COST:ANNOUNCED_X_SACRIFICE_CAPABILITY,
              DISCARD_ONE_COST:ANNOUNCED_X_DISCARD_CAPABILITY}[cost.operation],)
 
 

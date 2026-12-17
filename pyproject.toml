@@ -47,6 +47,7 @@ binding = "PyO3"
 cargo-manifest-args = ["--locked"]
 
 [tool.setuptools.package-data]
+server = ["commander-brackets.json"]
 quorune = [
   "deck_profiles/*.json",
   "rules/*.json",

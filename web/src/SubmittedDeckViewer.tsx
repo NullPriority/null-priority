@@ -5,6 +5,7 @@ import { api, request, type DeckBoard, type DeckCardSummary, type DeckPrinting, 
 import { asList, asRecord, CardArtworkThumbnail, cardImageUrl, printingLabel } from "./CardSurface";
 import { ManaText } from "./ManaText";
 import { useArtworkPreload } from "./cardArtworkPreload";
+import { useDeckAdviceAccess } from "./useDeckAdviceAccess";
 import { DeckPrimerReader } from "./DeckPrimer";
 import type { ProjectedView } from "./protocol";
 import { useCompanionWindow } from "./useCompanionWindow";
@@ -216,10 +217,15 @@ function SubmittedDeckContents({ gameId, titleId, library, initialTab, onClose, 
   const [failed, setFailed] = useState(false);
   const [startingDeck, setStartingDeck] = useState(false);
   const [opposingPrimers, setOpposingPrimers] = useState<OpposingDeckPrimer[]>([]);
-  const [tab, setTab] = useState(initialTab);
+  const [requestedTab, setTab] = useState(initialTab);
   const [primerSeat, setPrimerSeat] = useState("");
   const hasKnownTop = asList(library.player.known_top).length > 0;
-  const selectedPrimer = primerSeat ? opposingPrimers.find(({ seat }) => seat === primerSeat)?.markdown : result?.primer;
+  const access = useDeckAdviceAccess(gameId);
+  const showOwn = Boolean(result?.primer?.trim() || access?.primer);
+  const showPrimer = showOwn || opposingPrimers.length > 0;
+  const tab = requestedTab === "primer" && !showPrimer ? "cards" : requestedTab;
+  const selectedSeat = primerSeat || (showOwn ? "" : opposingPrimers[0]?.seat);
+  const selectedPrimer = selectedSeat ? opposingPrimers.find(({ seat }) => seat === selectedSeat)?.markdown : result?.primer;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -231,7 +237,7 @@ function SubmittedDeckContents({ gameId, titleId, library, initialTab, onClose, 
       if (!controller.signal.aborted) setFailed(true);
     });
     void api.opposingDeckPrimers(gameId, controller.signal).then(({ primers }) => {
-      if (!controller.signal.aborted) setOpposingPrimers(primers);
+      if (!controller.signal.aborted) setOpposingPrimers(primers.filter(item => item.markdown.trim()));
     }).catch(() => {});
     return () => controller.abort();
   }, [gameId]);
@@ -248,17 +254,17 @@ function SubmittedDeckContents({ gameId, titleId, library, initialTab, onClose, 
       <button type="button" className="secondary-button" aria-pressed={tab === "cards"} onClick={() => setTab("cards")}>Cards</button>
       {(hasKnownTop || tab === "top") && <button type="button" className="secondary-button" aria-pressed={tab === "top"}
         onClick={() => setTab("top")}>Visible top cards</button>}
-      <button type="button" className="secondary-button" aria-pressed={tab === "primer"} onClick={() => setTab("primer")}>Primer</button>
+      {showPrimer && <button type="button" className="secondary-button" aria-pressed={tab === "primer"} onClick={() => setTab("primer")}>Primer</button>}
     </div>
     {tab === "top" ? hasKnownTop ? <ZoneBrowserCards {...library} onIntent={(actions, card) => {
       onClose(); library.onIntent(actions, card);
     }} /> : <p role="status">No top cards are currently visible.</p>
       : tab === "primer" ? <section className="deck-primer-panel" aria-label="Match deck primers">
-      {opposingPrimers.length > 0 && <label>Deck<select value={primerSeat} onChange={(event) => setPrimerSeat(event.target.value)}>
-        <option value="">Your deck primer</option>
+      {opposingPrimers.length > 0 && <label>Deck<select value={selectedSeat} onChange={(event) => setPrimerSeat(event.target.value)}>
+        {showOwn && <option value="">Your deck primer</option>}
         {opposingPrimers.map(({ seat, deck_name }) => <option key={seat} value={seat}>{deck_name} · Seat {seat}</option>)}
       </select></label>}
-      {selectedPrimer ? <DeckPrimerReader key={primerSeat} markdown={selectedPrimer} />
+      {selectedPrimer?.trim() ? <DeckPrimerReader key={selectedSeat} markdown={selectedPrimer} />
         : <p role="status">{failed ? "Your submitted primer is unavailable."
           : result ? "No primer was saved for this submitted deck." : "Loading deck primer…"}</p>}
     </section> : result ? <>

@@ -1,0 +1,36 @@
+.service-notices {
+  grid-column: 1 / -1;
+  padding: 1rem;
+  text-align: center;
+  font: 400 .83rem/1.55 system-ui, sans-serif;
+  color: #c0ccc5;
+}
+.service-notices > div > button {
+  background: none;
+  border: none;
+  box-shadow: none;
+  color: inherit;
+  padding: .3rem .1rem;
+  min-height: 2rem;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.service-notices dialog {
+  width: min(38rem, 94vw);
+  max-height: 85dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  text-align: left;
+  padding: clamp(1rem, 4vw, 2rem);
+  font-size: 1rem;
+  background: #101713;
+  color: #eef4ef;
+  border: 1px solid #46594b;
+  border-radius: 1rem;
+}
+.service-notices dialog::backdrop { background: #000b; }
+.service-notices dialog form { float: right; margin-left: .5rem; }
+.service-notices dialog h3 { margin: 1.2rem 0 .4rem; }
+.service-notices dialog p { color: inherit; margin: .6rem 0; }
+.service-notices dialog a { color: #caff9f; overflow-wrap: anywhere; }

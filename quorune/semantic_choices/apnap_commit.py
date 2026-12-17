@@ -205,6 +205,7 @@ class ApnapObjectCommitHandler:
         "zone.change.destination_replacement",
     )
     continuation_fields: tuple[str, ...] = tuple(sorted(_FIELDS | _LOSS_FIELDS | {
+        "greatest_discard_loss", "players",
         GREATEST_POWER_SACRIFICE_LIFE_RESULT, ORDER_GRAVEYARD_ARRIVALS, OPPONENT_BLIGHT_BATCH_KIND, *_COUNTED_MOVES,
     }))
     private_data: tuple[str, ...] = ("object_refs",)
@@ -226,6 +227,22 @@ class ApnapObjectCommitHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
+        if "greatest_discard_loss" in effect:
+            if (set(effect) != {"op", "actor", "players", "greatest_discard_loss"}
+                    or effect["op"] != self.operation or effect["actor"] != context.stack_controller
+                    or not isinstance(effect["players"], (list, tuple))
+                    or any(p not in context.query.active_seats or p == context.stack_controller
+                           for p in effect["players"])):
+                raise SemanticChoiceError("Invalid committed discard loss cohort")
+            try:
+                intent = LifeLossBatchIntent(context.stack_controller, tuple(effect["players"]),
+                                             effect["greatest_discard_loss"], context.stack_label, context.source_ref)
+            except ValueError as exc:
+                raise SemanticChoiceError(str(exc)) from exc
+            return SemanticChoicePreparation(
+                request=None, continuation_effect=FrozenMap(effect), preparation_intents=(intent,),
+                auto_continue=AutoContinue(reason="Greatest committed discard loss applied"),
+            )
         if OPPONENT_BLIGHT_BATCH_KIND in effect:
             try:
                 if set(effect) != {"op", OPPONENT_BLIGHT_BATCH_KIND} or effect["op"] != self.operation:
@@ -249,6 +266,9 @@ class ApnapObjectCommitHandler:
             continuation = AutoContinue(reason="Apply the committed sacrifice quantity.", committed_effects_from_result=0)
         elif COUNTED_SACRIFICE_TOKEN_FIELD in effect:
             continuation = AutoContinue(reason="Create tokens for the committed sacrifices.", committed_effects_from_result=0)
+        elif GREATEST_POWER_SACRIFICE_LIFE_RESULT in effect and intents[0].result.create_soldiers:
+            continuation = AutoContinue(reason="Create Soldiers using the sacrificed attacker's toughness.",
+                                        committed_effects_from_result=0)
         elif GREATEST_POWER_SACRIFICE_LIFE_RESULT in effect and intents[0].result.create_treasure:
             continuation = AutoContinue(reason="Use the committed sacrifice's power to create Treasure.",
                                         committed_effects_from_result=0)

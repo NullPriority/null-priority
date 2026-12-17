@@ -249,6 +249,27 @@ def query_characteristic_count(
 
 def _reduce_characteristic_collection(host, source, quantity, zone, object_ids, *, enforce_applicability, maximum_layer):
     """Filter public collection members and apply the selected reduction."""
+    if quantity.query.controlled_by_nonowner:
+        from .object_predicate import ObjectQuerySpec
+        from .object_query import ObjectQueryResult, query_objects
+
+        if (quantity.scope is CharacteristicQuantityScope.CONTROLLER_ZONE
+                and quantity.reduction is CharacteristicQuantityReduction.OBJECT_COUNT
+                and quantity.query == ObjectQuerySpec(zones=("battlefield",), controlled_by_nonowner=True)
+                and not quantity.exclude_source and not quantity.exclude_attached_object
+                and quantity.literal_name is None):
+            # Control changes commit battlefield membership and controller together.
+            # This relation needs no layer-four characteristics of its own source.
+            rows = tuple(
+                ObjectQueryResult(
+                    object_id=card.object_id, ref=card.ref, printed_name=card.printed_name,
+                    owner=card.owner, controller=card.controller, zone=card.zone,
+                    phased_out=card.phased_out, token=card.is_token, physical_card=not card.is_token,
+                )
+                for object_id in object_ids
+                if (card := host.state.cards.get(object_id)) is not None
+            )
+            return len(query_objects(rows, quantity.query))
     matched = []
     for object_id in object_ids:
         if object_id not in host.state.cards:

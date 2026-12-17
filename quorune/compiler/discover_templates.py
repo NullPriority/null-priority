@@ -87,6 +87,10 @@ _TARGETED_CHOSEN_IMPULSE = re.compile(
 
 def _fixed_top_exile_template(text, *, source_name, event):
     body = text.strip()
+    from ..fixed_top_exile import TYPE_GRANT_MECHANIC, type_grant_instruction
+    from ..native_rules import native
+    if native.is_type_grant_body(" ".join(body.split())):
+        return ("fixed-top-type-grant-v1", (type_grant_instruction(),), None, (TYPE_GRANT_MECHANIC,))
     if chosen := _chosen_impulse_template(body):
         return chosen
     if match := _TARGETED_CHOSEN_IMPULSE.fullmatch(" ".join(body.split())):
@@ -163,6 +167,15 @@ def controller_private_top_play_template(text):
 
 def discover_effect_template(text,*,source_name='',cast_x_available=False,forbid_public_x=False,**context):
     if context.get("source_is_permanent") is False:
+        if cast_x_available and re.fullmatch(
+            r"Exile the top X cards of your library\. You may cast instant and sorcery spells with mana value "
+            r"X or less from among them without paying their mana costs\. Then put all cards exiled this way "
+            r"that weren['’]t cast into your graveyard\.", " ".join(text.split()), re.I,
+        ):
+            from ..fixed_top_exile import announced_spell_subset
+
+            return ("announced-exile-spell-subset-v1", (announced_spell_subset(),), None,
+                    (FIXED_TOP_EXILE_MECHANIC,))
         difference = _DISCOVER_TREASURE_DIFFERENCE.fullmatch(' '.join(text.split()))
         if difference is not None:
             return ('discover-tapped-treasure-difference-v1', ({'op': DISCOVER_OPERATION,

@@ -12,6 +12,7 @@ export const roster = {
   lynx: { name: "Jade Lynx", accent: "#72e2ca", line: "Scout of the sunken city" },
   fox: { name: "Amber Fox", accent: "#ffc36a", line: "Trickster of the autumn woods" },
   sprout: { name: "Pip", accent: "#bbec75", line: "Courier of the first bloom" },
+  orrery: { name: "Eclipse Golem", accent: "#55e4ff", line: "Timekeeper of the drowned sun" },
 } as const;
 
 export type Figure = keyof typeof roster;

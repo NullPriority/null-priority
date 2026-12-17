@@ -262,6 +262,15 @@ fn mandatory_sacrifice(value: &Value<'_>, kind: &Value<'_>) -> PyResult<()> {
         return Err(valid());
     }
     let controller = predicate.getattr("controller")?;
+    if exact_int(&value.getattr("schema_version")?, 22)? {
+        let py = value.py();
+        let args = fields!(py, "zones" => ("battlefield",), "controller" => &controller,
+            "types_all" => ("creature",), "excluded_subtypes" => ("demon",));
+        if !text(&controller)? || !predicate.eq(choice_query(py, &args)?)? {
+            return Err(valid());
+        }
+        return Ok(());
+    }
     if !text(&controller)? || !predicate.eq(controlled_predicate(&controller, kind)?)? {
         return Err(valid());
     }
@@ -348,6 +357,15 @@ fn zone_payment(
         return Err(invalid(
             "Zone payments require one closed current-object predicate",
         ));
+    }
+    if kind == "sacrifice" && !another && predicate.getattr("excluded_subtypes")?.eq(("demon",))? {
+        let controller = predicate.getattr("controller")?;
+        let args = fields!(py, "zones" => ("battlefield",), "controller" => &controller,
+            "types_all" => ("creature",), "excluded_subtypes" => ("demon",));
+        if text(&controller)? && predicate.eq(choice_query(py, &args)?)? {
+            return Ok(());
+        }
+        return Err(invalid("Expected one controlled non-Demon creature"));
     }
     let args = fields!(py, "zones" => (zone,));
     for field in [
@@ -530,6 +548,7 @@ fn validate(value: &Value<'_>) -> PyResult<()> {
         match kind_text.as_str() {
             "source_sacrifice" => 7,
             "sacrifice" if another => 6,
+            "mana_life" => 21,
             "mana_discard" => 5,
             "remove_source_counter" => 4,
             "exile" | "tap" => 3,
@@ -545,6 +564,7 @@ fn validate(value: &Value<'_>) -> PyResult<()> {
         && !matches!(
             kind_text.as_str(),
             "mana"
+                | "mana_life"
                 | "life"
                 | "discard"
                 | "sacrifice"
@@ -608,8 +628,18 @@ fn validate(value: &Value<'_>) -> PyResult<()> {
             "Only source counter payments carry counter and source fields",
         ));
     }
-    if kind_text == "mana" || hybrid {
+    if matches!(kind_text.as_str(), "mana" | "mana_life") || hybrid {
         let legal = basic_vector(&requirements)?;
+        if kind_text == "mana_life" && legal {
+            for color in COLORS {
+                if !requirements
+                    .get_item(*color)?
+                    .eq(i64::from(*color == "GENERIC"))?
+                {
+                    return Err(invalid("Mixed payment requires one generic mana"));
+                }
+            }
+        }
         let mut positive = false;
         if legal && !hybrid {
             for color in COLORS {
@@ -785,7 +815,7 @@ fn requirements<'py>(value: &Value<'py>) -> PyResult<Value<'py>> {
     let mut caps = vec![cap];
     let static_caps: &[&str] = match kind_name.as_str() {
         "mana" => &[],
-        "life" => &["casting.additional_cost.fixed_life_payment"],
+        "life" | "mana_life" => &["casting.additional_cost.fixed_life_payment"],
         "energy" => &["cost.energy.fixed_resolution_payment"],
         "discard" => &["choice.affected_player.fixed_discard", COMMON_ZONE],
         "sacrifice" => &["choice.affected_player.fixed_sacrifice", COMMON_ZONE],
@@ -855,6 +885,11 @@ pub struct FixedEffectPaymentModel;
 
 #[pymethods]
 impl FixedEffectPaymentModel {
+    #[staticmethod]
+    fn optional_mixed_price(cost: &str, body: &str) -> Option<&'static str> {
+        (cost == "pay {1} and 1 life" && body == "draw a card.").then_some("{1}")
+    }
+
     #[staticmethod]
     fn validate(value: &Value<'_>) -> PyResult<()> {
         validate(value)

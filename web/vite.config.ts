@@ -52,7 +52,8 @@ export default defineConfig({
     strictPort: true,
     open: false,
     fs: {
-      allow: [searchForWorkspaceRoot(fileURLToPath(new URL(".", import.meta.url))), ...designAssets],
+      allow: [searchForWorkspaceRoot(fileURLToPath(new URL(".", import.meta.url))), ...designAssets,
+        fileURLToPath(new URL("../server/commander-brackets.json", import.meta.url))],
     },
     proxy: {
       "/api": {

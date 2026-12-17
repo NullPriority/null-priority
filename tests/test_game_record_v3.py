@@ -1359,6 +1359,47 @@ class GameRecordV3Tests(unittest.TestCase):
     def tearDownClass(cls):
         cls.db.close()
 
+    def test_format_provenance_rejects_field_drift_and_type_aliases(self):
+        from quorune.model import GameConfig
+        from quorune.record_state_provenance import validate_configuration
+
+        config = GameConfig(seed=1)
+        fields = dict(name="commander", review_profile="commander_review", profile="commander_duel",
+                      opening_draw_step_version=1,
+                      starting_life=40, free_mulligans=0, first_player_draws=False)
+        manifest = dict(format=fields, trace_level="standard", player_count=2)
+        validate_configuration(manifest, config, 2)
+        validate_configuration(dict(manifest, seed=1), config, 2)
+        for key, bad in (("name", "brawl"), ("review_profile", "traditional"),
+                         ("profile", "commander_multiplayer"), ("starting_life", 40.0),
+                         ("free_mulligans", False), ("first_player_draws", 0),
+                         ("opening_draw_step_version", True)):
+            with self.subTest(field=key):
+                for edited in ({**fields, key: bad}, {k: v for k, v in fields.items() if k != key}):
+                    with self.assertRaisesRegex(ValueError, f"format[.]{key}"):
+                        validate_configuration(dict(manifest, format=edited), config, 2)
+        for key, bad in (("player_count", 4), ("seed", True), ("trace_level", "minimal")):
+            with self.subTest(field=key), self.assertRaisesRegex(ValueError, key):
+                validate_configuration({**manifest, key: bad}, config, 2)
+
+    def test_verified_load_and_replay_reject_conflicting_manifest_format(self):
+        session = make_session(self.db, self.mishra, self.zimone, players=2, seed=90308)
+        keep_all(session)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "format"
+            session.save(path)
+            manifest = path / "manifest.json"
+            original = manifest.read_bytes()
+            altered = json.loads(original)
+            altered["format"]["name"] = "brawl"
+            manifest.write_text(json.dumps(altered), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "format[.]name"):
+                CommanderSession.load(self.db, path, verify_rules=True)
+            with self.assertRaisesRegex(ValueError, "format[.]name"):
+                replay_record(path, self.db, verify=True)
+            manifest.write_bytes(original)
+            self.assertTrue(replay_record(path, self.db, verify=True)["ok"])
+
     def test_replay_validates_capability_inputs_once_per_invocation_and_refreshes_next(self):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import CapabilityEvidenceError, _VALIDATION_REGISTRY
@@ -1841,6 +1882,10 @@ class GameRecordV3Tests(unittest.TestCase):
             self.assertTrue(replay["ok"])
             self.assertEqual(replay["mode"], "legacy_snapshot")
             self.assertEqual("complete", manifest["status"])
+            manifest["format"]["profile"] = "commander_multiplayer"
+            (output / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "format[.]profile"):
+                replay_record(output, self.db, verify=True)
 
 
 if __name__ == "__main__":

@@ -33,6 +33,14 @@ from .rules.single_object_zone_transition import (
 from .targets import owned_permanent_target_schema
 from .util import stable_json
 
+OWNER_BOTTOM_OPERATION = "order_battlefield_creatures_to_owner_bottom"
+OWNER_BOTTOM_CAPABILITY = "zone.move.owner_bottom_batch"
+OWNER_BOTTOM_MECHANIC = "private-owner-bottom-order"
+
+
+def owner_bottom_effect():
+    return {"op": OWNER_BOTTOM_OPERATION, "schema_version": 1}
+
 
 FIXED_OWNER_ZONE_MOVE_CAPABILITY = "zone.single_owner_move.fixed_destination"
 FIXED_OWNER_ZONE_MOVE_MECHANIC = "fixed-owner-zone-move"
@@ -295,7 +303,8 @@ PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS = (
     PUBLIC_EACH_GRAVEYARD_CHOSEN_RETURN_VERSION,
     PUBLIC_CHOSEN_DIFFERENT_NAME_RETURN_VERSION,
 )
-SAME_TURN_GRAVEYARD_RETURN_VERSIONS = (SAME_TURN_GRAVEYARD_RETURN_VERSION, TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION)
+ARRIVAL_BATCH_VERSION = 17
+SAME_TURN_GRAVEYARD_RETURN_VERSIONS = (SAME_TURN_GRAVEYARD_RETURN_VERSION, TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION, ARRIVAL_BATCH_VERSION)
 PUBLIC_AURA_ENTRY_VERSIONS = (
     PUBLIC_AURA_ENTRY_VERSION, ANNOUNCED_GRAVEYARD_RETURN_VERSION, *SAME_TURN_GRAVEYARD_RETURN_VERSIONS,
     *PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS, CAST_NAME_RETURN_VERSION, PUBLIC_ARTIFACT_HASTE_RETURN_VERSION,
@@ -703,6 +712,11 @@ class PublicZoneMoveSetSpec:
         object.__setattr__(self, "chosen_cards", tuple(cards))
 
     def _validate_same_turn_graveyard_return(self) -> None:
+        if self.schema_version == ARRIVAL_BATCH_VERSION:
+            from .rules.graveyard_arrival_batch import valid_arrival_batch
+            if not valid_arrival_batch(self):
+                raise PublicZoneMoveError("Invalid untargeted graveyard arrival batch")
+            return
         targeted = self.schema_version == TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION
         maximum = _same_turn_graveyard_target_policy(self.query, self.battlefield_tapped) if targeted else None
         if (
@@ -849,6 +863,8 @@ class PublicZoneMoveSetSpec:
             and frozenset(value) != _SET_FIELDS_V1
         ) or (
             value["schema_version"] == PUBLIC_ARTIFACT_HASTE_RETURN_VERSION and frozenset(value) != _SET_FIELDS_V2
+        ) or (
+            value["schema_version"] == ARRIVAL_BATCH_VERSION and frozenset(value) != _SET_FIELDS_V2
         ) or ((CAST_NAMES_FIELD in value) != (value["schema_version"] == CAST_NAME_RETURN_VERSION)):
             raise PublicZoneMoveError(
                 "Public zone-move set fields are incomplete or unknown"

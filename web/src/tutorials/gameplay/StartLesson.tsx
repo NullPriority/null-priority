@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { request } from "../../api";
 import "./liveLesson.css";
 import "../board/board.css";
-import {finished as courseDone} from "../TutorialHub";
+import {finished as courseDone} from "../courseProgress";
 import {finished,topics,puzzles,progress,preparePosition,type Topic} from "../board/positions";
 
 export default function StartLesson({guestId,onGame, onExit}: {

@@ -263,6 +263,34 @@ def _style_reference(artwork: ArtworkStore, template: str, published: str | None
     return output.getvalue()
 
 
+def deck_frame_reference(artwork: ArtworkStore, direction: ArtworkDirection) -> bytes | None:
+    """Match saved briefs (including older ones without a preset ID) to one public example."""
+    groups = {"Frame": "frame", "Lettering": "lettering", "Rules panel": "panel",
+              "Illustration": "medium", "Palette": "palette", "Composition": "composition"}
+    choices = {groups[label]: key for label, key, _ in direction.parts if label in groups and key}
+    if not {"frame", "panel", "lettering"} <= choices.keys():
+        return None
+    catalog = load_artwork_recipes(artwork.path.parent)
+    if not catalog:
+        return None
+    with artwork.connection() as db:
+        managed = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='art_gallery_templates'").fetchone()
+        rows = {row["template"]: row for row in db.execute(
+            "SELECT template, published, settings FROM art_gallery_templates"
+        )} if managed else {}
+    matches = []
+    for preset in catalog.presets:
+        row = rows.get(preset.id)
+        settings = json.loads(row["settings"]) if row else {}
+        values = {**preset.recipe.choices, **settings.get("ingredients", {})}
+        if all(values.get(group) == value for group, value in choices.items()):
+            reference = (preset.id, row["published"] if row else None)
+            if direction.deck_style and preset.recipe.deckStyle == direction.deck_style:
+                return _style_reference(artwork, *reference)
+            matches.append(reference)
+    return _style_reference(artwork, *matches[0]) if len(matches) == 1 else None
+
+
 def _template_prompt(printed: PrintedCardFace, brief: str, *, has_style_reference: bool = False) -> str:
     direction = ArtworkDirection.from_brief(brief)
     return "\n\n".join(part for part in (
@@ -579,7 +607,7 @@ def _register_template_revisions(admin: APIRouter, artwork: ArtworkStore) -> Non
 
 
 def _register_template_images(public: APIRouter, admin: APIRouter, artwork: ArtworkStore) -> None:
-    def image_response(template: str, digest: str, *, private: bool, preview: bool = False) -> Response:
+    def image_response(template: str, digest: str, *, private: bool, preview: bool = False, thumbnail: bool = False) -> Response:
         with artwork.connection() as db:
             if private:
                 image = db.execute(
@@ -593,15 +621,15 @@ def _register_template_images(public: APIRouter, admin: APIRouter, artwork: Artw
                 ).fetchone()
         if not image:
             raise HTTPException(404, "Preview unavailable.")
-        body = artwork_preview_webp(image["png"], digest) if preview else image["png"]
+        body = artwork_preview_webp(image["png"], digest, width=488 if thumbnail else 976) if preview else image["png"]
         return Response(body, media_type="image/webp" if preview else "image/png", headers={
             "Cache-Control": "private, no-store" if private else "public, max-age=31536000, immutable",
             "X-Content-Type-Options": "nosniff",
         })
 
     @public.get("/{template}/{digest}.png")
-    def public_preview(template: _ID, digest: _DIGEST, preview: bool = False) -> Response:
-        return image_response(template, digest, private=False, preview=preview)
+    def public_preview(template: _ID, digest: _DIGEST, preview: bool = False, thumbnail: bool = False) -> Response:
+        return image_response(template, digest, private=False, preview=preview, thumbnail=thumbnail)
 
     @admin.get("/{template}/draft/{digest}")
     def draft_preview(template: _ID, digest: _DIGEST, request: Request, preview: bool = False, guest: dict = Depends(_guest),

@@ -197,11 +197,11 @@ def fixed_nonrepeating_modal_branches(
             and not wizard_cast_mode_limit_matches(target_schema))
     ):
         return None
-    from .announced_x_ordered_modes import bind_ordered_x_modal_targets, uses_ordered_x_modal
+    from .announced_x_modal import bind_announced_x_modal_targets, uses_announced_x_modal
 
-    if uses_ordered_x_modal(target_schema):
+    if uses_announced_x_modal(target_schema):
         try:
-            target_schema = bind_ordered_x_modal_targets(target_schema, 0)
+            target_schema = bind_announced_x_modal_targets(target_schema, 0)
         except (TypeError, ValueError, KeyError):
             return None
         definitions = target_schema["modes"]

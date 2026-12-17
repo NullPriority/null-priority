@@ -2,7 +2,11 @@ from __future__ import annotations
 
 """A shared allocation over the existing Convoke and Improvise resources."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .costs import CastCostHost
 
 from ...casting_payment_keywords import PAYMENT_GRANT_SCOPE_FIELD
 from ...convoke import CONVOKE_PAYMENT_SYMBOLS, ConvokeCandidate, canonical_mana_requirements, find_convoke_plan
@@ -86,3 +90,48 @@ def revalidate_mixed_tap_payment(host, proposal, option):
     if (plan is None or set(refs).intersection(plan.selected_refs)
             or not set(refs) <= set(proposal.tap_cost_refs) or not set(refs) <= current_artifacts):
         raise ValueError("A mixed payment resource changed during mana payment")
+
+
+def _find_improvise_plan(
+    host: CastCostHost,
+    seat: str,
+    requirements: Mapping[str, int],
+    candidates: Sequence[Any],
+    *,
+    spend_context: Any,
+    reserved_cards: Sequence[Any] = (),
+    maximum_taps: int | None = None,
+    snow_required: int = 0,
+) -> tuple[dict[str, int], list[Any]] | None:
+    """Find a deterministic minimum-card Improvise payment."""
+
+    base = host._mana_vector(requirements)
+    best: tuple[dict[str, int], list[Any]] | None = None
+
+    def search(index: int, selected: list[Any]) -> None:
+        nonlocal best
+        if best is not None and len(selected) >= len(best[1]):
+            return
+        reduced = host._mana_vector(base)
+        if len(selected) > reduced["GENERIC"]:
+            return
+        if maximum_taps is not None and len(selected)>maximum_taps:return
+        reduced["GENERIC"] -= len(selected)
+        if host._cost_is_affordable(
+            seat,
+            reduced,
+            exclude_sources={card.object_id for card in (*reserved_cards,*selected)},
+            spend_context=spend_context,
+            **({"snow_required": snow_required} if snow_required else {}),
+        ):
+            best = (reduced, list(selected))
+            return
+        # Visit the same skip-first subsets without quoting the unchanged
+        # selection again at every skipped position.
+        for position in range(len(candidates) - 1, index - 1, -1):
+            selected.append(candidates[position])
+            search(position + 1, selected)
+            selected.pop()
+
+    search(0, [])
+    return best

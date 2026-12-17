@@ -1,0 +1,1023 @@
+{
+  "profile": "commander_review",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "entries": [
+    {
+      "rule_id": "702.124a",
+      "scope": "contextual",
+      "predicate": "reachable_capability",
+      "dependencies": [
+        "903.3"
+      ],
+      "capabilities": [
+        "format.commander.pairing.partner"
+      ],
+      "rationale": "Pairing requires a reachable pairing permission.",
+      "review": null
+    },
+    {
+      "rule_id": "901",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander does not select Planechase or provision its extra deck and die. Combined variants require separate review.",
+      "review": "342d37ba7fd6a040de743a4dbf9a528231dc8cf911617bed2f82a7812f0040c5"
+    },
+    {
+      "rule_id": "901.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander does not select Planechase or provision its extra deck and die. Combined variants require separate review.",
+      "review": "13fe55bf5534d53f79114906580248ee776114b4429e50feea10e7daf0ee0d47"
+    },
+    {
+      "rule_id": "901.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander does not select Planechase or provision its extra deck and die. Combined variants require separate review.",
+      "review": "b154265befb2131ee7bcd7c36e6bb7daf67d41ac737477401d1861c376149d3a"
+    },
+    {
+      "rule_id": "901.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander does not select Planechase or provision its extra deck and die. Combined variants require separate review.",
+      "review": "6751613c49735d6ffd0f4d4364171eebbe32b9b14a84a166d7f59e336cb61dc5"
+    },
+    {
+      "rule_id": "901.3a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander does not select Planechase or provision its extra deck and die. Combined variants require separate review.",
+      "review": "9bd1eccadf78a79c3a161defc799e75a42ab08795eb5a0e43b4816506d55c796"
+    },
+    {
+      "rule_id": "901.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This setup does not introduce a planar deck, planar controller or planar objects. Ordinary command-zone objects remain in scope.",
+      "review": "b30d35462b02d252b38b0d79471e93d73df10002836395f568299f3eacbcf1df"
+    },
+    {
+      "rule_id": "901.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This setup does not introduce a planar deck, planar controller or planar objects. Ordinary command-zone objects remain in scope.",
+      "review": "ab7dc72462d20d0d8afd7c58cfa4699a1290806775e090ee4e2fa2a87c94dd54"
+    },
+    {
+      "rule_id": "901.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This setup does not introduce a planar deck, planar controller or planar objects. Ordinary command-zone objects remain in scope.",
+      "review": "5d4092d9733456776b8ae78ef44b190617b48ecf157b1868d3ade1761150f559"
+    },
+    {
+      "rule_id": "901.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This setup does not introduce a planar deck, planar controller or planar objects. Ordinary command-zone objects remain in scope.",
+      "review": "e018ff6e5b6201f2a94d91ab5171f631a672ae280c2e7781628f16b71d075f8e"
+    },
+    {
+      "rule_id": "901.7a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This setup does not introduce a planar deck, planar controller or planar objects. Ordinary command-zone objects remain in scope.",
+      "review": "ebcea1a72d9dccf7a50f3b3148d45af577dfaf76e25b82848fb1c8cd1bdf8e29"
+    },
+    {
+      "rule_id": "901.8",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
+      "review": "82f7ce984b4df934de7ae85127d2ac1f6424ebaaf03d444b527a2252855e569d"
+    },
+    {
+      "rule_id": "901.9",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
+      "review": "5effd90a831a92680a55bf11c79e934c15eb272156fe2170378bfc9c57b39fb3"
+    },
+    {
+      "rule_id": "901.9a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
+      "review": "12dc560d3ed4798dd9e2bb58dfe3c904198f008d0d0490ec934a1fff715a1a60"
+    },
+    {
+      "rule_id": "901.9b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
+      "review": "cd40216aecf701926650e78d958b895b01d4a250e44282b3d3cea957067a5a95"
+    },
+    {
+      "rule_id": "901.9c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
+      "review": "a56d596b6f2f6a5d1890c1274412e9bfc1b39e2a165da98a08ad138b88c733aa"
+    },
+    {
+      "rule_id": "901.9d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
+      "review": "0daca2cabc52bdffc77eff1704ce97d2fefbe74b647f798f4aea6c0d3a084162"
+    },
+    {
+      "rule_id": "901.10",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planechase departure handling requires a planar controller or planar objects. Ordinary multiplayer departures remain in scope.",
+      "review": "6acc4442a13679b6ff06a8f0d37e3c3d1e1c6743b6f2d8d8d557631d14090e6e"
+    },
+    {
+      "rule_id": "901.10a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planechase departure handling requires a planar controller or planar objects. Ordinary multiplayer departures remain in scope.",
+      "review": "1a759c8806ba40b50fcd19e45c43ba9312e7edd62b5a7daffccda65dd73e7881"
+    },
+    {
+      "rule_id": "901.10b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planechase departure handling requires a planar controller or planar objects. Ordinary multiplayer departures remain in scope.",
+      "review": "e80d0753f438a537ee2e7ceb00b6c2b95adfef967bee51542e271c89658f64e5"
+    },
+    {
+      "rule_id": "901.11",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No planar deck or active plane is configured. Card-driven attempts and ordinary trigger handling remain separate obligations.",
+      "review": "99970858146c4091df5dcfa4bb045fbf2d81007f46ebd819ab1a43f16400c9e0"
+    },
+    {
+      "rule_id": "901.11a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No planar deck or active plane is configured. Card-driven attempts and ordinary trigger handling remain separate obligations.",
+      "review": "ec73d01dafb1f3aa1313c9ad0068da1027c194a02961a776da1f0a36604fd093"
+    },
+    {
+      "rule_id": "901.11b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No planar deck or active plane is configured. Card-driven attempts and ordinary trigger handling remain separate obligations.",
+      "review": "78e2eb3060be9d001417c6a70312cc6e5d9aa9ba92ddffc44891475b95d7c5c6"
+    },
+    {
+      "rule_id": "901.11c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No planar deck or active plane is configured. Card-driven attempts and ordinary trigger handling remain separate obligations.",
+      "review": "cd706eb494bb4d5be413eae0e946ce13116c75fb3e3bdef8282cbfce1362c64b"
+    },
+    {
+      "rule_id": "901.12",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This combination requires both Planechase and team play. The duel and multiplayer setup paths supply neither combined configuration.",
+      "review": "4e8ad837427fe6bb6ae29e5b1d4816f8257f10136a59025d3bb1da1f6343f9e3"
+    },
+    {
+      "rule_id": "901.12a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This combination requires both Planechase and team play. The duel and multiplayer setup paths supply neither combined configuration.",
+      "review": "372c5e93e0ce4226c55a02a607c4c3e05ef74bf1ac4ef51f98173f56615efa4f"
+    },
+    {
+      "rule_id": "901.12b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This combination requires both Planechase and team play. The duel and multiplayer setup paths supply neither combined configuration.",
+      "review": "7a2f6ec655b81484e3ba9495a6825bc222da04172be3ffb892939ea875c33ef7"
+    },
+    {
+      "rule_id": "901.12c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This combination requires both Planechase and team play. The duel and multiplayer setup paths supply neither combined configuration.",
+      "review": "50d5f50386a2dfc6e3655ca6c7d36193afbe0b440ce320a1dcb8e89faad42c4e"
+    },
+    {
+      "rule_id": "901.12d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This combination requires both Planechase and team play. The duel and multiplayer setup paths supply neither combined configuration.",
+      "review": "5617e199a806f6d3396501528b5f3da3790d1354dcc48c447a0027779857e123"
+    },
+    {
+      "rule_id": "901.13",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "These multiplayer options require a Planechase game. Seat count alone never selects one.",
+      "review": "0f16e6d8c3473d434c2df49be34ab3c17fed64c4d89f5e3710d0ea00ef0ba5fa"
+    },
+    {
+      "rule_id": "901.14",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "These multiplayer options require a Planechase game. Seat count alone never selects one.",
+      "review": "6273e5c13b985853f4ea3e7f35148b17e5cf66108ed37a549f2d71c64af438f2"
+    },
+    {
+      "rule_id": "901.14a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "These multiplayer options require a Planechase game. Seat count alone never selects one.",
+      "review": "a9157576140ea0b5d99d1cdebcca9d9b3bb5cf6ac33c9cab851d0d8b508908e4"
+    },
+    {
+      "rule_id": "901.14b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "These multiplayer options require a Planechase game. Seat count alone never selects one.",
+      "review": "51f5a2b11cde8874b0a4135b1481001ca44ae2dae4edb41b34912ce40fba944b"
+    },
+    {
+      "rule_id": "901.15",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The standalone profile has no shared planar deck. A communal planar deck would require a different setup review.",
+      "review": "ef78a52c27b3865e938d1cab4d087c1bb5d4a09e3e97055dd06cb9dc9f45b7fe"
+    },
+    {
+      "rule_id": "901.15a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The standalone profile has no shared planar deck. A communal planar deck would require a different setup review.",
+      "review": "8474e29b097585ee3028e180c2a0694dc48091433af4408c7859acce9df3661a"
+    },
+    {
+      "rule_id": "901.15b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The standalone profile has no shared planar deck. A communal planar deck would require a different setup review.",
+      "review": "b3272725abaef8c6348230212b14806cc85d50153362e04d132ba82bd3afc887"
+    },
+    {
+      "rule_id": "901.15c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The standalone profile has no shared planar deck. A communal planar deck would require a different setup review.",
+      "review": "b83e67f29798ba8ca380f9880db3bd45cdd5bb260112ce7fd266f20d29543a18"
+    },
+    {
+      "rule_id": "902",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Neither supported setup profile assigns a Vanguard card. Player count alone cannot enable Vanguard.",
+      "review": "e017aecb2d611177199c94cc933a1a8c5f6e8a5baf37269a2b091b0d8dc8a0e3"
+    },
+    {
+      "rule_id": "902.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Neither supported setup profile assigns a Vanguard card. Player count alone cannot enable Vanguard.",
+      "review": "1d83e89755f32a3ec69da4aa46503c90fb34695e817aa6833941ebb7b286bbb6"
+    },
+    {
+      "rule_id": "902.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Neither supported setup profile assigns a Vanguard card. Player count alone cannot enable Vanguard.",
+      "review": "f83f3df5470e9d5384bf37be696dd82fb218ebcbdeb380841a7f3dbab9281178"
+    },
+    {
+      "rule_id": "902.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Neither supported setup profile assigns a Vanguard card. Player count alone cannot enable Vanguard.",
+      "review": "f2c64b34acf386d299ecca608e4e4fdf542c5a452bb533bde506e7fd88fb333a"
+    },
+    {
+      "rule_id": "902.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "A starting life override does not supply a Vanguard card or its adjustment. Ordinary Commander life configuration still applies.",
+      "review": "b7d65f59f652903a1cffc568ec5fa105c01439ad64c0442e3ba8f31bcd5338c9"
+    },
+    {
+      "rule_id": "902.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "There is no Vanguard hand adjustment. Ordinary opening hands, mulligans and cleanup remain separate obligations.",
+      "review": "0946fb74dbf3b59a3edbf44536e9d61686f99267e8796ee93fb0636c755ca355"
+    },
+    {
+      "rule_id": "902.5a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "There is no Vanguard hand adjustment. Ordinary opening hands, mulligans and cleanup remain separate obligations.",
+      "review": "4b70cc58370f13209f4acc6713e6c8d071f532329e2fa0cd9d1b79d9b9e3a24c"
+    },
+    {
+      "rule_id": "902.5b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "There is no Vanguard hand adjustment. Ordinary opening hands, mulligans and cleanup remain separate obligations.",
+      "review": "ee2ca3e426279cb6ab5bbc24edc451e9adcef878778afde2076f6873ba7a403b"
+    },
+    {
+      "rule_id": "902.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard-specific ownership and command-zone abilities require an assigned Vanguard card. Commander designation remains independent.",
+      "review": "694aa82ba56eb72cc8f2de0a6db8cf4090f4186df6c36cc8671b7dc6298f7236"
+    },
+    {
+      "rule_id": "902.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard-specific ownership and command-zone abilities require an assigned Vanguard card. Commander designation remains independent.",
+      "review": "39ac25aa525845e284fff80de4fa4123873647b2ba288ab165ec65a040a45d4f"
+    },
+    {
+      "rule_id": "903",
+      "scope": "universal",
+      "predicate": "always",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This heading identifies the selected format. The heading alone has no executable transition.",
+      "review": null
+    },
+    {
+      "rule_id": "903.3",
+      "scope": "universal",
+      "predicate": "always",
+      "dependencies": [
+        "903"
+      ],
+      "capabilities": [],
+      "rationale": "The session requires a designated commander before card-specific choices.",
+      "review": null
+    },
+    {
+      "rule_id": "903.9",
+      "scope": "inherited",
+      "predicate": "always",
+      "dependencies": [
+        "903",
+        "903.3"
+      ],
+      "capabilities": [],
+      "rationale": "Commander movement presupposes designation. Each destination path needs independent evidence.",
+      "review": null
+    },
+    {
+      "rule_id": "903.9a",
+      "scope": "inherited",
+      "predicate": "always",
+      "dependencies": [
+        "903.9",
+        "903.3",
+        "704.3",
+        "704.6d"
+      ],
+      "capabilities": [
+        "variant.commander.zone_return"
+      ],
+      "rationale": "The reviewed zone choice depends on designation.",
+      "review": null
+    },
+    {
+      "rule_id": "903.9b",
+      "scope": "inherited",
+      "predicate": "always",
+      "dependencies": [
+        "903.9",
+        "903.3",
+        "614.5",
+        "616.1"
+      ],
+      "capabilities": [
+        "variant.commander.zone_return"
+      ],
+      "rationale": "The reviewed destination replacement depends on designation.",
+      "review": null
+    },
+    {
+      "rule_id": "903.10",
+      "scope": "inherited",
+      "predicate": "always",
+      "dependencies": [
+        "903",
+        "104"
+      ],
+      "capabilities": [],
+      "rationale": "The additional loss condition supplements the general game-ending rules.",
+      "review": null
+    },
+    {
+      "rule_id": "903.10a",
+      "scope": "inherited",
+      "predicate": "always",
+      "dependencies": [
+        "903.10",
+        "903.3",
+        "704.3",
+        "704.6c",
+        "104.3j",
+        "120.2a",
+        "510.2"
+      ],
+      "capabilities": [
+        "format.commander.damage.physical_identity"
+      ],
+      "rationale": "The designation ledger depends on the combat damage actually dealt and the state-based loss check. Damage from other events does not qualify.",
+      "review": null
+    },
+    {
+      "rule_id": "903.12",
+      "scope": "outside",
+      "predicate": "never",
+      "capabilities": [],
+      "dependencies": [],
+      "rationale": "Brawl requires a separate variant selection. Standalone Commander does not select it. Shared Commander obligations remain in scope independently.",
+      "review": "98a13b73fcc2b3e3bb752da96c2414481272e2c6f36a67d37165ce86928f843f"
+    },
+    {
+      "rule_id": "903.12a",
+      "scope": "outside",
+      "predicate": "never",
+      "capabilities": [],
+      "dependencies": [],
+      "rationale": "Brawl requires a separate variant selection. Standalone Commander does not select it. Shared Commander obligations remain in scope independently.",
+      "review": "95feba5039c483e7ebf8d5ec9edc7c8c42972bdb6953ab977a081c62c7f6cb48"
+    },
+    {
+      "rule_id": "903.12b",
+      "scope": "outside",
+      "predicate": "never",
+      "capabilities": [],
+      "dependencies": [],
+      "rationale": "Brawl requires a separate variant selection. Standalone Commander does not select it. Shared Commander obligations remain in scope independently.",
+      "review": "121f2289962610b08d932e6dbd955e9797571fbca9414dda99bfbb0852c98bca"
+    },
+    {
+      "rule_id": "903.12c",
+      "scope": "outside",
+      "predicate": "never",
+      "capabilities": [],
+      "dependencies": [],
+      "rationale": "Brawl requires a separate variant selection. Standalone Commander does not select it. Shared Commander obligations remain in scope independently.",
+      "review": "5f7416be01b3cfde7f079df770a00cc0b646eabba8a2857c105a4770f94bf4af"
+    },
+    {
+      "rule_id": "903.12d",
+      "scope": "outside",
+      "predicate": "never",
+      "capabilities": [],
+      "dependencies": [],
+      "rationale": "Brawl requires a separate variant selection. Standalone Commander does not select it. Shared Commander obligations remain in scope independently.",
+      "review": "c5830e98b2e2ae3508c6ad17cc7228c040a0222022d0e2a5856afdadc6e358ed"
+    },
+    {
+      "rule_id": "903.12e",
+      "scope": "outside",
+      "predicate": "never",
+      "capabilities": [],
+      "dependencies": [],
+      "rationale": "Brawl requires a separate variant selection. Standalone Commander does not select it. Shared Commander obligations remain in scope independently.",
+      "review": "b0e6491da80b2050b6836c387990efcd39cd314fdef166ebbc35a345d752ebba"
+    },
+    {
+      "rule_id": "903.12f",
+      "scope": "outside",
+      "predicate": "never",
+      "capabilities": [],
+      "dependencies": [],
+      "rationale": "Brawl requires a separate variant selection. Standalone Commander does not select it. Shared Commander obligations remain in scope independently.",
+      "review": "d519a5616d22246eb62c9baa106dafdf24f7362f269db91996e4b8656724e43c"
+    },
+    {
+      "rule_id": "903.12g",
+      "scope": "outside",
+      "predicate": "never",
+      "capabilities": [],
+      "dependencies": [],
+      "rationale": "Brawl requires a separate variant selection. Standalone Commander does not select it. Shared Commander obligations remain in scope independently.",
+      "review": "6e63dfc7ab1a7bc14770d02856a632ae725dc6f6cf59333b9cb085ced7344c2a"
+    },
+    {
+      "rule_id": "903.12h",
+      "scope": "outside",
+      "predicate": "never",
+      "capabilities": [],
+      "dependencies": [],
+      "rationale": "Brawl requires a separate variant selection. Standalone Commander does not select it. Shared Commander obligations remain in scope independently.",
+      "review": "371f77187ef77328edad762093323346e50d99e4b4f96d84cfad1d8dbbb1e031"
+    },
+    {
+      "rule_id": "903.13",
+      "scope": "outside",
+      "predicate": "never",
+      "capabilities": [],
+      "dependencies": [],
+      "rationale": "Commander Draft requires a separate variant selection. Standalone Commander does not select it. Shared Commander obligations remain in scope independently.",
+      "review": "160df2a1db9a3246fab7dc62dd34f0f4cc8897ed2300c1ce09cb3225fb20d499"
+    },
+    {
+      "rule_id": "903.13a",
+      "scope": "outside",
+      "predicate": "never",
+      "capabilities": [],
+      "dependencies": [],
+      "rationale": "Commander Draft requires a separate variant selection. Standalone Commander does not select it. Shared Commander obligations remain in scope independently.",
+      "review": "600cd02ab5652b028ca5e068d0b9284722321cf93b8ca1874c8b864ebd306d47"
+    },
+    {
+      "rule_id": "903.13b",
+      "scope": "outside",
+      "predicate": "never",
+      "capabilities": [],
+      "dependencies": [],
+      "rationale": "Commander Draft requires a separate variant selection. Standalone Commander does not select it. Shared Commander obligations remain in scope independently.",
+      "review": "54c7fbe3d5c07166b74a0c0389979d9748baf6ede30466bbe3658404f024da52"
+    },
+    {
+      "rule_id": "903.13c",
+      "scope": "outside",
+      "predicate": "never",
+      "capabilities": [],
+      "dependencies": [],
+      "rationale": "Commander Draft requires a separate variant selection. Standalone Commander does not select it. Shared Commander obligations remain in scope independently.",
+      "review": "fdf66c219ad59843b567a3e56c313ee88df57b3a3502f67d81e91c6c5028b9e2"
+    },
+    {
+      "rule_id": "903.13d",
+      "scope": "outside",
+      "predicate": "never",
+      "capabilities": [],
+      "dependencies": [],
+      "rationale": "Commander Draft requires a separate variant selection. Standalone Commander does not select it. Shared Commander obligations remain in scope independently.",
+      "review": "241926c49ad82fb3f36e74abd4730bb241e45e7a54d7dacbd2c6262b61d959be"
+    },
+    {
+      "rule_id": "903.13e",
+      "scope": "outside",
+      "predicate": "never",
+      "capabilities": [],
+      "dependencies": [],
+      "rationale": "Commander Draft requires a separate variant selection. Standalone Commander does not select it. Shared Commander obligations remain in scope independently.",
+      "review": "3a25b2578241551dfa2eefe05a781ef9cd04e66d653996c6f1c6a8b895131662"
+    },
+    {
+      "rule_id": "903.13f",
+      "scope": "outside",
+      "predicate": "never",
+      "capabilities": [],
+      "dependencies": [],
+      "rationale": "Commander Draft requires a separate variant selection. Standalone Commander does not select it. Shared Commander obligations remain in scope independently.",
+      "review": "96fa9c9359c7a6609def1760c690d79c58a384308dc65d121b2e660748b0a306"
+    },
+    {
+      "rule_id": "903.13g",
+      "scope": "outside",
+      "predicate": "never",
+      "capabilities": [],
+      "dependencies": [],
+      "rationale": "Commander Draft requires a separate variant selection. Standalone Commander does not select it. Shared Commander obligations remain in scope independently.",
+      "review": "6b356a42a5a04463d2102e6d6f801fae2e2091ddfaa31e1fb3b655b520a70ae5"
+    },
+    {
+      "rule_id": "904",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Neither supported profile selects Archenemy roles or asymmetric teams. Ordinary multiplayer attack choices remain in scope.",
+      "review": "06b092bc4894a0ee518445c2d19a3266cdece4082686c2e019d9cde24be6db83"
+    },
+    {
+      "rule_id": "904.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Neither supported profile selects Archenemy roles or asymmetric teams. Ordinary multiplayer attack choices remain in scope.",
+      "review": "b677612c1e47ffece18e586bccc1129de8c538e45ab49f6be3fcdab51f732860"
+    },
+    {
+      "rule_id": "904.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Neither supported profile selects Archenemy roles or asymmetric teams. Ordinary multiplayer attack choices remain in scope.",
+      "review": "e4ab1c81c16affb5ef13cfcffaad25004069699721f312293ecf7d614e0b04ea"
+    },
+    {
+      "rule_id": "904.2a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Neither supported profile selects Archenemy roles or asymmetric teams. Ordinary multiplayer attack choices remain in scope.",
+      "review": "130e0c0f904208a1d216018cc74f1d1a6700d142bb66b269916f51bd5395aa64"
+    },
+    {
+      "rule_id": "904.2b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Neither supported profile selects Archenemy roles or asymmetric teams. Ordinary multiplayer attack choices remain in scope.",
+      "review": "3ff822cdf22a47ff2b1dfefad9812bab16e822fdbee9de32ff6f18893517b8eb"
+    },
+    {
+      "rule_id": "904.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No supplementary scheme deck is registered. Sharing the command zone does not give commanders scheme status.",
+      "review": "2ebadbde7b3bd101da20553963fa288c46cc0fc890e76845f23231130f873a3c"
+    },
+    {
+      "rule_id": "904.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No supplementary scheme deck is registered. Sharing the command zone does not give commanders scheme status.",
+      "review": "da8430c154d1df71e5022236c96078c8e1c7dfd01ed822c2b5649cd33c582dc8"
+    },
+    {
+      "rule_id": "904.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Role-specific starting conditions require Archenemy selection. Configuring a starter or life total does not select a role.",
+      "review": "126f0d5eb283b4a4906d741a75facfd8dbb101ba9e7494dbf375000115774572"
+    },
+    {
+      "rule_id": "904.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Role-specific starting conditions require Archenemy selection. Configuring a starter or life total does not select a role.",
+      "review": "fdb4164a008eb57ee9cf996179ebbac24b4c2e8f3155301a77114f0986356311"
+    },
+    {
+      "rule_id": "904.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Archenemy scheme objects or scheme actions are configured. Ordinary command-zone abilities and main-phase triggers remain applicable.",
+      "review": "ea593e1c4ecee1b3640d449c09b2e6a9ea715d74eb93e573b17e763006a6bc99"
+    },
+    {
+      "rule_id": "904.8",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Archenemy scheme objects or scheme actions are configured. Ordinary command-zone abilities and main-phase triggers remain applicable.",
+      "review": "8d6853125c14ce115cee9e57e099f63a6596a82738fb39b08545db4a940ce924"
+    },
+    {
+      "rule_id": "904.9",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Archenemy scheme objects or scheme actions are configured. Ordinary command-zone abilities and main-phase triggers remain applicable.",
+      "review": "db52a5c0b6c1bc7b7f0f2fd29d27d53e24112e8bb6027bd9c2604108ba08ec87"
+    },
+    {
+      "rule_id": "904.10",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cleanup requires an actual scheme. General continuous effects and state-based actions remain applicable.",
+      "review": "d4c0b75e74336aa81f436c0109984a878260bd2ee2ac7d4417aa12f63c01f09f"
+    },
+    {
+      "rule_id": "904.11",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cleanup requires an actual scheme. General continuous effects and state-based actions remain applicable.",
+      "review": "5fea67ad9d260f716eb5fa983230e313e267c04d054331bff9f600b2d3a47fca"
+    },
+    {
+      "rule_id": "904.12",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone multiplayer does not select the Rumble option or assign individual scheme decks.",
+      "review": "2a19da8d53f995de0f4e255cad902d7db764d12bcfa480b64a537e98a774746e"
+    },
+    {
+      "rule_id": "904.12a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone multiplayer does not select the Rumble option or assign individual scheme decks.",
+      "review": "ea424c469b0c50f0787a67f5a9371536bd823a52010258d693574ca124b48b56"
+    },
+    {
+      "rule_id": "904.12b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone multiplayer does not select the Rumble option or assign individual scheme decks.",
+      "review": "2dd9288a013553b98ada44e7a96cc7b19c3c510ae9f65acb2c7df097c35aa9b8"
+    },
+    {
+      "rule_id": "904.12c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone multiplayer does not select the Rumble option or assign individual scheme decks.",
+      "review": "516809a1c16c0446bed5bc3caee0a79b9174ac00e13dfe08eb8c4acc013b0e30"
+    },
+    {
+      "rule_id": "904.13",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Archenemy Commander is a separate combined configuration. Standalone Commander does not enable its overrides.",
+      "review": "80c5954fa5ca732b87ee295584443564913abe5242498d17cde5d70cede252fa"
+    },
+    {
+      "rule_id": "904.13a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Archenemy Commander is a separate combined configuration. Standalone Commander does not enable its overrides.",
+      "review": "e7edacc0c2833693fac06d9a5bb3c01e7a8755681aca938af526fe6806ba1446"
+    },
+    {
+      "rule_id": "904.13b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Archenemy Commander is a separate combined configuration. Standalone Commander does not enable its overrides.",
+      "review": "6803622dbeb65739050f23700b8295375013bcdbceb02baff0b1ad9a87d947ff"
+    },
+    {
+      "rule_id": "904.13c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Archenemy Commander is a separate combined configuration. Standalone Commander does not enable its overrides.",
+      "review": "cd27429063d649a62ceff6f9fce11af78e9934ec6ae021709d4ff207e5812266"
+    },
+    {
+      "rule_id": "904.13d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Archenemy Commander is a separate combined configuration. Standalone Commander does not enable its overrides.",
+      "review": "e32c2c9fdebeb809586bf5d138bb96e4e556d3be64e5dd0c6cb59e809433f45c"
+    },
+    {
+      "rule_id": "905",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This constructed profile takes submitted decks, not a Conspiracy Draft pool or pick history. Separate Commander Draft procedures need independent classification.",
+      "review": "431198cddcb0642e4416ea99e25421c580312086682e8056d91c6d7a8bcf5889"
+    },
+    {
+      "rule_id": "905.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This constructed profile takes submitted decks, not a Conspiracy Draft pool or pick history. Separate Commander Draft procedures need independent classification.",
+      "review": "002ecfd13849b6ad5272d00b5e1fcc172db29ba00fe9eedcbe07d4ad8e2d1e90"
+    },
+    {
+      "rule_id": "905.1a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This constructed profile takes submitted decks, not a Conspiracy Draft pool or pick history. Separate Commander Draft procedures need independent classification.",
+      "review": "4de6489562d32f6d4c23dfccbaed2fcce3a8f40eb53cb55d9e49ea16691dedf0"
+    },
+    {
+      "rule_id": "905.1b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This constructed profile takes submitted decks, not a Conspiracy Draft pool or pick history. Separate Commander Draft procedures need independent classification.",
+      "review": "3bd6ce48188b62dd229160c97cbfc35ed0b864d682178d3524e32d09556f9faa"
+    },
+    {
+      "rule_id": "905.1c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This constructed profile takes submitted decks, not a Conspiracy Draft pool or pick history. Separate Commander Draft procedures need independent classification.",
+      "review": "9ecd312bf80a3cb027590bdfa4e39a6148d9c77ec993d46c3f1cca143efde74b"
+    },
+    {
+      "rule_id": "905.1d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This constructed profile takes submitted decks, not a Conspiracy Draft pool or pick history. Separate Commander Draft procedures need independent classification.",
+      "review": "4992f1fd14d9f4afa289f285346355619d366931f37933309aeb608e305ae8dd"
+    },
+    {
+      "rule_id": "905.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No draft stage or draft notes are supplied. An ordinary card with draft text may still have independent in-game effects and must be assessed.",
+      "review": "ef5f97453cec3f4b70b4eba87e1e8d55ea5eb7c03c2ab8978e091a589329a94c"
+    },
+    {
+      "rule_id": "905.2a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No draft stage or draft notes are supplied. An ordinary card with draft text may still have independent in-game effects and must be assessed.",
+      "review": "6a7af0bf3ad5d5b08aca94e9bfb54e7f7e8187773478f8fd90a6af3ba10d1a3b"
+    },
+    {
+      "rule_id": "905.2b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No draft stage or draft notes are supplied. An ordinary card with draft text may still have independent in-game effects and must be assessed.",
+      "review": "854320e8834ab2fd478f02ae392d905761f8fa5d745b29e5cef4068a72bd50e4"
+    },
+    {
+      "rule_id": "905.2c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No draft stage or draft notes are supplied. An ordinary card with draft text may still have independent in-game effects and must be assessed.",
+      "review": "a94601be47651f3d268588aa8b62c6a70b4d9334aa43a54080193bb57111b6f4"
+    },
+    {
+      "rule_id": "905.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy Draft event defaults do not apply. Review ordinary free-for-all settings separately.",
+      "review": "2285f43674a51d0735dcc5f22db8c55635817295b01cbd2162a0cf9edee4d814"
+    },
+    {
+      "rule_id": "905.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No conspiracy setup from a draft sideboard occurs. This does not exempt cards based on set or name.",
+      "review": "8362b739323a703664f173972646912a9b340b844d6eb1ebd550de14a4d3a636"
+    },
+    {
+      "rule_id": "905.4a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No conspiracy setup from a draft sideboard occurs. This does not exempt cards based on set or name.",
+      "review": "4a516f9c0872cb4f7d7131ff3c37a8c6d6d3d1e3708064fb011be41748049375"
+    },
+    {
+      "rule_id": "905.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No conspiracy setup from a draft sideboard occurs. This does not exempt cards based on set or name.",
+      "review": "57fa32be653e70703710a01c4e655344e003970a423a4e4e043242288ac7d065"
+    },
+    {
+      "rule_id": "905.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Conspiracy Draft starting configuration is unavailable. Standalone starting values require independent verification.",
+      "review": "23989accfc9985c45d69e273edcd129b7cabf4a0d0ea044c4331c32a5581c5a6"
+    }
+  ]
+}

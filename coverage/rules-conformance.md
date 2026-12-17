@@ -2,30 +2,30 @@
 title: "Comprehensive Rules conformance cases"
 status: "generated"
 authoritative_source: "coverage/rules-conformance.json"
-verified: "2026-08-07"
+verified: "2026-11-06"
 audience: "rules and engine contributors"
 maintenance: "generated"
 ---
 
 # Comprehensive Rules conformance cases
 
-- Effective date: `2026-08-07`
-- Source SHA-256: `68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769`
-- Total case records: 3309
-- Executable semantic passes: 264
+- Effective date: `2026-11-06`
+- Source SHA-256: `524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829`
+- Total case records: 3331
+- Executable semantic passes: 274
 - Executable semantic failures: 0
-- Blocked: 550
+- Blocked: 539
 - Skipped: 0
-- Unreviewed: 2304
-- Definition-only: 191
-- Inventory-only: 2304
+- Unreviewed: 2319
+- Definition-only: 199
+- Inventory-only: 2319
 - Current snapshot complete: false
 
 Status detail:
 
-- `blocked`: 550
-- `definition_only`: 191
-- `passing`: 264
-- `unreviewed`: 2304
+- `blocked`: 539
+- `definition_only`: 199
+- `passing`: 274
+- `unreviewed`: 2319
 
 Inventory-only records prove source linkage and case existence; they do not prove that the engine implements the rule.

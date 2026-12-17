@@ -29,6 +29,12 @@ def _commander_cast_modal_spell_template(material_rows, *, compile_effect):
     from .target_land_count_counter_grant import target_land_count_counter_grant_template
 
     def compile_mode(body):
+        from ..semantic_choices.controlled_counter_action import leaf
+        if counters := leaf(body):
+            return counters
+        from ..rules.commander_mode_pairs import leaf as pair_leaf
+        if paired := pair_leaf(body):
+            return paired
         return target_land_count_counter_grant_template(body, compile_effect=compile_effect) or compile_effect(body)
 
     template = fixed_nonrepeating_modal_template(

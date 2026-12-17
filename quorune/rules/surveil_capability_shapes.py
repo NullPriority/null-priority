@@ -20,6 +20,9 @@ def fixed_surveil_node_capabilities(
     if SURVEIL_MECHANIC_ID not in mechanics or len(effects) != 1:
         return ()
     effect = effects[0]
+    if "surveil_return_version" in effect:
+        from .surveil_reflexive import dependencies
+        return dependencies(effects, target_schema, mechanics)
     if (
         target_schema is None
         and set(effect) == {"op", "player", "count"}

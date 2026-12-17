@@ -8,7 +8,7 @@ import logging
 import os
 import re
 from time import time
-from typing import Any, TYPE_CHECKING
+from typing import Any, Literal, TYPE_CHECKING
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -34,22 +34,45 @@ else:
     ServerRuntime = Any
 
 
+class ReportContext(StrictModel):
+    # Only stable UI labels, never URLs, route parameters, text scraped from
+    # the screen, browser fingerprints, raw requests or projected card data.
+    section: Literal["lobby", "public", "invite", "ai-games", "practice", "tutorials", "administration",
+                     "replay-chapter", "replay-playlists", "shared-replay-playlist", "recap", "watch",
+                     "decks", "discover-decks", "owned-decks", "new-deck", "deck", "deck-artwork",
+                     "profile", "profiles", "player", "room", "game", "gallery"]
+    view: Literal["cards", "runs", "advanced", "upload", "visual", "transfer", "settings", "style",
+                  "accounts", "roles", "permissions", "matches", "artwork", "performance", "dashboard",
+                  "tokens", "gameplay", "board", "editor", "match", "spectator", "practice", "tutorial",
+                  "host", "player"] | None = None
+    display: Literal["tabletop", "classic"]
+    viewport: Literal["phone", "tablet", "desktop"]
+    observed_at: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+    revision: int | None = Field(default=None, ge=0, le=2**53 - 1, strict=True)
+    command_count: int | None = Field(default=None, ge=0, le=2**53 - 1, strict=True)
+    turn: int | None = Field(default=None, ge=0, le=2**53 - 1, strict=True)
+
+
 class PlayerBugReport(StrictModel):
     report_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     title: str = Field(min_length=3, max_length=100)
     description: str = Field(min_length=5, max_length=3000)
     game_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    room_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    context: ReportContext | None = None
     client_build: str = Field(default="", max_length=80, pattern=r"^[A-Za-z0-9_.+ -]*$")
 
 
 def initialize_bug_reports(connection) -> None:
     connection.execute("""
         CREATE TABLE IF NOT EXISTS player_bug_reports (
-            id TEXT PRIMARY KEY, guest_id TEXT NOT NULL, game_id TEXT,
+            id TEXT PRIMARY KEY, guest_id TEXT NOT NULL, game_id TEXT, room_id TEXT,
             title TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'queued', issue_number INTEGER
         )
     """)
+    if "room_id" not in {row[1] for row in connection.execute("PRAGMA table_info(player_bug_reports)")}:
+        connection.execute("ALTER TABLE player_bug_reports ADD COLUMN room_id TEXT")
     connection.execute("CREATE INDEX IF NOT EXISTS player_bug_reports_queue ON player_bug_reports(status, created_at)")
     connection.execute("CREATE INDEX IF NOT EXISTS player_bug_reports_guest ON player_bug_reports(guest_id, created_at)")
     connection.execute("""
@@ -67,30 +90,47 @@ def _settings() -> tuple[str, str] | None:
 
 def _report_prefix(report: PlayerBugReport) -> str:
     description = "\n".join("> " + line for line in report.description.strip().splitlines())
+    location = ""
+    if report.context:
+        context = report.context
+        path = context.section + (" / " + context.view if context.view else "")
+        location = (f"- Screen: {path} ({context.display}, {context.viewport})\n"
+                    f"- Observed: {context.observed_at}\n")
+        if context.revision is not None:
+            location += f"- Observed revision: {context.revision}\n"
+        if context.turn is not None:
+            location += f"- Observed turn: {context.turn}\n"
+        if context.command_count is not None:
+            location += f"- Observed command count: {context.command_count}\n"
     return (
         "## What happened\n\n" + description + "\n\n## Game context\n\n"
-        + f"- Browser build: {report.client_build or 'Unavailable'}\n"
+        + f"- Browser build: {report.client_build or 'Unavailable'}\n" + location
     )
 
 
 def _body(report: PlayerBugReport, game: dict[str, Any] | None, server_build: str) -> str:
-    metadata = [f"- Server build: {server_build}"]
+    metadata = [f"- Server build: {server_build}", f"- Report reference: `{report.report_id}`"]
     if game:
         metadata.extend(f"- {title}: {game[field]}" for field, title in (
             ("format_profile", "Format"), ("turn_sequence", "Turn"), ("active_player", "Active seat"),
-            ("phase", "Phase"), ("step", "Step"), ("state_revision", "Revision"),
+            ("phase", "Phase"), ("step", "Step"), ("state_revision", "Revision"), ("commands", "Commands"),
         ) if game.get(field) is not None)
         metadata.append(f"- Reporter: {'Seat ' + game['seat'] if game.get('seat') else 'Spectator'}")
     # Never copy raw events, payloads, decisions or player identifiers into a public issue.
     public = [event for event in (game or {}).get("report_events", [])
               if isinstance(event, dict) and event.get("pub") is True]
     diagnostics = {
-        "version": 1, "server_build": server_build, "browser_build": report.client_build,
+        "version": 2, "received_at": utc_now(),
+        "screen": report.context.model_dump(exclude_none=True) if report.context else None,
+        "server_build": server_build, "browser_build": report.client_build,
         "match": {key: game[key] for key in ("format_profile", "turn_sequence", "active_player",
-                  "phase", "step", "state_revision", "seat") if game and key in game},
+                  "phase", "step", "state_revision", "seat", "commands") if game and key in game},
         "recent_public_actions": [
-            {"event": event.get("id"), "action": event.get("c"), "seat": event.get("a"),
-             "summary": str(event.get("s", ""))[:240]}
+            # A publicly visible summary can still contain a player name or chat text.
+            {"event": event["id"] if type(event.get("id")) is int else None,
+             "action": event["c"] if isinstance(event.get("c"), str)
+             and re.fullmatch(r"[a-z][a-z0-9_.-]{0,79}", event["c"]) else None,
+             "seat": event.get("a") if event.get("a") in ("A", "B", "C", "D") else None}
             for event in public[-16:]
         ],
     }
@@ -103,19 +143,27 @@ def _body(report: PlayerBugReport, game: dict[str, Any] | None, server_build: st
     )
 
 
-def enqueue_report(store: ServerStore, guest_id: str, report: PlayerBugReport, body: str) -> None:
+def enqueue_report(store: ServerStore, guest_id: str, report: PlayerBugReport, body: str,
+                   *, room_id: str | None = None) -> None:
+    if report.game_id and report.room_id:
+        raise HTTPException(422, detail="Supply only one match or room reference")
+    room_id = report.room_id or room_id
     with store._connection(write=True) as db:
         existing = db.execute(
-            "SELECT guest_id, game_id, title, body FROM player_bug_reports WHERE id=?", (report.report_id,),
+            "SELECT guest_id, game_id, room_id, title, body FROM player_bug_reports WHERE id=?", (report.report_id,),
         ).fetchone()
         if existing is not None:
             if (
-                (existing["guest_id"], existing["game_id"], existing["title"])
-                != (guest_id, report.game_id, report.title.strip())
+                (existing["guest_id"], existing["game_id"], existing["room_id"], existing["title"])
+                != (guest_id, report.game_id, room_id, report.title.strip())
                 or not existing["body"].startswith(_report_prefix(report))
             ):
                 raise StoreConflict("The report identifier is already in use")
             return
+        if report.room_id and not db.execute(
+            "SELECT 1 FROM room_members WHERE room_id=? AND guest_id=?", (report.room_id, guest_id)
+        ).fetchone():
+            raise StoreForbidden("Guest is not a room member")
         count, = db.execute(
             "SELECT count(*) FROM player_bug_reports WHERE guest_id=? AND julianday(created_at) >= julianday('now', '-1 day')",
             (guest_id,),
@@ -123,8 +171,8 @@ def enqueue_report(store: ServerStore, guest_id: str, report: PlayerBugReport, b
         if count >= 5:
             raise HTTPException(429, detail="You can submit another report tomorrow")
         db.execute("""
-            INSERT INTO player_bug_reports(id,guest_id,game_id,title,body,created_at) VALUES (?,?,?,?,?,?)
-        """, (report.report_id, guest_id, report.game_id, report.title.strip(), body, utc_now()))
+            INSERT INTO player_bug_reports(id,guest_id,game_id,room_id,title,body,created_at) VALUES (?,?,?,?,?,?,?)
+        """, (report.report_id, guest_id, report.game_id, room_id, report.title.strip(), body, utc_now()))
 
 
 def _claim_report(store: ServerStore):
@@ -294,7 +342,8 @@ def register_bug_report_routes(app: FastAPI, *, server_build: str) -> None:
                 snapshot = await scoped_game_packet(runtime, body.game_id, guest_id, token, full=True, cursor="report")
                 game = {**snapshot["game"], "report_events": snapshot["packet"].get("events", [])}
             text = _body(body, game, server_build)
-            await asyncio.to_thread(enqueue_report, runtime.store, guest_id, body, text)
+            await asyncio.to_thread(enqueue_report, runtime.store, guest_id, body, text,
+                                    room_id=game.get("room_id") if game else None)
         except (StoreConflict, StoreForbidden, StoreNotFound) as exc:
             raise _translate_store_error(exc) from exc
         return {"report_id": body.report_id, "status": "queued"}

@@ -29,6 +29,7 @@ def quoted_printed_x_price(host, card, option, response):
     granted_blitz = option.get(GRANTED_BLITZ_FIELD)
     if (
         kicker_x is None and not option.get(ANNOUNCED_MANA_VALUE_LIMIT)
+        and option.get("id") != "miracle"
         and not (spliced_phasing or granted_escape or granted_blitz or HARMONIZE_FINGERPRINT in option
                  or MULTIKICKER_TARGET_FIELD in option)
     ):

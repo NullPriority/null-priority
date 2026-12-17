@@ -22,6 +22,7 @@ from ..semantic_runtime.draw_replacements import (
 )
 from ..semantic_runtime.draw_restrictions import current_draw_permission
 from .captured_hand import CaptureDrawnHandCard
+from .model import CountControllerDraw
 from .continuation import (
     DrawDecisionContinuation,
     DrawResume,
@@ -336,7 +337,7 @@ def _prepare_runtime_draw_event(
 def _retain_committed_draw_observers(draw, original):
     observers = tuple(
         action for action in original.post_draw_actions
-        if isinstance(action, (CountFactionDraw, ObserveOpponentDraw, CountDistinctOpponentDraw))
+        if isinstance(action, (CountControllerDraw, CountFactionDraw, ObserveOpponentDraw, CountDistinctOpponentDraw))
         and action not in draw.post_draw_actions
     )
     return replace(draw, post_draw_actions=(*draw.post_draw_actions, *observers)) if observers else draw

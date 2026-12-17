@@ -49,6 +49,20 @@ def target_all_counter_variant_runtime_dependencies(program):
     from .counter_removal_capabilities import all_permanent_counters_then_token_exile_dependencies
     from .effect_shape_walkers import nested_effects
 
+    from .fate_sweep import FIELD, validate_pair
+    if any(FIELD in effect for effect in nested_effects((program.effects, program.handlers))):
+        from .fate_sweep import TEXT, price_matches
+        from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+        if ((program.event, program.active_zone) != ("activate", "battlefield")
+                or program.event_condition is not None or len(program.handlers) != 1
+                or not price_matches(program.cost_schema)):
+            raise ValueError("Named cleanup requires an activated battlefield program")
+        ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+        if (ability.builtin_semantic_key != program.key or ability.effect_text != TEXT
+                or ability.cost_text != program.cost_schema["text"] or not ability.tap_source
+                or not ability.sacrifice_source or ability.target_schema is not None):
+            raise ValueError("Named cleanup must match the activated catalog")
+        return validate_pair(program.effects, program.target_schema)
     if any(ALL_PERMANENT_COUNTERS_THEN_TOKEN_EXILE_FIELD in effect
            for effect in nested_effects((program.effects, program.handlers))):
         needed = all_permanent_counters_then_token_exile_dependencies(

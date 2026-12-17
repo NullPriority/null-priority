@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, gameOpenBlockLabel, type RecentGame, type Room } from "./api";
 import "./play-library.css";
 
-export type SavedDeckSelection = { id: string; name: string; edit?: boolean; submit?: boolean; followed?: boolean };
+export type SavedDeckSelection = { id: string; name: string; edit?: boolean; submit?: boolean; followed?: boolean; liked?: boolean };
 
 const statuses: Record<RecentGame["status"], string> = {
   active: "In progress",

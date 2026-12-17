@@ -91,6 +91,84 @@ class FixedSourceCharacteristicCompilerTests(unittest.TestCase):
             capability_profile="commander_review",
         )
 
+    def test_plant_settings(self):
+        from quorune.resolution_characteristic_model import commander_plant_settings
+        form = commander_plant_settings()
+        self.assertEqual(("Reach",), form.keywords)
+        self.assertEqual(("Plant",), form.creature_subtypes)
+        self.assertTrue(form.retain_types)
+
+    def test_land_exile_payment_shape(self):
+        from quorune.compiler.activated_zone_change_costs import _zone_change_descriptor
+        from quorune.additional_cost_vocabulary import EXILE_ONE_FROM_GRAVEYARD_COST
+        from quorune.object_predicate import ObjectQuerySpec
+
+        cost = _zone_change_descriptor("Exile a land card from your graveyard")
+        self.assertEqual(EXILE_ONE_FROM_GRAVEYARD_COST, cost["operation"])
+        self.assertEqual(ObjectQuerySpec(zones=("graveyard",), owner="$actor",
+                                         known_to_actor=True, types_all=("land",)),
+                         ObjectQuerySpec.from_dict(cost["predicate"]))
+        for invalid in ("Exile a land card from a graveyard",
+                        "Exile a land card from your hand",
+                        "Exile an land card from your graveyard"):
+            self.assertIsNone(_zone_change_descriptor(invalid))
+
+    def test_hostile_desert(self):
+        compiled = self.compile(
+            "{T}: Add {C}.\n{2}, Exile a land card from your graveyard: This land becomes a 3/4 Elemental creature until end of turn. It's still a land.",
+            type_line="Land — Desert",
+        )
+        self.assertEqual("exact", compiled.status, compiled.to_dict())
+
+    def test_restless_spire(self):
+        compiled = self.compile(
+            "This land enters tapped.\n{T}: Add {U} or {R}.\n{U}{R}: Until end of turn, this land becomes a 2/1 blue and red Elemental creature with \"During your turn, this creature has first strike.\" It's still a land.\nWhenever this land attacks, scry 1.",
+            type_line="Land",
+        )
+        self.assertEqual("exact", compiled.status, compiled.to_dict())
+
+    def test_shore_leave_planet(self):
+        compiled = self.compile(
+            "This land enters tapped.\n{T}: Add {U}.\n{4}{U}: This land becomes a copy of target creature you control until end of turn, except it isn't legendary and it's a Robot artifact in addition to its other types.",
+            type_line="Land — Planet",
+        )
+        self.assertEqual("exact", compiled.status, compiled.to_dict())
+
+    def test_svogthos(self):
+        compiled = self.compile(
+            "{T}: Add {C}.\n{3}{B}{G}: Until end of turn, this land becomes a black and green Plant Zombie creature with \"This creature's power and toughness are each equal to the number of creature cards in your graveyard.\" It's still a land.",
+            type_line="Land",
+        )
+        self.assertEqual("exact", compiled.status, compiled.to_dict())
+
+    def test_wandering_fumarole(self):
+        compiled = self.compile(
+            "This land enters tapped.\n{T}: Add {U} or {R}.\n{2}{U}{R}: Until end of turn, this land becomes a 1/4 blue and red Elemental creature with \"{0}: Switch this creature's power and toughness until end of turn.\" It's still a land.",
+            type_line="Land",
+        )
+        self.assertEqual("exact", compiled.status, compiled.to_dict())
+
+    def test_cactus_preserve(self):
+        compiled = self.compile(
+            "This land enters tapped.\n{T}: Add one mana of any type that a land you control could produce.\n{3}: Until end of turn, this land becomes an X/X green Plant creature with reach, where X is the greatest mana value among your commanders. It's still a land.",
+            type_line="Land — Desert",
+        )
+        self.assertEqual("exact", compiled.status, compiled.to_dict())
+
+    def test_lair_of_the_hydra(self):
+        compiled = self.compile(
+            "If you control two or more other lands, this land enters tapped.\n{T}: Add {G}.\n{X}{G}: Until end of turn, this land becomes an X/X green Hydra creature. It's still a land. X can't be 0.",
+            type_line="Land",
+        )
+        self.assertEqual("exact", compiled.status, compiled.to_dict())
+
+    def test_lavaclaw_reaches(self):
+        compiled = self.compile(
+            "This land enters tapped.\n{T}: Add {B} or {R}.\n{1}{B}{R}: Until end of turn, this land becomes a 2/2 black and red Elemental creature with \"{X}: This creature gets +X/+0 until end of turn.\" It's still a land.",
+            type_line="Land",
+        )
+        self.assertEqual("exact", compiled.status, compiled.to_dict())
+
     def test_fixed_animation_and_base_setting_share_context_and_target_owners(self):
         cases = (
             ("{1}: This land becomes a 2/1 blue Faerie creature with flying until end of turn. It's still a land.","Land — Forest",True,False),
@@ -129,6 +207,24 @@ class FixedSourceCharacteristicCompilerTests(unittest.TestCase):
                 compiled = self.compile("Whenever you cast a green spell, this creature gains " + keyword + " until end of turn.")
                 self.assertNotEqual("exact", compiled.status)
                 self.assertTrue(compiled.material_residuals)
+
+    def test_all_type_land_animation_uses_pinned_vocabulary(self):
+        from quorune.creature_subtypes import CREATURE_SUBTYPES
+
+        text = "{1}: This land becomes a 2/2 creature with all creature types until end of turn. It's still a land."
+        compiled = self.compile(text, type_line="Land")
+        self.assertEqual("exact", compiled.status, compiled.to_dict())
+        node = compiled.faces[0].nodes[0]
+        spec, _ = fixed_resolution_characteristic_instruction(node.effects[0])
+        self.assertTrue(spec.retain_types)
+        self.assertEqual(spec.creature_subtypes, tuple(t.title() for t in sorted(CREATURE_SUBTYPES)))
+        self.assertTrue(self.compile(
+            text.removesuffix(" It's still a land."), type_line="Land",
+        ).material_residuals)
+
+    def test_all_type_animation_rejects_partial_list(self):
+        text = "{1}: This land becomes a 2/2 creature with all creature types except Elf until end of turn. It's still a land."
+        self.assertNotEqual("exact", self.compile(text, type_line="Land").status)
 
     def test_fixed_animation_near_misses_remain_material(self):
         cases=(
@@ -845,6 +941,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
                 / "fixtures"
                 / "query-power-toughness-definition-cards.json",
                 FIXTURE,
+                ROOT / "tests" / "fixtures" / "precons-wave5-cards.json",
                 ROOT / "tests" / "fixtures" / "source-reference-closure-cards.json",
             ],
             database,
@@ -979,6 +1076,37 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
         self.assertTrue(target.tapped)
         self.assertFalse(other.tapped)
         self.assert_replay(session)
+
+    def test_mutavault_animation_replays_and_expires(self):
+        session = self.session(26520983, players=4)
+        engine = session.engine
+        land = self.add_card(session, name="Mutavault", ref="ALL-TYPES", trusted=True)
+        engine.state.players["A"].mana_pool["C"] = 1
+        self.prepare_main(session)
+        engine.pump()
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        animation, = (
+            ability for ability in engine._activated_abilities(land) if not ability.mana_ability
+        )
+        offer = next(row for row in actions if row["id"] == f"activate:{land.ref}:{animation.ability_id}")
+        before = authoritative_state_hash(engine.state)
+        self.assertFalse(session.act("pilot:B", {"action_id": offer["id"]}).ok)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        result = session.act("pilot:A", {"action_id": offer["id"]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(engine.state.stack)
+        self.resolve_stack(session)
+        current = engine.state.cards[land.object_id]
+        self.assertFalse(current.tapped)
+        self.assertEqual((2, 2), tuple(engine._numeric_stat(current.object_id, key)
+                                       for key in ("power", "toughness")))
+        line = engine._effective_card_data(current)["type_line"].casefold()
+        for word in ("creature", "land", "elf", "zombie", "sliver"):
+            self.assertIn(word, line.split())
+        self.assert_replay(session)
+        expire_end_of_turn_continuous_effects(engine.state)
+        self.assertEqual("land", engine._effective_card_data(current)["type_line"].casefold())
 
     def test_pinned_named_activation_tracks_incarnation_control_and_replays(self):
         session = self.session(26520152, players=4)

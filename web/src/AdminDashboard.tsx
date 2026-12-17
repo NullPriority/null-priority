@@ -1,6 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { request } from "./api";
 import "./adminDashboard.css";
+import { useAdminSnapshot } from "./useAdminSnapshot";
+import { AdminPlayers, type PlayerView, type Player } from "./AdminPlayers";
 
 type Usage = {
   estimated_tokens: number; tokens_per_turn: number; measured_tokens: number | null;
@@ -12,12 +14,14 @@ type Activity = Omit<Usage, "tokens_per_turn"> & Settings & {
   kind: keyof typeof kinds; game_id: string | null; seat: string | null;
   label: string; at: string; matched: boolean;
 };
+type Controls = {closed: boolean; frozen: boolean};
 type Dashboard = {
+  controls?: Controls;
   ai_activity: Activity[];
   as_of: string;
   online_window_seconds: number;
   totals: Record<"accounts"|"online"|"active"|"paused"|"lobbies"|"completed_24h"|"aborted_24h", number>;
-  users: { name: string; online: boolean; last_seen: string | null; last_login: string | null }[];
+  users: Player[];
   games: { id: string; status: string; format: string; seats: number; updated_at: string; revision: number; ai_seats: number }[];
   lobbies: { id: string; host: string; format: string; visibility: string; occupied: number; seats: number; created_at: string }[];
   usage: (Usage & { game_id: string; ended_at: string; turns: number;
@@ -230,48 +234,56 @@ function TokenHistory({ data }: { data: Dashboard }) {
   </section>;
 }
 
-export default function AdminDashboard({tokens}: {tokens: boolean}) {
-  const [data, setData] = useState<Dashboard>();
-  const [error, setError] = useState(false);
-  const [busy, setBusy] = useState(true);
-  const [refresh, setRefresh] = useState(0);
-  const [filter, setFilter] = useState("");
-  const [online, setOnline] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    let pending = false;
-    async function load() {
-      if (pending || document.hidden) return;
-      pending = true;
-      setBusy(true);
-      try {
-        const snapshot = await request<Dashboard>("/api/v1/admin/dashboard", { signal: controller.signal, cache: "no-store" });
-        if (!controller.signal.aborted) { setData(snapshot); setError(false); }
-      } catch {
-        if (!controller.signal.aborted) { setData(undefined); setError(true); }
-      } finally {
-        pending = false;
-        if (!controller.signal.aborted) setBusy(false);
-      }
-    }
-    void load();
-    const interval = window.setInterval(load, 30000);
-    document.addEventListener("visibilitychange", load);
-    return () => {
-      controller.abort();
-      window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", load);
-    };
-  }, [refresh]);
+function SiteControls({state, refresh}: {state: Controls; refresh: () => void}) {
+  const [pending, setPending] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [message, setMessage] = useState("");
+  async function change(control: keyof Controls, enabled: boolean) {
+    if (control === "frozen" && enabled && !window.confirm("Pause all active matches and block starts and resumes?")) return;
+    setPending(true);
+    setMessage("");
+    try {
+      const result = await request<{failed: string[]}>("/api/v1/admin/site-controls", {
+        method: "PUT", body: JSON.stringify({control, enabled}),
+      });
+      if (result.failed.length) setMessage(`Hold enabled. Could not pause ${result.failed.length} matches. Retry the pause.`);
+      refresh();
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "Could not update match controls.");
+    } finally { setPending(false); }
+  }
+  return <section className="admin-panel admin-site-controls" aria-label="Match controls" data-restricted={state.closed || state.frozen}>
+    <div className="monitor-heading">
+      <h3>Match controls</h3>
+      <button type="button" className="secondary-button" aria-expanded={expanded} aria-controls="site-control-actions"
+        onClick={() => setExpanded(value => !value)}>{expanded ? "Hide controls" : "Manage all matches"}</button>
+    </div>
+    <p role="status">{state.frozen ? "Emergency hold. Starts and resumes are blocked. Releasing the hold lets players resume manually."
+      : state.closed ? "New lobbies and starts are disabled. Existing matches can continue." : "Matches are open."}</p>
+    <div hidden={!expanded} id="site-control-actions">
+      <p>These changes affect every table on this server.</p>
+      <div className="admin-actions">
+        <button type="button" className="secondary-button" disabled={pending} onClick={() => void change("closed", !state.closed)}>
+          {state.closed ? "Lift start restriction" : "Disable new matches"}</button>
+        <button type="button" className="admin-danger" disabled={pending} onClick={() => void change("frozen", !state.frozen)}>
+          {state.frozen ? "Release pause" : "Pause all matches"}</button>
+        {state.frozen && <button type="button" className="admin-danger" disabled={pending} onClick={() => void change("frozen", true)}>Retry pause</button>}
+      </div>
+    </div>
+    {message && <p role="alert">{message}</p>}
+  </section>;
+}
 
+export default function AdminDashboard({tokens, playerView}: {
+  tokens: boolean; playerView: {current: PlayerView | undefined};
+}) {
+  const { data, error, busy, refresh } = useAdminSnapshot<Dashboard>("/api/v1/admin/dashboard");
   const totals = data?.totals;
-  const users = data?.users.filter(user => (!online || user.online)
-    && user.name.toLowerCase().includes(filter.trim().toLowerCase())) ?? [];
   return <section className="admin-monitor" aria-label={tokens ? "Token usage" : "Dashboard"}>
     <div className="monitor-heading">
       <h2>{tokens ? "Token usage" : "Site activity"}</h2>
       <span role="status">{busy ? "Refreshing…" : data && <>Updated {time(data.as_of)} · Every 30 seconds</>}</span>
-      <button type="button" className="secondary-button" disabled={busy} onClick={() => setRefresh(n => n + 1)}>Refresh</button>
+      <button type="button" className="secondary-button" disabled={busy} onClick={refresh}>Refresh</button>
     </div>
     {error && <p role="alert">Couldn’t load site activity. Check your access and try refreshing.</p>}
     {data && tokens && <TokenUsage data={data}/> }
@@ -282,16 +294,8 @@ export default function AdminDashboard({tokens}: {tokens: boolean}) {
         <div><span>Open lobbies</span><strong>{number(totals.lobbies)}</strong>Waiting for players</div>
         <div><span>Completed · 24h</span><strong>{number(totals.completed_24h)}</strong>{number(totals.aborted_24h)} abandoned</div>
       </div>
-      <section className="admin-panel">
-        <div className="monitor-heading">
-          <h3>Players</h3>
-          <input type="search" aria-label="Find player" placeholder="Find player" value={filter} onChange={e => setFilter(e.target.value)} />
-          <label><input type="checkbox" checked={online} onChange={e => setOnline(e.target.checked)}/> Online only</label>
-        </div>
-        <p>Online means active within {data.online_window_seconds} seconds. Times shown in {date.resolvedOptions().timeZone}.</p>
-        {users.length ? <Rows title="Player presence" headers={["Player","Status","Last sign-in","Last seen"]}
-          rows={users.map(u => [u.name,<span className={u.online ? "monitor-online" : ""}>{u.online ? "● Online" : "Offline"}</span>,time(u.last_login),time(u.last_seen)])}/> : <p>No matching players.</p>}
-      </section>
+      {data.controls && <SiteControls state={data.controls} refresh={refresh}/>}
+      <AdminPlayers players={data.users} view={playerView} seconds={data.online_window_seconds} />
       <section className="admin-panel">
         <h3>Games in progress</h3>
         {data.games.length ? <Rows title="Games in progress" headers={["Game","Format","Status","Seats","Codex seats","Revision","Updated"]}

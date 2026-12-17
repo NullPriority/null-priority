@@ -33,7 +33,7 @@ class AirbenderAscensionTests(InheritedNativeFixture, unittest.TestCase):
         fallback = ROOT / "tests/fixtures/airbender-ascension-cards.json"
         fixture = Path(os.environ.get("QUORUNE_AIRBENDER_FIXTURE", str(fallback)))
         database = Path(cls.temporary.name) / "airbender-ascension.sqlite3"
-        build_fixture_database([fixture], database)
+        build_fixture_database([fixture, ROOT / "tests/fixtures/precons-finish-cards.json"], database)
         cls.db = CardDatabase(database)
         cls.registry = load_default_capability_registry()
         commander = "Isamaru, Hound of Konda"
@@ -123,6 +123,56 @@ class AirbenderAscensionTests(InheritedNativeFixture, unittest.TestCase):
     def replay_state(self, game, secret, *, actor=None):
         self.private(game, secret, actor=actor)
         return self.replay(game, load=True)
+
+    def test_optional_owner_cast_exile_pair(self):
+        from quorune.rules.owner_cast_exile import OWNER_CAPABILITY, owner_permission
+
+        oracle = "7e7d7f4d-2c22-4803-ba5e-5eb653c25b5e"
+        self.assert_requires_capability(oracle, OWNER_CAPABILITY)
+        card = self.db.by_oracle_id(oracle)
+        for change in ("you may cast", "its owner may play", "its controller may cast"):
+            altered = replace(card, oracle_text=card.oracle_text.replace("its owner may cast", change))
+            ir = compile_oracle_card(altered, capability_registry=self.registry, capability_profile=self.PROFILE)
+            self.assertNotEqual("exact", ir.status)
+        game = self.session(41327)
+        source = self.add(game.engine, card.name, zone="hand")
+        self.assert_closed(game, source)
+        target = self.add(game.engine, "Ambush Viper", seat="B")
+        secret = self.add(game.engine, "Raging Goblin", seat="D", zone="hand")
+        game.state.players["B"].mana_pool.update({"G": 1, "C": 1})
+        self.ready(game, mana={"C": 3, "W": 2})
+        self.enter(game, source)
+        self.reject(game, "B", {"action_id": "choose", "targets": [target.ref]})
+        self.choose(game, "A", target)
+        self.settle(game)
+        game = self.replay_state(game, secret)
+        target = self.current(game, target)
+        self.assertTrue(owner_permission(target, "B"))
+        self.assertFalse(owner_permission(target, "A"))
+        self.assertFalse(self.airbends(game))
+        command = {"action_id": "cast:" + target.ref, "pay": "auto"}
+        self.priority(game, "A")
+        self.reject(game, "A", command)
+        self.priority(game, "B")
+        self.reject(game, "B", {**command, "cost_option": "airbend"})
+        before = sum(obj.zone == "hand" and obj.owner == "A" for obj in game.state.cards.values())
+        self.send(game, "B", command)
+        self.settle(game)
+        self.assertEqual(before + 1, sum(obj.zone == "hand" and obj.owner == "A" for obj in game.state.cards.values()))
+        self.assertEqual("battlefield", self.current(game, target).zone)
+        self.assertFalse(owner_permission(self.current(game, target), "B"))
+        self.assertEqual(0, game.state.players["B"].mana_pool.get("G", 0))
+        self.replay_state(game, secret)
+
+    def test_owner_cast_declined_target(self):
+        game = self.session(41328)
+        source = self.add(game.engine, "Aerial Extortionist", zone="hand")
+        self.ready(game, mana={"C": 3, "W": 2})
+        self.enter(game, source)
+        self.choose(game, "A")
+        self.settle(game)
+        self.assertEqual("battlefield", self.current(game, source).zone)
+        self.replay(game, load=True)
 
     def test_exact_three_clauses_and_changed_threshold_unverified(self):
         card = self.db.by_oracle_id(self.ORACLE)

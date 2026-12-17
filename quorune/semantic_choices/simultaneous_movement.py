@@ -167,61 +167,7 @@ def _prepare_graveyard_entry(host, intent, cards, entry, move_batch):
     return ZoneTransitionOwner(host).move_cards_simultaneously
 
 
-def commit_simultaneous_movement(
-    host: Any, intent: MoveObjectsSimultaneouslyIntent, *, graveyard_orders=None, require_graveyard_order=False,
-    prepared_composition=None,
-) -> tuple[str, ...] | CommittedQuantityFollowup | int:
-    from ..semantic_runtime.linked_landfall_settlement_intent import LinkedLandfallSettlementIntent
-    if isinstance(intent,LinkedLandfallSettlementIntent):
-        from .linked_landfall_settlement import commit_linked_settlement
-        return commit_linked_settlement(host,intent)
-    from ..semantic_runtime.targeted_graveyard_outcome_intent import TargetedGraveyardExileOutcomeIntent
-
-    if isinstance(intent, TargetedGraveyardExileOutcomeIntent):
-        from ..rules.targeted_graveyard_outcomes import commit_targeted_graveyard_outcome
-
-        return commit_targeted_graveyard_outcome(host, intent)
-    from ..semantic_runtime.graveyard_exile_result_intent import GraveyardExileLifeResultIntent
-    if isinstance(intent, GraveyardExileLifeResultIntent):
-        from ..rules.graveyard_exile_results import commit_graveyard_exile_life_result
-        return commit_graveyard_exile_life_result(host, intent)
-    from ..semantic_runtime.graveyard_library_cost_intent import GraveyardLibraryCostBatchIntent
-    if isinstance(intent, GraveyardLibraryCostBatchIntent):
-        from .graveyard_library_cost import commit_graveyard_library_cost
-        return commit_graveyard_library_cost(host, intent)
-    cards = tuple(
-        host._resolve_object(
-            intent.actor, ref, zones=set(intent.expected_zones),
-            owned_only=intent.owned_only, controlled_only=intent.controlled_only,
-        )
-        for ref in intent.object_refs
-    )
-    if isinstance(intent, GroupedLibraryLandReturnIntent):
-        from ..errors import GameRuleError
-
-        if intent.graveyard_owner not in host.state.players or any(card.owner != intent.graveyard_owner for card in cards):
-            raise GameRuleError("Grouped land return changed the original graveyard owner")
-    if isinstance(intent, LinkedGraveyardManaExileIntent):
-        from ..rules.linked_graveyard_mana import validate_linked_graveyard_mana_exile_commit
-
-        validate_linked_graveyard_mana_exile_commit(host, intent)
-    from ..semantic_runtime.zone_move_intent import OpposingHandCreatureExileIntent
-
-    hand_source = None
-    if isinstance(intent, OpposingHandCreatureExileIntent):
-        from ..rules.opposing_hand_creature_exile import validate_opposing_hand_exile_commit
-
-        hand_source = validate_opposing_hand_exile_commit(host, intent, cards)
-        if hand_source is None:
-            return ()
-        hand_origins = {card.object_id: card.logical_object_id for card in cards}
-    counted_origins, grouped_return = _capture_counted_sacrifice(intent, cards)
-    sacrifice_life_amount = None
-    if isinstance(intent, TargetedPowerSacrificeLifeIntent):
-        from ..rules.targeted_power_sacrifice_life import capture_opponent_powers
-
-        sacrifice_life_amount = (capture_opponent_powers(host, intent, cards) if intent.result.opposing_incarnations
-                                 else capture_sacrifice_life_amount(host, intent, cards[0]))
+def _prepare_movement_batch(host, intent, cards, graveyard_orders, require_graveyard_order):
     entry={}
     if intent.battlefield_controller is not None:
         from ..public_zone_moves import PublicBattlefieldController
@@ -280,6 +226,65 @@ def commit_simultaneous_movement(
         )
     if intent.discard_effect_origin is not None:
         entry["discard_effect_origin"] = intent.discard_effect_origin
+    return move_batch, entry
+
+
+def commit_simultaneous_movement(
+    host: Any, intent: MoveObjectsSimultaneouslyIntent, *, graveyard_orders=None, require_graveyard_order=False,
+    prepared_composition=None,
+) -> tuple[str, ...] | CommittedQuantityFollowup | int:
+    from ..semantic_runtime.linked_landfall_settlement_intent import LinkedLandfallSettlementIntent
+    if isinstance(intent,LinkedLandfallSettlementIntent):
+        from .linked_landfall_settlement import commit_linked_settlement
+        return commit_linked_settlement(host,intent)
+    from ..semantic_runtime.targeted_graveyard_outcome_intent import TargetedGraveyardExileOutcomeIntent
+
+    if isinstance(intent, TargetedGraveyardExileOutcomeIntent):
+        from ..rules.targeted_graveyard_outcomes import commit_targeted_graveyard_outcome
+
+        return commit_targeted_graveyard_outcome(host, intent)
+    from ..semantic_runtime.graveyard_exile_result_intent import GraveyardExileLifeResultIntent
+    if isinstance(intent, GraveyardExileLifeResultIntent):
+        from ..rules.graveyard_exile_results import commit_graveyard_exile_life_result
+        return commit_graveyard_exile_life_result(host, intent)
+    from ..semantic_runtime.graveyard_library_cost_intent import GraveyardLibraryCostBatchIntent
+    if isinstance(intent, GraveyardLibraryCostBatchIntent):
+        from .graveyard_library_cost import commit_graveyard_library_cost
+        return commit_graveyard_library_cost(host, intent)
+    cards = tuple(
+        host._resolve_object(
+            intent.actor, ref, zones=set(intent.expected_zones),
+            owned_only=intent.owned_only, controlled_only=intent.controlled_only,
+        )
+        for ref in intent.object_refs
+    )
+    if isinstance(intent, GroupedLibraryLandReturnIntent):
+        from ..errors import GameRuleError
+
+        if intent.graveyard_owner not in host.state.players or any(card.owner != intent.graveyard_owner for card in cards):
+            raise GameRuleError("Grouped land return changed the original graveyard owner")
+    if isinstance(intent, LinkedGraveyardManaExileIntent):
+        from ..rules.linked_graveyard_mana import validate_linked_graveyard_mana_exile_commit
+
+        validate_linked_graveyard_mana_exile_commit(host, intent)
+    from ..semantic_runtime.zone_move_intent import OpposingHandCreatureExileIntent
+
+    hand_source = None
+    if isinstance(intent, OpposingHandCreatureExileIntent):
+        from ..rules.opposing_hand_creature_exile import validate_opposing_hand_exile_commit
+
+        hand_source = validate_opposing_hand_exile_commit(host, intent, cards)
+        if hand_source is None:
+            return ()
+        hand_origins = {card.object_id: card.logical_object_id for card in cards}
+    counted_origins, grouped_return = _capture_counted_sacrifice(intent, cards)
+    sacrifice_life_amount = None
+    if isinstance(intent, TargetedPowerSacrificeLifeIntent):
+        from ..rules.targeted_power_sacrifice_life import capture_opponent_powers
+
+        sacrifice_life_amount = (capture_opponent_powers(host, intent, cards) if intent.result.opposing_incarnations
+                                 else capture_sacrifice_life_amount(host, intent, cards[0]))
+    move_batch, entry = _prepare_movement_batch(host, intent, cards, graveyard_orders, require_graveyard_order)
     return_origins = (
         {card.object_id: card.logical_object_id for card in cards}
         if isinstance(intent, ReturnedCreatureCounterIntent) else {}
@@ -296,7 +301,14 @@ def commit_simultaneous_movement(
             raise GameRuleError("Opponent exile draws require one live target per opposing controller")
     if intent.destination == "battlefield":
         entry["putting_players"] = {card.object_id: intent.actor for card in cards if card.zone != "battlefield"}
+    from ..rules.exiled_power import PowerExile, followup
+    if isinstance(intent, PowerExile):
+        from ..relative_power_target import current_effective_creature_power
+        frozen = {c.object_id: (c.logical_object_id, c.controller, current_effective_creature_power(host, c))
+                  for c in cards}
     moved = _commit_movement_batch(host, intent, cards, move_batch, entry, prepared_composition, log=hand_source is not None)
+    if isinstance(intent, PowerExile):
+        return followup(host.apnap_order(), intent.definition, frozen, moved)
     if isinstance(intent, ReturnedCreatureCounterIntent):
         from ..rules.reanimation_followup import returned_creature_counter_followup
 

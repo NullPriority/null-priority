@@ -11,11 +11,23 @@ from .model import AutoContinue, SemanticChoiceCompletion, SemanticChoiceError, 
 from .token_destination_plans import prepare_attacking_destinations, complete_attacking_destinations
 
 
-def _validate_effect(effect, actor):
+def _validate_effect(effect, actor, query):
     public = {key: value for key, value in effect.items() if key != '_replacement_selections'}
     if public.get('player') != actor or not isinstance(effect.get('_replacement_selections', ()), (list, tuple)):
         raise SemanticChoiceError('Fixed attacking token principal or replacements are malformed')
     try:
+        if public.get("token_entry_version") == 7:
+            row = query.object(public["copy_of"], zones=("battlefield",))
+            if (not query.attacking_token_entry_allowed or row is None or row.controller != actor
+                    or row.phased_out or not row.token or "creature" not in row.types
+                    or type(public["quantity"]) is not int or type(public["token_entry_version"]) is not int
+                    or public["tapped"] is not True or public != {
+                        "op": ATTACKING_TOKEN_OPERATION, "token_entry_version": 7, "player": actor,
+                        "quantity": 1, "tapped": True, "copy_of": row.ref,
+                        "populate_identity": row.logical_object_id,
+                    }):
+                raise SemanticChoiceError("Attacking populate token changed")
+            return
         if is_rolled_attacking_copy(public):
             validate_attacking_copy(public, actor)
             return
@@ -45,7 +57,7 @@ class FixedAttackingTokenDestinationHandler:
         'tapped', 'token_entry_version', '_choice_actor', '_token_ids', '_destinations',
         '_stack_label', '_preview_specs', '_outside_combat', 'token_cleanup', '_token_cleanup_plan',
         'opponent_scope', '_opponents', '_opponent_by_token', '_assignments',
-        '_current_opponent', '_pending_token_ids', 'copy_of', 'copy_snapshot')
+        '_current_opponent', '_pending_token_ids', 'copy_of', 'copy_snapshot', 'populate_identity')
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = ('prompt', 'destinations',
         'legal_actions.choice_schema.legal_refs', 'legal_actions.choice_schema.legal_values')
@@ -57,7 +69,7 @@ class FixedAttackingTokenDestinationHandler:
         if effect.get('token_entry_version') == 3:
             from .per_opponent_attacking_tokens import prepare_per_opponent_tokens
             return prepare_per_opponent_tokens(effect, context)
-        _validate_effect(effect, context.actor)
+        _validate_effect(effect, context.actor, context.query)
         plan = None
         if effect.get('token_entry_version') == 2:
             from ..created_token_cleanup import CreatedTokenCleanupPlan
@@ -107,7 +119,7 @@ class FixedAttackingTokenDestinationHandler:
                 or actor not in query.active_seats):
             raise SemanticChoiceError('Fixed attacking token continuation has unknown fields or principal')
         base = {key: value for key, value in effect.items() if not key.startswith('_')}
-        _validate_effect(base, actor)
+        _validate_effect(base, actor, query)
         plan = None
         if effect.get('token_entry_version') == 2:
             from ..created_token_cleanup import CreatedTokenCleanupPlan

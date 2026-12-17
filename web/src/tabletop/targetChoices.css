@@ -1,0 +1,69 @@
+.game-shell[data-tabletop] .decision-dock {
+  & :is(.target-control:not([data-mode-options]), .copy-targets, .target-allocation) {
+    gap: .35rem;
+    padding: .4rem;
+    min-inline-size: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  & :is(.target-control, .copy-targets) .target-group {
+    min-inline-size: 0;
+    gap: .35rem;
+    overflow-wrap: anywhere;
+  }
+
+  & :is(.target-control, .copy-targets) .target-group > strong {
+    font-size: .84rem;
+  }
+
+  & .target-control .seat-target-group .choice-option {
+    flex: 1 1 7rem;
+    min-block-size: 2.25rem;
+    gap: .35rem;
+    padding: .3rem .4rem;
+    cursor: pointer;
+  }
+
+  & .target-control .seat-target-group input {
+    margin: 0;
+    accent-color: var(--seat-color, var(--accent));
+  }
+
+  & .target-control .seat-target-group .choice-option:has(:checked) {
+    background: color-mix(in srgb, var(--seat-color, var(--accent)) 16%, #142019);
+  }
+
+  & .copy-targets .choice-option:has(select) {
+    padding: 0;
+    background: transparent;
+    border: 0;
+    min-block-size: 0;
+  }
+
+  & .copy-targets select {
+    min-width: 0;
+    width: 100%;
+    min-height: 2.25rem;
+    padding: .35rem;
+    text-overflow: ellipsis;
+  }
+
+  & .target-allocation > [role=status] {
+    margin: 0;
+    color: var(--table-highlight, #efca8c);
+    font-variant-numeric: tabular-nums;
+  }
+
+  & .target-allocation > .quantity-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: .2rem .35rem;
+    min-block-size: 0;
+  }
+
+  & .target-allocation > .quantity-field > label {
+    text-transform: none;
+    letter-spacing: normal;
+    overflow-wrap: anywhere;
+  }
+}

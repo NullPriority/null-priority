@@ -383,6 +383,16 @@ def loyalty_spell_result_capabilities(*, effects, target_schema, active_zone, co
 
 
 def loyalty_spell_result_runtime_dependencies(program):
+    # The ordinary any-graveyard spell shares the entry modifier, not a loyalty price.
+    from .reanimation_entry_subtype import entry_subtype_reanimation_node_capabilities
+    from .reanimation_followup import QUALITY_CAPABILITY
+    if ((program.event, program.active_zone) == ("resolve", "stack")
+            and MECHANIC not in program.coverage
+            and not {CAPABILITY, CAPTURED_COUNTER_FLYING_CAPABILITY,
+                     LOYALTY_IMPULSE_CHOICE_CAPABILITY, HAND_COUNT_COUNTERS_CAPABILITY}.intersection(program.capability_dependencies)
+            and QUALITY_CAPABILITY in program.capability_dependencies
+            and QUALITY_CAPABILITY in entry_subtype_reanimation_node_capabilities(program.effects, program.target_schema)):
+        return ()
     if (not {CAPABILITY, CAPTURED_COUNTER_FLYING_CAPABILITY,
              LOYALTY_IMPULSE_CHOICE_CAPABILITY, HAND_COUNT_COUNTERS_CAPABILITY}.intersection(program.capability_dependencies)
             and MECHANIC not in program.coverage

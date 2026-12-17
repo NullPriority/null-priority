@@ -39,7 +39,12 @@ _CHOICE = CostChoice(
 )
 
 
-def paid_damage_mana_value_price_is_closed(cost_schema) -> bool:
+_ARTIFACT = CostChoice("sacrifice_one", predicate=FrozenMap(ObjectQuerySpec(
+    zones=("battlefield",), controller="$actor", types_any=("artifact",), known_to_actor=True,
+).to_dict()))
+
+
+def paid_damage_mana_value_price_is_closed(cost_schema, *, artifact=False) -> bool:
     expected = {
         "text": "Sacrifice another creature or artifact",
         "mana": dict.fromkeys((*"WUBRGC", "GENERIC"), 0),
@@ -50,6 +55,10 @@ def paid_damage_mana_value_price_is_closed(cost_schema) -> bool:
         "source_counter_removal_cost": None, "choices": [_CHOICE.compact()],
         "activation_limit": "once_per_turn", "boast": True,
     }
+    if artifact:
+        del expected["boast"], expected["activation_limit"]
+        expected.update(text="{3}{R}, Sacrifice an artifact", choices=[_ARTIFACT.compact()])
+        expected["mana"].update(GENERIC=3, R=1)
     return isinstance(cost_schema, Mapping) and stable_json(thaw_value(cost_schema)) == stable_json(expected)
 
 
@@ -57,20 +66,21 @@ def paid_damage_mana_value_target_schema() -> dict:
     return thaw_value(_FIXED_DAMAGE_TARGET_SCHEMAS["any_target"])
 
 
-def paid_damage_mana_value_effect() -> dict:
+def paid_damage_mana_value_effect(*, artifact=False) -> dict:
     amount = ScalarEffectAmountSpec(
         ScalarAmountOrigin.PAID_ACTIVATION_DAMAGE_MANA_VALUE,
-        characteristic="mana_value", schema_version=PAID_ACTIVATION_DAMAGE_MANA_VALUE_VERSION, offset=2,
+        characteristic="mana_value", schema_version=PAID_ACTIVATION_DAMAGE_MANA_VALUE_VERSION, offset=0 if artifact else 2,
     )
     return {"op": "damage", "source": "$source", "target": "$target.0", "amount": amount.to_dict()}
 
 
 def paid_damage_mana_value_node_capabilities(*, effects, target_schema, active_zone, cost_schema, mechanics):
+    artifact = paid_damage_mana_value_price_is_closed(cost_schema, artifact=True)
     if (
         active_zone != "battlefield" or not set(PAID_DAMAGE_MANA_VALUE_MECHANICS) <= set(mechanics)
-        or not paid_damage_mana_value_price_is_closed(cost_schema)
+        or not artifact and not paid_damage_mana_value_price_is_closed(cost_schema)
         or stable_json(thaw_value(target_schema)) != stable_json(paid_damage_mana_value_target_schema())
-        or stable_json(thaw_value(effects)) != stable_json([paid_damage_mana_value_effect()])
+        or stable_json(thaw_value(effects)) != stable_json([paid_damage_mana_value_effect(artifact=artifact)])
     ):
         return ()
     damage = fixed_damage_node_capabilities(
@@ -81,7 +91,8 @@ def paid_damage_mana_value_node_capabilities(*, effects, target_schema, active_z
         return ()
     return tuple(dict.fromkeys((
         *damage, SCALAR_AMOUNT_CAPABILITY, PAID_ACTIVATION_DAMAGE_MANA_VALUE_CAPABILITY,
-        "activation.selected_zone_change.fixed", BOAST_CAPABILITY, "activation.usage.once_per_turn",
+        "activation.selected_zone_change.fixed",
+        *(() if artifact else (BOAST_CAPABILITY, "activation.usage.once_per_turn")),
         "target.revalidate_resolution",
     )))
 
@@ -89,13 +100,15 @@ def paid_damage_mana_value_node_capabilities(*, effects, target_schema, active_z
 def _ability_matches(ability, program) -> bool:
     from ...compiler.activated_costs import activated_ability_cost
 
+    artifact = paid_damage_mana_value_price_is_closed(program.cost_schema, artifact=True)
+    attacked = ActivationCondition(ActivationConditionKind.SOURCE_ATTACKED_THIS_TURN)
     return (
-        ability.builtin_semantic_key == program.key and ability.boast is True
+        ability.builtin_semantic_key == program.key and ability.boast is (not artifact)
         and ability.zones == ("battlefield",) and not ability.mana_ability and not ability.sorcery_speed
-        and ability.activation_conditions == (ActivationCondition(ActivationConditionKind.SOURCE_ATTACKED_THIS_TURN),)
-        and ability.choices == (_CHOICE,)
+        and ability.activation_conditions == (() if artifact else (attacked,))
+        and ability.choices == ((_ARTIFACT if artifact else _CHOICE),)
         and thaw_value(ability.target_schema) == thaw_value(program.target_schema)
-        and paid_damage_mana_value_price_is_closed(activated_ability_cost(ability))
+        and paid_damage_mana_value_price_is_closed(activated_ability_cost(ability), artifact=artifact)
     )
 
 
@@ -137,13 +150,13 @@ class PaidDamageManaValueFact:
 
     def __post_init__(self):
         if (
-            type(self.schema_version) is not int or self.schema_version != 1
+            type(self.schema_version) is not int or self.schema_version not in (1, 2)
             or any(type(value) is not str or not value for value in (
                 self.semantic_key, self.source_logical_object_id, self.paid_object_id, self.paid_ref,
             ))
             or not isinstance(self.snapshot, PaidSacrificeManaValueSnapshot)
             or not self.snapshot.logical_object_id.startswith(self.paid_object_id + "@")
-            or self.snapshot.logical_object_id == self.source_logical_object_id
+            or self.schema_version == 1 and self.snapshot.logical_object_id == self.source_logical_object_id
         ):
             raise ValueError("Paid mana-value damage requires the exact source and sacrificed incarnation")
 
@@ -173,12 +186,13 @@ def capture_paid_damage_mana_value(host, proposal, source, ability, response, pr
     refs = response.get("cost_cards", response.get("cost_objects", ()))
     if (
         not isinstance(refs, (list, tuple)) or len(refs) != 1 or type(refs[0]) is not str
-        or refs[0] not in activation_choice_candidates(host, proposal.seat, source, _CHOICE, ability=ability)
+        or refs[0] not in activation_choice_candidates(host, proposal.seat, source, ability.choices[0], ability=ability)
     ):
-        raise ValueError("Sacrifice exactly one other legal artifact or creature you control")
+        raise ValueError("Sacrifice exactly one legal permanent you control")
     card = host._resolve_object(proposal.seat, refs[0], zones={"battlefield"})
     snapshot = PaidSacrificeManaValueSnapshot(card.logical_object_id, public_mana_value(host._effective_card_data(card)))
-    fact = PaidDamageManaValueFact(program.key, source.logical_object_id, card.object_id, card.ref, snapshot)
+    fact = PaidDamageManaValueFact(program.key, source.logical_object_id, card.object_id, card.ref, snapshot,
+                                   schema_version=1 if ability.boast else 2)
     return PAID_DAMAGE_MANA_VALUE_CONTEXT, fact.to_dict()
 
 
@@ -189,10 +203,11 @@ def validate_paid_damage_mana_value_payment(paid_objects, context):
             raise GameRuleError("Paid mana-value damage did not commit its captured sacrifice")
 
 
-def resolve_paid_damage_mana_value(item) -> int:
+def resolve_paid_damage_mana_value(item, offset) -> int:
     fact = PaidDamageManaValueFact.from_dict(item.context.get(PAID_DAMAGE_MANA_VALUE_CONTEXT))
     if (
-        item.kind != "activated_ability" or item.semantic_key != fact.semantic_key
+        (2 if fact.schema_version == 1 else 0) != offset
+        or item.kind != "activated_ability" or item.semantic_key != fact.semantic_key
         or item.context.get("source_logical_object_id") != fact.source_logical_object_id
         or item.context.get("cost_objects") != [fact.paid_ref]
     ):

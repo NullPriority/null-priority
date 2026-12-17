@@ -281,6 +281,10 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
             raise GameRuleError("Creature-power excess damage requires the originating two-target spell")
         if ALLOCATED_DAMAGE_RIDERS_FIELD in effect:
             raise GameRuleError("Committed damage riders require the original allocated spell")
+        from .rules import controlled_creature_damage
+
+        if controlled_creature_damage.FIELD in effect:
+            raise GameRuleError("Controlled creature damage requires the original targeted spell")
         if SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD in effect:
             raise GameRuleError("Equal announced-X damage requires the original announced spell targets")
         if (effect["op"] == ATTACK_RESTRICTION_OPERATION
@@ -299,7 +303,8 @@ def arbiter_resolution_effects(raw: Any) -> list[dict[str, Any]]:
             raise GameRuleError("Recruit requires its registered self-entry occurrence")
         if effect["op"] == PRIVATE_NUMBER_OPERATION:
             raise GameRuleError("Secret numbers require an exact registered spell instruction")
-        if effect["op"] == ANNOUNCED_REVEAL_OPERATION:
+        from .rules.cast_x_nonland import OPERATION as CAST_X_NONLAND
+        if effect["op"] in (ANNOUNCED_REVEAL_OPERATION, CAST_X_NONLAND):
             raise GameRuleError("An announced permanent reveal requires its exact registered stack instruction")
         if ARTIFACT_MANA_TAP_CONTROL in effect:
             raise GameRuleError("Mana-tap artifact control requires a bound card program")

@@ -64,7 +64,13 @@ fn own_combat_free_cast_item(
             .eq(format!("{}|battlefield", incarnation.extract::<String>()?))?)
 }
 
+#[pyfunction]
+fn combat_commander_result(text: &str) -> bool {
+    rules::commander_result(text)
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(combat_commander_result, module)?)?;
     module.add_function(wrap_pyfunction!(own_combat_free_cast_result, module)?)?;
     module.add_function(wrap_pyfunction!(own_combat_free_cast_version, module)?)?;
     module.add_function(wrap_pyfunction!(own_combat_free_cast_program, module)?)?;

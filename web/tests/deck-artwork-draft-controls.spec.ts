@@ -56,7 +56,7 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
           selected_revision: revisionId, publication: { deck_public: false, shared_revision: null },
         } });
       case bulkPath:
-        expect(request.postDataJSON()).toEqual({ deck_revision: deckId });
+        expect(request.postDataJSON()).toEqual({ deck_revision: deckId, candidates: drafts.map(draft => draft.id) });
         candidates = [];
         return route.fulfill({ json: { discarded: drafts.map(draft => draft.id) } });
       case selectedImage:
@@ -88,7 +88,7 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   await workspace.getByRole("searchbox", { name: "Find a card" }).fill(fixtureName);
   await workspace.getByRole("button", { name: "Add " + fixtureName + " to Mainboard", exact: true }).click();
   const artwork = workspace.getByRole("button", { name: "Artwork for " + fixtureName, exact: true });
-  const artworkLink = workspace.locator("header").getByRole("link", { name: "Alternate artwork", exact: true });
+  const artworkLink = workspace.locator("header").getByRole("link", { name: "Artwork", exact: true });
   const save = workspace.getByRole("button", { name: "Save draft", exact: true });
   await expect(workspace.getByRole("list", { name: "Deck entries" })).toContainText(fixtureName);
   await expect(artwork).toHaveCount(0);
@@ -101,6 +101,13 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   await expect(page).toHaveURL(new RegExp("/decks/" + deckId + "$"));
   await expect(artwork).toBeVisible();
   await expect(artworkLink).toHaveAttribute("href", savedUrl.slice(1) + "/artwork");
+  // Warm the saved face before switching. Opening Design cards should reuse
+  // the same metadata and private preview, even when the size differs.
+  await expect.poll(() => mediaReads.length).toBeGreaterThan(0);
+  const warmed = { reads: artworkReads, images: mediaReads.length };
+  await artworkLink.click();
+  await expect(page.getByTestId("deck-artwork").locator(".workbench-card-image img").first()).toBeVisible();
+  expect({ reads: artworkReads, images: mediaReads.length }).toEqual(warmed);
 
   await page.goto("/");
   await page.reload();
@@ -135,7 +142,7 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
 
   candidates = drafts;
   await page.reload();
-  const discardAll = panel.getByRole("button", { name: "Discard all drafts", exact: true });
+  const discardAll = panel.getByRole("button", { name: "Discard all", exact: true });
   await expect(discardAll).toBeEnabled();
   page.once("dialog", dialog => dialog.dismiss());
   await discardAll.click();
@@ -143,15 +150,15 @@ test("@browser-lifecycle draft artwork controls require a save and open the exac
   page.once("dialog", dialog => dialog.accept());
   await discardAll.click();
   await expect(panel.getByRole("status").filter({ hasText: "Discarded 2 drafts." })).toBeVisible();
-  await expect(discardAll).toBeDisabled();
+  await expect(discardAll).toHaveCount(0);
   await expect(panel.getByTestId("artwork-card-face")).toContainText("Fixture copper crest");
 
-  await panel.getByRole("button", { name: "← Return to Fixture deck", exact: true }).click();
+  await panel.getByRole("link", { name: "Fixture deck", exact: true }).click();
   await expect(artwork).toBeFocused();
   await expect(panel).toHaveCount(0);
   await workspace.getByLabel("Quantity", { exact: true }).fill("2");
   await expect(artwork).toHaveCount(0);
   await expect(artworkLink).toBeVisible();
-  await expect(workspace.getByRole("checkbox", { name: /Carry selected artwork when saving/ })).not.toBeChecked();
+  await expect(workspace.getByRole("checkbox", { name: /Carry selected artwork when saving/ })).toBeChecked();
   expect(writeRequests).toEqual(["POST /api/v1/me/decks/draft", "POST " + bulkPath]);
 });

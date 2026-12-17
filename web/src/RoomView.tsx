@@ -1,12 +1,16 @@
+import { BugReport } from "./BugReport";
+import { ExistingDeckImport } from "./DeckWorkspaceImport";
+import type { DeckImportPreview } from "./api";
+import { ServiceNotices } from "./ServiceNotices";
 import { interfaceSound } from "./tabletop/audio/interfaceSound";
-import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { inviteLink } from "./lobbyRoutes";
 import { warmLobbyPrints } from "./MatchArtwork";
 import { api, ApiError, type EditableDeckEntry, type DeckCardSummary, type FollowedDeck, type Guest, type LegalityConfirmationRequired, type Room, type SavedDeck, type StartingPlayer } from "./api";
 import { defaultFigure, roster } from "./tabletop/motion/figureCatalog";
-import { worldFor, worldSetting } from "./tabletop/scene/worlds";
-import { warmScore } from "./tabletop/audio/scorePreload";
-import { dressRoom, readLook, rememberSource, sourceDeck } from "./tabletop/deckAppearance";
+import { worldFor, worldSetting, worldIds, worlds } from "./tabletop/scene/worlds";
+import { useTableArrival } from "./tabletop/useTableArrival";
+import { dressRoom, resolveLook, rememberSource, sourceDeck } from "./tabletop/deckAppearance";
 import { DeckAppearance } from "./tabletop/DeckStyleStudio";
 import type { DeckEditorPayload, RoomRuleZero as RuleZeroChecklist } from "./api";
 import { DeckEditor, deckEditorText } from "./DeckEditor";
@@ -19,7 +23,7 @@ import { CodexSeatForm } from "./CodexSeatForm";
 import { CodexSpeedControls } from "./CodexSpeedControls";
 import { RoomPlayerInvites } from "./RoomSocialViews";
 import { RoomRules } from "./RoomRuleZero";
-import { savedDeckOptionLabel } from "./deckOptionLabel";
+import { collectionOf, RoomDeckPicker } from "./RoomDeckPicker";
 import "./room-deck-picker.css";
 import nullMark from "../../docs/design/tabletop-ui-v2/null-mark.svg";
 
@@ -34,8 +38,6 @@ function readable(value: JsonValue | undefined, fallback = "Unknown"): string {
 export function inviteStorageKey(roomId: string): string {
   return `commander-invite:${roomId}`;
 }
-
-const FOLLOWED_DECK_PREFIX = "followed:";
 
 export function RoomView({
   guest,
@@ -91,16 +93,20 @@ export function RoomView({
   const [pasteOpen, setPasteOpen] = useState(false);
   const [savedDecks, setSavedDecks] = useState<SavedDeck[]>([]);
   const [followedDecks, setFollowedDecks] = useState<FollowedDeck[]>([]);
+  const [likedDecks, setLikedDecks] = useState<FollowedDeck[]>([]);
+  const [libraryLoading, setLibraryLoading] = useState({ saved: true, followed: true, liked: true });
   const [, refreshPortrait] = useState(0);
   const [savedDeckId, setSavedDeckId] = useState(() => {
-    if (initialSavedDeck?.followed) return FOLLOWED_DECK_PREFIX + initialSavedDeck.id;
-    return initialSavedDeck?.id ?? (initialDeck?.followed ? "" : initialDeck?.deck_id) ?? "";
+    if (initialSavedDeck?.liked) return "liked:" + initialSavedDeck.id;
+    if (initialSavedDeck?.followed) return "followed:" + initialSavedDeck.id;
+    return initialSavedDeck?.id ?? (initialDeck?.followed || initialDeck?.liked ? "" : initialDeck?.deck_id) ?? "";
   });
-  const followedDeckId = savedDeckId.startsWith(FOLLOWED_DECK_PREFIX)
-    ? savedDeckId.slice(FOLLOWED_DECK_PREFIX.length) : undefined;
-  const hasFollowedDecks = followedDecks.some((follow) => follow.deck !== null);
+  const collection = collectionOf(savedDeckId);
+  const sharedDeck = collection !== "saved";
   const automaticSubmission = useRef<Promise<void> | null>(null);
+  const pickedInRoom = useRef(false);
   const [messageText, setMessage] = useState("");
+  const [repeatImport, setRepeatImport] = useState<{ preview: DeckImportPreview; edit: boolean }>();
   const [savedDeckProblem, setSavedDeckProblem] = useState("");
   const [messageKind, setMessageKind] = useState<"success" | "warning" | "error">("success");
   const [roomBusy, setBusy] = useState(false);
@@ -109,7 +115,10 @@ export function RoomView({
   const deckSubmission = useRef(false);
   const busy = roomBusy;
   const deckBusy = roomBusy || checkingDeck;
-  const startBusy = deckBusy || codexSetupBusy;
+  const [reconnecting, setReconnecting] = useState(false);
+  const startHold = room.restarting ? "Server update in progress. Your lobby is saved. Start will return automatically."
+    : reconnecting ? "Reconnecting to the server. Start will return when the lobby reconnects." : "";
+  const startBusy = deckBusy || codexSetupBusy || Boolean(startHold);
   const [legalityReview, setLegalityReview] = useState<LegalityConfirmationRequired | null>(null);
   const [nextPlayerCount, setNextPlayerCount] = useState<2 | 4>(initial.seat_count);
   const [firstPlayer, setFirstPlayer] = useState<StartingPlayer>("random");
@@ -118,7 +127,7 @@ export function RoomView({
   const mine = room.seats.find((seat) => seat.mine);
   useEffect(() => {
     if (meridian && mine?.ready && !room.game_id && !room.spectator) return warmLobbyPrints(room.room_id);
-  }, [meridian, room.room_id, room.game_id, room.spectator, mine?.ready, mine?.seat]);
+  }, [meridian, room.room_id, room.game_id, room.spectator, mine?.ready, mine?.deck?.deck_id, mine?.seat]);
   const owner = room.owner_guest_id === guest.guest_id;
   const occupiedSeats = room.seats.filter((seat) => seat.codex || seat.guest_id !== null);
   const hasOpenSeat = occupiedSeats.length < room.seat_count || occupiedSeats.some(seat => seat.codex_replaceable);
@@ -145,11 +154,12 @@ export function RoomView({
   }, [meridian, room.room_id, room.game_id, occupiedSeats.length, readyCount]);
   const allReady = readyCount === requiredDeckCount;
   const allDecksSubmitted = enoughPlayers && occupiedSeats.every((seat) => seat.deck !== null);
-  const reviewingDraft = !mine?.ready && Boolean(mine?.deck?.preflight?.data_integrity_issue);
+  const reviewingDraft = !mine?.ready && Boolean(mine?.deck?.preflight);
   const startingSeat = occupiedSeats.some((seat) => seat.seat === firstPlayer) ? firstPlayer : "random";
   const startingLife = startingLifeInput === "" ? undefined : Number(startingLifeInput);
   const invalidStartingLife = startingLife !== undefined && (!Number.isSafeInteger(startingLife) || startingLife < 1);
   const showDeckPicker = !room.spectator && !mine?.ready;
+  const submittedShared = mine?.deck?.followed || mine?.deck?.liked;
   const hasLink = Boolean(sourceUrl.trim());
   const deckName = name.trim() || (!visualEditor && (hasLink || savedDeckId) ? DEFAULT_DECK_NAME : "");
   const canSubmitDeck = Boolean(deckName) && (visualEditor ? Boolean(editor?.entries.length)
@@ -161,55 +171,74 @@ export function RoomView({
 
   useEffect(() => {
     if (room.spectator) return;
-    let stopped = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     if (initialSavedDeck?.submit && !automaticSubmission.current) {
       automaticSubmission.current = submitDeck(undefined, initialSavedDeck);
     }
 
-    async function loadSavedDecks() {
-      // Submit the exact revision selected in the workspace before refreshing
-      // the library. A slow list request must not race the room's first PUT.
+    async function loadLibrary() {
+      // A direct start uses the exact chosen revision before refreshing any list.
       if (automaticSubmission.current) await automaticSubmission.current;
-      if (stopped) return;
-      const [owned, followed] = await Promise.allSettled([api.savedDecks(), api.followedDecks()]);
-      if (stopped) return;
-      const decks = owned.status === "fulfilled" ? owned.value.decks : [];
-      const follows = followed.status === "fulfilled" ? followed.value.decks : [];
-      setSavedDecks(decks);
-      setFollowedDecks(follows);
-      const problems: string[] = [];
-      if (owned.status === "rejected") problems.push("Saved decks could not be loaded. Paste a list or import a public deck link.");
-      if (followed.status === "rejected") problems.push("Followed decks could not be loaded.");
-      if (initialSavedDeck?.followed && !initialSavedDeck.submit) {
-        const current = follows.find((follow) => follow.id === initialSavedDeck.id)?.deck;
-        if (current) setName(current.name);
-        else {
-          setSavedDeckId("");
-          if (followed.status === "fulfilled") problems.push("That followed deck is no longer public.");
-        }
-      } else if (!initialSavedDeck?.submit) {
-        const preferred = decks.find((deck) => deck.id === initialSavedDeck?.id);
-        if (preferred && initialSavedDeck?.edit) void loadDeckForEditing(preferred.id);
-        else if (preferred) setName(preferred.name);
-        else if (!initialSavedDeck && !initialDeck?.followed && initialDeck?.preflight?.data_integrity_issue && !initialSeat?.ready) {
-          void loadDeckForEditing();
-        }
+      if (signal.aborted) return;
+      function report(problem: string) {
+        if (!signal.aborted) setSavedDeckProblem(current => [current, problem].filter(Boolean).join(" "));
       }
-      setSavedDeckProblem(problems.join(" "));
+      function finished(source: keyof typeof libraryLoading) {
+        if (!signal.aborted) setLibraryLoading(current => ({ ...current, [source]: false }));
+      }
+      async function loadShared(source: "followed" | "liked") {
+        try {
+          const { decks } = source === "liked" ? await api.likedDecks(signal) : await api.followedDecks(signal);
+          if (signal.aborted) return;
+          if (source === "liked") setLikedDecks(decks);
+          else setFollowedDecks(decks);
+          if (!pickedInRoom.current && initialSavedDeck?.[source] && !initialSavedDeck.submit) {
+            const current = decks.find(item => item.id === initialSavedDeck.id)?.deck;
+            if (current) setName(current.name);
+            else {
+              setSavedDeckId("");
+              report("That " + source + " deck is no longer public.");
+            }
+          }
+        } catch {
+          report(source === "liked" ? "Liked decks could not be loaded." : "Followed decks could not be loaded.");
+        } finally { finished(source); }
+      }
+      // A slow public collection must not block selection of a local list.
+      void loadShared("followed");
+      void loadShared("liked");
+      try {
+        const { decks } = await api.savedDecks(signal);
+        if (signal.aborted) return;
+        setSavedDecks(decks);
+        if (!pickedInRoom.current && !initialSavedDeck?.submit && !initialSavedDeck?.followed && !initialSavedDeck?.liked) {
+          const preferred = decks.find(deck => deck.id === initialSavedDeck?.id);
+          if (preferred && initialSavedDeck?.edit) void loadDeckForEditing(preferred.id);
+          else if (preferred) setName(preferred.name);
+          else if (!initialSavedDeck && !initialDeck?.followed && !initialDeck?.liked && initialDeck?.preflight && !initialSeat?.ready) {
+            void loadDeckForEditing();
+          }
+        }
+      } catch {
+        report("Saved decks could not be loaded. Paste a list or import a public deck link.");
+      } finally { finished("saved"); }
     }
-    void loadSavedDecks();
-    return () => { stopped = true; };
+    void loadLibrary();
+    return () => controller.abort();
   }, [initialSavedDeck, room.spectator]);
 
-  function chooseSavedDeck(id: string) {
+  function chooseSavedDeck(id: string, selectedName?: string) {
+    pickedInRoom.current = true;
     setEditor(undefined);
     setVisualEditor(false);
-    if (id) setPasteOpen(false);
+    setLegalityReview(null);
+    setPasteOpen(false);
+    setSourceUrl("");
+    setDecklist("");
+    setCommander("");
     setSavedDeckId(id);
-    const selected = id.startsWith(FOLLOWED_DECK_PREFIX)
-      ? followedDecks.find((follow) => FOLLOWED_DECK_PREFIX + follow.id === id)?.deck
-      : savedDecks.find((deck) => deck.id === id);
-    if (selected) setName(selected.name);
+    setName(selectedName ?? DEFAULT_DECK_NAME);
   }
 
   function openDeckEditor(id: string, { deck, card_refs, card_details }: DeckEditorPayload) {
@@ -243,7 +272,12 @@ export function RoomView({
     setBusy(true);
     setMessage("");
     try {
-      const { deck, card_details } = await api.previewDeckImport({ name: deckName, source_url: sourceUrl.trim() });
+      const preview = await api.previewDeckImport({ name: deckName, source_url: sourceUrl.trim() });
+      if (preview.matches?.length) {
+        setRepeatImport({preview, edit:true});
+        return;
+      }
+      const {deck, card_details} = preview;
       setEditor({ entries: deck.entries, refs: {}, details: card_details });
       setName(deck.name);
       setCommander(deck.commanders[0] ?? "");
@@ -289,17 +323,14 @@ export function RoomView({
     let stopped = false;
     let timer = 0;
     let delay = 750;
-    let startupWaiting = false;
+
     async function pollRoom() {
       if (stopped) return;
       let continuePolling = true;
       try {
         const result = await api.room(room.room_id);
         delay = 750;
-        if (startupWaiting) {
-          startupWaiting = false;
-          setMessage("");
-        }
+        if (!stopped) setReconnecting(false);
         if (result.room.status === "closed") {
           continuePolling = false;
           if (!stopped) onLeave();
@@ -314,11 +345,9 @@ export function RoomView({
         if (caught instanceof ApiError && (caught.status === 403 || caught.status === 404)) {
           continuePolling = false;
           if (!stopped) onLeave();
-        } else if (!stopped && caught instanceof ApiError && caught.status === 503) {
-          startupWaiting = true;
-          delay = Math.min(delay * 2, 5000);
-          setMessageKind("warning");
-          setMessage("The server is finishing its card-data startup check. Room updates will resume automatically.");
+        } else if (!stopped && (caught instanceof TypeError || (caught instanceof ApiError && caught.status >= 500))) {
+          setReconnecting(true);
+          delay = Math.min(delay * 2, 3000);
         } else if (!stopped) {
           delay = Math.min(delay * 2, 5000);
           setMessageKind("error");
@@ -413,20 +442,26 @@ export function RoomView({
     deckSubmission.current = true;
     setCheckingDeck(true);
     if (!legalityConfirmation) setLegalityReview(null);
-    const submittedFollow = selectedRevision?.followed ? selectedRevision.id : followedDeckId;
-    const savedSource = submittedFollow ? undefined : selectedRevision?.id ?? (savedDeckId || undefined);
-    const imported = !submittedFollow && !savedSource && !(visualEditor && editor?.id);
+    const shared = selectedRevision ? selectedRevision.followed || selectedRevision.liked : sharedDeck;
+    const submittedFollow = selectedRevision ? (selectedRevision.followed ? selectedRevision.id : undefined)
+      : collection === "followed" ? savedDeckId.slice("followed:".length) : undefined;
+    const submittedLike = selectedRevision ? (selectedRevision.liked ? selectedRevision.id : undefined)
+      : collection === "liked" ? savedDeckId.slice("liked:".length) : undefined;
+    const savedSource = shared ? undefined : selectedRevision?.id ?? (savedDeckId || undefined);
+    const imported = !shared && !savedSource && !(visualEditor && editor?.id);
     try {
       const result = await api.deck(
         room.room_id,
         selectedRevision?.name ?? deckName,
-        commander,
-        visualEditor || savedDeckId || sourceUrl.trim() ? "" : decklist,
-        visualEditor || savedDeckId ? undefined : sourceUrl.trim() || undefined,
+        selectedRevision || savedDeckId ? "" : commander,
+        selectedRevision || visualEditor || savedDeckId || sourceUrl.trim() ? "" : decklist,
+        selectedRevision || visualEditor || savedDeckId ? undefined : sourceUrl.trim() || undefined,
         legalityConfirmation,
         savedSource,
-        visualEditor && editor ? { entries: editor.entries, edited_deck_id: editor.id } : undefined,
+        !selectedRevision && visualEditor && editor ? { entries: editor.entries, edited_deck_id: editor.id } : undefined,
         submittedFollow,
+        imported && !visualEditor,
+        submittedLike,
       );
       rememberSource(guest.guest_id, "submitted", result.deck.deck_id, savedSource ?? (visualEditor ? editor?.id : undefined));
       setLegalityReview(null);
@@ -434,7 +469,11 @@ export function RoomView({
         const { deck_id: id, name, commanders } = result.deck;
         setSavedDecks((decks) => [{ id, name, commanders }, ...decks.filter((deck) => deck.id !== id)]);
       }
-      if (result.preflight.data_integrity_issue) {
+      if (result.preflight.programs_ready === false && !result.preflight.data_integrity_issue) {
+        setMessage("Some cards lack verified rules support. See your deck checks for the full list.");
+        setMessageKind("warning");
+        if (!shared) await loadDeckForEditing();
+      } else if (result.preflight.data_integrity_issue) {
         setMessage(imported ? "Draft saved. Review the card data before starting a game with this deck."
           : "Review the card data before starting a game with this deck.");
         setMessageKind("warning");
@@ -446,6 +485,11 @@ export function RoomView({
       setRoom((await api.room(room.room_id)).room);
     } catch (caught) {
       const detail = caught instanceof ApiError ? caught.detail : null;
+      if (detail && typeof detail === "object" && "code" in detail && detail.code === "existing_deck_import"
+          && "matches" in detail && Array.isArray(detail.matches) && detail.matches.length && "deck" in detail) {
+        setRepeatImport({preview: {card_details:{}, deck:detail.deck, matches:detail.matches} as DeckImportPreview, edit:false});
+        return;
+      }
       if (
         detail
         && typeof detail === "object"
@@ -475,16 +519,14 @@ export function RoomView({
     try {
       const result = await api.clearDeck(room.room_id);
       setRoom(result.room);
-      const previous = mine?.deck;
-      if (result.editor) {
+      if (result.editor && !submittedShared) {
         openDeckEditor(result.editor.source_deck_id, result.editor);
-      } else if (previous?.followed) {
+      } else if (submittedShared) {
         chooseSavedDeck("");
-        setName(DEFAULT_DECK_NAME);
       }
       setLegalityReview(null);
       setMessageKind("success");
-      setMessage(result.editor ? "Edit your current list or choose another deck, then check and use it."
+      setMessage(result.editor && !submittedShared ? "Edit your current list or choose another deck, then check and use it."
         : "Choose a deck to check and use at this table.");
     } catch (caught) {
       setMessageKind("error");
@@ -505,6 +547,7 @@ export function RoomView({
   }
 
   async function start(useReviewedCardData = false) {
+    if (startHold) return;
     setBusy(true);
     try {
       const result = await api.start(room.room_id, {
@@ -546,23 +589,61 @@ export function RoomView({
           }} />
       );
 
-  const localDeck = mine?.deck && !mine.deck.followed ? sourceDeck(guest.guest_id, "submitted", mine.deck.deck_id) : undefined;
-  const look = localDeck ? readLook(guest.guest_id, localDeck) : undefined;
+  const localDeck = mine?.deck && !submittedShared ? sourceDeck(guest.guest_id, "submitted", mine.deck.deck_id) : undefined;
+  const look = mine && !mine.codex && !room.spectator ? resolveLook(guest.guest_id, localDeck) : undefined;
   const localFigure = look?.figure;
-  useEffect(() => {
-    if (!meridian || room.game_id) return;
-    let environment = look?.environment;
-    if (!environment) {
-      try {
-        environment = worldSetting(JSON.parse(localStorage.getItem("np:tabletop:v1:" + guest.guest_id) ?? "null")?.environment);
-      } catch { environment = "random"; }
+  const device = useMemo(() => {
+    try { return JSON.parse(localStorage.getItem("np:tabletop:v1:" + guest.guest_id) ?? "null"); }
+    catch { return null; }
+  }, [guest.guest_id]);
+  const environment = worldSetting(room.table_map ?? look?.environment ?? device?.environment);
+  useTableArrival(Boolean(meridian && !room.game_id && mine?.ready && !room.spectator),
+    import.meta.env.VITE_TABLETOP_SCENE_ENABLED !== "0" && device?.scene !== false,
+    worldFor(room.room_id, environment));
+
+  async function selectTableMap(value: string) {
+    setBusy(true);
+    try {
+      const { table_map } = await api.setTableMap(room.room_id, value || null);
+      setRoom(current => ({ ...current, table_map: table_map ?? undefined }));
+    } catch (caught) {
+      setMessageKind("error");
+      setMessage(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
     }
-    warmScore(worldFor(room.room_id, environment));
-  }, [meridian, guest.guest_id, room.game_id, room.room_id, look?.environment]);
+  }
   const submitted = room.seats.filter(seat => seat.deck);
   const incomplete = submitted.filter(seat => seat.deck?.coverage_complete === false);
   const pending = submitted.filter(seat => seat.deck?.coverage_complete === undefined);
+  const hostActions = <div className="new-room-control">
+    <select
+      aria-label="New room size"
+      data-testid="new-room-size"
+      value={nextPlayerCount}
+      onChange={(event) => setNextPlayerCount(Number(event.target.value) as 2 | 4)}
+    >
+      <option value={4}>3–4 players</option>
+      <option value={2}>1v1 duel</option>
+    </select>
+    <button type="button" className="quiet-button" data-testid="new-room" disabled={busy} onClick={makeNewRoom}>New room</button>
+    {canCloseLobby && <button type="button" className="quiet-button" data-testid="close-room"
+      disabled={busy} onClick={leaveRoom}>Close room</button>}
+  </div>;
   const seating = <>
+    {meridian && room.status === "open" && <div className="room-ready-summary">
+      {owner ? <label>Table map
+        <select aria-label="Table map" disabled={busy} value={room.table_map ?? ""}
+          onChange={event => void selectTableMap(event.currentTarget.value)}>
+          <option value="">Player preferences</option>
+          {worldIds.map(id => <option key={id} value={id}>{worlds[id].name}</option>)}
+          <option value="quiet">Quiet felt</option>
+        </select>
+      </label> : room.table_map && <span>Table map · {environment === "quiet" || environment === "random"
+        ? "Quiet felt" : worlds[environment].name}</span>}
+      <strong>{readyCount} ready</strong>
+      <span>{occupiedSeats.length} of {room.seat_count} seats filled</span>
+    </div>}
     {owner && room.status === "open" && submitted.length > 0 &&
       <div className="room-coverage" role="status">
         <strong>{submitted.length - incomplete.length - pending.length} of {submitted.length} submitted decks have full card coverage</strong>
@@ -581,10 +662,12 @@ export function RoomView({
           <div>
             <strong>{seat.display_name ?? (seat.codex ? "Codex" : "Open seat")}</strong>
             {seat.codex && <span className="codex-seat-badge">Codex player</span>}
-            <small>{seat.deck?.name ?? "No deck submitted"}</small>
+            {(!meridian || seat.deck) && <small>{seat.deck?.name ?? "No deck submitted"}</small>}
           </div>
           <span className={`seat-state ${seat.ready ? "ready" : "waiting"}`}><i aria-hidden="true" />
-            {seat.ready ? "Deck submitted" : seat.deck ? "Deck needs review" : seat.guest_id || seat.codex ? "Choosing a deck" : "Open"}
+            {seat.ready ? "Deck submitted" : seat.deck ? seat.mine && seat.deck.preflight?.programs_ready === false
+              ? seat.deck.preflight.data_integrity_issue ? "Card data changed" : "Unsupported cards"
+              : "Deck needs review" : seat.guest_id || seat.codex ? "Choosing a deck" : "Open"}
           </span>
           {owner && (seat.guest_id || seat.codex) && !seat.mine && (
             <button type="button" className="seat-remove" data-testid={`remove-seat-${seat.seat}`} disabled={busy} onClick={() => void removeSeat(seat.seat, seat.removal_token)}>Remove</button>
@@ -598,6 +681,17 @@ export function RoomView({
 
   return (
     <main className="page-shell room-shell" data-meridian-lobby={meridian || undefined}>
+      {repeatImport && <ExistingDeckImport incoming={repeatImport.preview} guestId={guest.guest_id} match
+        onCancel={() => setRepeatImport(undefined)}
+        onMatched={({summary}, prior) => {
+          setRepeatImport(undefined);
+          setSavedDecks(decks => [summary, ...decks.filter(item => item.id !== summary.id && item.id !== prior)]);
+          chooseSavedDeck(summary.id);
+          setSourceUrl("");
+          setName(summary.name);
+          if (repeatImport.edit) void loadDeckForEditing(summary.id);
+          else void submitDeck(undefined, { id:summary.id, name:summary.name });
+        }} />}
       <header className="room-header">
         <div>
           <div className="eyebrow">{room.seat_count === 2 ? "COMMANDER DUEL" : "COMMANDER MULTIPLAYER"}</div>
@@ -621,9 +715,9 @@ export function RoomView({
             <div className="invite-chip">
               <div><span>Invite code</span><strong data-testid="room-invite">{currentInvite}</strong></div>
               <div className="invite-actions">
+                <button type="button" className={meridian ? "room-copy-link" : "quiet-button"} onClick={() => void copyInvite(true)}>Copy invite link</button>
                 <button type="button" className="icon-button" aria-label="Copy invite code" onClick={() => void copyInvite()}>Copy</button>
-                <button type="button" className="quiet-button" onClick={() => void copyInvite(true)}>Copy invite link</button>
-                <button type="button" className="quiet-button" data-testid="replace-invite" disabled={busy} onClick={replaceInvite}>Replace</button>
+                {!meridian && <button type="button" className="quiet-button" data-testid="replace-invite" disabled={busy} onClick={replaceInvite}>Replace</button>}
               </div>
             </div>
           )}
@@ -631,25 +725,20 @@ export function RoomView({
             <button type="button" data-testid="replace-invite" disabled={busy} onClick={replaceInvite}>Generate new invite</button>
           )}
           {owner ? (
-            <div className="new-room-control">
-              <select
-                aria-label="New room size"
-                data-testid="new-room-size"
-                value={nextPlayerCount}
-                onChange={(event) => setNextPlayerCount(Number(event.target.value) as 2 | 4)}
-              >
-                <option value={4}>3–4 players</option>
-                <option value={2}>1v1 duel</option>
-              </select>
-              <button type="button" className="quiet-button" data-testid="new-room" disabled={busy} onClick={makeNewRoom}>New room</button>
-              {canCloseLobby && <button type="button" className="quiet-button" data-testid="close-room"
-                disabled={busy} onClick={leaveRoom}>Close room</button>}
-            </div>
+            meridian ? <details className="room-management">
+              <summary>Manage table</summary>
+              <div className="room-management-body">
+                {currentInvite && <button type="button" className="secondary-button" data-testid="replace-invite"
+                  disabled={busy} onClick={replaceInvite}>Replace invite code</button>}
+                {hostActions}
+              </div>
+            </details> : hostActions
           ) : (
             <button type="button" className="quiet-button" data-testid="leave-room" disabled={busy} onClick={leaveRoom}>Leave room</button>
           )}
           {meridian && invitePlayers}
           {meridian && codexSetup}
+          <BugReport roomId={room.room_id} host={owner} />
         </div>
       </header>
       {meridian ? <div className="meridian-room-seating">{seating}</div> : seating}
@@ -692,8 +781,8 @@ export function RoomView({
             <DeckReadiness deck={mine.deck} />
           </div>
           <div className="deck-ready-actions">
-            {meridian && !mine.deck.followed && <DeckAppearance guest={guest.guest_id} deck={localDeck!} onSaved={() => refreshPortrait(n => n + 1)} name={mine.deck.name} />}
-            {mine.ready || mine.deck.followed ? <button type="button" className="quiet-button" data-testid="unready-deck" disabled={busy} onClick={unready}>Change deck</button>
+            {meridian && !submittedShared && <DeckAppearance guest={guest.guest_id} deck={localDeck!} onSaved={() => refreshPortrait(n => n + 1)} name={mine.deck.name} />}
+            {mine.ready || submittedShared ? <button type="button" className="quiet-button" data-testid="unready-deck" disabled={busy} onClick={unready}>Change deck</button>
               : <button type="button" className="quiet-button" disabled={busy} onClick={() => void loadDeckForEditing()}>Edit saved draft</button>}
           </div>
         </section>
@@ -703,27 +792,21 @@ export function RoomView({
           <div>
             <div className="eyebrow">SEAT {mine?.seat}</div>
             <h2 id="room-deck-heading">Validate your deck</h2>
-            <p>Choose a saved deck, import a public deck link, or paste a list.</p>
+            <p>Choose from your library, import a public deck link, or paste a list.</p>
           </div>
           <form id={ROOM_DECK_FORM} onSubmit={upload} className="deck-form">
-            <label className="wide">Select saved deck
-              <select value={savedDeckId} disabled={deckBusy || (!savedDecks.length && !hasFollowedDecks)}
-                onChange={(event) => chooseSavedDeck(event.target.value)}>
-                <option value="">{savedDecks.length || hasFollowedDecks ? "Choose a saved deck" : "No saved decks"}</option>
-                {savedDecks.map((deck) => <option key={deck.id} value={deck.id}>{meridian ? savedDeckOptionLabel(deck) : deck.name}</option>)}
-                {hasFollowedDecks && <optgroup label="Followed decks">
-                  {followedDecks.map((follow) => follow.deck && <option key={follow.id} value={FOLLOWED_DECK_PREFIX + follow.id}>
-                    {meridian ? savedDeckOptionLabel(follow.deck) : follow.deck.name}
-                  </option>)}
-                </optgroup>}
-              </select>
-            </label>
-            {followedDeckId ? <p>Followed deck · read-only</p> : savedDeckId ?
+            <RoomDeckPicker saved={savedDecks} followed={followedDecks} liked={likedDecks} selectedId={savedDeckId}
+              meridian={meridian} onChoose={chooseSavedDeck} busy={deckBusy} loading={libraryLoading} />
+            {sharedDeck ? <p className="wide">{collection === "liked" ? "Liked" : "Followed"} deck · read-only</p> : savedDeckId ?
               <button type="button" className="secondary-button" disabled={busy}
                 onClick={() => void loadDeckForEditing(savedDeckId)}>Edit saved list</button> : visualEditor && editor ? <>
               <label className="wide">Deck name<input data-testid="deck-name" value={name} onChange={(event) => setName(event.target.value)} required /></label>
               <DeckEditor key={editor.id ?? "new"} entries={editor.entries} cardRefs={editor.refs} cardDetails={editor.details}
-                onChange={(entries) => setEditor({ ...editor, entries })} />
+                rulesReviewRows={new Set(editor.entries.flatMap((entry, index) =>
+                  ["commander", "mainboard", "companion"].includes(entry.board)
+                    && mine?.deck?.preflight?.problem_card_names?.includes(entry.name) ? [index] : []))}
+                onDiscover={(card) => setEditor(old => old && ({ ...old, details: { ...old.details, [card.name]: card } }))}
+                onChange={(entries) => setEditor(old => old && ({ ...old, entries }))} />
               <button type="button" className="secondary-button" onClick={() => {
                 setDecklist(deckEditorText(editor.entries));
                 setCommander(editor.entries.find((entry) => entry.board === "commander")?.name ?? "");
@@ -787,20 +870,21 @@ export function RoomView({
           </button>
         </section>
       )}
-      <div className="room-action-bar" data-testid="room-action-bar">
-      {showDeckPicker && <div className="room-deck-submit">
-        <button data-testid="submit-deck" form={ROOM_DECK_FORM} disabled={deckBusy || !canSubmitDeck} type="submit">
-          {checkingDeck ? "Checking deck…" : "Check and use this deck"}
-        </button>
+      {showDeckPicker && <div className="room-action-bar" data-testid="room-action-bar">
+        <div className="room-deck-submit">
+          <button data-testid="submit-deck" form={ROOM_DECK_FORM} disabled={deckBusy || !canSubmitDeck} type="submit">
+            {checkingDeck ? "Checking deck…" : "Check and use this deck"}
+          </button>
+        </div>
       </div>}
       {owner && (
         <div className="start-bar">
           <div className="readiness-copy">
             <strong>{readyCount} of {requiredDeckCount} decks ready</strong>
-            <span>{allReady ? "You can start the game."
+            <span role={startHold ? "status" : undefined}>{startHold || (allReady ? "You can start the game."
               : !enoughPlayers ? `At least ${minimumPlayers} players must join.`
-              : allDecksSubmitted ? "A submitted deck needs a card data review."
-              : "Each seated player needs to submit a deck."}</span>
+              : allDecksSubmitted ? room.needs_deck_repair ? "A player needs to replace unsupported cards." : "A submitted deck needs review before play."
+              : "Each seated player needs to submit a deck.")}</span>
           </div>
           <div className="readiness-meter" aria-hidden="true"><span style={{ width: `${readyCount / requiredDeckCount * 100}%` }} /></div>
           <div className="room-start-actions">
@@ -810,7 +894,9 @@ export function RoomView({
                 {occupiedSeats.map((seat) => <option key={seat.seat} value={seat.seat}>Seat {seat.seat} · {seat.display_name}</option>)}
               </select>
             </label>
-            <button data-testid="start-game" disabled={startBusy || invalidStartingLife || !allReady} onClick={() => void start()}>{room.seat_count === 2 ? "Start duel" : "Start game"}</button>
+            <span title={startHold || undefined} tabIndex={startHold ? 0 : undefined} aria-label={startHold || undefined}>
+              <button data-testid="start-game" title={startHold || undefined} disabled={startBusy || invalidStartingLife || !allReady} onClick={() => void start()}>{room.seat_count === 2 ? "Start duel" : "Start game"}</button>
+            </span>
           </div>
           <details className="advanced-start-settings">
             <summary>Advanced settings</summary>
@@ -822,20 +908,20 @@ export function RoomView({
             </label>
             {invalidStartingLife && <small id="starting-life-error" role="alert">Enter a valid whole number greater than zero.</small>}
           </details>
-          {allDecksSubmitted && !allReady && <details className="reviewed-rules-action">
+          {allDecksSubmitted && !allReady && !room.needs_deck_repair && <details className="reviewed-rules-action">
             <summary>Use earlier card data</summary>
             <div>
               <p>Start this match using one retained version of the card data for the whole table. Every submitted deck must pass its checks with that version.</p>
-              <button type="button" className="quiet-button" disabled={busy || invalidStartingLife} onClick={() => void start(true)}>
+              <button type="button" className="quiet-button" title={startHold || undefined} disabled={startBusy || invalidStartingLife} onClick={() => void start(true)}>
                 {busy ? "Checking decks…" : "Start with earlier card data"}
               </button>
             </div>
           </details>}
         </div>
       )}
-      </div>
       {messageText && <div className={`${messageKind}-banner`} role={messageKind === "error" ? "alert" : "status"}>{messageText}</div>}
       {savedDeckProblem && <div className="warning-banner" role="status">{savedDeckProblem}</div>}
+      <ServiceNotices />
     </main>
   );
 }

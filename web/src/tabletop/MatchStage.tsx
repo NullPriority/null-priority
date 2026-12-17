@@ -1,0 +1,36 @@
+import { useLayoutEffect, useRef, type ComponentProps } from "react";
+import MeridianFrame from "./MeridianFrame";
+import MeridianFinale from "./MeridianFinale";
+import type { SceneSeat } from "./scene/boardLayout";
+
+type Props = ComponentProps<typeof MeridianFrame> & { finished: boolean };
+
+// Keep only visible board placements from this connection, never the hand,
+// action packet, or a different spectator / rewind context.
+export default function MatchStage({finished, ...props}: Props) {
+  const prior = useRef<{scope: string; seats: SceneSeat[]} | null>(null);
+  const scope = props.boardMotion?.scope;
+  useLayoutEffect(() => {
+    if (!scope) prior.current = null;
+    else if (!finished && !props.playback) {
+      prior.current = {scope, seats: props.seats.map(seat => ({
+        ...seat, active: false, priority: false, hand: 0, knownHandCount: 0,
+      }))};
+    }
+  }, [finished, props.playback, props.seats, scope]);
+  if (!finished) return <MeridianFrame {...props}/>;
+  const previous = scope && prior.current?.scope === scope ? prior.current.seats : [];
+  const current = new Map(props.seats.map(row => [row.id, row]));
+  const rows = previous.length ? previous.map(row => {
+    const live = current.get(row.id);
+    if (!live) return {...row, life: 0};
+    return {...live, lanes: props.playback ? row.lanes : live.lanes};
+  }) : props.seats;
+  if (props.playback) return <MeridianFrame {...props} seats={rows}/>;
+  if (!rows.some(row => Object.values(row.lanes).some(lane => lane.length))) {
+    return <MeridianFinale world={props.world} motion={!!props.motionEnabled}/>;
+  }
+  return <MeridianFrame {...props} finished seats={rows} hand={null} hasHandEntries={false}
+    handControls={null} controls={null} rail={null} compactStack={undefined} seatObservation={undefined}
+    boardMotion={undefined} out={[]} />;
+}

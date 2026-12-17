@@ -22,7 +22,10 @@ REANIMATION_FOLLOWUP_VERSION = 4
 REANIMATION_EXILE_REPLACEMENT_VERSION = 5
 REANIMATION_SACRIFICE_ONLY_VERSION = 8
 REANIMATION_FINALITY_HASTE_VERSION = 66
+QUALITY_VERSION = 107
+QUALITY_CAPABILITY = "zone.reanimate.returned_creature_quality"
 REANIMATION_FOLLOWUP_VERSIONS = (
+    QUALITY_VERSION,
     REANIMATION_FOLLOWUP_VERSION, REANIMATION_EXILE_REPLACEMENT_VERSION, REANIMATION_SACRIFICE_ONLY_VERSION,
     REANIMATION_FINALITY_HASTE_VERSION,
 )
@@ -139,6 +142,14 @@ def saga_reanimation_target_schema(mana_value):
     }
 
 
+@dataclass(frozen=True, slots=True)
+class ReturnedCreatureQuality:
+    quality: str
+    power_boost = 0
+    haste_duration = "zone_object"
+    exile_on_leave = False
+
+
 def validate_reanimation_followup(effect, *, materialized=False):
     fields = _REANIMATION_FIELDS | ({"target_snapshot"} if materialized else set())
     allowed = fields | (_RUNTIME_FIELDS if materialized else set())
@@ -153,6 +164,13 @@ def validate_reanimation_followup(effect, *, materialized=False):
             raise ValueError("Linked reanimation requires a bound target and controller")
     elif effect["card"] != "$target.0" or effect["controller"] not in ("$controller", "$target.owner.0"):
         raise ValueError("Linked reanimation requires its declared target and controller")
+    if effect["schema_version"] == QUALITY_VERSION:
+        value = effect["followup"]
+        if (effect["tapped"] or not materialized and effect["controller"] != "$controller"
+                or not isinstance(value, Mapping) or set(value) != {"quality"}
+                or value["quality"] not in ("haste", "indestructible_own_turn_scry")):
+            raise ValueError("Expected a closed untapped creature return with a permanent keyword")
+        return ReturnedCreatureQuality(value["quality"])
     if effect["schema_version"] == REANIMATION_FINALITY_HASTE_VERSION:
         if effect["tapped"] or not materialized and effect["controller"] != "$controller":
             raise ValueError("Finality and haste require the original untapped return under the controller")
@@ -298,6 +316,14 @@ def bind_returned_creature_counter_subjects(host, effect):
 
 def reanimation_entry_handler(effect):
     """Select an entry variant with its own subject-binding authority."""
+    if "combat_departure_v1" in effect or "due_combat_departure_v1" in effect:
+        from .combat_departure import apply
+
+        return apply
+    if "paid_shared_type_identity" in effect:
+        from .shared_type_return import apply_paid_return
+
+        return apply_paid_return
     from .opposing_death_delayed_return import reanimation_death_occurrence_owner
     from .ordered_graveyard_reanimation import apply_ordered_graveyard_reanimation, is_ordered_graveyard_reanimation
     from .enchanted_departure_return import apply_enchanted_departure_return, is_enchanted_departure_return
@@ -359,13 +385,13 @@ def apply_saga_finality_haste(host, effect, *, actor, source, followup, reason):
     return entered
 
 
-def _commit_reanimation_entry_modifiers(host, card, source, followup):
+def _commit_reanimation_entry_modifiers(host, card, source, followup, *, keyword="Haste"):
     from ..continuous_effect_state import (
         ContinuousEffectDuration, ContinuousOperation, Layer, ResolutionContinuousComponent,
         commit_continuous_effect, create_resolution_continuous_effect_components,
     )
 
-    components = [ResolutionContinuousComponent(Layer.ABILITY, "6", (ContinuousOperation("add_ability", "Haste"),))]
+    components = [ResolutionContinuousComponent(Layer.ABILITY, "6", (ContinuousOperation("add_ability", keyword),))]
     if followup.power_boost:
         components.append(ResolutionContinuousComponent(Layer.POWER_TOUGHNESS, "7c",
             (ContinuousOperation("modify_power_toughness", (followup.power_boost, 0)),)))
@@ -380,6 +406,22 @@ def _commit_reanimation_entry_modifiers(host, card, source, followup):
 def commit_battlefield_entry_followup(
     host, card, *, previous_zone_counter, actor, source, followup, schedule_without_arrival=False,
 ):
+    if isinstance(followup, ReturnedCreatureQuality):
+        from ..native_rules import native
+
+        keyword, count = native.reanimation_qualities(
+            followup.quality, card is not None and card.zone == "battlefield",
+            card is not None and card.phased_out, previous_zone_counter,
+            card.zone_change_counter if card is not None else previous_zone_counter,
+            host.state.active_player == actor,
+        )
+        if keyword:
+            _commit_reanimation_entry_modifiers(host, card, source, followup, keyword=keyword)
+        from ..replacement.immutable import FrozenMap
+        from .committed_quantity_followups import CommittedQuantityFollowup
+
+        effects = (FrozenMap({"op": "scry", "player": actor, "count": count}),) if count else ()
+        return CommittedQuantityFollowup(effects)
     entered = (card is not None and card.zone == "battlefield"
                and not card.phased_out and card.zone_change_counter == previous_zone_counter + 1)
     if isinstance(followup, ReanimationFinalityHaste):

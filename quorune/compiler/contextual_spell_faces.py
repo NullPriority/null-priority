@@ -44,6 +44,9 @@ def _compile_controlled_combat_monarch_face(*, face_id, face_name, oracle_text, 
 
 def compile_contextual_spell_face(*, record, effect_template, **face_arguments):
     """Lower a complete spell whose instructions depend on a rules context."""
+    from .exile_count_reveal import compile_face
+    if counted := compile_face(**face_arguments):
+        return counted
     return (_compile_controlled_combat_monarch_face(effect_template=effect_template, **face_arguments)
         or compile_amass_then_hexproof_face(**face_arguments)
         or main_phase_combats.compile_main_phase_combat_face(**face_arguments)

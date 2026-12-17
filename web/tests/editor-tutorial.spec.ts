@@ -76,8 +76,8 @@ for (const review of [false, true]) {
     const api = "/api/v1/me/deck-editor/";
     const ask = button("Review deck with Codex");
     if (review) await expect(ask).toBeDisabled();
-    else await expect(page.getByText(/Codex review is unavailable/)).toBeVisible();
-    expect(requests).toEqual([api + "codex"]);
+    else await expect(page.getByRole("heading", { name: "Ask for a second opinion" })).toHaveCount(0);
+    await expect.poll(() => requests).toEqual([api + "codex"]);
     await button("Check legality and card coverage").click();
     await expect(page.getByText("Commander legality passed.")).toBeVisible();
     if (review) {

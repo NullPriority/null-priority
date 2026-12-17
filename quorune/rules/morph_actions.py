@@ -40,7 +40,7 @@ def dispatch_permanent_turn_face_up(host, card, actor):
     if event_has_capability_subscriber(host, TURN_FACE_UP_EVENT, TURN_FACE_UP_ACTOR_CAPABILITY):
         facts[TURN_FACE_UP_ACTOR_FIELD] = actor
     host._dispatch_semantic_event(
-        TURN_FACE_UP_EVENT, facts, sources=host._semantic_event_sources(zones={"battlefield"}),
+        TURN_FACE_UP_EVENT, facts, sources=host._semantic_event_sources(zones={"battlefield", "graveyard"}),
     )
 
 

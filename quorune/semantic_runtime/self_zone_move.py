@@ -120,6 +120,10 @@ class SelfZoneMoveEffectHandler:
         allowed.add(COUNTER_FIELD)
         allowed.add(GRAVEYARD_SELF_RETURN_VERSION)
         allowed.add(GRAVEYARD_SELF_ENTRY_VERSION)
+        if "entry_face" in effect:
+            if GRAVEYARD_SELF_ENTRY_VERSION not in effect or effect["entry_face"] not in ("up", "down"):
+                raise SemanticNodeError("A graveyard return needs a resolved face")
+            allowed.add("entry_face")
         allowed.add('_aura_target_ref')
         from ..rules.graveyard_aura_entry import GRAVEYARD_AURA_ENTRY_FIELD, validate_bound_graveyard_aura_entry
 
@@ -152,6 +156,7 @@ class SelfZoneMoveEffectHandler:
                 tapped=effect["tapped"],
                 source_form=effect["source_form"],
                 replacement_selections=tuple(selections),
+                effect_face_down=effect.get("entry_face") == "down",
                 aura_target_ref=aura_reference,
                 effect_entry_counters=((entry_counter.materialize(actor=context.actor, source=source.stack_ref),)
                                        if entry_counter is not None else ()),

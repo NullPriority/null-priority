@@ -11,6 +11,7 @@ import { enamel, figureDetail, Sculpt, sides, type FigureDetail } from "./sculpt
 import {useIdleVisit} from "../useIdleVisit";
 import { figureDurations, perform, watchTable, type Rig } from "./motion";
 import { advanceCue, beginCue, type FigureCue } from "./poseTransition";
+import { buildCameo, playCameo } from "./cameos";
 import { heads } from "./heads";
 
 type Props = {
@@ -44,7 +45,7 @@ function cropSleeves(material:Material,root:Group,hem:number) {
   };
 }
 
-export function sculptFigure(id:Figure,detail: FigureDetail = "studio"){
+export function sculptFigure(id:Figure,detail: FigureDetail = "studio",table=false){
   const root=new Group();
   root.name="figure-"+id;
   const torso=new Sculpt(root,enamel(),detail).branch("anatomy-torso",[0,-.62,0]);
@@ -77,6 +78,7 @@ export function sculptFigure(id:Figure,detail: FigureDetail = "studio"){
       case "ear":rig.ears.push(node);break;
       case "fringe":rig.fringe.push(node);break;
       case "wing":rig.wings.push(node);break;
+      case "sun-ray":case "sun-ring":case "sun-eye":
       case "heartstone":case "astrolabe":case "moonstone":case "satellite":
         node.userData.side=Math.sign(node.position.x);rig.stones.push(node);break;
       case "brow":rig.brows.push(node);break;
@@ -84,6 +86,7 @@ export function sculptFigure(id:Figure,detail: FigureDetail = "studio"){
       case "jaw":rig.jaw=node;break;
     }
   });
+  if(table)rig.cameo=buildCameo(root,id,detail);
   perform(rig,"idle",0);
   return {rig,root};
 }
@@ -116,7 +119,8 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
     const timer=setTimeout(()=>setDetail(desired),225);
     return ()=>clearTimeout(timer);
   },[desired,detail]);
-  const {rig,root}=useMemo(()=>sculptFigure(id,detail),[id,detail]);
+  const table=!!observation && observation.scope!=="figure-preview" && !sample;
+  const {rig,root}=useMemo(()=>sculptFigure(id,detail,table),[id,detail,table]);
   const seat=anchor.seat.id;
   const socket=avatarFaceSocket(anchor,size);
   const canvas=useThree(state=>state.gl.domElement);
@@ -207,8 +211,8 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
       invalidate();
     }
   },[sample,rig,invalidate,observation]);
-  const idle=useIdleVisit(seat+"-"+id,allowed&&!preview,
-    id==="golem"||id==="rook"||id==="keeper"?3200:id==="fox"?2400:2770);
+  const idle=useIdleVisit(seat+"-"+id,allowed&&table,
+    id==="orrery"||id==="golem"||id==="rook"||id==="keeper"?3200:id==="fox"?2400:2770);
   useFrame(()=>{
     const cue=clock.current;
     const focus=gaze?.current;
@@ -221,7 +225,8 @@ export function RosterAvatar({model,anchor,size,motion,illuminated,register,obse
     looking.current=Boolean(glance);
     scanning.current=Boolean(survey);
     if(survey){
-      watchTable(rig,survey.t,survey.direction,survey.brief);
+      if(survey.cameo)playCameo(rig,survey.t);
+      else watchTable(rig,survey.t,survey.direction,survey.brief,survey.routine);
       return;
     }
     if(!cue && !glance && flash.current===undefined)return;

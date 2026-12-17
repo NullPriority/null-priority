@@ -191,7 +191,8 @@ class QueryBoundSearchRuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'query-search.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
+        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE,
+                                ROOT/'tests/fixtures/precons-wave1-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Bounded basic search',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
     @classmethod
@@ -307,6 +308,79 @@ class QueryBoundSearchRuntimeTests(unittest.TestCase):
                 self.assertTrue(all(s.state.cards[card.object_id].zone == 'library' for card in choices))
                 self.assertEqual(before_shuffle + 1, s.state.players['A'].stats['shuffle_count'])
                 self.replay_traverse(s, case)
+
+    def more_lands_search(self, ahead):
+        s, spell, _, choices, _, _ = self.world('Oreskos Explorer', 940015 + ahead, lands=1)
+        dual = self.add(s.engine, 'Savannah', zone='library', ref='query-dual')
+        for seat, count in zip('BCD', (4 if ahead else 1, 1, 0)):
+            for i in range(count):
+                self.add(s.engine, 'Forest', seat=seat, ref=f'foreign-{seat}-{i}')
+        schema = self.begin(s, spell)['legal_actions'][0]['choice_schema']
+        self.assertEqual((0, int(ahead)), (schema['minimum'], schema['maximum']))
+        self.assertIn(choices[2].ref, schema['legal_refs'])
+        self.assertIn(dual.ref, schema['legal_refs'])
+        self.assertNotIn(choices[0].ref, schema['legal_refs'])
+        return s, choices[2], dual
+
+    def test_more_lands_plains_reveal_at_resolution(self):
+        s, plains, dual = self.more_lands_search(True)
+        self.assertNotIn(dual.ref, str(s.packet('pilot:B', full=True)))
+        self.reject(s, {'action_id':'choose', 'search_cards':[dual.ref, plains.ref]}, 'A')
+        self.reject(s, {'action_id':'choose', 'search_cards':[dual.ref]}, 'B')
+        before = s.state.players['A'].stats.get('shuffle_count', 0)
+        self.take(s, [dual])
+        self.assertEqual('hand', s.state.cards[dual.object_id].zone)
+        self.assertEqual('library', s.state.cards[plains.object_id].zone)
+        self.assertEqual(before + 1, s.state.players['A'].stats['shuffle_count'])
+        for seat in 'BCD':
+            self.assertIn(dual.ref, str(s.packet('pilot:'+seat, full=True)))
+
+    def test_more_lands_ignore_ties_and_reject_overflow(self):
+        s, plains, _ = self.more_lands_search(False)
+        before = s.state.players['A'].stats.get('shuffle_count', 0)
+        self.reject(s, {'action_id':'choose', 'search_cards':[plains.ref]}, 'A')
+        self.take(s, [])
+        self.assertEqual(before + 1, s.state.players['A'].stats['shuffle_count'])
+
+    def test_more_lands_replay(self):
+        from quorune.zone_transitions import ZoneTransitionOwner
+        s, plains, _ = self.more_lands_search(True)
+        s = self.replay(s, load=True)
+        shuffle = ZoneTransitionOwner.shuffle_library
+        observed = []
+        def fail(owner, *args, **kwargs):
+            shuffle(owner, *args, **kwargs)
+            observed.append(s.state.cards[plains.object_id].zone)
+            raise GameRuleError('Injected post-shuffle error')
+        with patch.object(ZoneTransitionOwner, 'shuffle_library', fail):
+            self.reject(s, {'action_id':'choose', 'search_cards':[plains.ref]}, 'A')
+        self.assertEqual(['hand'], observed)
+        self.take(s, [plains])
+        self.replay(s, load=True)
+
+    def test_more_lands_parity(self):
+        from quorune.native_rules import native
+        seats = [('A', True), ('B', True), ('C', True), ('D', False)]
+        members = list('ABBBCCDD')
+        self.assertEqual(2, native.players_with_more_lands('A', seats, members))
+        self.assertEqual(0, native.opponents_with_fewer_creatures('A', seats, members))
+        with patch.object(native, 'players_with_more_lands', return_value=2):
+            with self.assertRaises(AssertionError):
+                self.more_lands_search(True)
+
+    def test_more_lands_withdrawal(self):
+        text = ('Search your library for up to X Plains cards, where X is the number of players '
+                'who control more lands than you' + HAND)
+        spec = query_bound_library_search_template(text)
+        self.assertIsNone(query_bound_library_search_template(text.replace('more', 'fewer')))
+        with self.assertRaises(ValueError):
+            QueryBoundLibrarySearchSpec.from_effect({**spec.effect(), 'selector':template().effect()['selector']})
+        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked', blockers=['withdrawn'])
+        registry = CapabilityRegistry(raw)
+        registry.mark_evidence_verified(self.registry.evidence_fingerprint)
+        card = self.db.lookup('Oreskos Explorer', fuzzy=False)
+        self.assertNotEqual('exact', compile_oracle_card(card, capability_registry=registry).status)
 
     def test_actual_boundless_search_freezes_count_rejects_overflow_and_preserves_private_replay(self):
         s,spell,own,choices,nonbasic,secret=self.world('Boundless Realms',927810)

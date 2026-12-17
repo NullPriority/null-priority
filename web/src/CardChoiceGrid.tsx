@@ -182,7 +182,7 @@ export function CardChoiceGrid({
     return ()=>query.removeEventListener("change",check);
   },[meridian,search]);
   const panelMode=layoutChoice ?? (options.length>24 || shortScreen ? "list" : "cards");
-  const [wideResults,setWideResults]=useState(false);
+  const [wideResults,setWideResults]=useState(options.length <= 6);
   const [filtersOpen,setFiltersOpen]=useState(false);
   const [peek,setPeek]=useState(false);
   const [jump,setJump]=useState<{ref:string;nonce:number}|null>(null);
@@ -380,7 +380,7 @@ export function CardChoiceGrid({
       else onValue(active?selected.filter(item=>item!==ref):max===1?[ref]:[...selected,ref]);
     }
     return <div role="group" aria-label="Available cards" ref={libraryRoot}
-      className="card-choice card-choice-search np-library" data-library-picker="" data-meridian-card-choices="">
+      className="card-choice card-choice-search np-library" data-library-picker="" data-small-library={options.length <= 6 || undefined} data-meridian-card-choices="">
       <div className="np-library-tools">
         <div className="np-library-query">
           <input type="search" aria-label="Filter cards by name" placeholder="Find a card" value={query}
@@ -461,7 +461,7 @@ export function CardChoiceGrid({
 
   return (
     <fieldset className={`choice-field card-choice${search ? " card-choice-search" : ""}`}
-      data-meridian-card-choices={meridian || undefined}>
+      data-small-selection={options.length <= 4 || undefined} data-meridian-card-choices={meridian || undefined}>
       <legend>{search ? "Available cards" : String(field.label)}</legend>
       {meridian ? <div className="card-choice-view-tools">
         {count}

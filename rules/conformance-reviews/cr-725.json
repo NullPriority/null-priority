@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
-  "family": "CR 725 — The Monarch",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 726 — The Monarch",
   "cases": [
     {
-      "rule_id": "725",
+      "rule_id": "726",
       "rule_text_sha256": "b3bc94d085daedcb0a34a0daa475fad81866ad881727b4cf68437172276a84f2",
       "classification": "definition_only",
       "status": "definition_only",
@@ -16,10 +16,10 @@
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Section heading; every numbered CR 725 record is pinned by the Monarch contract."]
+      "notes": ["Section heading; every numbered CR 726 record is pinned by the Monarch contract."]
     },
     {
-      "rule_id": "725.1",
+      "rule_id": "726.1",
       "rule_text_sha256": "4c73d5beea5ad3ddeb877bbe7990e554a6bc8f2a03bfe4c0a138abc13629af3b",
       "classification": "behavioral",
       "status": "passing",
@@ -33,13 +33,13 @@
       "notes": ["Games begin with no monarch. A generic effect operation designates one active player, and the public projection exposes only the designation rather than hidden card information."]
     },
     {
-      "rule_id": "725.2",
+      "rule_id": "726.2",
       "rule_text_sha256": "ccec486b77ffa5966b8a2510dfec76c8c72977c6997810bc414ba59af19cc801",
       "classification": "behavioral",
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._enter_step", "CommanderEngine._apply_combat_assignments", "CommanderEngine._monarch_trigger", "CommanderEngine._enqueue_semantic_trigger_batch"],
+      "implementation_components": ["CommanderEngine._enter_step", "CommanderEngine._apply_combat_assignments", "CommanderEngine._monarch_trigger", "quorune.trigger_processing.enqueue_trigger_batch"],
       "executable_test_ids": ["tests.test_monarch_rules.MonarchRuleTests.test_monarch_draws_from_inherent_end_step_trigger", "tests.test_monarch_rules.MonarchRuleTests.test_other_players_end_steps_do_not_trigger_the_monarch_draw", "tests.test_monarch_rules.MonarchRuleTests.test_creature_combat_damage_transfers_only_on_trigger_resolution", "tests.test_monarch_rules.MonarchRuleTests.test_nonqualifying_damage_does_not_create_a_transfer_trigger", "tests.test_end_step_rules.EndStepRuleTests.test_permanent_and_delayed_end_step_triggers_both_precede_priority"],
       "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
       "covered_scenarios": ["positive", "negative", "interaction", "multiplayer"],
@@ -47,7 +47,7 @@
       "notes": ["The inherent end-step draw and creature-combat-damage transfer are stack abilities. Transfer occurs on resolution, and inherent, permanent, and delayed triggers use one controller-order/APNAP batch."]
     },
     {
-      "rule_id": "725.3",
+      "rule_id": "726.3",
       "rule_text_sha256": "3fce320473b7c720651d548f3d1c4c934db60f67f0e88f24b61abb313d345511",
       "classification": "behavioral",
       "status": "passing",
@@ -61,7 +61,7 @@
       "notes": ["The authoritative state stores at most one monarch. A new designation replaces the prior one atomically, and a designation cannot remain on a player outside the game."]
     },
     {
-      "rule_id": "725.4",
+      "rule_id": "726.4",
       "rule_text_sha256": "611417aef357aabb6e664cc478df0fefe5dfc2cd7fc00367845eb8e780e881db",
       "classification": "behavioral",
       "status": "passing",
@@ -75,7 +75,7 @@
       "notes": ["A departing nonactive monarch passes the designation to the active player. If the active monarch leaves, the next remaining player in turn order becomes monarch."]
     },
     {
-      "rule_id": "725.5",
+      "rule_id": "726.5",
       "rule_text_sha256": "8abb63801838e0d9ef72797de1fbdf67279ad0e2942e982a7da72a61be683de4",
       "classification": "behavioral",
       "status": "passing",

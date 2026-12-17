@@ -62,6 +62,9 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
             ROOT / "tests/fixtures/per-opponent-attacking-token-cards.json",
             ROOT / "tests/fixtures/additional-draw-step-cards.json",
             ROOT / "tests/fixtures/curse-of-opulence-cards.json",
+            ROOT / "tests/fixtures/precons-wave1-cards.json",
+            ROOT / "tests/fixtures/precons-finish-cards.json",
+            ROOT / "tests/fixtures/precons-wave3-cards.json",
             ROOT / "tests/fixtures/event-creature-controller-result-cards.json",
         ], path)
         cls.db = CardDatabase(path)
@@ -113,6 +116,199 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
             self.assertTrue(ability["sacrifice_source"])
             self.assertFalse(ability.get("tap_source"))
         return tokens
+
+    def test_shallow_graves_mutation_and_withdrawal(self):
+        from quorune.rules.attack_batches import attacker_offer_effects
+        from quorune.rules.token_creation_capability_shapes import fixed_token_creation_node_capabilities
+
+        def dependencies(*mechanics):
+            return fixed_token_creation_node_capabilities(
+                effects=attacker_offer_effects(), target_schema=None, mechanic_ids=set(mechanics))
+
+        self.assertEqual({"token.creation.fixed_definition", "effect.choice.optional_fixed"},
+                         set(dependencies("cr-111-tokens", "fixed-optional-effect-choice")))
+        self.assertFalse(dependencies("cr-111-tokens"))
+        self.assertFalse(dependencies("fixed-optional-effect-choice"))
+        wrapper, = attacker_offer_effects()
+        token, = wrapper["effects"]
+        for change in ({"tapped": False}, {"controller": "$controller"}, {"quantity": True}):
+            program = SimpleNamespace(
+                event=DIRECT_PLAYER_ATTACK_EVENT, active_zone="battlefield",
+                event_condition=direct_player_attack_condition(ATTACHED_PLAYER_ATTACK_VARIANT),
+                effects=({**wrapper, "effects": [{**token, **change}]},),
+                target_schema=None, cost_schema=None, handlers=(), coverage=(), capability_dependencies=(),
+            )
+            with self.assertRaises(ValueError):
+                qualified_attack_batch_runtime_dependencies(program)
+        cap = "effect.choice.optional_fixed"
+        record = self.db.lookup("Curse of Shallow Graves")
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        row = next(row for row in raw["capabilities"] if row["id"] == cap)
+        row.update(status="blocked", blockers=["Withhold optional choice"])
+        withheld = CapabilityRegistry(raw)
+        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
+        denied = compile_oracle_card(record, capability_registry=withheld, capability_profile="commander_review")
+        self.assertNotEqual("exact", denied.status)
+        self.assertTrue(any("status:" + cap + ":blocked" in b for r in denied.material_residuals for b in r.blockers))
+
+    def test_shallow_graves_attack_choice(self):
+        for index, choice in enumerate(("apply", "decline", None)):
+            session = self.session(5083410 + index)
+            curse = self.add(session.engine, "Curse of Shallow Graves", zone="hand")
+            first, second = self.ready_attackers(session, "B", 2)
+            walker = self.add(session.engine, "Jace Beleren", seat="C")
+            walker.counters["loyalty"] = 3
+            self.assert_closed(session, curse)
+            self.prepare(session, mana={"B": 1, "C": 2})
+            self.checkpoint(session)
+            self.cast_for(session, "A", curse, ["C"])
+            self.assertIsNone(self.resolve(session))
+            self.declare(session, "B", [(first, "C" if choice else walker.ref), (second, "C" if choice else "D")])
+            self.assertEqual(int(bool(choice)), self.trigger_count(session, curse))
+            if choice:
+                self.assertEqual(["B"], self.resolve(session).actors)
+                command = {"action_id": "choose", "choice": choice}
+                before = authoritative_state_hash(session.state)
+                self.assertFalse(session.act("pilot:A", command).ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                self.assertTrue(session.act("pilot:B", command).ok)
+            tokens = [c for c in session.state.cards.values() if c.is_token and c.zone == "battlefield"]
+            self.assertEqual(int(choice == "apply"), len(tokens))
+            for token in tokens:
+                self.assertEqual(("B", "B", True), (token.owner, token.controller, token.tapped))
+                data = session.engine._effective_card_data(token)
+                self.assertIn("Zombie", data["type_line"])
+                self.assertEqual(["B"], list(data["colors"]))
+                self.assertEqual([2, 2], [session.engine._numeric_stat(token.object_id, k)
+                                          for k in ("power", "toughness")])
+                self.assertNotIn(token.object_id, session.state.combat.attackers)
+            self.replay(session, load=True)
+
+    def bounty(self, seed):
+        session = self.session(seed)
+        curse = self.add(session.engine, "Curse of Bounty", zone="hand")
+        direct, other = self.ready_attackers(session, "B", 2)
+        bounce = self.add(session.engine, "Unsummon", seat="C", zone="hand")
+        self.add(session.engine, "Island", seat="C", ref="response-island")
+        walker = self.add(session.engine, "Jace Beleren", seat="C")
+        walker.counters["loyalty"] = 3
+        artifact = self.add(session.engine, "Icy Manipulator", seat="A")
+        land = self.add(session.engine, "Plains", seat="A", ref="excluded-land")
+        self.assert_closed(session, curse)
+        self.prepare(session, mana={"G": 1, "C": 1})
+        artifact.tapped = land.tapped = True
+        self.checkpoint(session)
+        self.cast_for(session, "A", curse, ["C"])
+        self.assertIsNone(self.resolve(session))
+        return session, curse, direct, other, artifact, land, bounce, walker
+
+    def test_mandatory_other_attackers_shape(self):
+        from quorune.rules.fixed_resolution_characteristic_shapes import fixed_resolution_characteristic_set_node_capabilities
+        from quorune.rules.other_attacker_power import DIRECT, DIRECT_DEPS, direct
+
+        def required(effect, mechanics=("cr-611-continuous-effects",)):
+            return fixed_resolution_characteristic_set_node_capabilities(
+                effects=(effect,), target_schema=None, mechanic_ids=mechanics)
+
+        self.assertEqual(DIRECT_DEPS, required(direct()))
+        self.assertEqual((), required({**direct(), DIRECT: True}))
+        self.assertEqual((), required(direct(), ()))
+
+    def test_attached_other_attackers_opponent_bonus(self):
+        cap = "continuous.resolution.fixed_characteristics_until_end_of_turn"
+        record = self.db.by_oracle_id("c8decfdf-1421-4649-acde-5215e7f08bb9")
+        exact = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        self.assertIn(cap, {key for face in exact.faces for node in face.nodes for key in node.capability_closure})
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        row = next(row for row in raw["capabilities"] if row["id"] == cap)
+        row.update(status="blocked", blockers=["Withhold the temporary modification"])
+        withheld = CapabilityRegistry(raw)
+        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
+        denied = compile_oracle_card(record, capability_registry=withheld, capability_profile="commander_review")
+        self.assertNotEqual("exact", denied.status)
+        self.assertTrue(any("status:" + cap + ":blocked" in b for r in denied.material_residuals for b in r.blockers))
+        session = self.session(50831201)
+        aura = self.add(session.engine, "Martial Impetus", zone="hand")
+        source, ally, wrong, indirect, bench = self.ready_attackers(session, "B", 5)
+        walker = self.add(session.engine, "Jace Beleren", seat="C")
+        walker.counters["loyalty"] = 3
+        self.assert_closed(session, aura)
+        self.prepare(session, mana={"W": 1, "C": 2})
+        self.checkpoint(session)
+        self.cast_for(session, "A", aura, [source.ref])
+        self.assertIsNone(self.resolve(session))
+        self.declare(session, "B", [(source, "C"), (ally, "D"), (wrong, "A"), (indirect, walker.ref)])
+        self.assertEqual(1, self.trigger_count(session, aura))
+        with patch("_quorune_rules_native.native_contract_attacks_opponent", return_value=True):
+            mutant = self.replay(session, load=True)
+            self.assertIsNone(self.resolve(mutant))
+            self.assertEqual(3, mutant.engine._numeric_stat(wrong.object_id, "power"))
+        self.assertIsNone(self.resolve(session))
+        for stat in ("power", "toughness"):
+            self.assertEqual([3, 3, 2, 2, 2], [session.engine._numeric_stat(card.object_id, stat)
+                                               for card in (source, ally, wrong, indirect, bench)])
+        self.replay(session, load=True)
+
+    def test_curse_untap_nonlands_and_original_opponents(self):
+        session, curse, direct, other, artifact, land, _, _ = self.bounty(50830201)
+        self.declare(session, "B", [(direct, "C"), (other, "C")])
+        self.assertEqual(1, self.trigger_count(session, curse))
+        for card in (direct, other, artifact, land):
+            self.assertTrue(session.state.cards[card.object_id].tapped)
+        from quorune.rules.casting import public_conditions
+
+        with patch.object(public_conditions, "current_creature_attacking_controller", return_value=False):
+            mutant = self.replay(session, load=True)
+            self.assertIsNone(self.resolve(mutant))
+            self.assertTrue(mutant.state.cards[direct.object_id].tapped)
+        self.assertIsNone(self.resolve(session))
+        for card in (direct, other, artifact):
+            self.assertFalse(session.state.cards[card.object_id].tapped)
+        self.assertTrue(session.state.cards[land.object_id].tapped)
+        self.assertEqual({direct.object_id: "C", other.object_id: "C"}, session.state.combat.attackers)
+        self.replay(session, load=True)
+
+    def test_curse_untap_reject_wrong_attack(self):
+        session, curse, direct, other, artifact, _, _, walker = self.bounty(50830202)
+        self.declare(session, "B", [(direct, walker.ref), (other, "D")])
+        self.assertEqual(0, self.trigger_count(session, curse))
+        self.assertTrue(session.state.cards[artifact.object_id].tapped)
+        self.replay(session, load=True)
+
+    def test_curse_untap_replay(self):
+        session, curse, direct, other, artifact, land, bounce, _ = self.bounty(50830203)
+        self.declare(session, "B", [(direct, "C"), (other, "D")])
+        self.assertEqual(1, self.trigger_count(session, curse))
+        self.cast(session, "C", bounce, [direct.ref])
+        self.resolve_top(session)
+        session = self.replay(session, load=True)
+        self.assertEqual({other.object_id: "D"}, session.state.combat.attackers)
+        self.assertIsNone(self.resolve(session))
+        self.assertFalse(session.state.cards[artifact.object_id].tapped)
+        self.assertTrue(session.state.cards[other.object_id].tapped)
+        self.assertTrue(session.state.cards[land.object_id].tapped)
+        self.replay(session, load=True)
+
+    def test_curse_untap_parity(self):
+        from quorune.rules.attacking_opponent_untap import CAPABILITY, DEPENDENCIES
+
+        text = self.db.lookup("Curse of Bounty").oracle_text.splitlines()[-1]
+        self.assertIn(CAPABILITY, direct_player_attack_binding_spec(text).capabilities)
+        for changed in (text.replace("nonland ", ""), text.replace("opponent", "player"),
+                        text.replace("that player", "you"), text + " Draw a card."):
+            self.assertIsNone(direct_player_attack_binding_spec(changed))
+        for capability in (CAPABILITY, "permanent.tap_state.fixed_set"):
+            self.assertIn(capability, DEPENDENCIES)
+            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            row = next(row for row in raw["capabilities"] if row["id"] == capability)
+            row.update(status="blocked", blockers=["Untap authority withheld"])
+            registry = CapabilityRegistry(raw)
+            registry.mark_evidence_verified(self.registry.evidence_fingerprint)
+            result = compile_oracle_card(self.db.lookup("Curse of Bounty"), capability_registry=registry,
+                                         capability_profile="commander_review")
+            self.assertNotEqual("exact", result.status)
+            self.assertIn(capability, str(result.material_residuals))
 
     def test_withdrawing_attacking_opponent_authority_blocks_whole_card(self):
         source = ROOT / "quorune/rules/capability-registry.json"

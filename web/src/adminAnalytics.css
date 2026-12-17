@@ -1,0 +1,52 @@
+.admin-analytics { min-width: 0; }
+.admin-analytics :is(header,.analytics-tools,.analytics-actions,.chart-mode,.trend-reading,.trend-dates) {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .5rem;
+}
+.admin-analytics :is(header,.trend-reading,.trend-dates) { justify-content: space-between; }
+.admin-analytics :is(h2,h3,p) { margin: 0; }
+.admin-analytics p { color: var(--muted); margin: .4rem 0; font-size: .87rem; }
+.analytics-tools { margin: 1.25rem 0 .7rem; gap: 1rem; }
+.admin-analytics .analytics-tools { align-items: flex-end; }
+.analytics-tools label { display: grid; gap: .3rem; max-width: 100%; }
+.analytics-tools select { width: auto; min-width: 0; min-height: 2.75rem; }
+.analytics-tools button { margin-inline-start: auto; }
+.analytics-grid { display: grid; gap: 1rem; margin-top: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 29rem), 1fr)); }
+.admin-analytics .analytics-grid article {
+  min-width: 0;
+  padding: clamp(.9rem, 1.65vw, 1.4rem);
+  background: linear-gradient(145deg, color-mix(in srgb, var(--admin-panel) 94%, #87dfc7), var(--admin-panel));
+}
+.analytics-grid h3 { font-size: 1.12rem; }
+.analytics-grid article:nth-child(2n) .trend-plot { color: #ebc987; }
+.analytics-grid article:nth-child(3n) .trend-plot { color: #a1c1f8; }
+.admin-analytics .analytics-grid article:only-child { grid-column: 1/-1; }
+.admin-analytics :is(.analytics-actions, .chart-mode) button {
+  color: var(--ink); background: transparent; border: 1px solid var(--admin-border);
+  min-width: 2.25rem; min-height: 2.25rem; padding: .3rem .6rem;
+  text-transform: none; font-size: .85rem; letter-spacing: normal;
+}
+.admin-analytics .analytics-actions button { font-size: 1.1rem; }
+.admin-analytics .chart-mode { margin-block: .75rem; }
+.admin-analytics .chart-mode button[aria-pressed=true],
+.admin-analytics :is(.analytics-actions,.chart-mode) button:hover:not(:disabled) {
+  color: var(--accent); border-color: currentColor; background: var(--surface-raised);
+}
+.admin-analytics .trend-reading { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .85rem; }
+.trend-reading strong { display: inline-block; font-size: 1.9rem; color: var(--ink); margin-right: .5rem; }
+.trend-reading output { color: var(--accent); font-weight: 650; }
+.trend-plot { position: relative; height: 10rem; margin: .7rem 0 .25rem 2.6rem; color: #8addc8; }
+.trend-plot span { position: absolute; top: 0; right: calc(100% + .3rem); color: var(--muted); font-size: .77rem; }
+.trend-plot svg, .trend-plot input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; }
+.trend-plot input[type=range] { opacity: 0; cursor: crosshair; }
+.trend-plot:focus-within { outline: 2px solid var(--accent); outline-offset: .25rem; }
+.trend-dates { margin-left: 2.6rem; font-size: .8rem; color: var(--muted); }
+.admin-analytics summary { margin-top: .7rem; font-size: .85rem; color: var(--accent); cursor: pointer; padding: .4rem 0; }
+.trend-list { max-height: 13rem; overflow: auto; }
+.trend-list table { border-collapse: collapse; width: 100%; font-size: .84rem; }
+.trend-list :is(th,td) { text-align: left; padding: .35rem; border-bottom: 1px solid var(--admin-border); }
+.trend-list th[scope=row] { font-weight: normal; }
+@media (max-width: 42rem) {
+  .admin-analytics .analytics-tools { display: grid; grid-template-columns: minmax(0,1fr); }
+  .analytics-tools button { margin: 0; }
+  .admin-analytics :is(.analytics-actions,.chart-mode) button { min-height: 44px; min-width: 44px; }
+}

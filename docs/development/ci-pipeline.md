@@ -484,8 +484,15 @@ database census in the same finalization run:
 ### Cloud-generated artifact bundles
 
 `.github/workflows/generated-artifacts.yml` offloads the same governed writers
-to GitHub-hosted runners. Source-changing pull-request events and every `main`
-push first derive an affected-owner plan from schema-5 input declarations. A
+to GitHub-hosted runners. The PR workflow calls it only after PR / Plan
+succeeds and the package jobs have released their two runner slots. PR calls
+limit foundation concurrency so verification fits those slots. Standalone runs
+retain five concurrent foundation jobs. A failed plan skips all matrices, the Windows rollup and the
+artifact workflow. PR / Certification still runs and fails explicitly before
+checkout, so branch protection cannot interpret a skipped job as approval.
+A failed or skipped PR artifact verification also prevents certification.
+The manual source-checkpoint and main-push triggers remain independent.
+Each generation run derives an affected-owner plan from schema-5 input declarations. A
 pre-corpus quick-gate phase records the affected tests for the ordinary PR
 matrix, and runs runtime/compile validation, the generated manifest plan,
 compiler-identity and semantic-transition sentinels, and bounded owner
@@ -596,6 +603,32 @@ receipts replace duplicate automatic-owner checks in this tail; assembly never
 reruns an owner. A main run then requires the assembled bytes to match the
 commit.
 
+### Shared work in generation and certification
+
+When the compiler census runs, it feeds Commander-legal results to the
+frontier collector before releasing each card. The producer checks counts
+and failures against the Commander reports. The frontier job verifies the
+same-run artifact digest, performs its own canonical checks, and issues its
+own receipt. On a warm corpus cache with no shared output, the frontier
+can still restore its own cache or rebuild from the pinned database.
+The work-selection measurements run alongside reusable pieces. The
+scheduler waits for both, while architecture can proceed independently of
+the measurements.
+
+On high-risk PRs, Plan publishes the Linux native extension that it already
+built. Functional shards compare the manifest digest, build inputs, Python
+ABI, toolchain and binary before running. Incompatible or unavailable
+artifacts trigger an editable build. Integrity failures stop the job.
+Windows and clean-package checks keep independent builds.
+
+The generation workflow builds once in Resolve source. It publishes a
+separate extension because PR Plan checks the merge tree while generation
+checks the submitted head. Generation jobs use the same digest, checkout
+and environment checks before downloading any generated overlays. Both the
+fallback build and reuse path must load the exact extension and CLI from
+outside the checkout under isolated Python. Missing artifacts trigger a
+rebuild. Mismatched digests fail the job.
+
 Generate a source-only checkpoint on its reserved remote ref before
 updating the pull request branch. The generation dispatch binds owner
 planning to the full comparison with the planned PR base.
@@ -616,7 +649,7 @@ The pre-push hook accepts checkpoint mode for one outgoing ref whose name
 and object ID both match the checked-out non-main commit. This leaves the
 pull request head available for protected certification after its outputs
 are installed. The source push requires a clean tracked worktree and runs
-the repository, dependency and compiler sentinels. Commit policies such as
+the tracked-file safety check. CI runs the full pre-corpus gate before generation. Commit policies such as
 module classifications before dispatching generation.
 
 After verifying and committing the bundle, push to the PR branch with
@@ -816,16 +849,12 @@ each missing historical blob separately while the scan runs.
 The default repository validator still performs all generated, architecture,
 documentation, and safety checks.
 
-Both ordinary receipt-based pushes and source checkpoints run one pre-corpus
-quick gate against the branch's main base. The gate runs repository safety,
-UTF-8 text-I/O and test shard ownership checks before compilation and
-the remaining source checks. It also validates test selection references.
-Generated receipts apply after this gate.
-Source checkpoints still require a clean tracked worktree before the sentinels.
-The ordinary push reuses compact dependency closure from a verified finalization
-receipt. The receipt binds that report to the tracked source and generated
-outputs. A source checkpoint or an ordinary push without a usable receipt runs
-the compact dependency audit before any generated writers. Public PR planning
+The local hook verifies the outgoing ref, clean worktree and repository safety.
+Ordinary pushes require a current generated receipt and the architecture source
+readiness check. Missing receipts stop publication without writing local files.
+Use the checkpoint workflow above to refresh them. The workflow runs the full
+pre-corpus gate against the chosen base, then verifies compact fixture closure.
+Public PR planning
 checks compact dependency closure independently. It publishes the exact report
 for the generated-output and Windows compatibility jobs. Both consumers verify
 the same source, owner inputs, and output bytes before using it. Windows still
@@ -851,8 +880,7 @@ This is deliberately a pre-push hook, not a pre-commit generator. Derived
 changes must be reviewed and committed with their authoritative source, while
 database-backed corpus generation is too expensive for every checkpoint
 commit. Maintainers and coding agents run the finalizer before the final commit;
-the hook accepts an exact receipt or falls back to `--write --fail-on-change`
-and rejects publication if any writer still changes the tree. The receipt is
+the hook requires an exact receipt and never invokes a generated writer. The receipt is
 bound to tracked source blobs, every registered output, manifest completeness,
 and the selected database file identity. A commit containing the already
 finalized bytes preserves the receipt; any later relevant edit invalidates it.
@@ -979,7 +1007,7 @@ shard closure checks.
 
 Pull-request planning runs this validation before functional matrices are
 released, and Windows, main-smoke, nightly, quick-gate, local-gate, and
-pre-push paths enforce the same closure. A missing fixture therefore fails at
+generation paths enforce the same closure. A missing fixture therefore fails at
 the dependency boundary instead of surfacing much later as unrelated runtime
 test errors.
 
@@ -987,7 +1015,7 @@ The Ubuntu pull-request matrix, focused Windows compatibility suite, and
 nightly functional suites use the same declared compact fixture closure.
 After installing a verified cloud bundle, pre-push can reuse its
 compact dependency artifact when the source, owner inputs, and installed report
-bytes match. A missing or invalid proof triggers the full closure check.
+bytes match. A missing or invalid proof blocks ordinary publication until a fresh receipt is installed.
 
 During local generated finalization, a later stabilization pass can reuse
 its compact dependency write after checking the source tree, upstream owner
@@ -1295,6 +1323,51 @@ default branch. It can also be dispatched manually. It owns expensive breadth:
 Nightly failures are real regressions or assurance debt. Fix them on a focused
 branch; do not weaken the nightly budget to make a failure disappear.
 
+### Nightly rules coverage
+
+Run `python -m scripts.nightly_rules` at the repository root in the installed
+development environment with `MTG_CARD_DB` set to the prepared test database.
+The independent `rules-analysis` job runs on the schedule and manual dispatch
+above once the workflow is on the default branch. A local branch does not
+activate the schedule. Final certification requires the job to pass.
+
+The denominator is every row of the hash-pinned rule index reconciled with
+the manifest and the parsed raw source, including rules outside Commander.
+Place the exact bytes under `local/rules/` using the manifest's cached filename.
+Without that cache the command requests the manifest URL. For the retired
+August 7, 2026 source only, an HTTP 404 triggers recovery from a
+[commit-pinned archive](https://github.com/nwgarne/mtg-data/blob/1e0065d9cc88d12d8148818e925726b4d52f8512/rules/cr-raw.txt).
+The verifier restores CRLF and requires the original byte length and SHA-256
+before parsing. A corrupt local cache never falls back. Source recovery
+does not change the official-only discovery policy for new releases.
+
+Inventory accounting counts distinct matched records. Direct evidence counts
+reviewed records with successful cited tests before dependency checks. Verified
+coverage additionally requires every dependency to pass. Behavioral and
+structural cases need executable assertions and all declared scenarios.
+Definition-only records require reviewed, executable traceability. Their passes
+never enter the behavioral numerator. Unknown classifications remain global
+gaps. For every record type, unknown citations, skips, failed tests, stale
+pins, duplicate records, open blockers or dependency cycles prevent success.
+
+The separate `commander_review` assessment consumes
+`rules/profile-applicability.json`. Universal and inherited obligations apply
+always. Inherited rows name dependencies. Contextual rows activate when a
+declared capability is reachable. Outside rows require a rationale and never
+activate. Missing entries remain unknown. Independent reviewers must verify
+each entry against the pinned source, the implementation and its dependencies
+before recording the `scope_digest` for that exact entry. A digest detects
+changes and does not authenticate a reviewer. Do not automatically fill
+reviews or runtime inventory pins. Profile roots must also agree with live
+match closure. The report cannot grant game admission.
+
+Only exact 100% verified global coverage with complete profile and capability
+checks succeeds. No rounding, skipped obligations or trend exemptions apply.
+Inspect `local/nightly-rules/summary.md`, `gaps.json` and `counts.json`.
+CI uploads these on failure. Previous counts supply optional deltas only.
+If analysis cannot start, the job publishes an explicit failure artifact.
+
+
 ## Headless browser commands
 
 The public workflow is authoritative, but a focused local reproduction may be
@@ -1451,7 +1524,7 @@ Nightly uses the same manifest order, interleaved Ubuntu then Windows per
 shard, with `max-parallel: 6`. Its other browser, property, mutation, corpus,
 and security jobs can consume nine runners, so the measured peak is 15 and five
 of the public repository's 20 concurrent-job slots remain available. A final
-nightly certification requires all seven upstream job families and every one
+nightly certification requires all eight upstream job families and every one
 of the 26 OS/shard result documents.
 
 The fixed four-worker policy matches the four-vCPU standard public-repository

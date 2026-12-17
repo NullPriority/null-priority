@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 615 — Prevention Effects",
   "cases": [
     {
@@ -81,7 +81,7 @@
       "reviewed": true,
       "implementation_components": [
         "mechanics/contracts/prevention-effects.json",
-        "oracle_ir.OracleIRCompiler"
+        "quorune.oracle_ir.compile_oracle_card"
       ],
       "executable_test_ids": [
         "tests.test_rules_primitives.PreventionEffectTests.test_contract_traces_every_cr_615_rule"
@@ -139,7 +139,8 @@
       "reviewed": true,
       "implementation_components": [
         "damage_prevention.DamagePreventionShield",
-        "effect_runtime.damage_life_and_turns.create_damage_prevention_shield",
+        "quorune.effect_runtime.damage_modifiers._apply_create_damage_prevention_shield",
+        "quorune.damage_prevention_creation.commit_prevention_shield_creation",
         "damage_prevention.expire_end_of_turn_damage_modifiers"
       ],
       "executable_test_ids": [
@@ -169,7 +170,8 @@
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "damage.collect_damage_replacement_effects",
+        "quorune.damage.prepare_damage_batch",
+        "quorune.damage_prevention.collect_damage_modifier_effects",
         "damage_prevention.collect_damage_modifier_effects",
         "damage_prevention.DamageModifierCommitPlan"
       ],
@@ -423,7 +425,8 @@
       "implementation_components": [
         "damage_prevention_creation.PreventionShieldCreationRequest",
         "damage_prevention_creation.plan_prevention_shield_creation",
-        "effect_runtime.damage_modifiers.create_damage_prevention_shield"
+        "quorune.effect_runtime.damage_modifiers._apply_create_damage_prevention_shield",
+        "quorune.damage_prevention_creation.plan_prevention_shield_creation"
       ],
       "executable_test_ids": [
         "tests.test_damage_prevention_creation.DamagePreventionCreationTests.test_one_amount_is_applied_independently_to_each_selected_object",
@@ -528,7 +531,7 @@
         "prevention_triggers.prevention_trigger_stack_item",
         "trigger_targeting.begin_pending_trigger_target_selection",
         "engine.CommanderEngine._dispatch_semantic_event",
-        "engine.CommanderEngine._enqueue_semantic_trigger_batch",
+        "quorune.trigger_processing.enqueue_trigger_batch",
         "compiler.prevention_templates.prevention_trigger_effect_template"
       ],
       "executable_test_ids": [

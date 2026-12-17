@@ -46,6 +46,7 @@ class SurveilChoiceHandler:
         "_looked_objects",
         "_stack_label",
         RECOVERY_FIELD,
+        "surveil_return_version",
     )
     private_data: tuple[str, ...] = (
         "actor library top",
@@ -69,7 +70,11 @@ class SurveilChoiceHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
-        if is_recovery_surveil(effect):
+        if "surveil_return_version" in effect:
+            from ..rules.surveil_reflexive import matches
+            if not matches(effect, context.actor):
+                raise SemanticChoiceError("Invalid reflexive surveil instruction")
+        elif is_recovery_surveil(effect):
             try:
                 validate_recovery_surveil(effect, context.actor)
             except (TypeError, ValueError) as exc:

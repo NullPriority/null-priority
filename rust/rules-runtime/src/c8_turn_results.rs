@@ -245,6 +245,7 @@ fn native_special_mana_restriction(marker: &str, tail: &str) -> Option<&'static 
         "cast face-down spells or to turn creatures face up" => {
             Some("face_down_or_turn_creature_up")
         }
+        "cast colorless spells" => Some("colorless_spell_only"),
         "cast a colorless spell or to activate an ability" => Some("colorless_spell_or_ability"),
         "cast an equipment spell or activate an equip ability" => Some("equipment_spell_or_equip"),
         _ => None,
@@ -300,6 +301,7 @@ fn native_special_mana_allowed(
                 || (kind == "spell" && context.ends_with(";face-down=1;spell-colors="))
         }
         "power_up_only" => kind == "ability" && context.ends_with(";power-up=1"),
+        "colorless_spell_only" => kind == "spell" && context.ends_with(";spell-colors="),
         "colorless_spell_or_ability" => {
             matches!(kind, "ability" | "class_level")
                 || (kind == "spell" && context.ends_with(";spell-colors="))

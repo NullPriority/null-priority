@@ -288,6 +288,10 @@ export type DeckTileData = {
 };
 
 export interface SavedDeck extends DeckTileData {
+  viewer_count?: number;
+  follower_count?: number;
+  like_count?: number;
+  game_changers?: { name: string; quantity: number }[];
   publication?: DeckPublication;
   archived?: boolean;
   draft?: { revision: number; previous_id: string | null };
@@ -304,8 +308,8 @@ export type EditableDeckEntry = {
   name: string; quantity: number; board: DeckBoard; tags: string[]; printing?: DeckPrinting; token_oracle_id?: string;
 };
 
-export type PublicDeckSummary = DeckTileData & { publication_kind?: DeckPublication["kind"] };
-export type DeckDirectoryFilters = { brackets: DeckBracket[]; creators: string[] };
+export type PublicDeckSummary = DeckTileData & { like_count?: number; publication_kind?: DeckPublication["kind"] };
+export type DeckDirectoryFilters = { commanders?: string[]; brackets: DeckBracket[]; creators: string[] };
 export type PublicDeckEntry = Omit<EditableDeckEntry, "tags" | "printing"> & {
   printing?: Pick<DeckPrinting, "scryfall_id" | "set_code" | "collector_number" | "language" | "finish">;
 };
@@ -321,6 +325,9 @@ export type PublicDeckDetailResponse = PublicDeckSnapshot & {
   is_owner: boolean;
   can_follow: boolean;
   following: boolean;
+  liked?: boolean;
+  liked_id?: string;
+  like_count?: number;
   follower_count: number;
   viewer_count?: number;
 } | { deck: null; following: true };
@@ -367,6 +374,8 @@ export type DeckEditorPayload = {
 };
 type SubmittedDeckEditor = DeckEditorPayload & { source_deck_id: string };
 
+export type DeckImportMatch = { id: string; name: string; revision: number | null; provider: "moxfield" | "archidekt" | "tappedout" | null };
+export type DeckImportPreview = { deck: WorkspaceDeck; card_details: Record<string, DeckCardSummary>; matches?: DeckImportMatch[] };
 export type WorkspaceDeckOrigin = { source_url: string | null; format: string | null };
 export type WorkspaceDeckInput = { name: string; entries: EditableDeckEntry[]; previous_id?: string; origin?: WorkspaceDeckOrigin };
 export type ArtworkCarrySelection = { deck_revision: string; artwork_revision: string };
@@ -451,6 +460,8 @@ export interface DeckPreflight {
   trusted_only_ready: boolean;
   card_rules_ready?: boolean;
   data_integrity_issue?: boolean;
+  programs_ready?: boolean;
+  problem_card_names?: string[];
   card_behavior_ready?: boolean;
   format_verification_pending?: boolean;
   affected_cards?: { name: string; reasons: string[] }[];
@@ -493,6 +504,7 @@ export interface Seat {
     name: string;
     deck_list_fingerprint?: string;
     followed?: boolean;
+    liked?: boolean;
     preflight?: DeckPreflight;
     coverage_complete?: boolean;
     format_legality: {
@@ -529,6 +541,7 @@ export type RoomRuleZero = {
 };
 
 export interface Room {
+  table_map?: string;
   room_id: string;
   visibility?: TableVisibility;
   owner_guest_id: string;
@@ -538,6 +551,8 @@ export interface Room {
   seat_count: 2 | 4;
   spectator: boolean;
   seats: Seat[];
+  needs_deck_repair?: boolean;
+  restarting?: boolean;
   rule_zero?: RoomRuleZero;
   spectator_delay_seconds?: number;
   join_requests?: { id: string; display_name: string }[];
@@ -634,6 +649,7 @@ export type RewindProposalState = {
 export type RewindOptions = { enabled: boolean; revision?: number; turn?: number; targets: RewindTarget[] };
 
 export interface GameLifecycle {
+  table_map?: string;
   timeline_id?: string | null;
   rewind?: RewindProposalState;
   practice?: { setup_id: string; name: string; blocked: boolean; lesson?: "duel" | "table" | import("./tutorials/board/positions").Topic };
@@ -788,7 +804,7 @@ export type DeckSubmission = {
 };
 
 export const api = {
-  reportBug: (report: { report_id: string; game_id?: string; title: string; description: string; client_build: string }) =>
+  reportBug: (report: { report_id: string; game_id?: string; room_id?: string; context?: { section: string; view?: string; display: string; viewport: string; observed_at: string }; title: string; description: string; client_build: string }) =>
     request<{ report_id: string; status: "queued" }>("/api/v1/bug-reports", {
       method: "POST", body: JSON.stringify(report),
     }),
@@ -840,6 +856,11 @@ export const api = {
     request<{ following: boolean }>("/api/v1/public/decks/" + encodeURIComponent(deckId) + "/follow", {
       method: following ? "PUT" : "DELETE",
     }),
+  setPublicDeckLike: (deckId: string, liked: boolean) =>
+    request<{ liked: boolean }>("/api/v1/public/decks/" + encodeURIComponent(deckId) + "/like", {
+      method: liked ? "PUT" : "DELETE",
+    }),
+  likedDecks: (signal?: AbortSignal) => request<{ decks: FollowedDeck[] }>("/api/v1/me/deck-likes", { cache: "no-store", signal }),
   followedDecks: (signal?: AbortSignal) => request<{ decks: FollowedDeck[] }>("/api/v1/me/deck-follows", { cache: "no-store", signal }),
   copyPublicDeck: (deckId: string) =>
     request<{ deck: SavedDeck }>("/api/v1/public/decks/" + encodeURIComponent(deckId) + "/copy", { method: "POST" }),
@@ -904,9 +925,7 @@ export const api = {
   generateDeckPrimer: (draft: CodexDeckInput, signal?: AbortSignal) =>
     requestDeckAdvice<GeneratedDeckPrimer>("primer", draft, signal),
   previewDeckImport: (body: { name: string; text?: string; source_url?: string;
-    entries?: EditableDeckEntry[]; origin?: WorkspaceDeckOrigin }) => requestJson<{
-    deck: WorkspaceDeck; card_details: Record<string, DeckCardSummary>;
-  }>("/api/v1/me/deck-editor/import", "POST", body),
+    entries?: EditableDeckEntry[]; origin?: WorkspaceDeckOrigin }) => requestJson<DeckImportPreview>("/api/v1/me/deck-editor/import", "POST", body),
   checkWorkspaceDeck: (draft: WorkspaceDeckInput, signal?: AbortSignal, coverage = false) =>
     request<WorkspaceDeckCheck>("/api/v1/me/deck-editor/check" + (coverage ? "?coverage=true" : ""), {
       method: "POST", body: JSON.stringify(draft), signal,
@@ -1012,6 +1031,8 @@ export const api = {
       + "/codex-seats/" + encodeURIComponent(seat) + "/speed", "PATCH", { ultrafast }),
   rotateInvite: (roomId: string) =>
     requestJson<{ invite_code: string }>(`/api/v1/rooms/${roomId}/invite`, "POST", {}),
+  setTableMap: (roomId: string, table_map: string | null) =>
+    requestJson<{ table_map: string | null }>(`/api/v1/rooms/${roomId}/table-map`, "PUT", { table_map }),
   replaceRoom: (roomId: string, player_count: 2 | 4) =>
     requestJson<{ room: Room; invite_code: string }>(`/api/v1/rooms/${roomId}/replace`, "POST",
   { player_count }),
@@ -1037,6 +1058,8 @@ export const api = {
     saved_deck_id?: string,
     edited?: { entries: EditableDeckEntry[]; edited_deck_id?: string },
     followed_deck_id?: string,
+    reviewImport = false,
+    liked_deck_id?: string,
   ) =>
     requestJson<DeckSubmission>(
       `/api/v1/rooms/${roomId}/deck`, "PUT", {
@@ -1044,9 +1067,11 @@ export const api = {
           commander,
           decklist,
           source_url: source_url || null,
+          ...(reviewImport && (source_url || decklist.trim()) && !legality_confirmation ? { review_import: true } : {}),
           legality_confirmation: legality_confirmation || null,
           saved_deck_id: saved_deck_id || null,
           ...(followed_deck_id ? { followed_deck_id } : {}),
+          ...(liked_deck_id ? { liked_deck_id } : {}),
           ...(edited ?? {}),
         }
     ),

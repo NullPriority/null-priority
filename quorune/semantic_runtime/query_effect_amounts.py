@@ -14,6 +14,7 @@ from ..query_effect_amount_model import (
     ATTACK_SHARED_TYPE_AMOUNT_VERSION,
     SOURCE_SHARED_TYPE_AMOUNT_VERSION,
     ENTRY_SHARED_TYPE_AMOUNT_VERSION,
+    MAX_SHARED_TYPE_AMOUNT_VERSION,
     SOURCE_EQUIPMENT_COUNT_QUANTITY,
 )
 
@@ -97,6 +98,21 @@ def _current_shared_type_count(host, item, spec, controller):
 
 
 def _current_public_amount_count(host, item, spec, controller, stack_ref):
+    from ..rules.opponents_attacked import OpponentsAttacked, opponents_attacked
+    if isinstance(spec.quantity, OpponentsAttacked):
+        if controller != item.controller or item.context.get("event") != "creature.attacks":
+            raise PublicQueryAmountError("Attack history requires an attack trigger and its controller")
+        return opponents_attacked(host.state, controller)
+    if spec.schema_version == MAX_SHARED_TYPE_AMOUNT_VERSION:
+        from ..native_rules import native
+        from ..object_query import query_objects
+        from ..shared_creature_type_model import canonical_creature_types
+
+        if controller != item.controller:
+            raise PublicQueryAmountError("A type maximum requires the ability controller")
+        query = replace(spec.quantity.query, controller=controller)
+        rows = query_objects(host.affected_permanent_object_rows(controller), query)
+        return native.native_shared_creature_maximum([canonical_creature_types(row.subtypes) for row in rows])
     if spec.quantity == SOURCE_EQUIPMENT_COUNT_QUANTITY:
         from ..rules.source_equipment_quantity import resolve_source_equipment_count
 

@@ -42,6 +42,20 @@ export async function projectedState(page: Page) {
   return (await projectedPacket(page)).state;
 }
 
+// Keep WebGL, card motion, pointer picking and the normal camera enabled.
+// Scenery has its own journeys. Incidental random maps can otherwise cost
+// several seconds per pointer event on a software rasterizer.
+export async function useQuietTable(page: Page) {
+  await page.evaluate(async () => {
+    const response = await fetch("/api/v1/me");
+    if (!response.ok) throw new Error("A signed-in player is required to set a table preference");
+    const { guest } = await response.json();
+    const key = "np:tabletop:v1:" + guest.guest_id;
+    const settings = JSON.parse(localStorage.getItem(key) ?? "{}");
+    localStorage.setItem(key, JSON.stringify({ ...settings, environment: "quiet" }));
+  });
+}
+
 export async function startPlaytestPod(
   browser: Browser, decks: readonly PlaytestDeck[], seed: number,
   viewport = { width: 1366, height: 650 },
@@ -83,6 +97,8 @@ export async function startPlaytestPod(
       const current = JSON.parse(localStorage.getItem(key) ?? "{}");
       localStorage.setItem(key, JSON.stringify({ ...current, scene: false }));
     })));
+    const compactHost = host.locator(".meridian-host-panel details:not([open]) summary");
+    if (await compactHost.isVisible()) await compactHost.click();
     await prepareHost?.(host);
     await host.getByTestId("room-size").selectOption(String(decks.length));
     await host.getByTestId("create-room").click();
@@ -109,7 +125,8 @@ export async function startPlaytestPod(
     }
     return { contexts, pages };
   } catch (error) {
-    await Promise.all(contexts.map((context) => context.close()));
+    // Preserve the original setup failure even when teardown has already closed a context.
+    await Promise.allSettled(contexts.map((context) => context.close()));
     throw error;
   }
 }

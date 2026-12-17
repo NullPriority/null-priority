@@ -82,6 +82,7 @@ class ExtraCombatUntap(StrEnum):
     OTHER_CONTROLLED_CREATURES = "other_controlled_creatures"
     CONTROLLED_CREATURES_IF_OWN_COMBAT = "controlled_creatures_if_own_combat"
     ATTACKING_CREATURES = "attacking_creatures"
+    GOAD_ATTACKERS = "goad_attackers"
     ATTACKING_CREATURES_WITH_KEYWORDS = "attacking_creatures_with_keywords"
     MOST_LIFE_ATTACKING_CREATURES = "attacking_creatures_after_most_life_attack"
     CONTROLLED_CREATURES_MAIN_PAIR = "controlled_creatures_main_pair"
@@ -90,6 +91,9 @@ class ExtraCombatUntap(StrEnum):
 
 
 def extra_combat_effect(untap: ExtraCombatUntap) -> dict[str, Any]:
+    if untap is ExtraCombatUntap.GOAD_ATTACKERS:
+        return {"op": "set_public_tap_state", "tapped": False,
+                EXTRA_COMBAT_FOLLOWUP_FIELD: {"schema_version": 14, untap.value: True}}
     if untap is ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ATTACKER:
         from _quorune_rules_native import native_first_equipped_combat_effect
 
@@ -295,6 +299,7 @@ def decode_extra_combat_effect(
             raise ValueError("Samurai extra combat requires its exact source and controlled Samurai untap")
         return scope
     for scope, version in (
+        (ExtraCombatUntap.GOAD_ATTACKERS, 14),
         (ExtraCombatUntap.CONTROLLED_MODIFIED_CREATURES, MODIFIED_ATTACK_EXTRA_COMBAT_VERSION),
         (ExtraCombatUntap.FIRST_ATTACK_WITH_FIRST_STRIKE, FIRST_ATTACK_EXTRA_COMBAT_VERSION),
         (ExtraCombatUntap.POWER_DAMAGE_FIRST_OWN_COMBAT, POWER_DAMAGE_EXTRA_COMBAT_VERSION),
@@ -362,6 +367,10 @@ def decode_extra_combat_effect(
 
 def extra_combat_effect_capabilities(value: Mapping[str, Any]) -> tuple[str, ...]:
     untap = decode_extra_combat_effect(value)
+    if untap is ExtraCombatUntap.GOAD_ATTACKERS:
+        return (EXTRA_COMBAT_CAPABILITY, "permanent.tap_state.fixed_set",
+                "state_query.permanent.public_state_predicate", "combat.goad.fixed_instruction",
+                "damage.prevention.persistent_amount")
     if untap is ExtraCombatUntap.FIRST_COMBAT_EQUIPPED_ATTACKER:
         return (EQUIPPED_FIRST_COMBAT_CAPABILITY, EXTRA_COMBAT_CAPABILITY, "permanent.untap.effect",
                 "attachment.reference.current_or_lki", "condition.history.fixed_public_query")
@@ -400,7 +409,49 @@ def extra_combat_effect_capabilities(value: Mapping[str, Any]) -> tuple[str, ...
     return EXTRA_COMBAT_CAPABILITY, tap_capability, *additional
 
 
+def protected_goad_runtime_dependencies(program):
+    if not any(_uses_combat_untap_result(e, 14, "goad_attackers") for e in program.effects):
+        return ()
+    required = protected_goad_combat_dependencies(program.effects, program.target_schema)
+    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
+            or not program.ability_id.startswith("spell:") or program.handlers
+            or program.event_condition is not None or program.cost_schema is not None):
+        raise ValueError("Attacker goad combat requires both original scoped combat shields")
+    return required
+
+
+def protected_goad_combat_effects():
+    from .damage_modifier_state import DamagePreventionScope
+
+    shields = tuple({
+        "op": "create_damage_prevention_shield", "source": "$source", "subject": "*",
+        "mode": "all", "duration": "until_end_of_turn", "damage_kind": "combat",
+        "application_group_id": "$stack",
+        "scope": DamagePreventionScope(
+            target_controller_relation="source_controller", target_kinds=(kind,),
+            target_characteristics_all=traits,
+        ).to_dict(),
+    } for kind, traits in (("player", ()), ("permanent", ("planeswalker",))))
+    return (*shields, extra_combat_effect(ExtraCombatUntap.GOAD_ATTACKERS))
+
+
+def protected_goad_combat_dependencies(effects, target_schema):
+    from .replacement.immutable import thaw_value
+    from .util import stable_json
+
+    if (target_schema is None and len(effects) == 3
+            and EXTRA_COMBAT_FOLLOWUP_FIELD in effects[-1]
+            and stable_json(thaw_value(effects)) == stable_json(protected_goad_combat_effects())):
+        return extra_combat_effect_capabilities(effects[-1])
+    return ()
+
+
+
 def extra_combat_node_capabilities(*, effects, target_schema, mechanic_ids) -> tuple[str, ...]:
+    if len(effects) == 3:
+        return protected_goad_combat_dependencies(effects, target_schema)
+    if len(effects) == 1 and _uses_combat_untap_result(effects[0], 14, "goad_attackers"):
+        return ()
     if len(effects) != 1 or EXTRA_COMBAT_FOLLOWUP_FIELD not in effects[0]:
         return ()
     try:

@@ -51,7 +51,7 @@ class DiscardResultDrawHandler:
             intent = DiscardWholeHandsResultIntent(
                 context.actor, players, hands, context.stack_label,
                 require_graveyard_order=ordered_group or selected_lands
-                    or effect["schema_version"] == EVENT_PLAYER_DISCARD_RESULT_VERSION,
+                    or effect["schema_version"] in (EVENT_PLAYER_DISCARD_RESULT_VERSION, 9),
                 selected_lands=selected_lands,
                 discard_effect_origin=getattr(context.query, "discard_effect_origin", None),
             )
@@ -65,6 +65,9 @@ class DiscardResultDrawHandler:
             )
         binding = (SelectedLandDiscardCounterDraws if selected_lands
                    else ReducedDiscardResultDraws if effect['schema_version'] == 2 else IntentResultPlayerDraws)
+        if effect['schema_version'] == 9:
+            from ..discard_result_model import RedDiscardDraws
+            binding = RedDiscardDraws
         return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect), preparation_intents=(intent,),
             auto_continue=AutoContinue(reason='Selected lands committed before counters and draws' if selected_lands
                 else 'Whole-hand discard committed before result-bound draws',

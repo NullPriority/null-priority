@@ -446,6 +446,7 @@ class DiscardDrawChoiceHandler:
         "maximum",
         "schema_version",
         "draw_offset",
+        "retain_discard_mana",
         "_choice_actor",
         "_legal_refs",
         "_maximum",
@@ -493,7 +494,9 @@ class DiscardDrawChoiceHandler:
             request=SemanticChoiceRequest(
                 prompt=(
                     f"Discard up to {maximum} card(s), then draw that "
-                    + ("many cards plus one." if offset else "many cards.")
+                    + ("many cards and add that much red mana until end of turn."
+                       if "retain_discard_mana" in effect else
+                       "many cards plus one." if offset else "many cards.")
                 ),
                 choice=ObjectChoice(
                     field_name="cards",
@@ -588,6 +591,9 @@ class DiscardDrawChoiceHandler:
                         "reason": str(effect["_stack_label"]),
                     }
                 ),
+                *((FrozenMap({"op": "mana", "player": actor, "color": "R", "amount": len(selected),
+                              "source": "$source", "retain_until": "end_of_turn"}),)
+                  if selected and effect.get("retain_discard_mana") == "R" else ()),
             )
             if selected or offset
             else (),

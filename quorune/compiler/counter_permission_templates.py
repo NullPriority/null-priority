@@ -14,6 +14,9 @@ def fixed_counter_prohibition(text, *, source_name):
     if type(text) is not str or type(source_name) is not str:
         return None
     line = ' '.join(text.strip().rstrip('.').split()).replace('’', "'")
+    from ..native_rules import native
+    if line.casefold().startswith("stun counters") and native.matches_stun_removal_restriction(text.strip().replace('’', "'")):
+        return FixedCounterProhibitionSpec('permanent', 'opponent_removal', 'stun')
     low = line.casefold()
     self_match = re.fullmatch(r"(.+?) can't have counters put on (?:it|him|her)", line, re.I)
     if self_match:
@@ -50,4 +53,8 @@ def static_counter_prohibition_handler(text, *, source_name):
     spec = fixed_counter_prohibition(text, source_name=source_name)
     if spec is None:
         return None
+    if spec.relation == 'opponent_removal':
+        from ..counter_permission import REMOVAL_PROHIBITION_CAPABILITY
+        return ('static-fixed-counter-removal-prohibition-v1', counter_prohibition_descriptor(spec),
+                (COUNTER_PROHIBITION_CAPABILITY, REMOVAL_PROHIBITION_CAPABILITY))
     return ('static-fixed-counter-prohibition-v1', counter_prohibition_descriptor(spec), COUNTER_PROHIBITION_CAPABILITY)

@@ -3,7 +3,7 @@ import type { DecisionPresentation } from "../../AdaptiveDecisionSurface";
 import { AbilitySummary } from "../../tabletop/AbilitySummary";
 import { isFacePayment } from "../../tabletop/compactPayment";
 import { cardName } from "../../CardSurface";
-import { ChoiceFormView } from "../../ChoiceForm";
+import { choiceRules, ChoiceFormView } from "../../ChoiceForm";
 import { castsWithNoTargets, type ChoiceValues } from "../../choices";
 import type { JsonValue, LegalAction } from "../../generated/protocol";
 import { ManaText } from "../../ManaText";
@@ -75,7 +75,7 @@ export function SessionStagedChoice({
       {!compactPayment && cancel}
     </header>}
     <div className="adaptive-choice-body">
-      {action.form && action.action !== "concede" && <ChoiceFormView form={action.form}
+      {action.form && action.action !== "concede" && <ChoiceFormView form={action.form} modeText={choiceRules(sourceCard, view, action)}
         values={values} onChange={onChange} labelFor={labelFor} view={view} onInspect={onInspect}
         onEndInspection={clearInspection} costLabels={manaCostOptionLabels(action)} />}
       {errors.length > 0 && <ul className="choice-errors" data-testid="choice-errors" role="alert">

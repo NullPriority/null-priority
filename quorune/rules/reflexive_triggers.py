@@ -43,6 +43,16 @@ def enqueue_reflexive_trigger(host, intent):
     if parent is None or parent.controller != intent.controller or intent.controller not in host.active_seats:
         raise GameRuleError('Reflexive trigger creation requires its original resolving controller and frame')
     program = host.semantics.get(parent.semantic_key)
+    if intent.paid_energy is not None:
+        from ..semantic_choices.energy_entry import authorized, child, PULSE
+        try:
+            authorized(host, parent, PULSE)
+            consequence = child(intent.paid_energy)
+            if intent.program != FrozenMap(consequence.to_dict()):
+                raise ValueError("Reflexive energy damage changed")
+        except (TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        return _place_reflexive_trigger(host, parent, consequence)
     if intent.paid_mana is not None:
         return _enqueue_paid_mana_entrant(host, parent, program, intent)
     if (program is None or not host.semantic_program_is_current_trusted(program)
@@ -168,6 +178,10 @@ def _place_reflexive_trigger(host, parent, consequence, *, paid_creature=None, s
             context.update(fixed_damage_source_context(host, source, consequence.effects))
     context.update(event='trigger.reflexive', reflexive_parent=parent.ref,
         dynamic_effects=consequence.to_dict()['effects'])
+    if consequence.effects[0].get("op") == "surveil_optional_return":
+        from .surveil_reflexive import optional_effect
+        context["dynamic_effects"] = [optional_effect(consequence)]
+
     if consequence.target_schema is not None:
         from .reflexive_defender_exile import bind_target_schema
 

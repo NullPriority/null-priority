@@ -27,6 +27,8 @@ from ..creature_subtypes import canonical_creature_subtype
 from ..event_counter_reference import EVENT_ENTRY_OBJECT
 from .reconfigure import RECONFIGURE_CAPABILITY
 
+_EQUIPMENT_SET_BODY = "You may attach any number of target Equipment to it."
+
 
 def attachment_action_covered_mechanics(
     supplied: Iterable[str],
@@ -155,6 +157,18 @@ def targeted_equipment_attachment_runtime_dependencies(program):
 
     if not uses(program.effects):
         return ()
+    from .attachment_actions import EQUIPMENT_SET_VERSION, TARGETED_EQUIPMENT_VERSION
+    if any(child.get(TARGETED_EQUIPMENT_VERSION) == EQUIPMENT_SET_VERSION
+           for parent in program.effects for child in parent.get("effects", ()) if isinstance(child, Mapping)):
+        from ..compiler.fixed_public_multi_event_bindings import _source_pair_spec
+        from ..replacement.immutable import thaw_value
+        binding = _source_pair_spec(pair="enters or attacks", body=_EQUIPMENT_SET_BODY)
+        required = equipment_set_dependencies(effects=program.effects, target_schema=program.target_schema,
+                                              mechanic_ids=program.coverage)
+        if (not required or program.event != binding.event or program.active_zone != "battlefield"
+                or thaw_value(program.event_condition) != thaw_value(binding.condition)):
+            raise ValueError("Equipment set requires the original self entry and attack events")
+        return required
     if len(program.effects) != 1:
         raise ValueError("Targeted Equipment requires its own exact attachment instruction")
     effect, = program.effects
@@ -204,6 +218,21 @@ def targeted_equipment_attachment_runtime_dependencies(program):
     if effect["target"] != TARGETED_EQUIPMENT_RECIPIENT and program.active_zone != "battlefield":
         raise ValueError("Bound Equipment recipients require their battlefield source program")
     return tuple(sorted({*required, *inherited, *(("effect.choice.optional_fixed",) if optional else ())}))
+
+
+def equipment_set_dependencies(*, effects, target_schema, mechanic_ids):
+    from ..replacement.immutable import thaw_value
+    from ..compiler.fixed_attachment_templates import optional_equipment_set_schema
+    from .attachment_actions import EQUIPMENT_SET_CAPABILITY, equipment_set_effect
+    expected = {"op": "offer_optional_effect", "player": "$controller", "effects": [equipment_set_effect()]}
+    if (len(effects) != 1 or thaw_value(effects[0]) != expected
+            or not {"any-number-target-set", "cr-701-3-attach", "cr-115-targets"} <= set(mechanic_ids)
+            or not target_schema or thaw_value(target_schema) != optional_equipment_set_schema(
+                _EQUIPMENT_SET_BODY)):
+        return ()
+    return (EQUIPMENT_SET_CAPABILITY, TARGETED_EQUIPMENT_CAPABILITY, FIXED_SOURCE_ATTACHMENT_CAPABILITY,
+            "effect.choice.optional_fixed", "target.revalidate_resolution", "target.cardinality.any_number")
+
 
 
 def is_closed_targeted_equipment_attachment_program(program) -> bool:

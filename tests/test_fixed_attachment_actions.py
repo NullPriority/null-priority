@@ -831,6 +831,7 @@ class PrintedSourceAttachmentNativeTests(InheritedNativeFixture, unittest.TestCa
             fixtures / "attached-exile-activation-cards.json",
             fixtures / "additional-conditional-modifier-cards.json",
             fixtures / "nonmodal-face-mana-value-cards.json",
+            fixtures / "precons-finish-cards.json",
             PRINTED_FIXTURE,
         ], database)
         cls.db = CardDatabase(database)
@@ -948,6 +949,52 @@ class PrintedSourceAttachmentNativeTests(InheritedNativeFixture, unittest.TestCa
         self.assert_attached(session, equipment, collector)
         self.assertNotIn(private.ref, json.dumps(session.packet("pilot:A", full=True)))
         self.replay(session)
+
+    def test_equipment_set_group_replay(self):
+        for choice in ("apply", "decline"):
+            game = self.session(701_300_099)
+            source = self.add(game.engine, "Armory Automaton", zone="hand")
+            tools = [self.add(game.engine, "Cranial Plating", seat=seat, ref="set-" + seat)
+                     for seat in ("A", "B")]
+            self.assert_closed(game, source)
+            self.prepare(game, mana={"C": 3})
+            self.checkpoint(game)
+            self.cast_attachment_witness(game, source, {"C": 3})
+            self.until(game, lambda g: g.state.pending_decision is not None
+                       and g.state.pending_decision.kind == "semantic.target")
+            command = {"action_id": "choose", "targets": [tool.ref for tool in tools]}
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:B", command).ok)
+            self.assertFalse(game.act("pilot:A", {**command, "targets": [source.ref]}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            self.assertTrue(game.act("pilot:A", command).ok)
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            self.assertTrue(game.act("pilot:A", {"action_id": "choose", "choice": choice}).ok)
+            self.assertIsNone(self.resolve(game))
+            for seat, tool in zip(("A", "B"), tools):
+                current = game.state.cards[tool.object_id]
+                self.assertEqual(seat, current.controller)
+                self.assertEqual(source.object_id if choice == "apply" else None, current.attached_to)
+            self.replay(game)
+
+    def test_equipment_set_mutation_withdrawal(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.attachment_actions import EQUIPMENT_SET_CAPABILITY
+        game = self.session(701_300_100)
+        source = self.add(game.engine, "Armory Automaton")
+        program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if EQUIPMENT_SET_CAPABILITY in p.capability_dependencies)
+        def strict(candidate):
+            return bind_semantic_program_runtime(candidate, capability_registry=self.registry,
+                                                 profile="commander_review")["strict"]
+        self.assertTrue(strict(program))
+        with self.assertRaisesRegex(ValueError, "primary event"):
+            replace(program, event="creature.attacks")
+        self.assertFalse(strict(replace(program, event_condition=None)))
+        deps = tuple(c for c in program.capability_dependencies if c != EQUIPMENT_SET_CAPABILITY)
+        self.assertFalse(strict(replace(program, capability_dependencies=deps,
+            capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())))
+
 
     def test_targeted_equipment_entry_selects_the_entrant_and_defers_the_optional_choice(self):
         from quorune.session import CommanderSession
@@ -1372,6 +1419,7 @@ class AttachedTokenChoiceNativeTests(InheritedNativeFixture, unittest.TestCase):
         fixtures = ROOT / "tests" / "fixtures"
         build_fixture_database([
             fixtures / "bound-effect-program-cards.json",
+            fixtures / "precons-wave5-cards.json",
             FIXTURE,
             fixtures / "additional-token-definition-cards.json",
             fixtures / "attachment-damage-cards.json",
@@ -1396,6 +1444,58 @@ class AttachedTokenChoiceNativeTests(InheritedNativeFixture, unittest.TestCase):
     def _tokens(self, session, name):
         return [card for card in session.state.cards.values()
                 if card.is_token and card.zone == "battlefield" and card.printed_name == name]
+
+    def test_controlled_equipment_requires_target_revalidation(self):
+        from quorune.compiler.fixed_attachment_templates import controlled_equipment_creation
+        from quorune.rules.control_capability_shapes import fixed_control_node_capabilities
+
+        _, effects, schema, mechanics = controlled_equipment_creation()
+
+        def dependencies(pair, rules):
+            return fixed_control_node_capabilities(
+                effects=pair, target_schema=schema, mechanic_ids=rules,
+            )
+
+        gain = dependencies(effects[:1], mechanics)
+        combined = dependencies(effects, mechanics)
+        self.assertIn("target.revalidate_resolution", combined)
+        self.assertTrue(set(gain).issubset(combined))
+        self.assertFalse(dependencies(effects, set(mechanics) - {"cr-115-targets"}))
+        wrong = (effects[0], {**effects[1], "source": "$source.zone_object"})
+        self.assertFalse(dependencies(wrong, mechanics))
+
+    def test_grip_target_binding_zero_toughness_and_replay(self):
+        for index, name in enumerate(("Flayer Husk", "Hexgold Halberd")):
+            with self.subTest(equipment=name):
+                session = self.session(713080 + index)
+                session.state.config.semantic_policy = "trusted_only"
+                spell = self.add(session.engine, "Grip of Phyresis", zone="hand")
+                equipment = self.add(session.engine, name, seat="B")
+                body = self.add(session.engine, "Generic Bound Body", seat="B")
+                self.assert_closed(session, spell)
+                self.prepare(session, mana={"C": 2, "U": 1})
+                self.checkpoint(session)
+                self.priority(session, "A")
+                before = authoritative_state_hash(session.state)
+                bad = session.act("pilot:A", {"action_id": "cast:" + spell.ref,
+                                              "targets": [body.ref], "pay": "auto"})
+                self.assertFalse(bad.ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                self.cast(session, "A", spell, [equipment.ref])
+                self.assertIsNone(self.resolve(session))
+                equipment = session.state.cards[equipment.object_id]
+                self.assertEqual("A", equipment.controller)
+                germs = self._tokens(session, "Phyrexian Germ Token")
+                if index == 0:
+                    germ, = germs
+                    self.assertEqual("A", germ.controller)
+                    self.assertEqual(germ.object_id, equipment.attached_to)
+                    self.assertEqual(1, session.engine._numeric_stat(germ.object_id, "toughness"))
+                else:
+                    self.assertEqual([], germs)
+                    self.assertIsNone(equipment.attached_to)
+                self.replay(session)
+
 
     def test_actual_current_equipment_controller_selects_other_seats_rebel_after_load(self):
         session = self.session(713001)

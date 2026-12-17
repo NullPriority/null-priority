@@ -2696,6 +2696,8 @@ class CommanderZoneMoveRuntimeTests(_RuntimeBase):
 
         cases = (
             ("hand", True, "command"),
+            ("hand", False, "hand"),
+            ("library", True, "command"),
             ("library", False, "library"),
         )
         for index, (destination, apply_replacement, expected) in enumerate(cases):
@@ -2742,15 +2744,67 @@ class CommanderZoneMoveRuntimeTests(_RuntimeBase):
                 session.initial_checkpoint = checkpoint_envelope(engine.state)
                 session.commands.clear()
                 session.decisions.clear()
+                decision = self.pass_until_choice(session)
+                self.assertEqual("replacement.order", decision.kind)
+                self.assertEqual(["pilot:B"], list(session.pending_principals()))
+                projector = StateProjector(self.db, session.state)
+                self.assertIsNone(projector._decision("pilot:A"))
+                offer = projector._decision("pilot:B")
+                self.assertIsNotNone(offer)
+                options = offer["ctx"]["options"]
+                self.assertEqual({True, False}, {bool(option.get("decline")) for option in options})
+                before = authoritative_state_hash(session.state)
+                rejected = session.act("pilot:A", {"action_id": "choose", "replacement": options[0]["id"]})
+                self.assertFalse(rejected.ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                commander = session.state.cards[commander.object_id]
                 self.resolve_all(
                     session,
                     apply_replacements=apply_replacement,
                 )
                 self.assertEqual(expected, commander.zone)
+                observer = StateProjector(self.db, session.state)._snapshot("pilot:A")
+                self.assertNotIn(commander.object_id, json.dumps(observer))
                 self.assert_replays(
                     session,
                     f"commander-{destination}-replacement-record",
                 )
+
+    def test_decline_is_scoped_to_the_current_graveyard_object(self):
+        session = self.session(704064)
+        engine = session.engine
+        card = self.commander(engine, "B")
+        engine.move_card(card.object_id, "battlefield", controller="A", log=False)
+        engine.move_card(card.object_id, "graveyard", log=False)
+        self.assertTrue(engine._stabilize())
+        self.assertEqual(["pilot:B"], list(session.pending_principals()))
+        result = session.act("pilot:B", {"a": "choose", "choice": "remain"})
+        self.assertTrue(result.ok, result.summary)
+        first = card.logical_object_id
+        self.assertEqual(first, card.commander_zone_choice_logical_id)
+        self.assertFalse(engine._stabilize())
+        # The first response returned priority. End that fixture decision
+        # before constructing the next transition and its replay checkpoint.
+        self.assertEqual("priority", engine.state.pending_decision.kind)
+        engine.permissions.invalidate_current()
+        engine.state.priority_player = None
+        engine.state.priority_passes = []
+        engine.move_card(card.object_id, "battlefield", controller="A", log=False)
+        engine.move_card(card.object_id, "graveyard", log=False)
+        self.assertNotEqual(first, card.logical_object_id)
+        self.assertTrue(engine._stabilize())
+        self.assertEqual("state.commander_zone", engine.state.pending_decision.kind)
+        self.assertEqual(["pilot:B"], list(session.pending_principals()))
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        session.commands.clear()
+        session.decisions.clear()
+        before = authoritative_state_hash(engine.state)
+        self.assertFalse(session.act("pilot:A", {"a": "choose", "choice": "command"}).ok)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        result = session.act("pilot:B", {"a": "choose", "choice": "command"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("command", engine.state.cards[card.object_id].zone)
+        self.assert_replays(session, "owner-reentry")
 
     def test_commander_graveyard_and_exile_state_choice_replays(self):
         cases = (("graveyard", "remain"), ("exile", "command"))

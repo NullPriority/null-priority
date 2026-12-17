@@ -1,10 +1,10 @@
-import {coralGardens,shellBed,spillway} from "./livingShore";
+import {coralGardens,shellBed} from "./livingShore";
 import {starChart,fracturedSky,lancets} from "./starMargin";
 import { Group, Mesh, Vector3 } from "three";
 import { Sculpt,metal,type Paint,type V } from "../characters/sculpt";
 import {hash} from "./motionMath";
 import {windTrain,type Pivot} from "./windTrain";
-import {escapement,folios,wildComb} from "./rimMetal";
+import {folios,wildComb} from "./rimMetal";
 import {agedBronze,sanctuaries} from "./sanctuary";
 import {beds} from "./substrate";
 import {lightCourse,type BankLight} from "./bankLight";
@@ -17,7 +17,7 @@ const kind:Partial<Record<World,Kind>>={
   maple:"woodland",sakura:"woodland",grove:"woodland",fen:"woodland",
   reef:"sea",tide:"sea",lido:"sea",jade:"garden",paper:"garden",
   clock:"instrument",storm:"instrument",transit:"instrument",orrery:"instrument",eclipse:"instrument",
-  rose:"stone",crypt:"stone",library:"stone",hive:"stone",
+  rose:"garden",crypt:"stone",library:"stone",hive:"stone",
   dune:"cliffs",glacier:"cliffs",forge:"cliffs",
 };
 
@@ -62,14 +62,13 @@ export function groundcraft(world:World,small:boolean,pitched:boolean,light:Bank
       m.sweep(metalwork,[...[-575,0,575].map(z=>[...at(76,-2,z),1.1] as [number,number,number,number])],1,6,[0,1,0],1);
     }
     const edgeModel={m,side,small,at};
-    if(world==="lido"){spillway(edgeModel);continue;}
     if(world==="tide")shellBed(edgeModel,pivots);
     if(world==="reef")coralGardens(edgeModel,pivots);
     if(world==="orrery"){starChart(edgeModel,pivots);continue;}
     if(world==="eclipse"||world==="transit"){fracturedSky(edgeModel,world==="eclipse");continue;}
-    if(world==="crypt"||world==="rose"){lancets(edgeModel,world==="rose");continue;}
+    if(world==="crypt"){lancets(edgeModel,false);continue;}
     if(world==="library"){folios(edgeModel);continue;}
-    if(world==="clock"){escapement(edgeModel,pivots);continue;}
+    if(world==="clock"){vein(37,3,4,metalwork);continue;}
     if(world==="hive"){wildComb(edgeModel);continue;}
     if(family==="woodland"||family==="garden"){
       const moss=world==="grove", maple=world==="maple", blossom=world==="sakura",fen=world==="fen";

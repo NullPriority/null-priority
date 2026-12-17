@@ -34,7 +34,7 @@ class CounterProhibitionAbilityFragmentHandler:
 
 
 def collect_counter_permissions(host, *, sources=None, source_zones=None,
-        prospective_controller=None, self_only=False):
+        prospective_controller=None, self_only=False, removal=False):
     """Read current source predicates without caching mutable game state."""
     candidates = list(sources) if sources is not None else host._semantic_event_sources(zones={'battlefield'})
     rules = []
@@ -61,6 +61,8 @@ def collect_counter_permissions(host, *, sources=None, source_zones=None,
                 continue
             for descriptor in descriptors:
                 spec = handler.validate(descriptor)
+                if (spec.relation == 'opponent_removal') != removal:
+                    continue
                 if self_only and spec.relation != 'self':
                     continue
                 if spec.relation == 'attached':
@@ -72,6 +74,20 @@ def collect_counter_permissions(host, *, sources=None, source_zones=None,
                 else:
                     rules.append(CounterProhibitionRule(spec, source.object_id, controller))
     return CounterPermissionSnapshot(tuple(rules))
+
+
+def removal_prohibited(host, card, counter_name):
+    if counter_name != 'stun' or card is None or card.zone != 'battlefield':
+        return False
+    if not hasattr(host, '_semantic_event_sources'):
+        return False
+    from ..native_rules import native
+
+    permissions = collect_counter_permissions(host, removal=True)
+    return bool(permissions.rules) and native.stun_removal_prohibited(
+        card.controller, [rule.source_controller for rule in permissions.rules],
+    )
+
 
 
 def allows_counter_placement_on_card(host, card, counter_name, amount, *, permissions=None, effective=None):

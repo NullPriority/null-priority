@@ -50,7 +50,9 @@ def prepare_controlled_return(effect, context):
             choice=ObjectChoice(
                 field_name="objects", legal_refs=tuple(ref for ref, _ in candidates),
                 zones=("battlefield",), minimum=minimum, maximum=maximum,
-                optional=minimum == 0, visibility="public", controller_relation="actor",
+                optional=minimum == 0, visibility="public",
+                controller_relation="any" if scope.schema_version == 3 else "actor",
+                owner_relation="actor" if scope.schema_version == 3 else "any",
             ),
             public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"]}),
         ),
@@ -91,4 +93,13 @@ def complete_controlled_return(continuation, response, query):
         raise SemanticChoiceError("Controlled return selection is outside its sealed bounds")
     if not selected:
         return SemanticChoiceCompletion()
+    if scope.schema_version == 3:
+        intent = MoveObjectsSimultaneouslyIntent(
+            actor=actor, object_refs=tuple(selected), expected_zones=("battlefield",),
+            destination="hand", reason=effect["_stack_label"], owned_only=True,
+        )
+        return SemanticChoiceCompletion(
+            intents=(intent,),
+            prepend_effects=(FrozenMap({"op": "draw", "player": actor, "count": 1, "private": True}),),
+        )
     return SemanticChoiceCompletion(intents=(controlled_return_intent(actor, tuple(selected), effect["_stack_label"]),))

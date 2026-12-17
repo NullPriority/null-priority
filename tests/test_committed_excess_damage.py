@@ -74,6 +74,42 @@ class CommittedExcessDamageTests(InheritedNativeFixture, unittest.TestCase):
         with self.assertRaises(ValueError):
             committed_recipient_excess(host, (event,))
 
+    def test_simultaneous_final_amounts_use_one_threshold_per_recipient(self):
+        from unittest.mock import patch
+        from quorune import excess_damage
+
+        cards = {
+            key: SimpleNamespace(object_id=key, logical_object_id=key + "@1", zone="battlefield",
+                                 marked_damage=1, deathtouch_damage=False, counters={})
+            for key in ("exact", "over")
+        }
+        host = SimpleNamespace(state=SimpleNamespace(cards=cards),
+                               _effective_card_data=lambda _: {"type_line": "Creature"},
+                               _type_parts=lambda _: ({"creature"}, set(), set()),
+                               _numeric_stat=lambda _id, _stat: 4)
+
+        def event(key, dealt):
+            return SimpleNamespace(target_kind="permanent", target_object_id=key,
+                                   target_logical_object_id=key + "@1", dealt_amount=dealt,
+                                   source_keywords=())
+
+        events = (event("exact", 2), event("over", 2), event("exact", 1), event("over", 2))
+
+        def observe(batch):
+            return [(r.logical_object_id, r.amount) for r in committed_recipient_excess(host, batch)]
+
+        self.assertEqual([("exact@1", 0), ("over@1", 1)], observe(events))
+        self.assertEqual([("over@1", 1), ("exact@1", 0)], observe(events[::-1]))
+        original = excess_damage.committed_lethal_excess
+
+        def ignore_marked(dealt, creature, *args):
+            toughness, _, deathtouch = creature
+            return original(dealt, (toughness, 0, deathtouch), *args)
+
+        with patch.object(excess_damage, "committed_lethal_excess", ignore_marked):
+            self.assertEqual([("exact@1", 0), ("over@1", 0)], observe(events))
+        self.assertEqual([1, 1], [card.marked_damage for card in cards.values()])
+
     def test_committed_totals_keep_first_recipient_order_and_accumulate_each_incarnation(self):
         from _quorune_rules_native import committed_lethal_excess, committed_permanent_damage_totals
 

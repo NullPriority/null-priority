@@ -11,6 +11,7 @@ from typing import Any, Iterable, Mapping, Sequence
 from .permissions import decision_context_for_capability
 from .carddb import CardDatabase
 from .characteristic_read_frames import characteristic_read_frame, pinned_engine_program_reads
+from .commander import validate_commander_configuration
 from .deck import DeckDefinition, DeckLoader
 from .engine import ActionResult, CommanderEngine
 from .errors import GameRuleError
@@ -442,6 +443,7 @@ class CommanderSession:
         prepared_rules: PreparedSessionRules | None = None,
     ) -> "CommanderSession":
         game_config = config or GameConfig(seed=seed)
+        validate_commander_configuration(game_config, decks)
         if seed is not None:
             game_config.seed = seed
         capabilities = load_default_capability_registry()
@@ -1443,9 +1445,14 @@ class CommanderSession:
             from .record import load_record_state, read_initial_checkpoint
 
             state = load_record_state(directory)
+            initial_checkpoint = read_initial_checkpoint(directory / "initial-checkpoint.json.gz")
+            if verify_rules:
+                from .record_state_provenance import validate_configuration, validate_initial_configuration
+
+                validate_configuration(manifest, state.config, len(state.turn_order))
+                validate_initial_configuration(manifest, initial_checkpoint["state"])
             engine = CommanderEngine(card_db, state, semantics)
             engine.permissions.reissue_pending()
-            initial_checkpoint = read_initial_checkpoint(directory / "initial-checkpoint.json.gz")
             commands = [
                 json.loads(line)
                 for line in (directory / "commands.jsonl").read_text(encoding="utf-8").splitlines()

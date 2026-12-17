@@ -111,6 +111,11 @@ def created_token_counter_payload_dependencies(value):
     if not isinstance(value, Mapping):
         return ()
     operation = value.get('op')
+    from .rules.exiled_power import OP, validate
+    if 'committed_exiled_power' in value:
+        raise ValueError('Exile totals cannot be authored')
+    if operation == OP:
+        return validate(value)
     if operation == ANNOUNCED_X_CREATE_AND_WIPE:
         return validate_announced_x_token_wipe(value)
     if operation == DESTROY_EXCEPT_CREATED:

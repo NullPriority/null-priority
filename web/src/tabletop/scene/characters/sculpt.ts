@@ -39,7 +39,7 @@ export function enamel() {
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = surfaceFinish.x;")
       .replace("#include <metalnessmap_fragment>", "float metalnessFactor = surfaceFinish.y;")
       .replace("#include <opaque_fragment>", `
-        float falloff = pow(1. - abs(normal.z), 2.35);
+        float falloff = pow(max(0.,1. - abs(normal.z)), 2.35);
         float west = max(0., dot(normal, normalize(vec3(-.83,.36,.07))));
         float east = max(0., dot(normal, normalize(vec3(.9,.38,.04))));
         vec3 rim = vec3(.05,.44,.36)*west + vec3(.28,.39,.76)*east;
@@ -47,6 +47,13 @@ export function enamel() {
         outgoingLight += diffuseColor.rgb*(.23 + .21*west + .13*normal.y);
         outgoingLight *= mix(.71, 1.04, smoothstep(-.84, .35, normal.y));
         outgoingLight += surfaceFinish.y * pow(max(0.,dot(normal,normalize(vec3(-.47,.66,.59)))),16.) * vec3(.37,.32,.24);
+         // Soft cloth nap and a narrow cool reflection on the rolled metal edges.
+        float gloss = smoothstep(.14, .52, surfaceFinish.y);
+        float thread = smoothstep(.35, .69, surfaceFinish.x);
+        vec3 reflection = normalize(vec3(.69,.36,.63));
+        outgoingLight += gloss * vec3(.23,.31,.42) * pow(max(0.,dot(normal,reflection)),32.);
+        outgoingLight += thread * sqrt(diffuseColor.rgb) * falloff * (.14+.08*normal.y);
+        outgoingLight *= .85 + .19*smoothstep(-.66,.27, normal.y + .23*normal.z);
         outgoingLight = mix(outgoingLight, diffuseColor.rgb*1.32, surfaceFinish.z);
         #include <opaque_fragment>
       `);

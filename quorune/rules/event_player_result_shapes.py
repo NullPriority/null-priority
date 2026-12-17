@@ -538,6 +538,9 @@ def unblocked_source_control_program_capabilities(program):
 
 
 def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic_ids):
+    from .combat_return_search import dependencies
+    if required := dependencies(effects, target_schema):
+        return required
     if EVENT_PLAYER_RESULT_MECHANIC in mechanic_ids and "cr-122-counters" in mechanic_ids:
         if poison := _damaged_player_poison_capabilities(effects, target_schema):
             return poison
@@ -580,7 +583,8 @@ def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic
         player = effect.get('player')
         occurrence = is_occurrence_controller_reference(player)
         if occurrence:
-            if index != 0 or effect['op'] != 'lose_life' or type(effect.get(field)) is not int:
+            single_gain = len(effects) == 1 and effect['op'] == 'life' and effect.get(field) == 1
+            if index != 0 or (effect['op'] != 'lose_life' and not single_gain) or type(effect.get(field)) is not int:
                 return ()
             if len(effects) == 2:
                 gain = effects[1]
@@ -608,6 +612,12 @@ def fixed_event_player_result_covered_mechanics(supplied):
 
 
 def is_closed_fixed_event_player_result_program(program):
+    from .combat_return_search import FIELD as SEARCH_FIELD, program_dependencies as search_dependencies
+    if any(SEARCH_FIELD in effect for effect in program.effects):
+        try:
+            return set(search_dependencies(program)) <= set(program.capability_dependencies)
+        except (TypeError, ValueError):
+            return False
     if _damaged_player_poison_capabilities(program.effects, program.target_schema):
         required = _damaged_player_poison_dependencies(program)
         return bool(required) and set(required) <= set(program.capability_dependencies)
@@ -712,7 +722,9 @@ def _attached_combat_controller_event_is_closed(program):
     attachment = {'field': 'source_attachment_target_ref', 'op': 'eq', 'value': '$context.card'}
     subscriptions = FixedEventSubscriptionSet.from_condition(program.event_condition)
     if subscriptions is None:
-        return program.event_condition == attachment
+        from ..attached_defender import condition
+
+        return program.event_condition in (attachment, condition())
     return tuple((row.event, row.condition) for row in subscriptions.subscriptions) == (
         ('creature.attacks', attachment), ('creature.blocks', attachment),
     )

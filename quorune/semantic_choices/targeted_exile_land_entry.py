@@ -4,6 +4,7 @@ from collections.abc import Mapping
 
 from ..discover_model import discover_options_fingerprint
 from ..public_zone_moves import PublicBattlefieldController
+from ..fixed_top_exile import fixed_top_exile_result_rows, uses_type_grant
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
 from ..targeted_exile_land_entry import EXILE_LAND_ENTRY_PAYMENT_FIELD, uses_targeted_exile_land_entry
@@ -18,7 +19,20 @@ def _eligible_land(row, owner):
             and not row.face_down and "land" in row.types and row.known_to_actor)
 
 
-def _entry_candidates(query, instruction, stack_ref):
+def _entry_candidates(query, effect, stack_ref):
+    instruction = effect["instruction"]
+    if uses_type_grant(instruction):
+        actor = instruction["player"]
+        stack = query.stack_object(stack_ref)
+        if stack is None or stack.controller != actor or stack.targets or actor not in query.active_seats:
+            raise SemanticChoiceError("Type-limited exile lost its resolving controller")
+        rows = fixed_top_exile_result_rows({key: effect[key] for key in ("op", "instruction", "results")})
+        return tuple(
+            (row.ref, row.logical_object_id, row.printed_name) for owner, identity in rows
+            if (row := query.object(identity.ref, zones=("exile",))) is not None
+            and row.object_id == identity.object_id and row.logical_object_id == identity.logical_object_id
+            and _eligible_land(row, owner)
+        )
     actor, owner = instruction["player"], instruction["supplier"]
     stack = query.stack_object(stack_ref)
     if stack is None or stack.controller != actor or actor not in query.active_seats or stack.targets != (owner,):
@@ -37,7 +51,7 @@ def _fingerprint(candidates):
 def exile_land_entry_life_facts(host, actor, effect, rows):
     instruction = effect.get("instruction")
     progress = effect.get(EXILE_LAND_ENTRY_PAYMENT_FIELD)
-    if not uses_targeted_exile_land_entry(instruction) or progress is None:
+    if not (uses_targeted_exile_land_entry(instruction) or uses_type_grant(instruction)) or progress is None:
         return {}
     from ..life_state import available_life_for_payment
     from ..semantic_runtime.zone_replacements import typed_entry_life_payment_amount
@@ -47,7 +61,8 @@ def exile_land_entry_life_facts(host, actor, effect, rows):
         raise SemanticChoiceError("Exile land-entry payment lost its original selection or payer")
     costs = {}
     for row in rows:
-        if row.ref not in refs or not _eligible_land(row, instruction.get("supplier")):
+        owner = actor if uses_type_grant(instruction) else instruction.get("supplier")
+        if row.ref not in refs or not _eligible_land(row, owner):
             continue
         card = host.state.cards[row.object_id]
         record = host.card_record(card)
@@ -117,17 +132,22 @@ def _prepare_payment(effect, context, candidates, progress):
 
 
 def prepare_targeted_exile_land_entry(effect, context):
-    candidates = _entry_candidates(context.query, effect["instruction"], context.stack_ref)
+    candidates = _entry_candidates(context.query, effect, context.stack_ref)
+    single = uses_type_grant(effect["instruction"])
     if EXILE_LAND_ENTRY_PAYMENT_FIELD in effect:
+        if single and len(effect[EXILE_LAND_ENTRY_PAYMENT_FIELD]["selected"]) != 1:
+            raise SemanticChoiceError("Only one exiled land may enter")
         return _prepare_payment(effect, context, candidates, effect[EXILE_LAND_ENTRY_PAYMENT_FIELD])
     if not candidates:
         return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("The targeted opponent owns no face-up land cards in exile."))
+            auto_continue=AutoContinue("No land in this batch." if single else
+                                       "The targeted opponent owns no face-up land cards in exile."))
     return SemanticChoicePreparation(
         request=SemanticChoiceRequest(
-            prompt="Choose any number of the targeted opponent's exiled land cards to put onto the battlefield.",
+            prompt=("You may put one of these exiled lands onto the battlefield." if single else
+                    "Choose any number of the targeted opponent's exiled land cards to put onto the battlefield."),
             choice=ObjectChoice(field_name="objects", legal_refs=tuple(ref for ref, _, _ in candidates),
-                                zones=("exile",), minimum=0, maximum=len(candidates), optional=True),
+                                zones=("exile",), minimum=0, maximum=1 if single else len(candidates), optional=True),
             public_context=FrozenMap({
                 "stack": context.stack_ref, "operation": effect["op"],
                 "objects": [{"id": ref, "name": name} for ref, _, name in candidates],
@@ -156,7 +176,12 @@ def _complete_payment(effect, response, query, candidates, fingerprint):
 
 
 def complete_targeted_exile_land_entry(effect, response, query, *, stack_ref, fingerprint):
-    candidates = _entry_candidates(query, effect["instruction"], stack_ref)
+    candidates = _entry_candidates(query, effect, stack_ref)
+    if uses_type_grant(effect["instruction"]):
+        progress = effect.get(EXILE_LAND_ENTRY_PAYMENT_FIELD)
+        refs = progress["selected"] if progress is not None else response.get("objects", ())
+        if not isinstance(refs, (tuple, list)) or len(refs) > 1:
+            raise SemanticChoiceError("Select at most one exiled land")
     if EXILE_LAND_ENTRY_PAYMENT_FIELD in effect:
         return _complete_payment(effect, response, query, candidates, fingerprint)
     selected = response.get("objects", ())

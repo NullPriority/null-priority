@@ -161,7 +161,9 @@ def _finish_preparation(
 
     payload = preparation.request.payload()
     actions = ["choose"]
+    from .planar_vote import concession_offer
     concession = (pile_concession_offer(host, continuation, actor)
+                  or concession_offer(host, continuation, actor)
                   or fame_fortune_concession_offer(host, continuation, actor))
     if concession is not None:
         payload["legal_actions"].append(concession)

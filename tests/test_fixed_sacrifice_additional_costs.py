@@ -590,6 +590,116 @@ class FixedSacrificeAdditionalCostRuntimeTests(unittest.TestCase):
 
 
 
+class AnnouncedCreatureSacrificeTests(InheritedNativeFixture, unittest.TestCase):
+    members = (
+        ("Eliminate the Competition", "26e549c0-a08b-475b-9138-6dde175cdf55", {"B": 1, "C": 4}),
+        ("Immoral Bargain", "c82cc78b-ffd6-4f72-881d-85913830feb2", {"B": 1, "G": 1, "C": 1}),
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "sacx.sqlite3"
+        fixtures = ROOT / "tests" / "fixtures"
+        build_fixture_database([fixtures / name for name in (
+            "bound-effect-program-cards.json", "distinct-creature-damage-alternative-price-cards.json",
+            "precons-wave2-cards.json",
+        )], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Sacrifice X", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def stage_sacx(self, name, mana):
+        game = self.session(1200912)
+        spell = self.add(game.engine, name, zone="hand")
+        costs = [self.add(game.engine, "Grizzly Bears", ref=f"price-{i}") for i in range(2)]
+        targets = [self.add(game.engine, "Grizzly Bears", seat=seat, ref=f"victim-{seat}") for seat in "BC"]
+        land = self.add(game.engine, "Generic Bound Plains", seat="D", ref="illegal-land")
+        self.prepare(game, mana=dict(mana))
+        self.checkpoint(game)
+        self.priority(game, "A")
+        for seat in "BCD":
+            self.assertNotIn(spell.ref, json.dumps(game.packet(f"pilot:{seat}", full=True)))
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action = next(row for row in actions if row["id"] == f"cast:{spell.ref}")
+        command = {"action_id": action["id"], "x": 2, "pay": "auto",
+                   "sacrifice_cards": [c.ref for c in costs], "targets": [c.ref for c in targets]}
+        return game, command, costs, targets, land
+
+    def test_sacx_normal_action(self):
+        for name, _, mana in self.members:
+            with self.subTest(name=name):
+                game, cmd, costs, targets, _ = self.stage_sacx(name, mana)
+                self.assertTrue(game.act("pilot:A", cmd).ok)
+                for card in costs:
+                    self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+                for card in targets:
+                    self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                for card in targets:
+                    self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_sacx_rejection(self):
+        for name, _, mana in self.members:
+            game, cmd, costs, targets, land = self.stage_sacx(name, mana)
+            before = authoritative_state_hash(game.state)
+            for changes in ({"sacrifice_cards": [costs[0].ref] * 2}, {"x": 1},
+                            {"sacrifice_cards": [costs[0].ref, targets[0].ref]},
+                            {"targets": [targets[0].ref]}, {"targets": [targets[0].ref, land.ref]}):
+                with self.subTest(name=name, changes=changes):
+                    self.assertFalse(game.act("pilot:A", {**cmd, **changes}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_sacx_rollback_replay(self):
+        for name, _, mana in self.members:
+            with self.subTest(name=name):
+                game, cmd, costs, targets, _ = self.stage_sacx(name, mana)
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", {**cmd, "sacrifice_cards": []}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.assertTrue(game.act("pilot:A", {**cmd, "x": 0, "sacrifice_cards": [], "targets": []}).ok)
+                self.assertIsNone(self.resolve(game))
+                for card in costs + targets:
+                    self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_sacx_withdrawal(self):
+        for name, oracle_id, _ in self.members:
+            with self.subTest(name=name):
+                self.assert_requires_capability(oracle_id, "casting.additional_cost.announced_creature_sacrifice")
+
+    def test_sacx_native_parity(self):
+        from quorune.compiler.spell_additional_cost_templates import announced_x_additional_cost_template
+        from quorune.native_rules import native
+
+        prefix = "As an additional cost to cast this spell, sacrifice "
+        for noun in ("X creatures", "X lands", "up to X creatures"):
+            clause = prefix + noun + "."
+            result = announced_x_additional_cost_template(clause)
+            binding = native.announced_creature_sacrifice(clause)
+            if noun == "X creatures":
+                self.assertEqual(("sacrifice_cards", "x"), binding)
+                self.assertEqual(binding, (result.specification.choice_field, result.specification.count_parameter))
+            else:
+                self.assertIsNone(binding)
+                self.assertIsNone(result)
+
+    def test_sacx_mutation(self):
+        from dataclasses import replace
+        from quorune.compiler.spell_additional_cost_templates import announced_x_additional_cost_template
+
+        cost = announced_x_additional_cost_template("As an additional cost to cast this spell, sacrifice X creatures.").specification
+        with self.assertRaises(AdditionalCostError):
+            replace(cost, predicate=replace(cost.predicate, types_all=("artifact",)))
+
+
 class DamageQualifiedSacrificeNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):

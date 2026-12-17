@@ -7,7 +7,7 @@ import { gold, Sculpt, shine, tau, type Paint } from "./sculpt";
 // Build the open hand, relaxed hand and fist once. The GPU blends adjacent
 // shapes on one draw, including the thumb, instead of hinging a row of pegs.
 export function shapeHand(palm:Sculpt, id:Figure, side:number, skin:Paint, trim:Paint) {
-  const elf=id==="elf", goblin=id==="goblin", plate=id==="rook"||id==="keeper";
+  const elf=id==="elf", goblin=id==="goblin", plate=id==="orrery"||id==="rook"||id==="keeper";
   const paw=id==="lynx"||id==="fox"||id==="sprout";
   const fingers=paw||goblin?3:4;
   const width=elf?.055:goblin?.062:paw?.076:.073;

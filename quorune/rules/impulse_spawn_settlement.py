@@ -170,6 +170,22 @@ def resolve_impulse_intent_with_delayed_settlement(host, intent):
             return resolve_impulse(host, intent)
         except (TypeError, ValueError, KeyError) as exc:
             raise GameRuleError(str(exc)) from exc
+    from ..impulse_access_model import GRAVEYARD_PRICE_VERSION, GRAVEYARD_PRICE_CAPABILITY, graveyard_price_effect
+
+    optional_free = False
+    if intent.schema_version == GRAVEYARD_PRICE_VERSION:
+        source = host.state.stack[-1] if host.state.stack else None
+        if (source is None or source.kind not in {"spell", "spell_copy"}
+                or source.controller != intent.actor or source.context.get("currently_resolving") is not True):
+            raise GameRuleError("Conditional impulse requires the resolving spell")
+        program = host.semantics.get(source.semantic_key)
+        if (program is None or not host.semantic_program_is_current_trusted(program)
+                or (program.event, program.active_zone) != ("resolve", "stack")
+                or program.target_schema is not None or program.handlers
+                or GRAVEYARD_PRICE_CAPABILITY not in program.capability_dependencies
+                or tuple(thaw_value(program.effects)) != (graveyard_price_effect(),)):
+            raise GameRuleError("Conditional impulse lost its original trusted instruction")
+        optional_free = source.kind == "spell" and source.context.get("cast_origin") == "graveyard"
     linked = intent.schema_version == SPAWN_SETTLEMENT_IMPULSE_VERSION
     item = host.state.stack[-1] if linked and host.state.stack else None
     if linked:
@@ -183,8 +199,10 @@ def resolve_impulse_intent_with_delayed_settlement(host, intent):
     result = resolve_fixed_impulse_access(host, ImpulseAccessRequest(
         actor=intent.actor, player=intent.player, count=intent.count, duration=intent.duration,
         reason=intent.reason, schema_version=intent.schema_version,
+        graveyard_price=optional_free,
     ), replacement_selections=intent.replacement_selections)
-    if intent.schema_version in {LOYALTY_REMOVAL_IMPULSE_VERSION, OPPONENT_NEXT_TURN_TOP_EXILE_VERSION}:
+    if intent.schema_version in {LOYALTY_REMOVAL_IMPULSE_VERSION, OPPONENT_NEXT_TURN_TOP_EXILE_VERSION,
+                                  GRAVEYARD_PRICE_VERSION}:
         from .committed_quantity_followups import CommittedQuantityFollowup
 
         return intent.player, CommittedQuantityFollowup(())

@@ -19,6 +19,7 @@ from .creature_subtypes import canonical_creature_subtype
 
 _BASE = (EXTERNAL_ENTRY_COUNTER_CAPABILITY, "counter.placement.quantity_replacement")
 _SHAPES = {
+    7: ("graveyard-subtype-creature-entry-counter-v1", EXTERNAL_ENTRY_COUNTER_HANDLER, _BASE),
     1: ("external-additional-entry-counter-v1", EXTERNAL_ENTRY_COUNTER_HANDLER, _BASE),
     2: ("external-chosen-subtype-entry-counter-v2", EXTERNAL_CHOSEN_SUBTYPE_ENTRY_COUNTER_HANDLER,
         (*_BASE, ENTRY_DESIGNATION_CAPABILITY, EXTERNAL_CHOSEN_SUBTYPE_ENTRY_COUNTER_CAPABILITY)),
@@ -44,6 +45,8 @@ def external_entry_counter_handler(text, *, source_name):
                 {"handler_id": EXTERNAL_ENTRY_COUNTER_HANDLER, "schema_version": 1, "event": "zone.change",
                  "entry_counter": spec.to_dict()}, _BASE)
     template, handler, capabilities = _SHAPES[version]
+    if version == 7:
+        version = 1
     spec = ExternalEntryCounterSpec(amount, required, excluded, mutant)
     return template, {"handler_id": handler, "schema_version": version, "event": "zone.change",
                       "entry_counter": spec.to_dict()}, capabilities
@@ -56,7 +59,8 @@ def external_entry_counter_node(*,node_id,line,material_line,span,source_name,
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from .static_runtime_nodes import runtime_handler_node
     return runtime_handler_node(node_id=node_id,line=line,span=span,compiled=compiled,
-        kind='static_ability',event='zone.change',active_zone='battlefield',
+        kind='static_ability',event='zone.change',
+        active_zone='graveyard' if compiled[0] == 'graveyard-subtype-creature-entry-counter-v1' else 'battlefield',
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         dependency_reason='Additional entry counters require their current-source prospective replacement owner.',
         capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)

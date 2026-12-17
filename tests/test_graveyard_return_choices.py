@@ -47,7 +47,179 @@ def instruction(types=('creature',), player='A'):
     return {'op':OPERATION,'player':player,'selection':GraveyardReturnSelection(types).to_dict()}
 
 
+class OpponentReturnTests(InheritedNativeFixture, unittest.TestCase):
+    oracle = "d3d8dd6e-a80b-4063-a542-ff67ef8dad4f"
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "returns.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
+            "bound-effect-program-cards.json", "precons-wave2-cards.json")], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Returns", [DeckEntry(commander, 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30)], [commander])
+
+    def start_return(self):
+        game = self.session(288131)
+        source = self.add(game.engine, "Skullwinder", zone="hand")
+        self.assert_closed(game, source)
+        cards = [self.add(game.engine, "Generic Bound Plains", seat=seat, zone="graveyard",
+                          ref="snake-yard-" + str(i)) for i, seat in enumerate("AABBC")]
+        self.prepare(game, mana={"G": 1, "C": 2})
+        self.checkpoint(game)
+        self.cast_for(game, "A", source)
+        self.target(game, "A", [cards[0].ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual("hand", game.state.cards[cards[0].object_id].zone)
+        return game, cards
+
+    def choose_return(self, game, seat, choice, *, legal=True):
+        from quorune.record import authoritative_state_hash
+        before = authoritative_state_hash(game.state)
+        result = game.act("pilot:" + seat, {"action_id": "choose", "choice": choice})
+        self.assertEqual(legal, result.ok, result.summary)
+        if not legal:
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        return result
+
+    def test_skull_normal_action(self):
+        game, cards = self.start_return()
+        self.choose_return(game, "A", "B")
+        self.assertEqual(["B"], game.state.pending_decision.actors)
+        self.assertIsNone(game.packet("pilot:C", full=True)["decision"])
+        self.choose_return(game, "B", cards[3].ref)
+        self.settle(game)
+        self.assertEqual(["hand", "graveyard", "graveyard", "hand", "graveyard"],
+                         [game.state.cards[c.object_id].zone for c in cards])
+        self.replay(game, load=True)
+
+    def test_skull_rejection(self):
+        game, cards = self.start_return()
+        self.choose_return(game, "A", "A", legal=False)
+        self.choose_return(game, "B", "C", legal=False)
+        self.choose_return(game, "A", "D")
+        self.settle(game)
+        self.assertTrue(all(game.state.cards[c.object_id].zone == "graveyard" for c in cards[1:]))
+
+    def test_skull_rollback_replay(self):
+        from quorune.errors import GameRuleError
+        game, cards = self.start_return()
+        self.choose_return(game, "A", "B")
+        self.choose_return(game, "B", "decline", legal=False)
+        self.choose_return(game, "B", cards[4].ref, legal=False)
+        self.choose_return(game, "A", cards[2].ref, legal=False)
+        move = game.engine.move_card
+
+        def injected(object_id, destination, **kwargs):
+            result = move(object_id, destination, **kwargs)
+            if object_id == cards[2].object_id and destination == "hand":
+                raise GameRuleError("injected opponent return failure")
+            return result
+
+        with patch.object(game.engine, "move_card", side_effect=injected):
+            result = self.choose_return(game, "B", cards[2].ref, legal=False)
+            self.assertIn("injected opponent return failure", result.summary)
+        self.choose_return(game, "B", cards[2].ref)
+        self.settle(game)
+        self.replay(game, load=True)
+
+    def test_skull_withdrawal(self):
+        from quorune.rules.opponent_graveyard_return import DEPENDENCIES
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.evidence import validate_capability_evidence_index
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import build_index, discover_tests
+
+        record = self.db.by_oracle_id(self.oracle)
+        exact = compile_oracle_card(record, capability_registry=self.registry,
+                                    capability_profile="commander_review")
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        closure = {key for face in exact.faces for node in face.nodes
+                   for key in node.capability_closure}
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        known = set(discover_tests(ROOT).values())
+        for cap in DEPENDENCIES:
+            with self.subTest(cap=cap):
+                self.assertIn(cap, closure)
+                changed = deepcopy(raw)
+                row = next(item for item in changed["capabilities"] if item["id"] == cap)
+                row.update(status="blocked", blockers=["Withdrawn graveyard return dependency"],
+                           dependency_fail_closed_status="not_run")
+                withheld = CapabilityRegistry(changed)
+                index = build_index(registry_value=changed, declaration_source=declarations,
+                                    discovered_test_ids=known)
+                withheld.mark_evidence_verified(validate_capability_evidence_index(index, registry=withheld))
+                denied = compile_oracle_card(record, capability_registry=withheld,
+                                             capability_profile="commander_review")
+                self.assertNotEqual("exact", denied.status, (record.name, cap))
+                blockers = [b for residual in denied.material_residuals for b in residual.blockers]
+                self.assertTrue(any(f"status:{cap}:blocked" in b for b in blockers), blockers)
+                self.assertFalse(any("evidence_index:unverified" in b for b in blockers), blockers)
+
+    def test_skull_mutation(self):
+        from quorune.compiler.graveyard_return_choice_templates import graveyard_return_choice_template
+        from quorune.rules import opponent_graveyard_return as owner
+        text = self.db.by_oracle_id(self.oracle).oracle_text.split(", ", 1)[1]
+        for changed in (text.replace("an opponent", "a player"), text.replace("returns", "may return")):
+            self.assertIsNone(graveyard_return_choice_template(changed))
+        original = owner.compiled_return_sequence
+
+        def reverse():
+            name, effects, schema, mechanics = original()
+            return name, effects[::-1], schema, mechanics
+
+        with patch.object(owner, "compiled_return_sequence", reverse):
+            self.assert_mutation_detected(type(self)("test_skull_native_parity"))
+
+    def test_skull_native_parity(self):
+        from quorune.compiler.graveyard_return_choice_templates import graveyard_return_choice_template
+        from quorune.rules.opponent_graveyard_return import CAPABILITY as linked
+        text = self.db.by_oracle_id(self.oracle).oracle_text.split(", ", 1)[1]
+        _, effects, schema, mechanics = graveyard_return_choice_template(text)
+        self.assertEqual(["return_graveyard_card_to_owner_hand", OPERATION], [e["op"] for e in effects])
+        self.assertIn(linked, graveyard_return_choice_node_capabilities(
+            effects=effects, target_schema=schema, mechanic_ids=mechanics))
+        self.assertFalse(graveyard_return_choice_node_capabilities(
+            effects=effects[::-1], target_schema=schema, mechanic_ids=mechanics))
+        prepared = GraveyardReturnChoiceHandler().prepare(
+            dict(effects[1], player="A"), context([], []))
+        self.assertIsNone(prepared.auto_continue)
+
+
 class GraveyardReturnChoiceTests(unittest.TestCase):
+    def test_land_or_subtype_draw_requires_closed_union_and_mandatory_wording(self):
+        from quorune.compiler.graveyard_return_choice_templates import graveyard_return_choice_template
+
+        text = ("Mill three cards, then return a land card or Elf card from your graveyard "
+                "to your hand. If you can't, draw a card.")
+        _, effects, targets, _ = graveyard_return_choice_template(text)
+        self.assertIsNone(targets)
+        self.assertEqual(["mill", OPERATION], [effect["op"] for effect in effects])
+        data = effects[1]["selection"]
+        spec = GraveyardReturnSelection.from_dict(data)
+        self.assertTrue(spec.required)
+        self.assertTrue(spec.matches(replace(row("K", types=("kindred", "instant")), subtypes=("elf",))))
+        self.assertFalse(spec.matches(row("C")))
+        self.assertFalse(spec.matches(row("T", types=("land",), token=True)))
+        for malformed in (dict(data, types_any=["creature"]), dict(data, alternate_subtype=""),
+                          dict(data, schema_version=1)):
+            with self.assertRaises(ValueError):
+                GraveyardReturnSelection.from_dict(malformed)
+        for changed in (text.replace("then return", "then you may return"),
+                        text.replace("a land", "target land"), text.replace("can't", "don't"),
+                        text.replace("draw a card", "draw two cards")):
+            self.assertIsNone(graveyard_return_choice_template(changed))
+
     def test_legacy_v11_chosen_return_sets_keep_their_distinct_seat_authority(self):
         from quorune.public_zone_moves import PublicZoneMoveError, PublicZoneMoveObject, PublicZoneMoveSetSpec
         from quorune.rules.graveyard_return_choices import (

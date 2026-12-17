@@ -222,18 +222,62 @@ def commit_library_battlefield_selection(host,*,actor,player,arrangement,cards,r
         host, actor=actor, player=player, arrangement=arrangement, cards=cards, stack_ref=source_stack_ref,
         selected_are_public=selected_are_public, looked_are_public=looked_are_public,
     )
-    changes=tuple((cards[ref].object_id,'battlefield') for ref in arrangement.selected_refs)
+    from ..library_battlefield_model import RETURN_ENTRY, validate_entry_trigger
+
+    item = next((row for row in getattr(host.state, "stack", ()) if row.ref == source_stack_ref), None)
+    parent = host.semantics.get(item.semantic_key) if item is not None else None
+    trigger = None
+    if parent is not None and any("entry_trigger" in effect for effect in parent.effects):
+        if (len(parent.effects) != 1 or RETURN_ENTRY not in parent.capability_dependencies
+                or not host.semantic_program_is_current_trusted(parent) or item.controller != actor
+                or item.context.get("currently_resolving") is not True or actor != player
+                or not looked_are_public or selected_are_public or len(arrangement.looked) > 4
+                or arrangement.entry_tapped or len(arrangement.selected_refs) > 1
+                or arrangement.remainder_destination != "library_bottom" or arrangement.remainder_order != "chosen"):
+            raise LibrarySelectionError("Invalid revealed trigger entry")
+        grant = validate_entry_trigger(parent.effects[0])
+        child = host.semantics.get(grant.semantic_key)
+        if (child is None or not host.semantic_program_is_current_trusted(child)
+                or not child.provenance.get("granted_only") or child.event != grant.event
+                or grant.semantic_key != f"{parent.oracle_id}:{grant.ability_id}"):
+            raise LibrarySelectionError("The original granted trigger is unavailable")
+        trigger = parent.effects[0]["entry_trigger"]
+    hand = arrangement.split_hand_ref
+    if hand is not None:
+        from .revealed_land_hand import valid
+
+        item = next((row for row in host.state.stack if row.ref == source_stack_ref), None)
+        program = host.semantics.get(item.semantic_key) if item is not None else None
+        if (program is None or not host.semantic_program_is_current_trusted(program)
+                or actor != player or item.controller != actor or item.context.get("currently_resolving") is not True
+                or not looked_are_public or selected_are_public or entry_aura_target_ref is not None
+                or len(program.effects) != 1 or not valid(program.effects[0])):
+            raise LibrarySelectionError("The split selection lost its trusted resolving source")
+    changes = tuple((cards[ref].object_id, "hand" if ref == hand else "battlefield")
+                    for ref in arrangement.selected_refs)
+    entrants = {object_id: player for object_id, zone in changes if zone == "battlefield"}
     owner = ZoneTransitionOwner(host)
     entry_counters = ({object_id: (EffectEntryCounter("+1/+1", counters, player, source_stack_ref, "122.6a"),)
                        for object_id, _ in changes} if counters else None)
     moved=owner.move_cards_simultaneously(changes,reason=reason,log=False,
-        tapped=arrangement.entry_tapped,
-        destination_controllers={object_id:player for object_id,_ in changes},
-        putting_players={object_id:actor for object_id,_ in changes},
+        tapped=arrangement.entry_tapped if hand is None else None,
+        tapped_by_object={object_id: True for object_id in entrants} if hand is not None else None,
+        destination_controllers=entrants,
+        putting_players={object_id:actor for object_id in entrants},
         effect_entry_counters=entry_counters,
         replacement_selections=replacement_selections,
         aura_target_refs={changes[0][0]: entry_aura_target_ref} if entry_aura_target_ref is not None else None,
     ) if changes else ()
+    if trigger is not None:
+        from ..continuous_effects import ContinuousEffectDuration
+        original = {row.object_id: row.logical_object_id for row in arrangement.looked}
+        entered = tuple(card for card in moved if card.zone == "battlefield"
+                        and card.object_id in entrants and original[card.object_id] != card.logical_object_id)
+        if entered and create_resolution_continuous_effect(
+                host, source=ResolutionEffectSource(source_stack_ref), targets=entered,
+                layer=Layer.ABILITY, sublayer="6", duration=ContinuousEffectDuration.ZONE_OBJECT,
+                operations=(ContinuousOperation("add_ability_fragment", trigger),)) is None:
+            raise LibrarySelectionError("The entry grant requires a continuous-effect journal")
     _finish_library_remainder(host, owner, actor=actor, player=player, arrangement=arrangement,
                               cards=cards, moved=moved, source_stack_ref=source_stack_ref, reason=reason,
                               bounded_entry=bounded_entry, replacement_selections=replacement_selections)
@@ -243,6 +287,7 @@ def commit_library_battlefield_selection(host,*,actor,player,arrangement,cards,r
     host._log(actor,'library.selection',f'{player} completed a library battlefield selection.',
         {'player':player,'looked_count':len(arrangement.looked),
          'selected_count':len(arrangement.selected_refs),'remainder_count':len(arrangement.remainder_refs),
+         **({"hand_ref": hand} if hand is not None else {}),
          'selected_destination':'battlefield','entry_tapped':arrangement.entry_tapped,
          'remainder_destination':arrangement.remainder_destination,'objects':public_refs,'reason':reason},
         importance=1,changed_objects=[identity.object_id for identity in arrangement.looked],changed_players=[player])

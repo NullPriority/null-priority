@@ -107,11 +107,13 @@ def grant_one_graveyard_creature_cast(host, effect, *, actor, reason):
     return True
 
 
-def current_creature_cast_receipts(host, seat):
+def current_creature_cast_receipts(host, seat, *, linked=False):
+    from . import linked_death_cast
+
     player = host.state.players.get(seat)
     if player is None or not player.in_game:
         return ()
-    stored = player.stats.get(STATS_FIELD, ())
+    stored = player.stats.get(linked_death_cast.STATS_FIELD if linked else STATS_FIELD, ())
     if not isinstance(stored, (list, tuple)):
         raise ValueError("Resolved creature cast grants require their exact current-turn receipts")
     result = []
@@ -124,7 +126,8 @@ def current_creature_cast_receipts(host, seat):
             continue
         program = host.semantics.get(receipt.program_key)
         if (program is None or not host.semantic_program_is_current_trusted(program)
-                or not graveyard_creature_grant_dependencies(program)):
+                or not (linked_death_cast.closed(program) and program.event == "activate" if linked
+                        else graveyard_creature_grant_dependencies(program))):
             raise ValueError("A resolved creature grant lost its sealed program")
         result.append((receipt, program.label.split(" — ", 1)[0]))
     if len({receipt.source.stack_ref for receipt, _ in result}) != len(result):
@@ -132,23 +135,26 @@ def current_creature_cast_receipts(host, seat):
     return tuple(result)
 
 
-def creature_cast_use(receipt, label, *, original_cost_id="normal"):
+def creature_cast_use(receipt, label, *, original_cost_id="normal", linked=False):
     from .turn_cast_grant_model import resolved_graveyard_creature_grant
 
     return {"source": receipt.source.object_id, "logical": receipt.source.logical_object_id,
             "program": receipt.program_key, "source_ref": receipt.source.card_ref or receipt.source.object_id,
             "source_label": label, "turn": receipt.turn_sequence,
-            "grant": resolved_graveyard_creature_grant().to_dict(),
+            "grant": resolved_graveyard_creature_grant(linked=linked).to_dict(),
             "original_cost_id": original_cost_id, "grant_id": receipt.source.stack_ref}
 
 
-def commit_graveyard_creature_cast_grant(host, use, *, caster, spell):
+def commit_graveyard_creature_cast_grant(host, use, *, caster, spell, linked=False):
+    from . import linked_death_cast
+
+    field = linked_death_cast.STATS_FIELD if linked else STATS_FIELD
     if (caster not in host.active_seats or spell is None or spell.zone != "stack"
-            or spell.controller != caster or spell.owner != caster or not spell.is_card_object):
-        raise ValueError("One-use graveyard permission requires its actual controlled stack spell")
-    received = current_creature_cast_receipts(host, caster)
+            or spell.controller != caster or (not linked and spell.owner != caster) or not spell.is_card_object):
+        raise ValueError("One-use permission requires its actual controlled stack spell")
+    received = current_creature_cast_receipts(host, caster, linked=linked)
     matches = [receipt for receipt, label in received if creature_cast_use(
-        receipt, label, original_cost_id=use["original_cost_id"],
+        receipt, label, original_cost_id=use["original_cost_id"], linked=linked,
     ) == thaw_value(use)]
     if len(matches) != 1:
         raise ValueError("The original creature cast permission is unavailable")
@@ -156,6 +162,6 @@ def commit_graveyard_creature_cast_grant(host, use, *, caster, spell):
     stats = host.state.players[caster].stats
     left = [row.to_dict() for row, _ in received if row != grant]
     if left:
-        stats[STATS_FIELD] = left
+        stats[field] = left
     else:
-        stats.pop(STATS_FIELD, None)
+        stats.pop(field, None)

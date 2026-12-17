@@ -27,7 +27,9 @@ ADD_CLAUSE_RE = re.compile(
     r"\{T\}(?P<costs>(?:\s*,\s*[^:\n]+)?)\s*:\s*Add\s+(?P<output>[^\.\n]+)",
     re.IGNORECASE,
 )
+_COMMANDER_COLOR_OUTPUT = "one mana of any color in your commander's color identity"
 _DYNAMIC_OUTPUT_MARKERS = (
+    _COMMANDER_COLOR_OUTPUT,
     "mana of any color among",
     "for each color among",
     "mana of each color among",
@@ -400,8 +402,7 @@ def extract_mana_modes(record: CardRecord, commander_identity: Iterable[str] = (
                 for mode in _any_color_modes(2)
             )
             continue
-        if "one mana of any color in your commander's color identity" in lower:
-            allowed = commander_colors or tuple(color for color in record.color_identity if color in "WUBRG")
+        if _COMMANDER_COLOR_OUTPUT in lower:
             modes.extend(
                 ManaMode(
                         mode.bundle,
@@ -410,7 +411,7 @@ def extract_mana_modes(record: CardRecord, commander_identity: Iterable[str] = (
                         side_effects=side_effects,
                         requires_choice=requires_choice,
                     )
-                for mode in _any_color_modes(1, allowed)
+                for mode in _any_color_modes(1, commander_colors)
             )
             continue
         if _is_unrestricted_any_output(lower):

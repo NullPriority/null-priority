@@ -27,7 +27,7 @@ from .util import normalize_mana_bundle, pay_mana_from_pool
 from .tap_state import set_permanent_tapped
 from .mana_source_discovery import mana_plan_abilities
 from .triggered_mana import (
-    TapManaSource, commit_triggered_mana, queue_mana_tap_triggers, tap_mana_source, triggered_mana_base_response,
+    TapManaSource, commit_triggered_mana, queue_mana_tap_triggers, ability_mana_source, triggered_mana_base_response,
 )
 from .triggered_mana_model import TRIGGERED_MANA_OPTION_FIELD
 from .rules.creature_ability_activation import (
@@ -133,7 +133,7 @@ def complete_mana_activation(
         base_bundle = mana_output_for_ability(host, seat, source, ability, triggered_mana_base_response(response),
             source_information=source_information)
     bundle = select_tap_mana_output(
-        host, seat, trigger_source, base_bundle, selected_output=response.get(LAND_MANA_REPLACEMENT_OUTPUT),
+        host, seat, trigger_source if ability.tap_source else None, base_bundle, selected_output=response.get(LAND_MANA_REPLACEMENT_OUTPUT),
     )
     restriction = activated_mana_spending_rule(ability, source, seat)
     host._add_mana_to_pool(
@@ -165,7 +165,7 @@ def complete_mana_activation(
     selection = response.get(TRIGGERED_MANA_OPTION_FIELD)
     triggered = commit_triggered_mana(host, seat, trigger_source, bundle,
         **({"selection": selection} if selection is not None else {}))
-    queue_mana_tap_triggers(host, seat, trigger_source, bundle)
+    queue_mana_tap_triggers(host, seat, trigger_source if ability.tap_source else None, bundle)
     reversible = bool(
         not host.state.pending_trigger_batches
         and not observed
@@ -224,6 +224,11 @@ def complete_mana_activation(
 
 
 def _commit_mana_activation_results(host, seat, source, ability, response, base_bundle):
+    from .rules.storage_mana import colors
+    if colors(ability):
+        # The explicit activation owner already removed X. Re-enumerating
+        # against the remaining counters cannot reconstruct the original X.
+        return None
     from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS
 
     selected_mode = next(
@@ -403,7 +408,7 @@ def _commit_plan_mode(
     artifact_selection=None,
 ) -> None:
     creature_activation = capture_creature_ability_activation(host, seat, card)
-    trigger_source = tap_mana_source(host, card, tap_source=mode.tap_source)
+    trigger_source = ability_mana_source(host, card, tap_source=mode.tap_source)
     from .mana_source_counter_payment_model import exact_mana_cost_order
     cost_operations = {"sacrifice_source", "exile_hand_source", "remove_source_counters", EXERT_MANA_SOURCE}
     if exact_mana_cost_order(host.state):cost_operations.add("pay_life")
@@ -445,7 +450,7 @@ def _commit_plan_mode(
         bundle = commit_artifact_hand_mana_reveal(host, artifact_selection, card.ref)
     from .mana_ability_runtime import select_tap_mana_output
 
-    bundle = select_tap_mana_output(host, seat, trigger_source, bundle, planned=True)
+    bundle = select_tap_mana_output(host, seat, trigger_source if mode.tap_source else None, bundle, planned=True)
     host._add_mana_to_pool(
         seat,
         bundle,
@@ -473,7 +478,7 @@ def _commit_plan_mode(
     )
     commit_triggered_mana(host, seat, trigger_source, bundle,
         **({"selection": triggered_mana_option} if triggered_mana_option is not None else {}))
-    queue_mana_tap_triggers(host, seat, trigger_source, bundle)
+    queue_mana_tap_triggers(host, seat, trigger_source if mode.tap_source else None, bundle)
 
 
 @ordered_trigger_source_method
@@ -526,7 +531,9 @@ def complete_mana_plan_activations(
             bundle = normalize_mana_bundle(
                 {"C": artifact_selection.colorless} if artifact_selection is not None else activation.get("bundle")
             )
-            modes = _mana_plan_modes(host, seat, card)
+            from .rules.storage_mana import payable_modes as storage_modes
+            withdrawals = () if tap_source else storage_modes(host, seat, card, bundle)
+            modes = withdrawals or _mana_plan_modes(host, seat, card)
             if card.object_id == preserve_source_id:
                 from .mana import mana_modes_preserving_source
 

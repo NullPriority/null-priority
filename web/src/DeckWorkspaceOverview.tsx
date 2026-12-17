@@ -1,3 +1,4 @@
+import { rulesAction, rulesCards } from "./deckFeedback";
 import type { DeckCardSummary, EditableDeckEntry, WorkspaceDeckCheck } from "./api";
 import { printingLabel } from "./CardSurface";
 import { deckBoardLabels } from "./DeckEditor";
@@ -110,6 +111,8 @@ export function DeckCheckResults({ entries, check, checking, checkProblem, onRev
 }) {
   const preflight = check?.preflight;
   const affected = preflight?.affected_rows ?? [];
+  const extra = rulesCards(preflight, affected.map(({ index }) => entries[index]?.name ?? ""));
+  const reviewCount = affected.length + extra.length;
   const behaviorReady = preflight?.card_behavior_ready ?? preflight?.card_rules_ready;
   return <section className="deck-check-results" aria-label="Current checks" aria-live="polite">
     {check ? <>
@@ -118,15 +121,16 @@ export function DeckCheckResults({ entries, check, checking, checkProblem, onRev
       {check.legality_issues.length > 0 && <ul>{check.legality_issues.map(({ message, confirmable }) =>
         <li key={message}>{message}{confirmable ? " Confirm the preview card at the table." : ""}</li>)}</ul>}
       {preflight && (
-        !preflight.data_integrity_issue && affected.length === 0 && (preflight.card_rules_ready || preflight.trusted_only_ready)
+        !preflight.data_integrity_issue && reviewCount === 0 && preflight.programs_ready !== false && (preflight.card_rules_ready || preflight.trusted_only_ready)
           ? <p className="success-banner deck-rules-status" role="status">{cardRulesPassedMessage}</p>
           : <strong className="deck-rules-status">{preflight.data_integrity_issue ? "Card data review needed"
-            : affected.length > 0 || !behaviorReady ? "Rules review needed" : "Card behavior checks passed."}</strong>
+            : reviewCount > 0 || preflight.programs_ready === false || !behaviorReady ? "Rules review needed" : "Card behavior checks passed."}</strong>
       )}
       {preflight?.data_integrity_issue && <ul>{preflight.data_integrity_blockers?.map((issue, index) =>
-        <li key={index}>{issue.card} · Card data needs verification</li>)}</ul>}
-      {affected.length > 0 && <details open>
-        <summary>{affected.length} {affected.length === 1 ? "entry needs" : "entries need"} rules review</summary>
+        <li key={index}>{issue.card} · Card text or rulings changed. Replace this card and recheck, or wait for verification.</li>)}</ul>}
+      {reviewCount > 0 && <details open>
+        <summary>{reviewCount} {reviewCount === 1 ? "entry needs" : "entries need"} rules review</summary>
+        {preflight?.programs_ready === false && <p>{rulesAction}</p>}
         <ul className="deck-rules-review-list" aria-label="Deck entries needing rules review">
           {affected.map(({ index, reasons }) => {
             const entry = entries[index];
@@ -139,6 +143,7 @@ export function DeckCheckResults({ entries, check, checking, checkProblem, onRev
               <small>{reasons.join(" · ")}</small>
             </li>;
           })}
+          {extra.map(({ name, reasons }) => <li key={name}>{name}<small>{reasons.join(" · ")}</small></li>)}
         </ul>
       </details>}
     </> : checking ? <p role="status">Checking Commander legality and rules coverage…</p>

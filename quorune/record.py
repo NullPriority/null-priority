@@ -533,12 +533,7 @@ def build_manifest(
         "state_version": state.state_version,
         "protocol_version": 2,
         "format": {
-            "name": state.config.format_name,
-            "review_profile": state.config.review_profile,
-            "profile": state.config.effective_profile(len(state.turn_order)),
-            "starting_life": state.config.starting_life,
-            "free_mulligans": state.config.effective_free_mulligans(len(state.turn_order)),
-            "first_player_draws": state.config.effective_first_player_draws(len(state.turn_order)),
+            **record_state_provenance.format_configuration(state.config, len(state.turn_order)),
             **record_state_provenance.format_state_versions(state),
         },
         "player_count": len(state.turn_order),
@@ -846,6 +841,7 @@ def replay_record(
     initial = read_initial_checkpoint(directory / "initial-checkpoint.json.gz")
     mode = str(manifest.get("replay", {}).get("mode") or "command_replay")
     if mode == "legacy_snapshot":
+        record_state_provenance.validate_initial_configuration(manifest, initial["state"])
         actual = authoritative_state_hash(initial["state"])
         expected = str(manifest["final_state_hash"])
         ok = actual == expected
@@ -902,6 +898,9 @@ def _prepare_replay_engine(
     manifest: Mapping[str, Any],
 ) -> CommanderEngine:
     """Validate the newly decoded checkpoint before binding the replay engine."""
+    record_state_provenance.validate_configuration(
+        manifest, decoded_checkpoint.config, len(decoded_checkpoint.turn_order)
+    )
     record_state_provenance.validate_state_versions(manifest, decoded_checkpoint)
     engine = CommanderEngine(card_db, decoded_checkpoint, semantics)
     engine.permissions.reissue_pending()

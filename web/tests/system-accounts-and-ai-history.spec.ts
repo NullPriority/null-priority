@@ -55,7 +55,8 @@ test("@browser-lifecycle finds the AI game history with readable results and a w
   });
   await page.goto("/");
   await page.getByRole("link", { name: "Games", exact: true }).click();
-  await page.getByRole("link", { name: "AI games", exact: true }).click();
+  await expect(page.getByRole("link", { name: "AI games", exact: true })).toHaveCount(0);
+  await page.goto("/#/games/ai");
   await expect(page.getByRole("heading", { name: "AI games", exact: true })).toBeVisible();
   try {
     await expect(page.getByText("Completed", { exact: true })).toBeVisible();
@@ -79,7 +80,7 @@ test("@browser-lifecycle finds the AI game history with readable results and a w
   }
   await expect(page.getByRole("button", { name: "View game" })).toBeVisible();
   const gameLists = page.getByRole("navigation", { name: "Game lists", exact: true });
-  await expect(gameLists.getByRole("link", { name: "AI games", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(gameLists.getByRole("link", { name: "AI games", exact: true })).toHaveCount(0);
   await expect(gameLists.getByRole("link", { name: "Public tables", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
 
@@ -90,7 +91,7 @@ test("@browser-lifecycle finds the AI game history with readable results and a w
   await expect(gameLists).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(/#\/games\/ai$/);
-  await expect(gameLists.getByRole("link", { name: "AI games", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(gameLists.getByRole("link", { name: "AI games", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Storm Study", exact: true })).toBeVisible();
   await expect(publicDeck).toHaveCount(0);
   await page.goForward();

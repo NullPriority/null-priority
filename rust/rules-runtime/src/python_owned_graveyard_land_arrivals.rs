@@ -3,6 +3,36 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PyList, PyMapping};
 
 #[pyfunction]
+fn first_owned_land_insect_matches(normalized: &str) -> bool {
+    normalized
+        == concat!(
+            "whenever one or more land cards are put into your graveyard from anywhere ",
+            "for the first time each turn, create a 1/1 green insect creature token."
+        )
+}
+
+#[pyfunction]
+fn first_owned_land_batch(
+    history: &Bound<'_, PyAny>,
+    owner: &Bound<'_, PyAny>,
+    group: &Bound<'_, PyList>,
+) -> PyResult<bool> {
+    for event in history.try_iter()? {
+        let event = event?;
+        if event.getattr("actor")?.eq(owner)? && event.getattr("types")?.contains("land")? {
+            let id = event.getattr("object_incarnation")?;
+            for row in group.iter() {
+                if row.get_item("logical_id")?.eq(&id)? {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
+    }
+    Ok(false)
+}
+
+#[pyfunction]
 fn owned_land_graveyard_draw_matches(normalized: &str) -> bool {
     rules::from_anywhere_land_draw(normalized)
 }
@@ -98,6 +128,8 @@ fn owned_land_graveyard_draw_program(
 }
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(first_owned_land_insect_matches, module)?)?;
+    module.add_function(wrap_pyfunction!(first_owned_land_batch, module)?)?;
     module.add_function(wrap_pyfunction!(owned_land_graveyard_draw_matches, module)?)?;
     module.add_function(wrap_pyfunction!(
         own_turn_creature_graveyard_arrival_body,

@@ -3,8 +3,8 @@
   "contract_version": 9,
   "mechanic_id": "cr-704-state-based-actions",
   "official_name": "State-Based Actions",
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "rule_references": [
     "704",
     "704.1",
@@ -37,9 +37,9 @@
     "122",
     "122.4",
     "701.17",
-    "714.2d",
-    "714.2e",
-    "714.4"
+    "715.2d",
+    "715.2e",
+    "715.4"
   ],
   "glossary_references": [
     "state-based action",

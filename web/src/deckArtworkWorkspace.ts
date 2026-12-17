@@ -26,8 +26,10 @@ export type ArtworkRevision = { id: string; name: string; faces: RevisionFace[];
   copy_faces?: (RevisionFace & { copy_number: number })[] };
 type ArtworkPublication = { deck_public: boolean; shared_revision: string | null };
 export type ArtworkWorkspace = {
+  printing_recipes?: { briefs: string[]; keys: Record<string, number> };
   deck_revision: string; theme: string; reference: string; cards: ArtworkCard[]; generation_available: boolean;
   unresolved_tokens?: string[];
+  previous_selection?: string;
   editing_available?: boolean; style_analysis_available?: boolean;
   full_card_editing_available?: boolean;
   overart_editing_available?: boolean;

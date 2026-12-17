@@ -43,6 +43,7 @@ from .opponent_land_prefix import OpponentLandPrefixChoiceHandler
 from .one_revealed_card_placement import ONE_REVEALED_CARD_PLACEMENT_HANDLERS
 from .revealed_creature_statistics import RevealedCreatureStatisticsHandler
 from .extort import ExtortChoiceHandler
+from .cast_x_nonland import CastXNonlandHandler
 from .cast_x_reveal_creatures import CastXCreatureRevealHandler
 from .damage_discard_sacrifice import DamageDiscardSacrificeHandler
 from .loot_spell_discard_life import LootSpellDiscardLifeChoice
@@ -58,11 +59,13 @@ from .announced_permanent_reveal import AnnouncedPermanentRevealHandler
 from .target_permanent_shuffle_reveal import TargetPermanentShuffleRevealHandler
 from .opponent_library_shuffle import OpponentShuffleTopPartitionHandler
 from .fame_fortune import FameFortuneChoiceHandler
+from .planar_vote import PlanarVoteHandler, RedDiscardHandler, ArtifactReturnHandler
 from .target_controller_library_reveal import TargetControllerLibraryRevealHandler
 from .actual_life_transfer import ActualLifeTransferHandler
 from .artifact_exchange import ARTIFACT_EXCHANGE_CHOICE_HANDLERS
 from .discarded_creature_zombie_copy import DiscardedCreatureZombieCopyHandler
 from .mixed_owner_library import MixedOwnerLibraryChoiceHandler
+from .public_zone_move_intent import OwnerBottomChoiceHandler
 from .karazikar_attacks import AttackerControllerDrawLoseHandler
 from .borg_assimilation import BorgAssimilationChoiceHandler
 from .monarch_combat_creatures import MonarchDamageTapStunHandler
@@ -73,6 +76,7 @@ from .object_selection import OBJECT_SELECTION_HANDLERS
 from .hand_graveyard_land import HandGraveyardLandChoiceHandler
 from .hand_entry_collections import PrivateHandCollectionHandler
 from .cast_x_search_choice import CastXZoneSearchChoiceHandler
+from .land_surplus import LandSurplusChoice
 from .named_zone_search import NamedZoneSearchChoiceHandler
 from .target_library_inspection import TargetLibraryInspectionHandler
 from .target_library_order import TargetLibraryOrderHandler
@@ -127,7 +131,10 @@ from .self_counter_keyword_actions import (
 from .bolster import BOLSTER_CHOICE_HANDLERS
 from .modular import MODULAR_CHOICE_HANDLERS
 from .fixed_counter_movement import FixedCounterMovementHandler
+from .controlled_counter_action import ControlledCounterAction, SelectedGreatestLoss
 from .departure_counter_transfer import DepartureCounterTransferHandler
+from .time_travel import TimeTravelChoice
+from .hand_suspend import HandSuspend
 from .controlled_arrival_proliferate import ControlledArrivalProliferateHandler
 from .source_counter_distribution import SourceCounterDistributionHandler
 from .player_counter_allocation import PlayerCounterAllocationHandler
@@ -155,7 +162,7 @@ from .optional_whole_hand_redraw import OptionalWholeHandRedrawHandler
 from .hand_library_redraw import HandLibraryRedrawHandler
 from .fixed_hand_putback import FixedHandPutbackHandler
 from .linked_exile_copy import LINKED_COPY_HANDLERS
-from .linked_hand_mana import LinkedHandImprintChoice, LinkedInstantImprintChoice, LinkedNonlandImprintChoice
+from .linked_hand_mana import LinkedHandImprintChoice, LinkedInstantImprintChoice, LinkedNonlandImprintChoice, TokenImprintChoice
 from .colored_hand_reveals import ColoredHandRevealChoiceHandler
 from .graveyard_return import GraveyardReturnChoiceHandler
 from .targeted_graveyard_exile import TargetedGraveyardExileChoiceHandler
@@ -212,7 +219,9 @@ _SOURCE_RESULT_HANDLERS = (
     HandGraveyardLandChoiceHandler,
     DiscardedCreatureZombieCopyHandler,
     MixedOwnerLibraryChoiceHandler,
+    OwnerBottomChoiceHandler,
     AttackerControllerDrawLoseHandler,
+    CastXNonlandHandler,
     CastXCreatureRevealHandler,
     DamageDiscardSacrificeHandler,
     LootSpellDiscardLifeChoice,
@@ -241,6 +250,9 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             TargetPermanentShuffleRevealHandler(),
             OpponentShuffleTopPartitionHandler(),
             FameFortuneChoiceHandler(),
+            PlanarVoteHandler(),
+            RedDiscardHandler(),
+            ArtifactReturnHandler(),
             TargetControllerLibraryRevealHandler(),
             CompositionOrderHandler(),
             MutateMergeChoiceHandler(),
@@ -253,6 +265,8 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             FixedHandPutbackHandler(),
             LinkedHandImprintChoice(),
             LinkedInstantImprintChoice(),
+            TokenImprintChoice(),
+            TokenImprintChoice(operation="choose_creature_imprint", handler_id="choice.hand.creature-imprint.v1"),
             LinkedNonlandImprintChoice(),
             ColoredHandRevealChoiceHandler(),
             GraveyardReturnChoiceHandler(),
@@ -304,6 +318,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             PrivateHandCollectionHandler(),
             NamedZoneSearchChoiceHandler(),
             CastXZoneSearchChoiceHandler(),
+            LandSurplusChoice(),
             TargetLibraryInspectionHandler(),
             TargetLibraryOrderHandler(),
             SharedTypeLibraryHandler(),
@@ -360,7 +375,11 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             *MODULAR_CHOICE_HANDLERS,
             GraftCounterMovementHandler(),
             FixedCounterMovementHandler(),
+            ControlledCounterAction(),
+            SelectedGreatestLoss(),
             DepartureCounterTransferHandler(),
+            TimeTravelChoice(),
+            HandSuspend(),
             ControlledArrivalProliferateHandler(),
             SourceCounterDistributionHandler(),
             *_selection_and_replacement_handlers(),

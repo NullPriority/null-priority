@@ -8,7 +8,7 @@ from . import regex_working_set as re
 from typing import Any, Iterable, Mapping, Sequence
 
 from ..card_programs.adapters import _compile_best_available_card_program_from_ir
-from ..carddb import CardDatabase
+from ..carddb import CardDatabase, CardRecord
 from ..oracle_ir import compile_oracle_card
 from ..rules.capabilities import CapabilityRegistry
 from ..semantics import SemanticRegistry
@@ -865,14 +865,7 @@ def build_card_unlock_frontier(
     profile: str = "commander_review",
     limit: int | None = None,
 ) -> dict[str, Any]:
-    contract_map = {
-        str(contract["mechanic_id"]): dict(contract)
-        for contract in mechanic_contracts
-    }
-    cards: list[dict[str, Any]] = []
-    oracle_statuses: Counter[str] = Counter()
-    program_statuses: Counter[str] = Counter()
-    hard_failures = []
+    collector = CardUnlockFrontierCollector(capabilities, profile)
     for record in db.iter_cards(commander_legal_only=True, limit=limit):
         ir = compile_oracle_card(
             record,
@@ -892,73 +885,106 @@ def build_card_unlock_frontier(
             )
         except (KeyError, ValueError) as exc:
             program_error = str(exc)
+        collector.observe(record, ir, program, program_error)
+    return collector.report(db, registry, mechanic_contracts, limit=limit)
+
+
+class CardUnlockFrontierCollector:
+    """Collect ordered Commander rows without retaining the IR or programs."""
+
+    def __init__(self, capabilities: CapabilityRegistry, profile: str):
+        self.capabilities = capabilities
+        self.profile = profile
+        self.cards: list[dict[str, Any]] = []
+        self.oracle_statuses: Counter[str] = Counter()
+        self.program_statuses: Counter[str] = Counter()
+        self.hard_failures: list[dict[str, str]] = []
+
+    def observe(
+        self, record: CardRecord, ir: OracleCardIR, program: Any | None, program_error: str | None,
+    ) -> None:
         row = analyze_card_unlocks(
             ir,
             program=program,
             program_error=program_error,
-            capabilities=capabilities,
-            profile=profile,
+            capabilities=self.capabilities,
+            profile=self.profile,
         )
-        cards.append(row)
-        oracle_statuses[row["oracle_ir_status"]] += 1
-        program_statuses[row["card_program_status"]] += 1
+        self.cards.append(row)
+        self.oracle_statuses[row["oracle_ir_status"]] += 1
+        self.program_statuses[row["card_program_status"]] += 1
         if program_error is not None:
-            hard_failures.append(
+            self.hard_failures.append(
                 {
                     "oracle_id": record.oracle_id,
                     "card_name": record.name,
                     _ERROR_FIELD: program_error,
                 }
             )
-    candidates, bundles, evaluated = _aggregate_candidates(
-        cards,
-        capabilities=capabilities,
-        mechanic_contracts=contract_map,
-    )
-    report: dict[str, Any] = {
-        "schema_version": CARD_UNLOCK_FRONTIER_SCHEMA_VERSION,
-        "algorithm_version": CARD_UNLOCK_FRONTIER_ALGORITHM_VERSION,
-        "profile": profile,
-        "commander_legal_only": True,
-        "limited": limit is not None,
-        "card_data_snapshot": canonical_card_data_snapshot(db.metadata()),
-        "capability_registry_fingerprint": capabilities.fingerprint,
-        "capability_evidence_fingerprint": capabilities.evidence_fingerprint,
-        "semantic_registry_fingerprint": _sha(
-            {
-                "schema_version": 1,
-                "programs": [
-                    program.to_dict() for program in registry.programs()
-                ],
-            }
-        ),
-        "base_residual_families": sorted(BASE_RESIDUAL_FAMILIES),
-        "ability_field_defaults": {
-            "blockers": {},
-            "lowerable": False,
-            "residuals": [],
-            "template_id": None,
-        },
-        "cards_considered": len(cards),
-        "oracle_status_counts": dict(sorted(oracle_statuses.items())),
-        "card_program_status_counts": dict(sorted(program_statuses.items())),
-        "hard_construction_failures": hard_failures,
-        "family_candidates": candidates,
-        "bundle_evaluation": {
-            "maximum_size": 3,
-            "family_universe_limit": MAX_BUNDLE_FAMILIES,
-            "evaluated_bundle_count": evaluated,
-            "top_bundles": bundles,
-        },
-        "cards": cards,
-        "complete_snapshot_claimed": False,
-        "boundary": (
-            "This is a minimum-known-blocker frontier for the pinned Commander-legal "
-            "snapshot. It does not prove complete Comprehensive Rules behavior."
-        ),
-    }
-    report["fingerprint"] = _sha(report)
-    return report
+
+    def report(
+        self,
+        db: CardDatabase,
+        registry: SemanticRegistry,
+        mechanic_contracts: Iterable[Mapping[str, Any]],
+        *,
+        limit: int | None = None,
+    ) -> dict[str, Any]:
+        capabilities = self.capabilities
+        cards = self.cards
+        contract_map = {
+            str(contract["mechanic_id"]): dict(contract)
+            for contract in mechanic_contracts
+        }
+        candidates, bundles, evaluated = _aggregate_candidates(
+            cards,
+            capabilities=capabilities,
+            mechanic_contracts=contract_map,
+        )
+        report: dict[str, Any] = {
+            "schema_version": CARD_UNLOCK_FRONTIER_SCHEMA_VERSION,
+            "algorithm_version": CARD_UNLOCK_FRONTIER_ALGORITHM_VERSION,
+            "profile": self.profile,
+            "commander_legal_only": True,
+            "limited": limit is not None,
+            "card_data_snapshot": canonical_card_data_snapshot(db.metadata()),
+            "capability_registry_fingerprint": capabilities.fingerprint,
+            "capability_evidence_fingerprint": capabilities.evidence_fingerprint,
+            "semantic_registry_fingerprint": _sha(
+                {
+                    "schema_version": 1,
+                    "programs": [
+                        program.to_dict() for program in registry.programs()
+                    ],
+                }
+            ),
+            "base_residual_families": sorted(BASE_RESIDUAL_FAMILIES),
+            "ability_field_defaults": {
+                "blockers": {},
+                "lowerable": False,
+                "residuals": [],
+                "template_id": None,
+            },
+            "cards_considered": len(cards),
+            "oracle_status_counts": dict(sorted(self.oracle_statuses.items())),
+            "card_program_status_counts": dict(sorted(self.program_statuses.items())),
+            "hard_construction_failures": self.hard_failures,
+            "family_candidates": candidates,
+            "bundle_evaluation": {
+                "maximum_size": 3,
+                "family_universe_limit": MAX_BUNDLE_FAMILIES,
+                "evaluated_bundle_count": evaluated,
+                "top_bundles": bundles,
+            },
+            "cards": cards,
+            "complete_snapshot_claimed": False,
+            "boundary": (
+                "This is a minimum-known-blocker frontier for the pinned Commander-legal "
+                "snapshot. It does not prove complete Comprehensive Rules behavior."
+            ),
+        }
+        report["fingerprint"] = _sha(report)
+        return report
 
 
 def validate_card_unlock_frontier(value: Mapping[str, Any]) -> None:

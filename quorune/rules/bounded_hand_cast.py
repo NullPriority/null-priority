@@ -12,7 +12,7 @@ from ..bounded_hand_cast_model import (
     EQUIPPED_DAMAGE_HAND_CAST_VERSIONS, EQUIPPED_DAMAGE_INSTANT_SORCERY_VERSION,
     equipped_damage_hand_cast_effect, is_equipped_damage_hand_cast_effect,
     BOUNDED_HAND_CAST_FIELD, COUNTER_ARTIFACT_HAND_CAST_VERSION, is_counter_artifact_hand_cast_effect,
-    OWN_COMBAT_HAND_CAST_CAPABILITY, OWN_COMBAT_HAND_CAST_VERSION, is_own_combat_hand_cast_effect,
+    OWN_COMBAT_HAND_CAST_CAPABILITY, COMBAT_CAST_VERSIONS, COMBAT_COMMANDER_VERSION, is_own_combat_hand_cast_effect,
 )
 from ..characteristic_evaluation import type_parts
 from ..discover_model import discover_options_fingerprint
@@ -70,11 +70,12 @@ def own_combat_hand_cast_runtime_dependencies(program):
     return bounded_hand_cast_payload_dependencies(effects[0])
 
 
-def _require_own_combat_hand_cast(host, item):
+def _require_own_combat_hand_cast(host, item, spec):
     program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
     try:
         required = own_combat_hand_cast_runtime_dependencies(program) if program is not None else ()
-        if (not required or not set(required) <= set(program.capability_dependencies)
+        if (not required or BoundedHandCastSpec.from_effect(program.effects[0]) != spec
+                or not set(required) <= set(program.capability_dependencies)
                 or not host.semantic_program_is_current_trusted(program)
                 or not native.own_combat_free_cast_item(item, host.state.players)):
             raise ValueError("The controller hand cast lost its original committed damage occurrence")
@@ -210,7 +211,7 @@ def damaged_player_hand_inspection_owner(host, *, item, actor, effect):
 
 
 def _permits_proposed_spell(spec, effective):
-    if spec.schema_version in (DAMAGED_PLAYER_HAND_CAST_VERSION, OWN_COMBAT_HAND_CAST_VERSION):
+    if spec.schema_version in (DAMAGED_PLAYER_HAND_CAST_VERSION, *COMBAT_CAST_VERSIONS):
         return True
     if spec.schema_version == 2:
         types, _, _ = type_parts(effective["type_line"])
@@ -306,18 +307,21 @@ def _option_pairs(host, actor, spec, *, item=None):
         owner = _require_damage_recipient_hand(host, item, spec)
         if owner not in host.active_seats:
             return ()
-    if spec.schema_version == OWN_COMBAT_HAND_CAST_VERSION:
-        _require_own_combat_hand_cast(host, item)
+    if spec.schema_version in COMBAT_CAST_VERSIONS:
+        _require_own_combat_hand_cast(host, item, spec)
+    origin = "command" if spec.schema_version == COMBAT_COMMANDER_VERSION else "hand"
     player = host.state.players[owner]
-    for object_id in player.zones['hand']:
+    for object_id in player.zones[origin]:
         card = host.state.cards[object_id]
-        if card.zone != 'hand' or card.owner != owner:
+        if origin == "command" and (not card.is_commander or card.owner != actor):
+            continue
+        if card.zone != origin or card.owner != owner:
             raise GameRuleError('The hand free cast contains an invalid owned hand object')
         for method, face in offered_cast_methods(host, card):
-            if method is not None and (method != "fuse" or owner != actor):
+            if method is not None and (origin != "hand" or method != "fuse" or owner != actor):
                 continue
             result = build_cast_offer(host, actor, card, cast_method=method, face_name=face,
-                                      resolving_payment='free', resolving_origin='hand')
+                                      resolving_payment='free', resolving_origin=origin)
             if result.offer is None:
                 continue
             view, _record = characteristic_cast_view(host, card, host.card_record(card), method)
@@ -359,16 +363,17 @@ def execute_bounded_hand_cast(host, intent):
                if option_id in (None, public['id']) and response.get('card', card.ref) == card.ref
                and response.get('face') in (None, option['face'])
                and response.get('cast_method') in (None, option['cast_method'])]
-    if len(matches) != 1 or response.get('from', 'hand') != 'hand':
+    origin = "command" if intent.spec.schema_version == COMBAT_COMMANDER_VERSION else "hand"
+    if len(matches) != 1 or response.get('from', origin) != origin:
         raise GameRuleError('Select one currently issued hand free cast option')
     option, card = matches[0]
     original = card.logical_object_id
     response.update(card=card.ref, cost_option=option['id'], auto_pay=True)
-    response['from'] = 'hand'
+    response['from'] = origin
     for field in ('face', 'cast_method'):
         if option[field] is not None:
             response[field] = option[field]
-    commit_resolving_cast(host, actor=intent.actor, response=response, origin='hand',
+    commit_resolving_cast(host, actor=intent.actor, response=response, origin=origin,
         payment_id=f'{item.ref}:bounded-hand:{original}', replacement_selections=intent.replacement_selections,
         authorized_hand_incarnation=original if card.owner != intent.actor else None)
     current = host.state.cards[card.object_id]

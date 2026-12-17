@@ -1,7 +1,7 @@
 import { serveOfflinePrints } from "./support/offlinePrints";
 import { createHash } from "node:crypto";
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
-import { clickMove, driveTo, pressMove, projectedPacket, projectedState, startPlaytestPod, startRulesPod } from "./support/playtest";
+import { clickMove, driveTo, pressMove, projectedPacket, projectedState, startPlaytestPod, startRulesPod, useQuietTable } from "./support/playtest";
 import { viewRevision } from "./support/progress";
 
 const showcase = "/tabletop-showcase?showcase=1";
@@ -554,6 +554,7 @@ test("@browser-rules @T03 @T05 drops a physical land and stages a targeted spell
     { commander: "Mishra, Eminent One", cards: "1 Lightning Bolt\n98 Mountain" },
     { commander: "Yargle and Multani", cards: "99 Swamp" },
   ], 323, { width: 1366, height: 768 }, undefined, page => observeMoves(page, counts), async host => {
+    await useQuietTable(host);
     // The peer verifies public state only. Keep the caster on the live renderer.
     const peer = [...counts.keys()].find(page => page !== host)!;
     await peer.evaluate(async () => {
@@ -717,7 +718,7 @@ test("@browser-rules @T28 agrees on the first manual main with and without serve
   test.setTimeout(120_000);
   const fast = process.env.MTG_AUTO_PASS_EMPTY_PRIORITY === "1";
   const passes = new Map<Page, number>();
-  const { contexts, pages } = await startPlaytestPod(browser, [
+  const { contexts, pages } = await startRulesPod(browser, [
     { commander: "Yargle and Multani", cards: "99 Swamp" },
     { commander: "Mishra, Eminent One", cards: "99 Island" },
   ], 5591, { width: 1366, height: 768 }, undefined, (page) => {
@@ -737,7 +738,9 @@ test("@browser-rules @T28 agrees on the first manual main with and without serve
     expect(Boolean(state.turn.fast_empty_priority)).toBe(fast);
     for (const seat of ["A", "B"]) expect(state.players[seat]).toMatchObject({ life: 40, hand_n: 7, lib_n: 92 });
     const before = [...passes.values()].reduce((total, count) => total + count, 0);
-    expect(before).toBe(fast ? 0 : 4);
+    // Duels skip the first draw step entirely. Only upkeep gives priority
+    // before the first main phase, once per seat unless the server skips it.
+    expect(pages.map(page => passes.get(page))).toEqual(fast ? [0, 0] : [1, 1]);
     await info.attach("manual-main-priority-requests", {
       contentType: "application/json",
       body: JSON.stringify({ fastEmpty: fast, browserPassPosts: before, turn: 1, phase: "precombat_main",
@@ -1617,6 +1620,7 @@ test("@browser-rules @T05 shows private Flashback and Unearth prices beside the 
       const viewer = host.getByRole("region", { name: "Card viewer", exact: true });
       const details = viewer.getByRole("region", { name: "Card details", exact: true });
       await expect(details).toContainText(name);
+      await viewer.getByLabel("Card viewer contents").selectOption("both");
       const viewerPrint = details.locator(".inspector-art img");
       await expect.poll(async () => (await viewerPrint.boundingBox())?.width ?? 0).toBeGreaterThan(120);
       const [printed, frame] = await Promise.all([
@@ -1813,6 +1817,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
 
       for (const control of [
         draft.getByRole("heading", { name: "Cast An Offer You Can't Refuse" }),
+        draft.locator(".meridian-draft-source > p"),
         summary.getByText("Choose 1 target", { exact: true }),
         summary.getByText("1 selected", { exact: true }),
         list.getByText("Sol Ring", { exact: true }),
@@ -1920,6 +1925,7 @@ test("@browser-lifecycle @T07 inspects each partner on the physical command well
     { commander: rograkh, cards: "98 Plains" },
     { commander: "Yargle and Multani", cards: "99 Swamp" },
   ], 6710, { width: 1366, height: 768 }, undefined, undefined, async page => {
+    await useQuietTable(page);
     await page.route(/\/api\/v1\/rooms\/[a-f0-9]+\/deck$/, async route => {
       const request = route.request();
       if (request.method() !== "PUT") return route.continue();
@@ -2054,7 +2060,10 @@ test("@browser-rules @T06 uses a visible canvas slab for a real action and keeps
       page.on("request", request => {
         if (/BoardCanvas|react-three_fiber/.test(new URL(request.url()).pathname)) engine.get(page)?.push(request.url());
       });
-    }, host => serveOfflinePrints(host, "Mountain"), ["/tabletop", "/"]);
+    }, async host => {
+      await useQuietTable(host);
+      await serveOfflinePrints(host, "Mountain");
+    }, ["/tabletop", "/"]);
   const [host, classic] = pages;
   try {
     await requireManualPriority(pages);
@@ -2118,9 +2127,14 @@ test("@browser-rules @T06 uses a visible canvas slab for a real action and keeps
 
     const desktopSize = host.viewportSize()!;
     await host.setViewportSize({ width: 3160, height: 1975 });
-    await expect.poll(() => canvas.evaluate((board: HTMLCanvasElement) =>
-      board.clientWidth * board.clientHeight > 4_000_000
-        && board.width + 1 >= board.clientWidth && board.height + 1 >= board.clientHeight)).toBe(true);
+    await expect.poll(() => canvas.evaluate((board: HTMLCanvasElement) => {
+      const pixels = board.clientWidth * board.clientHeight;
+      const software = board.dataset.softwareRasterizer === "true";
+      const budget = software ? 640_000 : 4_000_000;
+      const scale = Math.max(software ? .625 : 1, Math.min(1.5, Math.sqrt(budget / pixels)));
+      return pixels > 4_000_000 && Math.abs(board.width - board.clientWidth * scale) <= 1
+        && Math.abs(board.height - board.clientHeight * scale) <= 1;
+    })).toBe(true);
     await host.setViewportSize(desktopSize);
 
     await canvas.evaluate(node => {

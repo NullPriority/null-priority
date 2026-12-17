@@ -44,6 +44,21 @@ def created_token_attachment_effect(token_text: str) -> dict[str, Any] | None:
     return effect
 
 
+def controlled_equipment_creation():
+    from .fixed_control_templates import fixed_control_effect_template
+
+    control = fixed_control_effect_template("Gain control of target Equipment.")
+    creation = created_token_attachment_effect("Create a 0/0 black Phyrexian Germ creature token.")
+    if control is None or creation is None:
+        return None
+    _, effects, schema, mechanics = control.compiled()
+    creation.update(schema_version=3, source="$target.0")
+    return (
+        "control-equipment-then-create-and-attach-v1", (*effects, creation), schema,
+        (*mechanics, "cr-701-3-attach", *creation["token_mechanics"]),
+    )
+
+
 def created_token_attachment_effect_template(
     text: str,
     *,
@@ -107,6 +122,23 @@ class FixedSourceAttachmentTemplate:
             schema,
             ("cr-701-3-attach",),
         )
+
+
+def optional_equipment_set_schema(body: str):
+    """Only for the self entry/attack event pair where 'it' denotes the source."""
+    from ..rules.attachment_reassignment import AttachmentReassignment
+    from ..target_cardinality import AnnouncedTargetCardinality
+
+    if not AttachmentReassignment.optional_equipment_set_to_self(body):
+        return None
+    spec = direct_permanent_target_spec("target Equipment")
+    if spec is None:
+        return None
+    schema = dict(spec.to_target_schema())
+    schema.pop("count")
+    schema["count_parameter"] = AnnouncedTargetCardinality(
+        selection="up_to", parameter="any_number", schema_version=2).to_dict()
+    return schema
 
 
 def targeted_equipment_attachment_template(

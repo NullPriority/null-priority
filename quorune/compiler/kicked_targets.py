@@ -13,6 +13,10 @@ def kicked_target_template(text,*,source_name,compile_component):
     text=text.strip();positions=_top_level_positions(text,'If this spell was kicked, ')
     if positions is None or len(positions)!=1:return None
     pos=positions[0];prefix_text=text[:pos].strip();body=text[pos+len('If this spell was kicked, '):]
+    scaled = (prefix_text.casefold() == "destroy target artifact or enchantment."
+              and body.casefold() == "it deals damage equal to that permanent's mana value to target creature.")
+    if scaled:
+        body = "it deals 1 damage to target creature."
     if re.search(r'\b(?:instead|this way|that much|equal to|otherwise|if|may)\b',body,re.I):return None
     distinct=bool(re.search(r'\banother target\b',body,re.I))
     if re.search(r'\banother target\.',body,re.I) and re.search(r'\bany target\.',prefix_text,re.I):
@@ -34,6 +38,11 @@ def kicked_target_template(text,*,source_name,compile_component):
         'condition':{'schema_version':1,'kind':'kicked_cast'},'cast_fact':'$context.kicked',
         'effects':scope_target_role(conditional[1],'target_1'),'mechanic_ids':list(conditional[3]),
         'prefix_mechanic_ids':list(prefix[3]),'target_binding':binding}
+    if scaled:
+        from ..kicked_target_model import PREFIX_MANA
+        if len(wrapper['effects']) != 1 or wrapper['effects'][0].get('op') != 'damage':
+            return None
+        wrapper['effects'][0]['amount'] = PREFIX_MANA
     try:validate_kicked_target_instruction(wrapper)
     except (TypeError,ValueError):return None
     effects=tuple(scope_target_role(prefix[1],'target_0') if prefix[2] is not None else deepcopy(prefix[1]))+(wrapper,)

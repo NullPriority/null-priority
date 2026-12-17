@@ -161,6 +161,11 @@ def validate_ordered_library_destination(host, cards_by_id, changes, order: Libr
     if any(card is None or card.zone not in order.origin_zones or card.permanent_composition is not None for card in cards):
         raise GameRuleError("Ordered library movements require the original public-zone cards")
     owners = {card.owner for card in cards}
+    from ..library_order_model import BattlefieldBottomOrder
+    if isinstance(order, BattlefieldBottomOrder):
+        for seat in sorted(owners):
+            host._require_seat(seat, in_game=True)
+        return order.chooser
     if len(owners) != 1:
         raise GameRuleError("Ordered library movements require a single library")
     owner, = owners

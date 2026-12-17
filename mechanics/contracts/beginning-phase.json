@@ -3,8 +3,8 @@
   "contract_version": 1,
   "mechanic_id": "cr-501-beginning-phase",
   "official_name": "Beginning Phase",
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "rule_references": [
     "501",
     "501.1"
@@ -41,8 +41,8 @@
       "untap step completes without priority",
       "upkeep step begins",
       "upkeep priority window completes",
-      "draw step begins even when the turn-one draw is skipped",
-      "draw-step priority completes",
+      "draw step begins unless the step is skipped",
+      "draw-step priority completes if the step began",
       "precombat main phase begins"
     ],
     "state_reads": [
@@ -61,8 +61,8 @@
     "costs": [],
     "timing": [
       "the ordinary beginning phase contains untap, upkeep, and draw in that order",
-      "skipping the first player's draw action does not skip the draw step",
-      "precombat main cannot begin before the draw step completes"
+      "by default the starting player skips the first draw step in a duel, while legacy records skip only the draw action",
+      "precombat main follows the last unskipped beginning step"
     ],
     "targets": [],
     "choices": [
@@ -96,7 +96,7 @@
   },
   "variants": [
     "ordinary untap, upkeep, and draw sequence",
-    "turn-one draw action skipped while draw step still occurs",
+    "duel first draw step skipped by default, with draw-step priority preserved for legacy records",
     "multiplayer first player draws on turn one",
     "unsupported added beginning phase",
     "unsupported added or skipped beginning-phase step"
@@ -114,6 +114,7 @@
   "test_ids": [
     "test_contract_traces_every_cr_501_rule",
     "test_beginning_phase_has_exactly_untap_upkeep_then_draw",
+    "test_duel_skips_the_first_draw_step_and_replays_phase_order",
     "test_turn_one_skips_only_the_draw_action_and_replays_phase_order"
   ],
   "implementation": {

@@ -57,6 +57,13 @@ def special_or_modal_node_capabilities(
             effects=effects, target_schema=target_schema, mechanics=mechanic_values,
             cost_schema=cost_schema, modal_resolver=modal_resolver,
         )
+    if (mechanics.intersection({"time-travel", "reciprocal-hand-suspend", "temporary-block-subtype", "shared-creature-type-damage"})
+            or any(e.get("op") in {"time_travel", "suspend_nonland_from_hand"} or "shared_creature_type_damage" in e
+                   for e in effects)):
+        from .time_travel import time_travel_node_capabilities
+        return time_travel_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics, cost_schema=cost_schema,
+        )
     from .cast_spell_suspend import cast_spell_suspend_node_capabilities
 
     suspension = cast_spell_suspend_node_capabilities(
@@ -259,6 +266,9 @@ def _owned_special_result_capabilities(**context):
     if SOURCE_POWER_COMBAT_TARGET_COUNTER_MECHANIC in context["mechanic_ids"]:
         return source_power_combat_target_counter_node_capabilities(context["effects"], context["target_schema"])
     from .optional_sacrifice_stats import optional_sacrifice_stat_node_capabilities
+    from .shared_return_shapes import shared_return_dependencies
+    if owned := shared_return_dependencies(**context):
+        return owned
     from .current_combat_blocker_count import current_blocker_bonus_node_capabilities
     if owned := current_blocker_bonus_node_capabilities(**context):return owned
     if owned := optional_sacrifice_stat_node_capabilities(**context):return owned
@@ -291,6 +301,7 @@ def _owned_special_result_capabilities(**context):
     from .captured_counter_keyword_grant import captured_counter_keyword_node_capabilities
     from .source_upkeep_handoff import source_upkeep_handoff_node_capabilities
     from .subtype_damage_controller import subtype_damage_node_capabilities
+    from .planar_vote import node_capabilities as planar_vote_node_capabilities
     from .fame_fortune_choices import fame_fortune_node_capabilities
     from .tempt_draw_token import offer_node_capabilities
     from .owned_commander_amount import owned_commander_amount_node_capabilities
@@ -305,7 +316,8 @@ def _owned_special_result_capabilities(**context):
                      captured_draw_keyword_grant_node_capabilities,
                      captured_counter_keyword_node_capabilities,
                      graveyard_exile_type_outcome_node_capabilities, source_upkeep_handoff_node_capabilities,
-                     fame_fortune_node_capabilities, offer_node_capabilities, owned_commander_amount_node_capabilities):
+                     planar_vote_node_capabilities, fame_fortune_node_capabilities,
+                     offer_node_capabilities, owned_commander_amount_node_capabilities):
         required=resolver(**context)
         if required:return required
     return ()
@@ -316,7 +328,8 @@ def _early_source_and_choice_capabilities(effects, target_schema, mechanics, cos
     from .damage_discard_sacrifice import MECHANIC as DAMAGE_DISCARD_SACRIFICE, node_capabilities as damage_discard_sacrifice_capabilities
     from .next_turn_attack_restrictions import directional_attack_node_capabilities
 
-    if effects and effects[0].get("op") == CAST_X_REVEAL:
+    from .cast_x_nonland import OPERATION as CAST_X_NONLAND
+    if effects and effects[0].get("op") in (CAST_X_REVEAL, CAST_X_NONLAND):
         return cast_x_reveal_capabilities(effects, target_schema, mechanics)
     if DAMAGE_DISCARD_SACRIFICE in mechanics:
         return damage_discard_sacrifice_capabilities(effects, target_schema, mechanics, cost_schema)
@@ -714,6 +727,15 @@ def _multi_zone_search_shape_capabilities(effects, target_schema, mechanics):
 
 
 def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None):
+    from .variable_private_draw import FIELD, VERSION, dependencies
+    if any(FIELD in e or (e.get("op") == "offer_optional_effect" and e.get("schema_version") == VERSION)
+           for e in effects):
+        if target_schema is not None or cost_schema is not None:
+            return ()
+        try:
+            return dependencies(effects)
+        except (TypeError, ValueError, KeyError, AttributeError):
+            return ()
     from .well_rested_untap import MECHANIC as GRANTED_UNTAP_MECHANIC, node_dependencies as granted_untap_node
 
     if GRANTED_UNTAP_MECHANIC in mechanics:
@@ -1113,6 +1135,7 @@ def special_node_covered_mechanics(supplied):
         'library.top.shared_type_optional_reveal': 'private-top-shared-type-reveal',
         'library.top.revealed_shared_type.resolving_play': 'private-top-shared-type-play',
         'stack.copy.targeted_fixed_discard_resolution': 'targeted-discard-resolving-copy',
+        'choice.public.planar_vote': 'public-planar-vote',
         'choice.opponents.public_fame_or_fortune': 'public-fame-or-fortune',
         'resolution.damage_dealer.subtype_controller_result': 'committed-subtype-damage-controller-result',
         'resolution.choice.optional_source_damage': 'optional-source-damage-alternate',
@@ -1120,6 +1143,11 @@ def special_node_covered_mechanics(supplied):
         'combat.attack.payment.temporary_protected_defender': 'next-turn-protected-attack-payment',
         'choice.affected_player.graveyard_exile': 'target-player-graveyard-exile-choice',
         'quantity_expression.resolution_paid_creature_stat': 'optional-sacrifice-creature-stat-result',
+        'zone.move.owner_bottom_batch': 'private-owner-bottom-order',
+        'counter.producer.time_travel': 'time-travel',
+        'zone.exile.optional_nonland_mana_value_suspend': 'reciprocal-hand-suspend',
+        'damage.batch.target_shared_creature_type': 'shared-creature-type-damage',
+        'zone.reanimate.shared_type_sacrifice_departure': 'shared-type-sacrifice-return',
         'life.loss.third_current_player': 'third-current-player-life-loss',
         'keyword.recover.fixed_mana': 'recover-fixed-mana',
         'keyword.recover.half_current_life': 'recover-half-current-life',
@@ -1152,6 +1180,9 @@ def special_node_covered_mechanics(supplied):
 
 def _special_case_covered_mechanics(PAID_SACRIFICE_COPY_CAPABILITY, TEMPORARY_LAND_MANA_GRANT_CAPABILITY, TEMPORARY_QUOTED_GRANT_MECHANIC, mapping, supplied):
     covered = {mechanic for capability, mechanic in mapping.items() if capability in supplied}
+    if {"continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "continuous.resolution.declaration_rules_until_end_of_turn", "target.revalidate_resolution"} <= set(supplied):
+        covered.add("temporary-block-subtype")
 
     from .rolled_combat_counters import DEPENDENCIES as ROLLED_COUNTER_DEPENDENCIES, MECHANIC as ROLLED_COUNTER_MECHANIC
 

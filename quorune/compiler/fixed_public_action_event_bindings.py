@@ -531,6 +531,13 @@ def _library_arrival_spec(material_line):
         ANY_ORIGIN_LAND_CAPABILITY, ANY_ORIGIN_LAND_EVENT, RETURNS, arrival_condition,
     )
 
+    if native.first_owned_land_insect_matches(" ".join(material_line.casefold().split())):
+        from ..rules.library_creature_arrival import first_land_condition, FIRST_LAND_DEPENDENCIES
+
+        return _spec(ANY_ORIGIN_LAND_EVENT, "owned_land_arrival_from_anywhere",
+                     "Create a 1/1 green Insect creature token.", "fixed-counter-public-zone-trigger-v1",
+                     "trigger-event-normalized-zone-change", condition=first_land_condition(),
+                     capabilities=FIRST_LAND_DEPENDENCIES)
     if native.owned_land_graveyard_draw_matches(" ".join(material_line.casefold().split())):
         return _spec(ANY_ORIGIN_LAND_EVENT, "owned_land_arrival_from_anywhere", "Draw a card.",
                      "fixed-counter-owned-land-arrival-draw-v1", "trigger-event-normalized-zone-change",
@@ -1012,6 +1019,13 @@ def _public_attack_spec(
 ) -> FixedPublicEventBindingSpec | None:
     from ..native_rules import native
 
+    prefix = "whenever this creature or equipped creature attacks, "
+    if material_line.casefold().startswith(prefix):
+        from ..rules.turn_retained_resolution_mana import attacker_condition
+
+        return _spec("creature.attacks", "source_or_equipped_attack_power", material_line[len(prefix):],
+                     "fixed-counter-public-attack-trigger-v1", "trigger-event-normalized-public-action",
+                     condition=attacker_condition())
     batch = native.native_controller_attack_batch_binding(material_line)
     if batch is None:
         from .attack_event_results import other_attack_draw_binding
@@ -1066,11 +1080,46 @@ def _player_or_walker_attacked_spec(text):
 
 
 def direct_player_attack_binding_spec(text: str) -> FixedPublicEventBindingSpec | None:
+    from .. import attached_defender as attached
+
+    head, _, body = " ".join(text.split()).partition(", ")
+    if (head.casefold() == "whenever a creature attacks enchanted player"
+            and body.casefold() in attached.SINGLE_RESULTS):
+        return _spec("creature.attacks", attached.SINGLE, body, "fixed-counter-public-attack-trigger-v1",
+                     "trigger-event-normalized-public-action", condition=attached.condition(),
+                     capabilities=("attachment.reference.current_or_lki",))
+    if (head.casefold() == "whenever a player attacks enchanted player with one or more creatures"
+            and body.casefold() == attached.TAP):
+        return _spec(DIRECT_PLAYER_ATTACK_EVENT, attached.GROUP, body, "fixed-counter-direct-player-attack-v1",
+                     "trigger-event-normalized-public-action", condition=attached.condition(),
+                     capabilities=(DIRECT_PLAYER_ATTACK_CAPABILITY, "permanent.tap_state.optional_choice",
+                                   "attachment.reference.current_or_lki"))
+    import _quorune_rules_native as native
+    from ..rules.attack_batches import ATTACKER_OFFER_DEPS
+    prefix = "Whenever a player attacks enchanted player with one or more creatures, "
+    if text.casefold().startswith(prefix.casefold()) and native.native_attached_attack_offer(text[len(prefix):]):
+        from ..attack_batch_model import ATTACHED_PLAYER_ATTACK_VARIANT as attached
+        return _spec(
+            DIRECT_PLAYER_ATTACK_EVENT, attached, text[len(prefix):], "fixed-counter-direct-player-attack-v1",
+            "trigger-event-normalized-public-action", condition=direct_player_attack_condition(attached),
+            capabilities=ATTACKER_OFFER_DEPS,
+        )
+
     from ..attack_batch_model import ATTACHED_PLAYER_ATTACK_VARIANT
     from ..rules.attack_batches import ATTACHED_PLAYER_ATTACK_DRAW_DEPENDENCIES, ATTACKING_OPPONENT_TOKEN_CAPABILITY
+    from ..rules.attacking_opponent_untap import DEPENDENCIES as untap_dependencies
     from .attack_event_results import (
         attached_player_attack_draw_body_is_closed, attached_player_attack_token_body_is_closed,
+        attached_player_attack_untap_body_is_closed,
     )
+    from ..rules.attack_discard import BODY, DEPS, HEAD
+    if text.casefold() == (HEAD + BODY).casefold():
+        return _spec(
+            DIRECT_PLAYER_ATTACK_EVENT, ATTACHED_PLAYER_ATTACK_VARIANT, BODY,
+            "fixed-counter-direct-player-attack-v1", "trigger-event-normalized-public-action",
+            condition=direct_player_attack_condition(ATTACHED_PLAYER_ATTACK_VARIANT), capabilities=DEPS,
+        )
+
 
     match = re.fullmatch(
         r"Whenever (?P<head>you attack a player|you attack the player who has the initiative|"
@@ -1101,6 +1150,8 @@ def direct_player_attack_binding_spec(text: str) -> FixedPublicEventBindingSpec 
             capabilities += (ATTACKING_OPPONENT_TOKEN_CAPABILITY,)
         elif attached_player_attack_draw_body_is_closed(match["body"]):
             capabilities = ATTACHED_PLAYER_ATTACK_DRAW_DEPENDENCIES
+        elif attached_player_attack_untap_body_is_closed(match["body"]):
+            capabilities = untap_dependencies
         else:
             return None
     body = match["body"]

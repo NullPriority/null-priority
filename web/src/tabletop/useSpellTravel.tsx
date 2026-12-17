@@ -49,7 +49,8 @@ export function useSpellTravel(gameId: string, view: ProjectedView | null, enabl
     const from = face.getBoundingClientRect();
     const field = root.getBoundingClientRect();
     if (!from.width || !from.height) return;
-    const space = action.action === "cast" ? stage(root, field, 0, seat) : undefined;
+    const depth = Math.min(2, root.querySelectorAll("[data-tableau-ref]").length);
+    const space = action.action === "cast" ? stage(root, field, depth, seat) : undefined;
     const dest = space ? new DOMRect(field.x + space.x, field.y + space.y, space.width, space.height) : from;
     // Only the pilot's own hand is visible here. The public tableau always
     // creates its own print from the next authorized projection.

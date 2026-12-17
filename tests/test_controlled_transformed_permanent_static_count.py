@@ -75,11 +75,40 @@ class ControlledTransformedPermanentStaticCountTests(InheritedNativeFixture, uni
             self.assertFalse(any(CAPABILITY in node.capability_dependencies
                                  for face in value.faces for node in face.nodes))
 
+    def test_transformed_dependency_scan_rejects_incomplete_nested_quantities(self):
+        from quorune.characteristic_fragments import (
+            CharacteristicFragmentError, CharacteristicQuantityScope,
+            CharacteristicQuantitySpec, characteristic_quantity_capabilities,
+        )
+
+        value = CharacteristicQuantitySpec(
+            CharacteristicQuantityScope.CONTROLLER_TRANSFORMED_PERMANENTS, schema_version=4,
+        ).to_dict()
+
+        def scan(quantity):
+            return characteristic_quantity_capabilities([{"body": {"quantity": quantity}}])
+
+        self.assertEqual((CAPABILITY,), scan(value))
+        self.assertEqual((), scan({"scope": "unrelated"}))
+        for key in value.keys() - {"scope"}:
+            with self.subTest(missing=key), self.assertRaises(CharacteristicFragmentError):
+                scan({k: v for k, v in value.items() if k != key})
+        for version in ([], {}, True, None, "4", 4.0):
+            malformed = {**value, "schema_version": version}
+            for reader in (CharacteristicQuantitySpec.from_dict, scan):
+                with self.subTest(version=version, reader=reader), self.assertRaises(CharacteristicFragmentError):
+                    reader(malformed)
+
     def test_raw_live_count_rejects_wrong_multiplier_exclusion_and_missing_authority(self):
         _, program = self.program()
         descriptor, = program.handlers
         wrapper = descriptor["fragment"]
         value = wrapper["value"]
+        for key in ("query", "counter_name", "exclude_source"):
+            incomplete = {k: v for k, v in value["quantity"].items() if k != key}
+            changed = {**value, "quantity": incomplete}
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                replace(program, handlers=({**descriptor, "fragment": {**wrapper, "value": changed}},))
         for changed in (
             {**value, "power": 2},
             {**value, "quantity": {**value["quantity"], "exclude_source": True}},

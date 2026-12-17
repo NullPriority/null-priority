@@ -105,6 +105,9 @@ def fixed_activated_mana_node(
     if result := selected_exile_mana_node(ability, node_id, line, span, capability_registry, capability_profile, residuals):
         return result
     from .token_tap_mana_nodes import token_tap_mana_node
+    from .activated_counter_costs import storage_node
+    if storage := storage_node(ability, node_id, line, span, capability_registry, capability_profile, residuals):
+        return storage
     custom=token_tap_mana_node(ability,node_id,line,span,capability_registry,capability_profile,residuals)
     if custom is not None:return custom
     reminder_line = line.strip()
@@ -236,6 +239,10 @@ def color_set_activated_mana_node(
         from ..mana_spend_rules import COMMANDER_TYPE_SCRY_CAPABILITY
 
         capabilities.append(COMMANDER_TYPE_SCRY_CAPABILITY)
+    elif spec.commander_spend_scry:
+        from ..mana_spend_rules import COMMANDER_SPEND_SCRY_CAPABILITY
+
+        capabilities.append(COMMANDER_SPEND_SCRY_CAPABILITY)
     elif spec.commander_entry_counters:
         from ..mana_spend_rules import COMMANDER_ENTRY_COUNTER_MANA_CAPABILITY
 
@@ -797,6 +804,10 @@ def _graveyard_activation_gate(effects, target_schema, cost_schema, active_zone,
         PAID_GRAVEYARD_COPY_DEPENDENCIES, PAID_GRAVEYARD_COPY_FIELD, paid_graveyard_copy_effect,
     )
 
+    from ..rules import artifact_model_activation as model
+    if any(model.FIELD in effect for effect in effects):
+        return explicit_capabilities_gate(model.REQ, capability_registry=capability_registry,
+                                          capability_profile=capability_profile)
     if any(PAID_GRAVEYARD_COPY_FIELD in effect for effect in effects):
         if active_zone != "battlefield" or target_schema is not None or effects != (paid_graveyard_copy_effect(),):
             return DependencyGate(blockers=("copy tokens require their exact battlefield activation",))
@@ -815,6 +826,14 @@ def _activated_effect_dependency_gate(
     active_zone: str,
     cost_schema: Mapping[str, Any],
 ) -> DependencyGate:
+    from ..rules import all_player_basic_search as collective
+
+    if collective.MECHANIC in mechanics:
+        if not collective.valid_shape(effects, target_schema, cost_schema, active_zone):
+            return DependencyGate(blockers=(f"capability:{collective.CAPABILITY}",))
+        return explicit_capabilities_gate(collective.DEPENDENCIES, capability_registry=capability_registry,
+                                          capability_profile=capability_profile)
+
     from ..rules.revealed_library_cast import ENERGY_LOOK_DEPENDENCIES, energy_library_look_instruction, uses_energy_library_look
 
     if any(uses_energy_library_look(effect) for effect in effects):
@@ -844,7 +863,7 @@ def _shape_based_activation_gate(effects, active_zone, capability_profile, capab
             required, capability_registry=capability_registry, capability_profile=capability_profile,
         )
 
-    from ..hideaway_model import HIDEAWAY_PLAY_CAPABILITY, HIDEAWAY_PLAY_MECHANIC
+    from ..hideaway_model import HIDEAWAY_PLAY_CAPABILITY, HIDEAWAY_PLAY_MECHANIC, HIDEAWAY_ATTACK_MECHANIC
     from ..rules.hideaway_play import hideaway_play_activation_capabilities
     from ..rules.delayed_land_untap import CAPABILITY as DELAYED_LAND_UNTAP, MECHANIC as DELAYED_UNTAP_MECHANIC
     from ..rules.delayed_land_untap import delayed_land_untap_node_dependencies
@@ -874,7 +893,8 @@ def _shape_based_activation_gate(effects, active_zone, capability_profile, capab
     if (harness := _harness_dependency_gate(mechanics, effects, target_schema, active_zone, cost_schema, capability_registry, capability_profile)) is not None:
         return harness
 
-    if HIDEAWAY_PLAY_MECHANIC in mechanics:
+    from ..hideaway_model import HIDEAWAY_DAMAGE_MECHANIC
+    if {HIDEAWAY_PLAY_MECHANIC, HIDEAWAY_ATTACK_MECHANIC, HIDEAWAY_DAMAGE_MECHANIC}.intersection(mechanics):
         required = hideaway_play_activation_capabilities(
             effects=effects, target_schema=target_schema, active_zone=active_zone, cost_schema=cost_schema,
         )
@@ -1125,6 +1145,9 @@ def _fixed_activated_costs(ability: ActivatedAbility, *, source_name: str) -> Ac
     )
     from .activated_mill_costs import fixed_mill_activation_cost
 
+    from .activated_costs import specialize_copy_price
+    if (copy_price := specialize_copy_price(ability)) is not None:
+        return copy_price
     ability = fixed_mill_activation_cost(announced_x_activation_cost(ability))
     ability = fixed_source_counter_placement_activation(fixed_any_source_counter_activation(ability, source_name=source_name))
     ability = fixed_complex_activation_mana_cost(fixed_power_up_ability(ability))
@@ -1139,29 +1162,27 @@ def _compiled_activated_effect(
     card_name: str,
     effect_template: Callable[..., tuple[Any, ...]],
 ) -> tuple[Any, ...]:
-    from .token_mill_repeat_templates import fixed_token_mill_repeat_template
-    from .library_bottom_result_templates import library_bottom_creature_result_template
-    from .fixed_damage_life_sequences import fixed_damage_life_sequence_template
-    from .finite_damage_redirection_nodes import finite_damage_redirection_template
-    from ..rules.chosen_damage_redirection import (
-        MECHANIC as CHOSEN_REDIRECTION_MECHANIC, TEMPLATE as CHOSEN_REDIRECTION_TEMPLATE,
-        chosen_damage_redirection_instruction, chosen_damage_redirection_target,
-    )
-    from .library_search_templates import (
-        dragon_graveyard_copy_search_template, qualified_instant_library_cast_template,
-        target_player_basic_land_search_template,
-    )
-    from .equipped_planeswalker_nodes import loyalty_attachment_template
-    from .loyalty_permanent_results import loyalty_permanent_result_template
-
-    from .temporary_self_copy_templates import temporary_self_copy_template
-    from .fixed_effect_clause_sequences import fixed_proliferate_sequence_template
+    if re.fullmatch(r"Target creature['’]s owner shuffles it into their library[.]", " ".join(text.split()), re.I):
+        from .fixed_owner_zone_move_templates import (
+            FixedOwnerZoneMoveReference, FixedOwnerZoneMoveTemplate, _battlefield_owner_zone_target_schema,
+        )
+        move = FixedOwnerZoneMoveTemplate(
+            reference=FixedOwnerZoneMoveReference.TARGET, destination="library", shuffle=True,
+            subject_id="battlefield-creature", target_schema=_battlefield_owner_zone_target_schema("creature"),
+        )
+        return move.template_id, move.effects, move.target_schema, move.mechanics
     from .directional_control import directional_control_template
     from ..rules.next_turn_attack_restrictions import directional_attack_template
     from .untargeted_untap_templates import draw_then_next_end_step_untap_template
     from .suspect_templates import harness_effect_template
     from ..rules.repeated_apnap_payment import TARGETED_MIXED_MECHANIC, TARGETED_MIXED_TARGET, targeted_mixed_payment_effect
     from ..rules.source_references import SourceReferenceSpec
+
+    if card_name and text == f"Each player who controls a permanent named {card_name} draws a card.":
+        from ..rules.named_controller_draw import FIELD, TEMPLATE
+
+        return (TEMPLATE, ({"op": "draw_each_player", "count": 1, FIELD: card_name},),
+                None, ("cr-121-drawing-a-card",))
 
     opposed = re.fullmatch(r"Destroy target creature blocking or blocked by (.+?)[.]", text, re.I)
     if opposed and SourceReferenceSpec(card_name).matches(opposed[1]):
@@ -1188,6 +1209,33 @@ def _compiled_activated_effect(
         return harness
     if rotation := directional_control_template(text, source_name=card_name):
         return rotation
+    return _activated_search_and_sequence_effect(text, card_name=card_name, effect_template=effect_template)
+
+
+def _activated_search_and_sequence_effect(
+    text: str,
+    *,
+    card_name: str,
+    effect_template: Callable[..., tuple[Any, ...]],
+) -> tuple[Any, ...]:
+    from .token_mill_repeat_templates import fixed_token_mill_repeat_template
+    from .library_bottom_result_templates import library_bottom_creature_result_template
+    from .fixed_damage_life_sequences import fixed_damage_life_sequence_template
+    from .finite_damage_redirection_nodes import finite_damage_redirection_template
+    from ..rules.chosen_damage_redirection import (
+        MECHANIC as CHOSEN_REDIRECTION_MECHANIC, TEMPLATE as CHOSEN_REDIRECTION_TEMPLATE,
+        chosen_damage_redirection_instruction, chosen_damage_redirection_target,
+    )
+    from .library_search_templates import (
+        dragon_graveyard_copy_search_template, qualified_instant_library_cast_template,
+        target_player_basic_land_search_template,
+    )
+    from .equipped_planeswalker_nodes import loyalty_attachment_template
+    from .loyalty_permanent_results import loyalty_permanent_result_template
+
+    from .temporary_self_copy_templates import temporary_self_copy_template
+    from .fixed_effect_clause_sequences import fixed_proliferate_sequence_template
+
     if " ".join(text.split()).casefold() == (
         "search your library for a card, put it into your graveyard, then shuffle. "
         "if it's an instant or sorcery card, put a +1/+1 counter on this creature."
@@ -1204,7 +1252,7 @@ def _compiled_activated_effect(
         return attachment
     from .hideaway_nodes import hideaway_play_template
 
-    if hideaway := hideaway_play_template(text):
+    if hideaway := hideaway_play_template(text, source_name=card_name):
         return hideaway
     if player_search := target_player_basic_land_search_template(text):
         return player_search
@@ -1297,6 +1345,11 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
     from .revealed_hand_land_entry import compiled_activated_self_zone_move
 
     source_is_land = "land" in type_line.casefold().partition("—")[0].split()
+    from ..rules.all_player_basic_search import template as collective_search_template
+
+    if source_is_land and public_timing is None and (result := collective_search_template(ability)):
+        return ability, *result, ()
+
     self_zone_move = compile_self_zone_move(ability, source_is_land=source_is_land, source_name=card_name)
     if self_zone_move is not None:
         template, effects, mechanics = compiled_activated_self_zone_move(self_zone_move)

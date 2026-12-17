@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 import sys
@@ -20,6 +21,7 @@ from quorune.compiler.target_effect_corpus_assurance import (
     TargetEffectAssuranceError,
     validate_target_effect_assurance,
 )
+from quorune.compiler.unlock_frontier import CardUnlockFrontierCollector
 from quorune.oracle_ir import ORACLE_COMPILER_VERSION, compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
@@ -126,13 +128,17 @@ def validate_trigger_contracts(ir):
                 raise CompilerCorpusCoverageError(f"{ir.oracle_id} {face.face_id} lost optional damage counters")
 
 
-def _generate(database: Path) -> dict[str, dict[str, Any]]:
+def _generate(database: Path, *, frontier_dir: Path | None = None) -> dict[str, dict[str, Any]]:
     capabilities = load_default_capability_registry()
     semantics = SemanticRegistry()
     oracle = {scope: _OracleCoverageCollector(capability_registry=capabilities,
         capability_profile="commander_review", residual_limit=20) for scope in (False, True)}
     programs = {scope: _CardProgramCoverageCollector(capabilities, "commander_review")
                 for scope in (False, True)}
+    frontier = (
+        CardUnlockFrontierCollector(capabilities, "commander_review")
+        if frontier_dir is not None else None
+    )
     with CardDatabase(database) as db:
         commander_ids = {record.oracle_id for record in db.iter_cards(commander_legal_only=True)}
         for record in db.iter_cards():
@@ -147,22 +153,40 @@ def _generate(database: Path) -> dict[str, dict[str, Any]]:
             validate_trigger_contracts(ir)
             for scope in scopes:
                 oracle[scope].observe(record, ir)
+            program = None
+            program_error = None
             try:
                 program = _compile_best_available_card_program_from_ir(db, record, ir,
                     semantic_registry=semantics, capability_registry=capabilities,
                     capability_profile="commander_review")
             except (KeyError, ValueError) as exc:
+                program_error = str(exc)
                 for scope in scopes:
                     programs[scope].observe(record, error=exc)
             else:
                 for scope in scopes:
                     programs[scope].observe(record, program)
-        return {
+            if frontier is not None and True in scopes:
+                frontier.observe(record, ir, program, program_error)
+        reports = {
             "oracle_full": oracle[False].report(db, commander_legal_only=False),
             "oracle_commander": oracle[True].report(db, commander_legal_only=True),
             "program_full": programs[False].report(db, commander_legal_only=False, limit=None),
             "program_commander": programs[True].report(db, commander_legal_only=True, limit=None),
         }
+        if frontier is not None and frontier_dir is not None:
+            from scripts import update_card_unlock_frontier as owner
+
+            validate_reports(reports)
+            report = frontier.report(db, semantics, owner._contracts())
+            owner.validate_card_unlock_frontier(report)
+            owner.validate_frontier_census(
+                report, reports["oracle_commander"], reports["program_commander"],
+            )
+            owner.write_frontier(
+                report, frontier_dir / owner.JSON_GZIP_OUTPUT.name, frontier_dir / owner.MARKDOWN_OUTPUT.name,
+            )
+        return reports
 
 
 def _load() -> dict[str, dict[str, Any]]:
@@ -307,7 +331,8 @@ def main() -> int:
     if args.write:
         if args.db is None:
             parser.error("--write requires --db")
-        reports = _generate(args.db)
+        shared = os.environ.get("QUORUNE_SHARED_FRONTIER_PATH")
+        reports = _generate(args.db, frontier_dir=Path(shared) if shared else None)
         validate_reports(reports)
         for name, path in OUTPUTS.items():
             path.parent.mkdir(parents=True, exist_ok=True)

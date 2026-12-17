@@ -22,7 +22,8 @@ def current_private_top_exile_permission(state, seat, card):
     player = state.players.get(seat)
     if (card.zone != "exile" or not card.is_card_object
             or not isinstance(raw, Mapping) or set(raw) != {"schema_version", "viewer", "identity"}
-            or type(raw["schema_version"]) is not int or raw["schema_version"] not in {1, 2, 4}
+            or type(raw["schema_version"]) is not int or raw["schema_version"] not in {1, 2, 4, 5}
+            or raw["schema_version"] == 5 and card.owner == seat
             or raw["schema_version"] == 1 and card.owner == seat
             or raw["schema_version"] == 4 and card.owner != seat
             or raw["viewer"] != seat or raw["identity"] != card.logical_object_id
@@ -33,7 +34,20 @@ def current_private_top_exile_permission(state, seat, card):
                   "allow_land": True, "allow_spell": True, "duration": DURATION}
     if raw["schema_version"] == 2:
         permission["allow_any_mana_type"] = True
+    if raw["schema_version"] == 5:
+        permission.update(allow_land=False, allow_spell=False, permanent_only=True, color_only=True)
     return permission
+
+
+def private_permanent_cast_face(record, card):
+    from _quorune_rules_native import native_private_permanent_face
+    if record is None:
+        return False
+    if not record.faces:
+        return native_private_permanent_face(record.type_line)
+    name = card.active_face if card.annotations.get("prospective_cast_face") else record.faces[0].get("name")
+    matches = [face for face in record.faces if face.get("name") == name]
+    return bool(name and len(matches) == 1 and native_private_permanent_face(matches[0].get("type_line") or ""))
 
 
 def grant_private_library_search_play(card, *, viewer):
@@ -86,7 +100,7 @@ def private_top_exile_viewer(state, card):
     return None
 
 
-def library_top_changes(host, actor):
+def library_top_changes(host, actor, *, bottom=False):
     changes = []
     for owner in host.apnap_order():
         if owner == actor:
@@ -94,7 +108,7 @@ def library_top_changes(host, actor):
         library = host.state.players[owner].zones["library"]
         if not library:
             continue
-        card = host.state.cards.get(library[-1])
+        card = host.state.cards.get(library[0 if bottom else -1])
         if card is None or card.zone != "library" or card.owner != owner or not card.is_card_object:
             raise GameRuleError("An opposing library top lost its owned card identity")
         changes.append((card.object_id, "exile"))

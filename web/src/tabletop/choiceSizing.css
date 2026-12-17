@@ -1,0 +1,247 @@
+/* The panel grows with its contents. A large library keeps its virtualized
+   viewport, and scrolling belongs to the fields rather than the controls. */
+.game-shell[data-tabletop] .decision-dock[data-decision-presentation="wide-dock"] > .adaptive-decision-surface[open]:has(
+  .contextual-decision, .library-look-form, .adaptive-staged-choice, .public-action-draft
+):not(:has([data-library-picker]:not([data-small-library]), .combat-decision, .damage-assignments)) {
+  --panel-room: calc(100dvh - var(--meridian-choice-top, 48px));
+  --panel-width: clamp(21rem, 1.34 * var(--meridian-rail), 32rem);
+  top: auto;
+  height: fit-content;
+  max-height: var(--panel-room);
+  width: min(100vw, var(--panel-width), max(520px, 85vw));
+  border: 1px solid #547074;
+  border-radius: .8rem .8rem 0 .8rem;
+  box-shadow: 0 8px 36px #020b10ac;
+
+  &:has(.card-choice-layout, .choice-partition, .trigger-order-decision, .np-piles, .destination-piles) {
+    --panel-width: clamp(29rem, 2 * var(--meridian-rail), 46rem);
+  }
+  &:has(.mana-modes, .mana-pool, .target-control, .copy-targets, .target-allocation) {
+    --panel-width: clamp(27rem, 1.8 * var(--meridian-rail), 38rem);
+  }
+  &:has(.inspected-library-cards, .land-entry-card) {
+    --panel-width: clamp(22rem, 1.6 * var(--meridian-rail), 36rem);
+  }
+  &:has(.compact-decision, .mana-x) { --panel-width: max(17rem, var(--meridian-rail)); }
+  &:has(.trigger-order-decision) { --panel-width: min(2 * var(--meridian-rail), 42rem); }
+  &:has(.land-entry-card) { --panel-width: clamp(21rem, 1.45 * var(--meridian-rail), 32rem); }
+  & > .decision-panel {
+    height: auto;
+    min-height: 0;
+    align-self: start;
+    width: 100%;
+    overflow: auto;
+  }
+  & > .decision-panel > :is(.contextual-decision, .library-look-form, .adaptive-staged-choice, .public-action-draft) {
+    gap: .55rem;
+    height: auto;
+    max-height: calc(var(--panel-room) - 4rem);
+    overflow: auto;
+  }
+  & :is(.contextual-fields,.adaptive-choice-body,.library-look-body) {
+    flex: 0 1 auto;
+    min-block-size: 0;
+  }
+  & [data-small-selection] .card-choice-layout {
+    grid-template-columns: minmax(0,1fr);
+  }
+  & [data-small-selection] .card-choice-preview { display: none; }
+  & [data-small-selection] .card-choice-options {
+    justify-content: center;
+    grid-template-columns: repeat(auto-fit, minmax(min(7.6rem, 40%), max-content));
+  }
+  & .card-choice-options:not([data-grid-mode]) {
+    height: auto;
+    min-height: 0;
+    max-height: min(55dvh, 29rem);
+    scrollbar-gutter: auto;
+  }
+  & :not(.np-library-body) > .card-choice-preview { max-height: min(55dvh, 29rem); }
+  & .inspected-library-cards, & .land-entry-card {
+    display: flex;
+    align-items: start;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin: 0;
+  }
+  & .inspected-library-cards .card-tile, & .land-entry-card .card-tile {
+    width: min(100%, clamp(5.5rem, 20dvh, 8rem));
+    height: auto;
+    overflow: visible;
+  }
+  & .card-tile .card-name {
+    white-space: normal;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
+  & .contextual-decision:has(.inspected-library-cards) > footer {
+    justify-content: center;
+  }
+  & .contextual-decision:has([aria-label="Exiled card"]) > footer {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: .35rem;
+  }
+  & .contextual-decision:has([aria-label="Exiled card"]) > footer button {
+    width: 100%;
+    min-height: 2.5rem;
+    white-space: normal;
+    text-transform: none;
+  }
+  & .land-entry-card { align-self: center; }
+  & .land-entry-decision footer { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  & .land-entry-decision footer > button { height: 100%; white-space: normal; text-transform: none; }
+  & .land-entry-decision footer .link-button { grid-column: 1 / -1; }
+  & .contextual-decision > footer { flex-shrink: 0; }
+  & .contextual-decision > footer > button:only-child { width: 100%; }
+  & .contextual-decision:has(.inspected-library-cards .card-tile:nth-child(3)) .card-tile {
+    max-width: calc((100% - 1rem) / 3);
+  }
+  &:has([data-small-library]) {
+    --panel-width: clamp(32rem, 2 * var(--meridian-rail), 48rem);
+    height: min(var(--panel-room), 26rem);
+    & > .decision-panel, & > .decision-panel > .search-decision { height: 100%; }
+    & .search-decision > .contextual-fields { flex: 1; }
+  }
+  &:has(.np-piles) {
+    height: min(var(--panel-room), 40rem);
+    & > .decision-panel, & > .decision-panel > .library-look-form { height: 100%; }
+    & .library-look-body { flex: 1; }
+  }
+}
+
+
+/* Keep combat arrows below the interactive damage panel. */
+.game-shell[data-tabletop]:has([data-compact-table]) > .table-bottom-dock:not(.spectator):has(.damage-assignments),
+.game-shell[data-tabletop] > .table-bottom-dock:not(.spectator):has(.damage-assignments) { z-index: 21; }
+
+@media (min-width: 620px) and (max-height: 520px) {
+  .game-shell[data-tabletop] .decision-dock[data-decision-presentation="wide-dock"] > .adaptive-decision-surface[open]:has(form.contextual-decision):not(:has(.combat-decision, .damage-assignments, [data-library-picker]:not([data-small-library]))) {
+    &:has(.mana-amounts) {
+      --panel-width: 44rem;
+      & .mana-amounts { grid-template-columns: repeat(3, minmax(0,1fr)); }
+    }
+    &:has(.card-choice-layout) {
+      --panel-width: 42rem;
+      & .contextual-decision { gap: 3px; }
+      & .card-choice-options { --picker-card-height: 82px; }
+      & .card-choice-options[data-scroll-all] > .card-choice-button:has(.card-choice-location) {
+        min-width: 144px;
+        width: min(176px, 100%);
+        height: auto;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 54px 1fr;
+        align-items: center;
+        font-size: 12px;
+      }
+      & .card-choice-button .card-choice-location { line-height: 1.3; font-size: 11px; }
+      & .card-choice-options .card-choice-button .card-tile { grid-column: 1; grid-row: 1 / span 3; width: 54px; }
+      & .card-choice-button > small { grid-column: 2; }
+      & .card-choice-button .card-tile { height: 82px; }
+      & .card-choice-button .card-tile .mana-cost { display:none; }
+      & .card-choice-button .card-tile .card-copy { display: none; }
+      & .card-choice-button .card-tile img { max-height: 82px; object-fit: contain; }
+      & .card-choice-view-tools { padding-block: 0; }
+    }
+    & .inspected-library-cards .card-tile {
+      width: 5.5rem;
+      min-height: 0;
+      height: auto;
+      & img { max-height: 116px; width: 100%; object-fit: contain; }
+      & .card-copy { font-size: 11px; padding: 2px; }
+    }
+    &:has([aria-label="Exiled card"]), &:has(.land-entry-card) { --panel-width: 30rem; }
+    & .contextual-decision:has([aria-label="Exiled card"]), & .land-entry-decision {
+      display: grid;
+      grid-template-columns: 7rem minmax(0,1fr);
+      grid-template-areas: "heading heading" "card actions";
+      align-items: center;
+      & > header { grid-area: heading; }
+      & > :is(.contextual-fields,.land-entry-card) { grid-area: card; justify-self: center; }
+      & > footer { grid-area: actions; display: grid; grid-template-columns: 1fr; width: 100%; }
+    }
+    & .contextual-decision:has([aria-label="Exiled card"]) .card-tile { max-width: 100%; }
+    &:has(.destination-piles) { --panel-width: 46rem; }
+    &:has([data-small-library]) { height: min(var(--panel-room), 16rem); }
+    & .destination-piles section:has(.destination-strip button) {
+      min-height: 0;
+      max-height: min(41dvh, 210px);
+      overflow-y: auto;
+    }
+  }
+}
+
+.choice-name-picker input { width: 100%; }
+.choice-name-picker [role="listbox"] {
+  max-height: min(32dvh, 15rem);
+  margin-top: .35rem;
+  overflow: auto;
+  border: 1px solid #385258;
+  border-radius: .45rem;
+}
+.choice-name-picker [role="option"] {
+  cursor: pointer;
+  font: 500 1rem/1.35 system-ui, sans-serif;
+  padding: .55rem .7rem;
+  letter-spacing: normal;
+  text-transform: none;
+  text-align: left;
+}
+.choice-name-picker [role="option"]:is(:hover, [aria-selected="true"]) {
+  background: #214843;
+  color: #d3fff2;
+}
+
+
+/* Keep short forms visible in one glance, including touch-sized actions. */
+@media (max-width: 540px) {
+  .game-shell[data-tabletop]:has(.decision-dock[data-decision-fit="table"] form[data-ability]) {
+    --meridian-actions: min(46dvh, 16rem);
+  }
+  .game-shell[data-tabletop] .destination-piles [data-destination]:not([data-destination=""]) .destination-strip:has(button) {
+    grid-template-columns: 18px 1fr 32px;
+  }
+  .game-shell[data-tabletop] .destination-piles .destination-strip button {
+    grid-column: 3;
+    font-size: 0;
+  }
+  .destination-strip button::after { content: "→"; font-size: 1.1rem; }
+  .destination-piles section:last-child .destination-strip button::after { content: "←"; }
+}
+@media (min-width: 620px) and (max-height: 520px) {
+  .game-shell[data-tabletop] .destination-piles section { min-height: 0; padding: 2px; }
+  .game-shell[data-tabletop] .destination-piles section > small { padding: 3px; }
+  .game-shell[data-tabletop] .destination-piles .destination-strip select { min-width: 105px; }
+  .game-shell[data-tabletop] .destination-piles .destination-strip:has(select) {
+    grid-template-columns: 20px minmax(0,1fr) 105px;
+  }
+  .game-shell[data-tabletop] .np-pile .np-pile-print:not([aria-expanded="true"]) { width: 30px; }
+  .game-shell[data-tabletop] .np-piles .np-pile-empty { padding: .15rem; min-height: 20px; }
+  .game-shell[data-tabletop] .np-piles .np-pile-title { min-height: 20px; margin: 0; padding: 0; }
+}
+
+@media (min-width: 640px) and (max-height: 520px) {
+  .game-shell[data-tabletop]:has([data-compact-table]) > .table-bottom-dock:not(.spectator):has([data-meridian-opening-actions], [data-face-casts]) {
+    max-height: min(60dvh, 244px);
+  }
+  .game-shell[data-tabletop]:has([data-compact-table]) .decision-panel:has([data-meridian-opening-actions]) {
+    grid-template-columns: minmax(0, 1fr) minmax(210px, .8fr);
+    align-items: center;
+    width: 100%;
+    max-width: none;
+  }
+  .game-shell[data-tabletop]:has([data-compact-table]) .decision-panel [data-meridian-opening-actions] {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .game-shell[data-tabletop] [data-face-casts] {
+    grid-template-columns: 1fr 1fr minmax(110px, .45fr);
+  }
+  .game-shell[data-tabletop] [data-face-casts] .secondary-button {
+    grid-column: 3;
+    grid-row: 2;
+    align-self: stretch;
+  }
+}

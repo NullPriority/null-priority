@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
-  "family": "CR 716 — Class Cards",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 717 — Class Cards",
   "cases": [
     {
-      "rule_id": "716",
+      "rule_id": "717",
       "rule_text_sha256": "bfec89a824b4cf91afc4057de8ca1b33a23ab7048a42aed4e70bbae13d503207",
       "classification": "definition_only",
       "status": "definition_only",
@@ -19,7 +19,7 @@
       "notes": ["Section heading; the bounded ordinary Class lifecycle is reviewed in the subordinate cases."]
     },
     {
-      "rule_id": "716.1",
+      "rule_id": "717.1",
       "rule_text_sha256": "1e10d231586e3acb4fc2dc1b007499690e4ffb0a250c67c762f75d568ca97861",
       "classification": "behavioral",
       "status": "blocked",
@@ -33,7 +33,7 @@
       "notes": ["The parser requires exactly two source-spanned ordinary level bars in an ordinary Class layout."]
     },
     {
-      "rule_id": "716.2",
+      "rule_id": "717.2",
       "rule_text_sha256": "5b62e5ed661bae9e2f57bb80e7824fef0452ee03637f1362ed96393ec37816f1",
       "classification": "behavioral",
       "status": "blocked",
@@ -47,7 +47,7 @@
       "notes": ["Each represented bar produces a normal activated ability and a separate static child-applicability component."]
     },
     {
-      "rule_id": "716.2a",
+      "rule_id": "717.2a",
       "rule_text_sha256": "b7f005e8a50c3125b03a9c2cc860eae4df443d9bd9e319948e3d2be56cac1993",
       "classification": "behavioral",
       "status": "blocked",
@@ -61,7 +61,7 @@
       "notes": ["The canonical activation proposal and commit owners enforce fixed payment, sorcery timing, sequential level legality, current ability presence, and ordinary stack resolution. The designation transition then emits one normalized source-self occurrence for newly applicable child triggers."]
     },
     {
-      "rule_id": "716.2b",
+      "rule_id": "717.2b",
       "rule_text_sha256": "ca1599e4932c2b355f2e4e082ef93ff2eed5d1da195346bbe9a9230f0079aaed",
       "classification": "behavioral",
       "status": "blocked",
@@ -75,7 +75,7 @@
       "notes": ["The public noncopiable designation survives type loss, ability loss, control change, and phasing but resets on a new logical object."]
     },
     {
-      "rule_id": "716.2c",
+      "rule_id": "717.2c",
       "rule_text_sha256": "0015c08d9abc727873bf735fd216fc36055ad9ea8b7f83e75c8d21dc77725a42",
       "classification": "behavioral",
       "status": "blocked",
@@ -89,7 +89,7 @@
       "notes": ["The supported gain-a-level action is exactly the activation of the next ordinary level bar."]
     },
     {
-      "rule_id": "716.2d",
+      "rule_id": "717.2d",
       "rule_text_sha256": "72172ac884615e014128db784df02b09884cd8004ccd5c7e108506fd6b94681e",
       "classification": "behavioral",
       "status": "blocked",
@@ -103,7 +103,7 @@
       "notes": ["The absence of an explicit designation evaluates as level 1 inside the shared applicability query."]
     },
     {
-      "rule_id": "716.3",
+      "rule_id": "717.3",
       "rule_text_sha256": "d596d5d6b565d4026b1ad406fdbfaf84196ff3b9a8eab0e9bfa24251af145cdd",
       "classification": "behavioral",
       "status": "blocked",
@@ -117,7 +117,7 @@
       "notes": ["Top-section abilities remain ordinary unscoped components while levels 2 and 3 add their independently exact children."]
     },
     {
-      "rule_id": "716.4",
+      "rule_id": "717.4",
       "rule_text_sha256": "de82a98549733062ba390a681bb07c17368633a9a71717ca21f566f71c19e53e",
       "classification": "definition_only",
       "status": "definition_only",

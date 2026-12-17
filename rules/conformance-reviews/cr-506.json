@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 506 — Combat Phase",
   "cases": [
     {
@@ -306,7 +306,7 @@
       "notes": ["Combat relationships exist, but the four distinct declared/current alone predicates are not exposed generically."]
     },
     {
-      "rule_id": "506.6",
+      "rule_id": "506.7",
       "rule_text_sha256": "0c8eac58b1861ca967d4bf8f0e57117055125311cc580f52057e1c5f3420859b",
       "classification": "behavioral",
       "status": "blocked",
@@ -320,7 +320,7 @@
       "notes": ["The engine does not preserve declaration-time attack-requirement provenance."]
     },
     {
-      "rule_id": "506.7",
+      "rule_id": "506.8",
       "rule_text_sha256": "d61bc3fc6c78ea39c13c9bdf8e2b3792af5b90df5410f7959403183062fd0d89",
       "classification": "behavioral",
       "status": "blocked",
@@ -334,7 +334,7 @@
       "notes": ["Step identity exists, but Oracle timing clauses relative to combat points are not compiled generically."]
     },
     {
-      "rule_id": "506.7a",
+      "rule_id": "506.8a",
       "rule_text_sha256": "c9fca88bc54425328d6fe8c898f77c96ba36c0f6da709e58f967b28b285049eb",
       "classification": "behavioral",
       "status": "blocked",
@@ -348,7 +348,7 @@
       "notes": ["The declare-attackers boundary exists even for zero attackers, but generic before/after timing permissions do not."]
     },
     {
-      "rule_id": "506.7b",
+      "rule_id": "506.8b",
       "rule_text_sha256": "b82ce29c421b904fcbf0c4cfa7110f1b7c7a6c6b6798bb9ea850d6086f6f449b",
       "classification": "behavioral",
       "status": "blocked",
@@ -362,8 +362,8 @@
       "notes": ["The boundary is represented when the step exists, but generic before/after blocker timing permissions are absent."]
     },
     {
-      "rule_id": "506.7c",
-      "rule_text_sha256": "63fcea5707c38ba557497ba3bf4bbed8c49d31f413a4e0605393e33d1a74cffe",
+      "rule_id": "506.8c",
+      "rule_text_sha256": "208b653089619fbbc13cf5e24cdf8f2608c7f3c565fcf3db38d9832a8ab8d097",
       "classification": "behavioral",
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
@@ -376,8 +376,8 @@
       "notes": ["Extra-combat phase provenance and repeated permission windows are not represented."]
     },
     {
-      "rule_id": "506.7d",
-      "rule_text_sha256": "4046ecee87f17d45cf197916a796289ba5a4561dfb798713aee54e34a004edba",
+      "rule_id": "506.8d",
+      "rule_text_sha256": "4ad57f6dd96e0c9e3680d6f7567d64e34d44c5248e42454f17c4c5df203a0b45",
       "classification": "behavioral",
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
@@ -390,7 +390,7 @@
       "notes": ["The engine does not number multiple combat phases within a turn for timing predicates."]
     },
     {
-      "rule_id": "506.7e",
+      "rule_id": "506.8e",
       "rule_text_sha256": "1d9257ca65ab8f4b805ad6b301ab13a0044bf5d445d4f54fc42ec0d0271df032",
       "classification": "behavioral",
       "status": "blocked",
@@ -407,7 +407,7 @@
       "notes": ["The relevant steps skip correctly, but permissions do not remap their deadline to declare attackers or precombat main."]
     },
     {
-      "rule_id": "506.7f",
+      "rule_id": "506.8f",
       "rule_text_sha256": "135f6a3992bb167c7fe207518c072ff933204835f953f279e96ad0462f3eade7",
       "classification": "behavioral",
       "status": "blocked",
@@ -421,8 +421,8 @@
       "notes": ["The blocker step can be absent, but the corresponding combat-relative spell prohibition is not compiled."]
     },
     {
-      "rule_id": "506.7g",
-      "rule_text_sha256": "18d05b5734a6a7a0d7a6013dd2520ce373b08b4736068a6fc41145178b100cd5",
+      "rule_id": "506.8g",
+      "rule_text_sha256": "9c276f876eb5de0d4e788d8aaa4a9abe219649f9376d6e24642453aead9808c2",
       "classification": "behavioral",
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",

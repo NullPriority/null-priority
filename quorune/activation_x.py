@@ -148,11 +148,44 @@ def source_discard_activation_x_program_dependencies(program) -> tuple[str, ...]
     return (ANNOUNCED_ACTIVATION_X_CAPABILITY, ANNOUNCED_ACTIVATION_X_SOURCE_DISCARD_CAPABILITY)
 
 
+def positive_source_animation(text):
+    return " ".join(text.replace("’", "'").casefold().split()) == (
+        "until end of turn, this land becomes an x/x green hydra creature. "
+        "it's still a land. x can't be 0."
+    )
+
+
+def positive_animation_effect():
+    from .resolution_characteristic_model import (
+        CHARACTERISTIC_OPERATION, DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION,
+        FixedResolutionCharacteristicsSpec, DerivedResolutionCharacteristicsSpec,
+    )
+    from .query_effect_amount_model import CastXAmountSpec
+
+    settings = FixedResolutionCharacteristicsSpec(
+        card_types=("Creature",), creature_subtypes=("Hydra",), colors=("G",),
+        retain_types=True, retain_creature_subtypes=True,
+    )
+    return {"op": CHARACTERISTIC_OPERATION, "schema_version": DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION,
+            "characteristics": DerivedResolutionCharacteristicsSpec(settings, CastXAmountSpec()).to_dict(),
+            "card": "$source.zone_object"}
+
+
+
 def validate_activation_x_ability(ability) -> None:
     symbols = ability.announced_x_symbols
     minimum = ability.announced_x_minimum
+    if ability.linked_exile_mana_value is not False:
+        from .rules.imprint_tokens import defined_price
+        if (ability.linked_exile_mana_value is not True or not defined_price(ability)
+                or symbols is not None or ability.complex_symbols or type(minimum) is not int or minimum):
+            raise ValueError("Defined activation X requires its exact linked-exile price")
+        return
     if (type(minimum) is not int or minimum not in {0, 1}
-            or minimum and (symbols != 2 or ability.cost_text != "{X}{X}, {T}"
+            or minimum and not (symbols == 1 and ability.cost_text == "{X}{G}"
+                                and ability.zones == ("battlefield",) and not ability.tap_source
+                                and positive_source_animation(ability.effect_text))
+            and (symbols != 2 or ability.cost_text != "{X}{X}, {T}"
                             or not ability.tap_source or ability.zones != ("battlefield",))):
         raise ValueError("A positive announced activation X requires its exact double-X tap cost")
     if symbols is None:

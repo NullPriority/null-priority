@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 121 — Drawing a Card",
   "cases": [
     {
@@ -15,7 +15,7 @@
     {
       "rule_id": "121.1", "rule_text_sha256": "bc2b21bae045b7fd9519eaa251a2f1f87651c0117d2e3b6d6dd3eaf7bebee441",
       "classification": "behavioral", "status": "passing", "assertion_kind": "executable_engine", "reviewed": true,
-      "implementation_components": ["drawing.prepare_draw_event", "drawing.commit_prepared_draw", "drawing.begin_draw_sequence"],
+      "implementation_components": ["drawing.prepare_draw_event", "drawing.commit_prepared_draw", "quorune.drawing.coordinator.begin_draw_sequence"],
       "executable_test_ids": ["tests.test_draw_transaction_commit.DrawTransactionCommitTests.test_ordinary_draw_commits_zone_history_and_events_once", "tests.test_draw_step_rules.DrawStepRuleTests.test_turn_draw_is_stackless_and_precedes_active_priority", "tests.test_semantic_handlers.TypedSemanticHandlerTests.test_stack_draw_each_routes_through_handler_in_apnap_order"],
       "required_scenarios": ["positive", "interaction"], "covered_scenarios": ["positive", "interaction"], "blockers": [],
       "notes": ["Represented turn-based and resolving-effect draws use the same canonical top-library-to-hand commit."]
@@ -23,7 +23,7 @@
     {
       "rule_id": "121.2", "rule_text_sha256": "baba43bc959a1791a2796ea85c1bf3b44b2ebc6914cb3ec7f5e7dd8ab0d48992",
       "classification": "behavioral", "status": "passing", "assertion_kind": "executable_engine", "reviewed": true,
-      "implementation_components": ["drawing.prepare_draw_instruction", "drawing.begin_draw_sequence", "drawing.coordinator._continue_draw_sequence"],
+      "implementation_components": ["drawing.prepare_draw_instruction", "quorune.drawing.coordinator.begin_draw_sequence", "drawing.coordinator._continue_draw_sequence"],
       "executable_test_ids": ["tests.test_draw_transaction_model.DrawTransactionModelTests.test_instruction_count_is_replaced_before_individual_draws", "tests.test_semantic_handlers.TypedSemanticHandlerTests.test_draw_each_player_pauses_and_resumes_in_apnap_order_for_dredge", "tests.test_draw_coordinator_iteration.DrawCoordinatorIterationTests.test_two_thousand_replacement_free_draws_do_not_recurse", "tests.test_draw_coordinator_iteration.DrawCoordinatorIterationTests.test_two_thousand_prevented_draws_do_not_recurse"],
       "required_scenarios": ["positive", "interaction", "multiplayer"], "covered_scenarios": ["positive", "interaction", "multiplayer"], "blockers": [],
       "notes": ["Every represented multiple-card instruction commits one independently replaceable draw at a time through an iterative coordinator that is not bounded by Python recursion depth."]
@@ -40,7 +40,7 @@
     {
       "rule_id": "121.2b", "rule_text_sha256": "dcc0f31b1411564199962cb4e89d1196a383069084d274e55bcd27f340cb2165",
       "classification": "behavioral", "status": "passing", "assertion_kind": "executable_engine", "reviewed": true,
-      "implementation_components": ["drawing.DrawPermission", "drawing.require_payable_draw_cost", "semantic_runtime.DrawMaximumHandler", "drawing.begin_draw_sequence"],
+      "implementation_components": ["drawing.DrawPermission", "drawing.require_payable_draw_cost", "semantic_runtime.DrawMaximumHandler", "quorune.drawing.coordinator.begin_draw_sequence"],
       "executable_test_ids": ["tests.test_draw_restrictions.DrawRestrictionModelTests.test_max_one_allows_partial_mandatory_draw_but_not_choice_or_cost", "tests.test_draw_restrictions.DrawRestrictionIntegrationTests.test_mandatory_multi_draw_partially_occurs_under_maximum_one", "tests.test_draw_restrictions.DrawRestrictionIntegrationTests.test_draw_prohibition_is_checked_before_dredge_replacements", "tests.test_draw_restrictions.DrawRestrictionIntegrationTests.test_dredge_does_not_consume_maximum_one_draw_allowance", "tests.test_oracle_ir.OracleIRTests.test_generic_draw_prohibition_replays_exactly"],
       "required_scenarios": ["positive", "negative", "interaction", "replay"], "covered_scenarios": ["positive", "negative", "interaction", "replay"],
       "blockers": [],
@@ -49,7 +49,7 @@
     {
       "rule_id": "121.2c", "rule_text_sha256": "9f25bbbef878e75f7f832039024a60c36c0e9136d8435414784431c7b46ea14c",
       "classification": "behavioral", "status": "passing", "assertion_kind": "executable_engine", "reviewed": true,
-      "implementation_components": ["semantic_runtime.DrawEachPlayerHandler", "drawing.begin_draw_batch", "drawing.coordinator._draw_batch_resume"],
+      "implementation_components": ["quorune.semantic_runtime.generic.DrawEachPlayerHandler.lower", "quorune.drawing.coordinator.begin_draw_batch", "drawing.coordinator._draw_batch_resume"],
       "executable_test_ids": ["tests.test_semantic_handlers.TypedSemanticHandlerTests.test_draw_each_player_uses_apnap_order_and_exact_engine_path", "tests.test_semantic_handlers.TypedSemanticHandlerTests.test_draw_each_player_pauses_and_resumes_in_apnap_order_for_dredge", "tests.test_draw_coordinator_iteration.DrawCoordinatorIterationTests.test_large_zero_count_batch_is_trampolined"],
       "required_scenarios": ["positive", "interaction", "multiplayer"], "covered_scenarios": ["positive", "interaction", "multiplayer"], "blockers": [],
       "notes": ["The active player completes the represented batch before each remaining player in turn order, including replacement pauses; queued instructions are trampolined rather than recursively nested."]
@@ -65,7 +65,7 @@
     {
       "rule_id": "121.3", "rule_text_sha256": "4fc5d97ab8be7b707060b2b2d3e534c2784e3c3d6542fca1677f5fbf393ea12c",
       "classification": "behavioral", "status": "passing", "assertion_kind": "executable_engine", "reviewed": true,
-      "implementation_components": ["drawing.DrawPermission", "semantic_choices.OptionalDrawHandler", "semantic_choices.engine_coordination._semantic_choice_query"],
+      "implementation_components": ["drawing.DrawPermission", "semantic_choices.OptionalDrawHandler", "quorune.semantic_choices.engine_coordination.SemanticChoiceCoordinationMixin._semantic_choice_query"],
       "executable_test_ids": ["tests.test_optional_draw_choices.OptionalDrawChoiceTests.test_empty_library_does_not_remove_optional_draw_choice", "tests.test_optional_draw_choices.OptionalDrawChoiceTests.test_max_one_removes_optional_multi_draw_before_task_issue", "tests.test_optional_draw_choices.OptionalDrawChoiceIntegrationTests.test_optional_draw_choice_is_seat_scoped_and_replays_exactly"],
       "required_scenarios": ["positive", "negative", "interaction"], "covered_scenarios": ["positive", "negative", "interaction"],
       "blockers": [],
@@ -115,7 +115,7 @@
     {
       "rule_id": "121.6b", "rule_text_sha256": "ac470d98555735ea593d5073fb8f0fc47845578bd8af0ce2ed988c66970b68d3",
       "classification": "behavioral", "status": "passing", "assertion_kind": "executable_engine", "reviewed": true,
-      "implementation_components": ["drawing.DrawDecisionContinuation", "drawing.begin_draw_sequence", "drawing.coordinator._continue_draw_sequence", "drawing.resume_after_draw"],
+      "implementation_components": ["drawing.DrawDecisionContinuation", "quorune.drawing.coordinator.begin_draw_sequence", "drawing.coordinator._continue_draw_sequence", "quorune.drawing.coordinator.resume_after_draw"],
       "executable_test_ids": ["tests.test_semantic_handlers.TypedSemanticHandlerTests.test_draw_each_player_pauses_and_resumes_in_apnap_order_for_dredge", "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_veil_conditional_draw_pauses_for_dredge_before_permissions", "tests.test_draw_coordinator_iteration.DrawCoordinatorIterationTests.test_large_sequence_suspends_and_resumes_from_remaining_count", "tests.test_draw_coordinator_iteration.DrawCoordinatorReplayTests.test_resumed_multi_draw_sequence_is_private_and_replays_exactly"],
       "required_scenarios": ["positive", "interaction", "multiplayer", "replay"], "covered_scenarios": ["positive", "interaction", "multiplayer", "replay"],
       "blockers": [], "notes": ["Typed resumptions pin the remaining draw count and later instructions until the selected replacement completes, then re-enter the same iterative coordinator with exact replay and seat-scoped visibility."]
@@ -123,8 +123,8 @@
     {
       "rule_id": "121.6c", "rule_text_sha256": "f933521179a704b33236150579572ef2a82292ac28fc72da324060d6ac3508db",
       "classification": "behavioral", "status": "passing", "assertion_kind": "executable_engine", "reviewed": true,
-      "implementation_components": ["drawing.DrawnCardAction", "drawing.commit_prepared_draw_result", "semantic_runtime.DrawWithActionsHandler", "compiler.fixed_draw_effect_template"],
-      "executable_test_ids": ["tests.test_draw_result_ordering.DrawResultCoordinatorTests.test_drawn_land_is_revealed_and_remains_in_hand", "tests.test_draw_result_ordering.DrawResultCoordinatorTests.test_drawn_nonland_is_revealed_then_that_exact_card_is_discarded", "tests.test_draw_result_ordering.DrawResultCoordinatorTests.test_replacement_result_draws_do_not_inherit_original_post_actions", "tests.test_draw_result_ordering.DrawResultCoordinatorTests.test_specifically_drawn_card_actions_replay_exactly", "tests.test_draw_result_ordering.DrawResultCoordinatorTests.test_malformed_post_draw_action_rolls_back_before_draw_mutation"],
+      "implementation_components": ["drawing.DrawnCardAction", "drawing.commit_prepared_draw_result", "quorune.semantic_runtime.generic.DrawWithActionsHandler.lower", "quorune.compiler.draw_templates.fixed_draw_effect_template"],
+      "executable_test_ids": ["tests.test_draw_result_ordering.DrawResultCoordinatorTests.test_drawn_land_is_revealed_and_remains_in_hand", "tests.test_draw_result_ordering.DrawResultCoordinatorTests.test_drawn_nonland_is_revealed_then_that_exact_card_is_discarded", "tests.test_draw_result_ordering.DrawResultCoordinatorTests.test_replacement_result_draws_do_not_inherit_original_post_actions", "tests.test_draw_result_ordering.DrawResultCoordinatorTests.test_specifically_drawn_card_actions_replay_exactly", "tests.test_draw_result_ordering.DrawResultCoordinatorTests.test_malformed_post_draw_action_rolls_back_before_draw_mutation", "tests.test_draw_result_ordering.DrawResultComponentTests.test_compiler_lowers_the_closed_specifically_drawn_card_family"],
       "required_scenarios": ["positive", "negative", "interaction", "replay", "hidden_information"], "covered_scenarios": ["positive", "negative", "interaction", "replay", "hidden_information"],
       "blockers": [],
       "notes": ["The represented family is deliberately closed to a public reveal followed by discard unless the exact ordinarily drawn card is a land. Replacement results, including Dredge and result-generated draws, do not inherit these actions. Broader specifically-drawn-card action grammar and hidden-zone type-changing effects remain outside the trusted capability."]
@@ -139,7 +139,7 @@
       "notes": ["A typed replacement result creates a queued draw instruction ahead of the unreplaced remainder. Descendant draws canonically exclude the producing replacement effect under CR 614.5 while other applicable effects remain eligible; suspension and exact command replay preserve that order."]
     },
     {
-      "rule_id": "121.8", "rule_text_sha256": "f38e36619001a72941ac96f4f1448cc51ecb8c887cc35c602beef0ce5be5eee1",
+      "rule_id": "121.8", "rule_text_sha256": "4248a879f47061b70377048ed81e0b7c5f253cbb6548cdb4037eaa95d79dc701",
       "classification": "behavioral", "status": "blocked", "assertion_kind": "unsupported_fail_closed", "reviewed": true,
       "implementation_components": [], "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "hidden_information", "replay"], "covered_scenarios": [],

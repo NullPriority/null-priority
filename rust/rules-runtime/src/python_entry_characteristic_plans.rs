@@ -410,8 +410,28 @@ fn commit<'py>(host: &Value<'py>, prepared: &Value<'py>) -> PyResult<()> {
 
 #[pyclass(module = "_quorune_rules_native")]
 pub struct EntryCharacteristicPlans;
+
+#[test]
+fn cloud_kernel() {
+    let body = "it becomes an Aura with enchant creature. Manifest the top card of your library and attach this enchantment to it.";
+    assert!(EntryCharacteristicPlans::manifest_aura_clause(body));
+    assert!(!EntryCharacteristicPlans::manifest_aura_clause(
+        &body.replace("creature", "permanent")
+    ));
+    assert!(!EntryCharacteristicPlans::manifest_aura_clause(
+        &body.replace("your", "their")
+    ));
+}
+
 #[pymethods]
 impl EntryCharacteristicPlans {
+    #[staticmethod]
+    fn manifest_aura_clause(text: &str) -> bool {
+        text.eq_ignore_ascii_case(
+            "it becomes an Aura with enchant creature. Manifest the top card of your library and attach this enchantment to it.",
+        )
+    }
+
     #[staticmethod]
     fn manifest_hand_clause(text: &str) -> bool {
         text.eq_ignore_ascii_case("manifest a card from your hand.")

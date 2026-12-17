@@ -45,6 +45,8 @@ DIFFERENT_NAME_SEARCH_FIELD = "different_names"
 DISTINCT_QUALIFIED_SEARCH_CAPABILITY = "library.search.distinct_qualified_cards"
 DISTINCT_DRAGON_EXCLUDED_NAME_FIELD = "excluded_name"
 SHARED_LAND_TYPE_SEARCH_FIELD = "shared_land_type"
+PAIRED_LAND_SEARCH_CAPABILITY = "library.search.paired_land_subtypes"
+_PAIRED_LAND_SELECTOR = FrozenMap({"types": ["land"], "subtypes_any": ["forest", "plains"]})
 SHARED_LAND_TYPE_SEARCH_CAPABILITY = "library.search.two_basic_lands_shared_type"
 _SHARED_LAND_TYPE_SEARCH_SELECTOR = FrozenMap({"types": ["land"], "supertypes": ["basic"]})
 DISJUNCTIVE_LIBRARY_SEARCH_MECHANIC_ID = "disjunctive-counted-library-search"
@@ -983,8 +985,10 @@ def is_counted_library_search(effect: Mapping[str, Any]) -> bool:
 
     from .conditional_search_model import CONDITIONAL_SEARCH_VERSIONS
 
+    if "land_surplus_opponent" in effect:
+        return True
     selector = effect.get("selector")
-    return SHARED_LAND_TYPE_SEARCH_FIELD in effect or effect.get("schema_version") in (
+    return "paired_land_subtypes" in effect or SHARED_LAND_TYPE_SEARCH_FIELD in effect or effect.get("schema_version") in (
         2, 3, 5, *CONDITIONAL_SEARCH_VERSIONS, QUERY_BOUND_SEARCH_VERSION, TARGET_NAME_LIBRARY_SEARCH_VERSION,
         LITERAL_NAME_ANY_NUMBER_SEARCH_VERSION, LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION, RECRUITING_LIBRARY_SEARCH_VERSION,
         *ANY_NUMBER_CREATURE_BATTLEFIELD_VERSIONS, ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION,
@@ -1093,6 +1097,9 @@ def counted_search_bound_dependencies(effect: Mapping[str, Any]) -> tuple[str, .
     from .conditional_search_model import CONDITIONAL_SEARCH_VERSIONS, ConditionalSearchSpec
     if effect.get("schema_version") in CONDITIONAL_SEARCH_VERSIONS:
         return ConditionalSearchSpec.from_effect(effect).capabilities()
+    if "paired_land_subtypes" in effect:
+        FixedCountedLibrarySearchTemplate.from_effect(effect)
+        return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, PAIRED_LAND_SEARCH_CAPABILITY)
     if SHARED_LAND_TYPE_SEARCH_FIELD in effect:
         FixedCountedLibrarySearchTemplate.from_effect(effect)
         return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, SHARED_LAND_TYPE_SEARCH_CAPABILITY)
@@ -1299,6 +1306,7 @@ class FixedCountedLibrarySearchTemplate:
     different_names: bool = False
     shared_land_type: bool = False
     post_shuffle_untap_minimum_lands: int | None = None
+    paired_land_subtypes: bool = False
 
     def __post_init__(self) -> None:
         if type(self.count) is not int or not 1 <= self.count <= 10:
@@ -1325,6 +1333,11 @@ class FixedCountedLibrarySearchTemplate:
         if self.different_names and not (is_distinct_creature_hand_search or self.is_distinct_dragon_search
                                          or self.is_distinct_basic_or_town_search):
             raise ValueError("Different names require a complete reviewed distinct-card search")
+        if type(self.paired_land_subtypes) is not bool or self.paired_land_subtypes and (
+            self.count != 2 or not self.optional_count or self.destination != "battlefield"
+            or self.reveal or not self.enters_tapped or FrozenMap(self.selector) != _PAIRED_LAND_SELECTOR
+        ):
+            raise ValueError("Paired land search requires two optional tapped subtype slots")
         if self.shared_land_type and (self.count != 2 or not self.optional_count or self.destination != "battlefield"
                 or self.reveal or not self.enters_tapped or FrozenMap(self.selector) != _SHARED_LAND_TYPE_SEARCH_SELECTOR):
             raise ValueError("Shared land type requires the complete up-to-two basic-land search and tapped entry")
@@ -1348,7 +1361,7 @@ class FixedCountedLibrarySearchTemplate:
             raise ValueError("Artifact-or-Dragon entry requires its exact single private search and shuffle")
         if (self.count > 1 and self.destination != "hand"
                 and not (self._tapped_land_batch() or self.up_to_two_forest_batch
-                         or self.shared_land_type or self._ordered_creature_graveyard_batch())):
+                         or self.shared_land_type or self.paired_land_subtypes or self._ordered_creature_graveyard_batch())):
             raise ValueError("Fixed search destination or cardinality is unsupported")
 
     @property
@@ -1409,6 +1422,8 @@ class FixedCountedLibrarySearchTemplate:
             value[DIFFERENT_NAME_SEARCH_FIELD] = True
         if self.shared_land_type:
             value[SHARED_LAND_TYPE_SEARCH_FIELD] = True
+        if self.paired_land_subtypes:
+            value["paired_land_subtypes"] = True
         if self.post_shuffle_untap_minimum_lands is not None:
             value["schema_version"] = CONDITIONAL_UNTAP_SEARCH_VERSION
             value[CONDITIONAL_UNTAP_SEARCH_FIELD] = self.post_shuffle_untap_minimum_lands
@@ -1443,6 +1458,7 @@ class FixedCountedLibrarySearchTemplate:
                 fields, fields | {"enters_tapped_override"}, fields | {DIFFERENT_NAME_SEARCH_FIELD},
                 fields | {"enters_tapped_override", DIFFERENT_NAME_SEARCH_FIELD},
                 fields | {"enters_tapped_override", SHARED_LAND_TYPE_SEARCH_FIELD},
+                fields | {"enters_tapped_override", "paired_land_subtypes"},
                 fields | {"enters_tapped_override", CONDITIONAL_UNTAP_SEARCH_FIELD},
             )
             or type(effect.get("schema_version")) is not int
@@ -1465,6 +1481,7 @@ class FixedCountedLibrarySearchTemplate:
             enters_tapped=effect.get("enters_tapped_override", False),
             different_names=effect.get(DIFFERENT_NAME_SEARCH_FIELD, False),
             shared_land_type=effect.get(SHARED_LAND_TYPE_SEARCH_FIELD, False),
+            paired_land_subtypes=effect.get("paired_land_subtypes", False),
             post_shuffle_untap_minimum_lands=effect.get(CONDITIONAL_UNTAP_SEARCH_FIELD),
         )
         if value.effect() != thaw_value(effect):
@@ -1492,8 +1509,13 @@ class QueryBoundLibrarySearchSpec:
         validate_query_bound_search_amount(self.amount, tapped_battlefield=self.enters_tapped)
 
     def effect(self):
+        from .live_battlefield_quantity_model import MORE_LANDS_QUANTITY
+
+        selector = {'types':['land'],'supertypes':['basic']}
+        if getattr(self.amount, "quantity", None) == MORE_LANDS_QUANTITY:
+            selector = {"types": ["land"], "subtypes_any": ["plains"]}
         value={'op':'search','schema_version':QUERY_BOUND_SEARCH_VERSION,'zone':'library',
-            'selector':{'types':['land'],'supertypes':['basic']},
+            'selector':selector,
             'count':{'minimum':0,'maximum':None},'destination':self.destination,
             'reveal':self.reveal,'shuffle_after':True,'shuffle_before_placement':False,
             'bound':self.amount.to_dict()}
@@ -1520,11 +1542,12 @@ class QueryBoundLibrarySearchSpec:
         if (not isinstance(effect,Mapping) or type(effect.get('schema_version')) is not int
                 or effect['schema_version']!=QUERY_BOUND_SEARCH_VERSION or effect.get('op')!='search'
                 or effect.get('zone')!='library'
-                or effect.get('selector')!={'types':['land'],'supertypes':['basic']}
                 or effect.get('shuffle_after') is not True or effect.get('shuffle_before_placement') is not False):
             raise ValueError('Query-bounded search requires its complete version8 instruction')
         spec=cls(query_bound_search_amount_from_dict(effect['bound']),effect['destination'],
             effect['reveal'],effect.get('enters_tapped_override',False))
+        if effect.get("selector") != spec.effect()["selector"]:
+            raise ValueError("Search selector differs from the closed quantity profile")
         expected=fields|({'enters_tapped_override'} if spec.enters_tapped else set())
         resolved=QUERY_BOUND_SEARCH_RESOLVED in effect
         if set(effect)!=expected|({QUERY_BOUND_SEARCH_RESOLVED} if resolved else set()):

@@ -124,7 +124,8 @@ body:has([data-meridian-lobby]) {
 
   /* Size the list, selected printing and statistics from the space left
      between the two library rails. The viewport can be much wider. */
-  .lobby-shell[data-meridian-lobby]:has(.deck-library-workspace) { max-inline-size: 120rem; }
+  .page-shell.lobby-shell[data-meridian-lobby] { max-inline-size: max(120rem, 96vw); }
+  .lobby-shell[data-meridian-lobby] > :where(.np-bar, .np-page-heading) { min-inline-size: 0; }
   [data-meridian-lobby] .deck-library-workspace { --deck-rail-width: clamp(13rem, 14vw, 18rem); }
   [data-meridian-lobby] .deck-rail { container: deck-rail / inline-size; }
   @container deck-rail (width < 13.5rem) {

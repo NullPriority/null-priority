@@ -26,7 +26,10 @@ class DeckPriorityTests(unittest.TestCase):
             db.execute("create table decks(preflight_json,library_removed_at)")
         cards = [dict(oracle_id="gap", name="Missing", status="partial"),
                  dict(oracle_id="ready", status="fully_playable", trust_level="trusted",
-                      card_program_strict_capability_ready=True)]
+                      card_program_strict_capability_ready=True, source_hash_match=True,
+                      card_program_fingerprint="bound", card_program_trust_basis="capability_closed",
+                      card_program_runtime_binding=dict(oracle_id="ready", compatible_ready=True,
+                          trust_basis="capability_closed", card_program_fingerprint="bound"))]
         for _ in range(2):
             queue_checked_cards(path, {"cards": cards})
         self.assertEqual(demand(path), {"gap": 1})

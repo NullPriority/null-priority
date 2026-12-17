@@ -59,9 +59,14 @@ class FixedMiracleCost:
     schema_version: int = 1
 
     def __post_init__(self):
-        expected = _ordinary_mana(self.cost_text)
-        if type(self.schema_version) is not int or self.schema_version != 1:
+        if type(self.schema_version) is not int or self.schema_version not in (1, 2):
             raise MiracleModelError('Unknown Miracle cost version')
+        text = self.cost_text
+        if self.schema_version == 2:
+            if type(text) is not str or not text.startswith('{X}'):
+                raise MiracleModelError('Announced Miracle requires one leading X')
+            text = text[3:]
+        expected = _ordinary_mana(text)
         if (not isinstance(self.mana_cost, Mapping) or set(self.mana_cost) != set(expected)
                 or any(not _nonnegative(v) for v in self.mana_cost.values())
                 or dict(self.mana_cost) != expected):
@@ -73,12 +78,37 @@ class FixedMiracleCost:
         return cls(cost_text, FrozenMap(_ordinary_mana(cost_text)))
 
     def to_dict(self):
-        return {'schema_version':1, 'cost_text':self.cost_text, 'mana_cost':thaw_value(self.mana_cost)}
+        return {'schema_version':self.schema_version, 'cost_text':self.cost_text, 'mana_cost':thaw_value(self.mana_cost)}
 
     @classmethod
     def from_dict(cls, value):
         _fields(value, {'schema_version','cost_text','mana_cost'}, 'Miracle cost')
         return cls(**dict(value))
+
+
+@dataclass(frozen=True, slots=True)
+class EnchantmentMiracleGrant:
+    discount: int
+
+    def __post_init__(self):
+        if type(self.discount) is not int or self.discount <= 0 or self.discount >= 2**64:
+            raise MiracleModelError('Invalid hand enchantment Miracle reduction')
+
+    def to_dict(self):
+        return {'enchantment_in_hand_discount': self.discount}
+
+    def price(self, record):
+        from ..native_rules import native
+        if record is None or record.layout != 'normal':
+            return None
+        text = native.granted_miracle_price(record.type_line, record.mana_cost or '', self.discount)
+        return FixedMiracleCost.from_cost_text(text) if text is not None else None
+
+
+def miracle_declaration(value):
+    if isinstance(value, Mapping) and set(value) == {'enchantment_in_hand_discount'}:
+        return EnchantmentMiracleGrant(value['enchantment_in_hand_discount'])
+    return FixedMiracleCost.from_dict(value)
 
 
 @dataclass(frozen=True, slots=True)

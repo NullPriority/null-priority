@@ -31,21 +31,23 @@ from .artwork_studio_direction import ARTWORK_DIRECTION_PRIORITY, ArtworkDirecti
 from .artwork_studio_layers import LAYER_ROLES, apply_registered_lettering, render_layered_card
 from .codex_artwork_auth import CodexArtworkPairing, _codex_authorizer
 from .deck_artwork import (
-    ARTWORK_REFERENCE_LIMIT, ARTWORK_TEXT_LIMIT, ARTWORK_THEME_LENGTH_LIMIT, ArtworkConflict, ArtworkDeck, ArtworkImage,
+    ARTWORK_REFERENCE_LIMIT, ARTWORK_TEXT_LIMIT, ARTWORK_THEME_LENGTH_LIMIT, ArtworkCarry, ArtworkConflict, ArtworkDeck, ArtworkImage,
     ArtworkNotFound, ArtworkPresentation, ArtworkQueueFull, ArtworkStorageBusy, ArtworkStore, checked_theme_brief,
 )
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT, BatchFace, DeckArtworkBatches, batch_faces
 from .deck_artwork_direction_routes import register_artwork_direction_routes
+from .artwork_template_management import deck_frame_reference
 from .deck_artwork_feedback import FeedbackRender
 from .deck_artwork_faces import _artwork_image, _face_fields, apply_artwork_presentation, artwork_creation_fields
 from .deck_artwork_media import (
     DISPLAY_NAME_LIMIT, FULL_CARD_KIND, MAX_ARTWORK_BYTES, PRINT_TRIM_PROMPT, PortraitReader, artwork_preview_webp,
     PortraitLayoutMismatch, PortraitVerificationUnavailable, checked_display_name, clean_artwork_png, fit_generated_portrait,
     portrait_face_digest, portrait_mana_symbols, portrait_prompt, portrait_review_faces, portrait_rules_symbols,
-    portrait_size, portrait_text_matches, printed_layout,
+    portrait_retry_canvas, portrait_size, portrait_text_matches, printed_layout,
     windows_portrait_reader,
 )
 from .deck_artwork_queue import ArtworkRenderQueue, run_recipe_workers
+from .deck_artwork_recovery import previous_artwork, recover_previous
 from .deck_artwork_publication import (
     artwork_publication_status, public_artwork_faces, public_artwork_image, set_artwork_publication,
 )
@@ -78,6 +80,10 @@ class ArtworkRuntime(RequestRuntime, Protocol):
 
 class RevisionCheck(StrictModel):
     deck_revision: _DECK_REVISION
+
+
+class RestoreArtwork(RevisionCheck):
+    previous_selection: _ID
 
 
 class RemoveUnusedArtwork(RevisionCheck):
@@ -167,7 +173,18 @@ class RecipeSourcePrinting(StrictModel):
     source_printing: SourcePrinting
 
 
+class RecipeFace(StrictModel):
+    oracle: _ORACLE
+    face: int = Field(ge=0, le=15, strict=True)
+
+
+class DiscardDrafts(RevisionCheck):
+    candidates: list[_ID] | None = Field(default=None, min_length=1, max_length=2048)
+
+
 class QueueRecipeRequest(RevisionCheck):
+    faces: list[RecipeFace] | None = Field(default=None, min_length=1, max_length=512)
+    preview_only: bool = Field(default=False, strict=True)
     scope: RecipeScope
     selected_recipe: _THEME_BRIEF | None = None
     source_printings: list[RecipeSourcePrinting] = Field(default_factory=list, max_length=512)
@@ -562,7 +579,17 @@ def _generate_candidate(
                     "\nUse only the pinned game fields above. The source may include flavor text, a set mark, "
                     "or credits outside those fields."
                 )
-                rendered = edit_portrait(image=original, prompt=prompt)
+                edit_pair = getattr(provider, "edit_template_card", None)
+                example = deck_frame_reference(store, direction) if callable(edit_pair) else None
+                if example:
+                    prompt += (
+                        "\nImage 1 supplies the subject according to creative distance. Image 2 is the fixed frame "
+                        "and typography sample only. Match its band shapes, fills, title treatment, ornament and "
+                        "alignment, subject to explicit overrides. Ignore its scene, words, symbols and stats."
+                    )
+                    rendered = edit_pair(image=original, style=example, prompt=prompt)
+                else:
+                    rendered = edit_portrait(image=original, prompt=prompt)
             else:
                 rendered = generate_portrait(prompt=prompt)
             authorize()
@@ -573,12 +600,13 @@ def _generate_candidate(
             except PortraitLayoutMismatch:
                 failure = "portrait_out_of_ratio"
                 correction = (
-                    "The previous image used the wrong canvas. Recompose the entire illustration and printed fields into one "
-                    "edge-to-edge 63:88 trading card. Widen the composition, preserving the complete card text and symbols. "
-                    "Use 1512 by 2112 as the target canvas. Do not center the old tall card on a new background.\n\n" + prompt
+                    "The previous image used the wrong canvas. Recompose the whole card at the specified dimensions. "
+                    + ("Keep the attached canvas size. Replace all gray margins by extending the artwork and "
+                       "reflowing the frame and text to the outer edges. " if edit_portrait else "")
+                    + "Preserve the complete card text and symbols.\n\n" + prompt
                 )
                 authorize()
-                repaired = edit_portrait(image=draft, prompt=correction) if edit_portrait else generate_portrait(prompt=correction)
+                repaired = edit_portrait(image=portrait_retry_canvas(draft), prompt=correction) if edit_portrait else generate_portrait(prompt=correction)
                 authorize()
                 draft = clean_artwork_png(repaired)
                 png = fit_generated_portrait(draft)
@@ -726,6 +754,11 @@ def _register_recipe_generation_routes(
         brief = _theme_brief(body.selected_recipe) if body.selected_recipe is not None else None
         if brief == "":
             raise ArtworkConflict("Choose a recipe before generating drafts.")
+        if body.faces is not None:
+            selected = {(entry.oracle, entry.face) for entry in body.faces}
+            if not brief or len(selected) != len(body.faces) or not selected.issubset(faces):
+                raise ArtworkConflict("Select distinct card faces in this deck and choose a recipe.")
+            faces = [key for key in faces if key in selected]
         included = set(faces)
         sources = {}
         for source in body.source_printings:
@@ -733,6 +766,10 @@ def _register_recipe_generation_routes(
             if key not in included or key in sources:
                 raise ArtworkConflict("Choose one base printing for each face in this run.")
             sources[key] = _source_printing(source.source_printing)
+        if body.preview_only:
+            if not brief:
+                raise ArtworkConflict("Select a recipe to preview the missing cards.")
+            return _private(library.preview(owned.key, faces, brief, sources, shared_prints))
         run, lease = library.queue(owned.key, body.scope, faces, selected_recipe=brief,
                                    source_printings=sources, shared_prints=shared_prints)
         if lease is None:
@@ -1394,9 +1431,9 @@ def _register_candidate_routes(
         return _private({"ok": True})
 
     @router.post("/candidates/discard-drafts", dependencies=write)
-    def discard_card_drafts(body: RevisionCheck, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+    def discard_card_drafts(body: DiscardDrafts, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
         owned.check_revision(body)
-        return _private({"discarded": store.discard_card_drafts(owned.key)})
+        return _private({"discarded": store.discard_card_drafts(owned.key, set(body.candidates) if body.candidates else None)})
 
     @router.get("/candidates/{candidate}/image")
     def candidate_image(candidate: _ID, include_recipe: bool = False, preview: bool = False,
@@ -1439,7 +1476,10 @@ def _register_storage_routes(router: APIRouter, store: ArtworkStore, owned_deck,
         image = store.image(owned.key, revision, face=(oracle, face), copy_number=copy_number)
         payload = _artwork_image(owned.cards, image, preview=preview, preview_width=488 if preview_width == "488" else 976)
         if include_recipe:
-            payload["recipe_sha256"] = sha256((store.applied_recipe(owned.key, image) or "").encode()).hexdigest()
+            brief = store.applied_recipe(owned.key, image) or ""
+            payload["recipe_sha256"] = sha256(brief.encode()).hexdigest()
+            if brief and preview:
+                payload["recipe_brief"] = brief
         return _private(payload)
 
     @router.get("/storage")
@@ -1523,7 +1563,7 @@ def register_deck_artwork_routes(
     def read(
         request: Request, owned: OwnedArtworkDeck = Depends(owned_deck), runtime: ArtworkRuntime = Depends(_runtime),
     ) -> JSONResponse:
-        data = store.read(owned.key)
+        data = store.read(owned.key, include_recipes=True)
         cards = owned.artwork_card_choices()
         represented = {index for card in cards for index in card["entry_indices"]}
         unresolved_tokens = [entry.name for index, entry in enumerate(owned.definition.entries)
@@ -1550,7 +1590,32 @@ def register_deck_artwork_routes(
             workspace["full_card_editing_available"] and workspace["full_card_generation_available"]
         )
         workspace["style_analysis_available"] = workspace["generation_available"] and callable(getattr(provider, "analyze_artwork_style", None))
+        # Recovery joins the library and its sibling artwork database. An
+        # independent studio store must never read another store's revisions.
+        if (not data["revisions"] and storage.resolve() == runtime.store.path.with_name("deck-artwork.sqlite3").resolve()
+                and (prior := previous_artwork(runtime.store, owned.key))):
+            workspace["previous_selection"] = prior.selected
         return _private(workspace)
+
+    @router.post("/recover-previous", dependencies=write)
+    async def recover(
+        body: RestoreArtwork, request: Request, owned: OwnedArtworkDeck = Depends(owned_deck),
+        runtime: ArtworkRuntime = Depends(_runtime),
+    ) -> JSONResponse:
+        owned.check_revision(body)
+        if storage.resolve() != runtime.store.path.with_name("deck-artwork.sqlite3").resolve():
+            raise ArtworkConflict("Recovery requires the saved deck’s artwork store.")
+        prior = await run_in_threadpool(previous_artwork, runtime.store, owned.key)
+        if not prior or prior.selected != body.previous_selection:
+            raise ArtworkConflict("The previous selection is unavailable. Reopen the artwork studio.")
+        source = prior.definition
+        images = getattr(request.app.state, "images", None)
+        if images is not None:
+            bulk = getattr(getattr(request.app.state, "data", None), "download_dir", None)
+            source = await artwork_deck_definition(runtime.card_db, source, images, bulk)
+        plan = await run_in_threadpool(ArtworkCarry.from_decks, prior.source.digest, prior.selected,
+                                       runtime.card_db, source, owned.definition)
+        return _private(await run_in_threadpool(recover_previous, runtime.store, owned.key, plan))
 
     @router.get("/faces/{oracle}/{face}")
     def read_face(

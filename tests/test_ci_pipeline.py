@@ -322,8 +322,8 @@ runpy.run_path(path, run_name='__main__')
         no_windows_package = ci_concurrency_budget(
             browser_full=True, python_job_count=13, windows_package_required=False,
         )
-        self.assertEqual(13, no_windows_package["python_max_parallel"])
-        self.assertEqual(2, no_windows_package["fixed_parallel_jobs"])
+        self.assertEqual(12, no_windows_package["python_max_parallel"])
+        self.assertEqual(3, no_windows_package["fixed_parallel_jobs"])
         self.assertEqual(19, no_windows_package["peak_jobs"])
         self.assertEqual(
             [
@@ -863,6 +863,7 @@ runpy.run_path(path, run_name='__main__')
             "properties",
             "mutation-and-soak",
             "loop-performance",
+            "rules-analysis",
             "corpus",
             "security",
         }
@@ -1290,6 +1291,12 @@ runpy.run_path(path, run_name='__main__')
         self.assertIn('npx playwright test --grep "$MTG_BROWSER_GROUP_GREP"', broad)
         self.assertNotIn("test_*.py", main)
         self.assertIn("schedule:", nightly)
+        rules = nightly.split("  rules-analysis:", 1)[1].split("  certification:", 1)[0]
+        self.assertIn("python -m scripts.nightly_rules", rules)
+        self.assertNotIn("continue-on-error", rules)
+        self.assertIn("actions/upload-artifact@v4", rules)
+        self.assertIn("if: always()", rules)
+        self.assertIn("rules-analysis]", nightly.split("  certification:", 1)[1])
         self.assertIn("python scripts/nightly_ci.py", nightly)
         self.assertIn("python scripts/verify_nightly_ci.py", nightly)
         self.assertIn("needs.plan.outputs.python_max_parallel", nightly)
@@ -1488,6 +1495,7 @@ runpy.run_path(path, run_name='__main__')
                 "corpus",
                 "fanout",
                 "architecture",
+                "measurements",
                 "reusable",
                 "compact",
                 "scheduler",
@@ -1496,8 +1504,18 @@ runpy.run_path(path, run_name='__main__')
             jobs,
         )
         self.assertIn('branches: ["main"]', cloud)
-        self.assertIn("pull_request:", cloud)
-        self.assertIn("types: [opened, synchronize, reopened]", cloud)
+        self.assertNotIn("  pull_request:", cloud)
+        self.assertIn("  workflow_call:", cloud)
+        pr = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        child = pr.split("  artifact_verification:", 1)[1].split("  certification:", 1)[0]
+        self.assertIn("needs: [plan, package, windows_package]", child)
+        self.assertIn("needs.plan.result == 'success'", child)
+        self.assertIn("uses: ./.github/workflows/generated-artifacts.yml", child)
+        self.assertIn("always() && needs.plan.result == 'success'", pr)
+        final = pr.split("  certification:", 1)[1]
+        self.assertIn("needs.plan.result != 'success'", final)
+        self.assertIn("needs.artifact_verification.result != 'success'", final)
+        self.assertLess(final.index("Stop certification"), final.index("actions/checkout"))
         self.assertNotIn("ready_for_review", cloud)
         self.assertIn("github.event.pull_request.head.sha", cloud)
         self.assertIn("workflow_dispatch:", cloud)
@@ -1505,7 +1523,7 @@ runpy.run_path(path, run_name='__main__')
         self.assertNotIn("contents: write", cloud)
         self.assertNotIn("pull-requests: write", cloud)
         self.assertIn("--from-rules-manifest", cloud)
-        self.assertIn("max-parallel: 5", cloud)
+        self.assertIn("max-parallel: ${{ github.event_name == 'pull_request' && 1 || 5 }}", cloud)
         self.assertIn("max-parallel: 2", cloud)
         self.assertIn("owner: [card-unlock-frontier, platform-status]", cloud)
         self.assertIn("--owner compiler-corpus-coverage", cloud)
@@ -1538,6 +1556,7 @@ runpy.run_path(path, run_name='__main__')
             "corpus",
             "fanout",
             "architecture",
+            "measurements",
             "reusable",
             "compact",
             "scheduler",
@@ -1559,6 +1578,7 @@ runpy.run_path(path, run_name='__main__')
             "corpus",
             "fanout",
             "architecture",
+            "measurements",
             "reusable",
             "compact",
         ):
@@ -1573,7 +1593,7 @@ runpy.run_path(path, run_name='__main__')
         self.assertIn("filter: blob:none", sections["scheduler"])
         self.assertIn("fetch-depth: 0", sections["bundle"])
         self.assertNotIn("filter: blob:none", sections["bundle"])
-        reusable = sections["reusable"]
+        reusable = sections["measurements"]
         for marker in (
             "id: cohort-key",
             "id: cohort-cache",
@@ -1590,6 +1610,87 @@ runpy.run_path(path, run_name='__main__')
                 "Generate current work-selection cohort measurements"
             ),
         )
+
+
+class NativeReuseTests(unittest.TestCase):
+    def test_plan_artifact_binds_exact_binary_and_runner(self):
+        from scripts import ci_native as native
+
+        with TemporaryDirectory() as raw, patch.object(native, "identity") as identity:
+            folder = Path(raw)
+            identity.return_value = {"tree": "source", "soabi": "cp312", "attempt": 1}
+            binary = folder / native.EXTENSION
+            binary.write_bytes(b"native")
+            manifest = folder / "manifest.json"
+            manifest.write_text(json.dumps({
+                "identity": identity.return_value, "sha256": native.digest(binary)
+            }), encoding="utf-8")
+            checksum = native.digest(manifest)
+            self.assertEqual(native.validate(folder, checksum), native.digest(binary))
+            for key in identity.return_value:
+                with patch.dict(identity.return_value, {key: "different"}):
+                    self.assertIsNone(native.validate(folder, checksum))
+            binary.write_bytes(b"corrupt")
+            with self.assertRaisesRegex(ValueError, "binary hash mismatch"):
+                native.validate(folder, checksum)
+            manifest.write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "manifest hash mismatch"):
+                native.validate(folder, checksum)
+
+    def test_native_publish_locates_top_level_extension_from_scripts(self):
+        from scripts import ci_native as native
+
+        with TemporaryDirectory() as raw:
+            root = Path(raw)
+            (root / native.EXTENSION).write_bytes(b"fixture")
+            original = list(native.sys.path)
+            with patch.object(native, "ROOT", root), patch.object(native, "identity", return_value={}), patch.object(
+                native, "verify_loaded", side_effect=lambda digest: self.assertEqual(native.sys.path[0], str(root))
+            ) as probe, patch.object(os, "environ", {"GITHUB_OUTPUT": str(root / "outputs")}):
+                native.publish(root / "artifact")
+            probe.assert_called_once()
+            self.assertEqual(original, native.sys.path)
+
+    def test_missing_download_rebuilds_and_probes_in_isolation(self):
+        from scripts import ci_native as native
+
+        with TemporaryDirectory() as raw, patch.object(os, "environ", {**os.environ,
+            "NATIVE_MANIFEST_SHA256": "", "RUNNER_TEMP": raw,
+            "GITHUB_ENV": str(Path(raw) / "env"),
+        }), patch.object(native.sysconfig, "get_path", return_value=raw), patch.object(
+            native, "digest", return_value="local"
+        ), patch.object(
+            native.subprocess, "run"
+        ) as run:
+            native.install(Path(raw))
+            self.assertEqual((Path(raw) / "quorune-ci.pth").read_text(encoding="utf-8").strip(), str(native.ROOT))
+            install, probe, cli = run.call_args_list
+            self.assertEqual(cli.args[0][-3:], ["-m", "quorune", "--help"])
+            self.assertEqual(install.args[0][-2:], ["-e", "."])
+            self.assertIn("-I", probe.args[0])
+            self.assertEqual(probe.kwargs["cwd"], raw)
+            self.assertIn("QUORUNE_CI_NATIVE_SHA256=local",
+                          (Path(raw) / "env").read_text(encoding="utf-8"))
+
+    def test_generation_shares_one_verified_native_build_per_source(self):
+        cloud = (ROOT / ".github/workflows/generated-artifacts.yml").read_text(encoding="utf-8")
+        plan, others = cloud.split("\n  database:", 1)
+        self.assertIn("ci_native.py publish", plan)
+        self.assertNotIn("pip install -e", others)
+        for job in re.split(r"(?m)^  [a-z_]+:$", "  database:\n" + others)[1:]:
+            self.assertIn("uses: ./.github/actions/install-generation", job)
+            self.assertIn("needs.plan.outputs.native_artifact_id", job)
+            self.assertIn("needs.plan.outputs.native_manifest_sha256", job)
+
+    def test_plan_native_reuse_is_high_risk_only_and_bound_to_plan(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        plan, shards = workflow.split("\n  python:\n", 1)
+        shards = shards.split("\n  generated:\n", 1)[0]
+        producer = plan.split("- id: native_publish", 1)[1]
+        self.assertIn("if: steps.impact.outputs.risk_class == 'high_risk_source'", producer)
+        self.assertIn("artifact-ids: ${{ needs.plan.outputs.native_artifact_id }}", shards)
+        self.assertIn("needs.plan.outputs.native_manifest_sha256", shards)
+        self.assertLess(shards.index("ci_native.py install"), shards.index("build-ci"))
 
 
 if __name__ == "__main__":

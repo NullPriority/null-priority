@@ -59,11 +59,13 @@ GREATEST_POWER_CAPABILITY = 'quantity_expression.public_characteristic_aggregate
 QUALIFIED_CHOICE_CAPABILITY = 'zone.return.own_graveyard_subtype_qualified_choice'
 _CREATURE_OR_PLANESWALKER = ('creature', 'planeswalker')
 MANDATORY_CREATURE_OR_PLANESWALKER_VERSION = 5
+LAND_OR_SUBTYPE_DRAW_VERSION = 12
 DEFENDING_NONLAND_RETURN_VERSION = 6
 DEFENDING_NONLAND_RETURN_CAPABILITY = "zone.return.defending_nonland_graveyard_growth"
 _DEFENDING_FIELDS = frozenset({"graveyard_owner", "defender", "defender_chosen"})
 _RETAINED_MANDATORY_CREATURE_OR_PLANESWALKER_VERSION = 4
 _DISJOINT_RETURN_VERSIONS = frozenset({
+    LAND_OR_SUBTYPE_DRAW_VERSION,
     MANDATORY_CREATURE_BATTLEFIELD_RETURN_VERSION,
     BOUNDED_BATTLEFIELD_RETURN_VERSION,
     _RETAINED_MANDATORY_CREATURE_OR_PLANESWALKER_VERSION,
@@ -90,6 +92,7 @@ class GraveyardReturnSelection:
     committed_count: int | None = None
     total_mana_value_max: int | None = None
     excluded_object_ids: tuple[str, ...] = ()
+    alternate_subtype: str | None = None
 
     def __post_init__(self):
         _rules.validate_selection(self)

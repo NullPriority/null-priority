@@ -464,7 +464,24 @@ def ordered_graveyard_reanimation_runtime_dependencies(program):
 
 def _reanimation_followup_capabilities(effect, *, target_schema, mechanics):
     from ..reanimation_entry_counters import REANIMATION_ENTRY_COUNTER_MECHANIC
-    from .reanimation_followup import REANIMATION_FINALITY_HASTE_VERSION
+    from .reanimation_followup import REANIMATION_FINALITY_HASTE_VERSION, QUALITY_VERSION, QUALITY_CAPABILITY
+
+    if effect.get("schema_version") == QUALITY_VERSION:
+        from ..replacement.immutable import thaw_value
+        from .reanimation_entry_subtype import TARGET
+
+        if (thaw_value(target_schema) != {**TARGET, "owner_relation": "any"}
+                or type(target_schema.get("count")) is not int
+                or not {FIXED_TARGET_REANIMATION_MECHANIC, "cr-115-targets"} <= mechanics):
+            return ()
+        try:
+            quality = validate_reanimation_followup(effect).quality
+        except (ValueError, TypeError):
+            return ()
+        keywords = (("combat.attack.haste", "activation.tap_untap_cost.haste") if quality == "haste"
+                    else ("permanent.indestructible.ordinary", "library.scry.fixed_controller"))
+        return (FIXED_TARGET_REANIMATION_CAPABILITY, QUALITY_CAPABILITY, "target.revalidate_resolution",
+                "continuous.resolution.fixed_keyword_zone_object", *keywords)
 
     special = effect.get("schema_version") == REANIMATION_FINALITY_HASTE_VERSION
     if not ({REANIMATION_FOLLOWUP_MECHANIC, REANIMATION_ENTRY_COUNTER_MECHANIC} & set(mechanics)

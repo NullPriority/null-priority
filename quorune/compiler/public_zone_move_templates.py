@@ -264,6 +264,10 @@ def _same_turn_graveyard_return_template(text: str) -> PublicZoneMoveSetTemplate
             return PublicZoneMoveSetTemplate(
                 spec, target_schema=targeted_same_turn_graveyard_return_schema(spec),
             )
+    from .graveyard_arrival_batch import arrival_batch_spec
+    batch = arrival_batch_spec(normalized)
+    if batch is not None:
+        return PublicZoneMoveSetTemplate(batch)
     relation = _SAME_TURN_RETURN_SEATS.get(normalized)
     return PublicZoneMoveSetTemplate(same_turn_graveyard_return_spec(relation)) if relation is not None else None
 
@@ -764,6 +768,28 @@ def _fixed_mixed_zone_exile_template(text: str) -> FixedMixedZoneExileTemplate |
     return None
 
 
+class OwnerBottomTemplate(EffectTemplate[None]):
+    @property
+    def template_id(self):
+        return "move-all-creatures-owner-bottom-v1"
+
+    @property
+    def target_schema(self):
+        return None
+
+    @property
+    def mechanics(self):
+        from ..public_zone_moves import OWNER_BOTTOM_MECHANIC
+
+        return ("fixed-public-zone-move", "fixed-public-zone-move-set", OWNER_BOTTOM_MECHANIC)
+
+    @property
+    def effects(self):
+        from ..public_zone_moves import owner_bottom_effect
+
+        return (owner_bottom_effect(),)
+
+
 def public_zone_move_effect_template(
     text: str,
 ) -> (
@@ -775,8 +801,11 @@ def public_zone_move_effect_template(
     | FixedPublicTapStateSetTemplate
     | ChosenColorPermanentReturnTemplate
     | ChosenTypeTapStateTemplate
+    | OwnerBottomTemplate
     | None
 ):
+    if re.fullmatch(r"put all creatures on the bottom of their owners['’] libraries\.?", text.strip(), re.IGNORECASE):
+        return OwnerBottomTemplate()
     return (
         _fixed_mixed_zone_exile_template(text)
         or chosen_type_tap_state_template(text)

@@ -262,6 +262,15 @@ def fixed_owner_zone_move_covered_mechanics(
     return tuple(sorted(covered))
 
 
+def creature_owner_shuffle_is_closed(effect, target_schema):
+    return (dict(effect) == {"op": "shuffle_into_library", "card": "$target.0"}
+            and isinstance(target_schema, Mapping) and type(target_schema.get("count")) is int
+            and thaw_value(target_schema) == {
+                "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+                "types_any": ["creature"],
+            })
+
+
 def artifact_enchantment_owner_shuffle_is_closed(effect, target_schema):
     return (dict(effect) == {"op": "shuffle_into_library", "card": "$target.0"}
             and isinstance(target_schema, Mapping) and type(target_schema.get("count")) is int
@@ -453,6 +462,7 @@ def fixed_owner_zone_move_node_capabilities(
         face_up_exile_target = face_up_exile_owner_shuffle_is_closed(effect, target_schema)
         if set(effect) != {"op", "card"} or not (
             attached or face_up_exile_target or artifact_enchantment_owner_shuffle_is_closed(effect, target_schema)
+            or creature_owner_shuffle_is_closed(effect, target_schema)
             or targeted and target_recipient_prefix_is_closed(effect, target_schema, "owner")
         ):
             return ()
@@ -633,6 +643,7 @@ def public_zone_move_set_payload_dependencies(value: Mapping[str, Any]) -> tuple
         return ("zone.move.fixed_public_set", "zone.change.destination_replacement", NONHISTORIC_NONLAND_RETURN_CAPABILITY)
     from .cast_name_graveyard_returns import CAST_NAME_RETURN_CAPABILITY, CAST_NAME_RETURN_VERSION
 
+    from ..public_zone_moves import ARRIVAL_BATCH_VERSION
     history = (
         same_turn_graveyard_return_history_query(spec.seat_relation).capability_dependencies
         if spec.schema_version in SAME_TURN_GRAVEYARD_RETURN_VERSIONS else ()
@@ -640,6 +651,7 @@ def public_zone_move_set_payload_dependencies(value: Mapping[str, Any]) -> tuple
     return (
         "zone.move.fixed_public_set",
         *history,
+        *(("zone.move.current_turn_graveyard_arrivals",) if spec.schema_version == ARRIVAL_BATCH_VERSION else ()),
         *object_query_capabilities(spec.query),
         *((CAST_NAME_RETURN_CAPABILITY,) if spec.schema_version == CAST_NAME_RETURN_VERSION else ()),
         *((PUBLIC_GRAVEYARD_POWER_RETURN_CAPABILITY,)
@@ -897,6 +909,11 @@ def fixed_public_zone_move_set_node_capabilities(
     }.issubset(mechanics) or len(effects) != 1:
         return ()
     effect = effects[0]
+    from ..public_zone_moves import OWNER_BOTTOM_CAPABILITY, OWNER_BOTTOM_MECHANIC, owner_bottom_effect
+    if OWNER_BOTTOM_MECHANIC in mechanics:
+        if target_schema is not None or type(effect.get("schema_version")) is not int or dict(effect) != owner_bottom_effect():
+            return ()
+        return (OWNER_BOTTOM_CAPABILITY, "zone.change.destination_replacement", "zone.move.fixed_public_set")
     from .island_toughness_return import FIELD as ISLAND_TOUGHNESS, payload_dependencies as island_dependencies
 
     if ISLAND_TOUGHNESS in effect:

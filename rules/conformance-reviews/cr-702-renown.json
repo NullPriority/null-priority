@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 702.112 — Renown",
   "cases": [
     {
@@ -39,7 +39,7 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.model.CardInstance.renowned", "quorune.permanent_designations.BecomeRenownedRequest", "quorune.permanent_designations.become_renowned", "quorune.zone_object_state.clear_zone_object_state", "quorune.projection.StateProjector"],
+      "implementation_components": ["quorune.model.CardInstance.renowned", "quorune.permanent_designations.BecomeRenownedRequest", "quorune.permanent_designations.become_renowned", "quorune.zone_object_state.reset_card_after_zone_change", "quorune.projection.StateProjector"],
       "executable_test_ids": ["tests.test_renown_rules.RenownRuntimeTests.test_renowned_designation_survives_control_change_and_phasing", "tests.test_renown_rules.RenownRuntimeTests.test_renowned_designation_is_strict_identity_pinned_and_zone_scoped", "tests.test_renown_rules.RenownRuntimeTests.test_renown_designation_failure_rolls_back_counter_placement", "tests.test_renown_rules.RenownRuntimeTests.test_four_player_renown_trigger_is_public_and_replay_exact", "tests.test_renown_rules.RenownRuntimeTests.test_renowned_designation_runtime_mutant_is_killed"],
       "required_scenarios": ["positive", "negative", "interaction", "replay", "hidden_information"],
       "covered_scenarios": ["positive", "negative", "interaction", "replay", "hidden_information"],

@@ -24,7 +24,7 @@ def room_deck_editor_source(
     if row is None:
         return None
     preflight = json.loads(row["preflight_json"] or "{}")
-    if preflight.get("followed_deck"):
+    if preflight.get("followed_deck") or preflight.get("liked_deck"):
         return None
     return (
         preflight.get("primer_source_deck_id") or row["deck_id"],
@@ -35,11 +35,13 @@ def room_deck_editor_source(
 def room_projection_row(connection: sqlite3.Connection, room_id: str) -> sqlite3.Row | None:
     return connection.execute(
         """
-        SELECT room.*, owner.revoked_at IS NOT NULL AND owner.is_system_account = 0 AS owner_deleted,
+        SELECT room.*, terrain.environment AS table_map, owner.is_system_account AS system_owner, EXISTS(SELECT 1 FROM release_handoff WHERE expires_at > unixepoch()) AS restarting,
+               owner.revoked_at IS NOT NULL AND owner.is_system_account = 0 AS owner_deleted,
                lease.expires_at AS lobby_expires, checklist.room_id AS rule_zero_room_id,
                checklist.bracket, checklist.proxy_policy, checklist.house_rules, checklist.expected_minutes,
                delay.delay_seconds AS spectator_delay_seconds
         FROM rooms room JOIN guest_sessions owner ON owner.guest_id = room.owner_guest_id
+        LEFT JOIN room_table_maps terrain ON terrain.room_id = room.room_id
         LEFT JOIN room_lobby_leases lease ON lease.room_id = room.room_id
         LEFT JOIN room_rule_zero checklist ON checklist.room_id = room.room_id
         LEFT JOIN room_spectator_delay delay ON delay.room_id = room.room_id AND room.visibility = 'public'
@@ -61,7 +63,7 @@ def _rule_zero(row: sqlite3.Row) -> RoomRuleZero:
 def room_seat_rows(connection: sqlite3.Connection, room_id: str) -> list[sqlite3.Row]:
     return connection.execute(
         """
-        SELECT s.seat, s.ready, s.guest_id, g.display_name,
+        SELECT s.seat, s.ready, s.guest_id, g.display_name, g.is_system_account,
                g.revoked_at IS NOT NULL AND g.is_system_account = 0 AS deleted,
                d.deck_id, d.name AS deck_name,
                d.deck_list_fingerprint, d.preflight_json, a.seat AS codex_seat,
@@ -85,8 +87,11 @@ def project_room(
 ) -> dict[str, Any]:
     redact_spectator = spectator and not is_owner
     seat_payloads: list[dict[str, Any]] = []
+    needs_replacement = False
     for row in seats:
         mine = not spectator and row["guest_id"] == guest_id
+        # Preserve occupancy and game controls without publishing a service identity.
+        anonymous = bool(row["is_system_account"]) and not mine
         deck_payload = None
         if row["deck_id"] is not None and not redact_spectator and not row["deleted"]:
             try:
@@ -112,6 +117,8 @@ def project_room(
             if is_owner and "trusted_only_ready" in preflight:
                 # Only the submitting player may see the actual cards.
                 checks = compact_deck_preflight(preflight)
+                if not row["ready"] and not checks["data_integrity_issue"]:
+                    needs_replacement = True
                 deck_payload["coverage_complete"] = bool(
                     preflight.get("card_rules_ready", checks["trusted_only_ready"]) and not checks["data_integrity_issue"]
                     and not checks["affected_card_count"]
@@ -120,11 +127,14 @@ def project_room(
                 deck_payload["preflight"] = compact_deck_preflight(preflight)
             if mine and preflight.get("followed_deck") is True:
                 deck_payload["followed"] = True
+            if mine and preflight.get("liked_deck") is True:
+                deck_payload["liked"] = True
         seat_payloads.append(
             {
                 "seat": str(row["seat"]),
-                "guest_id": None if redact_spectator or row["codex_seat"] or row["deleted"] else row["guest_id"],
-                "display_name": row["display_name"],
+                "guest_id": None if anonymous or redact_spectator or row["codex_seat"] or row["deleted"] else row["guest_id"],
+                "display_name": (f"Codex {row['seat']}" if row["codex_seat"] else
+                                 f"Seat {row['seat']}" if anonymous else row["display_name"]),
                 "ready": bool(row["ready"]),
                 "deck": deck_payload,
                 "mine": mine,
@@ -144,14 +154,17 @@ def project_room(
     )
     return {
         "room_id": room_id,
-        "owner_guest_id": "" if redact_spectator or room["owner_deleted"] else str(room["owner_guest_id"]),
+        **({"table_map": room["table_map"]} if room["table_map"] else {}),
+        "owner_guest_id": "" if redact_spectator or room["owner_deleted"] or (room["system_owner"] and not is_owner) else str(room["owner_guest_id"]),
         "visibility": str(room["visibility"]),
+        **({"restarting": True} if room["restarting"] and room["status"] == "open" else {}),
         "status": "closed" if expired else str(room["status"]),
         "format_profile": str(room["format_profile"]),
         "seat_count": int(room["seat_count"]),
         "game_id": room["game_id"],
         "spectator": spectator,
         "seats": seat_payloads,
+        **({"needs_deck_repair": True} if is_owner and needs_replacement else {}),
         **({"join_requests": requests} if requests is not None else {}),
         **({"rule_zero": _rule_zero(room)} if show_rule_zero else {}),
         **({"spectator_delay_seconds": room["spectator_delay_seconds"]} if room["spectator_delay_seconds"] else {}),

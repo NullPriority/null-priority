@@ -506,6 +506,8 @@ class FixedCounterPlacementTargetSetHandler:
             "_replacement_selections",
         }
         if versioned:allowed.update(('schema_version','announced_target_count',BOUND_COUNTER_SHARES))
+        if versioned and variable and BOUND_COUNTER_SHARES in effect:
+            allowed.add("resolution_allocation_version")
         unknown = sorted(set(effect) - allowed)
         if unknown:
             raise SemanticNodeError(
@@ -591,6 +593,7 @@ class FixedCounterPlacementTargetSetHandler:
                 source_ref=source_ref,
                 replacement_selections=tuple(raw_selections),
                 target_shares=effect.get(BOUND_COUNTER_SHARES),
+                resolution_allocation_version=effect.get("resolution_allocation_version"),
             )
         except ValueError as exc:
             raise SemanticNodeError(str(exc)) from exc

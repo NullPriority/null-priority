@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { api, gameOpenBlockLabel, type PlayerProfile, type PublicGame } from "./api";
 import { ProfileActivityView } from "./ProfileActivity";
 import { PrivateProfileCommunity } from "./ProfileCommunity";
@@ -101,15 +101,16 @@ export function PublicTables({ gameId, onGame, embedded = false }: { gameId?: st
     && (!gameId || (game.game_id === gameId && (game.visibility === "public" || game.can_rejoin))));
   return <section className={embedded ? "meridian-directory-list" : "panel community-tables"}
     aria-labelledby={embedded ? "meridian-games-in-progress" : undefined}>
-    {embedded ? <h3 id="meridian-games-in-progress">Games in progress</h3> : <h2>{gameId ? "Watch a game" : "Games"}</h2>}
+    {embedded ? <h3 id="meridian-games-in-progress">Games in progress {visible && <span>{visible.length}</span>}</h3> : <h2>{gameId ? "Watch a game" : "Games"}</h2>}
     {listFailed && <p role="status">Couldn’t refresh games.</p>}
     {!games && !problem && !listFailed && <p role="status">Loading games…</p>}
     {games && !accessReady && !problem && <p role="status">Checking game availability…</p>}
-    {accessReady && visible?.length === 0 && <p>{gameId ? "That game is unavailable." : "No games to show."}</p>}
+    {accessReady && visible?.length === 0 && <p>{gameId ? "That game is unavailable." : embedded ? "Public games appear here when they start." : "No games to show."}</p>}
     {accessReady && gameId && visible?.length === 0 && <a href="#/public">Browse games</a>}
     {visible && visible.length > 0 && <ul className="community-table-list">
       {visible.map((game) => {
         const status = statuses[game.game_id];
+        const action = game.can_rejoin ? "Rejoin" : "Watch";
         const watchRequest = !gameId && game.visibility === "invite" && (Boolean(status) || !game.can_rejoin);
         return <li key={game.game_id} data-game-id={game.game_id} className={embedded ? undefined : "profile-recent-entry"}>
           <div>
@@ -127,8 +128,9 @@ export function PublicTables({ gameId, onGame, embedded = false }: { gameId?: st
               </button>}
           </div> : (game.can_rejoin || game.visibility === "public") && <div className="community-table-actions">
             <button type="button" className="secondary-button" disabled={Boolean(opening)}
+              aria-label={embedded && !opening ? action + " game" : undefined}
               onClick={() => void openGame(game)}>
-              {opening === game.game_id ? "Opening…" : game.can_rejoin ? "Rejoin game" : "Watch game"}
+              {opening === game.game_id ? "Opening…" : embedded ? action : action + " game"}
             </button>
             {!embedded && !gameId && game.visibility === "public" && <a href={"#/watch/" + game.game_id}>Spectator link</a>}
           </div>)}
@@ -168,7 +170,11 @@ function LifetimeResults({ results, checking, onCheckMore }: {
   </section>;
 }
 
-export function PlayerProfileView({ onGame }: { onGame: OnGame }) {
+const ProfilePreferences = lazy(() => import("./ProfilePreferences").then(module => ({ default: module.ProfilePreferences })));
+
+export function PlayerProfileView({ onGame, accountTable, meridian }: {
+  onGame: OnGame; accountTable: ReturnType<typeof import("./useAccountTableSettings").useAccountTableSettings>; meridian: boolean;
+}) {
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
   const [accessReady, setAccessReady] = useState(false);
   const [problem, setProblem] = useState("");
@@ -200,7 +206,7 @@ export function PlayerProfileView({ onGame }: { onGame: OnGame }) {
     void loadHistory();
     return () => controller.abort();
   }, [requestNumber]);
-  return <section className="panel player-profile" aria-labelledby="player-profile-title">
+  return <section className="panel player-profile personal-profile" aria-labelledby="player-profile-title">
     <h2 id="player-profile-title">{profile?.guest.display_name ?? "Your profile"}</h2>
     {problem && <p role="alert">{problem}</p>}
     {problem && <button type="button" className="secondary-button" onClick={loadProfile}>
@@ -208,9 +214,14 @@ export function PlayerProfileView({ onGame }: { onGame: OnGame }) {
     </button>}
     {!profile && !problem && <p role="status">Loading your profile…</p>}
     {profile && <>
-      <LifetimeResults results={profile.lifetime} checking={checking} onCheckMore={loadProfile} />
-      {profile.activity && <ProfileActivityView activity={profile.activity} checking={checking} onCheckMore={loadProfile} />}
+      <Suspense fallback={<p role="status">Loading preferences…</p>}>
+        <ProfilePreferences key={profile.guest.guest_id} guest={profile.guest} account={accountTable} meridian={meridian} />
+      </Suspense>
       <PrivateProfileCommunity />
+      <div className="profile-results-strip">
+        <LifetimeResults results={profile.lifetime} checking={checking} onCheckMore={loadProfile} />
+        {profile.activity && <ProfileActivityView activity={profile.activity} checking={checking} onCheckMore={loadProfile} collapsible />}
+      </div>
       <section aria-labelledby="profile-recent-title">
         <h3 id="profile-recent-title">Recent games</h3>
         {!accessReady && !problem && profile.games.length > 0 && <p role="status">Checking game availability…</p>}

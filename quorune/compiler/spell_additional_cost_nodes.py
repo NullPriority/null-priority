@@ -219,7 +219,17 @@ def _additional_cost_result_node(
     ) or paid_sacrifice_condition_template(
         rows[1][1], cost_schema=cost.cost_schema, compile_fixed=compile_fixed,
     )
-    template, effects, target_schema, effect_mechanics = paid or effect_template(rows[1][1], card_name=card_name)
+    if cost.template_id == "spell-additional-cost-sacrifice-creature-announced-x-v3":
+        from .announced_target_sets import announced_target_set_effect_template
+
+        result = " ".join(rows[1][1].split()).casefold().removesuffix(".")
+        allowed = {"destroy x target creatures", "destroy x target nonland permanents"}
+        compiled = announced_target_set_effect_template(result + ".") if result in allowed else None
+        template, effects, target_schema, effect_mechanics = compiled or (None, (), {}, ())
+    else:
+        template, effects, target_schema, effect_mechanics = paid or effect_template(
+            rows[1][1], card_name=card_name,
+        )
     if template is None:
         residual_id = append_residual(
             residuals,

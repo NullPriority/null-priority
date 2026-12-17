@@ -87,7 +87,7 @@ from .match_profile_metrics import PROFILE_METRIC_KEYS
 from .profile_metrics import ProfileMetrics
 from .profile_social import initialize_profile_social, register_profile_social_routes
 from .lobby_lifecycle import APPROVAL_REQUIRED
-from .room_deck_routes import register_room_deck_routes
+from .room_deck_routes import occupied_lobby_request, register_room_deck_routes
 from .room_presence import initialize_room_presence, maintain_lobby_leases, register_room_presence_routes
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT
 from .deck_artwork import ArtworkStore
@@ -134,7 +134,7 @@ from .store import (
     require_session,
 )
 from .data import CardImageCache, IMAGE_SIZES, ManagedScryfallData
-from .deck_readiness import reviewed_match_snapshot
+from .deck_readiness import assess_deck, programs_ready, reviewed_match_snapshot
 from .room_rules import BROWSER_REVIEW_PROFILE, RoomRulesWarmup
 
 
@@ -294,6 +294,14 @@ class RoomRequest(StrictModel):
     seed: int | None = Field(default=None, ge=0, le=2**63 - 1)
     player_count: Literal[2, 4] = 4
     visibility: Literal["invite", "public"] = "public"
+
+
+class TableMapRequest(StrictModel):
+    table_map: Literal[
+        "forge", "tide", "grove", "orrery", "glacier", "rose", "dune", "storm", "reef", "sakura",
+        "clock", "library", "fen", "maple", "voyage", "jade", "crypt", "paper", "hive", "eclipse",
+        "lido", "transit", "quiet",
+    ] | None
 
 
 class RoomStartRequest(StrictModel):
@@ -480,6 +488,7 @@ class ServerRuntime:
             initialize_game_recaps(connection)
             initialize_replay_playlists(connection)
             initialize_game_response_times(connection)
+        self.site_control_lock = asyncio.Lock()
         self.rewinds = GameRewinds(self.store)
         self.priority_policies = MatchPrioritySettings(self.store)
         self.profile_metrics = ProfileMetrics(settings.database, settings.game_root)
@@ -622,6 +631,11 @@ class ServerRuntime:
                 )
             card_db = reviewed
         with _capability_validation_snapshot():
+            # Open rooms can outlive a catalog or code change. Recheck the actual
+            # match snapshot before creating or persisting any game state.
+            for deck in spec.decks.values():
+                if not programs_ready(assess_deck(card_db, deck)):
+                    raise StoreConflict("A deck needs trusted card programs. Have each player check their deck again.")
             lesson = lesson_for_room(self.store, room_id=room_id)
             session = lesson_session
             if session is None:
@@ -652,6 +666,9 @@ class ServerRuntime:
                 require_session(connection, guest_id, token)
             except StoreForbidden as exc:
                 raise HTTPException(401, str(exc)) from exc
+            if permission == "match.resume":
+                from .site_controls import require_resumable
+                require_resumable(connection)
             if permission in effective_permissions(connection, self.store, guest_id, game_id):
                 return True
         if permission == "match.pause":
@@ -992,6 +1009,7 @@ class ServerRuntime:
             "can_resume": bool(
                 not resident and (control["owner"] or control["seat"] is not None)
                 and lifecycle["status"] == "paused"
+                and not self.store.matches_frozen()
                 and not self.rewinds.pending(game_id)
                 and (lifecycle.get("pause_reason") or {}).get("kind") in BROWSER_RESUMABLE_PAUSE_KINDS
             ),
@@ -1347,6 +1365,13 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
             "message": "The match is recovering. An unacknowledged move can be retried with the same command ID.",
         }})
 
+    from .site_controls import CreationLimit
+
+    @app.exception_handler(CreationLimit)
+    async def creation_limit(request: Request, exc: CreationLimit) -> JSONResponse:
+        return JSONResponse(status_code=429, content={"detail": str(exc)},
+                            headers={"Retry-After": str(exc.seconds), "Cache-Control": "no-store"})
+
     _register_catalog_routes(app, resolved)
     if restart_control is not None:
         restart_control.install(app)
@@ -1382,12 +1407,15 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
         runtime: ServerRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
         seed = body.seed if body.seed is not None else secrets.randbits(63)
-        room, invite = runtime.store.create_room(
-            guest["guest_id"],
-            seed=seed,
-            player_count=body.player_count,
-            visibility=body.visibility,
-        )
+        try:
+            room, invite = runtime.store.create_room(
+                guest["guest_id"],
+                seed=seed,
+                player_count=body.player_count,
+                visibility=body.visibility,
+            )
+        except StoreConflict as exc:
+            raise _translate_store_error(exc) from exc
         return {"room": room, "invite_code": invite}
 
     @app.post("/api/v1/rooms/join", dependencies=[Depends(_csrf)])
@@ -1455,6 +1483,19 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
             raise _translate_store_error(exc) from exc
         return {"invite_code": invite_code}
 
+    @app.put("/api/v1/rooms/{room_id}/table-map", dependencies=[Depends(_csrf)])
+    async def set_table_map(
+        room_id: str,
+        body: TableMapRequest,
+        guest: dict[str, Any] = Depends(_guest),
+        runtime: ServerRuntime = Depends(_runtime),
+    ) -> dict[str, Any]:
+        try:
+            await asyncio.to_thread(runtime.store.set_table_map, room_id, guest["guest_id"], body.table_map)
+        except (StoreForbidden, StoreConflict) as exc:
+            raise _translate_store_error(exc) from exc
+        return {"table_map": body.table_map}
+
     @app.post(
         "/api/v1/rooms/{room_id}/replace",
         dependencies=[Depends(_csrf)],
@@ -1513,7 +1554,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
 
     @app.post(
         "/api/v1/rooms/{room_id}/start",
-        dependencies=[Depends(_csrf)],
+        dependencies=[Depends(_csrf), Depends(occupied_lobby_request)],
     )
     async def start_game(
         room_id: str,

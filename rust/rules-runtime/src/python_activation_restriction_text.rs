@@ -170,6 +170,16 @@ fn activation_graveyard_subtype(clause: &str) -> Option<String> {
     let body = text
         .strip_prefix("exile ")?
         .strip_suffix(" card from your graveyard")?;
+    activation_card_subtype(body)
+}
+
+#[pyfunction]
+fn activation_discard_subtype(clause: &str) -> Option<String> {
+    let text = clause.to_ascii_lowercase();
+    activation_card_subtype(text.strip_prefix("discard ")?.strip_suffix(" card")?)
+}
+
+fn activation_card_subtype(body: &str) -> Option<String> {
     let (article, subtype) = body.split_once(' ')?;
     let vowel = matches!(
         *subtype.as_bytes().first()?,
@@ -278,6 +288,7 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(single_base_power_subject, module)?)?;
     module.add_function(wrap_pyfunction!(source_excluded_base_subject, module)?)?;
     module.add_function(wrap_pyfunction!(activation_graveyard_subtype, module)?)?;
+    module.add_function(wrap_pyfunction!(activation_discard_subtype, module)?)?;
     module.add_function(wrap_pyfunction!(controller_top_exile_price, module)?)?;
     module.add_function(wrap_pyfunction!(direct_creature_state, module)?)?;
     module.add_function(wrap_pyfunction!(activation_history_material, module)?)?;

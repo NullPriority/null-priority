@@ -2,7 +2,7 @@ import { list, record } from "../../choices.ts";
 import type { JsonValue } from "../../generated/protocol.ts";
 import { consecutiveMotion, departedRef, recentPublicEvents, type BoardMotion } from "./planCues.ts";
 
-export const tapDuration = 465;
+export const tapDuration = 540;
 
 export function tapProgress(elapsed: number) {
   const t = Math.min(1, Math.max(0, elapsed / tapDuration));

@@ -104,6 +104,10 @@ def library_exile_trigger_node_capabilities(*, effects, target_schema, mechanic_
 
 
 def _top_requirements(grants_play, version):
+    from ..opponent_library_exile_model import PRIVATE_BOTTOM_VERSION
+    if version == PRIVATE_BOTTOM_VERSION:
+        from .poison_private_exile import BOTTOM_DEPENDENCIES
+        return BOTTOM_DEPENDENCIES
     from .poison_private_exile import VERSION as POISON_PRIVATE_VERSION, DEPENDENCIES
     if version == POISON_PRIVATE_VERSION:
         return DEPENDENCIES
@@ -144,6 +148,9 @@ def is_closed_draw_then_opponent_exile_program(program):
 
 
 def library_exile_trigger_runtime_dependencies(program):
+    from .poison_private_exile import bottom_dependencies
+    if required := bottom_dependencies(program):
+        return required
     from .poison_private_exile import runtime_dependencies as poison_private_dependencies
     if required := poison_private_dependencies(program):
         return required

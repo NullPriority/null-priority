@@ -17,6 +17,7 @@ from .miracle_triggers import revealed_hand_for_trigger
 
 def miracle_alternative_cost(cost: FixedMiracleCost):
     return {'id':'miracle','kind':'alternate','label':f'Miracle {cost.cost_text}',
+            **({'miracle_announced_x':True} if cost.schema_version == 2 else {}),
             'requirements':thaw_value(cost.mana_cost)}
 
 
@@ -30,9 +31,11 @@ def bind_miracle_cast_instruction(item, effect):
     if set(effect) != {'op','cost'}:
         raise MiracleModelError('Miracle instruction has a closed schema')
     hand = revealed_hand_for_trigger(item)
-    if hand is None or FixedMiracleCost.from_dict(effect['cost']) != hand.cost:
+    from .miracle_model import miracle_declaration
+    if hand is None or miracle_declaration(effect['cost']) != miracle_declaration(
+            item.context.get('miracle_grant', hand.to_dict()['cost'])):
         raise MiracleModelError('Miracle instruction lost its linked reveal')
-    return {**effect,'hand':hand.to_dict()}
+    return {**effect,'cost':hand.cost.to_dict(),'hand':hand.to_dict()}
 
 
 def miracle_cast_options(host, *, item, actor, effect):
@@ -48,21 +51,29 @@ def miracle_cast_options(host, *, item, actor, effect):
     if (program is None or 'miracle_linked_cast_window' not in program.coverage
             or not host.semantic_program_is_current_trusted(program)
             or not program_has_complete_card_program_admission(program)
-            or len(program.handlers) != 1
-            or MiracleCastTriggerHandler().validate(program.handlers[0]) != hand.cost):
+            or len(program.handlers) != 1):
         return ()
+    declaration = MiracleCastTriggerHandler().validate(program.handlers[0])
     card = host.state.cards.get(hand.card_object_id)
     try:
         hand.require_current_hand(card)
     except MiracleModelError:
         return ()
     source_program = host.semantics.get(hand.program_key)
-    if (source_program is None or source_program.oracle_id != card.oracle_id
-            or program.oracle_id != card.oracle_id
+    if (source_program is None or source_program.oracle_id != program.oracle_id
             or not host.semantic_program_is_current_trusted(source_program)
             or not program_has_complete_card_program_admission(source_program)
             or len(source_program.handlers) != 1
-            or MiracleIntrinsicRevealHandler().validate(source_program.handlers[0]) != hand.cost):
+            or MiracleIntrinsicRevealHandler().validate(source_program.handlers[0]) != declaration):
+        return ()
+    from .miracle_model import EnchantmentMiracleGrant
+    if isinstance(declaration, EnchantmentMiracleGrant):
+        if ("miracle_hand_grant" not in source_program.coverage
+                or "miracle_hand_grant" not in program.coverage
+                or item.context.get("miracle_grant") != declaration.to_dict()
+                or declaration.price(host.card_record(card)) != hand.cost):
+            return ()
+    elif source_program.oracle_id != card.oracle_id or declaration != hand.cost:
         return ()
     return fixed_resolving_cast_options(host,actor=actor,card=card,
                                        cost_option=miracle_alternative_cost(hand.cost),option_id='miracle')

@@ -3,6 +3,7 @@ import {Group, InstancedMesh, Mesh, Object3D, type MeshStandardMaterial} from "t
 import {screenToWorld, unprojectPoint, type BoardLayout, type Size} from "../boardLayout";
 import {Sculpt, metal, type V, type Paint} from "../characters/sculpt";
 import {agedBronze} from "./sanctuary";
+import {livingPlacement} from "./livingPlacement";
 import {obstructions} from "./visitPath";
 
 const iron=metal("#24272e"), brass=metal("#ad703b"), warm=metal("#e4ad64");
@@ -78,6 +79,9 @@ export function HarborRail({size,layout,perspective}:RailProps){
     const {height,width}=size;
     const unit=Math.min(height/1000,width/1600);
     const obstacles=obstructions(layout,size,perspective);
+    const bank=livingPlacement(layout,size,perspective);
+    if(bank)obstacles.push({x:bank.x-bank.unit*54,y:bank.y-bank.extent,
+      width:bank.unit*108,height:bank.extent*2});
     const basis=new Object3D();
     const bays=Math.min(15,Math.max(8,Math.round(height/(unit*119))));
     for(const item of rig.meshes)item.count=0;

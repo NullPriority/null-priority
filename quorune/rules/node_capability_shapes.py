@@ -199,6 +199,12 @@ def fixed_draw_node_capabilities(
         return ()
     effect = effects[0]
     operation = effect.get("op")
+    if operation == "draw_each_player" and "controls_permanent_named" in effect:
+        from .named_controller_draw import valid
+
+        if target_schema is None and valid(effect):
+            return ("zone.draw.library_to_hand", "state_query.permanent.public_state_predicate")
+        return ()
     if operation == "draw_with_actions":
         expected_actions = [
             {"action": "reveal", "public": True},

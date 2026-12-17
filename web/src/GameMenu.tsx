@@ -95,7 +95,7 @@ export function GameMenu({ system, lifecycle, decision, move, disabled, priority
         <section aria-label="Match controls" hidden={section !== "match"}>
           {quick && <div className="game-menu-quick">{quick}</div>}
           <div className="match-menu-actions">
-            <BugReport gameId={gameId} />
+            <BugReport gameId={gameId} lifecycle={lifecycle} />
             {priority.canScheduleConcession && <DeferredConcessionControl scheduled={priority.scheduledConcession}
               onSchedule={priority.scheduleConcession} onCancel={priority.cancelConcession} />}
             {children}

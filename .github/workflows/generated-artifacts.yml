@@ -1,9 +1,7 @@
 name: Cloud generated artifacts
 
 on:
-  pull_request:
-    branches: ["main"]
-    types: [opened, synchronize, reopened]
+  workflow_call:
   push:
     branches: ["main"]
   workflow_dispatch:
@@ -32,6 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       source_sha: ${{ steps.source.outputs.source_sha }}
+      native_artifact_id: ${{ steps.native_upload.outputs.artifact-id }}
+      native_manifest_sha256: ${{ steps.native_publish.outputs.manifest_sha256 }}
       base_sha: ${{ steps.source.outputs.base_sha }}
       affected_owners: ${{ steps.owners.outputs.affected_owners }}
       database_required: ${{ steps.owners.outputs.database_required }}
@@ -66,6 +66,16 @@ jobs:
           cache: pip
       - name: Install pre-corpus validation dependencies
         run: python -m pip install -e . -r requirements-dev.txt
+      - id: native_publish
+        name: Verify the source checkout extension before generation
+        run: python scripts/ci_native.py publish "$RUNNER_TEMP/generation-native"
+      - id: native_upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: generation-native-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/generation-native
+          if-no-files-found: error
+          retention-days: 1
       - name: Require complete generated-owner job graph
         run: python scripts/validate_cloud_generation.py --check
       - id: owners
@@ -94,7 +104,10 @@ jobs:
           architecture: x64
           cache: pip
       - name: Install generation dependencies
-        run: python -m pip install -e . -r requirements-dev.txt
+        uses: ./.github/actions/install-generation
+        with:
+          artifact-id: ${{ needs.plan.outputs.native_artifact_id }}
+          manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
       - id: database-key
         name: Resolve governed database input identity
         run: python scripts/cloud_generated_artifacts.py database-key
@@ -157,7 +170,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: 5
+      max-parallel: ${{ github.event_name == 'pull_request' && 1 || 5 }}
       matrix:
         owner:
           - capability-evidence
@@ -178,7 +191,10 @@ jobs:
           architecture: x64
           cache: pip
       - name: Install generation dependencies
-        run: python -m pip install -e . -r requirements-dev.txt
+        uses: ./.github/actions/install-generation
+        with:
+          artifact-id: ${{ needs.plan.outputs.native_artifact_id }}
+          manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
       - id: owner-key
         name: Resolve owner input fingerprint
         run: >-
@@ -247,7 +263,10 @@ jobs:
           architecture: x64
           cache: pip
       - name: Install generation dependencies
-        run: python -m pip install -e . -r requirements-dev.txt
+        uses: ./.github/actions/install-generation
+        with:
+          artifact-id: ${{ needs.plan.outputs.native_artifact_id }}
+          manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
       - uses: actions/download-artifact@v4
         with:
           pattern: cloud-owner-foundation-*-${{ github.run_id }}
@@ -300,6 +319,9 @@ jobs:
           retention-days: 7
 
   corpus:
+    outputs:
+      shared_frontier: ${{ steps.frontier.outputs.digest }}
+      frontier_artifact: ${{ steps.share.outputs.artifact-id }}
     name: Generated cloud / Compiler corpus
     needs: [plan, database, foundations, dependent_foundations]
     runs-on: ubuntu-latest
@@ -316,7 +338,10 @@ jobs:
           architecture: x64
           cache: pip
       - name: Install generation dependencies
-        run: python -m pip install -e . -r requirements-dev.txt
+        uses: ./.github/actions/install-generation
+        with:
+          artifact-id: ${{ needs.plan.outputs.native_artifact_id }}
+          manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
       - uses: actions/download-artifact@v4
         with:
           pattern: cloud-owner-foundation-*-${{ github.run_id }}
@@ -354,12 +379,27 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ steps.remote-cache.outputs.run_id }}
       - name: Generate compiler and CardProgram censuses
+        env:
+          QUORUNE_SHARED_FRONTIER_PATH: local/shared-frontier
         run: >-
           python scripts/cloud_generated_artifacts.py run-owner
           --owner compiler-corpus-coverage
           --db data/cloud-pinned.sqlite3
           --stage-dir local/cloud-stage/compiler-corpus-coverage
           --affected-owners-json '${{ needs.plan.outputs.affected_owners }}'
+      - id: frontier
+        name: Seal the shared frontier when the compiler ran
+        if: hashFiles('local/shared-frontier/*') != ''
+        run: |
+          echo "digest=${{ hashFiles('local/shared-frontier/*') }}" >> "$GITHUB_OUTPUT"
+      - id: share
+        if: steps.frontier.outputs.digest != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: shared-frontier-${{ github.run_id }}-${{ github.run_attempt }}
+          path: local/shared-frontier
+          if-no-files-found: error
+          retention-days: 1
       - if: steps.owner-cache.outputs.cache-hit != 'true' && steps.remote-cache.outputs.run_id == ''
         uses: actions/upload-artifact@v4
         with:
@@ -396,7 +436,10 @@ jobs:
           architecture: x64
           cache: pip
       - name: Install generation dependencies
-        run: python -m pip install -e . -r requirements-dev.txt
+        uses: ./.github/actions/install-generation
+        with:
+          artifact-id: ${{ needs.plan.outputs.native_artifact_id }}
+          manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
       - uses: actions/download-artifact@v4
         with:
           pattern: cloud-owner-foundation-*-${{ github.run_id }}
@@ -437,8 +480,17 @@ jobs:
           path: ${{ steps.owner-key.outputs.cache_path }}
           github-token: ${{ github.token }}
           run-id: ${{ steps.remote-cache.outputs.run_id }}
+      - if: matrix.owner == 'card-unlock-frontier' && needs.corpus.outputs.shared_frontier != '' && steps.owner-cache.outputs.cache-hit != 'true' && steps.remote-cache.outputs.run_id == ''
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.corpus.outputs.frontier_artifact }}
+          merge-multiple: true
+          path: local/shared-frontier
       - name: Generate independent post-corpus owner
         id: generate-owner
+        env:
+          QUORUNE_FRONTIER_EXPECTED: ${{ needs.corpus.outputs.shared_frontier }}
+          QUORUNE_FRONTIER_RECEIVED: ${{ hashFiles('local/shared-frontier/*') }}
         run: >-
           python scripts/cloud_generated_artifacts.py run-owner
           --owner "${{ matrix.owner }}"
@@ -476,7 +528,10 @@ jobs:
           architecture: x64
           cache: pip
       - name: Install generation dependencies
-        run: python -m pip install -e . -r requirements-dev.txt
+        uses: ./.github/actions/install-generation
+        with:
+          artifact-id: ${{ needs.plan.outputs.native_artifact_id }}
+          manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
       - uses: actions/download-artifact@v4
         with:
           pattern: cloud-owner-*-${{ github.run_id }}
@@ -528,8 +583,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  reusable:
-    name: Generated cloud / Reusable pieces
+  measurements:
+    name: Generated cloud / Cohort measurements
     needs: [plan, database, foundations, corpus, fanout]
     runs-on: ubuntu-latest
     env:
@@ -545,7 +600,10 @@ jobs:
           architecture: x64
           cache: pip
       - name: Install generation dependencies
-        run: python -m pip install -e . -r requirements-dev.txt
+        uses: ./.github/actions/install-generation
+        with:
+          artifact-id: ${{ needs.plan.outputs.native_artifact_id }}
+          manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
       - uses: actions/download-artifact@v4
         with:
           pattern: cloud-owner-*-${{ github.run_id }}
@@ -602,6 +660,37 @@ jobs:
           path: local/cloud-stage/work-selection-cohort-measurements
           if-no-files-found: error
           retention-days: 7
+
+  reusable:
+    name: Generated cloud / Reusable pieces
+    needs: [plan, database, foundations, corpus, fanout]
+    runs-on: ubuntu-latest
+    env:
+      CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.source_sha }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+          cache: pip
+      - name: Install generation dependencies
+        uses: ./.github/actions/install-generation
+        with:
+          artifact-id: ${{ needs.plan.outputs.native_artifact_id }}
+          manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cloud-owner-*-${{ github.run_id }}
+          path: .
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-database-${{ github.run_id }}
+          path: .
       - id: owner-key
         name: Resolve reusable owner input fingerprint
         run: >-
@@ -667,7 +756,10 @@ jobs:
           architecture: x64
           cache: pip
       - name: Install generation dependencies
-        run: python -m pip install -e . -r requirements-dev.txt
+        uses: ./.github/actions/install-generation
+        with:
+          artifact-id: ${{ needs.plan.outputs.native_artifact_id }}
+          manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
       - uses: actions/download-artifact@v4
         with:
           pattern: cloud-owner-*-${{ github.run_id }}
@@ -721,7 +813,7 @@ jobs:
 
   scheduler:
     name: Generated cloud / Rules scheduler
-    needs: [plan, foundations, corpus, fanout, architecture, reusable, compact]
+    needs: [plan, foundations, corpus, fanout, architecture, reusable, measurements, compact]
     runs-on: ubuntu-latest
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
@@ -737,7 +829,10 @@ jobs:
           architecture: x64
           cache: pip
       - name: Install generation dependencies
-        run: python -m pip install -e . -r requirements-dev.txt
+        uses: ./.github/actions/install-generation
+        with:
+          artifact-id: ${{ needs.plan.outputs.native_artifact_id }}
+          manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
       - uses: actions/download-artifact@v4
         with:
           pattern: cloud-owner-*-${{ github.run_id }}
@@ -765,6 +860,7 @@ jobs:
       - fanout
       - architecture
       - reusable
+      - measurements
       - compact
       - scheduler
     runs-on: ubuntu-latest
@@ -781,7 +877,10 @@ jobs:
           architecture: x64
           cache: pip
       - name: Install generation dependencies
-        run: python -m pip install -e . -r requirements-dev.txt
+        uses: ./.github/actions/install-generation
+        with:
+          artifact-id: ${{ needs.plan.outputs.native_artifact_id }}
+          manifest-sha256: ${{ needs.plan.outputs.native_manifest_sha256 }}
       - uses: actions/download-artifact@v4
         with:
           pattern: cloud-owner-*-${{ github.run_id }}

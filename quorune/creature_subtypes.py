@@ -3,43 +3,45 @@ from __future__ import annotations
 from functools import lru_cache
 
 
-# Pinned from Comprehensive Rules 205.3m in the repository's
-# 2026-06-19 rules snapshot. Runtime descriptors and compiler templates share
-# this closed vocabulary instead of treating arbitrary words as creature types.
+# Canonical CR 205.3m vocabulary. The rule-index pin and the reviewed set
+# fingerprint are checked by the source assurance tests.
 _PINNED_CREATURE_SUBTYPES = """
-advisor|aetherborn|alien|ally|angel|antelope|ape|archer|archon|armadillo|army|
-artificer|assassin|assembly-worker|astartes|atog|aurochs|avatar|azra|badger|
-balloon|barbarian|bard|basilisk|bat|bear|beast|beaver|beeble|beholder|
-berserker|bird|bison|blinkmoth|boar|bringer|brushwagg|camarid|camel|capybara|
+advisor|aenar|aetherborn|alien|ally|andorian|android|angel|antelope|ape|archer|
+archon|armadillo|army|artificer|assassin|assembly-worker|astartes|atog|aurochs|
+avatar|azra|badger|bajoran|balloon|barbarian|bard|basilisk|bat|bear|beast|
+beaver|beeble|beholder|berserker|betazoid|bird|bison|blinkmoth|boar|bolian|
+borg|brikar|bringer|brushwagg|c'tan|caitian|camarid|camel|capybara|cardassian|
 caribou|carrier|cat|centaur|child|chimera|citizen|cleric|clown|cockatrice|
-construct|coward|coyote|crab|crocodile|c’tan|custodes|cyberman|cyclops|dalek|
-dauthi|demigod|demon|deserter|detective|devil|dinosaur|djinn|doctor|dog|dragon|
-drake|dreadnought|drix|drone|druid|dryad|dwarf|echidna|efreet|egg|elder|
-eldrazi|elemental|elephant|elf|elk|employee|eternal|eye|faerie|ferret|fish|
-flagbearer|fox|fractal|frog|fungus|gamer|gamma|gargoyle|germ|giant|giraffe|
-gith|glimmer|gnoll|gnome|goat|goblin|god|golem|gorgon|graveborn|gremlin|
-griffin|guest|hag|halfling|hamster|harpy|hedgehog|hellion|hero|hippo|
-hippogriff|homarid|homunculus|horror|horse|human|hydra|hyena|illusion|imp|
-incarnation|inhuman|inkling|inquisitor|insect|jackal|jellyfish|juggernaut|
-kangaroo|kavu|kirin|kithkin|knight|kobold|kor|kraken|kree|llama|lamia|
-lammasu|leech|lemur|leviathan|lhurgoyf|licid|lizard|lobster|manticore|
-masticore|mercenary|merfolk|metathran|minion|minotaur|mite|mole|monger|
-mongoose|monk|monkey|moogle|moonfolk|mount|mouse|mutant|myr|mystic|
-nautilus|necron|nephilim|nightmare|nightstalker|ninja|noble|noggle|nomad|
-nymph|octopus|ogre|ooze|orb|orc|orgg|otter|ouphe|ox|oyster|pangolin|peasant|
-pegasus|pentavite|performer|pest|phelddagrif|phoenix|phyrexian|pilot|pincher|
-pirate|plant|platypus|porcupine|possum|praetor|primarch|prism|processor|qu|
-rabbit|raccoon|ranger|rat|rebel|reflection|rhino|rigger|robot|rogue|sable|
-salamander|samurai|sand|saproling|satyr|scarecrow|scientist|scion|scorpion|
-scout|sculpture|seal|serf|serpent|servo|shade|shaman|shapeshifter|shark|
-sheep|shi’ar|siren|skeleton|skrull|skunk|slith|sliver|sloth|slug|snail|
-snake|soldier|soltari|sorcerer|spawn|specter|spellshaper|sphinx|spider|spike|
-spirit|splinter|sponge|spy|squid|squirrel|starfish|surrakar|survivor|
-symbiote|synth|tentacle|tetravite|thalakos|thopter|thrull|tiefling|time lord|
-toy|treefolk|trilobite|triskelavite|troll|turtle|tyranid|unicorn|utrom|
-vampire|varmint|vedalken|villain|volver|wall|walrus|warlock|warrior|weasel|
-weird|werewolf|whale|wizard|wolf|wolverine|wombat|worm|wraith|wurm|yeti|
-zombie|zubera
+construct|coward|coyote|crab|crocodile|custodes|cyberman|cyclops|dalek|dauthi|
+demigod|demon|denobulan|deserter|detective|devil|dinosaur|djinn|doctor|dog|
+dragon|drake|dreadnought|drix|drone|druid|dryad|dwarf|echidna|edosian|efreet|
+egg|el-aurian|elder|eldrazi|elemental|elephant|elf|elk|employee|eternal|
+excalbian|eye|faerie|ferengi|ferret|fish|flagbearer|fox|fractal|frog|fungus|
+gamer|gamma|gargoyle|germ|giant|giraffe|gith|glimmer|gnoll|gnome|goat|goblin|
+god|golem|gorgon|gorn|graveborn|gremlin|griffin|guest|hag|halfling|hamster|
+harpy|hedgehog|hellion|hero|hippo|hippogriff|hirogen|homarid|homunculus|horror|
+horse|human|hydra|hyena|illusion|illyrian|imp|incarnation|inhuman|inkling|
+inquisitor|insect|jackal|jellyfish|jem'hadar|juggernaut|kangaroo|kavu|kelpien|
+kirin|kithkin|klingon|knight|kobold|kor|kraken|kree|kwejian|lamia|lammasu|
+lanthanite|leech|lemur|leviathan|lhurgoyf|licid|lizard|llama|lobster|manticore|
+masticore|medusan|melkotian|mercenary|merfolk|metathran|minion|minotaur|mite|
+mole|monger|mongoose|monk|monkey|moogle|moonfolk|mount|mouse|mutant|myr|mystic|
+na'kuhl|nautilus|necron|nephilim|nightmare|nightstalker|ninja|noble|noggle|
+nomad|nymph|ocampa|octopus|officer|ogre|ooze|orb|orc|orgg|orion|otter|ouphe|ox|
+oyster|pangolin|peasant|pegasus|pentavite|performer|pest|phelddagrif|phoenix|
+phyrexian|pilot|pincher|pirate|plant|platypus|porcupine|possum|praetor|
+primarch|prism|processor|q|qu|rabbit|raccoon|ranger|rat|rebel|reflection|rhino|
+rigger|robot|rogue|romulan|sable|salamander|samurai|sand|saproling|satyr|
+scarecrow|scientist|scion|scorpion|scout|sculpture|seal|serf|serpent|servo|
+shade|shaman|shapeshifter|shark|sheep|shi'ar|siren|skeleton|skrull|skunk|slith|
+sliver|sloth|slug|snail|snake|soldier|soltari|sorcerer|spawn|specter|
+spellshaper|sphinx|spider|spike|spirit|splinter|sponge|spy|squid|squirrel|
+starfish|surrakar|survivor|symbiote|synth|talaxian|talosian|tamarian|tellarite|
+tentacle|tetravite|thalakos|tholian|thopter|thrull|tiefling|time lord|tosk|toy|
+treefolk|tribble|trill|trilobite|triskelavite|troll|turtle|tyranid|unicorn|
+utrom|vampire|varmint|vau-n'akat|vedalken|villain|volver|vorta|vulcan|wall|
+walrus|warlock|warrior|weasel|weird|werewolf|whale|wizard|wolf|wolverine|
+wombat|worm|wraith|wurm|xindi|yeti|zombie|zubera
 """
 
 CREATURE_SUBTYPES = frozenset(
@@ -47,10 +49,8 @@ CREATURE_SUBTYPES = frozenset(
     for value in _PINNED_CREATURE_SUBTYPES.replace("\n", "").split("|")
     if value.strip()
 )
-# The pinned playtest catalog includes this printed subtype after the rules snapshot.
-CREATURE_SUBTYPES = CREATURE_SUBTYPES | {"klingon"}
 CREATURE_SUBTYPE_RULE_REFERENCE = "205.3m"
-CREATURE_SUBTYPE_SNAPSHOT = "2026-06-19"
+CREATURE_SUBTYPE_SNAPSHOT = "2026-11-06"
 
 _IRREGULAR_CREATURE_PLURALS = dict(
     value.split(":", 1)

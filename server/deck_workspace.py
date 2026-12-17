@@ -20,6 +20,8 @@ from quorune.deck import (
 from quorune.deck_imports import DeckImportError, fetch_public_deck, public_deck_source
 from quorune.record import database_fingerprint
 
+from .card_name_search import suggest_card_names
+from .review_brackets import review_target
 from .codex_deck_review import (
     commander_build_issues, commander_only_review, complete_deck_primer, deck_advice_prompt, deck_build_prompt,
     resolve_deck_build, resolve_deck_review,
@@ -29,6 +31,7 @@ from .deck_artwork import ArtworkCarry, ArtworkConflict, ArtworkNotFound
 from .deck_discovery import (
     PORTABLE_DECK_MAX_BYTES, PUBLIC_DECK_MAX_PAGE, PUBLICATION_NOTE_LIMIT, DeckPublicationKind, add_commander_art,
 )
+from .deck_import_match import matching_imports
 from .deck_primers import PrimerVisibility
 from .deck_readiness import assess_deck, compact_deck_preflight, queue_checked_cards
 from .deck_tokens import artwork_deck_definition, deck_tokens, resolve_saved_deck_card
@@ -191,7 +194,7 @@ def _import_origin(origin: WorkspaceOrigin, metadata: dict) -> str:
     return source or "browser-editor"
 
 
-def _import_definition(runtime, body: WorkspaceImport) -> DeckDefinition:
+def _import_definition(runtime, body: WorkspaceImport, *, refresh: bool = False) -> DeckDefinition:
     if body.entries is not None:
         deck, _ = _draft_definition(runtime, "", WorkspaceDraft(name=body.name, entries=body.entries, origin=body.origin))
         return deck
@@ -199,9 +202,9 @@ def _import_definition(runtime, body: WorkspaceImport) -> DeckDefinition:
     name, url = body.name.strip(), body.source_url.strip()
     if url:
         if is_moxfield_source(url):
-            deck = deck_sources.fetch_moxfield_deck(url, cache_dir=loader.cache_dir)
+            deck = deck_sources.fetch_moxfield_deck(url, cache_dir=loader.cache_dir, force_refresh=refresh)
         elif public_deck_source(url):
-            deck = fetch_public_deck(url, cache_dir=loader.cache_dir)
+            deck = fetch_public_deck(url, cache_dir=loader.cache_dir, force_refresh=refresh)
         else:
             raise ValueError("Enter a public Moxfield, Archidekt, or TappedOut deck link")
         deck.name = deck.name.strip()[:100] or name
@@ -343,6 +346,8 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
         except StoreNotFound as exc:
             raise _translate_store_error(exc) from exc
 
+    app.post("/api/v1/me/card-names", dependencies=[Depends(_csrf)])(suggest_card_names)
+
     @app.get("/api/v1/me/deck-editor/search")
     def search_cards(
         query: str = Query(min_length=2, max_length=200),
@@ -443,9 +448,14 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
     async def import_list(body: WorkspaceImport, _guest_session=Depends(_guest), runtime=Depends(_runtime)):
         try:
             def load():
-                deck = _import_definition(runtime, body)
+                owner = _guest_session["guest_id"]
+                source = body.source_url.strip() or (body.origin.source_url if body.origin else None)
+                matches = matching_imports(runtime.store, owner, source=source) if source else []
+                deck = _import_definition(runtime, body, refresh=bool(matches))
+                if not source:
+                    matches = matching_imports(runtime.store, owner, deck=deck)
                 details = catalog_card_details(runtime.card_db, (entry.name for entry in deck.entries))
-                return {"deck": deck.to_dict(), "card_details": details}
+                return {"deck": deck.to_dict(), "card_details": details, **({"matches": matches} if matches else {})}
 
             return await asyncio.to_thread(load)
         except (KeyError, ValueError, MoxfieldFetchError, DeckImportError) as exc:
@@ -678,7 +688,7 @@ def _register_deck_advice_job_routes(app: FastAPI, catalog_card_details) -> None
                 loader, deck, body.brief.strip(), purpose, saved_bracket, body.replacement_row,
                 review_bracket=body.review_bracket, playstyle=body.playstyle.strip(),
             )
-            return deck, prompt, matches_saved, body.review_bracket or saved_bracket
+            return deck, prompt, matches_saved, review_target(body.review_bracket, body.brief, saved_bracket)
 
         try:
             deck, prompt, matches_saved, target_bracket = await asyncio.to_thread(prompt_for_deck)
@@ -748,9 +758,15 @@ def _register_public_deck_routes(app: FastAPI, catalog_card_details) -> None:
         bracket: int | None = Query(default=None, ge=1, le=5),
         creator: str = Query(default="", max_length=200),
         facets: bool = Query(default=False),
+        commander: str = Query(default="", max_length=200),
+        alphabetical: bool = Query(default=False),
+        most_liked: bool = Query(default=False),
         runtime=Depends(_runtime),
     ):
-        result = runtime.store.public_decks(query, page, bracket=bracket, creator=creator, facets=facets)
+        result = runtime.store.public_decks(
+            query, page, bracket=bracket, creator=creator, facets=facets, commander=commander,
+            alphabetical=alphabetical, most_liked=most_liked,
+        )
         add_commander_art(result["decks"], runtime.card_db)
         return result
 
@@ -800,6 +816,27 @@ def _register_public_deck_routes(app: FastAPI, catalog_card_details) -> None:
         deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         return {"following": runtime.store.set_public_deck_follow(guest["guest_id"], deck_id, following=False)}
+
+    @app.put("/api/v1/public/decks/{deck_id}/like", dependencies=[Depends(_csrf)])
+    def like_public_deck(
+        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
+    ):
+        try:
+            return {"liked": runtime.store.set_public_deck_like(guest["guest_id"], deck_id, liked=True)}
+        except (StoreNotFound, StoreForbidden) as exc:
+            raise _translate_store_error(exc) from exc
+
+    @app.delete("/api/v1/public/decks/{deck_id}/like", dependencies=[Depends(_csrf)])
+    def unlike_public_deck(
+        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
+    ):
+        return {"liked": runtime.store.set_public_deck_like(guest["guest_id"], deck_id, liked=False)}
+
+    @app.get("/api/v1/me/deck-likes", dependencies=[Depends(_uncached_public_deck_response)])
+    def liked_decks(guest=Depends(_guest), runtime=Depends(_runtime)):
+        decks = runtime.store.followed_decks(guest["guest_id"], liked=True)
+        add_commander_art([entry["deck"] for entry in decks if entry["deck"] is not None], runtime.card_db)
+        return {"decks": decks}
 
     @app.get("/api/v1/me/deck-follows")
     def followed_decks(guest=Depends(_guest), runtime=Depends(_runtime)):

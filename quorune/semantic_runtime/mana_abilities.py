@@ -40,6 +40,33 @@ from .component_registry import RuntimeComponentRegistry, exact_fields
 from .context import SemanticNodeError
 from .public_quantity_mana import PublicQuantityActivatedManaHandler
 from .chosen_color_mana import ChosenColorActivatedManaHandler
+from ..rules import storage_mana
+
+
+@dataclass(frozen=True, slots=True)
+class StorageManaHandler:
+    handler_id: str = storage_mana.HANDLER
+    schema_version: int = 1
+    family: str = storage_mana.CAPABILITY
+    event: str = "activate"
+    rule_references: tuple[str, ...] = ("107.3", "122.1", "602.2b", "605.1a", "605.3b")
+    capability_dependencies: tuple[str, ...] = (storage_mana.CAPABILITY,)
+
+    def validate(self, descriptor):
+        from ..abilities import ActivatedAbility
+        from ..replacement.immutable import thaw_value
+
+        exact_fields(descriptor, {"handler_id", "schema_version", "event", "ability"}, field="storage mana")
+        if (descriptor["handler_id"] != self.handler_id or type(descriptor["schema_version"]) is not int
+                or descriptor["schema_version"] != self.schema_version or descriptor["event"] != self.event):
+            raise SemanticNodeError("Invalid storage mana handler")
+        try:
+            return storage_mana.StorageSpec(ActivatedAbility.from_dict(thaw_value(descriptor["ability"])))
+        except (KeyError, ValueError, TypeError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+
+    def lower(self, descriptor, context):
+        return (self.validate(descriptor),)
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,6 +288,7 @@ def default_fixed_mana_ability_registry() -> FixedManaAbilityRegistry:
     from .token_tap_mana import TokenTapManaHandler
     registry = FixedManaAbilityRegistry((
         TokenTapManaHandler(),
+        StorageManaHandler(),
         ExileCreatureValueManaHandler(),
         FixedActivatedManaAbilityHandler(),
         FixedManaResultAbilityHandler(),

@@ -113,6 +113,9 @@ def validate_token_sweep_result(host, item, effect):
     from .gift_graveyard_spells import SWEEP_RESULT_VERSION, validate_gift_sweep_result
 
     result = effect[TOKEN_SWEEP_RESULT_FIELD]
+    if isinstance(result, Mapping) and result.get("schema_version") == 3:
+        from .committed_zombie import validate_order
+        return validate_order(host, item, effect)
     if isinstance(result, Mapping) and result.get("schema_version") == SWEEP_RESULT_VERSION:
         return validate_gift_sweep_result(host, item, effect)
     program = require_resolving_token_sweep(host, item)

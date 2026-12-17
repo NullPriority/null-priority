@@ -60,6 +60,16 @@ def relative_graveyard_cast_template(text, *, card_name):
 
 
 def source_entry_paid_graveyard_cast_template(text):
+    if " ".join(text.casefold().split()).replace("’", "'") == (
+        "for each opponent, you may cast up to one target instant or sorcery card from that player's "
+        "graveyard without paying its mana cost. if a spell cast this way would be put into a graveyard, "
+        "exile it instead."
+    ):
+        from ..rules.opponent_graveyard_trigger_return import opponent_spell_target_schema
+        from ..targeted_graveyard_cast_model import opponent_cast_effect
+
+        return ("entry-opponent-graveyard-spell-set-v1", (opponent_cast_effect(),),
+                opponent_spell_target_schema(), (GRAVEYARD_CAST_MECHANIC, "cr-115-targets"))
     if " ".join(text.casefold().split()).replace("\u2019", "'") == (
         "exile target instant or sorcery card from an opponent's graveyard. you may cast it this turn, "
         "and mana of any type can be spent to cast that spell. "

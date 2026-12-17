@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from .optional_entry_tap_proliferate import execute_completion_with_entry_tap, is_committed_entry_tap_followup
+from ..rules.time_travel import TimeTravelIntent
 from ..semantic_runtime.life_gain_cost_intent import LifeGainCostBatchIntent
 from ..bounded_hand_cast_model import ResolveBoundedHandCastIntent
 from ..resolving_cast_budget_model import ResolveBudgetedCastIntent
@@ -153,6 +154,7 @@ def _issue_semantic_intent_replacement_choice(
         | PlaceCounterBatchIntent
         | PlaceCountersOnTargetsIntent
         | PlacePlayerCountersIntent
+        | TimeTravelIntent
         | ProliferateIntent
         | MoveObjectsSimultaneouslyIntent
         | ZoneMoveIntent
@@ -238,7 +240,11 @@ def _with_committed_quantity_followup(host, completion, intent, index, result, *
         if is_ordered_group_discard(effect):
             return completion
         binding = SelectedLandDiscardCounterDraws if intent.selected_lands else IntentResultPlayerDraws
-        effects = binding(0, "own").resolved_effects(result)
+        if effect.get("schema_version") == 9:
+            from ..discard_result_model import RedDiscardDraws
+            effects = RedDiscardDraws(0, "own", 1).resolved_effects(result)
+        else:
+            effects = binding(0, "own").resolved_effects(result)
         return replace(completion, prepend_effects=(*effects, *completion.prepend_effects))
     if isinstance(intent, ProliferateIntent) and intent.choose_phase_out:
         from ..rules.proliferate_phase_out import counter_phase_choice_receipts
@@ -406,6 +412,7 @@ def continue_semantic_completion(
                     PlaceCounterBatchIntent,
                     PlaceCountersOnTargetsIntent,
                     PlacePlayerCountersIntent,
+                    TimeTravelIntent,
                     ProliferateIntent,
                     MoveObjectsSimultaneouslyIntent,
                     SurveilLibraryIntent,

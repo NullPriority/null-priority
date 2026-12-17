@@ -207,11 +207,12 @@ class ZoneMovePlan:
     manifest_entry: bool = False
     reveal_face_down_departure: bool = False
     cloak_entry: bool = False
+    effect_face_down: bool = False
     meld_entry: Any = None
 
     @property
     def library_face_down_entry(self) -> bool:
-        return self.manifest_entry or self.cloak_entry
+        return self.manifest_entry or self.cloak_entry or self.effect_face_down
 
 
 def entry_putting_player(host, card, destination, player):

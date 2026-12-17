@@ -111,14 +111,21 @@ class TaggedPartnerTests(unittest.TestCase):
         for first in TAGS:
             for second in TAGS:
                 pair=(self.db.lookup(f'Generic {first} Commander 1'),self.db.lookup(f'Generic {second} Commander 2'))
-                if first==second:
-                    try:result=validate_commander_pair(self.db,registry,pair)
-                    except CommanderPairingError as exc:self.fail('Matching closed tag rejected: '+str(exc))
-                    self.assertEqual(result[0].kind,result[1].kind)
-                else:
-                    with self.assertRaises(CommanderPairingError):validate_commander_pair(self.db,registry,pair)
+                for ordered in (pair, pair[::-1]):
+                    with self.subTest(first=first, second=second, leading=ordered[0].name):
+                        if first != second:
+                            with self.assertRaisesRegex(CommanderPairingError, "matching typed Partner"):
+                                validate_commander_pair(self.db, registry, ordered)
+                            continue
+                        try:
+                            result = validate_commander_pair(self.db, registry, ordered)
+                        except CommanderPairingError as exc:
+                            self.fail(f"Matching {first} commanders were rejected: {exc}")
+                        expected = "partner—" + first.casefold()
+                        self.assertEqual((expected, expected), tuple(d.kind.value for d in result))
         first,second=(self.db.lookup(n) for n in names[:2])
-        for pair in ((first,first),(replace(first,type_line='Creature — Human'),second)):
+        for pair in ((first, first), (replace(first, type_line="Creature — Human"), second),
+                     (first, replace(second, type_line="Creature — Human"))):
             with self.assertRaises(CommanderPairingError):validate_commander_pair(self.db,registry,pair)
         for text in ('Partner—Unknown','Partner—Friends forever and Survivors','Partner—','Friends forever','Partner—Friends forever, flying'):
             record=replace(self.db.lookup(names[0]),oracle_text=text,keywords=('Partner',))

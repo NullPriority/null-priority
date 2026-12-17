@@ -16,6 +16,15 @@ def prospective_face_view(record: Any, card: Any, prospective_name: str | None) 
     return replace(card, active_face=prospective_name, annotations={**card.annotations})
 
 
+def printed_face_id(record: Any, card: Any | None = None, *, face_name: str | None = None) -> str:
+    """Read a printed face without applying copy overrides or door state."""
+    active = face_name or getattr(card, "active_face", None)
+    if active:
+        return str(active)
+    faces = getattr(record, "faces", ())
+    return str(faces[0].get("name") or "front") if faces else "front"
+
+
 def selected_face_id(
     record: Any,
     card: Any | None = None,
@@ -30,27 +39,19 @@ def selected_face_id(
                     return name
         elif prospective_name == str(getattr(record, "name", "")):
             return "front"
-    active_face = str(getattr(card, "active_face", None) or "")
     copied_values = (getattr(card, 'annotations', {}) or {}).get('copy_overrides', {})
     if DEFINED_TOKEN_FACES_FIELD in copied_values:
         copied_values=defined_token_current_characteristics(card,copied_values)
     copied_values = current_flip_copy_values(card, copied_values)
     copied_face = copied_values.get('_copiable_face_id')
-    if copied_face:
-        active_face = copied_face
-    if active_face:
-        return active_face
-    faces = getattr(record, "faces", ())
-    if faces:
-        return str(faces[0].get("name") or "front")
-    return "front"
+    return copied_face if copied_face else printed_face_id(record, card)
 
 
 def normalized_program_face_id(record: Any, program: Any) -> str:
     face_id = str(program.provenance.get("face_id") or "").strip()
     faces = tuple(getattr(record, "faces", ()))
     if face_id == "front" and faces:
-        return str(faces[0].get("name") or "front")
+        return printed_face_id(record)
     if face_id == "back" and len(faces) == 2:
         return str(faces[1].get("name") or "back")
     return face_id or "front"
@@ -127,6 +128,7 @@ def program_matches_face(
 
 
 __all__ = [
+    "printed_face_id",
     "normalized_program_face_id",
     "program_matches_face",
     "selected_face_id",

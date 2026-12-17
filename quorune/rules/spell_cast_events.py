@@ -695,6 +695,13 @@ def _uses_cast_condition_field(value, field) -> bool:
     return False
 
 
+def controlled_cast_shortfall(context, controller):
+    """Read only a closed, normalized occurrence, including the announced X."""
+    from _quorune_rules_native import controlled_cast_shortfall_native
+
+    return controlled_cast_shortfall_native(SpellCastEvent.from_context(context), controller)
+
+
 def opposing_noncreature_cast_below_source_power(host, condition, context, source) -> bool:
     """Read effective source power when the ordinary cast occurrence is discovered."""
     from ..object_query import exact_numeric_characteristic
@@ -924,7 +931,124 @@ def _off_turn_opponent_token_program_dependencies(program):
     return OFF_TURN_OPPONENT_TOKEN_DEPENDENCIES
 
 
+SHORTFALL_FIELD = "controlled_cast_mana_shortfall"
+SHORTFALL_CAPABILITY = "trigger.condition.controlled_cast_mana_shortfall"
+SHORTFALL_TEMPLATE = "controlled-cast-shortfall-opponent-life-v1"
+SHORTFALL_DEPENDENCIES = (
+    SHORTFALL_CAPABILITY, "trigger.event.normalized_spell_cast", "trigger.placement.apnap",
+    "target.revalidate_resolution", "life.change.effect",
+)
+
+
+def shortfall_condition():
+    return {"field": SHORTFALL_FIELD, "op": "truthy", "value": True}
+
+
+def shortfall_effect():
+    return {"op": "lose_life", "player": "$target.0", "amount": "$context.controlled_cast_mana_shortfall"}
+
+
+def shortfall_dependencies(program):
+    from ..replacement.immutable import immutable_fingerprint
+
+    if (not _uses_cast_condition_field(program.event_condition, SHORTFALL_FIELD)
+            and SHORTFALL_CAPABILITY not in program.capability_dependencies
+            and program.provenance.get("template_id") != SHORTFALL_TEMPLATE
+            and not any(effect.get("amount") == "$context.controlled_cast_mana_shortfall"
+                        for effect in program.effects)):
+        return ()
+    target = {"zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1}
+    if ((program.event, program.active_zone) != ("spell.cast", "battlefield")
+            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+            or "intervening_condition" not in program.coverage
+            or immutable_fingerprint(program.event_condition) != immutable_fingerprint(shortfall_condition())
+            or immutable_fingerprint(program.target_schema) != immutable_fingerprint(target)
+            or immutable_fingerprint(program.effects) != immutable_fingerprint((shortfall_effect(),))):
+        raise SpellCastEventError("Cast shortfall requires exactly one targeted opponent life loss")
+    return SHORTFALL_DEPENDENCIES
+
+
+def shortfall_trigger_context(program, event, context, controller):
+    if not shortfall_dependencies(program):
+        return {}
+    amount = controlled_cast_shortfall(context, controller)
+    if event != "spell.cast" or amount is None:
+        raise SpellCastEventError("Cast shortfall requires a qualifying committed cast")
+    return {SHORTFALL_FIELD: amount, "event_context": SpellCastEvent.from_context(context).to_context()}
+
+
+SHORTFALL_LAST_VALUE = "shortfall_last_stack_mana_value"
+
+
+def pin_departing_shortfall(host, spell):
+    from .stack_counter_followup import captured_stack_target_mana_value
+    from ..trigger_batches import PendingTriggerBatch
+    from ..trigger_processing import replace_pending_trigger_batch
+
+    card = host.state.cards.get(spell.card_object_id)
+    if card is None or card.zone != "stack":
+        return
+
+    def observes(context):
+        return (SHORTFALL_FIELD in context and context.get("stack") == spell.ref
+                and context["event_context"]["logical_object_id"] == card.logical_object_id)
+
+    pending = [item.context for item in host.state.stack if observes(item.context)]
+    batches = getattr(host.state, "pending_trigger_batches", ())
+    indices = [index for index, batch in enumerate(batches)
+               if any(observes(item.payload.get("context", {}))
+                      for group in batch.groups for item in group.items)]
+    if not pending and not indices:
+        return
+    value = captured_stack_target_mana_value(host, spell.ref)
+    for context in pending:
+        context[SHORTFALL_LAST_VALUE] = value
+    for index in indices:
+        data = batches[index].to_dict()
+        for group in data["groups"]:
+            for item in group["items"]:
+                if observes(item.get("context", {})):
+                    item["context"][SHORTFALL_LAST_VALUE] = value
+        replace_pending_trigger_batch(host, index, PendingTriggerBatch.from_dict(data))
+
+
+def bind_current_shortfall(host, context, controller):
+    from .stack_counter_followup import captured_stack_target_mana_value
+
+    if not recheck_shortfall(context, controller):
+        return False
+    cast = SpellCastEvent.from_context(context["event_context"])
+    current = next((item for item in host.state.stack if item.ref == cast.stack_ref), None)
+    if current is not None:
+        card = host.state.cards.get(current.card_object_id)
+        if current.kind != "spell" or card is None or card.logical_object_id != cast.logical_object_id:
+            return False
+        value = captured_stack_target_mana_value(host, cast.stack_ref)
+    else:
+        value = context.get(SHORTFALL_LAST_VALUE)
+        if type(value) is not int or value < 0:
+            return False
+    amount = controlled_cast_shortfall(dict(context["event_context"], mana_value=value), controller)
+    if amount is None:
+        return False
+    context[SHORTFALL_FIELD] = amount
+    return True
+
+
+def recheck_shortfall(context, controller):
+    if context.get("event") != "spell.cast":
+        return False
+    occurrence = context.get("event_context")
+    amount = controlled_cast_shortfall(occurrence, controller)
+    return (amount is not None and type(context.get(SHORTFALL_FIELD)) is int
+            and amount == context[SHORTFALL_FIELD] and occurrence["stack"] == context.get("stack"))
+
+
 def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, ...]:
+    if dependencies := shortfall_dependencies(program):
+        if subscriptions is not None:
+            raise SpellCastEventError("Cast shortfall requires one original cast subscription")
+        return dependencies
     if off_turn_token := _off_turn_opponent_token_program_dependencies(program):
         if subscriptions is not None:
             raise SpellCastEventError("Off-turn opponent tokens need exactly one original cast subscription")

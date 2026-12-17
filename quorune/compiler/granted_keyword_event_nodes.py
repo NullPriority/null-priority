@@ -60,6 +60,14 @@ def _nonlegendary_artifact_myriad(fragment, capabilities):
 
 
 def _grant_shell(material_line, source_name):
+    if material_line.strip().casefold() == "other creatures you control have extort.":
+        def compile_extort(fragment, capabilities):
+            return fixed_query_quoted_ability_handler(
+                'Other creatures you control have "Extort".',
+                fragment=fragment, fragment_capabilities=capabilities,
+            )
+
+        return "Extort", "extort", compile_extort
     if "fabricate" in material_line.casefold():
         amount = native.AbilityFragmentModels.other_nontoken_creature_fabricate_grant(material_line)
         if amount is not None:
@@ -156,7 +164,10 @@ def _keyword_inner_node(spec, **values):
             gate=gate, residual_ids=())
         # These keyword definitions observe every permanent's graveyard arrival.
         return replace(node, event='permanent.graveyard.self') if node is not None else None
-    if spec == "myriad":
+    if spec == "extort":
+        from .extort_nodes import extort_keyword_node
+        lower, keyword = extort_keyword_node, "extort"
+    elif spec == "myriad":
         from .myriad_nodes import fixed_myriad_keyword_node
 
         lower, keyword = fixed_myriad_keyword_node, "myriad"

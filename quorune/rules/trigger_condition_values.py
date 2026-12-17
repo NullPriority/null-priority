@@ -173,6 +173,13 @@ def _extended_action_condition_actual(host,condition,*,source,context):
 
             cast_creature_discover_minimum(condition)
             return True, controlled_creature_spell_power(host, context, source)
+        from .spell_cast_events import SHORTFALL_FIELD, controlled_cast_shortfall, shortfall_condition
+
+        if field == SHORTFALL_FIELD:
+            if condition != shortfall_condition() or condition["value"] is not True:
+                raise ValueError("Unexpected cast shortfall condition")
+            return True, (source.zone == "battlefield" and not source.phased_out
+                          and controlled_cast_shortfall(context, source.controller) is not None)
         from .increment_condition import PAID_CAST_POWER_FIELD, paid_cast_power_actual
 
         if field == PAID_CAST_POWER_FIELD:

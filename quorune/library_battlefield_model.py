@@ -68,8 +68,36 @@ class RevealedCreatureEntryFollowup:
         return {"counters": self.counters} if self.counters is not None else {"schema_version": 2, "kind": "shuffle_only"}
 
 
+RETURN_ENTRY = "library.select.revealed_entry_self_return"
+RETURN_QUOTE = "At the beginning of your end step, return this creature to its owner's hand."
+
+
+def revealed_return_entry(fragment, *, player="$controller"):
+    return {**random_revealed_creature_entry_effect(4, player=player),
+            "schema_version": 3, "minimum": 0, "selection_policy": "up_to_matching",
+            "remainder_order": "chosen", "entry_trigger": fragment}
+
+
+def validate_entry_trigger(effect):
+    from .ability_fragments import GrantedTriggeredAbilitySpec, ability_fragment_to_dict
+
+    raw = thaw_value(effect)
+    fragment = raw["entry_trigger"]
+    if not isinstance(fragment, Mapping) or not isinstance(fragment.get("value"), Mapping):
+        raise ValueError("Missing entry trigger")
+    grant = GrantedTriggeredAbilitySpec.from_dict(fragment["value"])
+    if (grant.schema_version != 1 or grant.event != "step.begin" or grant.label != RETURN_QUOTE
+            or not grant.semantic_key.endswith(":" + grant.ability_id)
+            or not grant.ability_id.endswith(":granted")
+            or raw != revealed_return_entry(ability_fragment_to_dict(grant), player=raw["player"])):
+        raise ValueError("Invalid revealed entry self-return trigger")
+    return grant
+
+
+
 def fixed_selection_without_entry_fields(effect):
     proxy = {key:deepcopy(value) for key,value in effect.items() if key not in _ENTRY_FIELDS}
+    proxy.pop("entry_trigger", None)
     if effect.get("schema_version") == LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION:
         proxy["remainder_destination"] = "library_bottom"
     return proxy
@@ -235,6 +263,8 @@ def validate_library_battlefield_effect(effect):
             or effect.get('remainder_destination') != (LIBRARY_SHUFFLE_REMAINDER if version == LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION else 'library_bottom')
             or (version == LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION) != ("entry_followup" in effect)):
         raise ValueError('Battlefield selection requires its closed entry and remainder shape')
+    if "entry_trigger" in effect:
+        validate_entry_trigger(effect)
     if effect['mana_value_limit'] is not None:ManaValueLimitSpec.from_dict(effect['mana_value_limit'])
     proxy=fixed_selection_without_entry_fields(effect);proxy['player']='$controller'
     from .rules.library_selection_capability_shapes import fixed_library_selection_node_capabilities
@@ -363,5 +393,7 @@ def library_battlefield_payload_dependencies(value):
         return (LIBRARY_BATTLEFIELD_CAPABILITY, "library.select.fixed_controller", LIBRARY_REVEALED_ENTRY_FOLLOWUP_CAPABILITY,
                 "counter.producer.effect_entry", "continuous.resolution.until_controller_next_turn",
                 "target.protection.hexproof_permanent", "library.shuffle.fixed_controller")
+    if "entry_trigger" in value:
+        return (LIBRARY_BATTLEFIELD_CAPABILITY, "library.select.fixed_controller", RETURN_ENTRY)
     return (LIBRARY_BATTLEFIELD_CAPABILITY,'library.select.fixed_controller',
         *(('zone.entry.tapped_state',) if value['entry_tapped'] else ()))

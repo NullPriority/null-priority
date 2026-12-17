@@ -15,8 +15,10 @@ from quorune.deck_imports import DeckImportError
 
 from .browser_deck_input import DeckRequest, _browser_deck_input
 from .data import CardImageCache
+from .deck_import_match import matching_imports
 from .deck_library_routes import deck_editor_payload
 from .deck_readiness import compact_deck_preflight, has_integrity_blocker
+from .lobby_lifecycle import LEASE_RENEWAL, lobby_time, refresh_lobby_lease
 from .request_auth import _csrf, _guest, _runtime, _translate_store_error
 from .store import StoreConflict, StoreForbidden, StoreNotFound
 
@@ -46,6 +48,32 @@ def _validate_upload(loader: DeckLoader, deck: DeckDefinition) -> list[dict[str,
     return legality_issues
 
 
+def _renew_occupied_lobby(store, room_id: str, guest_id: str) -> None:
+    # Preserve the ordinary poll policy, including expiry, human membership
+    # and observer restrictions. Never hold a write transaction during setup.
+    with store._connection(write=True) as db:
+        refresh_lobby_lease(db, room_id, guest_id, lobby_time())
+
+
+async def occupied_lobby_request(room_id: str, guest=Depends(_guest), runtime=Depends(_runtime)):
+    """A human waiting on validation or a game start may have no lobby poll."""
+    async def renew():
+        await asyncio.to_thread(_renew_occupied_lobby, runtime.store, room_id, guest["guest_id"])
+
+    async def heartbeat():
+        while True:
+            await asyncio.sleep(LEASE_RENEWAL.total_seconds() / 2)
+            await renew()
+
+    await renew()
+    pending = asyncio.create_task(heartbeat())
+    try:
+        yield
+    finally:
+        pending.cancel()
+        await asyncio.gather(pending, return_exceptions=True)
+
+
 def register_room_deck_routes(app: FastAPI) -> None:
     def editor(runtime, submitted: tuple[str, DeckDefinition]) -> dict[str, Any]:
         source_id, definition = submitted
@@ -66,7 +94,7 @@ def register_room_deck_routes(app: FastAPI) -> None:
 
     @app.put(
         "/api/v1/rooms/{room_id}/deck",
-        dependencies=[Depends(_csrf)],
+        dependencies=[Depends(_csrf), Depends(occupied_lobby_request)],
     )
     async def upload_deck(
         room_id: str,
@@ -81,14 +109,26 @@ def register_room_deck_routes(app: FastAPI) -> None:
                 cache_dir=runtime.settings.game_root.parent / "deck-cache",
             )
             followed_source = None
-            if body.followed_deck_id is not None:
+            if library_id := body.followed_deck_id or body.liked_deck_id:
                 followed_source = await asyncio.to_thread(
-                    runtime.store.followed_deck_for_play, guest["guest_id"], body.followed_deck_id,
+                    runtime.store.followed_deck_for_play, guest["guest_id"], library_id, liked=bool(body.liked_deck_id),
                 )
+            review = body.review_import and not body.legality_confirmation
+            matches = []
+            if review and body.source_url:
+                matches = await asyncio.to_thread(matching_imports, runtime.store, guest["guest_id"],
+                                                  source=body.source_url.strip())
             deck = await asyncio.to_thread(
                 _browser_deck_input, loader, runtime.store, guest["guest_id"], body,
-                followed_deck=followed_source.deck if followed_source is not None else None,
+                followed_deck=followed_source.deck if followed_source is not None else None, refresh=bool(matches),
             )
+            if review and body.decklist.strip():
+                matches = await asyncio.to_thread(matching_imports, runtime.store, guest["guest_id"], deck=deck)
+            if matches:
+                raise HTTPException(409, detail={
+                    "code": "existing_deck_import", "message": "This deck is already in your library.",
+                    "deck": deck.to_dict(), "matches": matches,
+                })
             legality_issues = await asyncio.to_thread(_validate_upload, loader, deck)
             deck_fingerprint = deck_list_fingerprint(deck)
             legality_confirmation = None

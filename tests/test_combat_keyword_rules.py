@@ -4,8 +4,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from common import keep_all, load_assets, make_session, pass_current
+from quorune import destruction
 from quorune.ability_fragments import (
     ProtectionQualityKind,
     ProtectionSpec,
@@ -17,12 +19,13 @@ from quorune.combat import (
     assigns_in_damage_step,
     ordinary_second_step_combatants,
 )
-from quorune.model import CombatState
+from quorune.model import CardInstance, CombatState
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
     replay_record,
 )
+from quorune.regeneration import create_regeneration_shield
 
 
 class CombatDamageStepUnitTests(unittest.TestCase):
@@ -627,6 +630,93 @@ class CombatKeywordRuleTests(unittest.TestCase):
 
         self.assertTrue(replay["ok"], replay)
         self.assertEqual(1, replay["commands"])
+
+    def _regeneration_combat(self, *, shields, keywords=("Deathtouch",)):
+        engine = self.make_session(510452).engine
+        attacker = self.token(
+            engine, "A", "Source", power=1, toughness=8, keywords=keywords
+        )
+        blocker = self.token(engine, "B", "Guard", power=1, toughness=8)
+        blocker.regeneration_shields = shields
+        self.set_combat(engine, attacker, blocker)
+        self.assertFalse(blocker.tapped)
+        self.assertEqual(attacker.object_id, blocker.blocking)
+        engine._begin_combat_damage()
+        self.assertEqual(1, attacker.marked_damage)
+        return engine, attacker, engine.state.cards[blocker.object_id]
+
+    def test_regeneration_replaces_sublethal_deathtouch_destruction(self):
+        engine, attacker, blocker = self._regeneration_combat(shields=1)
+        self.assertEqual("battlefield", blocker.zone)
+        self.assertEqual(0, blocker.regeneration_shields)
+        self.assertTrue(blocker.tapped)
+        self.assertEqual(0, blocker.marked_damage)
+        self.assertFalse(blocker.deathtouch_damage)
+        self.assertIsNone(blocker.blocking)
+        self.assertNotIn(blocker.object_id, engine.state.combat.blockers.get(attacker.object_id, ()))
+        self.assertFalse(engine._stabilize())
+        self.assertEqual("battlefield", blocker.zone)
+
+    def test_unshielded_deathtouch_destroys_token(self):
+        _, _, blocker = self._regeneration_combat(shields=0)
+        self.assertEqual("outside", blocker.zone)
+
+    def test_ordinary_sublethal_damage_preserves_shield(self):
+        _, attacker, blocker = self._regeneration_combat(shields=1, keywords=())
+        self.assertEqual("battlefield", blocker.zone)
+        self.assertEqual(1, blocker.regeneration_shields)
+        self.assertEqual(1, blocker.marked_damage)
+        self.assertFalse(blocker.tapped)
+        self.assertEqual(attacker.object_id, blocker.blocking)
+
+    def test_only_positive_toughness_replaces_pending_deathtouch(self):
+        engine = self.make_session(702238, players=4).engine
+        record = self.db.lookup("Forest")
+
+        def creature(ref, toughness, pending):
+            card = CardInstance(
+                object_id=f"fixture:{ref}", ref=ref, oracle_id=record.oracle_id,
+                printed_name=record.name, owner="A", controller="A", zone="battlefield",
+                zone_timestamp=engine.state.event_sequence + 1,
+                acquired_control_turn_count=-1, known_to=list(engine.seats),
+                revealed_to=list(engine.seats),
+            )
+            card.annotations["copy_overrides"] = {
+                "name": record.name, "type_line": "Creature — Treefolk",
+                "power": "1", "toughness": str(toughness),
+            }
+            engine.state.cards[card.object_id] = card
+            engine.state.players["A"].zones["battlefield"].append(card.object_id)
+            create_regeneration_shield(
+                engine, ref, actor="A", reason="deathtouch boundary",
+                logical_object_id=card.logical_object_id,
+            )
+            card.marked_damage = 1
+            card.deathtouch_damage = pending
+            return card
+
+        zero = creature("A-zero", 0, True)
+        positive = creature("A-positive", 8, True)
+        ordinary = creature("A-ordinary", 8, False)
+        with patch.object(
+            destruction, "apply_regeneration_replacement",
+            wraps=destruction.apply_regeneration_replacement,
+        ) as replace:
+            for _ in range(2):
+                engine._stabilize()
+                self.assertIsNone(engine.state.pending_decision)
+                self.assertEqual("graveyard", zero.zone)
+                self.assertIn(zero.object_id, engine.state.players["A"].zones["graveyard"])
+                replace.assert_called_once()
+                self.assertEqual(positive.object_id, replace.call_args.args[1])
+                for card, expected in (
+                    (positive, ("battlefield", True, 0, 0)),
+                    (ordinary, ("battlefield", False, 1, 1)),
+                ):
+                    self.assertEqual(expected, (
+                        card.zone, card.tapped, card.marked_damage, card.regeneration_shields,
+                    ))
+                    self.assertFalse(card.deathtouch_damage)
 
     def test_indestructible_consumes_deathtouch_at_the_first_sba_check(self):
         session = self.make_session(510452)

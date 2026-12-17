@@ -85,7 +85,7 @@ class FixedDamageSetHandler:
             )
         with_riders = ALLOCATED_DAMAGE_RIDERS_FIELD in effect
         if with_riders and (type(effect[ALLOCATED_DAMAGE_RIDERS_FIELD]) is not int
-                            or effect[ALLOCATED_DAMAGE_RIDERS_FIELD] != 1):
+                            or effect[ALLOCATED_DAMAGE_RIDERS_FIELD] not in (1, 2)):
             raise SemanticNodeError("Committed damage riders require their exact bound version")
         gain_life = DEALT_LIFE_GAIN_FIELD in effect
         if gain_life and (type(effect[DEALT_LIFE_GAIN_FIELD]) is not int or effect[DEALT_LIFE_GAIN_FIELD] != 1):
@@ -188,6 +188,7 @@ class FixedDamageSetHandler:
                 allocated_recipients=allocated_recipients,
                 gain_life_from_dealt=gain_life,
                 apply_allocated_damage_riders=with_riders,
+                populate_on_death=effect.get(ALLOCATED_DAMAGE_RIDERS_FIELD) == 2,
             )
         except ValueError as exc:
             raise SemanticNodeError(str(exc)) from exc

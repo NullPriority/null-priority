@@ -53,6 +53,20 @@ class RoomPresenceTests(unittest.TestCase):
         room, code = self.store.create_room(owner, seed=1, player_count=seats, visibility="public" if public else "invite")
         return room["room_id"], code
 
+    def test_table_map_is_host_only_and_locked_after_lobby(self):
+        owner, _ = self.player("Host")
+        other, _ = self.player("Visitor")
+        room_id, _ = self.room(owner)
+        self.store.set_table_map(room_id, owner, "tide")
+        with self.assertRaises(StoreForbidden):
+            self.store.set_table_map(room_id, other, "forge")
+        self.assertEqual(self.store.room(room_id, owner)["table_map"], "tide")
+        self.store.set_table_map(room_id, owner, None)
+        self.assertNotIn("table_map", self.store.room(room_id, owner))
+        self.store.leave_room(room_id, owner)
+        with self.assertRaises(StoreConflict):
+            self.store.set_table_map(room_id, owner, "grove")
+
     def presence(self, client, available=True, *, allow_private_profile=False, **changes):
         response = client.post(PRESENCE, headers=BROWSER, json={
             "available": available, "allow_private_profile": allow_private_profile, **changes,
@@ -130,7 +144,8 @@ class RoomPresenceTests(unittest.TestCase):
         self.assertEqual(200, host.put(path, headers=BROWSER, json=posted).status_code)
         for participant in (host_id, seat_id):
             deck = DeckDefinition.from_dict({"name": "Fixture deck", "entries": [], "commanders": []})
-            self.store.save_deck(participant, room_id, deck, fingerprint=deck_list_fingerprint(deck), preflight={})
+            with patch("server.store.programs_ready", return_value=True):
+                self.store.save_deck(participant, room_id, deck, fingerprint=deck_list_fingerprint(deck), preflight={})
         start = self.store.start_spec(room_id, host_id)
         self.assertEqual("commander_duel", start.profile)
         self.assertTrue(all(ready for _, _, _, ready in start.roster))
@@ -249,6 +264,57 @@ class RoomPresenceTests(unittest.TestCase):
         _, independent_code = self.room(host_id)
         self.assertEqual("B", next(row["seat"] for row in self.store.join_room(
             target_id, invite_code=independent_code, seat="B")["seats"] if row["mine"]))
+
+    def test_release_handoff_reserves_room_and_blocks_starts_until_expiry(self):
+        owner, _ = self.player("Host")
+        room, _ = self.room(owner, seats=2)
+        before = self.store.room(room, owner)
+        self.assertNotIn("restarting", before)
+        with self.store._connection(write=True) as db:
+            db.execute("INSERT INTO release_handoff VALUES(1, unixepoch() + 60)")
+        self.assertTrue(self.store.room(room, owner)["restarting"])
+        with self.assertRaisesRegex(StoreConflict, "Server update"):
+            self.store.start_spec(room, owner)
+        with self.store._connection(write=True) as db:
+            db.execute("UPDATE release_handoff SET expires_at = unixepoch() - 1")
+        reopened = self.store.room(room, owner)
+        self.assertNotIn("restarting", reopened)
+        self.assertEqual(before["seats"], reopened["seats"])
+        self.assertEqual("open", reopened["status"])
+
+    def test_long_lobby_requests_keep_a_human_seat_live_only_until_the_request_ends(self):
+        import asyncio
+        from server.room_deck_routes import occupied_lobby_request
+        from server.lobby_lifecycle import lobby_is_active
+
+        owner, _ = self.player("Waiting on validation")
+        room, _ = self.room(owner)
+        now = datetime.now(timezone.utc)
+        runtime = self.app.state.runtime
+        refreshed = asyncio.Event()
+
+        async def exercise():
+            future = now + timedelta(seconds=90)
+            calls = 0
+
+            async def tick(seconds):
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    return
+                refreshed.set()
+                await asyncio.Future()
+
+            with patch("server.room_deck_routes.lobby_time", side_effect=[now, future]), patch("asyncio.sleep", tick):
+                request = occupied_lobby_request(room, {"guest_id": owner}, runtime)
+                await anext(request)
+                await asyncio.wait_for(refreshed.wait(), timeout=5)
+                await request.aclose()
+            with self.store._connection() as db:
+                self.assertTrue(lobby_is_active(db, room, now + timedelta(seconds=155)))
+                self.assertFalse(lobby_is_active(db, room, now + timedelta(seconds=211)))
+
+        asyncio.run(exercise())
 
     def test_lease_renews_for_seated_humans_and_closes_only_unstarted_rooms(self):
         host_id, host = self.player("Host")
@@ -393,7 +459,8 @@ class RoomPresenceTests(unittest.TestCase):
         self.store.join_room(player_id, invite_code=code, seat="B")
         for participant in (host_id, player_id):
             deck = DeckDefinition.from_dict({"name": "Private deck name", "entries": [], "commanders": []})
-            self.store.save_deck(participant, room_id, deck, fingerprint=deck_list_fingerprint(deck), preflight={})
+            with patch("server.store.programs_ready", return_value=True):
+                self.store.save_deck(participant, room_id, deck, fingerprint=deck_list_fingerprint(deck), preflight={})
 
         game_id = "a" * 32
         self.store.commit_started_game(

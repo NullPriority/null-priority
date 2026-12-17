@@ -28,7 +28,7 @@
 .workbench-deck-toolbar > .workbench-card-order { flex-basis: 11rem; }
 .workbench-deck-toolbar :is(input, select) { inline-size: 100%; min-inline-size: 0; }
 .workbench-deck-toolbar > .workbench-card-actions { flex: 1 1 25rem; justify-content: flex-end; }
-.workbench-card-rail, .artwork-template-rail {
+.workbench-card-rail {
   display: flex;
   gap: .7rem;
   overflow-x: auto;
@@ -144,7 +144,22 @@
 }
 .artwork-template-lab .artwork-recipe-gallery section { margin: 0 0 .55rem; }
 .artwork-template-lab .artwork-recipe-gallery h4 { margin: .3rem 0; font-size: .83rem; }
-.artwork-template-lab .artwork-template-tile { flex: 0 0 112px; padding: .2rem; outline-offset: -2px; border-radius: .35rem; }
+.artwork-template-lab .artwork-template-rail {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.6rem), 1fr));
+  gap: .8rem .45rem;
+  padding: .15rem .35rem .5rem .1rem;
+  align-items: start;
+}
+.artwork-template-lab .artwork-template-tile {
+  min-inline-size: 0;
+  inline-size: 100%;
+  padding: .2rem;
+  outline-offset: -2px;
+  border-radius: .35rem;
+  overflow-wrap: anywhere;
+}
+.artwork-template-lab .artwork-template-tile:focus-visible { outline: 2px solid var(--accent); }
 .artwork-template-lab .artwork-template-tile[aria-pressed="true"] { outline: 2px solid var(--accent); }
 .artwork-ingredient-editor { margin-top: .65rem; }
 .artwork-ingredient-editor > summary { cursor: pointer; }

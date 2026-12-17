@@ -7,7 +7,9 @@ from pathlib import Path
 
 from common import keep_all, load_assets, make_session
 from quorune.engine import TURN_STEPS
+from quorune.model import GameConfig
 from quorune.record import replay_record
+from quorune.session import CommanderSession
 
 
 class BeginningPhaseRuleTests(unittest.TestCase):
@@ -49,16 +51,42 @@ class BeginningPhaseRuleTests(unittest.TestCase):
             ],
         )
 
+    def test_duel_skips_the_first_draw_step_and_replays_phase_order(self):
+        session = make_session(
+            self.db, self.mishra, self.zimone, players=2, seed=50101, auto_pass_empty=False,
+        )
+        keep_all(session)
+        state = session.engine.state
+        self.assertEqual((1, "A", "upkeep"), (state.turn_sequence, state.active_player, state.step))
+        before = state.event_sequence
+        for seat in ("A", "B"):
+            result = session.act(f"pilot:{seat}", {"a": "pass"})
+            self.assertTrue(result.ok, result.summary)
+        self.assertEqual(("precombat_main", "main"), (state.phase, state.step))
+        self.assertEqual(
+            ["untap", "upkeep", "main"],
+            [e.step for e in state.events if e.code == "step.begin" and e.turn_sequence == 1],
+        )
+        for event in state.events:
+            if event.event_id > before:
+                self.assertNotIn(event.code, {"card.draw", "draw.skip"})
+        with tempfile.TemporaryDirectory() as temporary:
+            record_dir = Path(temporary) / "duel-beginning-phase"
+            session.save(record_dir)
+            replay = replay_record(record_dir, self.db, verify=True)
+            self.assertTrue(replay["ok"], replay)
+            self.assertEqual(4, replay["commands"])
+
     def test_turn_one_skips_only_the_draw_action_and_replays_phase_order(
         self,
     ):
-        session = make_session(
+        # Historical records without a step version retain draw-step priority.
+        session = CommanderSession.create(
             self.db,
-            self.mishra,
-            self.zimone,
-            players=2,
+            {"A": self.mishra, "B": self.zimone},
+            first_player="A",
             seed=50101,
-            auto_pass_empty=False,
+            config=GameConfig(seed=50101, auto_pass_empty_priority=False, opening_draw_step_version=None),
         )
         keep_all(session)
         engine = session.engine

@@ -75,7 +75,9 @@ export default defineConfig({
       // The normal launcher opens the system browser for manual play. Tests
       // use Playwright's isolated headless browser and must suppress that side
       // effect explicitly.
-      command: `${pythonCommand} -m server --host 127.0.0.1 --port ${serverPort} --no-open --no-build-browser`,
+      command: productionRoot
+        ? `${pythonCommand} -m server --host 127.0.0.1 --port ${serverPort} --no-open --no-build-browser`
+        : `${pythonCommand} web/tests/support/isolated_server.py`,
       cwd: "..",
       url: `http://127.0.0.1:${serverPort}/api/v1/health`,
       reuseExistingServer: false,

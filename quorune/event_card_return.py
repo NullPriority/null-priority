@@ -627,6 +627,19 @@ def death_land_exile_node_capabilities(effects, target_schema):
 
 def death_exile_then_return_node_capabilities(effects, target_schema):
     from .replacement.immutable import thaw_value
+    if (target_schema is None and len(effects) == 2
+            and type(effects[0].get(DEATH_EXILE_VERSION)) is int
+            and effects[0] == death_source_exile_effect()):
+        from .rules.graveyard_arrival_batch import owned_permanent_arrivals
+        from .rules.public_zone_move_capability_shapes import public_zone_move_set_payload_dependencies
+
+        expected = {"op": "move_public_zone_set", "source": "$source",
+                    "set": owned_permanent_arrivals().to_dict()}
+        if thaw_value(effects[1]) != expected:
+            return ()
+        return (*public_zone_move_set_payload_dependencies(effects[1]),
+                "card.exile.public_graveyard", DEATH_EXILE_THEN_REANIMATE_CAPABILITY)
+
     from .rules.source_excluding_graveyard_returns import source_excluding_graveyard_return_node_capabilities
 
     schema = thaw_value(target_schema)

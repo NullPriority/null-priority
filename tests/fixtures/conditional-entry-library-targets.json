@@ -6,6 +6,7 @@
     {
       "oracle_id": "17b60106-a4c7-410a-8ac3-ec8e74e29a7c",
       "name": "Mystic Sanctuary",
+      "legalities": {"commander": "legal"},
       "mana_cost": "",
       "type_line": "Land \u2014 Island",
       "oracle_text": "({T}: Add {U}.)\nThis land enters tapped unless you control three or more other Islands.\nWhen this land enters untapped, you may put target instant or sorcery card from your graveyard on top of your library.",

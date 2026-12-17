@@ -396,6 +396,92 @@ class ServerApplicationTests(unittest.TestCase):
         self.client.__exit__(None, None, None)
         self.temp.cleanup()
 
+    def test_emergency_hold_persists_and_prevents_resuming(self):
+        game_id, tokens, _ = self.create_ready_game()
+        runtime = self.client.app.state.runtime
+        headers = self.auth(tokens[0])
+        guest_id = runtime.store.authenticate(tokens[0])["guest_id"]
+        path = "/api/v1/admin/site-controls"
+        game = f"/api/v1/games/{game_id}"
+
+        def switch(control, enabled):
+            return self.client.put(path, headers=headers, json={"control": control, "enabled": enabled})
+
+        self.assertEqual(403, switch("frozen", True).status_code)
+        with runtime.store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?,?,?)", ("site", "Site",
+                       '["admin.manage_roles","account.read","match.pause","match.resume"]'))
+            db.execute("INSERT INTO access_grants(guest_id,role_id) VALUES (?,?)", (guest_id, "site"))
+        self.assertEqual(200, switch("closed", True).status_code)
+        self.assertEqual(409, self.client.post("/api/v1/rooms", headers=headers, json={}).status_code)
+        self.assertEqual("active", self.client.get(game, headers=headers).json()["game"]["status"])
+        response = switch("frozen", True)
+        self.assertEqual([], response.json()["failed"])
+        self.restart_client()
+        self.assertFalse(self.client.get(game, headers=headers).json()["game"]["can_resume"])
+        for token in tokens[:2]:
+            self.assertEqual(409, self.client.post(game + "/resume", headers=self.auth(token), json={}).status_code)
+        self.assertEqual({"closed": True, "frozen": False}, switch("frozen", False).json()["controls"])
+        self.assertEqual("paused", self.client.get(game, headers=headers).json()["game"]["status"])
+        self.assertEqual(200, self.client.post(game + "/resume", headers=headers, json={}).status_code)
+        self.assertEqual(200, switch("closed", False).status_code)
+
+    def test_creation_rate_limits_expire(self):
+        with patch("server.site_controls.time", return_value=1000):
+            token, _ = self.guest("Host")
+            for i in range(29):
+                self.guest(f"Player {i}")
+            limited = self.client.post("/api/v1/guests", json={"display_name": "Too soon"})
+            self.assertEqual(429, limited.status_code)
+            self.assertEqual("60", limited.headers["Retry-After"])
+            for _ in range(8):
+                self.assertEqual(201, self.client.post("/api/v1/rooms", headers=self.auth(token), json={}).status_code)
+            self.assertEqual(429, self.client.post("/api/v1/rooms", headers=self.auth(token), json={}).status_code)
+        self.guest("New player")
+        self.assertEqual(201, self.client.post("/api/v1/rooms", headers=self.auth(token), json={}).status_code)
+
+    def test_match_capacity_serializes_final_slot_and_warns_new_hosts(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from server.store import StoreConflict
+
+        token, _ = self.guest("Host")
+        auth = self.auth(token)
+        store = self.client.app.state.runtime.store
+        host, _ = store.create_guest("Other host")
+        rooms = []
+        for i in range(21):
+            with patch("server.site_controls.time", return_value=1000 + i * 10):
+                rooms.append(store.create_room(host["guest_id"], seed=i)[0]["room_id"])
+        writes = []
+
+        def start(room):
+            try:
+                store.commit_started_game(
+                    room, room, "fixture", 0, expected_roster=(("A", host["guest_id"], None, 0),),
+                    save_record=lambda: writes.append(room),
+                )
+            except StoreConflict as exc:
+                self.assertIn("20 match slots", str(exc))
+                return False
+            return True
+
+        for room in rooms[:19]:
+            self.assertTrue(start(room))
+        store.update_game_state(rooms[0], 1, "paused")
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            self.assertEqual([False, True], sorted(workers.map(start, rooms[19:])))
+        self.assertEqual(20, len(writes))
+        waiting = next(room for room in rooms if room not in writes)
+        with self.assertRaisesRegex(StoreConflict, "20 match slots"):
+            store.start_spec(waiting, host["guest_id"])
+        for visibility in ("invite", "public"):
+            response = self.client.post("/api/v1/rooms", headers=auth, json={"visibility": visibility})
+            self.assertEqual(409, response.status_code, response.text)
+            self.assertIn("All 20 match slots", response.json()["detail"])
+        store.update_game_state(rooms[1], 1, "complete")
+        self.assertEqual(201, self.client.post("/api/v1/rooms", headers=auth, json={}).status_code)
+        self.assertTrue(start(waiting))
+
     def restart_client(self) -> None:
         self.client.__exit__(None, None, None)
         self.client = TestClient(create_app(self.settings))
@@ -2541,7 +2627,9 @@ class ServerApplicationTests(unittest.TestCase):
         other = account("9007199254740993")
 
         def record(index, headers, *, status="complete", winner=None, draw=False):
-            room = self.client.post("/api/v1/rooms", headers=headers, json={})
+            # Historical games were created in separate rate-limit windows.
+            with patch("server.site_controls.time", return_value=1000 + 61 * index):
+                room = self.client.post("/api/v1/rooms", headers=headers, json={})
             self.assertEqual(201, room.status_code, room.text)
             game_id = f"{index:032x}"
             self._insert_community_record(room.json()["room"]["room_id"], game_id, status=status, winner=winner, draw=draw)
@@ -2683,6 +2771,21 @@ class ServerApplicationTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(deck.to_dict(), json.loads(definition))
         self.assertTrue(removed_at)
+
+    def test_public_card_name_suggestions_are_commander_faces_only(self):
+        owner, _ = self.guest("Name picker")
+
+        def names(query, scope="any"):
+            response = self.client.post("/api/v1/me/card-names", headers=self.auth(owner),
+                                        json={"query": query, "scope": scope})
+            self.assertEqual(200, response.status_code, response.text)
+            return response.json()["names"]
+
+        self.assertEqual(["Sol Ring"], names("Sol Ring"))
+        self.assertEqual([], names("A-Lantern of Revealing"))
+        self.assertIn("Agadeem, the Undercrypt", names("Agadeem", "land"))
+        self.assertEqual(["Agadeem's Awakening"], names("Agadeem's Awakening", "nonland"))
+        self.assertNotIn("Agadeem, the Undercrypt", names("Agadeem", "nonland"))
 
     def test_library_workspace_saves_private_immutable_drafts_without_a_room(self):
         workspace = "/api/v1/me/decks/draft"
@@ -3163,6 +3266,8 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(before, stored_decks())
 
         hidden = save(auth, {**body, "previous_id": current_id, "public": False})
+        # The peer opened this public deck once before its owner hid it.
+        current = {**current, "viewer_count": 1, "like_count": 0, "follower_count": 0}
         self.assertEqual({**current, "public": False}, hidden)
         self.assertEqual(404, self.client.get(public_url, headers=peer_auth).status_code)
         self.assertEqual(expected_pair, compare(current_id, auth).json())
@@ -3264,6 +3369,13 @@ class ServerApplicationTests(unittest.TestCase):
         from quorune.rules.capabilities import load_default_capability_registry
         from quorune.semantics import SemanticRegistry
 
+        # The full catalog also warms a tutorial on startup. Finish that
+        # independent review before counting calls from workspace requests.
+        async def finish_lesson_warmup():
+            pool = self.client.app.state.runtime.lesson_pool
+            await asyncio.gather(*tuple(pool.active), return_exceptions=True)
+
+        self.client.portal.call(finish_lesson_warmup)
         token, _ = self.guest("Workspace player")
         auth = self.auth(token)
         imported = self.client.post("/api/v1/me/deck-editor/import", headers=auth, json={
@@ -3530,6 +3642,36 @@ class ServerApplicationTests(unittest.TestCase):
                     self.assertEqual(provider, reopened["metadata"]["import_provider"])
                     self.assertEqual(deck["entries"], reopened["entries"])
 
+                    repeat = self.client.post("/api/v1/me/deck-editor/import", headers=auth, json={
+                        "name": "Reimport", "source_url": source + "?ref=shared",
+                    })
+                    self.assertEqual(200, repeat.status_code, repeat.text)
+                    self.assertEqual([deck_id], [item["id"] for item in repeat.json()["matches"]])
+                    self.assertEqual(provider, repeat.json()["matches"][0]["provider"])
+
+            outsiders = self.auth(self.guest("Other importer")[0])
+            response = self.client.post("/api/v1/me/deck-editor/import", headers=outsiders,
+                                        json={"name": "Other", "source_url": routes["moxfield"]})
+            self.assertNotIn("matches", response.json())
+            directory = self.client.get("/api/v1/public/decks", params={"facets": True, "commander": commander}).json()
+            self.assertIn(commander, directory["filters"]["commanders"])
+            self.assertTrue(directory["decks"])
+            self.assertTrue(all(commander in item["commanders"] for item in directory["decks"]))
+            self.assertEqual([], self.client.get("/api/v1/public/decks", params={"commander": "Krenko"}).json()["decks"])
+            room = self.client.post("/api/v1/rooms", headers=auth, json={"player_count": 2}).json()["room"]
+            path = f"/api/v1/rooms/{room['room_id']}/deck"
+            conflict = self.client.put(path, headers=auth, json={
+                "name": "Repeat", "source_url": routes["moxfield"], "review_import": True,
+            })
+            self.assertEqual(409, conflict.status_code, conflict.text)
+            detail = conflict.json()["detail"]
+            self.assertEqual("existing_deck_import", detail["code"])
+            self.assertEqual("moxfield", detail["matches"][0]["provider"])
+            used = self.client.put(path, headers=auth, json={
+                "name": "Existing", "saved_deck_id": detail["matches"][0]["id"],
+            })
+            self.assertEqual(200, used.status_code, used.text)
+
     def test_delete_saved_deck_checks_csrf_owner_and_duplicate_table_references(self):
         from quorune.deck import DeckEntry, DeckDefinition
 
@@ -3540,8 +3682,10 @@ class ServerApplicationTests(unittest.TestCase):
         room_id = created["room"]["room_id"]
         store = self.client.app.state.runtime.store
         deck = DeckDefinition("Library list", [DeckEntry("Mountain", 99)], [])
-        first = store.save_deck(owner_id, room_id, deck, fingerprint="same", preflight={})
-        latest = store.save_deck(owner_id, room_id, deck, fingerprint="same", preflight={})
+        with patch("server.store.programs_ready", return_value=True):
+            first = store.save_deck(owner_id, room_id, deck, fingerprint="same", preflight={})
+        with patch("server.store.programs_ready", return_value=True):
+            latest = store.save_deck(owner_id, room_id, deck, fingerprint="same", preflight={})
         endpoint = "/api/v1/me/decks/" + first["deck_id"]
         self.assertEqual(403, self.client.delete(endpoint).status_code)
         self.assertEqual(latest["deck_id"], self.client.get("/api/v1/me/decks", headers=auth).json()["decks"][0]["id"])
@@ -3552,7 +3696,8 @@ class ServerApplicationTests(unittest.TestCase):
             "invite_code": created["invite_code"], "seat": "B",
         })
         self.assertEqual(200, joined.status_code, joined.text)
-        other = store.save_deck(stranger["guest"]["guest_id"], room_id, deck, fingerprint="same", preflight={})
+        with patch("server.store.programs_ready", return_value=True):
+            other = store.save_deck(stranger["guest"]["guest_id"], room_id, deck, fingerprint="same", preflight={})
         self.assertEqual(404, self.client.delete(endpoint, headers=outsider).status_code)
 
         removed = self.client.delete(endpoint, headers=auth)
@@ -3579,7 +3724,8 @@ class ServerApplicationTests(unittest.TestCase):
                 "name": deck.name, **archived_selection,
             })
             self.assertEqual(404, rejected.status_code, rejected.text)
-        restored = store.save_deck(owner_id, fresh, deck, fingerprint="same", preflight={})
+        with patch("server.store.programs_ready", return_value=True):
+            restored = store.save_deck(owner_id, fresh, deck, fingerprint="same", preflight={})
         self.assertNotEqual(latest["deck_id"], restored["deck_id"])
         self.assertEqual(404, self.client.delete(endpoint, headers=auth).status_code)
         self.assertEqual([restored["deck_id"]], [row["id"] for row in store.saved_decks(owner_id)])
@@ -3754,6 +3900,49 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(404, self.client.get(endpoint, headers=self.auth(player)).status_code)
         self.assertEqual("Host list", self.client.get(endpoint, headers=self.auth(host)).json()["deck"]["name"])
 
+    def test_land_identity_rejection_preserves_private_room_submission(self):
+        owner, _ = self.guest("Land owner")
+        peer, _ = self.guest("Land peer")
+        created = self.client.post("/api/v1/rooms", headers=self.auth(owner), json={})
+        self.assertEqual(201, created.status_code, created.text)
+        room = created.json()
+        endpoint = f"/api/v1/rooms/{room['room']['room_id']}/deck"
+        joined = self.client.post("/api/v1/rooms/join", headers=self.auth(peer), json={
+            "invite_code": room["invite_code"], "seat": "B",
+        })
+        self.assertEqual(200, joined.status_code, joined.text)
+
+        def submit(land):
+            return self.client.put(endpoint, headers=self.auth(owner), json={
+                "name": f"Private list with {land}", "commander": "Azami, Lady of Scrolls",
+                "decklist": f"98 Island\n1 {land}\n",
+            })
+
+        def current():
+            response = self.client.get(endpoint, headers=self.auth(owner))
+            self.assertEqual(200, response.status_code, response.text)
+            self.assertIn("no-store", response.headers["cache-control"])
+            return response.json()
+
+        # A typed nonbasic and a fetch land mentioning other types are legal.
+        for land in ("Mystic Sanctuary", "Scalding Tarn"):
+            accepted = submit(land)
+            self.assertEqual(200, accepted.status_code, accepted.text)
+            self.assertEqual("legal", accepted.json()["format_legality"]["status"])
+            saved = current()
+            self.assertEqual(accepted.json()["deck"]["deck_id"], saved["source_deck_id"])
+        # Cover a basic, a dual subtype, and a second face outside the identity.
+        for land in ("Mountain", "Steam Vents", "Riverglide Pathway // Lavaglide Pathway"):
+            with self.subTest(land=land):
+                rejected = submit(land)
+                self.assertEqual(409, rejected.status_code, rejected.text)
+                self.assertIn(f"Color identity warning: {land}", rejected.text)
+                self.assertNotIn("legality_confirmation_required", rejected.text)
+                self.assertEqual(saved, current())
+                hidden = self.client.get(endpoint, headers=self.auth(peer))
+                self.assertEqual(404, hidden.status_code, hidden.text)
+                self.assertNotIn("Scalding Tarn", hidden.text)
+
     def test_deck_upload_accepts_printed_copy_limits_and_rejects_the_next_copy(self):
         player, _ = self.guest("Copy Limit Pilot")
         created = self.client.post("/api/v1/rooms", headers=self.auth(player), json={"seed": 9035})
@@ -3800,6 +3989,7 @@ class ServerApplicationTests(unittest.TestCase):
         ready = submit()
         self.assertEqual(100, ready["fully_playable_cards"])
         self.assertTrue(ready["card_rules_ready"])
+        self.assertTrue(ready["programs_ready"])
         self.assertFalse(ready["trusted_only_ready"])
 
         commander = self.client.app.state.runtime.card_db.lookup(deck["commander"])
@@ -3814,6 +4004,24 @@ class ServerApplicationTests(unittest.TestCase):
             blocked = submit()
         self.assertFalse(blocked["card_rules_ready"])
         self.assertFalse(blocked["trusted_only_ready"])
+        self.assertTrue(blocked["programs_ready"])
+
+        def untrusted_commander(program, **kwargs):
+            binding = missing_commander_binding(program, **kwargs)
+            if program.oracle_id == commander.oracle_id:
+                binding["compatible_ready"] = False
+            return binding
+
+        with patch("quorune.preflight.bind_card_program_runtime", side_effect=untrusted_commander):
+            rejected = submit()
+        self.assertFalse(rejected["programs_ready"])
+        self.assertEqual([commander.name], rejected["problem_card_names"])
+        path = f"/api/v1/rooms/{room}"
+        seat = self.client.get(path, headers=self.auth(player)).json()["room"]["seats"][0]
+        self.assertFalse(seat["ready"])
+        editor = self.client.get(path + "/deck", headers=self.auth(player))
+        self.assertEqual(200, editor.status_code)
+        self.assertIn(commander.name, editor.text)
 
     def test_websocket_origin_accepts_exact_same_origin_and_rejects_foreign(self):
         configured = ("http://127.0.0.1:5173",)
@@ -4087,6 +4295,35 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual("Bob tab", restored_b.json()["guest"]["display_name"])
         self.assertEqual("Bob tab", cookie_fallback.json()["guest"]["display_name"])
 
+    def test_room_profile_must_match_the_occupied_seats_before_start(self):
+        from server.store import StoreConflict
+
+        store = self.client.app.state.runtime.store
+        for capacity, seats, expected, wrong in (
+            (2, "AB", "commander_duel", "commander_multiplayer"),
+            (4, "ACD", "commander_multiplayer", "commander_duel"),
+        ):
+            with self.subTest(seats=seats):
+                room_id, tokens = self.create_ready_room(capacity, occupied=seats)
+                with store._connection() as connection:
+                    owner = connection.execute(
+                        "SELECT owner_guest_id FROM rooms WHERE room_id = ?", (room_id,)
+                    ).fetchone()[0]
+                self.assertEqual(expected, store.start_spec(room_id, owner).profile)
+                with store._connection(write=True) as connection:
+                    connection.execute("UPDATE rooms SET format_profile = ? WHERE room_id = ?",
+                                       (wrong, room_id))
+                with self.assertRaisesRegex(StoreConflict, "profile"):
+                    store.start_spec(room_id, owner)
+                response = self.client.post(f"/api/v1/rooms/{room_id}/start",
+                                            headers=self.auth(tokens[0]), json={"first_player": "A"})
+                self.assertEqual(409, response.status_code, response.text)
+                with store._connection() as connection:
+                    row = connection.execute(
+                        "SELECT status, format_profile FROM rooms WHERE room_id = ?", (room_id,)
+                    ).fetchone()
+                self.assertEqual(("open", wrong), tuple(row))
+
     def test_two_player_room_starts_as_commander_duel(self):
         from unittest.mock import patch
 
@@ -4143,6 +4380,12 @@ class ServerApplicationTests(unittest.TestCase):
             with self.subTest(options=options):
                 invalid = self.client.post(start_path, headers=self.auth(alice), json=options)
                 self.assertEqual(422, invalid.status_code, invalid.text)
+        # A warm or restored room must recheck the current programs before mutation.
+        with patch("server.app.assess_deck", return_value={"cards": [], "compatibility_ready": True}):
+            blocked = self.client.post(start_path, headers=self.auth(alice), json={"first_player": "B"})
+        self.assertEqual(409, blocked.status_code, blocked.text)
+        self.assertIn("trusted card programs", blocked.text)
+        self.assertEqual([], list(self.settings.game_root.glob("*/manifest.json")))
         add = GameManager.add
 
         async def checked_add(manager, *args, **kwargs):
@@ -5001,7 +5244,6 @@ class ServerApplicationTests(unittest.TestCase):
         runtime = self.client.app.state.runtime
         host_id = runtime.store.authenticate(tokens[0])["guest_id"]
         spec = runtime.store.start_spec(room_id, host_id)
-        ordinary = CommanderSession.prepare_rules(runtime.card_db, spec.decks, review_profile="commander_review")
         with patch("quorune.session._compile_session_rules", side_effect=AssertionError("Deck rules were recompiled")) as compiler:
             started = self.client.post(
                 f"/api/v1/rooms/{room_id}/start", headers=self.auth(tokens[0]), json={"first_player": "D"},
@@ -5009,6 +5251,9 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual(200, started.status_code, started.text)
         compiler.assert_not_called()
 
+        # Compare only after exercising the no-poll start. Building a second
+        # complete ruleset first can consume the real lobby lifetime on CI.
+        ordinary = CommanderSession.prepare_rules(runtime.card_db, spec.decks, review_profile="commander_review")
         game_id = started.json()["game_id"]
         self.assertTrue((self.settings.game_root / game_id / "manifest.json").is_file())
         actual = runtime.manager.get(game_id).service.session.engine.semantics
@@ -5068,7 +5313,7 @@ class ServerApplicationTests(unittest.TestCase):
         submit(auth_b, "pass")
         submit(auth_a, "pass")
         state = observe(auth_b)["state"]
-        self.assertEqual(("B", "draw"), (state["turn"]["active"], state["turn"]["step"]))
+        self.assertEqual(("B", "main"), (state["turn"]["active"], state["turn"]["step"]))
         self.assertEqual(7, state["players"]["B"]["hand_n"])
 
         record_dir = self.settings.game_root / game_id
@@ -5488,6 +5733,65 @@ class ServerApplicationTests(unittest.TestCase):
                 self.assertEqual(packet["view_revision"], game["state_revision"])
                 for other, player in packet["state"]["players"].items():
                     self.assertEqual(other == seat, "hand" in player)
+
+    def test_admin_analytics_counts_real_games_and_first_saves_only(self):
+        store = self.client.app.state.runtime.store
+        owner, _ = self.guest("Activity owner")
+        headers = self.auth(owner)
+        player = store.authenticate(owner)["guest_id"]
+        base = "/api/v1/admin"
+        path = base + "/analytics"
+        self.assertEqual(403, self.client.get(path, headers=headers).status_code)
+        with store._connection(write=True) as db:
+            profile = db.execute("SELECT public_id FROM profile_social WHERE guest_id=?", (player,)).fetchone()[0]
+            db.execute("INSERT INTO access_roles VALUES (?,?,?)", ("stats", "Stats", '["account.read"]'))
+            db.execute("INSERT INTO access_grants(guest_id,role_id) VALUES (?,?)", (player, "stats"))
+        self.assertEqual(403, self.client.get(path + "?player=" + player, headers=headers).status_code)
+        self.assertEqual(403, self.client.get(base + "?profile=" + profile, headers=headers).status_code)
+        now, bot = utc_now(), "b" * 32
+        with store._connection(write=True) as db:
+            db.execute("UPDATE access_roles SET permissions_json=? WHERE role_id='stats'",
+                       ('["admin.manage_roles","account.read"]',))
+            db.execute("""INSERT INTO guest_sessions(guest_id,token_hash,display_name,created_at,expires_at,is_system_account)
+                       VALUES (?,?,?,?,?,1)""", (bot, "placeholder", "fixture bot", now, now))
+            for index, owner_id in enumerate((player, player, bot)):
+                preflight = {"library_draft": {"revision": 2, "previous_id": "d0"} if index == 1 else {"revision": 1}}
+                db.execute("""INSERT INTO decks(deck_id,owner_guest_id,name,deck_list_fingerprint,definition_json,
+                    preflight_json,created_at,library_removed_at,library_public) VALUES(?,?,?,?,?,?,?,?,?)""",
+                    ("d" + str(index), owner_id, "private notes", "deck", "{}", json.dumps(preflight),
+                     now, now if not index else None, int(index == 1)))
+            for game, host in (("finished", player), ("tutorial", player), ("auto", bot)):
+                room, _ = store._insert_room(db, host, seed=42, player_count=2)
+                db.execute("UPDATE room_seats SET guest_id=? WHERE room_id=? AND seat='A'", (host, room))
+                if game == "tutorial":
+                    db.execute("""INSERT INTO practice_setups(setup_id,owner_guest_id,name,source_deck_id,definition_json,
+                               catalog_hash,seed,first_player,opponent_recipe,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                               ("setup", player, "tutorial", "d1", "{}", "stub", 1, "A", "lesson", now))
+                    db.execute("INSERT INTO practice_rooms(room_id,setup_id,owner_guest_id,opponent_guest_id) VALUES(?,?,?,?)",
+                               (room, "setup", player, bot))
+                db.execute("""INSERT INTO games(game_id,room_id,status,record_path,state_revision,created_at,updated_at)
+                           VALUES(?,?,?,?,?,?,?)""", (game, room, "complete", "fixture", 1, now, now))
+
+        response = self.client.get(path, headers=headers)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("private, no-store", response.headers["cache-control"])
+        self.assertNotIn(player, response.text)
+        self.assertNotIn("private notes", response.text)
+        days = response.json()["days"]
+        self.assertEqual(90, len(days))
+        self.assertEqual(90, len({row["date"] for row in days}))
+        for key in ("accounts", "games", "players", "completed", "lobbies", "decks", "revisions"):
+            self.assertEqual(1, sum(row[key] for row in days), key)
+        accounts = self.client.get(base + "?profile=" + profile, headers=headers).json()["accounts"]
+        self.assertEqual([player], [user["guest_id"] for user in accounts])
+        self.assertEqual(404, self.client.get(path + "?player=" + bot, headers=headers).status_code)
+        metrics = self.client.get(path + "?player=" + player, headers=headers).json()
+        self.assertEqual([1, 1, 1, 1, 1, 0], [metrics[k] for k in
+                         ("games", "completed", "hosted", "decks", "published", "abandoned")])
+        dashboard = self.client.get(base + "/dashboard", headers=headers).json()
+        account = next(row for row in dashboard["users"] if row["profile"] == profile)
+        self.assertEqual(metrics, account["stats"])
+        self.assertNotIn("fixture bot", str(dashboard["users"]))
 
     def test_admin_dashboard_scopes_activity_and_deduplicates_token_totals(self):
         from server.admin_dashboard import note_presence, record_usage

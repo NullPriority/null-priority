@@ -158,6 +158,55 @@
       "released_at": "2026-03-06",
       "toughness": null,
       "type_line": "Land"
+    },
+    {
+      "cmc": 6.0,
+      "color_identity": [
+        "G",
+        "R"
+      ],
+      "colors": [
+        "G",
+        "R"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{3}{R}{G}{G}",
+      "name": "Jerrard of the Closed Fist",
+      "oracle_id": "fd20576d-4abe-4af8-ac53-ab9356593fe7",
+      "oracle_text": "",
+      "power": "6",
+      "produced_mana": [],
+      "released_at": "2009-09-07",
+      "toughness": "5",
+      "type_line": "Legendary Creature — Human Knight"
     }
   ],
   "fixture_kind": "public_browser_lifecycle_card_data",

@@ -70,6 +70,10 @@ def _snapshot_freshness(report: dict) -> None:
     programs = json.loads(
         CARD_PROGRAM_COVERAGE.read_text(encoding="utf-8")
     )
+    validate_frontier_census(report, oracle, programs)
+
+
+def validate_frontier_census(report: dict, oracle: dict, programs: dict) -> None:
     snapshot = report["card_data_snapshot"]
     for field in (
         "oracle_source_sha256",
@@ -127,6 +131,18 @@ def _load_tracked() -> tuple[dict, bytes, str]:
     return report, expected_gzip, expected_markdown
 
 
+def write_frontier(report: dict, gzip_path: Path, markdown_path: Path) -> None:
+    gzip_path.parent.mkdir(parents=True, exist_ok=True)
+    gzip_path.write_bytes(
+        _canonical_gzip(_canonical_report_bytes(report))
+    )
+    markdown_path.write_text(
+        render_card_unlock_frontier_markdown(report),
+        encoding="utf-8",
+        newline="\n",
+    )
+
+
 def main() -> int:
     require_supported_python()
     parser = argparse.ArgumentParser(
@@ -149,15 +165,7 @@ def main() -> int:
         if args.db is None:
             parser.error("--write requires --db")
         report = _build(args.db, limit=args.limit)
-        JSON_GZIP_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-        JSON_GZIP_OUTPUT.write_bytes(
-            _canonical_gzip(_canonical_report_bytes(report))
-        )
-        MARKDOWN_OUTPUT.write_text(
-            render_card_unlock_frontier_markdown(report),
-            encoding="utf-8",
-            newline="\n",
-        )
+        write_frontier(report, JSON_GZIP_OUTPUT, MARKDOWN_OUTPUT)
         return 0
     report, expected_gzip, expected_markdown = _load_tracked()
     _snapshot_freshness(report)

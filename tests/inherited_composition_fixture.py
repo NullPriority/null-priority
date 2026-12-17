@@ -70,6 +70,32 @@ class InheritedNativeFixture:
         self.assertNotEqual("exact", denied.status, (record.name, capability))
         return exact
 
+    def assert_shared_capability_required(self, oracle_id, capability):
+        """Withdraw a shared capability without invalidating unrelated graph edges."""
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        card = self.db.by_oracle_id(oracle_id)
+        def compile_with(registry):
+            return compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
+
+        before = compile_with(self.registry)
+        self.assertEqual("exact", before.status, before.material_residuals)
+        self.assertIn(capability, {key for face in before.faces for node in face.nodes
+                                   for key in node.capability_closure})
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        row = next(r for r in raw["capabilities"] if r["id"] == capability)
+        self.assertEqual("trusted", row["status"])
+        row.update(status="blocked", blockers=["Withheld in dependency test"])
+        registry = CapabilityRegistry(raw)
+        registry.mark_evidence_verified(self.registry.evidence_fingerprint)
+        after = compile_with(registry)
+        self.assertNotEqual("exact", after.status)
+        blockers = [b for residual in after.material_residuals for b in residual.blockers]
+        self.assertTrue(any(b in {"status:" + capability + ":blocked", "capability:status:" + capability + ":blocked"} for b in blockers), blockers)
+        self.assertNotIn("evidence_index:unverified", blockers)
+        return before
+
     def assert_mutation_detected(self, case, *, failures=1):
         """A mutated rule must fail the expected assertions without raising harness errors."""
         result = case.run()

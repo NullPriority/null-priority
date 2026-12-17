@@ -483,6 +483,31 @@ class FixedTokenCreationCompilerTests(unittest.TestCase):
                     capability_registry=self.capabilities, capability_profile="commander_review")
                 self.assertNotEqual("exact", ir.status)
 
+    def test_excluded_creator_schema_and_withdrawal(self):
+        from quorune.rules.token_creation_capability_shapes import distributed_token_creation_payload_dependencies
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        text = "Each player other than target player creates a 5/5 red Dragon creature token with flying."
+        card = token_record("Excluded creator", text, 748218)
+        ir = compile_oracle_card(card, capability_registry=self.capabilities, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        effect, = node.effects
+        self.assertEqual("any", node.target_schema["player_relation"])
+        self.assertIn("target.revalidate_resolution", node.capability_dependencies)
+        with self.assertRaises(ValueError):
+            distributed_token_creation_payload_dependencies({**effect, "target": "$target.1"})
+        other = token_record("Excluded pair", text.replace("target player", "two target players"), 748219)
+        self.assertNotEqual("exact", compile_oracle_card(
+            other, capability_registry=self.capabilities, capability_profile="commander_review").status)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        dependency = next(row for row in raw["capabilities"] if row["id"] == "target.revalidate_resolution")
+        dependency.update(status="blocked", blockers=["excluded creator withdrawal"])
+        withdrawn = CapabilityRegistry(raw)
+        withdrawn.mark_evidence_verified("0" * 64)
+        self.assertNotEqual("exact", compile_oracle_card(
+            card, capability_registry=withdrawn, capability_profile="commander_review").status)
+
     def test_distributed_token_definition_requires_exact_creator_scope(self):
         from quorune.fixed_token_production import FIXED_DISTRIBUTED_TOKEN_CAPABILITY_ID
         from quorune.rules.token_creation_capability_shapes import distributed_token_creation_payload_dependencies
@@ -743,6 +768,39 @@ class FixedTokenCreationCompilerTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIsNone(fixed_token_creation_effect_template(text))
 
+    def test_internal_alias_misses_do_not_generate_discarded_suggestions(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from quorune.token_creation_identity import _new_token_definition
+        from quorune.token_creation import _creation_type_line
+        from quorune.semantic_choices.engine_coordination import SemanticChoiceCoordinationMixin
+
+        from quorune.carddb import CardDatabase
+        from scripts.build_test_database import build_fixture_database
+
+        # The negative name must remain absent regardless of future catalog additions.
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name) / "aliases.sqlite3"
+        build_fixture_database(ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json", path)
+        database = CardDatabase(path)
+        host = SimpleNamespace(card_db=database, state=SimpleNamespace(token_copy_value_version=1))
+        name = "Unregistered fixture object 503962"
+        with database, patch.object(database, "suggest", return_value=["fixture"]) as suggestions:
+            identity = _new_token_definition(host, name, {})
+            self.assertEqual((None, name), identity[:2])
+            self.assertEqual("", _creation_type_line(
+                host, "A", name=name, copy_of=None, characteristics=None,
+                copy_source_zone=None, copy_snapshot=None,
+            ))
+            self.assertEqual({}, SemanticChoiceCoordinationMixin._semantic_choice_canonical_names(
+                host, {"card_name": name},
+            ))
+            suggestions.assert_not_called()
+            with self.assertRaisesRegex(KeyError, "Suggestions: fixture"):
+                database.lookup(name)
+            suggestions.assert_called_once_with(name, limit=8)
+
     def test_literal_token_name_is_shared_by_preview_and_commit_without_catalog_alias(self):
         from types import SimpleNamespace
         from unittest.mock import Mock
@@ -780,7 +838,7 @@ class FixedTokenCreationCompilerTests(unittest.TestCase):
         legacy = {key: value for key, value in values.items() if key != TOKEN_LITERAL_NAME_VERSION_FIELD}
         legacy_identity = _new_token_identity(host, name="Metallic Sliver", characteristics=legacy, ref="T1")
         self.assertEqual(catalog_record.oracle_id, legacy_identity[1])
-        host.card_db.lookup.assert_called_once_with("Metallic Sliver", prefer_deck_cards=False)
+        host.card_db.lookup.assert_called_once_with("Metallic Sliver", fuzzy=False, prefer_deck_cards=False)
         for malformed in (True, None, 2, "1"):
             with self.subTest(version=malformed):
                 characteristics = {**values, TOKEN_LITERAL_NAME_VERSION_FIELD: malformed}
@@ -3079,8 +3137,32 @@ class TokenCopyCopiableBoundaryActionTests(unittest.TestCase):
         cls.db.close()
         cls.temporary.cleanup()
 
-    def register(self, session):
+    def _scenario_records(self, *names):
+        # Resolve every submitted name, even when it has no program to compile.
+        deck_names = [entry.name for entry in self.deck.entries]
+        cards = (self.db.lookup(name, fuzzy=False) for name in [*deck_names, *names])
+        return tuple({card.oracle_id: card for card in cards if card.oracle_text}.values())
+
+    def register(self, session, *names):
+        self.assertTrue(names, "Declare the scenario inputs before registering programs")
+        self._register_records(session, self._scenario_records(*names))
+
+    def test_copy_fixture_catalog_requires_exact_trusted_programs(self):
+        # Preserve the former whole-catalog invariant once, independently of each scenario.
         records = tuple(card for card in self.db.iter_cards() if card.oracle_text)
+        self.assertTrue(records)
+        self._register_records(self.session(25100810), records)
+
+    def test_copy_scenario_input_selection_is_exact_and_deduplicated(self):
+        name = "Generic Recipe Fixed Frog"
+        selected = self._scenario_records(name, name)
+        self.assertEqual(1, sum(card.name == name for card in selected))
+        self.assertNotIn("Renewed Solidarity", {card.name for card in selected})
+        self.assertIn("Renewed Solidarity", {card.name for card in self._scenario_records("Renewed Solidarity")})
+        with self.assertRaises(KeyError):
+            self._scenario_records("Missing scenario input")
+
+    def _register_records(self, session, records):
         registry = load_default_capability_registry()
         for record in records:
             ir = compile_oracle_card(record, capability_registry=registry,
@@ -3125,7 +3207,8 @@ class TokenCopyCopiableBoundaryActionTests(unittest.TestCase):
     def copy_after_animation(self, *, seed, subject_name, expected_tokens,
                              current_artifact, copied_artifact, animation_spell_name=None):
         session = self.session(seed)
-        self.register(session)
+        self.register(session, subject_name, "Generic Artifact Token Map Bonus", "Generic Copy Creature Spell",
+                      *([animation_spell_name] if animation_spell_name else []))
         source = self.add(session, subject_name, "SUBJECT", zone="battlefield")
         self.add(session, "Generic Artifact Token Map Bonus", "BONUS", zone="battlefield")
         spell = self.add(session, "Generic Copy Creature Spell", "COPY")
@@ -3169,7 +3252,7 @@ class TokenCopyCopiableBoundaryActionTests(unittest.TestCase):
 
     def test_trusted_recipe_fixed_characteristics_exclusion_rollback_and_replay(self):
         session = self.session(25100801)
-        self.register(session)
+        self.register(session, "Generic Recipe Original", "Generic Copiable Creature", "Generic Recipe Fixed Frog")
         original = self.add(session, "Generic Recipe Original", "ORIGINAL", zone="battlefield")
         illegal = self.add(session, "Generic Copiable Creature", "FROG", zone="battlefield")
         spell = self.add(session, "Generic Recipe Fixed Frog", "COPY")
@@ -3194,7 +3277,7 @@ class TokenCopyCopiableBoundaryActionTests(unittest.TestCase):
 
     def test_trusted_recipe_self_sacrifice_uses_immediate_copy_lki_and_replays(self):
         session = self.session(25100802)
-        self.register(session)
+        self.register(session, "Generic Recipe Self Copy")
         source = self.add(session, "Generic Recipe Self Copy", "SOURCE", zone="battlefield")
         self.seal(session)
         action = next(row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -3211,7 +3294,7 @@ class TokenCopyCopiableBoundaryActionTests(unittest.TestCase):
 
     def test_trusted_recipe_entry_event_copies_new_incarnation_and_replays(self):
         session = self.session(25100804)
-        self.register(session)
+        self.register(session, "Generic Recipe Entry Observer", "Generic Copiable Creature")
         self.add(session, "Generic Recipe Entry Observer", "OBSERVER", zone="battlefield")
         original = self.add(session, "Generic Copiable Creature", "ORIGINAL")
         self.seal(session)
@@ -3227,7 +3310,7 @@ class TokenCopyCopiableBoundaryActionTests(unittest.TestCase):
 
     def test_trusted_recipe_copied_cleanup_ability_triggers_and_replays(self):
         session = self.session(25100805)
-        self.register(session)
+        self.register(session, "Generic Copiable Creature", "Generic Recipe Copiable Cleanup")
         original = self.add(session, "Generic Copiable Creature", "ORIGINAL", zone="battlefield")
         spell = self.add(session, "Generic Recipe Copiable Cleanup", "COPY")
         self.seal(session)
@@ -3246,7 +3329,7 @@ class TokenCopyCopiableBoundaryActionTests(unittest.TestCase):
     def test_trusted_populate_selects_controlled_creature_token_and_replays_choice(self):
         from quorune.session import CommanderSession
         session = self.session(25100806)
-        self.register(session)
+        self.register(session, "Generic Copiable Creature", "Generic Recipe Populate")
         original = self.add(session, "Generic Copiable Creature", "ORIGINAL", zone="battlefield")
         copied_ref = session.engine.create_token("A", name="", copy_of=original.ref, reason="generic Populate starting state")[0]
         opponent_ref = session.engine.create_token("B", name="", copy_of=original.ref, reason="opponent token starting state")[0]
@@ -3285,7 +3368,7 @@ class TokenCopyCopiableBoundaryActionTests(unittest.TestCase):
 
     def test_trusted_recipe_group_cleanup_is_incarnation_and_controller_limited(self):
         session = self.session(25100803)
-        self.register(session)
+        self.register(session, "Generic Recipe Original", "Generic Recipe Temporary Copies")
         original = self.add(session, "Generic Recipe Original", "ORIGINAL", zone="battlefield")
         spell = self.add(session, "Generic Recipe Temporary Copies", "COPIES")
         self.seal(session)
@@ -3310,7 +3393,7 @@ class TokenCopyCopiableBoundaryActionTests(unittest.TestCase):
 
     def test_trusted_populate_known_empty_finishes_without_choice_and_replays(self):
         session = self.session(25100807)
-        self.register(session)
+        self.register(session, "Generic Copiable Creature", "Generic Recipe Populate")
         self.add(session, "Generic Copiable Creature", "NONTOKEN", zone="battlefield")
         spell = self.add(session, "Generic Recipe Populate", "POPULATE")
         self.seal(session)
@@ -3323,7 +3406,8 @@ class TokenCopyCopiableBoundaryActionTests(unittest.TestCase):
     def test_copy_replacement_choice_preserves_creator_projection_rollback_and_checkpoint(self):
         from quorune.session import CommanderSession
         session = self.session(25000703)
-        self.register(session)
+        self.register(session, "Generic Copiable Artifact Creature", "Generic Artifact Token Map Bonus",
+                      "Generic Artifact Token Food Bonus", "Generic Copy Creature Spell")
         source = self.add(session, "Generic Copiable Artifact Creature", "SUBJECT", owner="B", zone="battlefield")
         self.add(session, "Generic Artifact Token Map Bonus", "MAP", zone="battlefield")
         self.add(session, "Generic Artifact Token Food Bonus", "FOOD", zone="battlefield")
@@ -3885,6 +3969,7 @@ class DistributedTokenCreationRuntimeTests(unittest.TestCase):
         path = Path(cls.temporary.name) / "distributed-tokens.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures" / name for name in (
             "bound-effect-program-cards.json", "fixed-distributed-token-cards.json",
+            "precons-wave3-cards.json",
         )], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -3972,6 +4057,39 @@ class DistributedTokenCreationRuntimeTests(unittest.TestCase):
         for seat, count in counts.items():
             self.assertEqual(count, session.state.players[seat].stats["tokens_created_by_turn"][turn_key])
         self.replay(session, load=True)
+
+    def test_death_by_dragons_excludes_one_player_and_rechecks_departure(self):
+        for target in ("A", "C"):
+            with self.subTest(target=target):
+                session = self.session(748220)
+                source = self.add(session.engine, "Death by Dragons", zone="hand")
+                payment = {"R": 6}
+                self.prepare(session, mana=payment.copy())
+                self.checkpoint(session)
+                self.reject(session, dict(action_id="cast:" + source.ref, targets=["B", "C"],
+                                          pay="manual", payment=payment), seat="A")
+                self.pay_cast(session, source, [target], payment=payment)
+                valid = self.resume(session)
+                self.assertIsNone(self.resolve(valid))
+                tokens = self._tokens(valid)
+                self.assertCountEqual(set("ABCD") - {target}, [card.controller for card in tokens])
+                self.assertEqual(1, len({card.zone_timestamp for card in tokens}))
+                for card in tokens:
+                    self.assertEqual(card.controller, card.owner)
+                    self.assertFalse(card.tapped)
+                    data = valid.engine._effective_card_data(card)
+                    self.assertIn("Dragon", data["type_line"])
+                    self.assertEqual(("5", "5"), (str(data["power"]), str(data["toughness"])))
+                    self.assertEqual(["R"], list(data["colors"]))
+                    self.assertIn("Flying", data["keywords"])
+                self.replay(valid, load=True)
+                if target == "C":
+                    self.priority(session, "C")
+                    result = session.act("pilot:C", {"action_id": "concede", "choices": {"confirm_concede": True}})
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertIsNone(self.resolve(session))
+                    self.assertFalse(self._tokens(session))
+                    self.replay(session, load=True)
 
     def test_actual_thran_pair_uses_a_live_opponent_and_revalidates_after_departure(self):
         session = self.session(748102)

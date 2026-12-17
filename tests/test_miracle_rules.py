@@ -224,6 +224,87 @@ class MiracleRuntimeTests(unittest.TestCase):
                 self.assertEqual('B', session.state.active_player)
                 self.replay(session, load=True)
 
+    def test_granted_miracle_resolving_enchantment_and_privacy(self):
+        for reveal in (True, False):
+            with self.subTest(reveal=reveal):
+                session, first, second, *_ = self.begin_original_draw(
+                    70209589 + int(reveal), name='Generic Enchantment Herald',
+                    a_mana={'R': 0, 'B': 0, 'C': 1, 'W': 1},
+                    extras=(('Aminatou, Veil Piercer', 'battlefield', 'grant-source'),),
+                )
+                self.assertNotIn('Generic Enchantment Herald', json.dumps(session.packet('pilot:B', full=True)))
+                result = session.act('pilot:A', {'action_id': 'reveal' if reveal else 'decline'})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual('hand', session.state.cards[second].zone)
+                if not reveal:
+                    self.assertFalse(session.state.stack)
+                    self.assertNotIn('Generic Enchantment Herald', json.dumps(session.packet('pilot:B', full=True)))
+                    self.replay(session, load=True)
+                    continue
+                self.assertEqual(first, session.state.stack[-1].source_object_id)
+                self.assertEqual('semantic.choice', self.resolve(session).kind)
+                session = self.replay(session, load=True)
+                options = session.packet('pilot:A', full=True)['decision']['ctx']['cast_options']
+                self.assertEqual(1, options[0]['requirements']['GENERIC'])
+                self.assertEqual(1, options[0]['requirements']['W'])
+                self.reject(session, 'choose', choice='cast', cost_option='without_mana_cost')
+                result = session.act('pilot:A', {'action_id': 'choose', 'choice': 'cast', 'pay': 'auto'})
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual('battlefield', session.state.cards[first].zone)
+                self.assertEqual(0, session.state.players['A'].mana_pool.get('W', 0))
+                self.assertEqual(0, session.state.players['A'].mana_pool.get('C', 0))
+                self.replay(session, load=True)
+
+    def test_granted_miracle_excludes_later_draw_and_foreign_grant(self):
+        for owner in ('A', 'B'):
+            with self.subTest(owner=owner):
+                session = self.session(70209592)
+                engine = session.engine
+                self.add(engine, 'Aminatou, Veil Piercer', seat=owner, zone='battlefield', ref='grant-source')
+                draw = self.add(engine, 'Inspiration', seat='B', zone='hand', ref='grant-draw')
+                card = self.add(engine, 'Generic Enchantment Herald', zone='library', ref='grant-drawn')
+                if owner == 'A':
+                    self.add(engine, 'Grizzly Bears', zone='library', ref='ordinary-first')
+                self.prepare(session, actor='B', active='B', mana={'C': 3, 'U': 1})
+                self.checkpoint(session)
+                result = session.act('pilot:B', {'action_id': 'cast:' + draw.ref, 'targets': ['A'], 'pay': 'auto'})
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual('hand', session.state.cards[card.object_id].zone)
+                self.assertFalse(session.state.stack)
+                self.replay(session, load=True)
+
+    def test_announced_miracle_charges_one_x_and_resolves_flying_tokens(self):
+        session, first_id, *_ = self.begin_original_draw(
+            70209581, name='Entreat the Angels', a_mana={'R': 0, 'B': 0, 'C': 3, 'W': 2},
+        )
+        revealed = session.act('pilot:A', {'action_id': 'reveal'})
+        self.assertTrue(revealed.ok, revealed.summary)
+        self.assertEqual('semantic.choice', self.resolve(session).kind)
+        options = session.packet('pilot:A', full=True)['decision']['ctx']['cast_options']
+        self.assertEqual(3, options[0]['choice_schema']['x']['maximum'])
+        self.reject(session, 'choose', choice='cast', x=4, pay='auto')
+        session = self.replay(session, load=True)
+        before = set(session.state.cards)
+        result = session.act('pilot:A', {'action_id': 'choose', 'choice': 'cast', 'x': 3, 'pay': 'auto'})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(3, session.state.stack[-1].x_value)
+        self.assertEqual('stack', session.state.cards[first_id].zone)
+        for color in ('C', 'W'):
+            self.assertEqual(0, session.state.players['A'].mana_pool.get(color, 0))
+        self.assertIsNone(self.resolve(session))
+        created = set(session.state.cards) - before
+        self.assertEqual(3, len(created))
+        for object_id in created:
+            token = session.state.cards[object_id]
+            self.assertTrue(token.is_token)
+            self.assertEqual('A', token.controller)
+            self.assertIn('flying', session.engine._combat_keywords(token))
+            self.assertEqual(4, session.engine._numeric_stat(object_id, 'power'))
+            self.assertEqual(4, session.engine._numeric_stat(object_id, 'toughness'))
+        self.replay(session, load=True)
+
     def test_original_miracle_waits_for_draw_completion_then_casts_pays_and_replays(self):
         session,first_id,second_id,draw_id,private_id=self.begin_original_draw()
         engine=session.engine;first=engine.state.cards[first_id]

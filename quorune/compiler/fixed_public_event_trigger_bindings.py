@@ -1550,6 +1550,8 @@ def fixed_public_event_binding_spec(
     *,
     card_name: str | None = None,
 ) -> FixedPublicEventBindingSpec | None:
+    if material_line.casefold() == "whenever this land attacks, scry 1.":
+        material_line = "Whenever this creature attacks, scry 1."
     from .blight_templates import opponent_blight_entry_spec
     from .crew_nodes import resolved_source_crew_spec
     from .event_player_results import attacking_death_binding

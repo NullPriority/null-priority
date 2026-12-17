@@ -35,6 +35,7 @@ def source_entry_cast_reader_present(host):
                        and host.semantic_program_is_current_trusted(program) for program in programs("creature.enter"))
     return noncast_copy or graveyard_copy_reader_present(host) or any(
         (isinstance(getattr(program,'event_condition',None),Mapping) and program.event_condition.get('field')==SOURCE_ENTRY_CAST_CONDITION
+         or "trigger.entry.energy_nonland_cast" in program.capability_dependencies
          or PAID_COLOR_SACRIFICE_MECHANIC in getattr(program, "coverage", ()))
         and host.semantic_program_is_current_trusted(program)
         for program in programs('permanent.enter.self')
@@ -163,7 +164,8 @@ def information_for_committed_entry(host, card, departure):
     return EntryCastInformation(source, receipt, 2 if payment_reader else 1, payment).to_dict()
 
 
-def source_entry_cast_value(host,context,*,controller,source,origin=None,any_caster=False,spent_color=None):
+def source_entry_cast_value(host,context,*,controller,source,origin=None,any_caster=False,spent_color=None,
+                            minimum_other_creatures=None):
     info=EntryCastInformation.from_dict(context.get(SOURCE_ENTRY_CAST_INFORMATION_FIELD))
     if controller not in host.state.players or info.cast is not None and (
             info.cast.caster not in host.state.players or info.cast.origin_owner not in host.state.players):
@@ -174,7 +176,15 @@ def source_entry_cast_value(host,context,*,controller,source,origin=None,any_cas
         if spent_color is not None:
             return info.was_paid_with(spent_color, source=source)
         return info.cast is not None
-    return info.was_cast_by(controller,source=source,origin=origin)
+    if not info.was_cast_by(controller,source=source,origin=origin):
+        return False
+    if minimum_other_creatures is None:
+        return True
+    from ..object_query import query_objects
+    from .qualified_destruction import OTHER_CREATURES_SET
+
+    rows = query_objects(host.affected_permanent_object_rows(controller), OTHER_CREATURES_SET.query)
+    return sum(row.logical_object_id != source.logical_object_id for row in rows) >= minimum_other_creatures
 
 
 def nonhand_entrant_was_cast_by(host, context, *, controller):
@@ -219,6 +229,7 @@ def entry_condition_actual(host, field, condition, *, source, context):
         return source_entry_cast_value(host, context, controller=source.controller,
             source=ContinuousObjectIdentity(source.object_id, source.logical_object_id),
             spent_color=condition.get("spent_color"),
+            minimum_other_creatures=condition.get("minimum_other_creatures"),
             origin=condition.get('origin'), any_caster=condition.get('caster')=='any')
     except (ValueError, TypeError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc

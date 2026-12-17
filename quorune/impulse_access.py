@@ -12,6 +12,7 @@ from .combat_damage_library_exile import (
 from .errors import GameRuleError
 from .fractional_quantity_model import HalfQuantitySpec
 from .impulse_access_model import (
+    HIT_CAST_VERSION,
     SPAWN_SETTLEMENT_IMPULSE_VERSION, SPAWN_IMPULSE_INCARNATION_FIELD,
     POWER_COUNTED_IMPULSE_VERSION, POWER_COUNTED_IMPULSE_INCARNATION_FIELD,
     LOYALTY_REMOVAL_IMPULSE_VERSION, LOYALTY_REMOVAL_IMPULSE_INCARNATION_FIELD,
@@ -46,6 +47,7 @@ class ImpulseAccessRequest:
     duration: ImpulseAccessDuration | None
     reason: str
     schema_version: int = 1
+    graveyard_price: bool = False
 
     def count_for(self, library_size: int) -> int:
         return self.count.amount(library_size) if isinstance(self.count, HalfQuantitySpec) else self.count
@@ -58,6 +60,10 @@ class ImpulseAccessRequest:
             raise GameRuleError(
                 "Impulse-access requests require an actor, player, and reason"
             )
+        from .impulse_access_model import GRAVEYARD_PRICE_VERSION
+
+        if type(self.graveyard_price) is not bool or (self.graveyard_price and self.schema_version != GRAVEYARD_PRICE_VERSION):
+            raise GameRuleError("Optional free price requires conditional impulse")
         if not impulse_access_request_count_is_legal(self.count, self.schema_version):
             raise GameRuleError("Impulse-access request count is invalid for its version")
         if not impulse_access_play_policy_is_legal(self.actor, self.player, self.duration, self.schema_version):
@@ -213,12 +219,15 @@ def _play_permission(
         "zone": "exile",
         "without_mana_cost": free_play,
         "allow_land": not spell_types_only and request.schema_version not in {
+            HIT_CAST_VERSION,
             COMBAT_DAMAGE_CAST_EXILE_VERSION, COMBAT_DAMAGE_COLOR_CAST_EXILE_VERSION,
         },
         "allow_spell": True,
         "duration": request.duration.value,
         "granted_turn_sequence": host.state.turn_sequence,
     }
+    if request.graveyard_price:
+        permission.update(without_mana_cost=True, allows_other_spell_costs=True)
     if free_play:
         permission["allows_other_spell_costs"] = False
     if request.duration is ImpulseAccessDuration.END_OF_TURN:
@@ -255,6 +264,8 @@ def commit_fixed_impulse_access(
         if object_ids
         else ()
     )
+    from .impulse_access_model import GRAVEYARD_PRICE_VERSION
+
     bounded_opponent_access = plan.request.schema_version == OPPONENT_NEXT_TURN_TOP_EXILE_VERSION
     permission = None if bounded_opponent_access else _play_permission(host, plan.request)
     exiled: list[CardInstance] = []
@@ -263,6 +274,7 @@ def commit_fixed_impulse_access(
             continue
         color_cast = plan.request.schema_version == COMBAT_DAMAGE_COLOR_CAST_EXILE_VERSION
         incarnation_field = {
+            GRAVEYARD_PRICE_VERSION: "conditional_impulse_incarnation",
             SPAWN_SETTLEMENT_IMPULSE_VERSION: SPAWN_IMPULSE_INCARNATION_FIELD,
             POWER_COUNTED_IMPULSE_VERSION: POWER_COUNTED_IMPULSE_INCARNATION_FIELD,
             LOYALTY_REMOVAL_IMPULSE_VERSION: LOYALTY_REMOVAL_IMPULSE_INCARNATION_FIELD,
@@ -676,6 +688,15 @@ def temporary_play_permission_is_current(
                 and card.object_id in trigger.referred_object_ids for trigger in state.delayed_triggers
             )
         )
+    if "conditional_impulse_incarnation" in permission and (
+        permission["conditional_impulse_incarnation"] != card.logical_object_id
+        or card.zone != "exile" or card.face_down or card.owner != seat
+        or permission.get("allow_land") is not True or permission.get("allow_spell") is not True
+        or type(permission.get("without_mana_cost")) is not bool
+        or permission["without_mana_cost"] is not permission.get("allows_other_spell_costs", False)
+        or permission.get("duration") != ImpulseAccessDuration.END_OF_NEXT_TURN.value
+    ):
+        return False
     if OWNED_NEXT_TURN_EXILE_INCARNATION in permission and (
         permission[OWNED_NEXT_TURN_EXILE_INCARNATION] != card.logical_object_id
         or card.owner != seat or card.zone != "exile" or card.face_down or not card.is_card_object

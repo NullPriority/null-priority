@@ -99,9 +99,23 @@ function foreleg(arm:Arm,p:Timing) {
   const rest=1-Math.max(a,late,hit);
   // One foreleg bends under the chest. Its partner carries the weight,
   // slightly wider and closer to the viewer, with the hoof under the knee.
+  // The elbow comes up first. Keep the hoof beyond the cheek silhouette,
+  // tracing two smaller arcs from the carpus once the shoulder is raised.
+  const wave=name==="hello"&&free?a:0;
+  const sweep=Math.cos((time-.325)*Math.PI*7.12);
   const elbow=-1.021-1.556*paw+(free?.211:-.173)*rest;
   // At peak extension the hoof passes outside the curl of the horn.
   const clearHorn=!stag && name==="celebrate" ? Math.max(0,paw-.68)*.69 : 0;
+  if(name==="hello"&&free){
+    const gather=wave*(.97-.087*sweep);
+    arm.socket.position.y+=.042*gather;
+    pointLimbs(arm,(stag?-.716:-.808)-.92*gather+.055*prep-(free?.124:.036)*rest,
+      (stag?-.047:.21)+.06*gather+(free?.083:-.114)*rest,-1.021-1.89*wave+.211*rest,
+      (stag?-1.579:-1.675)+(.97+.32*sweep)*wave-.212*rest,
+      .108-1.09*wave+.394*rest,.119-(.65-.42*sweep)*wave-.264*rest);
+    arm.curl.rotation.x=.132+.317*gather;
+    return;
+  }
   pointLimbs(arm,(stag?-.716:-.808)-.25*paw+.055*prep-(free?.124:.036)*rest,
     (stag?-.047:.21)+stride*.866+clearHorn*.59+(free?.083:-.114)*rest,elbow,
     (stag?-1.579:-1.675)+(stag?1.077:1.276)*paw-clearHorn+(free?-.212:.154)*rest,
@@ -127,6 +141,16 @@ function claws(arm:Arm,p:Timing){
     case "hit":snatch=.34*hit;fan=.124*hit;break;
   }
   const fold=1-Math.max(a,late,hit);
+  if(name==="hello" && main){
+    const wave=Math.cos((p.time-.35)*Math.PI*7.22);
+    pointLimbs(arm,-.721-.998*a+.158*fold,.121+.093*a-.17*fold,
+      -1.4-1.58*a+.272*fold,-.652+(.106+.358*wave)*a-.736*fold,
+      .153-.83*a-.118*fold,(.29+.42*wave)*a-.041*fold);
+    arm.curl.rotation.x=.165+.16*a;
+    arm.mantle.rotation.z=arm.s*(.23*a-.061*prep);
+    arm.socket.position.y=arm.anchor+.082*a;
+    return;
+  }
   pointLimbs(arm,-.721-.569*snatch+(main?.158:-.081)*fold,.121+fan-.17*fold,
     -1.4-.883*snatch+(main?.272:.656)*fold,-.652+.785*snatch-(main?.736:1.322)*fold,
     .153-.572*snatch+(main?-.118:.286)*fold,fan*.833-(main?.041:.352)*fold);

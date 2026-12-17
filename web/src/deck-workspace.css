@@ -11,18 +11,61 @@
 .deck-workspace-heading h2 { margin: 0; font-size: clamp(1.45rem, 2.2vw, 2rem); overflow-wrap: anywhere; }
 .deck-workspace-revision { display: block; margin-block-start: .2rem; color: var(--muted); font-size: .8rem; }
 .deck-workspace-library-link { color: var(--accent); font-size: .82rem; text-underline-offset: .2em; }
+.deck-workspace-pane:not([hidden]) { display: contents; }
+.deck-workspace-heading > * { min-width: 0; }
+.deck-activity {
+  display: flex;
+  gap: .3rem 1.1rem;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: .55rem 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: .85rem;
+  font-variant-numeric: tabular-nums;
+}
+.deck-activity strong { color: var(--ink); }
+.deck-properties { container: deck-settings / inline-size; width: 100%; min-width: 0; }
 .deck-workspace-name-settings {
   display: grid;
-  grid-template-columns: minmax(10rem, 1.8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
-  gap: .45rem .7rem;
-  min-width: 0;
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: .55rem .75rem;
+  align-items: start;
 }
-.deck-workspace-name-settings > label:first-child { grid-column: 1; grid-row: 1; }
-.deck-workspace-name-settings > label:nth-child(2) { grid-column: 2; grid-row: 1; }
-.deck-workspace-listing { grid-column: 4; grid-row: 1; }
-.deck-workspace-visibility { grid-column: 1; }
-.deck-workspace-visibility-desc { grid-column: 2 / -1; align-self: center; font-size: .76rem; color: var(--muted); }
+.deck-workspace-name-settings:has(.deck-workspace-listing) {
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
+}
+.deck-workspace-name-settings > label:not(.deck-workspace-visibility),
+.deck-workspace-name-settings .bracket-field > label { min-width: 0; display: grid; gap: .3rem; }
+.deck-workspace-name-settings > label > :is(input:not([type="checkbox"]),select,textarea),
+.deck-workspace-name-settings .bracket-field > label select { min-width: 0; width: 100%; }
+.deck-workspace-name-settings .bracket-warning { grid-column: 1 / -1; line-height: 1.2; }
+.deck-workspace-listing { grid-column: -2; grid-row: 1; }
+.deck-workspace-visibility { grid-column: 1; align-self: center; }
+.deck-workspace-visibility-desc { grid-column: 2 / -1; align-self: center; font-size: .8rem; color: var(--muted); }
 .deck-workspace-creator-note, .deck-workspace-name-settings > small { grid-column: 1 / -1; }
+@container deck-settings (max-width: 48rem) {
+  .deck-properties .deck-workspace-name-settings { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .deck-workspace-name-settings > label:first-child,
+  .deck-workspace-name-settings .deck-workspace-visibility-desc { grid-column: 1 / -1; }
+  .deck-workspace-name-settings .deck-workspace-visibility { grid-row: 3; }
+  .deck-workspace-name-settings .deck-workspace-listing { grid-column: 2; grid-row: 3; }
+  .deck-workspace-name-settings:not(:has(.deck-workspace-listing)) .deck-workspace-visibility { grid-column: 1 / -1; }
+}
+@container deck-settings (max-width: 25rem) {
+  .deck-properties .deck-workspace-name-settings { grid-template-columns: minmax(0, 1fr); }
+  .deck-properties .deck-workspace-name-settings > * { grid-column: auto; grid-row: auto; }
+  .deck-workspace-name-settings .deck-workspace-visibility { min-height: 2rem; }
+}
+.studio-exchange { min-width: 0; display: grid; gap: .9rem; }
+.studio-exchange:has(.deck-workspace-sharing) { grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); }
+.studio-exchange > .deck-export-notice { grid-column: 1 / -1; max-width: none; margin: 0; color: var(--accent); font-size: .85rem; }
+.studio-exchange > section { min-width: 0; padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius); align-content: start; }
+.studio-exchange .deck-workspace-sharing p { max-width: 72ch; font-size: .85rem; }
+.studio-exchange > section h3 { margin: 0 0 .65rem; color: var(--accent); font: 700 1.15rem Georgia, serif; }
+.studio-exchange .deck-export-actions { align-items: stretch; }
+.studio-exchange .deck-export-actions button { max-width: 100%; white-space: normal; }
+.studio-exchange .deck-share-address, .studio-exchange .deck-share-settings { min-width: 0; overflow-wrap: anywhere; }
 .deck-workspace-footer { display: flex; gap: .45rem; flex-wrap: wrap; justify-content: space-between; }
 .deck-workspace-footer button { padding-inline-start: 0; }
 .deck-removal-dialog {
@@ -46,6 +89,9 @@
 
 .deck-workspace-error { background: #37201c; color: #ffd5ca; }
 .deck-workspace-status { background: #1e3021; color: var(--ink); }
+[data-rules-review] { box-shadow: inset 0 0 0 2px var(--gold); border-radius: .5rem; }
+[data-rules-review] .workspace-row-actions { flex-wrap: wrap; }
+[data-rules-review] .deck-replace { color: var(--gold); font-size: .8rem; }
 .deck-rules-status {
   justify-self: start;
   inline-size: fit-content;
@@ -158,11 +204,12 @@
 }
 
 @media (max-width: 560px) {
-  .deck-workspace-name-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .deck-workspace-name-settings > label:first-child { grid-column: 1 / -1; }
-  .deck-workspace-name-settings > label:nth-child(2) { grid-column: 1; grid-row: 2; }
-  .deck-workspace-listing { grid-column: 2; grid-row: 2; }
-  .deck-workspace-visibility, .deck-workspace-visibility-desc { grid-column: 1 / -1; }
+  .deck-workspace .deck-tabs a, .deck-artwork-page .deck-tabs a { font-size: 1rem; min-height: 44px; display: grid; align-content: center; }
+  .deck-workspace .deck-tabs, .deck-artwork-page .deck-tabs { gap: .1rem .9rem; }
+  .deck-tabs > a:first-child { flex-basis: 100%; }
+  .studio-exchange .deck-workspace-tools button, .studio-exchange .deck-export-actions button { min-height: 44px; }
+  .deck-activity { font-size: .8rem; gap: .3rem .7rem; padding-block: .1rem; }
+  .studio-exchange > section { padding: .75rem; }
   .workspace-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
   .workspace-actions button:last-child { grid-column: 1 / -1; }
   .deck-workspace-content .deck-editor-body { grid-template-columns: minmax(0, 1fr); }

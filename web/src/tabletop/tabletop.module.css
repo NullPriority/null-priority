@@ -11,7 +11,9 @@
   --command-rail-width: min(25%, calc(var(--commander-card-count) * var(--command-card-size) + 12px));
 }
 
-.hand { position: absolute; inset: 0; }
+/* The fan animates prints, never its measuring rectangle. A blanket
+   reduced-motion duration otherwise starts a one-frame inset transition. */
+.hand { position: absolute; inset: 0; transition-property: none; }
 .anchor[data-command-offers] .hand { inset-inline-start: calc(var(--command-position) + var(--command-rail-width)); }
 .anchor[data-zone-offers] .hand { inset-inline-end: calc(var(--zone-rail-width) + 9px); }
 

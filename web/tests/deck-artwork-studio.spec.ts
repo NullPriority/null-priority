@@ -102,7 +102,7 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
     return canvas.toDataURL("image/png").split(",")[1];
   });
   const studio = page.getByTestId("deck-artwork");
-  await studio.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await studio.getByRole("button", { name: "Edit & publish", exact: true }).click();
   const card = studio.getByLabel("Card", { exact: true });
   await expect(card).toHaveValue(thalia.oracle);
   const preset = studio.getByRole("combobox", { name: "Recipe preset", exact: true });
@@ -121,24 +121,20 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   const collections = studio.getByRole("combobox", { name: "Recipe collection", exact: true });
   const gallery = studio.getByLabel("All templates card previews");
   await expect(gallery.locator(".artwork-template-tile")).toHaveCount(180);
-  await expect(gallery.getByText("Preview pending", { exact: true })).toHaveCount(20);
-  await expect(gallery.getByRole("img")).toHaveCount(160);
+  await expect(gallery.getByText("Preview pending", { exact: true })).toHaveCount(0);
+  await expect(gallery.getByRole("img")).toHaveCount(180);
   expect(await gallery.getByRole("img").evaluateAll(images =>
-    new Set(images.map(image => image.getAttribute("src")).filter(Boolean)).size)).toBe(160);
+    new Set(images.map(image => image.getAttribute("src")).filter(Boolean)).size)).toBe(180);
   await collections.selectOption("Print and optics");
   const conceptShelf = studio.getByLabel("Print and optics card previews");
   await expect(conceptShelf.getByRole("img")).toHaveCount(9);
   const conceptRail = conceptShelf.locator(".artwork-template-rail");
-  await conceptRail.hover();
-  await page.mouse.wheel(0, 325);
-  await expect.poll(() => conceptRail.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
-  await conceptRail.evaluate(element => element.dispatchEvent(new WheelEvent("wheel", {
-    deltaY: -element.scrollWidth, bubbles: true, cancelable: true,
-  })));
-  await expect.poll(() => conceptRail.evaluate(element => element.scrollLeft)).toBe(0);
-  expect(await conceptRail.evaluate(element => element.dispatchEvent(new WheelEvent("wheel", {
-    deltaY: -100, bubbles: true, cancelable: true,
-  })))).toBe(true);
+  await expect.poll(() => conceptRail.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  const last = conceptRail.getByRole("button").last();
+  await last.focus();
+  await expect(last).toBeInViewport();
+  expect(await conceptRail.evaluate(element => element.scrollLeft)).toBe(0);
+  await conceptShelf.evaluate(element => { element.scrollTop = 0; });
   await conceptShelf.getByRole("button", { name: /High-Contrast Wave Photography/ }).click();
   await expect(studio.getByLabel("Illustration ingredient")).toHaveValue("schlieren-current-medium");
   await expect(studio.getByLabel("Frame ingredient")).toHaveValue("borderless");
@@ -149,7 +145,7 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   await expect(studio.getByLabel("Rules panel ingredient")).toHaveValue("bare-inscription");
   const distance = studio.getByRole("slider", { name: "Creative distance" });
   const useReference = studio.getByLabel("Use the base image as a reference");
-  await expect(distance).toHaveAttribute("aria-valuetext", "New scene");
+  await expect(distance).toHaveAttribute("aria-valuetext", "Recompose");
   await expect(studio.getByLabel("Starting template")).toContainText("Prismatic Ink Wash");
   await expect(studio.getByLabel("Starting template")).toContainText("Ink blue, cyan and warm amber");
   await expect(useReference).toBeChecked();
@@ -181,16 +177,12 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   await collections.selectOption("Material studies");
   const previewShelf = studio.getByLabel("Material studies card previews");
   const materialRail = previewShelf.locator(".artwork-template-rail");
-  await materialRail.hover();
+  await materialRail.getByRole("button").first().hover();
   await page.mouse.wheel(0, 250);
-  await expect.poll(() => materialRail.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
-  expect(await materialRail.evaluate(element => {
-    element.scrollLeft = element.scrollWidth;
-    return element.dispatchEvent(new WheelEvent("wheel", {
-      deltaY: 100, bubbles: true, cancelable: true,
-    }));
-  })).toBe(true);
-  await materialRail.evaluate(element => { element.scrollLeft = 0; });
+  await expect.poll(() => previewShelf.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  expect(await materialRail.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await materialRail.evaluate(element => element.scrollLeft)).toBe(0);
+  await previewShelf.evaluate(element => { element.scrollTop = 0; });
   const wovenPreview = previewShelf.getByRole("button", { name: /Indigo Tapestry/ });
   await expect(wovenPreview.getByRole("img")).toBeVisible();
   await wovenPreview.hover();
@@ -259,7 +251,7 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
     art_direction: expect.stringContaining("front/bold/left"),
   })]);
   await page.reload();
-  await studio.getByRole("button", { name: "Advanced tools", exact: true }).click();
+  await studio.getByRole("button", { name: "Edit & publish", exact: true }).click();
   const previewButtons = studio.getByRole("region", { name: "Artwork candidates" }).getByRole("button", { name: "Preview", exact: true });
   await previewButtons.first().click();
   await expect(compare.getByRole("img", { name: /Previous draft for Thalia/ })).toBeVisible();
@@ -268,8 +260,13 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
 });
 
 test("built-in recipes round-trip at every creative distance", () => {
+  const styles = selectableArtworkRecipes.map(template => template.recipe.deckStyle);
+  expect(new Set(styles).size).toBe(styles.length);
+  expect(new Set(selectableArtworkRecipes.map(template => template.recipe.creativeDistance)))
+    .toEqual(new Set(artworkCreativeDistances.map(option => option.id)));
   for (const template of selectableArtworkRecipes) {
-    expect(template.recipe.creativeDistance, template.name).toBe("new-scene");
+    expect(artworkCreativeDistances.map(option => option.id)).toContain(template.recipe.creativeDistance);
+    expect(template.recipe.deckStyle, template.name).toMatch(/title.*type line.*rules/i);
     expect(template.searchText, template.name).toContain(normalizeRecipeSearch(template.legacyName));
     expect(template.art, template.name).not.toBe("");
     expect(template.layout, template.name).not.toBe("");
@@ -277,6 +274,8 @@ test("built-in recipes round-trip at every creative distance", () => {
       const recipe = { ...template.recipe, creativeDistance: distance.id };
       const brief = combineArtworkBrief("", recipe);
       const restored = readArtworkRecipe(brief);
+      expect(brief.length, template.name).toBeLessThanOrEqual(4000);
+      expect(restored.deckStyle, template.name).toBe(template.recipe.deckStyle);
       expect(restored.creativeDistance, template.name).toBe(distance.id);
       expect(artworkEffects(restored), template.name).toEqual(artworkEffects(recipe));
       expect(combineArtworkBrief("", restored), template.name).toBe(brief);
@@ -408,6 +407,11 @@ test("mobile template administration dispatches every source and approves an upl
   await expect(dialog.getByRole("button", {name:"Retry draft", exact:true})).toBeEnabled();
   await dialog.getByRole("button", {name:"Close", exact:true}).click();
   await panel.getByRole("button", {name:"Generate all drafts", exact:true}).click();
+  const generateReview = page.getByRole("dialog", { name: "Generate all template drafts?" });
+  await expect(generateReview.getByRole("listitem")).toHaveCount(180);
+  expect(submissions).toHaveLength(1);
+  await generateReview.getByRole("button", { name: "Generate drafts" }).click();
+  await expect.poll(() => submissions.length).toBe(2);
   expect(submissions[1].collection).toBe(true);
   expect(submissions[1].templates).toHaveLength(180);
   expect(new Set(submissions[1].templates.map(job => job.template)).size).toBe(180);
@@ -424,6 +428,7 @@ test("mobile template administration dispatches every source and approves an upl
   batchReady = true;
   await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(2);
   await panel.getByRole("button", {name:"Retry failed (178)", exact:true}).click();
+  await page.getByRole("dialog", {name:"Retry failed drafts?"}).getByRole("button", {name:"Retry drafts"}).click();
   await expect.poll(() => submissions[2]?.failed_run).toBe("shared-run");
   expect(submissions[2].templates.map(job => job.template)).toEqual(selectableArtworkRecipes.slice(2).map(preset => preset.id));
   await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(2);
@@ -570,6 +575,9 @@ test("deck rail keeps independent renders across navigation and applies the revi
           ...(!ready && { queue_state: index < 2 ? "rendering" : "queued", queued_at: 1700000000 + index,
             started_at: index < 2 ? 1700000100 + index : undefined }),
         } as object))],
+        printing_recipes: selected === originalRevision ? {
+          briefs: ["Template recipe:\nIllustration [cel]: Painted cel.\nComposition [procession]: Street.\nCreative distance: new-scene"], keys: { [thalia.oracle + "/0"]: 0 },
+        } : undefined,
         selected_revision: selected, revisions: selected ? [{ id: selected, name: "Applied", faces: [{ oracle: appliedOracle, face: 0 }] }] : [],
         publication: { deck_public: false, shared_revision: null },
       });
@@ -581,6 +589,8 @@ test("deck rail keeps independent renders across navigation and applies the revi
       case artworkPath + "/recipes/queue":
         if (req.method() === "POST") {
           const body = req.postDataJSON();
+          if (body.preview_only) return reply({faces: body.faces.map((face: {oracle: string; face: number}) =>
+            ({...face, state:face.oracle === extra[3].oracle ? "skipped" : "waiting"}))});
           if (body.selected_recipe) bulkRecipe = body;
           else expect(assigned).toBeTruthy();
           batch = { id: "a", scope: "all", active: true, counts: { working: 1, waiting: 1, skipped: 1 }, faces: [
@@ -619,12 +629,22 @@ test("deck rail keeps independent renders across navigation and applies the revi
     return reply({},404);
   });
   const url = "/#/decks/" + deckId + "/artwork";
+  await page.clock.setFixedTime(new Date(1700000165000));
   await page.goto(url);
   const studio = page.getByTestId("deck-artwork");
   const rail = studio.getByRole("region", { name: "Deck cards" });
   const pick = studio.getByRole("combobox", { name: "Recipe preset" });
   const names = rail.locator(".workbench-card-tile").getByRole("button", { name: /^Select / });
   await expect(names).toHaveText([thalia.name, "Sol Ring", vivi.name, "Counterspell", "Forest", "Swamp"]);
+  await expect(studio.getByText("Using the recipe from " + thalia.name, {exact:false})).toBeVisible();
+  await expect(studio.getByRole("combobox", {name:"Illustration ingredient"})).toHaveValue("cel");
+  await expect(studio.getByRole("combobox", {name:"Composition ingredient"})).toHaveValue("procession");
+  await expect(studio.getByRole("slider", {name:"Creative distance"})).toHaveAttribute("aria-valuetext","New scene");
+  await expect(studio.getByRole("button", {name:"Remix recipe"}).locator("svg")).toBeVisible();
+  await rail.getByRole("button", {name:"Select Forest"}).click();
+  await expect(studio.getByText("Using the recipe from " + thalia.name, {exact:false})).toBeVisible();
+  await expect(studio.getByRole("button", {name:"Test recipe"})).toBeEnabled();
+  await rail.getByRole("button", {name:"Select " + thalia.name}).click();
   await rail.getByLabel("Show board").selectOption("sideboard");
   await expect(names).toHaveText(["Sol Ring"]);
   await rail.getByLabel("Show board").selectOption("");
@@ -639,10 +659,19 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await cardSize.fill("275");
   await expect(rail.locator(".workbench-card-image").first()).toHaveCSS("height", "275px");
   await pick.selectOption({ label: "Prismatic Ink Wash" });
+  await expect(studio.getByLabel("Frame ingredient", {exact:true})).toHaveValue("optical-spell-diagram-frame");
+  await studio.getByLabel("Illustration ingredient", {exact:true}).selectOption("ink-and-ember");
+  await expect(studio.getByLabel("Illustration ingredient", {exact:true})).toHaveValue("ink-and-ember");
+  await studio.getByRole("button", {name:"Restore printing recipe"}).click();
+  await expect(studio.getByLabel("Illustration ingredient", {exact:true})).toHaveValue("cel");
+  await expect(studio.getByLabel("Composition ingredient", {exact:true})).toHaveValue("procession");
+  await pick.selectOption({ label: "Prismatic Ink Wash" });
   await studio.getByRole("slider", { name: "Creative distance" }).press("Home");
   await rail.getByRole("button", { name: "Generate " + thalia.name }).click();
   await rail.getByRole("button", { name: "Select Counterspell" }).click();
   await expect(pick).toHaveValue("optical-spell-diagram");
+  await rail.getByRole("button", { name: "Select " + vivi.name }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await rail.getByRole("button", { name: "Choose base printing for " + vivi.name }).click();
   await expect(pick).toHaveValue("optical-spell-diagram");
   const printingDialog = page.getByRole("dialog", { name: "Base printing for " + vivi.name });
@@ -655,6 +684,14 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await expect.poll(() => submissions.size).toBe(5);
   await expect(rail.getByRole("button", { name: "Generate Sol Ring" })).toBeDisabled();
   await expect(studio.getByRole("region", { name: "Renders" }).getByText("2 rendering · 3 queued")).toBeVisible();
+  const elapsed = (name: string) => rail.locator(".workbench-card-tile")
+    .filter({ has: page.getByRole("button", { name: "Select " + name, exact: true }) }).getByRole("timer");
+  await expect(elapsed(thalia.name)).toHaveText("1:05");
+  await expect(elapsed(vivi.name)).toHaveText("1:04");
+  await expect(rail.getByRole("timer")).toHaveCount(2);
+  await expect(studio.getByRole("region", { name: "Renders" }).getByRole("timer")).toHaveCount(0);
+  await page.clock.setFixedTime(new Date(1700000170000));
+  await expect(elapsed(thalia.name)).toHaveText("1:10");
   const previouslyApplied = [...submissions.values()].find(task => task.oracle === thalia.oracle);
   expect(previouslyApplied?.use_original_printing).toBe(true);
   expect(previouslyApplied?.source_revision).toBeUndefined();
@@ -663,18 +700,20 @@ test("deck rail keeps independent renders across navigation and applies the revi
   expect([...submissions.values()].find(task => task.oracle === thalia.oracle)?.art_direction).toContain("optical-spell-diagram");
   expect([...submissions.values()].find(task => task.oracle === vivi.oracle)?.art_direction).toContain("infrared-familiar");
   const independentDraft = [...submissions.values()].find(task => task.oracle === extra[0].oracle);
-  expect(independentDraft?.art_direction).toContain("Creative distance: new-scene");
+  expect(independentDraft?.art_direction).toContain("Creative distance: recompose");
   expect(independentDraft?.use_original_printing).toBe(true);
   expect(independentDraft?.art_direction).toContain("infrared-familiar");
-  await studio.getByRole("button", { name: "Return to Studio proof" }).click();
+  await studio.getByRole("link", { name: "Studio proof" }).click();
   await expect(page).toHaveURL(new RegExp(deckId + "$"));
   await page.goto(url);
   await expect(pick).toHaveValue("infrared-familiar");
   await expect(cardSize).toHaveValue("275");
   await expect(rail.getByText(/Input · PROOF/)).toBeVisible();
+  await expect(elapsed(vivi.name)).toHaveText("1:09");
   ready = true;
   await expect(rail.getByRole("button", { name: "Review and apply " + thalia.name })).toBeVisible();
-  await expect(studio.getByText("6 unapplied drafts.", { exact: false })).toBeVisible();
+  await expect(rail.getByRole("timer")).toHaveCount(0);
+  await expect(studio.getByText("6 unapplied drafts saved here", { exact: false })).toBeVisible();
   await rail.getByRole("button", { name: "Review and apply " + thalia.name }).click();
   const dialog = page.getByRole("dialog", { name: "Apply artwork to " + thalia.name });
   const comparison = dialog.locator(".workbench-artwork-comparison");
@@ -696,7 +735,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await expect(canonical.getByText("Creature — Human", { exact: true })).toBeVisible();
   await expect(canonical.getByText("2/1", { exact: true })).toBeVisible();
   await expect(dialog.getByRole("checkbox")).toHaveCount(0);
-  const tile = rail.getByRole("button", { name: "Choose base printing for " + thalia.name });
+  const tile = rail.getByRole("button", { name: "Select " + thalia.name });
   const tileImage = tile.locator("img");
   const draftSource = "data:image/png;base64," + artwork.draft;
   await expect(tileImage).toHaveAttribute("src", draftSource);
@@ -736,9 +775,31 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await warned.getByRole("checkbox").check();
   await expect(approveWarned).toBeEnabled();
   await warned.getByRole("button", { name: "Keep as draft" }).click();
-  await studio.getByRole("button", { name: "Generate all", exact: true }).click();
+  await rail.getByLabel("Filter by type").selectOption("Land");
+  const all = studio.getByRole("button", {name:"Generate all", exact:true});
+  await all.click();
+  const batchReview = page.getByRole("dialog", { name: "Generate missing drafts?" });
+  await expect(batchReview).toContainText("Only cards matching your filters");
+  await expect(batchReview.getByRole("listitem")).toHaveText(["Forest", "Swamp"]);
+  expect(bulkRecipe).toBeUndefined();
+  await batchReview.getByRole("button", { name:"Cancel" }).click();
+  await rail.getByLabel("Filter by type").selectOption("");
+  await rail.getByRole("checkbox",{name:"Include " + thalia.name}).check();
+  await rail.getByRole("checkbox",{name:"Include " + vivi.name}).check();
+  await rail.getByLabel("Filter by type").selectOption("Land");
+  await studio.getByRole("button",{ name:"Generate selected" }).click();
+  await expect(batchReview.getByRole("listitem")).toHaveCount(2);
+  await batchReview.getByRole("button", { name: "Generate missing drafts" }).click();
+  await expect(rail).toBeVisible();
+  await expect(rail.getByRole("button",{name:"Stop after current card"})).toBeVisible();
+  await expect.poll(() => bulkRecipe).toBeDefined();
+  expect(bulkRecipe).toMatchObject({faces:expect.arrayContaining([
+    {oracle:thalia.oracle,face:0},{oracle:vivi.oracle,face:0}])});
+  await studio.getByRole("button", {name:/^Queue/}).click();
   const run = studio.getByRole("region", { name: "Deck-wide artwork run" });
   await expect(run.getByText(vivi.name)).toBeVisible();
+  await expect(run.getByRole("listitem").filter({ hasText: vivi.name }).getByRole("timer")).toHaveText("0:00");
+  await expect(run.getByRole("timer")).toHaveCount(1);
   expect(bulkRecipe).toMatchObject({ scope: "all", selected_recipe: expect.stringContaining("infrared-familiar"),
     source_printings: expect.arrayContaining([
       { oracle: vivi.oracle, face: 0, source_printing: printing },
@@ -747,12 +808,25 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await expect(run.getByText("Already applied", { exact: true })).toBeVisible();
   await run.getByRole("button", { name: "Stop after current card" }).click();
   await expect(run.getByText("Finishing the current render.", { exact: false })).toBeVisible();
-  await studio.getByRole("button", { name: "Card workspace", exact: true }).click();
+  await studio.getByRole("button", { name: "Design cards", exact: true }).click();
   await studio.screenshot({ path: info.outputPath("workbench-desktop.png") });
   await page.setViewportSize({ width: 390, height: 900 });
   await expect(rail).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expect(pick).toBeHidden();
+  await rail.getByRole("button", { name: "Filters" }).click();
+  await expect(rail.getByLabel("Show board")).toBeVisible();
+  await rail.getByRole("button", { name: "Filters" }).click();
   await studio.screenshot({ path: info.outputPath("workbench-mobile.png") });
+  await studio.locator(".studio-toggle-tools").first().click();
+  await expect(pick).toBeVisible();
+  await studio.getByRole("button", { name: "Browse gallery" }).click();
+  const gallery = page.getByRole("dialog", { name: "Choose a card template" });
+  await gallery.getByRole("searchbox").fill("Prismatic Ink Wash");
+  await gallery.getByRole("button", { name: "View Prismatic Ink Wash" }).click();
+  await page.getByRole("button", {name: "Use this template"}).click();
+  await expect(gallery).toBeHidden();
+  await expect(pick).toHaveValue("optical-spell-diagram");
 });
 
 
@@ -843,20 +917,22 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   await expect(rail.getByRole("heading", { name: "Deck cards", exact: true })).toHaveCount(0);
   const lastCard = rail.getByRole("region", { name: "Cards", exact: true }).locator("article").last();
   const firstToken = rail.getByRole("region", { name: "Tokens", exact: true }).locator("article").first();
-  const lastCardRight = await lastCard.evaluate(tile => tile.getBoundingClientRect().right);
-  const firstTokenLeft = await firstToken.evaluate(tile => tile.getBoundingClientRect().left);
-  const sectionGap = firstTokenLeft - lastCardRight;
+  const lastCardBottom = await lastCard.evaluate(tile => tile.getBoundingClientRect().bottom);
+  const firstTokenTop = await firstToken.evaluate(tile => tile.getBoundingClientRect().top);
+  const sectionGap = firstTokenTop - lastCardBottom;
   expect(sectionGap).toBeGreaterThanOrEqual(0);
-  expect(sectionGap).toBeLessThan(28);
+  expect(sectionGap).toBeLessThan(64);
   await expect(rail.getByRole("button", { name: "Select " + split.name, exact: true })).toHaveCount(1);
   await expect(rail.getByRole("button", { name: "Select Indigo Lane", exact: true })).toHaveCount(0);
   const sharedDraft = rail.getByRole("button", { name: "Review and apply " + split.name, exact: true });
   await expect(sharedDraft).toBeVisible();
   const bulk = rail.getByRole("group", { name: "Deck artwork actions" });
-  await expect(bulk.getByRole("button", { name: "Generate all", exact: true })).toBeVisible();
+  await expect(bulk.getByRole("button", { name: "Generate all", exact: true })).toHaveCount(0);
   const actionRect = await bulk.boundingBox();
   const boardRect = await rail.getByRole("combobox", { name: "Show board" }).boundingBox();
-  expect(Math.abs(actionRect!.y + actionRect!.height - boardRect!.y - boardRect!.height)).toBeLessThan(4);
+  const railRect = await rail.boundingBox();
+  expect(actionRect!.y).toBeGreaterThanOrEqual(boardRect!.y - 4);
+  expect(actionRect!.x + actionRect!.width).toBeLessThanOrEqual(railRect!.x + railRect!.width);
   const unaffected = rail.locator("article").filter({ has: page.getByRole("button", { name: "Select " + vivi.name, exact: true }) });
   await expect(unaffected.locator("img")).toHaveAttribute("src", `data:image/webp;base64,${thumbnailWebp}`);
   await expect.poll(() => unchangedImageRequests).toEqual(["488"]);
@@ -866,12 +942,20 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   await expect.poll(() => unchangedImageRequests).toEqual(["488", "976"]);
   await page.keyboard.press("Escape");
   await expect(artworkHover).toHaveCount(0);
-  await bulk.getByRole("button", { name: "Apply all", exact: true }).click();
+  await bulk.getByRole("button", { name: "Approve all", exact: true }).click();
+  await page.getByRole("dialog", { name: "Apply verified drafts?" }).getByRole("button", { name: "Apply verified drafts" }).click();
   await expect(panel.getByText("Applied 1 draft. 1 still needs manual review.", { exact: true })).toBeVisible();
   await expect(sharedDraft).toBeVisible();
   await expect(rail.getByRole("button", { name: "Review and apply " + thalia.name, exact: true })).toHaveCount(0);
-  await bulk.getByRole("button", { name: "Apply all, overriding manual review", exact: true }).click();
-  await expect(bulk.getByRole("button", { name: "Apply all", exact: true })).toBeDisabled();
+  await bulk.getByText("More draft actions").click();
+  await bulk.getByRole("button", { name: "Review override" }).click();
+  const override = page.getByRole("dialog", { name: "Override manual review?" });
+  await expect(override).toContainText(split.name);
+  const applyAnyway = override.getByRole("button", { name: "Override and apply" });
+  await expect(applyAnyway).toBeDisabled();
+  await override.getByRole("checkbox").check();
+  await applyAnyway.click();
+  await expect(bulk.getByRole("button", { name: "Approve all", exact: true })).toHaveCount(0);
   await expect(rail.getByText("Manual review overridden for 1 draft.", { exact: false })).toBeVisible();
   await expect(sharedDraft).toHaveCount(0);
   await expect(unaffected.locator("img")).toBeVisible();
@@ -884,7 +968,7 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   await expect(sharedDraft).toHaveCount(0);
   await board.selectOption("");
   await page.reload();
-  await expect(bulk.getByRole("button", { name: "Apply all", exact: true })).toBeDisabled();
+  await expect(bulk.getByRole("button", { name: "Approve all", exact: true })).toHaveCount(0);
   await expect(sharedDraft).toHaveCount(0);
 });
 
@@ -944,7 +1028,7 @@ test("@browser-lifecycle Generate again sends a correction for the exact draft",
   });
   await page.goto("/#/decks/" + deckId + "/artwork");
   const rail = page.getByRole("region", { name: "Deck cards", exact: true });
-  const again = rail.getByRole("button", { name: "Generate again for " + thalia.name });
+  const again = rail.getByRole("button", { name: "Refine artwork for " + thalia.name });
   await again.click();
   const correction = rail.getByRole("textbox", { name: "What should change?" });
   await expect(correction).toBeFocused();

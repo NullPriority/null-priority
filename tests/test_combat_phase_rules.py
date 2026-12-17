@@ -112,13 +112,14 @@ class CombatPhaseRuleTests(unittest.TestCase):
             "506.5",
             "506.6",
             "506.7",
-            "506.7a",
-            "506.7b",
-            "506.7c",
-            "506.7d",
-            "506.7e",
-            "506.7f",
-            "506.7g",
+            "506.8",
+            "506.8a",
+            "506.8b",
+            "506.8c",
+            "506.8d",
+            "506.8e",
+            "506.8f",
+            "506.8g",
         }
         self.assertEqual(expected, set(contract["rule_references"]))
 

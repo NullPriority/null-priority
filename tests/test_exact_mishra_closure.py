@@ -17,19 +17,25 @@ class ExactMishraClosureTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
 
-    def make_session(self, seed: int):
-        session = make_session(
+    def new_session(self, seed: int, *, players: int):
+        return make_session(
             self.db,
             self.mishra,
             self.zimone,
-            players=2,
+            players=players,
             seed=seed,
+            prepared_rules_by_players=self.prepared_rules_by_players,
         )
+
+    def make_session(self, seed: int):
+        session = self.new_session(seed, players=2)
         keep_all(session)
         engine = session.engine
         engine.permissions.invalidate_current()
@@ -1179,7 +1185,7 @@ class ExactMishraClosureTests(unittest.TestCase):
     def test_mindslaver_departure_restores_target_authority_and_replays(self):
         import json
 
-        session = make_session(self.db, self.mishra, self.zimone, players=4, seed=629410)
+        session = self.new_session(629410, players=4)
         keep_all(session)
         engine = session.engine
         engine.permissions.invalidate_current()
@@ -1864,13 +1870,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         self.assertEqual("battlefield", returned.zone)
 
     def test_demonic_junker_targets_per_player_and_crews(self):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=4,
-            seed=1123,
-        )
+        session = self.new_session(1123, players=4)
         keep_all(session)
         engine = session.engine
         engine.permissions.invalidate_current()
@@ -2176,7 +2176,7 @@ class ExactMishraClosureTests(unittest.TestCase):
 
         for index, restriction_name in enumerate((None, "Aven Mindcensor", "Mindlock Orb")):
             with self.subTest(restriction=restriction_name):
-                session = make_session(self.db, self.mishra, self.zimone, players=3, seed=11256 + index)
+                session = self.new_session(11256 + index, players=3)
                 keep_all(session)
                 engine = session.engine
                 engine.permissions.invalidate_current()

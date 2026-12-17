@@ -6,7 +6,7 @@ export function collar(n:Sculpt,id:Figure,coat:Paint,facing:Paint) {
   // A continuous tapered core under the cloth; no cylinder top is visible in recoil.
   n.loft(coat,[[-.421,.188,.167,-.039],[-.344,.175,.141,-.046],[-.266,.146,.122,-.051],
     [-.173,.115,.115,-.047],[-.121,.102,.092,-.037],[-.073,.061,.068,-.024],[-.055,.008,.008,-.016]]);
-  if(id==="keeper" || id==="rook" || id==="hart")return;
+  if(id==="orrery" || id==="keeper" || id==="rook" || id==="hart")return;
   const feather=id==="owl", fleece=id==="ram";
   if(feather){
     n.loft("#547ba5",[[-.369,.163,.113],[-.287,.151,.121],[-.218,.138,.112],[-.147,.109,.101],[-.125,.042,.054]]);

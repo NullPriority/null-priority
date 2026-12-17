@@ -47,7 +47,7 @@ export function FigurePortrait({model,emote,sample,yaw=0,tilt=0,motion=true,zoom
     const angle=pitch-tilt;
     const horizontal=Math.cos(yaw);
     const orbitMargin=1-.165*yaw*yaw-.72*tilt*tilt;
-    const span=model==="elf"||model==="golem"||model==="owl"?463:432;
+    const span=model==="elf"||model==="orrery"||model==="golem"||model==="owl"?463:432;
     camera.zoom=zoom*orbitMargin*Math.min(3.6,area.width/span,area.height/396);
     camera.position.set(599*Math.sin(yaw),cy+599*horizontal*Math.cos(angle),cz+599*horizontal*Math.sin(angle));
     camera.up.set(0,Math.sin(pitch),-Math.cos(pitch));

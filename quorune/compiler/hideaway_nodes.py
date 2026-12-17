@@ -2,6 +2,7 @@
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..hideaway_model import (
+    HIDEAWAY_ATTACK_MECHANIC, HIDEAWAY_ATTACK_TEMPLATE, hideaway_attack_condition, hideaway_attack_effect,
     HIDEAWAY_MECHANIC, HIDEAWAY_PLAY_MECHANIC, HIDEAWAY_PLAY_TEMPLATE, HIDEAWAY_REQUIRED_POWER,
     hideaway_play_effect, hideaway_selection_effect,
 )
@@ -20,12 +21,26 @@ _PRINTED_PLAY = re.compile(
 )
 
 
-def hideaway_play_template(text):
+def hideaway_play_template(text, *, source_name="source"):
     from .public_characteristic_aggregates import public_creature_power_threshold
 
+    from ..hideaway_model import LINKED_SPELL_TEMPLATE, LINKED_SPELL_TEXT, linked_spell_effect
+
+    if text.casefold() == LINKED_SPELL_TEXT:
+        return LINKED_SPELL_TEMPLATE, (linked_spell_effect(),), None, (HIDEAWAY_PLAY_MECHANIC,)
     match = _PRINTED_PLAY.fullmatch(text)
     if match is None:
         return None
+    if match["condition"].casefold() == "an opponent was dealt 7 or more damage this turn":
+        from ..hideaway_model import HIDEAWAY_DAMAGE_MECHANIC, HIDEAWAY_DAMAGE_TEMPLATE, hideaway_damage_effect
+
+        return HIDEAWAY_DAMAGE_TEMPLATE, (hideaway_damage_effect(),), None, (HIDEAWAY_DAMAGE_MECHANIC,)
+    if match["condition"].casefold() == "you attacked with three or more creatures this turn":
+        from .public_state_fact_queries import fixed_public_fact_condition
+
+        if fixed_public_fact_condition(match["condition"], source_name=source_name) != hideaway_attack_condition():
+            return None
+        return HIDEAWAY_ATTACK_TEMPLATE, (hideaway_attack_effect(),), None, (HIDEAWAY_ATTACK_MECHANIC,)
     condition = public_creature_power_threshold(match["condition"])
     if (condition is None or condition.amount != HIDEAWAY_REQUIRED_POWER or condition.aggregate.reduction != "sum"):
         return None

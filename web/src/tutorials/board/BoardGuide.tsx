@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import type {ProjectedView} from "../../protocol";
 import {Narration} from "../Narration";
 import {LessonSpotlight} from "../gameplay/LessonSpotlight";
-import {complete} from "../TutorialHub";
+import {complete} from "../courseProgress";
 import {order,topics,startPosition,preparePosition,remember,kenrith,puzzles,type Topic} from "./positions";
 import {scene,type Chapter} from "./useChapter";
 import lines from "./script.json";

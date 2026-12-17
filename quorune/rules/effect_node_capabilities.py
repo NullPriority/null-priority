@@ -337,6 +337,10 @@ def effect_node_capabilities(
     mechanics: set[str],
 ) -> set[str]:
     from .reanimation_counter_allocation import node_capabilities as counter_allocation_capabilities
+    from .combat_departure import node_capabilities as combat_departure_capabilities
+
+    if any("combat_departure_v1" in effect for effect in effects):
+        return set(combat_departure_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
 
     from .creature_control_draw_wipe import node_capabilities as creature_draw_wipe_capabilities
 

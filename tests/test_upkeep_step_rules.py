@@ -152,7 +152,7 @@ class UpkeepStepRuleTests(unittest.TestCase):
             self.assertTrue(result.ok, result.summary)
 
         self.assertEqual(
-            ("beginning", "draw"),
+            ("precombat_main", "main"),
             (engine.state.phase, engine.state.step),
         )
         with tempfile.TemporaryDirectory() as temporary:

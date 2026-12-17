@@ -54,6 +54,13 @@ def committed_sacrifice_life_amount(host, intent, object_id: str, amount) -> int
     result = intent.result
     # Destination replacement can send the creature elsewhere and still complete the sacrifice.
     committed = current is None or current.logical_object_id != result.incarnation
+    if result.create_soldiers:
+        from ..linked_exile_return_model import conditional_exile_soldier_token
+
+        if not committed or amount <= 0:
+            return CommittedQuantityFollowup(())
+        token = {**conditional_exile_soldier_token(), "controller": result.player, "quantity": amount}
+        return CommittedQuantityFollowup((FrozenMap(token),))
     if result.create_treasure:
         if not committed or amount <= 0:
             return CommittedQuantityFollowup(())

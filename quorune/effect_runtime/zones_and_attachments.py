@@ -84,7 +84,8 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
             from .mixed_owner_library import apply as apply_mixed_owner_library
 
             return apply_mixed_owner_library(host, effect, actor=actor, operation=op, reason=reason)
-    if op == "exile" and {PAIR, PAIR_FIELD, NONLAND_PAIR}.intersection(effect):
+    from ..rules.imprint_tokens import FIELD as TOKEN_PAIR
+    if op == "exile" and {PAIR, PAIR_FIELD, NONLAND_PAIR, TOKEN_PAIR}.intersection(effect):
         from .linked_hand_mana import apply_linked_hand_imprint
 
         return apply_linked_hand_imprint(host, effect, actor=actor, reason=reason)
@@ -187,6 +188,10 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
         if isinstance(followup, HandEntrySubtypeLife):
             return committed_hand_entry_life(host, moved, previous_zone_counter=previous_zone_counter,
                 actor=actor, source=source, followup=followup)
+        from ..rules.combat_departure import commit_hand
+
+        if commit_hand(host, moved, previous_zone_counter, actor, source, followup):
+            return moved
         commit_battlefield_entry_followup(host, moved, previous_zone_counter=previous_zone_counter,
             actor=actor, source=source, followup=followup)
     return moved
@@ -450,10 +455,13 @@ def _apply_attach_instruction(host, effect, *, actor, operation, reason):
 
         return apply_attachment_set(host, effect, actor=actor, reason=reason)
 
-    if MANIFEST_ATTACHMENT_RESULT in effect:
+    from ..manifest import MANIFEST_AURA_RESULT, commit_manifest_aura
+    if MANIFEST_ATTACHMENT_RESULT in effect or MANIFEST_AURA_RESULT in effect:
         from ..rules.manifest_shapes import manifested_attachment_is_current
 
         try:
+            if MANIFEST_AURA_RESULT in effect and "target" not in effect:
+                return commit_manifest_aura(host.state.cards, effect)
             if not manifested_attachment_is_current(host.state.cards, effect):
                 return None
         except ValueError as exc:
@@ -464,6 +472,11 @@ def _apply_attach_instruction(host, effect, *, actor, operation, reason):
         except ValueError as exc:
             raise GameRuleError(str(exc)) from exc
         if attachment is None or recipient is None:
+            return None
+        if isinstance(attachment, tuple):
+            for ref in attachment:
+                _apply_attach(host, {**effect, "source": ref, "target": recipient},
+                              actor=actor, operation=operation, reason=reason)
             return None
         effect = {**effect, "source": attachment, "target": recipient}
         if uses_controlled_attachment_pair(effect):
@@ -842,9 +855,16 @@ def _apply_reanimate(
         except (ValueError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc
         subject = effect["target_snapshot"]
+        from ..rules.reanimation_followup import ReturnedCreatureQuality
+        if isinstance(followup, ReturnedCreatureQuality) and effect["controller"] != actor:
+            raise GameRuleError("A returned creature must be controlled by the resolving player")
         if isinstance(followup, ReanimationFinalityHaste):
             return apply_saga_finality_haste(host, effect, actor=actor, source=source, followup=followup, reason=reason)
         if current_linked_subject(host, subject, zone="graveyard") is None:
+            if isinstance(followup, ReturnedCreatureQuality):
+                from ..rules.committed_quantity_followups import CommittedQuantityFollowup
+
+                return CommittedQuantityFollowup(())
             return None
         effect = {key: value for key, value in effect.items() if key not in {"schema_version", "followup", "target_snapshot"}}
     allowed = {
@@ -923,8 +943,10 @@ def _apply_reanimate(
     if followup is not None:
         from ..rules.reanimation_followup import commit_battlefield_entry_followup
 
-        commit_battlefield_entry_followup(host, entered, previous_zone_counter=subject["zone_change_counter"],
+        result = commit_battlefield_entry_followup(host, entered, previous_zone_counter=subject["zone_change_counter"],
             actor=actor, source=source, followup=followup)
+        if result is not None:
+            return result
     return entered
 
 
@@ -939,6 +961,9 @@ def _apply_exile_all(
 ) -> Any:
     from ..rules.airbend import apply_airbend_creature_set, uses_airbend_creature_set
 
+    if "paid_power_max" in effect or "paid_mana_below" in effect:
+        from ..rules.paid_revealed_creature_results import apply_paid_exile
+        return apply_paid_exile(host, effect, actor, reason)
     if uses_airbend_creature_set(effect):
         return apply_airbend_creature_set(host, effect, actor=actor, reason=reason)
     specification = dict(effect.get("filter") or {})
@@ -1142,6 +1167,17 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
         from .counter_snapshot_protection import apply_counter_snapshot_protection
 
         return apply_counter_snapshot_protection(host, effect, actor=actor, reason=reason)
+    from ..rules.other_attacker_power import DIRECT, FIELD as BONUS_FIELD, resolve as resolve_bonus
+
+    if BONUS_FIELD in effect or DIRECT in effect:
+        try:
+            power, affected = resolve_bonus(host, effect, actor)
+        except (TypeError, ValueError, KeyError, ContinuousEffectStateError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        if not power or not affected:
+            return []
+        return _commit_temporary_stat_set(host, effect, affected, actor=actor,
+                                          power_delta=power, toughness_delta=power)
     if ATTACK_FOOD_STATS_VERSION_FIELD in effect:
         return _apply_attack_food_stats(host, effect, actor=actor, reason=reason)
     if TARGET_PLAYER_STAT_UNTAP_VERSION in effect:

@@ -3,13 +3,13 @@ from __future__ import annotations
 from ..rules.entrant_x_reflexive import ENTRANT_X_PAYMENT_VERSION
 
 from dataclasses import dataclass, replace
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from ..compiler.optional_payment_templates import (
     OPTIONAL_MANA_PAYMENT_OPERATION,
 )
 from ..echo import DISCARD_ECHO_VERSION, validate_discard_echo_effect
-from ..replacement.immutable import FrozenMap, freeze_value
+from ..replacement.immutable import FrozenMap
 from ..rules.entry_player_counter_payment import ENTRY_PLAYER_COUNTER_PAYMENT_FIELD
 from ..rules.stack_controller_payment_cost import (
     COUNTER_PAYMENT_FOLLOWUP_FIELD, STACK_CONTROLLER_DESTINATION_PAYMENT_VERSION,
@@ -30,6 +30,7 @@ from ..trigger_participation import (
     WardSpec,
 )
 from ..zone_trigger_events import COUNTER_DESTINATION_FIELD, ZoneTransitionKind
+from .paid_effects import validated_paid_effects as _validated_paid_effects
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
     AutoContinue,
@@ -184,48 +185,6 @@ def _declined_counter_payment(
         countered_by=effect["_countering_controller"] if version == 2 else actor,
         source_controller=source_controller,
     ),))
-
-
-def _validated_paid_effects(
-    effect: Mapping[str, Any],
-    *,
-    actor: str,
-    query: SemanticChoiceQuery,
-) -> tuple[str, tuple[FrozenMap, ...]]:
-    player = effect.get("player")
-    if (
-        type(player) is not str
-        or player != actor
-        or player not in query.active_seats
-    ):
-        raise SemanticChoiceError(
-            "Optional effect payment must be issued to its active controller"
-        )
-    values = effect.get("effects")
-    if (
-        not isinstance(values, Sequence)
-        or isinstance(values, (str, bytes))
-        or len(values) != 1
-        or not isinstance(values[0], Mapping)
-    ):
-        raise SemanticChoiceError(
-            "Optional effect payment requires one represented instruction"
-        )
-    nested = values[0]
-    if nested.get("op") in {
-        "offer_optional_effect",
-        OPTIONAL_MANA_PAYMENT_OPERATION,
-    }:
-        raise SemanticChoiceError("Optional effect payments cannot nest")
-    from .optional_effect import _represented_effect
-
-    _represented_effect(nested, actor=player, query=query)
-    frozen = freeze_value(nested)
-    if not isinstance(frozen, FrozenMap):
-        raise SemanticChoiceError(
-            "Optional effect payment continuation is malformed"
-        )
-    return player, (frozen,)
 
 
 def _validate_optional_effect_payment(
@@ -1307,6 +1266,12 @@ class FixedEffectOptionalPaymentHandler(OptionalPaymentHandler):
         if effect.get('schema_version') == SPELL_CASTER_SACRIFICE_PAYMENT_VERSION:
             from .spell_caster_sacrifice_payment import prepare_spell_caster_sacrifice_payment
             return prepare_spell_caster_sacrifice_payment(effect, context)
+        if 'shared_type_return' in effect:
+            from .shared_type_return import prepare_shared_return
+            return prepare_shared_return(effect, context)
+        if effect.get("action") == "attacker_discard_draw":
+            from ..rules.attack_discard import prepare
+            return prepare(effect, context)
         if effect.get('schema_version')==13:
             from .optional_sacrifice_stats import prepare_optional_sacrifice_stat_result
             return prepare_optional_sacrifice_stat_result(effect,context)
@@ -1336,6 +1301,9 @@ class FixedEffectOptionalPaymentHandler(OptionalPaymentHandler):
         if effect.get('schema_version')==5:
             from .commander_learn import prepare_commander_learn
             return prepare_commander_learn(effect,context)
+        if effect.get("schema_version") == 61:
+            from .energy_entry import prepare
+            return prepare(effect, context)
         if effect.get('schema_version') in {4, ENTRANT_X_PAYMENT_VERSION}:
             from .reflexive_payment import prepare_reflexive_payment
             return prepare_reflexive_payment(effect,context)
@@ -1372,6 +1340,12 @@ class FixedEffectOptionalPaymentHandler(OptionalPaymentHandler):
         if continuation.effect.get('schema_version') == SPELL_CASTER_SACRIFICE_PAYMENT_VERSION:
             from .spell_caster_sacrifice_payment import complete_spell_caster_sacrifice_payment
             return complete_spell_caster_sacrifice_payment(continuation, response, query)
+        if 'shared_type_return' in continuation.effect:
+            from .shared_type_return import complete_shared_return
+            return complete_shared_return(continuation, response, query)
+        if continuation.effect.get("action") == "attacker_discard_draw":
+            from ..rules.attack_discard import complete
+            return complete(continuation, response, query)
         if continuation.effect.get('schema_version')==13:
             from .optional_sacrifice_stats import complete_optional_sacrifice_stat_result
             return complete_optional_sacrifice_stat_result(continuation,response,query)
@@ -1398,6 +1372,9 @@ class FixedEffectOptionalPaymentHandler(OptionalPaymentHandler):
         if continuation.effect.get('schema_version')==5:
             from .commander_learn import complete_commander_learn
             return complete_commander_learn(continuation,response,query)
+        if continuation.effect.get("schema_version") == 61:
+            from .energy_entry import complete
+            return complete(continuation, response, query)
         if continuation.effect.get('schema_version') in {4, ENTRANT_X_PAYMENT_VERSION}:
             from .reflexive_payment import complete_reflexive_payment
             return complete_reflexive_payment(continuation,response,query)
@@ -1436,6 +1413,7 @@ PAYMENT_CHOICE_HANDLERS = (
             "recover", "_recover_identity",
             "_fractional_life_quote",
             "stat", "result",
+            "shared_type_return", "_return_identity",
             "action", "rules_scope",
             "payment",
             "source_stack",
@@ -1444,6 +1422,7 @@ PAYMENT_CHOICE_HANDLERS = (
             "alternative_mana_price", "upkeep_age", "color_counts",
             "upkeep_effect_cost", "effect_cost_age", "effect_cost_recipients",
             "upkeep_graveyard_library_cost", "graveyard_cost_state",
+            "energy_result", "_energy_enabled",
             "reflexive_program",
             ENTRY_PLAYER_COUNTER_PAYMENT_FIELD,
             OPPONENT_EVENT_MANA_PAYMENT_FIELD, "beneficiary",

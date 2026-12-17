@@ -11,6 +11,7 @@ from ..target_forms import SharedPermanentTypeScope
 
 CONTROLLED_RETURN_FIELD = "controlled_return"
 CONTROLLED_RETURN_CAPABILITY = "choice.controller.bounded_return_owner_hand"
+OWNED_RETURN_DRAW = "choice.owner.optional_nonland_return_draw"
 CONTROLLED_RETURN_MECHANIC = "bounded-controlled-return"
 SHARED_ENTRY_RETURN_CAPABILITY = "resolution.event_object.shared_permanent_type_return"
 _RETURN_FIELDS = {"op", CONTROLLED_RETURN_FIELD}
@@ -29,6 +30,12 @@ class ControlledReturn:
                 or (self.minimum, self.maximum) not in {(0, 1), (0, 2), (0, 3), (1, 1)}):
             raise ValueError("Controlled return needs one fixed or bounded optional count")
         query = self.predicate
+        if type(self.schema_version) is int and self.schema_version == 3:
+            if (not isinstance(query, ObjectQuerySpec) or not query.owner
+                    or (self.minimum, self.maximum) != (0, 1)
+                    or query != _owned_nonland(query.owner)):
+                raise ValueError("Owned return requires one optional nonland permanent")
+            return
         if not isinstance(query, ObjectQuerySpec) or not query.controller:
             raise ValueError("Controlled return needs an authenticated controller predicate")
         if type(self.schema_version) is not int or self.schema_version not in (1, 2):
@@ -93,13 +100,21 @@ class ControlledReturn:
             raise ValueError("Controlled return effect has an invalid shape")
         value = thaw_value(effect[CONTROLLED_RETURN_FIELD])
         if (not isinstance(value, Mapping) or set(value) != {"schema_version", "predicate", "minimum", "maximum"}
-                or type(value["schema_version"]) is not int or value["schema_version"] not in (1, 2)):
+                or type(value["schema_version"]) is not int or value["schema_version"] not in (1, 2, 3)):
             raise ValueError("Controlled return has an invalid versioned instruction")
         scope = cls(ObjectQuerySpec.from_dict(value["predicate"]), value["minimum"], value["maximum"],
                     schema_version=value["schema_version"])
-        if scope.predicate.controller != actor:
+        if (scope.predicate.owner if scope.schema_version == 3 else scope.predicate.controller) != actor:
             raise ValueError("Controlled return must use the resolving controller")
         return scope
+
+
+def _owned_nonland(actor):
+    return ObjectQuerySpec(zones=("battlefield",), owner=actor, known_to_actor=True, excluded_types=("land",))
+
+
+def owned_return_draw(actor="$controller"):
+    return ControlledReturn(_owned_nonland(actor), 0, 1, schema_version=3)
 
 
 def shared_entry_return_condition():
@@ -122,6 +137,8 @@ def controlled_return_node_capabilities(*, effects, target_schema, mechanic_ids)
         scope = ControlledReturn.from_effect(effects[0], actor="$controller")
     except (TypeError, ValueError, KeyError):
         return ()
+    if scope.schema_version == 3:
+        return (OWNED_RETURN_DRAW, "permanent.return.owner_hand", "zone.draw.library_to_hand")
     return ((CONTROLLED_RETURN_CAPABILITY, SHARED_ENTRY_RETURN_CAPABILITY)
             if scope.schema_version == 2 else (CONTROLLED_RETURN_CAPABILITY,))
 
@@ -133,6 +150,12 @@ def controlled_return_runtime_dependencies(program):
     for effect in nested_effects(program.effects):
         if CONTROLLED_RETURN_FIELD in effect:
             scope = ControlledReturn.from_effect(effect, actor="$controller")
+            if scope.schema_version == 3:
+                from .believe_doubt import dependencies
+
+                if not dependencies(program):
+                    raise ValueError("Owned return draw requires its original trigger")
+                return (OWNED_RETURN_DRAW, "permanent.return.owner_hand", "zone.draw.library_to_hand")
             if scope.schema_version == 2:
                 if ((program.event, program.active_zone) != ("permanent.enter", "battlefield")
                         or program.target_schema is not None or len(program.effects) != 1

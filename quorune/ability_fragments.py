@@ -73,6 +73,7 @@ from .enlist_model import EnlistSpec
 from .exert_model import ExertAttackSpec
 from .mutate_model import MutateSpec
 from .as_unblocked import AsUnblockedAssignmentPermission
+from .departure_grant import ExileOnDeparture
 from .toughness_assignment_model import ToughnessAssignmentSpec
 from .umbra_armor_model import UmbraArmorSpec
 from .creature_subtypes import canonical_creature_subtype
@@ -436,6 +437,7 @@ StaticAbilityFragment: TypeAlias = (
     | ExertAttackSpec
     | MutateSpec
     | AsUnblockedAssignmentPermission
+    | ExileOnDeparture
     | ToughnessAssignmentSpec
     | AttachedGoadSpec
     | UmbraArmorSpec
@@ -539,6 +541,7 @@ _FRAGMENT_WIRE_LAYOUT = (
     (ExertAttackSpec, 'exert_as_attacks', partial(_read_fragment_mapping, ExertAttackSpec)),
     (MutateSpec, 'mutate'),
     (AsUnblockedAssignmentPermission, 'as_unblocked_assignment'),
+    (ExileOnDeparture, 'exile_on_departure'),
     (ToughnessAssignmentSpec, 'toughness_assignment_rule'),
     (AttachedGoadSpec, 'attached_goad', partial(_read_fragment_model, AttachedGoadSpec, (ValueError,))),
     (UmbraArmorSpec, 'umbra_armor'),

@@ -448,6 +448,16 @@ def linked_ability_exile_runtime_dependencies(program):
 
     if required := linked_loyalty_exile_runtime_dependencies(program):
         return required
+    if any(effect.get("binding_id") == "blink:opponent-monarch"
+           or (isinstance(effect.get("spec"), Mapping) and effect["spec"].get("timing") == "opponent_monarch")
+           for effect in nested_effects((program.effects, program.handlers))):
+        required = linked_exile_return_node_capabilities(
+            effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+        )
+        if (not required or program.event != "permanent.enter.self" or program.active_zone != "battlefield"
+                or program.event_condition is not None or program.cost_schema is not None or program.handlers):
+            raise ValueError("Monarch exile requires the complete self-entry trigger")
+        return required
     if any(_conditional_cast_instruction(effect) for effect in nested_effects((program.effects, program.handlers))):
         required = linked_exile_return_node_capabilities(
             effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
@@ -865,7 +875,10 @@ def linked_exile_return_node_capabilities(*, effects: Sequence[Mapping[str, Any]
         if is_selected_conditional_exile(effects[0]):
             return _selected_conditional_exile_capabilities(effects, target_schema, mechanic_ids)
         return linked_ability_exile_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
-    mechanics = set(mechanic_ids)
+    return _linked_exile_pair_capabilities(effects, target_schema, set(mechanic_ids))
+
+
+def _linked_exile_pair_capabilities(effects, target_schema, mechanics):
     if LINKED_EXILE_RETURN_MECHANIC not in mechanics or len(effects) != 2:
         return ()
     first, second = effects
@@ -877,6 +890,17 @@ def linked_exile_return_node_capabilities(*, effects: Sequence[Mapping[str, Any]
         return ()
     try:
         spec = LinkedExileReturnSpec.from_dict(first["spec"])
+        if spec.timing == "opponent_monarch":
+            from ..compiler.monarch_exile import monarch_exile_pair
+
+            _, pair, schema, expected = monarch_exile_pair()
+            if schema.get("count") != 1:
+                return ()
+            if (tuple(thaw_value(e) for e in effects) != pair or thaw_value(target_schema) != schema
+                    or type(target_schema.get("count")) is not int or not set(expected) <= mechanics):
+                return ()
+            return (LINKED_EXILE_RETURN_CAPABILITY, "variant.monarch.designate",
+                    "target.revalidate_resolution", "zone.change.destination_replacement")
         if uses_owner_next_end_step_return(first):
             from ..linked_exile_return_model import OWNER_NEXT_END_STEP_CAPABILITY
 

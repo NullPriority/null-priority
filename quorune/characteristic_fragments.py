@@ -628,6 +628,8 @@ class CharacteristicQuantitySpec:
                 "Characteristic quantities have a closed schema"
             )
         version = value.get("schema_version")
+        if type(version) is not int:
+            raise CharacteristicFragmentError("Characteristic quantity schema version must be an integer")
         if version == 11 and set(value) != extended:
             raise CharacteristicFragmentError("Defining life totals have a closed version-eleven schema")
         if version == 12 and set(value) != extended:
@@ -1266,9 +1268,7 @@ def characteristic_quantity_capabilities(value: Any) -> tuple[str, ...]:
 
             CharacteristicQuantitySpec.from_dict(value)
             own = (*own, ENTRY_DESIGNATION_CAPABILITY, CHOSEN_COLOR_DEFINITION_CAPABILITY)
-        if value.get("scope") == "controller_transformed_permanents" and {
-            "query", "counter_name", "exclude_source",
-        } <= set(value):
+        if value.get("scope") == CharacteristicQuantityScope.CONTROLLER_TRANSFORMED_PERMANENTS.value:
             CharacteristicQuantitySpec.from_dict(value)
             own = (*own, "quantity_expression.controlled_transformed_permanents")
         if value.get("scope") == "attacking_defender_zone" and {

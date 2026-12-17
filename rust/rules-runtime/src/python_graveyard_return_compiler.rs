@@ -422,6 +422,20 @@ impl GraveyardReturnChoiceCompiler {
         }
         if normalized
             == concat!(
+                "return target card from your graveyard to your hand, then choose an opponent. ",
+                "that player returns a card from their graveyard to their hand."
+            )
+        {
+            return Ok(Some(call(
+                py,
+                "quorune.rules.opponent_graveyard_return",
+                "compiled_return_sequence",
+                (),
+                None,
+            )?));
+        }
+        if normalized
+            == concat!(
                 "choose a creature card in an opponent's graveyard, then that player chooses a creature card in your graveyard. ",
                 "you may return those cards to the battlefield under their owners' control."
             )
@@ -483,6 +497,26 @@ impl GraveyardReturnChoiceCompiler {
         }
         let returned = if let Some(result) = read_single(py, &returned)? {
             result
+        } else if let Some(branch) = full(
+            py,
+            concat!(
+                r"return a land card or (?P<kind>[^,.()]+) card from your graveyard to your hand\. ",
+                r"If you can['’]t, draw a card\.",
+                r"(?: \(To mill a card, put the top card of your library into your graveyard\.\))?"
+            ),
+            &returned,
+        )? {
+            let Some(kind) = subtype(&branch.get_item("kind")?)? else {
+                return Ok(None);
+            };
+            let params = fields!(py, "schema_version" => attr(py, RULES, "LAND_OR_SUBTYPE_DRAW_VERSION")?,
+                                 "alternate_subtype" => kind);
+            selection(
+                py,
+                "own-graveyard-land-or-subtype-else-draw-v12",
+                type_terms(py, &["land"])?,
+                Some(&params),
+            )?
         } else if returned
             .eq_ignore_ascii_case("Return a creature card from your graveyard to the battlefield.")
         {

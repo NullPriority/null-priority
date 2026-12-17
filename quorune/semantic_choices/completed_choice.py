@@ -99,7 +99,7 @@ def _intent_data(intent):
     if isinstance(intent, typed.PlaceCountersIntent) and intent.effect_generated:
         values.pop("effect_generated")
     if isinstance(intent, typed.QueueReflexiveTriggerIntent):
-        for name in ("paid_creature", "paid_mana"):
+        for name in ("paid_creature", "paid_mana", "paid_energy"):
             if values[name] is None:
                 values.pop(name)
     if isinstance(intent, typed.MoveObjectsSimultaneouslyIntent):
@@ -111,6 +111,8 @@ def _intent_data(intent):
         values.pop("assist_payment")
     if isinstance(intent, typed.ReturnPermanentToOwnerHandIntent) and not intent.draw_if_previously_controlled:
         values.pop("draw_if_previously_controlled")
+    if isinstance(intent, typed.ReturnPermanentToOwnerHandIntent) and not intent.offer_plains_search:
+        values.pop("offer_plains_search")
     if isinstance(intent, typed.ReturnGraveyardCardToOwnerHandIntent) and intent.scope is GraveyardReturnScope.OWN:
         values.pop("scope")
     return _data(values)
@@ -178,7 +180,7 @@ def decode_remaining_completion(value):
         if cls is typed.PlaceCountersIntent and "effect_generated" not in values:
             expected_fields.remove("effect_generated")
         if cls is typed.QueueReflexiveTriggerIntent:
-            expected_fields -= {"paid_creature", "paid_mana"} - values.keys()
+            expected_fields -= {"paid_creature", "paid_mana", "paid_energy"} - values.keys()
         if issubclass(cls, typed.MoveObjectsSimultaneouslyIntent):
             from ..semantic_runtime.zone_move_intent import MultiownerFrontFaceGraveyardReturnIntent
             from ..public_zone_moves import PublicBattlefieldController
@@ -195,6 +197,8 @@ def decode_remaining_completion(value):
                 values = {**values, "battlefield_controller": PublicBattlefieldController.ACTOR}
         if cls is typed.ReturnPermanentToOwnerHandIntent and "draw_if_previously_controlled" not in values:
             expected_fields.remove("draw_if_previously_controlled")
+        if cls is typed.ReturnPermanentToOwnerHandIntent and "offer_plains_search" not in values:
+            expected_fields.remove("offer_plains_search")
         if cls is typed.ReturnGraveyardCardToOwnerHandIntent and "scope" not in values:
             expected_fields.remove("scope")
         if set(values) != expected_fields:

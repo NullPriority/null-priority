@@ -140,6 +140,11 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         store.select_revision(deck, store.create_revision(deck, "Installed art", [current, other]))
         # The selected asset retains its provenance even after its original draft is removed.
         store.remove(deck, current)
+        self.assertNotIn("printing_recipes", store.read(deck))
+        index = store.read(deck, include_recipes=True)["printing_recipes"]
+        self.assertEqual(recipe, index["briefs"][index["keys"]["commander/0"]])
+        self.assertEqual(index["keys"][ready], index["keys"]["commander/0"])
+        self.assertEqual("Other recipe", index["briefs"][index["keys"]["different/0"]])
         faces = [("commander", 0), ("different", 0), ("new-draft", 0), ("different-printing", 0), ("pinned", 0)]
         reference = {"set_code": "m20", "collector_number": "280"}
         printing = CardPrinting.from_dict(reference)
@@ -161,6 +166,11 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual(printing, library.source_printing(resumed, "different", 0))
         library.release(resumed, second_lease)
         generate("commander", "A newer draft with a different recipe", _RETAINED)
+        generate("new-draft", "Second experiment", _GENERATED)
+        plan = library.preview(deck, [("commander", 0), ("new-draft", 0)], recipe, {}, set())
+        self.assertEqual(["skipped", "ready"], [face["state"] for face in plan["faces"]])
+        store.begin_generation(deck, "busy", 0, "", art_direction=recipe, presentation=presentation)
+        self.assertEqual("skipped", library.preview(deck, [("busy", 0)], recipe, {}, set())["faces"][0]["state"])
         run, needed = library.queue(deck, "all", [("commander", 0)], selected_recipe=recipe,
                                   source_printings={("commander", 0): printing})
         self.assertIsNotNone(needed)
@@ -280,6 +290,21 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         run = client.get(route, headers=auth).json()["run"]
         self.assertEqual({"ready": 3}, run["counts"])
         self.assertFalse(run["active"])
+        subset = {"deck_revision": key.digest, "scope": "all", "selected_recipe": "Blue geometric test fixture",
+                  "faces": [{"oracle": catalog.lookup("Sol Ring", fuzzy=False).oracle_id, "face": 0}]}
+        preview = client.post(route, headers=auth, json={**subset, "preview_only": True})
+        self.assertEqual(200, preview.status_code, preview.text)
+        planned, = preview.json()["faces"]
+        original = next(row for row in run["faces"] if row["oracle"] == planned["oracle"])
+        self.assertEqual({**subset["faces"][0], "state": "ready", "candidate": original["candidate"]}, planned)
+        self.assertEqual(run, client.get(route, headers=auth).json()["run"])
+        self.assertEqual(3, provider.edit_full_card.call_count)
+        for bad in ([], subset["faces"] * 2, [{"oracle": "0" * 32, "face": 0}]):
+            self.assertIn(client.post(route, headers=auth, json={**subset, "faces": bad}).status_code, (409, 422))
+        queued = client.post(route, headers=auth, json=subset)
+        self.assertEqual(202, queued.status_code, queued.text)
+        self.assertEqual({"ready": 1}, queued.json()["run"]["counts"])
+        self.assertEqual(3, provider.edit_full_card.call_count)
 
         # New scenes start with each original printing. An explicitly chosen printing takes priority.
         app.state.images.get.reset_mock()
@@ -383,9 +408,9 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual(brief, library.read(another)["recipes"][0]["brief"])
         self.assertEqual([], library.read(another)["assignments"])
         self.assertEqual({"ingredients": [], "recipes": [], "assignments": []}, library.read(foreign))
-        self.assertTrue(recipe_matches("creatures", "Legendary Creature — Human Soldier"))
-        self.assertFalse(recipe_matches("creatures", "Basic Land — Island"))
-        self.assertTrue(recipe_matches("lands", "Basic Land — Island"))
+        self.assertTrue(recipe_matches("creatures", "Legendary Creature â€” Human Soldier"))
+        self.assertFalse(recipe_matches("creatures", "Basic Land â€” Island"))
+        self.assertTrue(recipe_matches("lands", "Basic Land â€” Island"))
         owners = [("card-a", 0), ("card-b", 0)]
         run, lease = library.queue(source, "creatures", owners)
         self.assertEqual((brief, "card-a", 0), library.next_face(source, run, lease))
@@ -495,7 +520,11 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         provider.generate_full_card.assert_called_once()
         provider.edit_full_card.assert_called_once()
         self.assertIn("wrong canvas", provider.edit_full_card.call_args.kwargs["prompt"])
-        self.assertEqual(raw, provider.edit_full_card.call_args.kwargs["image"])
+        self.assertIn("1008 pixels wide by 1408 pixels high", provider.generate_full_card.call_args.kwargs["prompt"])
+        with Image.open(io.BytesIO(provider.edit_full_card.call_args.kwargs["image"])) as guide:
+            self.assertEqual((1008, 1408), guide.size)
+            self.assertEqual((128, 128, 128), guide.getpixel((0, 704)))
+            self.assertEqual((48, 67, 55), guide.getpixel((504, 704)))
         duplicate = client.post(base + "/candidates/generate", json=body, headers=auth)
         self.assertEqual(202, duplicate.status_code, duplicate.text)
         self.assertEqual("ready", duplicate.json()["status"])
@@ -578,6 +607,57 @@ class DeckArtworkCancellationTests(unittest.TestCase):
             self.assertNotIn("identify the character and composition", prompt)
             self.assertNotIn("Creative distance:", prompt)
 
+            # Change only distance, keeping the selected printing and recipe fixed.
+            for distance, expected in (
+                ("new-scene", "literal subject clearly visible"),
+                ("recompose", "same recognizable subject in the same setting"),
+                ("restyle", "Keep the same viewpoint"),
+            ):
+                with self.subTest(distance=distance):
+                    before = provider.edit_full_card.call_count
+                    response = client.post(route + "/candidates/generate", headers=auth, json={
+                        "deck_revision": key.digest, "oracle": oracle, "face": 0, "kind": "full_card",
+                        "source_printing": base,
+                        "art_direction": "Template recipe:\nIllustration: Refracted light.\nCreative distance: " + distance,
+                    })
+                    self.assertEqual(202, response.status_code, response.text)
+                    self.assertEqual(before + 1, provider.edit_full_card.call_count)
+                    render = provider.edit_full_card.call_args.kwargs
+                    self.assertEqual(pinned, render["image"])
+                    self.assertIn(expected, render["prompt"])
+                    self.assertNotIn("new visual metaphor", render["prompt"])
+                    self.assertIn("Title: Forest", render["prompt"])
+
+            provider.edit_template_card = Mock(return_value=_GENERATED)
+            response = client.post(route + "/candidates/generate", headers=auth, json={
+                "deck_revision": key.digest, "oracle": oracle, "face": 0, "kind": "full_card",
+                "source_printing": base,
+                "art_direction": ("Template recipe:\nFrame [paper-cut]: Paper.\nRules panel [ivory]: Ivory.\n"
+                                  "Lettering [blackletter-initial]: Roman.\nCreative distance: new-scene"),
+            })
+            self.assertEqual(202, response.status_code, response.text)
+            provider.edit_template_card.assert_called_once()
+            render = provider.edit_template_card.call_args.kwargs
+            self.assertEqual(pinned, render["image"])
+            self.assertNotEqual(pinned, render["style"])
+            self.assertIn("matching warm ivory", render["prompt"])
+            self.assertIn("Image 2 is the fixed frame", render["prompt"])
+            self.assertIn("literal subject", render["prompt"])
+
+    def test_saved_distance_and_illustration_reference_agree(self):
+        from server.artwork_studio_direction import ArtworkDirection
+        from server.openai_artwork_provider import illustration_reference_prompt
+
+        for label in ("Restyle", "Recompose", "New scene", "Interpretive"):
+            brief = "Ink\n\nTemplate recipe:\nCreative distance: " + label
+            direction = ArtworkDirection.from_brief(brief)
+            self.assertEqual(label.lower().replace(" ", "-"), direction.creative_distance)
+            prompt = illustration_reference_prompt(theme=brief, subject="Forest", reference="", notes="")
+            self.assertIn(direction.composition_guidance, prompt)
+            self.assertNotIn("new original composition", prompt)
+            self.assertNotIn("Creative distance:", prompt)
+        self.assertEqual("", ArtworkDirection.from_brief("Template recipe:\nPalette: Blue").composition_guidance)
+
     def test_correct_existing_artwork_passes_pinned_pixels_and_original_recipe(self):
         from hashlib import sha256
 
@@ -649,9 +729,13 @@ class DeckArtworkCancellationTests(unittest.TestCase):
                            ("finished-run", request["oracle"], 0, drafts[0], "ready"))
             stale = client.post(discard_path, headers=auth, json={"deck_revision": "0" * 64})
             self.assertEqual(409, stale.status_code, stale.text)
+            scoped = client.post(discard_path, headers=auth, json={"deck_revision": key.digest, "candidates": drafts[:1]})
+            self.assertEqual({"discarded": drafts[:1]}, scoped.json())
+            for draft in drafts[1:]:
+                self.assertEqual(200, client.get(route + f"/candidates/{draft}/image", headers=auth).status_code)
             discarded = client.post(discard_path, headers=auth, json={"deck_revision": key.digest})
             self.assertEqual(200, discarded.status_code, discarded.text)
-            self.assertCountEqual(drafts, discarded.json()["discarded"])
+            self.assertCountEqual(drafts[1:], discarded.json()["discarded"])
             for draft in drafts:
                 self.assertEqual(404, client.get(route + f"/candidates/{draft}/image", headers=auth).status_code)
             repeated = client.post(discard_path, headers=auth, json={"deck_revision": key.digest})

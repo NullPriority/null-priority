@@ -30,7 +30,8 @@ class SourceChosenTriggeredManaTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "source-chosen-mana.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/source-chosen-tap-mana-cards.json"], path)
+        build_fixture_database([ROOT / "tests/fixtures/source-chosen-tap-mana-cards.json",
+                                ROOT / "tests/fixtures/precons-finish-cards.json"], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         commander = "Isamaru, Hound of Konda"
@@ -134,10 +135,78 @@ class SourceChosenTriggeredManaTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(any(row.code == "mana.triggered" for row in game.state.events))
         self.replay(game, load=True)
 
+    def test_controller_land_chosen_mana(self):
+        game = self.session(76231272)
+        sun = self.add(game.engine, "Caged Sun", zone="hand")
+        furnace = self.add(game.engine, "Great Furnace")
+        island = self.add(game.engine, "Island")
+        other = self.add(game.engine, "Mountain", seat="B")
+        own = self.add(game.engine, "Raging Goblin", ref="own-red")
+        foreign = self.add(game.engine, "Raging Goblin", seat="B", ref="foreign-red")
+        self.start(game, sun, mana={"C": 6})
+        self.cast(game, "A", sun)
+        self.choose_color(game, "R")
+        self.assertEqual(2, game.engine._numeric_stat(own.object_id, "power"))
+        self.assertEqual(1, game.engine._numeric_stat(foreign.object_id, "power"))
+        for land, color in ((island, "U"), (furnace, "R")):
+            command = self.mana_action(game, land, seat="A")
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:A", {**command, "mana_output": {color: 2}}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            self.assertTrue(game.act("pilot:A", {**command, "mana_output": {color: 1}}).ok)
+            self.assertFalse(game.state.stack)
+        self.assertEqual((1, 2), tuple(game.state.players["A"].mana_pool[c] for c in "UR"))
+        self.activate_land(game, other, {"R": 1})
+        self.assertEqual(1, game.state.players["B"].mana_pool["R"])
+        self.assertEqual(2, game.state.players["A"].mana_pool["R"])
+        self.replay(game, load=True)
+
+    def test_land_stack_mana_requires_resolving_ability(self):
+        from quorune.model import StackItem
+        from quorune.triggered_mana import land_ability_origin, queue_resolution_mana
+        game = self.session(76231273)
+        sun = self.add(game.engine, "Caged Sun", zone="hand")
+        land = self.add(game.engine, "Mountain")
+        self.start(game, sun, mana={"C": 6})
+        self.cast(game, "A", sun)
+        self.choose_color(game, "R")
+        host = game.engine
+        source = game.state.cards[land.object_id]
+        item = StackItem("test", "S999", "spell", "B", "Mana", source_object_id=source.object_id,
+                         context={"currently_resolving": True, **land_ability_origin(host, source)})
+        game.state.stack.append(item)
+        with patch("quorune.trigger_processing.enqueue_trigger_batch") as queue:
+            queue_resolution_mana(host, "A", {"R": 3})
+            item.kind = "activated_ability"
+            queue_resolution_mana(host, "B", {"R": 3})
+            queue_resolution_mana(host, "A", {"U": 3})
+            queue.assert_not_called()
+            queue_resolution_mana(host, "A", {"R": 3})
+            queue.assert_called_once()
+            trigger, = queue.call_args.args[1]
+            self.assertEqual(sun.object_id, trigger.source_object_id)
+            self.assertEqual("A", trigger.controller)
+            effect, = trigger.context["dynamic_effects"]
+            self.assertEqual(("R", 1), (effect["color"], effect["amount"]))
+
+    def test_controller_land_chosen_rejects_variants(self):
+        card = self.db.lookup("Caged Sun", fuzzy=False)
+        with patch("quorune.compiler.triggered_mana_nodes._source_chosen_spec", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(
+                card, capability_registry=self.registry, capability_profile=PROFILE,
+            ).status)
+        for old, new in (("a land's", "a permanent's"), ("one or more", "two or more"),
+                         ("additional one", "additional two")):
+            changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
+            self.assertNotEqual("exact", compile_oracle_card(
+                changed, capability_registry=self.registry, capability_profile=PROFILE,
+            ).status)
+
     def test_complete_originals_require_linked_entry_and_independent_mana_authority(self):
         for report, semantics in (
             register_card(self.db, self.registry, "Utopia Sprawl"),
             register_card(self.db, self.registry, "Gauntlet of Power"),
+            register_card(self.db, self.registry, "Caged Sun"),
         ):
             with self.subTest(oracle_id=report["oracle_id"]):
                 self.assertTrue(report["strict_capability_ready"], report["blockers"])

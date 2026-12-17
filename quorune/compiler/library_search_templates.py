@@ -707,6 +707,12 @@ def fixed_library_search_effect_template(
     if bounded is not None:
         return bounded
     from .qualified_library_search_templates import qualified_library_search_template
+    if normalized.casefold() == ("search your library for a forest card and a plains card, "
+                                  "put them onto the battlefield tapped, then shuffle."):
+        return FixedCountedLibrarySearchTemplate(
+            2, True, FrozenMap({"types": ["land"], "subtypes_any": ["forest", "plains"]}),
+            "battlefield", False, enters_tapped=True, paired_land_subtypes=True,
+        )
     qualified = qualified_library_search_template(normalized)
     if qualified is not None:
         return qualified

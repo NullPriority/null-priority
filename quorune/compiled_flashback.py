@@ -41,8 +41,18 @@ def compiled_ordinary_zone_cast_permission(
     permission = host._temporary_play_permission(seat, card)
     if permission is not None and bool(permission.get("allow_spell", True)):
         return True
+    if include_source_grants and card.zone == "exile":
+        from .rules.casting.turn_cast_grants import normal_turn_grant_permission
+        if normal_turn_grant_permission(host, seat, card):
+            return True
     if card.owner != seat:
         return False
+    if card.zone == "exile":
+        from .rules.owner_cast_exile import owner_permission
+
+        if owner_permission(card, seat):
+            return True
+
     from .rules.owned_graveyard_turn_play import owned_graveyard_turn_play_permission
 
     if owned_graveyard_turn_play_permission(host, seat, card):

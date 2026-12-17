@@ -158,11 +158,14 @@ CREATE TABLE IF NOT EXISTS art_publication_tokens (
   FOREIGN KEY (owner, deck, digest) REFERENCES art_profiles(owner, deck, digest) ON DELETE CASCADE
 );
 DROP TRIGGER IF EXISTS clear_public_artwork_when_selection_changes;
-CREATE TRIGGER IF NOT EXISTS clear_public_artwork_when_selection_cleared
-AFTER UPDATE OF selected ON art_profiles
+DROP TRIGGER IF EXISTS clear_public_artwork_when_selection_cleared;
+CREATE TRIGGER IF NOT EXISTS block_implicit_sharing_on_clear
+BEFORE UPDATE OF selected ON art_profiles
 WHEN OLD.selected IS NOT NULL AND NEW.selected IS NULL
 BEGIN
-  DELETE FROM art_publication_tokens WHERE (owner,deck,digest)=(OLD.owner,OLD.deck,OLD.digest);
+    INSERT INTO art_publication_tokens(owner,deck,digest,token)
+    VALUES(OLD.owner,OLD.deck,OLD.digest,'withdrawn')
+    ON CONFLICT(owner,deck,digest) DO UPDATE SET token='withdrawn';
 END;
 CREATE TABLE IF NOT EXISTS art_assets (hash TEXT PRIMARY KEY, png BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS art_theme_direction (
@@ -427,7 +430,6 @@ class ArtworkStore:
     ) -> tuple[dict[tuple[str, int], str], set[tuple[str, int]]]:
         drafts = {}
         changed = set()
-        seen = set()
         for row in db.execute(
             """SELECT c.oracle, c.face, c.id, c.origin, c.theme, c.approved, source.specification FROM art_candidates c
                JOIN art_candidate_presentations p ON p.candidate=c.id AND p.kind='full_card'
@@ -439,18 +441,15 @@ class ArtworkStore:
             deck.key,
         ):
             key = (row["oracle"], row["face"])
-            if key in seen:
-                continue
-            seen.add(key)
-            if row["approved"]:
+            if key in drafts or row["approved"] or row["origin"] not in {"generation", "feedback"}:
                 continue
             printing = source_printings.get(key)
-            if row["theme"] != brief or (printing is not None and (
+            if printing is not None and (
                 not row["specification"] or CardPrinting.from_dict(json.loads(row["specification"])) != printing
-            )):
+            ):
                 changed.add(key)
                 continue
-            if row["origin"] in {"generation", "feedback"}:
+            if row["theme"] == brief:
                 drafts[key] = row["id"]
         return drafts, changed
 
@@ -580,7 +579,25 @@ class ArtworkStore:
             face["image_key"] = sha256(json.dumps(rendered, separators=(",", ":")).encode()).hexdigest()
         return face
 
-    def read(self, deck: ArtworkDeck) -> dict:
+    @staticmethod
+    def _printing_recipes(db: sqlite3.Connection, deck: ArtworkDeck, selected: str | None) -> dict:
+        # Only the owner workspace requests this index. Store the original directions
+        # once even when every printing in the deck uses the same recipe.
+        briefs = {}
+        keys = {}
+        for key, brief in db.execute(
+            """SELECT oracle || '/' || face, brief FROM art_revision_face_recipes WHERE revision=?
+               UNION ALL SELECT oracle || '/' || face || '/' || copy_number, recipe_brief
+                 FROM art_revision_copy_faces WHERE revision=?
+               UNION ALL SELECT id, theme FROM art_candidates
+                 WHERE (owner,deck,digest)=(?,?,?) AND status='ready' AND NOT approved""",
+            (selected, selected, *deck.key),
+        ):
+            if brief:
+                keys[key] = briefs.setdefault(brief, len(briefs))
+        return {"briefs": list(briefs), "keys": keys}
+
+    def read(self, deck: ArtworkDeck, *, include_recipes: bool = False) -> dict:
         with self.connection() as db:
             profile = self._profile(db, deck)
             candidates = []
@@ -669,7 +686,11 @@ class ArtworkStore:
                     **self._workspace_face(row, selected=bool(profile and profile["selected"] == row["revision"])),
                     "copy_number": row["copy_number"],
                 })
+            extra = {}
+            if include_recipes:
+                extra["printing_recipes"] = self._printing_recipes(db, deck, profile["selected"] if profile else None)
         return {
+            **extra,
             "deck_revision": deck.digest, "theme": profile["theme"] if profile else "",
             "reference": profile["reference"] if profile else "",
             "selected_revision": profile["selected"] if profile else None,
@@ -1179,7 +1200,7 @@ class ArtworkStore:
                 raise ArtworkConflict("This candidate belongs to the current themed deck batch.")
             self._remove_candidate(db, candidate, row["asset"])
 
-    def discard_card_drafts(self, deck: ArtworkDeck) -> list[str]:
+    def discard_card_drafts(self, deck: ArtworkDeck, candidates: set[str] | None = None) -> list[str]:
         """Remove finished card-workspace drafts for the saved deck in one transaction."""
         with self.connection(write=True) as db:
             rows = db.execute("""
@@ -1198,6 +1219,8 @@ class ArtworkStore:
                   )
                 ORDER BY c.id
             """, deck.key).fetchall()
+            if candidates is not None:
+                rows = [row for row in rows if row["id"] in candidates]
             for row in rows:
                 db.execute("UPDATE art_recipe_run_faces SET candidate=NULL,state='cancelled' "
                            "WHERE candidate=? AND state='ready'", (row["id"],))
@@ -1482,6 +1505,13 @@ class ArtworkStore:
         revision = uuid4().hex if retained or copies else None
         if revision:
             db.execute("INSERT INTO deck_artwork.art_revisions VALUES(?,?,?,?,?)", (revision, *target.key, selected["name"]))
+            # Carrying a selection must never reverse an explicit withdrawal.
+            db.execute("""
+                INSERT OR IGNORE INTO deck_artwork_opt_out(deck_id)
+                SELECT ? WHERE EXISTS (SELECT 1 FROM deck_artwork_opt_out WHERE deck_id=?)
+                  OR EXISTS (SELECT 1 FROM deck_artwork.art_publication_tokens
+                             WHERE (owner,deck,digest)=(?,?,?) AND token='withdrawn')
+            """, (target.deck_id, source.deck_id, *source.key))
             db.execute("""
                 INSERT INTO deck_artwork.art_revision_frames(revision, specification)
                 SELECT ?, specification FROM deck_artwork.art_revision_frames WHERE revision=?
@@ -1512,7 +1542,8 @@ class ArtworkStore:
             db.executemany("INSERT INTO deck_artwork.art_revision_copy_faces VALUES(?,?,?,?,?,?,?,?,?,?)",
                            [(revision, *tuple(row)[1:]) for row in copies])
             db.execute(
-                "INSERT INTO deck_artwork.art_profiles(owner, deck, digest, selected) VALUES(?,?,?,?)",
+                """INSERT INTO deck_artwork.art_profiles(owner, deck, digest, selected) VALUES(?,?,?,?)
+                   ON CONFLICT(owner, deck, digest) DO UPDATE SET selected=excluded.selected""",
                 (*target.key, revision),
             )
         return {"revision": revision, "carried": len(retained) + len(copies), "off_deck": off_deck, "unverified": unverified}

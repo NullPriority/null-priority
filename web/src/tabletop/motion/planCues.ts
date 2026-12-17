@@ -4,12 +4,18 @@ import type { ProjectedView } from "../../protocol.ts";
 
 export type BoardMotion = { view: ProjectedView; scope: string };
 
+// The server can batch revisions and skip packet numbers. Only bridge
+// those gaps when the decoder verified this delta against the displayed view.
 export function consecutiveMotion(previous: BoardMotion, current: BoardMotion) {
   const { view } = current;
   const before = previous.view;
+  const connected = view.baseViewHash === undefined
+    ? view.packetNumber === before.packetNumber + 1 && view.viewRevision === before.viewRevision + 1
+    : view.baseViewHash === before.viewHash;
   return previous.scope === current.scope && !view.fullSnapshot
     && before.principal === view.principal && before.timeline === view.timeline
-    && view.packetNumber === before.packetNumber + 1 && view.viewRevision === before.viewRevision + 1;
+    && view.packetNumber > before.packetNumber && view.viewRevision > before.viewRevision
+    && connected;
 }
 
 export function recentPublicEvents(previous: BoardMotion, current: BoardMotion) {

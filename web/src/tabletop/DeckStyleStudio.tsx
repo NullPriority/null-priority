@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { arrivalStyles, entries, useArrivalAppearance } from "./arrivalAppearance";
 import { useMeridianDeviceOptions } from "./renderingOptions";
 import { milestones, progress, ranks, readLook, saveLook, type DeckLook } from "./deckAppearance";
@@ -13,7 +13,7 @@ const Figure = lazy(() => import("./scene/FigureStage").then(({ FigureStage }) =
 const Entry = lazy(() => import("./scene/DeckStage"));
 const panels = ["Sleeves", "Character", "Entry effects", "Spells & table"] as const;
 type Panel = typeof panels[number];
-type Props = { guest: string; deck: string; name: string; onSaved?: () => void };
+type Props = { guest: string; deck?: string; embedded?: boolean; name: string; onSaved?: () => void };
 
 class Preview extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -27,6 +27,7 @@ const tint = (color: string) => ({ "--tone": color }) as CSSProperties;
 
 export function DeckAppearance(props: Props) {
   const [open, setOpen] = useState(false);
+  if (props.embedded) return <Studio {...props} />;
   return <>
     <button className={styles.trigger} type="button" onClick={() => setOpen(true)} aria-haspopup="dialog">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
@@ -38,7 +39,10 @@ export function DeckAppearance(props: Props) {
   </>;
 }
 
-function Studio({ guest, deck, name, close, onSaved }: Props & { close: () => void }) {
+function Studio({ guest, deck, name, close, onSaved, embedded }: Props & { close?: () => void }) {
+  const title = useId();
+  const [saved, setSaved] = useState(false);
+  const inherited = deck ? readLook(guest) : {};
   const dialog = useRef<HTMLDialogElement>(null);
   const [panel, select] = useState<Panel>("Sleeves");
   const [look, set] = useState<DeckLook>(() => readLook(guest, deck));
@@ -49,15 +53,15 @@ function Studio({ guest, deck, name, close, onSaved }: Props & { close: () => vo
   const defaults = useArrivalAppearance();
   const [systemReduced, reduced] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
   const reduce = systemReduced || !device.motion;
-  const figure = look.figure ?? "keeper";
-  const entry = look.entry ?? defaults.style;
+  const figure = look.figure ?? inherited.figure ?? "keeper";
+  const entry = look.entry ?? inherited.entry ?? defaults.style;
   const tableSleeve = device.sleeve.active?.sleeve;
-  const sleeve = look.sleeve ?? tableSleeve?.style ?? "Meridian";
+  const sleeve = look.sleeve ?? inherited.sleeve ?? tableSleeve?.style ?? "Meridian";
   const track = evolves(sleeve) ? sleeve : "Eclipse";
   const earned = progress(guest, track);
   const sample = sampleRank ?? earned.rank;
   const face = sleeve === "Custom" ? tableSleeve! : stockSleeve(sleeve, sample);
-  const effects = look.effects ?? device.effects;
+  const effects = look.effects ?? inherited.effects ?? device.effects;
   const palette = panel === "Character" ? roster[figure].accent : panel === "Entry effects" ? entries[entry].tint
     : panel === "Spells & table" && look.environment && Object.hasOwn(worlds, look.environment)
       ? worlds[look.environment as keyof typeof worlds].fire : sleeve === "Nightbloom" ? "#e180ff" : "#73dece";
@@ -65,27 +69,27 @@ function Studio({ guest, deck, name, close, onSaved }: Props & { close: () => vo
   const sub = panel === "Character" ? roster[figure].line : panel === "Entry effects" ? entries[entry].line
     : evolves(sleeve) ? ranks[sleeve][sample] + (sample !== earned.rank ? " · Preview" : "") : "Null Priority";
   useEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
+    const node = dialog.current;
+    node?.showModal();
     const media = matchMedia("(prefers-reduced-motion: reduce)");
     const change = () => { reduced(media.matches); play(undefined); };
     media.addEventListener("change", change);
-    return () => { media.removeEventListener("change", change); node.close(); };
+    return () => { media.removeEventListener("change", change); node?.close(); };
   }, []);
 
   function equip() {
-    if (saveLook(guest, deck, look)) { onSaved?.(); close(); }
+    if (saveLook(guest, deck, look)) { report(false); setSaved(true); onSaved?.(); close?.(); }
     else report(true);
   }
   const item = <K extends keyof DeckLook,>(key: K, value: DeckLook[K]) => {
+    setSaved(false);
     set(old => ({ ...old, [key]: value }));
     play(undefined);
   };
-  return <dialog className={styles.modal} ref={dialog} aria-labelledby="deck-style-title"
-    onCancel={event => { event.preventDefault(); close(); }}>
+  const body = <>
     <header>
-      <div><small>Deck style</small><h2 id="deck-style-title">{name}</h2></div>
-      <button type="button" aria-label="Close deck style" onClick={close}>×</button>
+      <div><small>{deck ? "Deck style" : "Your defaults"}</small><h2 id={title}>{name}</h2></div>
+      {close && <button type="button" aria-label="Close deck style" onClick={close}>×</button>}
     </header>
     <div className={styles.content}>
       <section className={styles.display} style={tint(palette)} aria-label="Preview">
@@ -140,14 +144,14 @@ function Studio({ guest, deck, name, close, onSaved }: Props & { close: () => vo
                   " · " + earned.wins + (earned.wins === 1 ? " win" : " wins")}</p>
                 : <p>Choose Eclipse or Nightbloom to level up a sleeve.</p>}
             </div>
-            <button type="button" aria-pressed={!look.sleeve} onClick={() => { item("sleeve",undefined); show(undefined); }}>Use my table sleeve</button>
+            <button type="button" aria-pressed={!look.sleeve} onClick={() => { item("sleeve",undefined); show(undefined); }}>{deck ? "Use profile sleeve" : "Use my table sleeve"}</button>
           </>}
           {panel === "Character" && <>
-            <p>Choose your figure for this deck. The figure you share at a table takes precedence.</p>
+            <p>A figure you share at the table takes precedence.</p>
             <div className={styles.grid}>
               {figures.map(id => <button type="button" key={id} style={tint(roster[id].accent)} aria-pressed={id === look.figure}
                 onClick={() => item("figure", id)}>{roster[id].name}</button>)}
-              <button type="button" aria-pressed={!look.figure} onClick={() => item("figure", undefined)}>Use seat figure</button>
+              <button type="button" aria-pressed={!look.figure} onClick={() => item("figure", undefined)}>{deck ? "Use profile character" : "Use seat figure"}</button>
             </div>
           </>}
           {panel === "Entry effects" && <>
@@ -155,13 +159,13 @@ function Studio({ guest, deck, name, close, onSaved }: Props & { close: () => vo
             <div className={styles.grid}>
               {arrivalStyles.map(id => <button type="button" key={id} style={tint(entries[id].tint)}
                 aria-pressed={look.entry === id} onClick={() => item("entry", id)}>{entries[id].name}</button>)}
-              <button type="button" aria-pressed={!look.entry} onClick={() => item("entry",undefined)}>Table default</button>
+              <button type="button" aria-pressed={!look.entry} onClick={() => item("entry",undefined)}>{deck ? "Use profile entry effect" : "Table default"}</button>
             </div>
           </>}
           {panel === "Spells & table" && <>
             <label>Table environment
               <select value={look.environment ?? ""} onChange={event => item("environment",event.target.value ? worldSetting(event.target.value) : undefined)}>
-                <option value="">Table default</option><option value="random">Match the table</option>
+                <option value="">{deck ? "Use profile environment" : "Table default"}</option><option value="random">Match the table</option>
                 {worldIds.map(id => <option value={id} key={id}>{worlds[id].name}</option>)}
                 <option value="quiet">Quiet felt</option>
               </select>
@@ -176,16 +180,21 @@ function Studio({ guest, deck, name, close, onSaved }: Props & { close: () => vo
                 </select>
               </label>)}
             </div>
-            <button type="button" aria-pressed={!look.effects} onClick={() => item("effects",undefined)}>Use my table spell effects</button>
+            <button type="button" aria-pressed={!look.effects} onClick={() => item("effects",undefined)}>{deck ? "Use profile spell effects" : "Use my table spell effects"}</button>
           </>}
         </div>
       </div>
     </div>
     <footer>
       <div>{problem ? <span role="alert">Couldn’t save. Check browser storage.</span>
-        : "Only on this device · Match motion settings still apply."}</div>
-      <button type="button" onClick={() => { set({}); show(undefined); play(undefined); }}>Reset all</button>
+        : saved ? <span role="status">{deck ? "Deck style saved." : "Default deck style saved."}</span>
+        : deck ? "Unset choices follow your profile on this device." : "Applies on this device wherever a deck has no override."}</div>
+      <button type="button" onClick={() => { setSaved(false); set({}); show(undefined); play(undefined); }}>Reset all</button>
       <button type="button" className={styles.apply} onClick={equip}>Save style</button>
     </footer>
-  </dialog>;
+  </>;
+  return embedded
+    ? <section className={styles.modal + " " + styles.embedded} aria-labelledby={title}>{body}</section>
+    : <dialog className={styles.modal} ref={dialog} aria-labelledby={title}
+        onCancel={event => { event.preventDefault(); close?.(); }}>{body}</dialog>;
 }

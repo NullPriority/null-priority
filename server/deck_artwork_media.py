@@ -31,8 +31,9 @@ _preview_encoders = tuple(Lock() for _ in range(4))
 PRINT_CARD_MM = (63, 88)
 PRINT_PIXELS_PER_MM = 24
 PRINT_TRIM_PROMPT = (
-    "Fill one 63 mm wide × 88 mm high portrait canvas (63:88, for example 1512 × 2112 pixels). "
-    "Use the entire canvas as the card, without a taller inset, mat, or surrounding mockup. "
+    "Set the output canvas to 1008 pixels wide by 1408 pixels high (width:height 63:88). "
+    "The four card edges coincide with the four image edges. Keep the title and rules area full width. "
+    "All composition, silhouette and style instructions apply inside this fixed frame. "
 )
 _SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -458,6 +459,18 @@ class PortraitLayoutMismatch(ValueError):
     """The renderer returned a canvas too far from Magic print trim."""
 
 
+def portrait_retry_canvas(raw: bytes) -> bytes:
+    """Keep the whole failed draft as a guide, without repeating its canvas shape."""
+    from PIL import Image, ImageOps
+
+    with Image.open(BytesIO(clean_artwork_png(raw))) as source:
+        size = tuple(mm * 16 for mm in PRINT_CARD_MM)
+        guide = ImageOps.pad(source.convert("RGB"), size, method=Image.Resampling.LANCZOS, color="#808080")
+        output = BytesIO()
+        guide.save(output, format="PNG")
+        return output.getvalue()
+
+
 def fit_generated_portrait(raw: bytes) -> bytes:
     """Fit a generated portrait to Magic trim without clipping any printed fields."""
     from PIL import Image, ImageOps
@@ -558,7 +571,7 @@ def portrait_prompt(
         frame_layout = "with illustration reaching trim and no outer rails"
     else:
         frame_layout = "with a distinct frame and illustration"
-    design = ("Draw one complete portrait fantasy card at 63 × 88 mm print trim, " + frame_layout
+    design = ("Draw one complete trading card at 63 × 88 mm print trim, " + frame_layout
               + ", with a readable title and rules area and unobstructed room for stats. Keep the full card visible. ")
     layout = printed_layout(face)
     layout_text = f"Printed layout: {layout}. {_LAYOUT_DIRECTIONS[layout]}\n" if layout else ""

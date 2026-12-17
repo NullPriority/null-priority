@@ -40,6 +40,14 @@ _LAND_COUNT_CREATURE = re.compile(
 def library_battlefield_selection_effect_template(text):
     material=without_ability_word_label(' '.join(text.strip().split()))
     if material is None or re.search(r'\btapped and attacking\b',material,re.I):return None
+    if subtype := native.native_revealed_land_hand_subtype(material):
+        from ..rules.revealed_land_hand import descriptor
+
+        try:
+            split = descriptor(subtype)
+        except ValueError:
+            return None
+        return "public-revealed-land-hand-v47", (split,), None, ("fixed-library-selection",)
     if land := _REVEALED_LAND_GRAVEYARD.fullmatch(material):
         count = fixed_number(land["count"])
         if 1 <= count <= 10:

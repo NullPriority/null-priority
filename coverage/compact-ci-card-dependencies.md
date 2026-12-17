@@ -2,7 +2,7 @@
 title: "Compact CI card dependencies"
 status: "generated"
 authoritative_source: "tests/fixtures/compact-ci-fixtures.json and platform/test-shards.json"
-verified: "2aad86ab18deb57c4fe8a916c7253b33d0b5f099e378cb5e2ea71072cc5f6069"
+verified: "702f8d7e2facf6396e3b422747acd2ce6a69a2e142bc585de8287aaffc17feb6"
 audience: "maintainers and contributors"
 maintenance: "generated"
 ---
@@ -17,12 +17,12 @@ Overall closure: **closed**.
 
 | Measure | Value |
 | --- | ---: |
-| Fixture files | 1825 |
-| Cards | 10247 |
-| Rulings | 36894 |
-| Modules inspected | 2485 |
-| Static requirements | 200668 |
-| Declared dynamic requirements | 17769 |
+| Fixture files | 1828 |
+| Cards | 10273 |
+| Rulings | 36953 |
+| Modules inspected | 2561 |
+| Static requirements | 206749 |
+| Declared dynamic requirements | 18264 |
 | Unresolved dynamic sites | 0 |
 | Missing cards | 0 |
 | Missing deck dependencies | 0 |
@@ -41,17 +41,17 @@ Overall closure: **closed**.
 | events-replacement-zone | 89 | closed |
 | functional-01 | 250 | closed |
 | functional-02 | 193 | closed |
-| functional-03 | 242 | closed |
+| functional-03 | 250 | closed |
 | functional-04 | 189 | closed |
-| functional-05 | 190 | closed |
-| functional-06 | 191 | closed |
+| functional-05 | 199 | closed |
+| functional-06 | 192 | closed |
 | functional-07 | 221 | closed |
 | functional-08 | 190 | closed |
 | functional-09 | 189 | closed |
-| functional-10 | 200 | closed |
+| functional-10 | 208 | closed |
 | functional-11 | 186 | closed |
 | functional-12 | 210 | closed |
-| generated-validation | 34 | closed |
+| generated-validation | 84 | closed |
 | main-integration-smoke | 3 | closed |
 | main-smoke | 6 | closed |
 | merge-core | 9 | closed |

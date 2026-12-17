@@ -3,6 +3,11 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString, PyTuple};
 
 #[pyfunction]
+pub fn graveyard_price_impulse(normalized: &str) -> Option<(u8, &'static str)> {
+    grammar::graveyard_price_impulse(normalized)
+}
+
+#[pyfunction]
 pub fn parse_impulse_access_template<'py>(
     normalized: &str,
     fixed_number: &Bound<'py, PyAny>,

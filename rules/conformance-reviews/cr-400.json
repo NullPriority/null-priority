@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 400 — General Zones",
   "cases": [
     {
@@ -32,7 +32,8 @@
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "model.ZONES",
+        "quorune.model.PlayerState.zones",
+        "quorune.model.GameState.stack",
         "PlayerState.zones",
         "GameState.stack",
         "CommanderEngine._target_candidates"
@@ -66,8 +67,8 @@
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "PUBLIC_ZONES",
-        "HIDDEN_ZONES",
+        "quorune.engine.PUBLIC_ZONES",
+        "quorune.engine.HIDDEN_ZONES",
         "StateProjector._card_visible",
         "StateProjector._obj"
       ],
@@ -802,7 +803,8 @@
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine.move_card",
-        "CommanderEngine.validate_state",
+        "quorune.engine.CommanderEngine._assert_invariants",
+        "quorune.selection.target_query.resolve_object",
         "StateProjector._card_visible"
       ],
       "executable_test_ids": [
@@ -834,16 +836,18 @@
       "reviewed": true,
       "implementation_components": [
         "mechanics/contracts/object-zone-identity.json",
-        "GameConfig supported profiles"
+        "quorune.commander.initial_commander_state",
+        "quorune.commander._register_commander_deck"
       ],
       "executable_test_ids": [
-        "tests.test_zone_general_rules.ZoneGeneralRuleTests.test_contract_traces_every_cr_400_rule"
+        "tests.test_zone_general_rules.ZoneGeneralRuleTests.test_contract_traces_every_cr_400_rule",
+        "tests.test_zone_general_rules.ZoneGeneralRuleTests.test_sideboard_entries_are_excluded_from_initial_game_objects"
       ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
       "notes": [
-        "Sideboard cards are outside the game by definition. The supported Commander profiles do not include a sideboard, so this record creates no independent runtime behavior claim."
+        "Deck data can contain a sideboard. Setup excludes it from game objects in both supported Commander profiles. The traceability test covers the definition, and a separate paired mainboard control checks runtime population."
       ]
     },
     {
@@ -889,7 +893,8 @@
       "implementation_components": [
         "CommanderEngine._resolve_object",
         "StateProjector._card_visible",
-        "semantic preflight"
+        "quorune.selection.target_query.resolve_object",
+        "quorune.projection.StateProjector._obj"
       ],
       "executable_test_ids": [
         "tests.test_zone_general_rules.ZoneGeneralRuleTests.test_hidden_card_moved_outside_is_not_revealed_or_targetable"
@@ -906,7 +911,7 @@
       ],
       "blockers": [],
       "notes": [
-        "Ordinary object resolution excludes outside-game cards regardless of raw reference, and no ordinary legal action exposes them. Printed characteristics remain queryable authoritatively without making the object affectable."
+        "After movement outside, the object retains owner knowledge and stays masked to the other pilot. Neither seat can resolve its raw ID or public reference. The witness checks unchanged authoritative state after rejection."
       ]
     },
     {

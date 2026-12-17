@@ -761,7 +761,7 @@ class CertificationReceiptTests(unittest.TestCase):
             "\n  metrics:\n", 1
         )[0]
         self.assertIn(
-            "needs: [plan, python, generated, package, windows_certification, browser]",
+            "needs: [plan, python, generated, package, windows_certification, browser, artifact_verification]",
             certification,
         )
         self.assertIn("python scripts/verify_ci_needs.py", certification)

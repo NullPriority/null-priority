@@ -894,6 +894,13 @@ class AutoContinue:
             effects[spec.effect_index]=FrozenMap({**dict(effects[spec.effect_index]),spec.field_name:list(refs)})
         if self.amount_from_result is None:return tuple(effects)
         spec=self.amount_from_result;amount=results.get(spec.intent_index)
+        from ..counter_removal import AllCounterRemovalResult
+        if isinstance(amount, AllCounterRemovalResult):
+            if (spec != IntentResultAmount(0, 0, "count") or len(effects) != 1
+                    or effects[0].get("op") != "draw" or effects[0].get("private") is not True):
+                raise SemanticChoiceError("Counter removal must feed one private draw")
+            amount = amount.total_removed
+            if amount == 0:return ()
         if type(amount) is not int or amount<0:
             raise SemanticChoiceError('Automatic result amount is missing or malformed')
         if spec.effect_index>=len(self.prepend_effects) or spec.field_name not in self.prepend_effects[spec.effect_index]:

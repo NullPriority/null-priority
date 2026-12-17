@@ -1487,6 +1487,92 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
             engine._block_declaration_problem("B").domains,
         )
 
+    def test_defender_creature_lead_compilation_and_dependency(self):
+        text = ("This creature can't be blocked as long as defending player controls "
+                "the most creatures or is tied for the most.")
+        record = CardRecord(
+            oracle_id="8267561e-bc25-4aaa-8242-f6d7ec88143e",
+            name="Hooded Horror", mana_cost="{4}{B}", mana_value=5,
+            type_line="Creature — Horror", oracle_text=text, power="4", toughness="4",
+            loyalty=None, defense=None, colors=("B",), color_identity=("B",),
+            keywords=(), produced_mana=(), layout="normal", released_at="2013-11-01",
+            legalities={"commander": "legal"}, faces=(), raw={},
+        )
+        compiled = compile_oracle_card(record, capability_registry=self.capabilities,
+                                       capability_profile="commander_review")
+        self.assertEqual("exact", compiled.status)
+        node, = compiled.faces[0].nodes
+        wire = node.handlers[0]["fragment"]["value"]
+        self.assertEqual("most_creatures", wire["condition"]["state"])
+        with self.assertRaises(ValueError):
+            DeclarationRestrictionTemplate.from_dict({**wire, "scope": "global"})
+        self.assertFalse(parse_declaration_restriction_line(
+            text.replace(" or is tied for the most", "")
+        ).exact)
+        capability = "combat.declaration.typed_components"
+        self.assertIn(capability, node.capability_dependencies)
+        path = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        row = next(item for item in payload["capabilities"] if item["id"] == capability)
+        row.update(status="blocked", blockers=["focused dependency mutation"])
+        registry = CapabilityRegistry(payload)
+        registry.mark_evidence_verified("0" * 64)
+        denied = compile_oracle_card(record, capability_registry=registry,
+                                     capability_profile="commander_review")
+        self.assertNotEqual("exact", denied.status)
+        self.assertTrue(denied.material_residuals)
+
+    def test_defender_creature_lead_block_actions_and_replay(self):
+        for third_leads in (False, True):
+            with self.subTest(third_leads=third_leads):
+                session = self.make_combat_session(509011154 + int(third_leads))
+                engine = session.engine
+                engine.state.active_player = "A"
+                attacker = self.creature(
+                    engine, "A", "Hooded Horror", power="4", toughness="4",
+                    oracle_text=("This creature can't be blocked as long as defending player "
+                                 "controls the most creatures or is tied for the most."),
+                )
+                ordinary = self.creature(engine, "A", "Other attacker")
+                blocker = self.creature(engine, "B", "Blocker")
+                self.set_block_step(engine, [(attacker, "B"), (ordinary, "B")])
+                self.assertTrue(engine._can_block(attacker, blocker)[0])
+                self.creature(engine, "B", "Second")
+                self.assertFalse(engine._can_block(attacker, blocker)[0])
+                self.creature(engine, "B", "Third")
+                self.assertFalse(engine._can_block(attacker, blocker)[0])
+                for index in range(3 + int(third_leads)):
+                    self.creature(engine, "C", f"Bystander {index}")
+                self.assertEqual(third_leads, engine._can_block(attacker, blocker)[0])
+                domain = engine._block_declaration_problem("B").domains[blocker.ref]
+                self.assertEqual(third_leads, attacker.ref in domain)
+                self.assertIn(ordinary.ref, domain)
+                engine._issue_next_blocker()
+                session.initial_checkpoint = checkpoint_envelope(session.state)
+                session.commands.clear()
+                session.decisions.clear()
+                if not third_leads:
+                    before = authoritative_state_hash(session.state)
+                    rejected = session.act("pilot:B", {
+                        "a": "block", "blocks": {blocker.ref: attacker.ref},
+                    })
+                    self.assertFalse(rejected.ok)
+                    self.assertEqual(before, authoritative_state_hash(session.state))
+                chosen = attacker if third_leads else ordinary
+                accepted = session.act("pilot:B", {
+                    "a": "block", "blocks": {blocker.ref: chosen.ref},
+                })
+                self.assertTrue(accepted.ok, accepted.summary)
+                with tempfile.TemporaryDirectory() as directory:
+                    record = Path(directory) / "defender-rank-replay"
+                    session.save(record)
+                    replay = replay_record(record, self.db, verify=True)
+                self.assertTrue(replay["ok"], replay)
+                self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+                if third_leads:
+                    self.creature(engine, "B", "New tie after blockers")
+                    self.assertIn(blocker.object_id, engine.state.combat.blockers[attacker.object_id])
+
     def test_conditional_evasion_updates_direct_and_domain_legality(self):
         session = self.make_combat_session(509010916, players=2)
         engine = session.engine

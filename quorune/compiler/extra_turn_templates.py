@@ -78,6 +78,10 @@ def fixed_next_turn_control_effect_template(text: str):
 
 def fixed_end_turn_effect_template(text: str):
     material = " ".join(without_parenthetical_reminder(text).casefold().split())
+    if material == "end the combat phase.":
+        return ("end-combat-v1",
+                ({"op": "end_turn", END_TURN_VERSION_FIELD: 2},),
+                None, (FIXED_END_TURN_MECHANIC,))
     if material not in {"end the turn", "end the turn."}:
         return None
     return ("fixed-end-turn-v1", ({"op": "end_turn", END_TURN_VERSION_FIELD: 1},),

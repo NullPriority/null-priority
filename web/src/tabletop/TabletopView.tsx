@@ -62,12 +62,12 @@ export default function TabletopHand({ entries, count, seat, selectedRef, select
   const rail = { view, enabled: Boolean(highlightPlayable), selectedRef, onActivate: activate, onInspect: inspectOffer,
     onDrop: (entry: HandFanEntry, x: number, y: number) => drop(entry, { x, y }) };
   return <div ref={anchor} id="meridian-hand" tabIndex={-1} role="group" aria-label="Your hand"
-    className={styles.anchor} data-testid="tabletop-hand" data-hand-count={count}
+    className={styles.anchor} data-testid="tabletop-hand" data-hand-count={count} data-motion-off={reducedMotion || undefined}
     data-command-offers={Boolean(command.length) || undefined} data-zone-offers={Boolean(zones.length) || undefined}
     style={{ "--zone-card-count": visibleWidth(zones), "--commander-card-count": visibleWidth(command) } as CSSProperties}>
     <div className={styles.hand}>
       <Fan key={JSON.stringify([epoch.game, epoch.principal, epoch.timeline, seat])}
-      leadingSpace={command.length ? alignCommand : undefined}
+      leadingSpace={command.length ? alignCommand : undefined} railLayout={visibleWidth(command) + "/" + visibleWidth(zones)}
       reorderable shortcutsEnabled={shortcutsEnabled} immediateSelection={immediateSelection} reducedMotion={reducedMotion} entries={cards} physicalCount={count} selectedCards={selectedCards} selectedId={selectedCards ? undefined : selectedRef} highlightPlayable={highlightPlayable} showSummary={false}
       epoch={JSON.stringify(epoch)} onInspect={inspectHand} onActivate={activate} onDrop={drop}
       renderFace={entry => <span className={styles.portrait}>

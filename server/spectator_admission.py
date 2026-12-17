@@ -6,6 +6,7 @@ import sqlite3
 from typing import TYPE_CHECKING, Literal
 from uuid import uuid4
 
+from .store_errors import StoreForbidden
 from .lobby_lifecycle import BANNED_MESSAGE, is_room_banned, lobby_time
 
 if TYPE_CHECKING:
@@ -161,7 +162,7 @@ def host_spectator_requests(store: ServerStore, game_id: str, host_id: str) -> l
     with store._connection() as connection:
         _require_host(_private_game(connection, game_id), host_id)
         rows = connection.execute(
-            "SELECT watch.request_id AS id, guest.display_name, watch.status " + _REQUESTS
+            "SELECT watch.request_id AS id, CASE WHEN guest.is_system_account THEN 'Viewer' ELSE guest.display_name END AS display_name, watch.status " + _REQUESTS
             + " AND watch.game_id = ? AND (watch.status = 'pending' OR member.guest_id IS NOT NULL) "
             "ORDER BY watch.status DESC, guest.display_name COLLATE NOCASE, watch.request_id",
             (game_id,),
@@ -213,3 +214,11 @@ def decide_spectator_admission(
             UPDATE game_spectator_requests SET status = ?, member_joined_at = ? WHERE request_id = ?
         """, (next_status, membership, request_id))
     return next_status, decision == "revoke"
+
+
+def require_spectator_access(
+    connection: sqlite3.Connection, room: sqlite3.Row, guest_id: str, spectator: bool,
+) -> None:
+    if spectator and room["visibility"] != "public" and room["owner_guest_id"] != guest_id:
+        if not has_approved_spectator_admission(connection, room["room_id"], guest_id):
+            raise StoreForbidden("Guest cannot access this game")

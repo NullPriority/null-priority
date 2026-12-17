@@ -43,6 +43,30 @@ class ZoneGeneralRuleTests(unittest.TestCase):
     def card(engine, owner: str, name: str):
         return find_fixture_card(engine, owner, name)
 
+    def test_sideboard_entries_are_excluded_from_initial_game_objects(self):
+        from collections import Counter
+        from dataclasses import replace
+        from quorune.commander import initial_commander_state
+        from quorune.deck import DeckEntry
+        from quorune.model import GameConfig
+
+        def inventory(count, board):
+            decks = {seat: self.mishra for seat in "ABC"[:count]}
+            if board:
+                extra = DeckEntry("Island", 1, board)
+                decks["A"] = replace(self.mishra, entries=[*self.mishra.entries, extra])
+            state = initial_commander_state(self.db, decks, config=GameConfig(seed=40011))
+            self.assertEqual("commander_duel" if count == 2 else "commander_multiplayer",
+                             state.config.profile)
+            return Counter((card.owner, card.printed_name) for card in state.cards.values())
+
+        for count in (2, 3):
+            with self.subTest(count=count):
+                original = inventory(count, None)
+                self.assertEqual(original, inventory(count, "sideboard"))
+                original["A", "Island"] += 1
+                self.assertEqual(original, inventory(count, "mainboard"))
+
     def test_contract_traces_every_cr_400_rule(self):
         root = Path(__file__).resolve().parents[1]
         contract = json.loads(
@@ -266,8 +290,13 @@ class ZoneGeneralRuleTests(unittest.TestCase):
                 for zone in player.zones.values()
             )
         )
-        with self.assertRaisesRegex(GameRuleError, "Could not find"):
-            engine._resolve_object("A", card.ref)
+        before = authoritative_state_hash(engine.state)
+        for seat in ("A", "B"):
+            for identifier in (card.ref, card.object_id):
+                with self.subTest(seat=seat, identifier=identifier):
+                    with self.assertRaisesRegex(GameRuleError, "Could not find"):
+                        engine._resolve_object(seat, identifier)
+                    self.assertEqual(before, authoritative_state_hash(engine.state))
 
 
 if __name__ == "__main__":

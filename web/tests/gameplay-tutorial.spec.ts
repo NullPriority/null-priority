@@ -1,3 +1,4 @@
+import { useQuietTable } from "./support/playtest";
 import { serveOfflinePrints } from "./support/offlinePrints";
 import {expect, test} from "@playwright/test";
 
@@ -25,7 +26,10 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await page.goto("/tabletop#/tutorials");
     await page.getByTestId("display-name").fill("New player");
     await page.getByTestId("create-guest").click();
-    await page.getByRole("link",{name:"Learn to play",exact:true}).click();
+    const learn = page.getByRole("link",{name:"Learn to play",exact:true});
+    await expect(learn).toBeVisible();
+    await useQuietTable(page);
+    await learn.click();
     const opened=page.waitForResponse(r=>r.url().endsWith("/practice/learn/"+(players===2?"duel":"table")),{timeout:105000});
     // Capture the first playback even if rendering the initial board outlasts the clip.
     await page.evaluate(() => {
@@ -108,7 +112,8 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await capture("upkeep");
     await expect(coach).toHaveAttribute("data-lesson-cue","A4");
     await expect(page.getByTestId("action-pass")).toHaveCount(0);
-    await expect(coach).toHaveAttribute("data-lesson-cue","A5",{timeout:35000});
+    // Duel starters skip the draw step entirely. Multiplayer still teaches the draw.
+    await expect(coach).toHaveAttribute("data-lesson-cue",players===2?"B1":"A5",{timeout:35000});
     await stage("land");
     await capture("land");
     const forest=hand("Forest");
@@ -267,6 +272,7 @@ for(const players of [2,4]) test("@browser-lifecycle live tutorial opens a real 
     await expect(page.locator(".game-shell")).toHaveAttribute("data-step","combat_damage");
     await expect(newlyControlled.locator("[data-power-toughness]")).toHaveText("4/1");
     await expect(newlyControlled.locator("[data-remaining-toughness]")).toHaveText("1");
+    await viewer.getByLabel("Card viewer contents").selectOption("both");
     await newlyControlled.focus();
     await expect(viewer.locator(".card-inspector-marked-damage")).toHaveText("−2 combat · B");
     await expect(viewer.locator(".inspector-print-damage")).toHaveText("2 damage");

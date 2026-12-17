@@ -4,7 +4,6 @@ from collections.abc import Mapping
 from dataclasses import asdict
 
 from ..replacement.immutable import FrozenMap
-from ..rules.announced_permanent_reveal import OPERATION
 from ..rules.batched_entry_choices import BatchEntryChoice
 from .intent_replacement import serialized_replacement_selections
 from .model import (
@@ -44,7 +43,7 @@ def prepare_revealed_entry_choice(host, continuation, intent, required, *, index
         "Choose what this revealed Aura will enchant." if choice.kind == "attachment"
         else "Choose the opponent who will protect this revealed Siege.",
         ScalarChoice(field_name=choice.kind, legal_values=choice.options),
-        FrozenMap({"stack": continuation.stack_ref, "operation": OPERATION, "entering": card.ref,
+        FrozenMap({"stack": continuation.stack_ref, "operation": continuation.effect["op"], "entering": card.ref,
                    "objects": ({"id": card.ref, "name": card.printed_name},)}),
     )
     saved = FrozenMap({**continuation.effect, ENTRY_INPUTS: raw, PENDING_ENTRY_CHOICE: asdict(choice)})

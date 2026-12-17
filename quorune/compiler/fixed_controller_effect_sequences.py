@@ -104,6 +104,17 @@ def fixed_controller_effect_sequence_template(
 ) -> FixedControllerEffectSequenceTemplate | None:
     """Lower exactly two ordered fixed effects, including one card draw."""
 
+    if " ".join(text.split()).casefold() == (
+        "draw cards equal to the number of cards in your hand, then discard a card for each card drawn this way."
+    ):
+        from ..rules.variable_private_draw import hand_sequence
+
+        discard, mechanics = fixed_controller_effect_clause("discard a card.")
+        return FixedControllerEffectSequenceTemplate(
+            hand_sequence(discard), ("cr-121-drawing-a-card", *mechanics),
+            template_id="hand-draw-linked-discard-v1",
+        )
+
     from .alternative_discard_templates import alternative_discard_effect_template
     alternative = alternative_discard_effect_template(text)
     if alternative is not None:

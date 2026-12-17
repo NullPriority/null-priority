@@ -192,6 +192,14 @@ class HighRiskInteractionAssuranceTests(unittest.TestCase):
         from quorune.semantics import SemanticRegistry
 
         cases = (
+            (self.db.lookup("Kirtar's Wrath", fuzzy=False), {
+                "capability.permanent.destroy.fixed_set",
+                "capability.permanent.destroy.regeneration_prohibition",
+                "capability.resolution.effect.public_source_self_replacement",
+                "capability.resolution.effect.public_condition",
+                "capability.token.creation.fixed_definition",
+                "capability.combat.block.flying",
+            }),
             (self.db.lookup("Winds of Qal Sisma", fuzzy=False), {
                 "capability.damage.prevention.persistent_amount",
                 "capability.condition.creature.fixed_numeric_exists",
@@ -1102,6 +1110,7 @@ class HighRiskPromotionSentinelTests(unittest.TestCase):
         build_fixture_database(
             [
                 fixtures / 'interaction-promotion-sentinel-cards.json',
+                fixtures / 'precons-wave5-kirtar-cards.json',
                 *cohort_paths,
                 fixtures / 'untargeted-untap-cards.json',
                 fixtures / 'combat-prevention-source-scopes-cards.json',

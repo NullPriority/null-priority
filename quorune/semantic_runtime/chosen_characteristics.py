@@ -32,6 +32,10 @@ if TYPE_CHECKING:
 CHOSEN_SOURCE_COUNTER_ANTHEM_CAPABILITY = "continuous.power_toughness.chosen_source_counter_anthem"
 SOURCE_COUNTER_ANTHEM_HANDLER = "continuous.anthem.source-counter-query.v3"
 _SOURCE_COUNTER_CREATURES = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+_CHOSEN_QUERY_FIELDS = {
+    EntryDesignationKind.COLOR: "colors_all",
+    EntryDesignationKind.CREATURE_TYPE: "subtypes_all",
+}
 
 
 def chosen_source_counter_anthem_dependencies(descriptor: Mapping[str, Any]) -> tuple[str, ...]:
@@ -75,6 +79,8 @@ class ChosenCharacteristicsHandler:
             kind = EntryDesignationKind(descriptor["designation"])
         except (ValueError, TypeError) as exc:
             raise SemanticNodeError("Chosen characteristic designation is unsupported") from exc
+        if kind not in _CHOSEN_QUERY_FIELDS:
+            raise SemanticNodeError("Chosen characteristic designation is unsupported")
         body = descriptor["body"]
         if not isinstance(body, Mapping):
             raise SemanticNodeError("Chosen characteristic body must be a closed descriptor")
@@ -123,7 +129,7 @@ class ChosenCharacteristicsHandler:
         condition = dict(body["condition"])
         predicate = ObjectQuerySpec.from_dict(condition["predicate"])
         raw = predicate.to_dict()
-        raw["colors_all" if kind is EntryDesignationKind.COLOR else "subtypes_all"] = [value]
+        raw[_CHOSEN_QUERY_FIELDS[kind]] = [value]
         condition["predicate"] = ObjectQuerySpec.from_dict(raw).to_dict()
         return handler.lower({**body, "condition": condition}, context)
 

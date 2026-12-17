@@ -301,7 +301,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'manifest.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/manifest-cards.json'], path)
+            ROOT / 'tests/fixtures/manifest-cards.json', ROOT / 'tests/fixtures/precons-wave2-cards.json'], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Manifest', [DeckEntry('Generic Bound Commander', 1, 'commander'),
@@ -327,6 +327,116 @@ class ManifestEntryOwnerTests(unittest.TestCase):
     cast_for = _Native.cast_for
     resolve_top = _Native.resolve_top
     assert_closed = _Native.assert_closed
+    assert_requires_capability = _Native.assert_requires_capability
+
+    forms = (("Cloudform", "2b9384a0-db2d-49e2-b121-6b81a0d77722", "hexproof"),
+             ("Lightform", "f2df375c-3741-409f-91d1-21bf632b2e1d", "lifelink"))
+
+    def test_cloud_withdrawal(self):
+        from quorune.manifest import MANIFEST_AURA_CAPABILITY
+        for _, oid, _ in self.forms:
+            self.assert_requires_capability(oid, MANIFEST_AURA_CAPABILITY)
+
+    def test_cloud_mutation(self):
+        from unittest.mock import patch
+        for _, oid, _ in self.forms:
+            record = self.db.by_oracle_id(oid)
+            with patch("quorune.compiler.manifest_templates.manifest_aura_entry_template", return_value=None):
+                self.assertNotEqual("exact", compile_oracle_card(record, capability_registry=self.registry).status)
+
+    def test_cloud_native_parity(self):
+        from quorune.compiler.manifest_templates import manifest_aura_entry_template
+        from quorune.rules.manifest_shapes import validate_manifest_instruction
+        for _, oid, _ in self.forms:
+            body = self.db.by_oracle_id(oid).oracle_text.split(", ", 1)[1].split(" (")[0]
+            _, (effect,), schema, _ = manifest_aura_entry_template(body)
+            self.assertIsNone(schema)
+            self.assertTrue(validate_manifest_instruction(effect, "$controller"))
+            self.assertIsNone(manifest_aura_entry_template(body.replace("enchant creature", "enchant permanent")))
+            with self.assertRaises(ValueError):
+                validate_manifest_instruction({**effect, "mode": "dread"}, "$controller")
+
+    def _resolve_form(self, name, *, removed=False, empty=False):
+        session = self.session(311171 + removed + 2 * empty)
+        form = self.add(session.engine, name, zone="hand")
+        if removed:
+            removal = self.add(session.engine, "Disenchant", seat="B", zone="hand")
+            for i in range(2):
+                self.add(session.engine, "Generic Bound Plains", seat="B", ref=f"form-removal-{i}")
+        library = session.state.players["A"].zones["library"]
+        if empty:
+            for oid in tuple(library):
+                library.remove(oid)
+                session.state.players["A"].zones["graveyard"].append(oid)
+                session.state.cards[oid].zone = "graveyard"
+            hidden = None
+        else:
+            hidden = self.add(session.engine, "Viashino Firstblade", zone="library", ref="form-top")
+            library.remove(hidden.object_id)
+            library.append(hidden.object_id)
+        self.assert_closed(session, form)
+        self.prepare(session, mana={"U": 2, "W": 3, "R": 1, "C": 3})
+        self.checkpoint(session)
+        self.cast_for(session, "A", form)
+        self.resolve_top(session)
+        self.assertEqual(form.object_id, session.state.stack[-1].source_object_id)
+        self.assertFalse(session.state.stack[-1].targets)
+        if removed:
+            self.cast_for(session, "B", removal, [form.ref])
+            self.resolve_top(session)
+        self.resolve_top(session)
+        return session, session.state.cards[form.object_id], hidden and session.state.cards[hidden.object_id]
+
+    def test_cloud_normal_action(self):
+        for name, _, keyword in self.forms:
+            with self.subTest(name=name):
+                session, form, creature = self._resolve_form(name)
+                self.assertTrue(creature.face_down)
+                self.assertEqual(creature.object_id, form.attached_to)
+                self.assertIn("Aura", session.engine._effective_card_data(form)["type_line"])
+                keywords = {k.casefold() for k in session.engine._effective_card_data(creature)["keywords"]}
+                self.assertTrue({"flying", keyword} <= keywords)
+                self.assertEqual(2, session.engine._numeric_stat(creature.object_id, "power"))
+                for seat in "BCD":
+                    self.assertNotIn("Viashino Firstblade", str(session.packet("pilot:" + seat, full=True)))
+                self.replay(session)
+
+    def test_cloud_rejection(self):
+        from types import SimpleNamespace
+        from quorune.manifest import MANIFEST_AURA_RESULT, commit_manifest_aura, is_manifest_aura
+
+        returned = SimpleNamespace(zone="battlefield", logical_object_id="form@3", annotations={}, phased_out=False)
+        effect = {"op": "attach", "attachment_kind": "aura", "source": "form",
+                  MANIFEST_AURA_RESULT: {"source": "form@1"}}
+        commit_manifest_aura({"form": returned}, effect)
+        self.assertFalse(is_manifest_aura(returned))
+        with self.assertRaises(ValueError):
+            commit_manifest_aura({"form": returned}, {**effect, "source": "other"})
+        for name, _, _ in self.forms:
+            for empty in (True, False):
+                with self.subTest(name=name, empty=empty):
+                    session, form, creature = self._resolve_form(name, removed=not empty, empty=empty)
+                    self.assertEqual("graveyard", form.zone)
+                    self.assertIsNone(form.attached_to)
+                    if not empty:
+                        self.assertTrue(creature.face_down)
+                        self.assertFalse(creature.attachments)
+                    self.replay(session)
+
+    def test_cloud_rollback_replay(self):
+        from quorune.record import authoritative_state_hash
+        for name, _, _ in self.forms:
+            session, form, creature = self._resolve_form(name)
+            session = self.replay(session, load=True)
+            command = {"action_id": "turn-face-up:" + creature.ref + ":manifest", "pay": "auto"}
+            before = authoritative_state_hash(session.state)
+            self.assertFalse(session.act("pilot:B", command).ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+            accepted = session.act("pilot:A", command)
+            self.assertTrue(accepted.ok, accepted.summary)
+            self.assertFalse(session.state.cards[creature.object_id].face_down)
+            self.assertEqual(creature.object_id, session.state.cards[form.object_id].attached_to)
+            self.replay(session)
 
     def test_original_activated_manifest_pays_costs_before_entry_and_resolves_after_source_leaves(self):
         from quorune.record import authoritative_state_hash

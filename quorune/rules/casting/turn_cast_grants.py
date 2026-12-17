@@ -112,6 +112,17 @@ def _retrace_use_fields(host, seat, card, spec, *, selected_types):
 
 
 def current_turn_cast_grants(host, seat, card, *, cast_type_line=None, for_land=False):
+    if card.zone == "exile" and not for_land:
+        from ..linked_death_cast import permits
+        from ..resolved_graveyard_creature_cast import creature_cast_use, current_creature_cast_receipts
+
+        receipts = current_creature_cast_receipts(host, seat, linked=True)
+        if not receipts:
+            return ()
+        line = cast_type_line or host._effective_card_data(card).get("type_line")
+        types = host._type_parts(str(line or ""))[0]
+        return tuple(creature_cast_use(receipt, label, linked=True) for receipt, label in receipts
+                     if permits(host, card, receipt, types))
     if card.owner != seat or card.object_kind != 'card':
         return ()
     battlefield = _battlefield_turn_cast_sources(host, seat)
@@ -207,7 +218,7 @@ def _uses_proposed_spell_type(use):
 
 
 def _prospective_type_option_providers(host, seat, card, options):
-    if card.zone != "graveyard":
+    if card.zone not in ("graveyard", "exile"):
         return {}
     from ..cross_zone_characteristics import prospective_cross_zone_spell_type_line
 
@@ -394,7 +405,7 @@ def commit_turn_cast_grant_use(host, option, *, spell=None, caster=None):
     if spec.is_resolved_creature:
         from ..resolved_graveyard_creature_cast import commit_graveyard_creature_cast_grant
 
-        commit_graveyard_creature_cast_grant(host, use, caster=caster, spell=spell)
+        commit_graveyard_creature_cast_grant(host, use, caster=caster, spell=spell, linked=spec.is_linked_creature)
         return
     source = host.state.cards.get(use['source'])
     if not spec.grants_retrace and spec.source_scope is not TurnCastGrantScope.COMMAND_UNLIMITED and (

@@ -116,6 +116,23 @@ class ColorSetManaCompilerTests(unittest.TestCase):
     def test_legacy_parser_does_not_widen_color_set_output(self):
         self.assertEqual((), extract_mana_modes(record(MOX_TEXT)))
 
+    def test_legacy_commander_output_uses_only_supplied_identity(self):
+        base = record("{T}: Add one mana of any color in your commander's color identity.")
+        for source_colors in (("W",), ()):
+            with self.subTest(source_colors=source_colors):
+                source = replace(base, color_identity=source_colors, produced_mana=("G",))
+                self.assertEqual((), extract_mana_modes(source))
+                self.assertEqual((), extract_mana_modes(source, ()))
+                for identity in (("U", "R"), ("R", "U")):
+                    modes = extract_mana_modes(source, identity)
+                    self.assertCountEqual(
+                        [
+                            {c: n for c, n in mode.bundle.items() if n}
+                            for mode in modes
+                        ],
+                        [{"U": 1}, {"R": 1}],
+                    )
+
     def test_color_set_compiler_lowers_each_closed_template(self):
         cases = {
             MOX_TEXT: (
@@ -867,6 +884,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "commander-identity.sqlite3"
         build_fixture_database([
+            ROOT / "tests/fixtures/precons-wave1-cards.json",
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/commander-identity-mana-cards.json",
             ROOT / "tests/fixtures/tap-for-mana-production-multipliers-cards.json",
@@ -1013,6 +1031,134 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
         library = game.state.players["A"].zones["library"]
         self.assertEqual(card_ref, game.state.cards[library[0]].ref)
         return game
+
+    def _commander_spend_game(self, *, prior=0, wrong_spell=False, from_hand=False):
+        from quorune.record import authoritative_state_hash
+
+        game = self._paired_session(818520 + prior + 10 * wrong_spell)
+        land = self.add(game.engine, "Study Hall")
+        self.assert_closed(game, land)
+        commander = next(card for card in game.state.cards.values() if card.owner == "A"
+                         and card.is_commander and card.printed_name == "Thrasios, Triton Hero")
+        partner = next(card for card in game.state.cards.values() if card.owner == "A"
+                       and card.is_commander and card.object_id != commander.object_id)
+        game.state.players["A"].commander_casts[partner.oracle_id] = 4
+        if from_hand:
+            from quorune.replacement.ordering import ReplacementChoiceRequired
+
+            with self.assertRaises(ReplacementChoiceRequired) as pending:
+                game.engine.move_card(commander.object_id, "hand")
+            redirect, = pending.exception.pending.choice.options
+            game.engine.move_card(commander.object_id, "hand", replacement_selections=[f"decline:{redirect}"])
+            commander = game.state.cards[commander.object_id]
+        if prior:
+            game.state.players["A"].commander_casts[commander.oracle_id] = prior
+        spell = self.add(game.engine, "Merfolk of the Pearl Trident", zone="hand") if wrong_spell else commander
+        self.prepare(game, mana={"C": 1 if from_hand else 1 + 2 * prior, "G": int(not wrong_spell)})
+        self.checkpoint(game)
+        ability = next(row for row in game.engine._activated_abilities(land)
+                       if row.color_set_mana_output is not None)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer = next(row for row in actions if row["id"] == f"activate:{land.ref}:{ability.ability_id}")
+        self.assertEqual([{color: 1} for color in "WUBRG"],
+                         [row["value"] for row in offer["choice_schema"]["mana_output"]["options"]])
+        command = {"action_id": offer["id"], "pay": "manual", "payment": {"C": 1}, "mana_output": {"U": 1}}
+        before = authoritative_state_hash(game.state)
+        for actor, invalid in (("B", command), ("A", {**command, "mana_output": {"C": 1}}),
+                               ("A", {**command, "payment": {"C": 2}})):
+            self.assertFalse(game.act(f"pilot:{actor}", invalid).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(game.state.stack)
+        self.cast_for(game, "A", spell)
+        return game
+
+    def test_commander_spend_scry_history(self):
+        game = self._commander_spend_game(prior=1)
+        self.assertEqual(["spell", "triggered_ability"], [item.kind for item in game.state.stack])
+        decision = self.resolve(game)
+        self.assertEqual(["A"], decision.actors)
+        refs = decision.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]["legal_refs"]
+        self.assertEqual(2, len(refs))
+        for seat in "BCD":
+            packet = json.dumps(game.packet(f"pilot:{seat}", full=True))
+            for ref in refs:
+                self.assertNotIn(ref, packet)
+        game = self.replay(game, load=True)
+        accepted = game.act("pilot:A", {"action_id": "choose", "cards": {"top": refs[:1], "bottom": refs[1:]}})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+    def test_commander_spend_scry_wrong_spell(self):
+        game = self._commander_spend_game(wrong_spell=True)
+        self.assertEqual(["spell"], [item.kind for item in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+    def test_commander_spend_scry_replay(self):
+        game = self._commander_spend_game()
+        self.assertEqual(["spell", "triggered_ability"], [item.kind for item in game.state.stack])
+        game = self._resolve_path_scry(game, reload=True)
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+    def test_commander_spend_scry_from_hand(self):
+        for prior in (0, 1):
+            with self.subTest(prior=prior):
+                game = self._commander_spend_game(prior=prior, from_hand=True)
+                self.assertEqual(["spell", "triggered_ability"], [item.kind for item in game.state.stack])
+                if prior:
+                    game = self._resolve_path_scry(game, reload=True)
+                else:
+                    self.resolve_top(game)
+                    self.assertEqual(["spell"], [item.kind for item in game.state.stack])
+                self.assertIsNone(self.resolve(game))
+                self.replay(game, load=True)
+
+    def test_commander_spend_count_parity(self):
+        from quorune.native_rules import native
+
+        for producer, owner, designated, paid, expected in (
+            ("A", "A", True, 2, 2), ("A", "A", True, 0, 0), ("B", "A", True, 1, 0),
+            ("A", "B", True, 1, 0), ("A", "A", False, 1, 0),
+        ):
+            self.assertEqual(expected, native.commander_spend_scry(producer, "A", owner, designated, paid))
+
+    def test_commander_spend_scry_mutation(self):
+        from quorune.native_rules import native
+
+        with mock.patch.object(native, "commander_spend_scry", return_value=0):
+            with self.assertRaisesRegex(AssertionError, "triggered_ability"):
+                self.test_commander_spend_scry_history()
+
+    def test_commander_spend_scry_withdrawal(self):
+        from quorune.mana_spend_rules import COMMANDER_SPEND_SCRY_CAPABILITY
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.evidence import validate_capability_evidence_index
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import build_index, discover_tests
+
+        original = self.db.lookup("Study Hall", fuzzy=False)
+        profile = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        compiled = compile_oracle_card(original, **profile)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        for old, new in (("{1}", "{2}"), ("your commander", "a creature"), ("scry X", "scry 1")):
+            changed = replace(original, oracle_text=original.oracle_text.replace(old, new))
+            self.assertTrue(compile_oracle_card(changed, **profile).material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        next(row for row in raw["capabilities"] if row["id"] == COMMANDER_SPEND_SCRY_CAPABILITY).update(
+            status="blocked", blockers=["Commander spend Scry withdrawal"])
+        withdrawn = CapabilityRegistry(raw)
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        index = build_index(registry_value=raw, declaration_source=declarations,
+                            discovered_test_ids=set(discover_tests(ROOT).values()))
+        withdrawn.mark_evidence_verified(validate_capability_evidence_index(index, registry=withdrawn))
+        result = compile_oracle_card(original, capability_registry=withdrawn, capability_profile="commander_review")
+        self.assertTrue(result.faces[0].nodes[0].exact)
+        self.assertTrue(any(f"status:{COMMANDER_SPEND_SCRY_CAPABILITY}:blocked" in blocker
+                            for residual in result.material_residuals for blocker in residual.blockers))
 
     def test_path_scry_closes_only_the_printed_rider_with_trusted_dependencies(self):
         from quorune.color_set_mana_abilities import (

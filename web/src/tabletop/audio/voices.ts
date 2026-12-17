@@ -10,6 +10,7 @@ type Timbre = [material: Surface, resonance: Key, pitch: number, pace: number];
 const timbres: Record<Figure, Timbre> = {
   keeper: ["crystal", "dulcimer", 60, 1.04],
   rook: ["iron", "lute", 53, 1.02],
+  orrery: ["iron", "glass", 49, 1.05],
   golem: ["crag", "wood", 54, 1.13],
   goblin: ["seal", "lute", 60, .82],
   elf: ["turn", "harp", 62, 1.03],

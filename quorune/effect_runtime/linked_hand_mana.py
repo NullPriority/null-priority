@@ -13,7 +13,8 @@ from ..rules.nonland_imprint_cost import (
 
 
 def apply_linked_hand_imprint(host, effect, *, actor, reason):
-    present = {PAIR, PAIR_FIELD, NONLAND_PAIR}.intersection(effect)
+    from ..rules import imprint_tokens as tokens
+    present = {PAIR, PAIR_FIELD, NONLAND_PAIR, tokens.FIELD}.intersection(effect)
     if len(present) != 1:
         raise GameRuleError("A linked hand imprint requires one ability pair")
     pair_field, = present
@@ -22,7 +23,9 @@ def apply_linked_hand_imprint(host, effect, *, actor, reason):
         raise GameRuleError("Linked hand imprint commit has closed fields")
     item = next((item for item in host.state.stack if item.ref == effect["imprint_stack"]), None)
     try:
-        if pair_field == PAIR_FIELD:
+        if pair_field == tokens.FIELD:
+            source, pair = _hand_imprint_trigger_source(host, item, actor, tokens.requirements, tokens.pair_of)
+        elif pair_field == PAIR_FIELD:
             source, pair = _hand_imprint_trigger_source(host, item, actor, linked_hand_copy_requirements,
                 lambda imprint: effect_pair(imprint, IMPRINT_CHOICE))
         elif pair_field == NONLAND_PAIR:
@@ -41,7 +44,10 @@ def apply_linked_hand_imprint(host, effect, *, actor, reason):
     card = host._resolve_object(actor, effect["card"], zones={"hand"}, owned_only=True)
     data = host._effective_card_data(card)
     types, _, _ = host._type_parts(data.get("type_line", ""))
-    if pair_field == PAIR_FIELD:
+    if pair_field == tokens.FIELD:
+        op = host.semantics.get(item.semantic_key).effects[0]["op"]
+        eligible = card.is_card_object and tokens.KINDS.get(op) in types
+    elif pair_field == PAIR_FIELD:
         eligible = instant_imprint_eligible(types, data.get("mana_value"), physical=card.is_card_object)
     elif pair_field == NONLAND_PAIR:
         eligible = nonland_imprint_eligible(types, physical=card.is_card_object)

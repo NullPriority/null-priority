@@ -40,7 +40,7 @@ test("@browser-lifecycle visually editing a saved deck keeps its tags and chosen
   const editor = page.getByRole("region", { name: "Visual deck editor" });
   await expect(editor).toBeVisible();
   await editor.getByLabel("Filter cards, types, and tags").fill("Ramp");
-  const tower = editor.getByRole("button", { name: /Command Tower/ });
+  const tower = editor.getByRole("button", { name: /^1 copies Command Tower / });
   await expect(tower).toHaveCount(1);
   await tower.click();
   const opener = editor.getByRole("button", { name: "Browse printings" });
@@ -143,6 +143,10 @@ test("@browser-lifecycle @playtest-rematch finish a game, find saved decks, and 
     await expect(opponent.getByTestId("deck-ready-summary")).toHaveCount(0);
     await opponent.getByTestId("submit-deck").click();
     await expect(opponent.getByTestId("deck-ready-summary")).toContainText("Playtest deck B");
+    // The rematch first restores the submitted deck into the visual editor.
+    // Choose the saved source explicitly before exercising its edit action.
+    await expect(host.getByTestId("deck-name")).toHaveValue("Playtest deck A");
+    await host.getByRole("combobox", { name: "Select saved deck" }).selectOption({ label: "Playtest deck A" });
     await host.getByRole("button", { name: "Edit saved list" }).click();
     await expect(host.locator(".visual-deck-editor")).toContainText("Swamp");
     await host.getByTestId("deck-name").fill("Rematch deck");

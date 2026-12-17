@@ -87,6 +87,16 @@ def _apply_goad(
     op = operation
     host._require_seat(actor, in_game=True)
     from ..goad_instruction import WATCHED_COMBAT_DRAW_FIELD
+    if "attack_history_targets" in effect:
+        refs = effect.get("cards")
+        if (set(effect) - {"reason", "_runtime_source"} != {"op", "cards", "attack_history_targets"}
+                or type(effect["attack_history_targets"]) is not int or effect["attack_history_targets"] != 1
+                or not isinstance(refs, (list, tuple)) or any(type(r) is not str or not r for r in refs)
+                or len(set(refs)) != len(refs)):
+            raise GameRuleError("Malformed attack trigger goad targets")
+        for ref in refs:
+            _apply_goad(host, {"op": "goad", "card": ref}, actor=actor, operation=operation, reason=reason)
+        return tuple(refs)
     if WATCHED_COMBAT_DRAW_FIELD in effect:
         from ..rules.temporary_attack_requirements import resolve_watched_goad_chapter
         try:
@@ -530,6 +540,8 @@ def _apply_mana(
         retention=retain_until,
         restriction=restriction,
     )
+    from ..triggered_mana import queue_resolution_mana
+    queue_resolution_mana(host, seat, {color: amount})
     host._log(
         actor,
         "mana.semantic",

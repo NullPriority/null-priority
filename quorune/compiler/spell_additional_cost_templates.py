@@ -312,6 +312,18 @@ def announced_x_additional_cost_template(text):
     from ..rules.casting_additional_costs import FixedZoneChangeAdditionalCost
     from ..rules.casting_additional_cost_groups import AnnouncedXLifeAdditionalCost
     normalized = ' '.join(text.strip().split())
+    from ..native_rules import native
+    recognize = getattr(native, "announced_creature_sacrifice", None)
+    if recognize is not None and (binding := recognize(normalized)) is not None:
+        from ..rules.casting_additional_costs import (
+            SACRIFICE_ONE_COST, controlled_creature_sacrifice_predicate,
+        )
+        cost = FixedZoneChangeAdditionalCost(
+            operation=SACRIFICE_ONE_COST, choice_field=binding[0],
+            predicate=controlled_creature_sacrifice_predicate(),
+            schema_version=3, count=None, count_parameter=binding[1],
+        )
+        return AnnouncedXAdditionalCostTemplate(cost, "spell-additional-cost-sacrifice-creature-announced-x-v3")
     if re.fullmatch(r'As an additional cost to cast this spell, pay X life\.?', normalized, re.I):
         return AnnouncedXAdditionalCostTemplate(AnnouncedXLifeAdditionalCost(),
             'spell-additional-cost-announced-x-life-v1')
@@ -408,6 +420,7 @@ class FixedManaPaymentAdditionalCostTemplate:
 @dataclass(frozen=True,slots=True)
 class FixedRevealAdditionalCostTemplate:
     subtype: str | None
+    colorless: bool = False
 
     @property
     def template_id(self):return 'spell-additional-cost-fixed-reveal-hand-v1'
@@ -415,6 +428,9 @@ class FixedRevealAdditionalCostTemplate:
     @property
     def descriptor(self):
         version = CREATURE_TYPE_REVEAL_VERSION if self.subtype is None else 1
+        if self.colorless:
+            from ..rules.reveal_additional_cost import COLORLESS_CREATURE_REVEAL_VERSION
+            version = COLORLESS_CREATURE_REVEAL_VERSION
         return FixedRevealAdditionalCost(self.subtype, schema_version=version).to_descriptor()
 
     @property

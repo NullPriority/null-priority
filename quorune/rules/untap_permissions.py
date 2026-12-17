@@ -25,6 +25,10 @@ def current_attached_untap_restraints(host,card=None):
 
 
 def untap_is_permitted(host,card):
+    if getattr(card, 'counters', {}).get('stun', 0):
+        from ..semantic_runtime.counter_permissions import removal_prohibited
+        if removal_prohibited(host, card, 'stun'):
+            return False
     return not any(spec.mode=='all_untaps' for _source,_target,_index,spec in current_attached_untap_restraints(host,card))
 
 

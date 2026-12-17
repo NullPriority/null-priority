@@ -320,7 +320,13 @@ function Belt({size,layout,perspective,enabled,reserved}:Omit<Props,"world">) {
     if(!cue&&!dirty.current)return;
     dirty.current=false;
     let pulse=0;
-    if(cue && enabled && !media.matches && !owner.document.hidden){
+    // A demand frame may see the new preference before the media listener.
+    // Clear the gesture and restore the resting belt in that same draw.
+    if(!enabled || media.matches){
+      burst.current=undefined;
+      delete canvas.dataset.orbitActive;
+      time.current=0;
+    }else if(cue && !owner.document.hidden){
       const now=owner.performance.now();
       const t=min(1,(now-cue.start)/cue.duration);
       const gait=sin(Math.PI*t)**2;

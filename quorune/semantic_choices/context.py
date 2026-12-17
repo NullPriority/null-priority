@@ -126,6 +126,9 @@ class SemanticChoiceQuery(
     def resolution_source(self) -> SemanticSourceContext | None: ...
 
     @property
+    def time_travel_subjects(self) -> tuple[tuple[str, str, int], ...]: ...
+
+    @property
     def explore_action_version(self) -> int | None: ...
 
     @property
@@ -249,6 +252,7 @@ class SnapshotSemanticChoiceQuery:
     ring_choice_plans: FrozenMap = field(default_factory=FrozenMap)
     resolution_source: SemanticSourceContext | None = None
     discard_effect_origin: DiscardEffectOrigin | None = None
+    time_travel_subjects: tuple[tuple[str, str, int], ...] = ()
     explore_action_version: int | None = None
     explore_source_types: tuple[str, ...] | None = None
     shared_type_library_source: Any = None

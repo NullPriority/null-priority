@@ -44,7 +44,7 @@ class CreatedTokenCounterTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'created-counters.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/created-token-counter-cards.json',ROOT/'tests/fixtures/additional-token-status-cards.json'],path)
+        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/created-token-counter-cards.json',ROOT/'tests/fixtures/additional-token-status-cards.json',ROOT/'tests/fixtures/precons-finish-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Creation followed by actual counters',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
@@ -57,6 +57,64 @@ class CreatedTokenCounterTests(unittest.TestCase):
             data=s.engine._copyable_characteristics(card);self.assertEqual(('0','0'),(str(data['power']),str(data['toughness'])))
             self.assertEqual(size,card.counters.get('+1/+1',0))
         return rows
+
+    def test_oversimplify_last_power_per_controller(self):
+        s = self.session(808935)
+        spell = self.add(s.engine, 'Oversimplify', zone='hand')
+        bodies = [self.add(s.engine, 'Generic Bound Body', seat=x, ref=f'exile-body-{i}')
+                  for i, x in enumerate('AAB')]
+        self.assertEqual(3, len({body.object_id for body in bodies}))
+        bodies[0].counters['+1/+1'] = 1
+        land = self.add(s.engine, 'Generic Bound Plains')
+        self.assertTrue(self.binding(s, spell)['strict_capability_ready'])
+        mana = {'C': 3, 'G': 1, 'U': 1}
+        self.prepare(s, mana=mana)
+        self.checkpoint(s)
+        self.reject(s, {'action_id':'cast:'+spell.ref, 'pay':'manual', 'payment':mana}, 'pilot:D')
+        self.normal(s, spell, mana)
+        s = self.replay(s, load=True)
+        self.assertIsNone(self.settle(s))
+        self.assertEqual('battlefield', s.state.cards[land.object_id].zone)
+        for body in bodies:
+            self.assertEqual('exile', s.state.cards[body.object_id].zone)
+        self.fractals(s, 1, 5)
+        self.assertEqual([2], [c.counters['+1/+1'] for c in self.tokens(s, 'B')])
+        for seat in ('C', 'D'):
+            self.assertFalse(self.tokens(s, seat))
+        self.assertEqual(len(s.state.players), sum(e.code == 'token.create' for e in s.state.events))
+
+    def test_oversimplify_empty_board_and_mutation(self):
+        from quorune.rules.exiled_power import TEXT, validate, CAP
+        from quorune.compiler.created_token_counters import created_token_counter_effect_template as compile_effect
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        self.assertIsNone(compile_effect(TEXT.replace('power', 'toughness'), source_name='Test'))
+        _, (effect,), _, _ = compile_effect(TEXT, source_name='Test')
+        with self.assertRaises(ValueError):
+            validate({**effect, 'committed_exiled_power': {'A': 50}})
+        s = self.session(808936)
+        spell = self.add(s.engine, 'Oversimplify', zone='hand')
+        program = next(p for p in s.engine.semantics.programs_for_oracle(spell.oracle_id)
+                       if CAP in p.capability_dependencies)
+        reduced = tuple(dep for dep in program.capability_dependencies if dep != CAP)
+        altered = replace(program, capability_dependencies=reduced,
+            capability_closure=self.registry.closure(reduced, profile='commander_review').to_dict())
+        binding = bind_semantic_program_runtime(altered, capability_registry=self.registry, profile='commander_review')
+        self.assertFalse(binding['strict'])
+        self.assertIn('capability:undeclared_runtime_dependency:' + CAP, binding['blockers'])
+        mana = {'C': 3, 'G': 1, 'U': 1}
+        self.prepare(s, mana=mana)
+        self.checkpoint(s)
+        self.normal(s, spell, mana)
+        self.assertIsNone(self.settle(s))
+        self.assertEqual(len(s.state.players), sum(e.code == 'token.create' for e in s.state.events))
+        self.assertFalse(any(self.tokens(s, seat) for seat in s.state.players))
+        self.replay(s)
+
+    def test_oversimplify_native_mutation(self):
+        with patch('_quorune_rules_native.exiled_power_by_controller',
+                   side_effect=lambda seats, *_: [(seat, 0) for seat in seats]):
+            with self.assertRaises(AssertionError):
+                self.test_oversimplify_last_power_per_controller()
 
     def normal(self,s,card,payment,**choices):
         rows=self.options(s,card)

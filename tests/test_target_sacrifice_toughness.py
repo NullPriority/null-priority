@@ -29,7 +29,8 @@ class TargetSacrificeToughnessTests(InheritedNativeFixture, unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "target-sacrifice-toughness.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/target-selected-sacrifice-toughness-life-cards.json"], path)
+        build_fixture_database([ROOT / "tests/fixtures/target-selected-sacrifice-toughness-life-cards.json",
+                                ROOT / "tests/fixtures/precons-wave4-cards.json"], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         commander = "Isamaru, Hound of Konda"
@@ -61,6 +62,41 @@ class TargetSacrificeToughnessTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(game))
         return game
+
+    def test_maneuver_attacker_toughness(self):
+        game = self.session(76251421)
+        spell = self.add(game.engine, "Entrapment Maneuver", seat="B", zone="hand")
+        bear = self.add(game.engine, "Grizzly Bears", seat="A")
+        spare = self.add(game.engine, "Llanowar Elves", seat="A")
+        bear.counters["+1/+1"] = 1
+        alternate = self.add(game.engine, "Grizzly Bears", seat="A", ref="other-attacker")
+        for attacker in (bear, alternate):
+            attacker.acquired_control_turn_count = -1
+        for i in range(4):
+            self.add(game.engine, "Plains", seat="B", ref=f"defender-land-{i}")
+        self.start(game, spell, mana={})
+        self.attack(game, [(bear, "B"), (alternate, "B")])
+        self.cast_for(game, "B", spell, ["A"])
+        self.assertEqual(["A"], self.resolve(game).actors)
+        self.reject(game, "A", {"action_id": "choose", "cards": [spare.ref]})
+        game = self.replay(game, load=True)
+        self.assertTrue(game.act("pilot:A", {"action_id": "choose", "cards": [bear.ref]}).ok)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[bear.object_id].zone)
+        soldiers = [c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token]
+        self.assertEqual(["B"] * 3, [c.controller for c in soldiers])
+        self.replay(game, load=True)
+
+    def test_maneuver_no_attacker(self):
+        game = self.session(76251422)
+        spell = self.add(game.engine, "Entrapment Maneuver", zone="hand")
+        spare = self.add(game.engine, "Grizzly Bears", seat="B")
+        self.start(game, spell, mana={"W": 1, "C": 3})
+        self.cast(game, "A", spell, ["B"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[spare.object_id].zone)
+        self.assertFalse(any(c.is_token for c in game.state.cards.values()))
+        self.replay(game, load=True)
 
     def test_actual_devour_flesh_uses_latest_toughness_and_gives_life_only_to_the_target(self):
         game = self.session(76251401)

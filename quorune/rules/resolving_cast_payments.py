@@ -37,7 +37,7 @@ def commit_resolving_cast(host, *, actor, response, payment_id, origin, replacem
                          force_without_mana_cost=True, authorized_hand_incarnation=None,
                          assist_frame=None, assist_preview=False, assist_caster_payment=None):
     ordinary_origins = {"exile", "graveyard", "outside"}
-    free_origins = {"exile", "graveyard", "hand", "library"}
+    free_origins = {"exile", "graveyard", "hand", "library", "command"}
     if origin not in (free_origins if force_without_mana_cost else ordinary_origins):
         raise GameRuleError("Resolving cast origin and price are unsupported")
     if type(payment_id) is not str or not payment_id:

@@ -16,9 +16,12 @@ MULTIKICKER_AMOUNT_MECHANIC = 'multikicker-count-amount'
 
 def needs_multikicker_entry_fact(host, card):
     """Keep historical entry payloads unchanged for programs without this reader."""
+    from .rules.multikicker_entry_return import TEMPLATE
     return card.zone == 'stack' and any(
         program.event == 'permanent.enter.self'
-        and MULTIKICKER_AMOUNT_CAPABILITY in program.capability_dependencies
+        and (MULTIKICKER_AMOUNT_CAPABILITY in program.capability_dependencies
+             or (MULTIKICKER_CAPABILITY in program.capability_dependencies
+                 and (program.provenance or {}).get("template_id") == TEMPLATE))
         and host.semantic_program_is_current_trusted(program)
         for program in host.semantics.programs_for_oracle(card.oracle_id))
 

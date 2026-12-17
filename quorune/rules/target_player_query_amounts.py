@@ -172,7 +172,8 @@ def tapped_permanent_loss(kind):
 
 def target_player_query_node_capabilities(*,effects,target_schema,mechanic_ids=(),**kwargs):
     if len(effects) == 2:
-        return _creature_loss_wipe_dependencies(effects, target_schema)
+        from .graveyard_draw_loss import dependencies
+        return dependencies(effects, target_schema) or _creature_loss_wipe_dependencies(effects, target_schema)
     if len(effects)!=1 or not _player_schema_is_closed(target_schema):return ()
     from ..variable_resolution_mana_model import is_optional_target_mana_choice
     effect=effects[0]
@@ -221,6 +222,14 @@ def target_player_query_program_dependencies(program):
     found=[effect for effect in program.effects if isinstance(effect,Mapping)
         and any(isinstance(value,Mapping) and value.get('kind')==KIND for value in effect.values())]
     if not found:return ()
+    from .graveyard_draw_loss import dependencies
+    if any(isinstance(v, Mapping) and v.get("kind") == KIND and v.get("schema_version") == 3
+           for effect in found for v in effect.values()):
+        required = dependencies(program.effects, program.target_schema)
+        if (not required or (program.event, program.active_zone) != ("creature.dies.self", "battlefield")
+                or program.event_condition or program.cost_schema is not None or program.handlers):
+            raise ValueError("Expected one targeted self-death draw and life loss")
+        return required
     if not ((program.event=='resolve' and program.active_zone=='stack' and str(program.ability_id).startswith('spell:'))
             or (program.event=='permanent.enter.self' and program.active_zone=='battlefield')):
         raise ValueError('Target public query requires its represented spell or self-entry result frame')

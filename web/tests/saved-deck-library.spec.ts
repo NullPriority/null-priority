@@ -75,7 +75,7 @@ test("@browser-lifecycle keeps saved deck rows readable and actionable at deskto
   const row = library.getByRole("listitem").filter({ hasText: name });
   const edit = row.getByRole("link", { name: new RegExp(name) });
   await expect(row.getByText(commanders, { exact: true })).toBeVisible();
-  await expect(row.getByText("Bracket 3 · Upgraded")).toBeVisible();
+  await expect(row.getByText("Bracket 3 · Clash")).toBeVisible();
   await expect(discovery).toBeVisible();
   await expect(workspace).toBeVisible();
   await expect(library.getByText(/revision\s+\d+/i)).toHaveCount(0);
@@ -240,6 +240,7 @@ test("@browser-lifecycle restores local drafts and keeps the focused grid select
   page.on("request", (request) => {
     if (request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/me/decks/draft") deckWrites++;
   });
+  await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
   await name.fill("Working name");
   await page.getByRole("link", { name: "Games", exact: true }).click();
   const guard = page.getByRole("dialog", { name: "Unsaved changes" });
@@ -253,6 +254,7 @@ test("@browser-lifecycle restores local drafts and keeps the focused grid select
   await expect(page).toHaveURL(ownedUrl);
   await expect(name).toHaveValue("Focused deck");
   expect(deckWrites).toBe(0);
+  await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
   await name.fill("Committed name");
   await page.getByRole("link", { name: "Games", exact: true }).click();
   await guard.getByRole("button", { name: "Save and leave" }).click();
@@ -260,5 +262,30 @@ test("@browser-lifecycle restores local drafts and keeps the focused grid select
   expect(deckWrites).toBe(1);
   await page.goBack();
   await expect(name).toHaveValue("Committed name");
+  await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
   await expect(visibility).not.toBeChecked();
+});
+
+test("Commander bracket advice explains a mismatch and respects an override", async ({page}) => {
+  await page.goto("/");
+  await page.getByTestId("display-name").fill("Bracket editor");
+  await page.getByTestId("create-guest").click();
+  await page.getByRole("link", {name: "Decks", exact: true}).click();
+  const editor = page.getByRole("region", {name: "Deck workspace", exact: true});
+  await editor.getByRole("button", {name: "Text and import", exact: true}).click();
+  await editor.getByRole("button", {name: "Deck text or JSON", exact: true}).click();
+  await editor.getByLabel("Deck text or Null Priority JSON").fill("Commander:\n1 Yargle and Multani\nMainboard:\n98 Swamp\n1 Mana Vault");
+  await editor.getByRole("button", {name: "Review import", exact: true}).click();
+  await editor.getByRole("button", {name: "Replace draft contents", exact: true}).click();
+  const bracket = editor.getByLabel("Commander bracket");
+  await expect(editor.getByRole("region", {name: "Deck settings"})).toBeVisible();
+  await bracket.selectOption("3");
+  await editor.getByRole("button", {name: "Explain this deck’s bracket"}).click();
+  const advice = editor.getByRole("region", {name: "Bracket guidance"});
+  await expect(advice.getByText(/Mana Vault · Permanent Fast Mana/)).toBeVisible();
+  await expect(advice.getByText(/Check bracket 3/)).toBeVisible();
+  await advice.getByRole("button", {name: "Use bracket 4"}).click();
+  await expect(bracket).toHaveValue("4");
+  await bracket.selectOption("3");
+  await expect(bracket).toHaveValue("3");
 });

@@ -83,7 +83,8 @@ export function SoloPractice({ guest, onGame }: { guest: string; onGame: (gameId
     <h2 id="solo-practice-title">Solo practice</h2>
     <p>Play a private Commander duel against a passing opponent.</p>
     {loading ? <p>Loading practice setups…</p> : decks.length === 0
-      ? <p>Save a deck to begin.</p>
+      ? <div className="np-empty"><p>Save a deck to begin.</p>
+        <a href="#/decks/new">Create or import a deck →</a></div>
       : <form className="solo-practice-fields" onSubmit={saveAndStart}>
         <label>Saved deck
           <select required disabled={busy} value={deckId} onChange={(event) => setDeckId(event.target.value)}>

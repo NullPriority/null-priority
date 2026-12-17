@@ -59,7 +59,8 @@ class ManaSourceCounterPaymentTests(unittest.TestCase):
         base=json.loads((ROOT/'tests/fixtures/bound-effect-program-cards.json').read_text(encoding='utf-8'))
         base['cards']=[row for row in base['cards'] if row['name']=='Generic Bound Plains'];base['rulings']=[]
         basic=Path(cls.temporary.name)/'basic.json';basic.write_text(json.dumps(base),encoding='utf-8')
-        build_fixture_database([basic,ROOT/'tests/fixtures/mana-source-counter-payment-cards.json'],path)
+        build_fixture_database([basic,ROOT/'tests/fixtures/mana-source-counter-payment-cards.json',
+                                ROOT/'tests/fixtures/precons-finish-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Mana source counter costs',[DeckEntry('Sliver Hivelord',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
@@ -79,6 +80,117 @@ class ManaSourceCounterPaymentTests(unittest.TestCase):
             s.state.mana_source_counter_payment_version=None;s.state.mana_cost_order_version=None
         self.ready(s,land);self.checkpoint(s)
         return s,land,body,spell,private
+
+    storage_lands = (("Molten Slagheap", "BR"), ("Dreadship Reef", "UB"),
+                     ("Saltcrusted Steppe", "GW"), ("Fungal Reaches", "RG"))
+
+    def storage_scene(self, name):
+        s = self.session(834100)
+        land = self.add(s.engine, name)
+        land.counters.update(storage=3, charge=1)
+        private = self.add(s.engine, "Counterspell", seat="C", zone="hand", ref="storage-private")
+        body = self.add(s.engine, "Grizzly Bears")
+        spell = self.add(s.engine, "Giant Growth", zone="hand")
+        s.state.config.semantic_policy = "trusted_only"
+        self.ready(s, land)
+        land.tapped = True
+        s.state.players["A"].mana_pool["C"] = 1
+        self.checkpoint(s)
+        ability = next(a for a in s.engine._activated_abilities(land) if a.source_counter_removal_cost)
+        decision = s.packet("pilot:A", full=True)["decision"]
+        offer, = (r for r in decision["ctx"]["legal"]["actions"]
+                  if r.get("source") == land.ref and r.get("ability") == ability.ability_id)
+        action = offer["id"]
+        self.assertEqual(3, offer["choice_schema"]["x"]["maximum"])
+        fields = next(r["form"]["fields"] for r in decision["legal_actions"] if r["id"] == action)
+        output = next(field for field in fields if field["name"] == "mana_output")
+        self.assertEqual("x", output["count_parameter"])
+        self.assertEqual(list(dict(self.storage_lands)[name]), output["allowed_colors"])
+        self.assertNotIn("total", output)
+        return s, land, action, private, body, spell
+
+    def test_storage_two_color_explicit_and_automatic(self):
+        for name, (a, b) in self.storage_lands:
+            with self.subTest(name=name):
+                s, land, action, private, _, _ = self.storage_scene(name)
+                command = {"action_id": action, "pay": "auto", "x": 3, "mana_output": {a: 2, b: 1}}
+                accepted = s.act("pilot:A", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertEqual({"charge": 1}, s.state.cards[land.object_id].counters)
+                self.assertEqual({a: 2, b: 1}, {k: n for k, n in s.state.players["A"].mana_pool.items() if n})
+                self.finish(s, private)
+        s, land, _, private, body, spell = self.storage_scene("Fungal Reaches")
+        result = s.act("pilot:A", {"action_id": "cast:" + spell.ref, "targets": [body.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(2, s.state.cards[land.object_id].counters["storage"])
+        self.assertEqual(0, s.state.players["A"].mana_pool.get("C", 0))
+        self.finish(s, private)
+
+    def test_storage_wrong_amount_color_and_rollback(self):
+        for name, (a, b) in self.storage_lands:
+            s, _, action, private, _, _ = self.storage_scene(name)
+            before = authoritative_state_hash(s.state)
+            for actor, x, output in (("D", 1, {a: 1}), ("A", 4, {b: 4}), ("A", 2, {a: 1}),
+                                     ("A", 1, {"C": 1}), ("A", 1, {a: True})):
+                with self.subTest(name=name, actor=actor, x=x, output=output):
+                    result = s.act("pilot:" + actor, {"action_id": action, "x": x, "mana_output": output, "pay": "auto"})
+                    self.assertFalse(result.ok)
+                    self.assertEqual(before, authoritative_state_hash(s.state))
+            self.finish(s, private)
+
+    def test_storage_repeat_and_frontier(self):
+        from quorune.rules.storage_mana import payable_modes
+
+        for name, (a, b) in self.storage_lands:
+            s, land, action, private, _, _ = self.storage_scene(name)
+            self.assertEqual(6, len(payable_modes(s.engine, "A", land)))
+            for color, remaining in ((a, 2), (b, 1)):
+                rows = s.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                action = next(row["id"] for row in rows if row.get("source") == land.ref
+                              and "mana_output" in (row.get("choice_schema") or {}))
+                accepted = s.act("pilot:A", {"action_id": action, "pay": "auto", "x": 1,
+                                             "mana_output": {color: 1}})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertEqual(remaining, s.state.cards[land.object_id].counters["storage"])
+                self.assertEqual(1, s.state.players["A"].mana_pool[color])
+            self.finish(s, private)
+
+    def test_storage_replay(self):
+        s, land, action, private, _, _ = self.storage_scene("Molten Slagheap")
+        result = s.act("pilot:A", {"action_id": action, "pay": "auto", "x": 0, "mana_output": {}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(3, s.state.cards[land.object_id].counters["storage"])
+        self.assertFalse(any(s.state.players["A"].mana_pool.values()))
+        self.finish(s, private)
+
+    def test_native_storage_split_parity(self):
+        from quorune.rules.storage_mana import split
+
+        for _, pair in self.storage_lands:
+            for x in (0, 1, 3, 1000000):
+                expected = {pair[0]: x // 2, pair[1]: x - x // 2}
+                self.assertEqual({**dict.fromkeys("WUBRGC", 0), **expected}, split(pair, x, expected))
+                with self.assertRaises(GameRuleError):
+                    split(pair, x + 1, expected)
+
+    def test_storage_withdrawal(self):
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.storage_mana import CAPABILITY
+
+        data = json.loads((ROOT/"quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        next(row for row in data["capabilities"] if row["id"] == CAPABILITY).update(
+            status="blocked", blockers=["withdraw storage split"])
+        registry = CapabilityRegistry(data)
+        for name, _ in self.storage_lands:
+            record = self.db.lookup(name, fuzzy=False)
+            self.assertEqual("exact", compile_oracle_card(record, capability_registry=self.registry).status)
+            self.assertNotEqual("exact", compile_oracle_card(record, capability_registry=registry).status)
+
+    def test_storage_mutation(self):
+        with patch("_quorune_rules_native.storage_split", side_effect=lambda pair, x, amounts: amounts):
+            with self.assertRaises(AssertionError):
+                self.test_native_storage_split_parity()
 
     def finish(self,s,private):
         for seat in 'ABCD':

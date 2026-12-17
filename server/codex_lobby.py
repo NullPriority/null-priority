@@ -22,7 +22,7 @@ from quorune.runtime import BROWSER_RESUMABLE_PAUSE_KINDS, GameActor
 
 from .codex_seat_config import CodexSeatConfig, DEFAULT_CODEX_CALL_LIMIT, MAX_CODEX_CALL_LIMIT
 from .codex_pilot_provider import CodexPilotProviderError
-from .deck_readiness import has_integrity_blocker
+from .deck_readiness import has_integrity_blocker, programs_ready
 from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .permissions import has_permission, require_live_permission
 from .room_rules import RoomRulesWarmup
@@ -529,6 +529,8 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
             )
             if has_integrity_blocker(preflight):
                 raise StoreConflict("This deck needs a card data review before Codex can use it.")
+            if not programs_ready(preflight):
+                raise StoreConflict("Check this deck in the visual editor. Codex needs trusted programs for every card.")
             await asyncio.to_thread(require_live_permission, runtime.store, guest_id, _bearer(request) or "", "match.codex")
             deck_id = await asyncio.to_thread(
                 runtime.store.assign_codex_seat,

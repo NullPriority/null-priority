@@ -35,6 +35,7 @@ fn native_live_battlefield_quantity_alias(
 ) -> PyResult<Option<&'static str>> {
     let normalized = text.to_lowercase();
     let mode = match normalized.as_str() {
+        "opponent who controls fewer creatures than you" => "fewer-creatures",
         "permanents you own that your opponents control" => "owned-opponent",
         "nontoken permanent you control that entered this turn"
         | "nontoken permanents you control that entered this turn" => {
@@ -201,7 +202,55 @@ fn native_anthem_ward_clauses(material: &str) -> Option<(String, String)> {
     ))
 }
 
+#[pyfunction]
+fn opponents_with_fewer_creatures(
+    controller: &str,
+    players: Vec<(String, bool)>,
+    creatures: Vec<String>,
+) -> usize {
+    compare_counts(controller, &players, &creatures, std::cmp::Ordering::Less)
+}
+
+#[pyfunction]
+fn players_with_more_lands(
+    controller: &str,
+    players: Vec<(String, bool)>,
+    lands: Vec<String>,
+) -> usize {
+    compare_counts(controller, &players, &lands, std::cmp::Ordering::Greater)
+}
+
+fn compare_counts(
+    controller: &str,
+    players: &[(String, bool)],
+    members: &[String],
+    order: std::cmp::Ordering,
+) -> usize {
+    let count = |seat: &str| members.iter().filter(|s| s.as_str() == seat).count();
+    let own = count(controller);
+    players
+        .iter()
+        .filter(|(seat, active)| *active && seat != controller && count(seat).cmp(&own) == order)
+        .count()
+}
+
+#[test]
+fn compare_land_counts() {
+    let seats = ["A", "B", "C", "D", "E"].map(|s| (s.to_owned(), s != "E"));
+    let members = ["A", "B", "B", "B", "C", "E", "E"].map(String::from);
+    assert_eq!(
+        players_with_more_lands("A", seats.to_vec(), members.to_vec()),
+        1
+    );
+    assert_eq!(
+        opponents_with_fewer_creatures("A", seats.to_vec(), members.to_vec()),
+        1
+    );
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(opponents_with_fewer_creatures, module)?)?;
+    module.add_function(wrap_pyfunction!(players_with_more_lands, module)?)?;
     module.add_function(wrap_pyfunction!(native_anthem_ward_clauses, module)?)?;
     module.add_function(wrap_pyfunction!(
         is_slime_counter_entry_attack_text,

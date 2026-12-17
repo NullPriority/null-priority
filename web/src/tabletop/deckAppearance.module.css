@@ -237,3 +237,38 @@
   .modal footer { flex-wrap: wrap; justify-content: end; }
   .modal footer div { flex: 1 0 100%; font-size: .74rem; }
 }
+
+/* The same studio also lives inside the deck editor and profile. */
+.embedded.modal {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  max-height: none;
+  container: studio / inline-size;
+  margin-top: .65rem;
+  box-shadow: none;
+}
+.embedded.modal .content { overflow: visible; }
+.embedded.modal .options, .embedded.modal .display { min-width: 0; }
+.embedded.modal .choices { min-height: 0; padding: 1rem; }
+.embedded.modal .sleeves { grid-template-columns: repeat(auto-fit, minmax(min(100%,5.4rem),1fr)); }
+.embedded.modal button:hover:not(:disabled) { border-color: var(--gold); transform: none; }
+.embedded.modal button.apply:hover:not(:disabled) { background: #ffedbb; color: #0e2526; }
+.embedded.modal footer { flex-wrap: wrap; }
+.embedded.modal footer > div { flex: 1 1 14rem; }
+@container studio (width < 780px) {
+  .embedded.modal .content { display: block; }
+  .embedded.modal .display { display: flex; align-items: center; padding: .5rem; gap: .5rem; }
+  .embedded.modal .stage { width: min(43%, 11rem); margin: 0; flex: none; }
+  .embedded.modal .legend { padding: 0; }
+  .embedded.modal h3 { white-space: normal; font-size: 1.15rem; }
+  .embedded.modal .options nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .embedded.modal .options nav button { padding: .55rem .25rem; font-size: .83rem; }
+  .embedded.modal .ranks button { grid-template-columns: 1fr; }
+  .embedded.modal .grid { grid-template-columns: repeat(auto-fit,minmax(min(100%, 9rem), 1fr)); }
+  .embedded.modal .ranks { grid-template-columns: repeat(2,minmax(0, 1fr)); }
+  .embedded.modal .choices { padding: .65rem; }
+  .embedded.modal header, .embedded.modal footer { padding: .6rem .75rem; }
+  .embedded.modal footer div { flex-basis: 100%; }
+  .embedded.modal footer button { flex: 1 1 auto; }
+}

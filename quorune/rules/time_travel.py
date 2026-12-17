@@ -1,0 +1,149 @@
+"""One time travel instruction snapshots subjects and commits a single counter batch."""
+from dataclasses import dataclass
+
+from ..errors import GameRuleError
+from ..native_rules import native
+from .effect_shape_walkers import nested_effects
+
+CAPABILITY = "counter.producer.time_travel"
+DEPENDENCIES = (
+    CAPABILITY, "counter.placement.quantity_replacement", "casting.lifecycle.fixed_zone_cast",
+    "trigger.placement.apnap",
+)
+
+
+def time_travel_node_capabilities(*, effects, target_schema, mechanic_ids, cost_schema=None):
+    if target_schema is not None and cost_schema is None:
+        from .targeted_time import targeted_dependencies
+        return targeted_dependencies(effects, target_schema, mechanic_ids)
+    if (target_schema is None and cost_schema is None and "time-travel" in mechanic_ids
+            and tuple(effects) == ({"op": "time_travel"},)):
+        return DEPENDENCIES
+    return ()
+
+
+def time_travel_program_dependencies(program):
+    from .targeted_time import DAMAGE, DAMAGE_CAP, HAND, HAND_CAP
+    if (not {CAPABILITY, HAND_CAP, DAMAGE_CAP}.intersection(program.capability_dependencies)
+            and not {"time-travel", "reciprocal-hand-suspend", "temporary-block-subtype",
+                     "shared-creature-type-damage"}.intersection(program.coverage)
+            and not any(e.get("op") in {"time_travel", HAND} or DAMAGE in e
+                        for e in nested_effects((*program.effects, *program.handlers)))):
+        return ()
+    required = time_travel_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema,
+        mechanic_ids=program.coverage, cost_schema=program.cost_schema,
+    )
+    if not required and tuple(program.effects) == (
+            {"op": "time_travel"}, {"op": "draw", "player": "$controller", "count": 1, "private": True}
+    ) and type(program.effects[1]["count"]) is int and program.effects[1]["private"] is True:
+        first = time_travel_node_capabilities(
+            effects=program.effects[:1], target_schema=program.target_schema,
+            mechanic_ids=program.coverage, cost_schema=program.cost_schema,
+        )
+        if first:
+            required = (*first, "zone.draw.library_to_hand")
+    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
+            or program.event_condition is not None or program.handlers
+            or not program.ability_id.startswith("spell:")):
+        raise ValueError("Expected a complete spell instruction and its original target schema")
+    if (CAPABILITY in program.capability_dependencies and CAPABILITY not in required
+            or HAND_CAP in program.capability_dependencies and HAND_CAP not in required
+            or DAMAGE_CAP in program.capability_dependencies and DAMAGE_CAP not in required):
+        raise ValueError("Missing represented time or damage instruction")
+    return required
+
+
+def is_closed_time_travel_program(program):
+    try:
+        required = time_travel_program_dependencies(program)
+    except (KeyError, TypeError, ValueError):
+        return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)
+
+
+def time_subjects(host, actor):
+    from ..suspend import _exile_suspend_spec
+
+    cards = sorted((card for card in host.state.cards.values()
+                    if card.zone in ("battlefield", "exile")), key=lambda card: card.ref)
+    rows = [
+        (card.zone, card.owner, card.controller or "", card.phased_out,
+         card.zone == "exile" and not getattr(card, "face_down", False)
+         and _exile_suspend_spec(host, card) is not None, card.counters.get("time", 0))
+        for card in cards
+    ]
+    return tuple((cards[i].ref, cards[i].logical_object_id, rows[i][-1])
+                 for i in native.time_travel(actor, rows))
+
+
+@dataclass(frozen=True, slots=True)
+class TimeTravelIntent:
+    actor: str
+    source_ref: str | None
+    subjects: tuple[tuple[str, str, int], ...]
+    decisions: tuple[str, ...]
+    replacement_selections: tuple = ()
+
+    def identity(self):
+        return {"actor": self.actor, "source_ref": self.source_ref,
+                "subjects": [list(row) for row in self.subjects], "decisions": list(self.decisions)}
+
+
+def validate_time_identity(value):
+    from ..semantic_choices.model import SemanticChoiceError
+    from collections.abc import Mapping
+
+    if (not isinstance(value, Mapping) or set(value) != {"actor", "source_ref", "subjects", "decisions"}
+            or not isinstance(value["actor"], str) or not value["actor"]
+            or value["source_ref"] is not None and not isinstance(value["source_ref"], str)
+            or not isinstance(value["subjects"], (tuple, list)) or not value["subjects"]
+            or not isinstance(value["decisions"], (tuple, list))
+            or len(value["subjects"]) != len(value["decisions"])
+            or any(not isinstance(row, (tuple, list)) or len(row) != 3
+                   or not all(type(s) is str and s for s in row[:2])
+                   or type(row[2]) is not int or row[2] < 1 for row in value["subjects"])
+            or len({row[0] for row in value["subjects"]}) != len(value["subjects"])
+            or any(d not in ("add", "remove", "keep") for d in value["decisions"])):
+        raise SemanticChoiceError("Malformed time travel replacement identity")
+    return TimeTravelIntent(**value).identity()
+
+
+def execute_time_travel(host, intent):
+    from ..counter_placement import (
+        CounterPlacementRequest, finish_counter_placement_commit,
+        plan_prepared_counter_placement_commit, prepare_counter_placements,
+    )
+    from ..counter_state import CounterChange, CounterStatePlan, commit_counter_changes, plan_counter_changes
+    from ..suspend import suspend_last_counter_trigger_items
+    from ..trigger_processing import enqueue_trigger_batch
+
+    if (intent.subjects != time_subjects(host, intent.actor)
+            or len(intent.subjects) != len(intent.decisions)
+            or any(d not in ("add", "remove", "keep") for d in intent.decisions)):
+        raise GameRuleError("Stale or invalid time travel selection")
+    by_ref = {card.ref: card for card in host.state.cards.values()}
+    additions, removals = [], []
+    for (ref, identity, _), decision in zip(intent.subjects, intent.decisions, strict=True):
+        card = by_ref[ref]
+        if decision == "add":
+            additions.append(CounterPlacementRequest(
+                subject_kind="permanent", subject_id=card.object_id, counter_name="time",
+                amount=1, placing_player=intent.actor, source_ref=intent.source_ref,
+                effect_generated=True,
+            ))
+        elif decision == "remove":
+            removals.append(CounterChange("permanent", card.object_id, "time", -1, card.zone, identity))
+    if not additions and not removals:
+        return
+    prepared = prepare_counter_placements(host, additions, selections=intent.replacement_selections)
+    placement = plan_prepared_counter_placement_commit(host, prepared)
+    removed = plan_counter_changes(host, removals).transitions
+    placed = placement.state_plan.transitions
+    commit_counter_changes(host, CounterStatePlan((*removed, *placed)))
+    finish_counter_placement_commit(host, placement, placed, reason="Time travel")
+    triggers = tuple(item for linked in (False, True) for item in suspend_last_counter_trigger_items(
+        host, removed, cast_suspended_only=linked,
+    ))
+    if triggers:
+        enqueue_trigger_batch(host, triggers)

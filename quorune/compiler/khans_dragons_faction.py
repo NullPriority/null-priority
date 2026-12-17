@@ -18,13 +18,17 @@ def khans_dragons_face_compiler(fallback, source):
     if not native_matches_khans_dragons_pair(source):
         return fallback
     choices = dict(zip(source[1:], KHANS_DRAGONS_FACTIONS, strict=True))
+    return paired_trigger_compiler(fallback, choices, khans_dragons_branch, FACTION_COVERAGE)
+
+
+def paired_trigger_compiler(fallback, choices, branch, coverage):
 
     def compile_ability(**fields):
         line = fields["line"]
         faction = choices.get(" ".join(line.casefold().split()))
         if faction is None:
             return fallback(**fields)
-        event, template, condition, effects, targets, mechanics, required = khans_dragons_branch(faction)
+        event, template, condition, effects, targets, mechanics, required = branch(faction)
         gate = explicit_capabilities_gate(required, capability_registry=fields["capability_registry"],
                                           capability_profile=fields["capability_profile"])
         span = fields["span"]
@@ -38,7 +42,7 @@ def khans_dragons_face_compiler(fallback, source):
             active_zone="battlefield", event=event, event_condition=condition, effects=effects,
             target_schema=targets, lowerable=True, exact=not blocked, template_id=template,
             mechanics=("cr-603-handling-triggered-abilities", "fixed-typed-event-effect-trigger", *mechanics),
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, FACTION_COVERAGE), residual_ids=blocked,
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, coverage), residual_ids=blocked,
             capability_dependencies=gate.capabilities,
             capability_closure=closure.reachable if closure else (),
             capability_profile=closure.profile if closure else None,

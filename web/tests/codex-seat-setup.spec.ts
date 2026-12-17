@@ -31,6 +31,7 @@ async function attachRoom(page: Page, guest: string, currentRoom: () => Room) {
         guest_id: guest, display_name: guest === owner ? "Host" : "Other player", expires_at: "2099-01-01",
       } } });
       case "/api/v1/me/decks":
+      case "/api/v1/me/deck-likes":
       case "/api/v1/me/deck-follows": return route.fulfill({ json: { decks: [] } });
       case "/api/v1/me/table-preferences": return route.fulfill({ json: { guest_id: guest, preferences: {}, colors: null } });
       case roomPath: {

@@ -390,7 +390,6 @@ class ReplacementOrderingTests(unittest.TestCase):
                 "614.13",
                 "614.13a",
                 "614.13b",
-                "614.13c",
                 "614.14",
                 "614.15",
                 "614.16",

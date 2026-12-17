@@ -21,6 +21,8 @@ EQUIPPED_DAMAGE_HAND_CAST_VERSIONS = (
 )
 COUNTER_ARTIFACT_HAND_CAST_VERSION = 7
 OWN_COMBAT_HAND_CAST_VERSION = 8
+COMBAT_COMMANDER_VERSION = 10
+COMBAT_CAST_VERSIONS = (OWN_COMBAT_HAND_CAST_VERSION, COMBAT_COMMANDER_VERSION)
 OWN_COMBAT_HAND_CAST_CAPABILITY = "casting.resolution.own_hand_after_source_combat_damage"
 OWN_COMBAT_HAND_CAST_DEPENDENCIES = (
     OWN_COMBAT_HAND_CAST_CAPABILITY, BOUNDED_HAND_CAST_CAPABILITY,
@@ -75,7 +77,7 @@ class BoundedHandCastSpec:
             return
         if self.hand_owner is not None:
             raise ValueError("Controller-hand casts cannot select a different hand owner")
-        if native.own_combat_free_cast_version(self.schema_version):
+        if self.schema_version == COMBAT_COMMANDER_VERSION or native.own_combat_free_cast_version(self.schema_version):
             if self.mana_value_limit is not None or self.shared_card_types != ():
                 raise ValueError("The original source combat permission has no spell price or type ceiling")
             return
@@ -96,8 +98,8 @@ class BoundedHandCastSpec:
     def to_dict(self):
         if self.schema_version == DAMAGED_PLAYER_HAND_CAST_VERSION:
             return {"schema_version": DAMAGED_PLAYER_HAND_CAST_VERSION, "hand_owner": self.hand_owner}
-        if native.own_combat_free_cast_version(self.schema_version):
-            return {"schema_version": OWN_COMBAT_HAND_CAST_VERSION}
+        if self.schema_version == COMBAT_COMMANDER_VERSION or native.own_combat_free_cast_version(self.schema_version):
+            return {"schema_version": self.schema_version}
         if self.schema_version == 2:
             return {'schema_version': 2, 'shared_card_types': list(self.shared_card_types)}
         return {'schema_version': self.schema_version, 'mana_value_limit': self.mana_value_limit.to_dict()}
@@ -106,7 +108,8 @@ class BoundedHandCastSpec:
     def from_dict(cls, value):
         if not isinstance(value, Mapping):
             raise ValueError('Hand free cast permission must be a mapping')
-        if set(value) == {"schema_version"} and native.own_combat_free_cast_version(value["schema_version"]):
+        if set(value) == {"schema_version"} and (value["schema_version"] == COMBAT_COMMANDER_VERSION
+                or native.own_combat_free_cast_version(value["schema_version"])):
             return cls(None, value["schema_version"])
         if (set(value) == {"schema_version", "hand_owner"}
                 and value["schema_version"] == DAMAGED_PLAYER_HAND_CAST_VERSION):
@@ -177,7 +180,7 @@ def own_combat_hand_cast_effect():
 
 def is_own_combat_hand_cast_effect(effect) -> bool:
     permission = effect.get(BOUNDED_HAND_CAST_FIELD) if isinstance(effect, Mapping) else None
-    return isinstance(permission, Mapping) and permission.get("schema_version") == OWN_COMBAT_HAND_CAST_VERSION
+    return isinstance(permission, Mapping) and permission.get("schema_version") in COMBAT_CAST_VERSIONS
 
 
 def announced_x_hand_cast_effect():
@@ -313,7 +316,7 @@ def bounded_hand_cast_payload_dependencies(effect):
             raise ValueError("The inspected hand cast requires the committed damage recipient")
         return DAMAGED_PLAYER_HAND_CAST_DEPENDENCIES
     if is_own_combat_hand_cast_effect(effect):
-        if BoundedHandCastSpec.from_effect(effect).schema_version != OWN_COMBAT_HAND_CAST_VERSION:
+        if BoundedHandCastSpec.from_effect(effect).schema_version not in COMBAT_CAST_VERSIONS:
             raise ValueError("Combat hand casting requires the exact original controller permission")
         return OWN_COMBAT_HAND_CAST_DEPENDENCIES
     if BoundedHandCastSpec.from_effect(effect).schema_version != 1:

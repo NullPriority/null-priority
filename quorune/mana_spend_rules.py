@@ -22,6 +22,8 @@ _PAID_MANA_HASTE_FIELD = "paid_mana_haste"
 MANA_SPEND_RULES = ("106.6", "601.2h", "605.1a", "605.3b", "701.6a", "707.2")
 _PREFIX = "mana-spend-rule-v2|"
 _COMMANDER_SCRY_PREFIX = "mana-cast-commander-scry-v1|"
+_COMMANDER_SPEND_SCRY_PREFIX = "mana-cast-commander-spend-scry-v1|"
+COMMANDER_SPEND_SCRY_CAPABILITY = "mana.spend.commander_spend_scry"
 _COMMANDER_ENTRY_COUNTER_PREFIX = "mana-cast-commander-entry-counters-v1|"
 _DRAGON_LIFE_GAIN_PREFIX = "mana-cast-dragon-life-gain-v1|"
 DRAGON_LIFE_GAIN_MANA_CAPABILITY = "mana.spend.dragon_creature_life_gain"
@@ -70,6 +72,12 @@ class CommanderScryMana(_SourceBoundCastMana):
     label = "Commander Scry"
 
 
+class CommanderSpendScryMana(_SourceBoundCastMana):
+    __slots__ = ()
+    prefix = _COMMANDER_SPEND_SCRY_PREFIX
+    label = "Commander spend Scry"
+
+
 class CommanderEntryCounterMana(_SourceBoundCastMana):
     __slots__ = ()
     prefix = _COMMANDER_ENTRY_COUNTER_PREFIX
@@ -84,12 +92,13 @@ class DragonLifeGainMana(_SourceBoundCastMana):
 
 def is_source_bound_cast_mana(value: object) -> bool:
     return isinstance(value, str) and value.startswith(
-        (_COMMANDER_SCRY_PREFIX, _COMMANDER_ENTRY_COUNTER_PREFIX, _DRAGON_LIFE_GAIN_PREFIX)
+        (_COMMANDER_SCRY_PREFIX, _COMMANDER_SPEND_SCRY_PREFIX, _COMMANDER_ENTRY_COUNTER_PREFIX, _DRAGON_LIFE_GAIN_PREFIX)
     )
 
 
 def decode_source_bound_cast_mana(value: object) -> _SourceBoundCastMana | None:
-    return CommanderScryMana.decode(value) or CommanderEntryCounterMana.decode(value) or DragonLifeGainMana.decode(value)
+    return (CommanderScryMana.decode(value) or CommanderSpendScryMana.decode(value)
+            or CommanderEntryCounterMana.decode(value) or DragonLifeGainMana.decode(value))
 
 
 def is_commander_scry_mana(value: object) -> bool:

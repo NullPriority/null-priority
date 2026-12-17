@@ -19,6 +19,12 @@ from ...target_cardinality import (
 
 def _bind_announced_x_modal_option(schema, option, response, *, hint, target_limit):
     declared_x = response.get("x")
+    from ..commander_mode_pairs import marked
+    if marked(schema):
+        if declared_x is None and hint:
+            declared_x = 0 if option.get("x_value_policy") == "zero" else target_limit or 0
+        bound = bind_announced_x_modal_targets(schema, declared_x)
+        return {**deepcopy(dict(option)), "target_schema": bound, "announced_x_modal_mode": "mode_2"}
     if not uses_ordered_x_modal(schema):
         bound = bind_announced_x_modal_targets(schema, declared_x)
         return {**deepcopy(dict(option)), "target_schema": bound, "announced_x_modal_mode": DESTROY_MODE}
@@ -101,6 +107,11 @@ def validate_multikicker_target_commit(program, option, targets):
 def public_target_count_schema(schema: Mapping[str, Any], option: Mapping[str, Any]) -> dict[str, Any]:
     result = deepcopy(dict(schema))
     mode = option.get("announced_x_modal_mode")
+    if mode == "mode_2":
+        incoming = result.get("mode_schemas", {}).get(mode)
+        if incoming is not None:
+            result["mode_schemas"][mode] = link_announced_public_bounds(incoming, GRAVEYARD_CARDINALITY.to_dict())
+        return result
     if mode in (DESTROY_MODE, GRAVEYARD_EXILE_MODE):
         incoming = result.get("mode_schemas", {}).get(mode)
         if incoming is not None:

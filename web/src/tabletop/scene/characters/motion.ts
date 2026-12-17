@@ -9,11 +9,11 @@ export const figureDurations: Record<Preset|"hit",number> = {
 };
 export type Rig = {
   id:Figure; torso:Group; head:Group; arms:Arm[];
-  glyph?:Group; eyes:Group[]; ears:Group[]; fringe:Group[]; wings:Group[];
+  cameo?:Group; glyph?:Group; eyes:Group[]; ears:Group[]; fringe:Group[]; wings:Group[];
   jaw?:Group; stones:Group[]; spell?:Group; brows:Group[];
 };
 const temper:Record<Figure,[weight:number, tilt:number, ease:number, lead:number]>={
-  golem:[.73,.43,.91,1],goblin:[1.13,1.21,1.24,-1],elf:[.97,.83,1.03,1],
+  orrery:[.79,.56,.97,-1],golem:[.73,.43,.91,1],goblin:[1.13,1.21,1.24,-1],elf:[.97,.83,1.03,1],
   keeper:[.78,.59,.98,1],rook:[.77,.38,1.14,-1],hart:[.88,.72,1.01,1],
   moth:[1,.98,.93,-1],drake:[.93,.64,1.24,1],ram:[.86,.62,1.09,-1],
   owl:[1.04,1.22,1.17,1],lynx:[1.03,.96,1.08,-1],fox:[1.1,1.14,1.17,1],sprout:[1.18,1.28,1.26,1],
@@ -32,6 +32,7 @@ type Rest = [upperPitch:number, spread:number, elbowPitch:number, forearmSpread:
 const stances: Record<Sleeve, [Rest, Rest]> = {
   keeper: [[.021,.104,-.329,-.135],[-.081,.072,-.384,-.143]],
   rook: [[-.132,.13,-.414,-.184],[.048,.086,-.286,-.141]],
+  orrery: [[-.06,.16,-.38,-.19],[-.15,.12,-.46,-.22]],
   golem: [[-.054,.049,-.317,-.169],[-.101,.118,-.412,-.183]],
   goblin: [[-.027,.184,-.496,-.239],[-.172,.087,-.468,-.17]],
   elf: [[.063,.152,-.276,-.166],[-.117,.113,-.431,-.172]],
@@ -50,11 +51,11 @@ function reach(arm:Arm,lift:number,swing:number,bend:number,spread:number,
   const [ux,uz,fx,fz]=stances[arm.id as Sleeve][s>0?1:0];
   // Palm toward the thigh, fingers loose. The wrist turns as the elbow rises.
   const px=-fx*.85,py=1.41,pz=Math.PI+fz,c=.39;
-  const rest=1-ease(lift/.87);
-  const wrist=1-ease(lift/.91);
+  const rest=1-Math.min(1,Math.max(0,lift/.87));
+  const wrist=1-Math.min(1,Math.max(0,lift/.91));
   arm.socket.position.y=arm.anchor+.027*Math.min(1,lift);
   arm.mantle.rotation.set(-.105*lift,0,s*.128*lift);
-  const long=arm.id==="keeper"||arm.id==="rook"||arm.id==="golem"||arm.id==="goblin"||arm.id==="elf";
+  const long=arm.id==="keeper"||arm.id==="orrery"||arm.id==="rook"||arm.id==="golem"||arm.id==="goblin"||arm.id==="elf";
   const longArc=long?.228*lift:0;
   upper.rotation.set(-.38-1.12*lift+(ux+.38)*rest+longArc,0,s*(.041+.721*swing+(uz-.041)*rest),"ZXY");
   lower.rotation.set(-1.442+(fx+1.442)*rest-bend,0,s*(-.97+spread+(fz+.97)*rest),"ZXY");
@@ -115,7 +116,7 @@ function applaud(arm:Arm,t:number,contact:number) {
 // to the same pose. Heavy and alert subjects carry less head tilt.
 const repose:Record<Figure,[number,number,number,number]>={
   keeper:[-.147,.104,-.028,.046], rook:[.19,-.132,.039,.067],
-  golem:[-.107,.159,-.051,.037],goblin:[.153,-.065,.103,-.035],
+  orrery:[-.052,-.082,.028,-.019],golem:[-.107,.159,-.051,.037],goblin:[.153,-.065,.103,-.035],
   elf:[-.166,.25,-.059,.056],moth:[.137,-.16,.089,-.026],
   drake:[.157,-.189,.039,.068],ram:[-.172,.123,-.063,.017],
   hart:[.166,-.079,-.063,.021],owl:[-.096,.116,.146,-.022],
@@ -123,7 +124,7 @@ const repose:Record<Figure,[number,number,number,number]>={
   sprout:[-.161,.1,.119,-.023],
 };
 const glanceSpan:Record<Figure,number>={
-  keeper:.214,rook:.283,golem:.207,goblin:.39,elf:.31,hart:.267,
+  keeper:.214,rook:.283,orrery:.232,golem:.207,goblin:.39,elf:.31,hart:.267,
   moth:.287,drake:.24,ram:.223,owl:.545,lynx:.367,fox:.41,sprout:.365,
 };
 
@@ -141,19 +142,55 @@ function look(eye:Group,blink:number,yaw=0) {
 
 // The eyes lead. The neck catches up, then the heavier torso. Keeping both
 // arms in chest space avoids swinging the forearms on every inhale.
-export function watchTable(rig:Rig,t:number,side:number,brief=false) {
+export function watchTable(rig:Rig,t:number,side:number,brief=false,routine=0) {
   perform(rig,"idle",0);
   if(t<=0||t>=1)return;
   const {id,head,torso}=rig;
   const direction=side*(id==="lynx"||id==="elf"?-1:1);
-  const slow=id==="golem"||id==="keeper"||id==="rook";
-  const shift=(u:number)=>brief?.37*rise(u,0,.186,.416,.796):
-    rise(u,0,slow?.23:.152,.349,.516)-.73*rise(u,.389,.527,.683,.87);
+  const slow=id==="orrery"||id==="golem"||id==="keeper"||id==="rook";
+  // Each short visit has its own line of action. The long visit still
+  // surveys the entire table. Secondary motion below follows either.
+  const settleIn=brief&&routine===1,listen=brief&&routine===2,stretch=brief&&routine===3;
+  const shift=(u:number)=>{
+    if(!brief)return rise(u,0,slow?.23:.152,.349,.516)-.73*rise(u,.389,.527,.683,.87);
+    if(settleIn)return -.16*beat(u,.12,.76);
+    if(listen)return .68*rise(u,.06,.24,.43,.77)-.11*beat(u,.53,.82);
+    if(stretch)return -.29*beat(u,.06,.6)+.23*beat(u,.49,.87);
+    return .37*rise(u,0,.186,.416,.796);
+  };
   const eyes=shift(t),lead=shift(t-.036),follow=shift(t-.102);
   const breath=rise(t,.022,.383,.401,.96);
-  const blink=brief?beat(t,.526,.608):beat(t,.382,.456)+.88*beat(t,.726,.791);
+  const blink=settleIn?rise(t,.182,.31,.415,.542):listen?beat(t,.125,.208)+beat(t,.742,.829):
+    stretch?beat(t,.342,.496):brief?beat(t,.526,.608):beat(t,.382,.456)+.88*beat(t,.726,.791);
   const ears=beat(t,.114,.342)-.68*beat(t,.484,.636);
   const lift=(slow?.008:id==="sprout"?.019:.014)*breath;
+  const weight=slow?.69:id==="sprout"||id==="fox"||id==="owl"?1.17:1;
+  if(settleIn){
+    // Look down at the board, breathe out, and straighten in two stages.
+    const exhale=rise(t,.051,.32,.51,.86);
+    torso.rotation.x+=.086*exhale*weight;
+    torso.position.y-=.039*exhale*weight;
+    head.rotation.x+=weight*(.142*exhale-.07*beat(t,.63,.99));
+    head.rotation.z+=direction*.07*exhale;
+  }else if(listen){
+    const tip=rise(t,.087,.286,.447,.819);
+    head.rotation.z+=direction*weight*(.187*tip-.061*beat(t,.518,.943));
+    head.rotation.x-=.136*tip;
+    torso.rotation.z-=direction*.069*tip;
+    for(const ear of rig.ears)ear.rotation.x-=.292*beat(t,.168,.617);
+  }else if(stretch){
+    const arch=beat(t,.041,.782),recovery=beat(t,.59,.953);
+    torso.position.y+=weight*(.022*arch-.011*recovery);
+    torso.rotation.x-=.075*arch;
+    head.rotation.x+=weight*(-.204*arch+.101*recovery);
+    for(const arm of rig.arms){
+      const roll=beat(t,arm.s===side?.053:.137,.81);
+      arm.mantle.rotation.z+=arm.s*.129*roll;
+      arm.socket.position.y+=.027*roll;
+      arm.upper.rotation.z+=arm.s*.092*roll;
+    }
+    for(const wing of rig.wings)wing.rotation.z+=Math.sign(wing.position.x)*.184*arch;
+  }
   torso.position.y+=lift;
   torso.rotation.z+=direction*(slow?.008:.021)*breath;
   torso.rotation.y+=direction*(slow?.049:.079)*follow;
@@ -185,20 +222,64 @@ export function watchTable(rig:Rig,t:number,side:number,brief=false) {
   }
   if(rig.glyph)rig.glyph.rotation.z-=.079*lead*direction;
   if(rig.spell)rig.spell.position.z+=.016*breath;
+  // Delayed follow-through changes with the scale of the character.
+  const settle=beat(t,.36,.94), flick=beat(t,.52,.71)-.36*beat(t,.67,.89);
+  switch(id){
+    case "keeper": if(rig.glyph)rig.glyph.scale.multiplyScalar(1+.06*settle); break;
+    case "rook": head.rotation.x+=.076*settle;torso.rotation.y-=direction*.06*settle; break;
+    case "golem": for(const part of rig.stones)if(part.name==="moonstone")part.position.y+=.022*part.userData.side*settle;break;
+    case "goblin": for(const ear of rig.ears)ear.rotation.z+=Math.sign(ear.position.x)*.21*flick;break;
+    case "elf": for(const lock of rig.fringe)lock.rotation.x-=.105*settle;head.rotation.z+=direction*.053*settle;break;
+    case "hart": head.rotation.x-=.116*settle;break;
+    case "moth": for(const wing of rig.wings)wing.rotation.y+=Math.sign(wing.position.x)*.138*flick;break;
+    case "drake": if(rig.jaw)rig.jaw.rotation.x+=.137*settle;break;
+    case "ram": head.rotation.z+=direction*.095*settle;break;
+    case "owl": head.rotation.z+=direction*.148*settle;break;
+    case "lynx": for(const ear of rig.ears)ear.rotation.y+=direction*.235*flick;break;
+    case "fox": for(const wing of rig.wings)wing.rotation.z-=.182*settle;break;
+    case "sprout": head.rotation.z-=direction*.138*flick;torso.position.y+=.011*settle;break;
+    case "orrery": for(const part of rig.stones)if(part.name==="sun-ring")part.rotation.z-=.196*settle;break;
+  }
 }
 
 export function perform(rig:Rig,name:string,t:number,side=1) {
+  if(rig.cameo)rig.cameo.visible=false;
   const {id,head,torso,glyph}=rig;
   const [weight,tilt,speed,lead]=temper[id];
   // A nod uses only its neck curve. Keep the arm and wing clocks at rest.
   const time=name==="nod"||name==="idle"?0:Math.max(0,Math.min(1,t));
-  const a=rise(time,.045,.34/speed,.665,.98);
+  if(id==="orrery") {
+    // Unlock radially before rotating. Reverse the inner gimbal and
+    // index every segment back into its original slot before latching.
+    const spin=name==="celebrate"||name==="hello"||name==="think";
+    const phase=spin?ease((time-.16)/.65):0;
+    const travel=phase===1?0:phase*tau;
+    const lift=spin?rise(time,.025,.27,.737,.975):beat(time,0,1)*.18;
+    head.position.y=-.18+.082*lift;
+    for(const part of rig.stones) {
+      if(part.name==="sun-ray"){
+        const angle=part.userData.angle+travel;
+        const radius=.151*lift;
+        part.position.set(-radius*Math.sin(angle),.02+radius*Math.cos(angle),.025*lift);
+        part.rotation.set(.38*lift,0,angle,"ZXY");
+      } else if(part.name==="sun-ring"){
+        part.rotation.set(0,.63*lift,-travel);
+      } else if(part.name==="sun-eye"){
+        part.scale.setScalar(1+.31*lift);
+        part.rotation.z=-travel;
+      }
+    }
+  }
+  const a=rise(time,.031,Math.max(.337,.34/speed),.665,.988);
   const late=rise(time,.16,.46/speed,.72,1);
   const prep=beat(time,0,.223);
   const follow=beat(time,.709,1);
   const nod=beat(time,.18,.66);
   const swing=Math.sin((time-.22)*tau*2.27);
-  const giggle=Math.sin((time-.2)*tau*3.62);
+  // A breath in, two uneven expulsions and a smaller catch on the way
+  // out. The jaw leads, and the skull follows the weight of the chest.
+  const chuckle=(t:number)=>beat(t,.155,.436)+.71*beat(t,.403,.631)+.36*beat(t,.614,.819);
+  const giggle=name==="laugh"?chuckle(time):Math.sin((time-.2)*tau*3.62);
   const claps=name==="nice_play"?rise(time,.18,.306,.344,.472)+rise(time,.505,.627,.665,.815):0;
   let lean=0,turn=0,bank=0,pitch=0,yaw=0,roll=0,bob=0,blink=0,ear=0,open=0;
   let lift=0,wide=0,bend=0,spread=0,twist=0,wrist=0,curl=0,both=false;
@@ -206,8 +287,8 @@ export function perform(rig:Rig,name:string,t:number,side=1) {
     case "hello":
       bank=-.056*a;pitch=.103*nod;roll=.19*late+.038*a*swing;
       yaw=.159*a;ear=.32*late+.12*swing*a;blink=beat(time,.34,.465);
-      lift=.81*a;wide=.85*a;bend=1.24*a;spread=.49*a+.17*late*swing;
-      wrist=-1.31*a+.31*swing*late;twist=.52*late;curl=-1.31*late;
+      lift=.896*a;wide=.875*a;bend=1.359*a;spread=.51*a+.253*late*Math.cos((time-.32)*tau*3.42);
+      wrist=-1.31*a+.395*Math.cos((time-.36)*tau*3.42)*late;twist=.52*late;curl=-1.31*late;
       break;
     case "nice_play":
       pitch=.121*claps-.051*late;yaw=-.087*a;roll=.101*late;ear=.19*a+.119*claps;
@@ -234,17 +315,31 @@ export function perform(rig:Rig,name:string,t:number,side=1) {
       lift=.885*a;wide=.437*a;bend=.86*a;spread=1.05*a;
       wrist=-.74*late;twist=-.05*late;curl=-(.82+.52*swing)*late;
       break;
-    case "laugh":
-      lean=-.097*a+.082*giggle*a;pitch=-.17*a+.149*a*giggle;roll=.115*late;bank=.039*giggle*a;
-      bob=.035*a*(1-giggle);open=(.76-.25*giggle)*late;blink=.92*a;ear=.14*late*(1-giggle);
-      lift=.88*a;wide=.042*a;bend=1.168*a;spread=1.65*a;twist=-.48*a;wrist=.091*a;curl=-.39*late;
+    case "laugh": {
+      const inhale=beat(time,.015,.275);
+      const chest=chuckle(time-.031), chinBeat=chuckle(time-.066);
+      const brace=rise(time,.054,.297,.69,.971);
+      const bow=id==="elf"||id==="keeper"||id==="rook";
+      // Avoid rocking the entire bust from its base. Shoulder and jaw
+      // separation keeps the open mouth readable even at seat size.
+      lean=.061*chest-.029*inhale+(bow?.043:.009)*brace;
+      pitch=(bow?.034:-.083)*brace+.086*chinBeat-.049*inhale;
+      turn=.034*brace; yaw=-.042*late; roll=.054*brace-.028*chinBeat;
+      bank=.017*chest; bob=.015*inhale+.011*brace-.022*chest;
+      open=.19*brace+.73*giggle;
+      blink=.19*brace+.79*rise(time,.163,.26,.325,.457)+.71*beat(time,.413,.66)+.24*beat(time,.65,.802);
+      ear=.16*chuckle(time-.078)-.057*inhale;
+      lift=.69*brace+.026*chest;wide=.078*brace;
+      bend=.42*brace;spread=1.88*brace;twist=-.36*brace;
+      wrist=.14*brace;curl=-.89*brace;
       break;
+    }
     case "surprise": {
-      const pop=rise(time,.018,.307,.478,.931);
+      const pop=rise(time,.016,.36,.448,.963);
       pitch=-.186*pop+.093*follow;lean=-.126*pop;ear=.454*pop;open=pop;
       bob=.038*pop;blink=beat(time,.052,.15)-.17*pop;
       both=true;lift=.783*pop;wide=.91*pop;bend=1.11*pop;spread=.48*pop;
-      wrist=-1.447*pop;twist=.27*pop;curl=-1.31*pop;
+      wrist=-1.13*pop;twist=.21*pop;curl=-1.23*rise(time,.09,.36,.473,.92);
       break;
     }
     case "think":
@@ -253,11 +348,11 @@ export function perform(rig:Rig,name:string,t:number,side=1) {
       wrist=(id==="keeper"?.05:-.355)*late;twist=-.566*late;curl=-.42*late;
       break;
     case "celebrate": {
-      const jump=rise(time,.109,.373,.66,.958);
+      const jump=rise(time,.068,.391,.66,.977);
       const second=beat(time,.478,.8);
       const apex=beat(time,.176,.482);
       lean=.123*prep-.082*jump;pitch=.146*prep-.172*late+.091*second;
-      bank=.172*jump-.084*second;roll=-.215*late;bob=.062*apex+.033*second-.016*prep;
+      bank=.097*jump-.048*second;roll=-.13*late;bob=.037*apex+.019*second-.012*prep;
       ear=.36*jump+.177*second;open=.84*jump;blink=.8*beat(time,.123,.316);
       lift=jump*(1.174+.096*apex-.083*second);wide=jump*.457;bend=jump*(1.425-.348*second);spread=jump*.353;
       wrist=-1.54*jump;twist=.46*jump;curl=-(id==="moth"||id==="owl"?1.26:.13)*jump;
@@ -281,12 +376,39 @@ export function perform(rig:Rig,name:string,t:number,side=1) {
       lean=-.217*kick;turn=.145*kick*side;bank=-.105*kick*side;
       pitch=-.269*kick;roll=-.123*kick*side;yaw=.194*side*kick;
       blink=rise(time,.021,.074,.28,.55);open=.73*hit;ear=-.479*beat(time,.08,.52);
-      both=true;lift=.54*rebound;wide=.315*rebound;bend=.54*rebound;spread=.31*rebound;curl=-.52*rebound;
+      both=true;const brace=beat(time,.181,.84);
+      lift=.412*brace;wide=.25*brace;bend=.361*brace;spread=.29*brace;curl=-.42*brace;
       break;
     }
     case "nod":
       pitch=.116*beat(t,0,1);
       break;
+  }
+  // Keep the thought readable after the first pose. Secondary accents
+  // crest between arm beats and settle before returning to the table.
+  switch(name){
+    case "nice_play":
+      pitch+=.091*(beat(time,.291,.466)+beat(time,.619,.856));
+      bank+=.045*(beat(time,.18,.5)-beat(time,.5,.88));break;
+    case "thanks":
+      pitch+=.084*nod-.046*follow;lean+=.039*nod;
+      bank-=.059*late;break;
+    case "good_game":
+      bob-=.028*nod;roll+=.053*follow;
+      turn+=.063*(beat(time,.1,.44)-beat(time,.56,.93));break;
+    case "taunt":
+      pitch-=.085*beat(time,.23,.51);yaw+=.14*beat(time,.38,.74);
+      roll+=.084*follow;break;
+    case "surprise":
+      roll+=.106*beat(time,.201,.681);
+      bob-=.026*beat(time,.522,.889);break;
+    case "think":
+      yaw-=.214*beat(time,.56,.936);pitch-=.159*beat(time,.613,.952);
+      blink+=.52*beat(time,.557,.658);break;
+    case "celebrate":
+      turn+=.076*(beat(time,.15,.5)-beat(time,.49,.821));break;
+    case "challenge":
+      bank+=.083*(beat(time,.192,.501)-beat(time,.491,.868));break;
   }
   // Signature accents retain the shared beat while changing the line of action.
   const release=beat(time,.34,.8);
@@ -294,6 +416,7 @@ export function perform(rig:Rig,name:string,t:number,side=1) {
   const lifted=name==="hello"||name==="celebrate";
   const expression=name!=="hit" && name!=="idle" && name!=="nod";
   if(expression)switch(id) {
+    case "orrery":
     case "golem":
       turn+=.107*late;pitch*=.47;roll*=.56;both=name!=="think" && name!=="hello" && name!=="challenge";
       twist+=.315*late;wrist+=.061*late;curl*=.391;spread+=.232*late;wide*=.719;
@@ -301,7 +424,14 @@ export function perform(rig:Rig,name:string,t:number,side=1) {
       if(name==="good_game"){curl=-1.24*late;spread-=.24*late;}
       break;
     case "goblin":
-      yaw+=.181*swing*late;bank+=.147*late;roll-=.182*late;open+=.513*late;ear+=.173*giggle*a;
+      if(name==="laugh"){
+        // Keep the hand against the sash, and let the ears follow the breath.
+        ear+=.106*chuckle(time-.089);
+        roll-=.083*late;open*=1.16;bend+=.16*a;
+      }else{
+        yaw+=.083*swing*late;bank+=.072*late;roll-=.088*late;
+        open+=.28*late;ear+=.104*giggle*a;
+      }
       if(name==="taunt"){wrist+=.233*swing*a;curl-=.133*a;}
       break;
     case "elf":
@@ -351,6 +481,13 @@ export function perform(rig:Rig,name:string,t:number,side=1) {
         wrist=-1.55*advance+.871*pull;curl=-1.32*advance+1.67*fist;
       }
       if(lifted){wrist+=.14*late;curl*=.57;bank*=.34;}
+      if(name==="hello"){
+        const wave=Math.cos((time-.321)*tau*3.4);
+        const trail=Math.cos((time-.359)*tau*3.4);
+        lift=1.031*a;wide=.683*a;bend=1.55*a;
+        spread=(.531+.39*wave)*a;wrist=(-1.459+.44*trail)*a;
+        curl=-1.31*a;roll=.185*a;turn=-.134*a;
+      }
       if(name==="thanks"){turn-=.122*late;curl*=.31;spread+=.2*late;}
       break;
     case "hart":
@@ -406,16 +543,18 @@ export function perform(rig:Rig,name:string,t:number,side=1) {
       if(name==="hello"){wrist+=.257*a;curl*=.719;}
       break;
     case "fox":
-      if(name==="taunt" || name==="laugh"){roll+=.118*a;bank-=.069*release;ear+=.218*swing*late;}
+      if(name==="taunt"){roll+=.118*a;bank-=.069*release;ear+=.218*swing*late;}
       if(name==="hello" || name==="think")yaw+=.173*late;
       break;
     case "sprout":
-      if(lifted || name==="nice_play"){both=name!=="celebrate";bob+=.019*(1+swing)*a;pitch+=.067*swing*a;}
+      if(lifted || name==="nice_play"){both=name!=="celebrate";bob+=.012*(1+swing)*a;pitch+=.044*swing*a;}
       if(name==="taunt"){ear+=.3*late;roll-=.116*release;}
       break;
   }
   const [bodyAngle,lookAngle,slant,chin]=repose[id];
-  const quiet=1-Math.max(a,late,name==="hit"?beat(time,0,.44):0);
+  // Recoil from the resting orientation. Snapping the face toward centre
+  // before the impact used to double the turn on a hit from the far side.
+  const quiet=name==="hit"?1-.18*beat(time,0,.44):1-Math.max(a,late);
   const hit=name==="hit"?beat(time,.001,.434):0;
   const timing={name,time,a,late,prep,nod,swing,giggle,lead,side,hit,claps};
   const facing=name==="hit"?1:lead;
@@ -440,7 +579,10 @@ export function perform(rig:Rig,name:string,t:number,side=1) {
   }
   for(const eye of rig.eyes) {
     const wink=name==="taunt" && eye.position.x*lead<0 ? .83*nod : 0;
-    look(eye,blink+wink);
+    const focus=name==="think"?.245*beat(time,.143,.581)-.206*beat(time,.511,.892):
+      name==="taunt"?-.147*late:name==="challenge"?.122*late:0;
+    look(eye,blink+wink,focus*lead);
+    if(name==="laugh")eye.userData.smile?.(blink);
   }
   for(const earNode of rig.ears) earNode.rotation.set(0,0,ear*Math.sign(earNode.position.x));
   for(const wing of rig.wings) {

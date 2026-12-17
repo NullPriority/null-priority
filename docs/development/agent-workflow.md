@@ -124,6 +124,41 @@ database-backed finalizer arguments for the detected environment. Run it
 without `--install-hook` for a read-only recheck. A compact test database is
 not a substitute for the pinned corpus database.
 
+## Check upstream data before updating
+
+Use the installed development environment at the repository root. Check the
+staging cache without downloading bulk data or writing files.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.update_sources --check
+```
+
+Exit 0 means the selected staged files match upstream metadata and local
+digests. Exit 1 means an update is available or staged data is missing or
+damaged. Exit 2 means discovery or staging failed. To fetch changes, run
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.update_sources --update
+```
+
+Both commands accept `--printings` for the much larger All Cards export
+and `--directory PATH` for a dedicated cache. The default is ignored
+`local/source-updates/`. Check its `current.json` for paths relative to the
+cache, digests, effective date and added, removed and changed rule IDs.
+The report distinguishes pending cache work from approved snapshot drift.
+
+The checker compares Scryfall Oracle and rulings URLs and timezone-aware
+timestamps. It checks the official Wizards TXT link and available HTTP
+validators. Changed archives rebuild staged SQLite from one discovery
+response. Unchanged inputs are reused. A rules-only update leaves the
+database alone. A successful batch switches the receipt after validation
+and retains earlier content-addressed files. Keep the cache local.
+
+The updater does not change running games, the configured card database,
+tracked manifests, rule reviews or evidence. A new release needs a separate
+pin migration and review of affected citations before certification.
+
+
 ## Verify and finalize
 
 As the default development policy, do not run broad behavioral suites, broad
@@ -254,9 +289,7 @@ tracked pre-push hook first accepts a current ordinary receipt because that
 finalization already checks database-backed freshness. It also accepts a current
 database-bound receipt by verifying the database path and fingerprint recorded
 by that finalization, including when the database lives in the canonical
-worktree. If the receipt is stale, the hook uses
-`data/scryfall-current.sqlite3` when present and otherwise prints the required
-database guidance. An explicit `MTG_CARD_DB` requires a receipt bound to that
+worktree. A stale receipt blocks publication until refreshed through the cloud workflow or explicit local finalization. An explicit `MTG_CARD_DB` requires a receipt bound to that
 exact database. Manual performance baselines are never rewritten implicitly.
 
 Inspect every changed generated output, stage it with the source that caused
@@ -277,8 +310,7 @@ upstream corpus or hand-ordering generators:
 
 Resume mode runs the named manifest owner and every descendant, then still
 runs all registered freshness, architecture, documentation, and diff checks.
-The ordinary first finalization and a stale-receipt pre-push fallback always
-run the complete manifest. A current receipt skips only that redundant local
+An explicit first finalization runs the complete manifest. A current receipt skips only that redundant local
 rerun; it is bound to the tracked source tree, every registered output, the
 manifest discovery check, and the selected database file identity.
 Add new source, test, and documentation files to the Git index before this
@@ -291,21 +323,11 @@ The lower-level hook-only command remains available for repair:
 .\.venv\Scripts\python.exe scripts\install_dev_hooks.py
 ```
 
-The repository intentionally uses a pre-push backstop instead of a pre-commit
-writer: generated changes must be inspected and staged in the same deliberate
-commit as their source, and some database-backed censuses are too expensive to
-run on every intermediate commit. The command above and the required
-pre-final-commit finalizer are therefore both part of worktree setup; do not
-publish from a worktree whose `core.hooksPath` is not `.githooks`.
-
-The hook is a backstop, not the normal finalization point. It uses only the
-worktree-local CPython 3.12 environment. Before the corpus finalizer, it
-validates that every discovered `tests/test_*.py` module has exactly one
-primary shard, because a missing assignment prevents CI planning and skips the
-entire matrix. It then accepts only an exact current local finalization receipt
-or runs the full writer/check itself. That fallback may write missing generated
-outputs, but it aborts the push so they can be inspected and committed; it
-never amends or pushes a commit itself. Committing the already-finalized file
+The hook only checks publication inputs and never runs generated writers.
+A source checkpoint requires a verified ref, clean tracked files and repository
+safety. CI validates shard ownership and compiler contracts before generating.
+An ordinary push additionally requires an exact finalization receipt and
+source-readiness check. Committing the already-finalized file
 contents does not invalidate the receipt, while any later source, output,
 manifest, database, or ownership change does. Hooks are advisory, so public
 exact-head CI remains mandatory. Also

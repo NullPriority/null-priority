@@ -34,7 +34,7 @@ function Cast({emote,motion,columns,sample}:Props){
     <directionalLight position={[260,-92,-285]} intensity={2.7} color="#94b5ff"/>
     <directionalLight position={[180,240,250]} intensity={.51} color="#dce7ff"/>
     {figures.map((id,i)=>{
-      const wrap=columns===5?5:9;
+      const wrap=columns===5?10:12;
       const row=i<wrap?Math.floor(i/columns):Math.floor(wrap/columns)+Math.floor((i-wrap)/(columns-1));
       const slot=i<wrap?i%columns:(i-wrap)%(columns-1)+.5;
       const x=(cellWidth*(slot+.5)-width*.5)/zoom;

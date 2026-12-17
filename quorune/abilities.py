@@ -196,6 +196,7 @@ class ActivatedAbility:
     loyalty_x: bool = False
     announced_energy_reanimation: bool = False
     activation_grantor: str | None = None
+    linked_exile_mana_value: bool = False
 
     def __post_init__(self) -> None:
         if type(self.reconfigure) is not bool:
@@ -374,6 +375,8 @@ class ActivatedAbility:
             result['mill_library_cost'] = self.mill_library_cost
         if self.source_counter_placement_cost is not None:
             result[SOURCE_COUNTER_PLACEMENT_FIELD] = self.source_counter_placement_cost.to_dict()
+        if self.linked_exile_mana_value:
+            result['linked_exile_mana_value'] = True
         if self.announced_x_symbols is not None:result['announced_x_symbols']=self.announced_x_symbols
         if self.announced_x_minimum:result['announced_x_minimum']=self.announced_x_minimum
         if self.variable_colored_reveal_price is not None:
@@ -400,6 +403,7 @@ class ActivatedAbility:
         value = validate_activated_ability_descriptor(value)
         return cls(
             activation_grantor=value.get("activation_grantor"),
+            linked_exile_mana_value=value.get("linked_exile_mana_value", False),
             ability_id=value["ability_id"],
             ability_local_mana_reduction=(
                 ability_local_mana_reduction_from_dict(value[ABILITY_LOCAL_MANA_REDUCTION_FIELD])
@@ -1508,7 +1512,10 @@ def _parse_activated_line(
             library_search_types=_library_search_types(effect_text),
             activation_conditions=conditions,
             dynamic_mana_output=_dynamic_mana_output(effect_text),
-            mana_spend_restriction=_mana_spend_restriction(effect_text),
+            mana_spend_restriction=_mana_spend_restriction(
+                effect_text.rsplit(" Activate only ", 1)[0]
+                if restriction is not None and conditions else effect_text
+            ),
         ),
     )
 

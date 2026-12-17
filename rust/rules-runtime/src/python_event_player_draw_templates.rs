@@ -140,6 +140,32 @@ fn native_energy_top_six_free_cast_text(text: &str) -> bool {
 }
 
 #[pyfunction]
+fn private_hand_top_text(text: &str) -> Option<(usize, &'static str)> {
+    match text.to_ascii_lowercase().as_str() {
+        "look at the top three cards of your library. put one of those cards into your hand, one on top of your library, and one on the bottom of your library." => {
+            Some((3, "library_top_then_bottom"))
+        }
+        "look at the top five cards of your library. put one of them into your hand and the rest on top of your library in any order." => {
+            Some((5, "library_top"))
+        }
+        _ => None,
+    }
+}
+
+#[pyfunction]
+fn private_hand_top_count(destination: &str, looked: usize, selected: usize) -> Option<usize> {
+    if selected != looked.min(1) {
+        return None;
+    }
+    let rest = looked - selected;
+    match destination {
+        "library_top_then_bottom" if looked <= 3 => Some(rest.min(1)),
+        "library_top" if looked <= 5 => Some(rest),
+        _ => None,
+    }
+}
+
+#[pyfunction]
 fn native_revealed_top_creature_or_graveyard_text(text: &str) -> bool {
     text.replace('’', "'").eq_ignore_ascii_case(concat!(
         "Reveal the top card of your library. If it's a creature card, put it into your hand. ",
@@ -191,6 +217,8 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         is_entry_chosen_opponent_hand_surplus_text,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(private_hand_top_text, module)?)?;
+    module.add_function(wrap_pyfunction!(private_hand_top_count, module)?)?;
     module.add_function(wrap_pyfunction!(chosen_opponent_hand_surpluses, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_revealed_top_creature_or_graveyard_text,

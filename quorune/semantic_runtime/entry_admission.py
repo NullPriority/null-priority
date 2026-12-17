@@ -133,9 +133,12 @@ def prohibited_revealed_library_entry_refs(host, actor, effect):
         uses_revealed_creature_and_land_entry, validate_library_battlefield_effect,
     )
 
-    if not uses_revealed_creature_and_land_entry(effect):
+    from ..rules.revealed_land_hand import valid
+
+    if uses_revealed_creature_and_land_entry(effect):
+        validate_library_battlefield_effect(effect)
+    elif not isinstance(effect, Mapping) or not valid(effect, actor):
         return frozenset()
-    validate_library_battlefield_effect(effect)
     if effect["player"] != actor or not _current_prohibition(host):
         return frozenset()
     revealed = host.state.players[actor].zones["library"][-effect["look_count"]:]

@@ -10,13 +10,16 @@ from ..color_set_mana_abilities import (
     COMMANDER_IDENTITY_MANA_HANDLER_ID,
     COMMANDER_IDENTITY_MANA_CAPABILITY,
     COMMANDER_TYPE_SCRY_MANA_HANDLER_ID,
+    COMMANDER_SPEND_SCRY_HANDLER_ID,
     ColorSetActivatedManaAbilitySpec,
     ColorSetManaAbilityError,
     ColorSetRelation,
 )
 from ..rules.linked_hand_mana_model import MANA_HANDLER, REQUIREMENTS
 from ..rules.linked_graveyard_mana import MANA_HANDLER as GRAVEYARD_MANA_HANDLER, READER_REQUIREMENTS
-from ..mana_spend_rules import COMMANDER_ENTRY_COUNTER_MANA_CAPABILITY, COMMANDER_TYPE_SCRY_CAPABILITY
+from ..mana_spend_rules import (
+    COMMANDER_ENTRY_COUNTER_MANA_CAPABILITY, COMMANDER_TYPE_SCRY_CAPABILITY, COMMANDER_SPEND_SCRY_CAPABILITY,
+)
 from ..rules.capabilities import load_default_capability_registry
 from .component_registry import RuntimeComponentRegistry, exact_fields
 from .context import SemanticNodeError
@@ -65,7 +68,10 @@ class ColorSetActivatedManaAbilityHandler:
             )
         try:
             spec = ColorSetActivatedManaAbilitySpec.from_dict(ability)
-            if (spec.uses_commander_identity != (self.handler_id not in (COLOR_SET_MANA_HANDLER_ID, MANA_HANDLER, GRAVEYARD_MANA_HANDLER))
+            if (spec.uses_commander_identity != (self.handler_id in (
+                        COMMANDER_IDENTITY_MANA_HANDLER_ID, COMMANDER_TYPE_SCRY_MANA_HANDLER_ID,
+                        COMMANDER_ENTRY_COUNTER_MANA_HANDLER_ID))
+                    or spec.commander_spend_scry != (self.handler_id == COMMANDER_SPEND_SCRY_HANDLER_ID)
                     or (spec.relation is ColorSetRelation.LINKED_EXILE) != (self.handler_id == MANA_HANDLER)
                     or (spec.relation is ColorSetRelation.LINKED_GRAVEYARD_EXILE) != (self.handler_id == GRAVEYARD_MANA_HANDLER)
                     or spec.commander_type_scry != (self.handler_id == COMMANDER_TYPE_SCRY_MANA_HANDLER_ID)
@@ -117,6 +123,12 @@ def default_color_set_mana_ability_registry() -> ColorSetManaAbilityRegistry:
                 rule_references=("106.6a", "601.2i", "603.7e", "605.3b", "903.3e"),
                 capability_dependencies=("mana.activated.color_set", COMMANDER_IDENTITY_MANA_CAPABILITY,
                                          COMMANDER_TYPE_SCRY_CAPABILITY),
+            ),
+            ColorSetActivatedManaAbilityHandler(
+                handler_id=COMMANDER_SPEND_SCRY_HANDLER_ID,
+                family="ability.activated.mana.commander-spend-scry",
+                rule_references=("106.6a", "601.2i", "603.7e", "605.3b", "608.2h", "701.22", "903.8"),
+                capability_dependencies=("mana.activated.color_set", COMMANDER_SPEND_SCRY_CAPABILITY),
             ),
             ColorSetActivatedManaAbilityHandler(
                 handler_id=COMMANDER_ENTRY_COUNTER_MANA_HANDLER_ID,

@@ -9,6 +9,7 @@ export type TransferEndpoint = { seat: string; zone: Pile | "bf" };
 type TransferCue = { kind: "transfer"; ref: string; from: TransferEndpoint; to: TransferEndpoint };
 
 export const bottomArrivalMs = 810;
+export const publicTransferMs = 640;
 export type BottomMove = { kind: "bottom"; ref: string; seat: string; destination: "gy" | "bf" };
 
 // Both moves can be committed in one observation. Use only the public
@@ -143,11 +144,43 @@ export function zoneShowsTransferCard(players: JsonValue | undefined, endpoint: 
   });
 }
 
+// Older replay packets can carry a public journal card without a transfer
+// hint. Require a single visible location at both ends and the exact same
+// printed identity. Never use prose, zone counts or a private hand.
+function journalTransfer(event: Record<string, JsonValue>, before: Record<string, JsonValue>,
+  after: Record<string, JsonValue>): TransferCue | undefined {
+  if (event.c !== "zone.move" || event.motion !== undefined || list(event.cards).length !== 1) return;
+  const { id, cid, n } = record(list(event.cards)[0]);
+  if (typeof id !== "string" || !id || typeof cid !== "string" || !cid || typeof n !== "string" || !n || n === "?") return;
+  function locate(players: Record<string, JsonValue>): TransferEndpoint | undefined {
+    let found: TransferEndpoint | undefined;
+    for (const [seat, player] of Object.entries(players)) {
+      for (const zone of ["bf", "gy", "ex", "cmd"] as const) {
+        for (const value of list(record(player)[zone])) {
+          const card = record(value);
+          if (card.id !== id) continue;
+          if (found || card.n !== n || card.cid !== cid || card.fd || card.phased_out || card.tok
+            || record(player).in === 0 || record(player).in === false) return;
+          found = { seat, zone };
+        }
+      }
+    }
+    return found;
+  }
+  const from = locate(before), to = locate(after);
+  if (from && to && from.zone !== "bf" && from.zone !== to.zone) return { kind: "transfer", ref: id, from, to };
+}
+
 function planPublicTransfers(events: ReadonlyArray<Record<string, JsonValue>>,
   before: Record<string, JsonValue>, after: Record<string, JsonValue>): TransferCue[] {
   const candidates = new Map<string, TransferCue | null>();
   for (const event of events) {
     const motion = record(event.motion);
+    const legacy = journalTransfer(event, before, after);
+    if (legacy) {
+      candidates.set(legacy.ref, candidates.has(legacy.ref) ? null : legacy);
+      continue;
+    }
     if (event.c === "effect.public_zone_move_set" && motion.v === 1 && motion.kind === "transfer_set"
         && motion.from === "gy" && motion.to === "ex") {
       const cards = list(motion.cards);

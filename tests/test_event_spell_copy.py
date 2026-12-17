@@ -75,6 +75,77 @@ class EventSpellCopyCompilerTests(unittest.TestCase):
                 {key:value for key,value in values.items() if key!=DEFINED_TOKEN_FACES_FIELD}):
             with self.subTest(changed=changed),self.assertRaises(ValueError):
                 decode_event_spell_copy_source(replace(source,characteristics=changed).to_dict())
+    def test_copy_retains_printed_defense_in_live_and_departed_characteristics(self):
+        from quorune.rules.stack_spell_copy_shapes import apply_permanent_spell_copy_exception
+        from quorune.selection.copy_targets import stack_copy_context
+        from quorune.stack_spell_copy_model import PermanentSpellCopySpec
+
+        host, card, original = copy_host()
+        original.label = card.printed_name = "Defense probe"
+        host._stack_target_schema = lambda item, program: None
+        original.targets = []
+        original.context = {}
+        original.x_value = None
+        host.characteristics = dict(name=original.label, type_line="Legendary Battle", defense="5",
+                                    mana_cost="{3}", colors=[], ability_fragments=[], keywords=[])
+        first = capture_event_spell_copy_source(host, original)
+        pending = StackItem("id:S2", "S2", "triggered_ability", "A", "Copy", context={KEY: first.to_dict()})
+        host.state.stack.append(pending)
+        effect = dict(op="copy_stack_item", stack=original.ref, copy_source=first.to_dict())
+        spec = PermanentSpellCopySpec("second_cast_nonlegendary", schema_version=3)
+        for departed in (False, True):
+            with self.subTest(departed=departed):
+                if departed:
+                    pin_event_spell_copy_departure(host, original)
+                    host.state.stack.remove(original)
+                    card.zone = "graveyard"
+                    card.zone_change_counter += 1
+                    host.characteristics["defense"] = "9"
+                snapshot = resolve_event_spell_copy_source(host, effect)
+                restored = EventSpellCopySource.from_dict(json.loads(json.dumps(snapshot.to_dict())))
+                self.assertEqual(departed, restored.departed)
+                values = restored.to_dict()["characteristics"]
+                self.assertEqual("5", values["defense"])
+                modified = apply_permanent_spell_copy_exception(spec, values)
+                self.assertEqual({**values, "type_line": "Battle"}, modified)
+                context = stack_copy_context(restored.item(), {}, {}, permanent_spell=True,
+                                             characteristics=modified)
+                modified["defense"] = "1"
+                self.assertEqual("5", context["copy_permanent_characteristics"]["defense"])
+                self.assertEqual("Legendary Battle", values["type_line"])
+                self.assertEqual("5", values["defense"])
+
+    def test_copy_source_round_trip_preserves_combined_choices_before_and_after_departure(self):
+        host, card, original = copy_host()
+        host._stack_target_schema = lambda item, program: {
+            "groups": [{"id": name, "zones": ["player"], "categories": ["player"], "count": 1}
+                       for name in ("first", "second")]
+        }
+        original.modes = ["mode_1", "mode_3"]
+        original.targets = ["B", "C"]
+        original.context["target_groups"] = {"first": ["B"], "second": ["C"]}
+        initial = capture_event_spell_copy_source(host, original)
+        pending = StackItem("id:S2", "S2", "triggered_ability", "A", "Copy", context={KEY: initial.to_dict()})
+        host.state.stack.append(pending)
+        effect = dict(op="copy_stack_item", stack=original.ref, copy_source=initial.to_dict())
+        original.targets[1] = "D"
+        original.context["target_groups"]["second"] = ["D"]
+        current = resolve_event_spell_copy_source(host, effect).item()
+        self.assertEqual((3, ["mode_1", "mode_3"], ["B", "D"]), (current.x_value, current.modes, current.targets))
+        pin_event_spell_copy_departure(host, original)
+        host.state.stack.remove(original)
+        card.zone = "graveyard"
+        card.zone_change_counter += 1
+        original.modes.clear()
+        original.context["target_groups"]["first"] = ["C"]
+        receipt = resolve_event_spell_copy_source(host, effect)
+        self.assertTrue(receipt.departed)
+        item = EventSpellCopySource.from_dict(json.loads(json.dumps(receipt.to_dict()))).item()
+        self.assertEqual((3, ["mode_1", "mode_3"], ["B", "D"]), (item.x_value, item.modes, item.targets))
+        self.assertEqual({"first": ["B"], "second": ["D"]}, item.context["target_groups"])
+        self.assertNotIn("semantic_frame", item.context)
+        self.assertEqual(["B", "C"], initial.item().targets)
+
     def test_closed_source_codec_preserves_copiable_choices_without_execution_progress(self):
         host,card,original=copy_host();source=capture_event_spell_copy_source(host,original)
         self.assertEqual(source,EventSpellCopySource.from_dict(source.to_dict()));self.assertEqual(3,source.item().x_value)

@@ -14,6 +14,7 @@ from .land_entry_library_exile_model import LAND_ENTRY_TOP_EXILE_COUNT, LAND_ENT
 
 
 IMPULSE_ACCESS_DECLARED_COUNT_VERSION = 2
+HIT_CAST_VERSION = 20
 SHUFFLED_TOP_FREE_PLAY_VERSION = 9
 TOP_FREE_INSTANT_SORCERY_VERSION = 10
 SPAWN_SETTLEMENT_IMPULSE_VERSION = 13
@@ -21,7 +22,18 @@ POWER_COUNTED_IMPULSE_VERSION = 14
 UPKEEP_EXILE_TYPE_TOKENS_VERSION = 15
 LOYALTY_REMOVAL_IMPULSE_VERSION = 16
 SHUFFLED_TOP_FREE_SPELL_VERSION = 18
+GRAVEYARD_PRICE_VERSION = 21
+GRAVEYARD_PRICE_CAPABILITY = "zone.impulse_access.graveyard_optional_price"
+
+
+def graveyard_price_effect(player="$controller"):
+    return {"op": "fixed_impulse_access", "schema_version": GRAVEYARD_PRICE_VERSION,
+            "player": player, "count": 3, "duration": "until_end_of_next_turn"}
+
+
+
 REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS = frozenset({
+    GRAVEYARD_PRICE_VERSION,
     UPKEEP_EXILE_TYPE_TOKENS_VERSION, LOYALTY_REMOVAL_IMPULSE_VERSION, OPPONENT_NEXT_TURN_TOP_EXILE_VERSION,
 })
 LOYALTY_REMOVAL_IMPULSE_INCARNATION_FIELD = "loyalty_removed_impulse_exile_incarnation"
@@ -34,6 +46,10 @@ IMPULSE_ACCESS_NEXT_END_STEP_CAPABILITY = "zone.impulse_access.next_end_step"
 def impulse_access_count_is_legal(count, version) -> bool:
     if type(count) is not int or type(version) is not int:
         return False
+    if version == GRAVEYARD_PRICE_VERSION:
+        return count == 3
+    if version == HIT_CAST_VERSION:
+        return count > 0
     if version in {IMPULSE_ACCESS_DECLARED_COUNT_VERSION, OPPONENT_HALF_TOP_EXILE_VERSION, POWER_COUNTED_IMPULSE_VERSION}:
         return count >= 0
     if version == OPPONENT_TOP_EXILE_VERSION:
@@ -154,6 +170,10 @@ def validate_top_free_instant_sorcery(effect: Mapping[str, Any], *, actor: str |
 
 
 def impulse_access_play_policy_is_legal(actor, supplier, duration, version):
+    if version == GRAVEYARD_PRICE_VERSION:
+        return actor == supplier and duration is ImpulseAccessDuration.END_OF_NEXT_TURN
+    if version == HIT_CAST_VERSION:
+        return actor == supplier and duration is ImpulseAccessDuration.END_OF_TURN
     if version == POWER_COUNTED_IMPULSE_VERSION:
         return actor == supplier and duration is ImpulseAccessDuration.NEXT_END_STEP
     if version in {SHUFFLED_TOP_FREE_PLAY_VERSION, SHUFFLED_TOP_FREE_SPELL_VERSION, TOP_FREE_INSTANT_SORCERY_VERSION,

@@ -134,6 +134,8 @@ def announced_x_activation_cost(ability):
         return ability
     from ..rules.announced_ability_copies import announced_ability_copy_body
     positive = ability.cost_text == "{X}{X}, {T}" and announced_ability_copy_body(ability.effect_text)
+    from ..activation_x import positive_source_animation
+    positive = positive or (ability.cost_text == "{X}{G}" and positive_source_animation(ability.effect_text))
     if (symbols is None or not activation_x_origin_is_supported(ability) or ability.mana_ability
             or set(ability.complex_symbols) != {'X'} or ability.uncompiled_costs
             or ability.mana_cost_options or ability.waterbend is not None
@@ -162,6 +164,12 @@ def announced_x_activation_effect(ability, *, source_name, compile_fixed, text):
                     dict(QUALIFIED_SCAN_TARGET), (ANNOUNCED_OPPONENT_FREE_PLAY_MECHANIC, "cr-115-targets"))
         return None
     if ability.announced_x_minimum:
+        from ..activation_x import positive_source_animation, positive_animation_effect
+        if ability.cost_text == "{X}{G}" and positive_source_animation(text):
+            from ..resolution_characteristic_model import PERMANENT_CHARACTERISTIC_MECHANIC
+            return ("fixed-resolution-characteristics-derived-base-v1",
+                    (positive_animation_effect(),), None,
+                    ("cr-611-continuous-effects", PERMANENT_CHARACTERISTIC_MECHANIC))
         from ..rules.announced_ability_copies import announced_ability_copy_body, copy_effect, target_schema
         if announced_ability_copy_body(text):
             return "announced-controlled-ability-copies-v1", (copy_effect(),), target_schema(), ("cr-115-targets",)

@@ -34,12 +34,32 @@ def execute_creation_intent(sink,intent):
                     or len(program.effects) != 1 or program.effects[0].get(FIELD) != UPKEEP_TREASURE_OFFER_VERSION
                     or not offer_runtime_dependencies(program)):
                 raise SemanticNodeError("The Treasure reward requires its original resolving upkeep trigger")
+        if intent.exiled_power:
+            from ..rules.exiled_power import OP, CAP
+            program = sink.semantics.get(item.semantic_key)
+            if (program is None or not sink.semantic_program_is_current_trusted(program)
+                    or CAP not in program.capability_dependencies or len(program.effects) != 1
+                    or program.effects[0].get('op') != OP):
+                raise SemanticNodeError('Power counters require their resolving exile spell')
         created = create_distributed_tokens(
             sink, intent.creators, token=thaw_value(intent.token),
             stack_ref=f"{intent.stack_ref}:{intent.instruction_pointer}",
             reason=intent.reason, creator_quantities=intent.creator_quantities,
             replacement_selections=thaw_value(intent.replacement_selections),
         )
+        if intent.exiled_power:
+            from ..rules.committed_quantity_followups import CommittedQuantityFollowup
+            from ..replacement.immutable import FrozenMap
+            from ..created_token_counter_model import COUNTER_CREATED
+            by_creator = {seat: [] for seat in intent.creators}
+            for ref in created:
+                card = sink._resolve_object(intent.actor, ref, zones={'battlefield'})
+                by_creator[card.owner].append(ref)
+            return intent.actor, CommittedQuantityFollowup(tuple(FrozenMap({
+                'op': COUNTER_CREATED, 'controller': '$controller', 'source': '$source',
+                'schema_version': 1, 'cards': by_creator[seat], 'amount': amount,
+            }) for seat, amount in zip(intent.creators, intent.exiled_power)
+                if amount and by_creator[seat]))
         if intent.reward_treasure_creators:
             from ..fixed_token_production import treasure_token_effect
             from ..rules.committed_quantity_followups import CommittedQuantityFollowup

@@ -108,7 +108,7 @@ import { SessionStagedChoice } from "./table/session/SessionStagedChoice";
 import { useMatchLifecycleActions } from "./table/session/useMatchLifecycleActions";
 import { useSpellTravel } from "./tabletop/useSpellTravel";
 import { useArrivalAppearance } from "./tabletop/arrivalAppearance";
-import { useBoardSeed, useCosmeticRoster, useDeckLook, useMatchSleeve } from "./tabletop/deckAppearance";
+import { useLobbyMap, useBoardSeed, useCosmeticRoster, useDeckLook, useMatchSleeve } from "./tabletop/deckAppearance";
 import { codexCosmetics } from "./tabletop/codexCosmetics";
 import { worldFor, worlds, worldIds, worldSetting } from "./tabletop/scene/worlds";
 import { useMeridianDeviceOptions } from "./tabletop/renderingOptions";
@@ -132,8 +132,7 @@ import { useSessionInput, useChoiceTrap, useCompactBoards, useLoopHeader } from 
 
 const TableComparison = lazy(() => import("./table/session/TableComparison"));
 const TabletopHand = lazy(() => import("./tabletop/TabletopView"));
-const MeridianFinale = lazy(() => import("./tabletop/MeridianFinale"));
-const MeridianFrame = lazy(() => import("./tabletop/MeridianFrame"));
+const MatchStage = lazy(() => import("./tabletop/MatchStage"));
 
 type AccountTableSettings = ReturnType<typeof useAccountTableSettings>;
 const noStackTargets: string[] = [];
@@ -158,8 +157,13 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
   const stylePreset = useDeckLook(guest.guest_id, gameId);
   const deckLook = view?.principal.startsWith("pilot:") ? stylePreset : undefined;
   const sizing = useViewerSizing(tabletop);
-  const deviceOptions = useMeridianDeviceOptions(guest.guest_id, tabletop, deckLook);
-  const tableWorld = worldFor(useBoardSeed(guest.guest_id, gameId), deviceOptions.environment);
+  const cachedMap = useLobbyMap(guest.guest_id, gameId);
+  const hostMap = lifecycle ? worldSetting(lifecycle.table_map) : cachedMap;
+  const deviceOptions = useMeridianDeviceOptions(guest.guest_id, tabletop,
+    hostMap === "random" ? deckLook : { ...deckLook, environment: hostMap });
+  const boardSeed = useBoardSeed(guest.guest_id, gameId);
+  const tableWorld = worldFor(lifecycle?.room_id || boardSeed,
+    deviceOptions.environment === "random" ? hostMap : deviceOptions.environment);
   useTableArrival(tabletop, deviceOptions.scene, tableWorld);
   const arrivalAppearance = useArrivalAppearance(deckLook?.entry);
   const boardAttachments = useMemo(() => attachedBattlefieldCards(asRecord(view?.state.players)), [view?.state.players]);
@@ -1091,9 +1095,8 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
         playAgain={playAgain} leaveGameRoom={leaveGameRoom} />
       {!tabletop && <TableMotion key={gameId} view={view} ownSeat={ownSeat} />}
       {tabletop ? <Suspense fallback={<div role="status">Preparing the battlefield…</div>}>
-        {!loopPlayback && lifecycle?.status==="complete" && lifecycle.winner && !lifecycle.draw
-          ? <MeridianFinale key={gameId} world={tableWorld} motion={deviceOptions.motion} />
-          : <MeridianFrame inspectSpell={id => {
+        <MatchStage key={gameId} finished={Boolean(lifecycle?.status === "complete" && lifecycle.winner && !lifecycle.draw)}
+          inspectSpell={id => {
             if (publicSelection) {
               if (publicSelection.refs.includes(id)) publicSelection.select(id);
               return;
@@ -1167,7 +1170,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
               selectedRef={selectedCardRef} view={{ tokenArt: view.tokenArt }} epoch={epoch} highlightPlayable={Boolean(ownsMeridianChoice && showCardActions && !holdForAbility && !battlefieldAttacks && !showPublicDraft)}
               onActivate={activateFan} onDrop={dropFan} />
           </Suspense>}
-        />}
+        />
       </Suspense> : <div className={`table-workspace main-table-workspace has-stack-rail${hasStack && showRail ? " has-active-stack" : ""}`}>
         <div className="board-view-bar">
           {watchBoardView}

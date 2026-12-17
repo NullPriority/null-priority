@@ -52,8 +52,21 @@ class SelfCastRestrictionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
         path = Path(cls.temp.name) / 'self-cast-restrictions.sqlite3'
+        combat = path.with_suffix('.json')
+        cards = []
+        for i, (name, qualifier) in enumerate([('Open Combat', ''), ('Other Combat', " on an opponent's turn")]):
+            cards.append({
+                'oracle_id': f'9529b500-311b-4894-a143-40373412a72{i}', 'name': name,
+                'mana_cost': '{R}', 'cmc': 1, 'type_line': 'Instant',
+                'oracle_text': f'Cast this spell only during combat{qualifier}.\n{name} deals 3 damage to any target.',
+                'colors': ['R'], 'color_identity': ['R'], 'keywords': [], 'layout': 'normal',
+                'released_at': '2026-01-01', 'legalities': {'commander': 'legal'},
+            })
+        combat.write_text(json.dumps({'schema_version': 1, 'fixture_kind': 'public_exact-list_card_data',
+            'source': 'Constructed combat-window fixtures', 'cards': cards}), encoding='utf-8')
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/self-cast-restriction-cards.json'], path)
+            ROOT/'tests/fixtures/precons-finish-cards.json',
+            ROOT/'tests/fixtures/self-cast-restriction-cards.json', combat], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Intrinsic casting conditions',
@@ -67,6 +80,275 @@ class SelfCastRestrictionTests(unittest.TestCase):
 
     def offered(self, session, source):
         return any(row['id'] == 'cast:' + source.ref for row in self.actions(session))
+
+    def combat_game(self, name, active, phase, *, defer_priority=False):
+        from quorune.turn_step_owner import TURN_STEPS
+
+        session = self.session(740210)
+        source = self.add(session.engine, name, zone='hand')
+        private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
+        self.prepare(session, mana={'R': 2})
+        session.engine.permissions.invalidate_current()
+        state = session.state
+        state.pending_decision = None
+        state.active_player = state.last_normal_turn_player = active
+        if state.current_turn is not None:
+            state.current_turn = replace(state.current_turn, player=active)
+        state.phase_index = next(i for i, pair in enumerate(TURN_STEPS) if pair[0] == phase)
+        state.phase, state.step = TURN_STEPS[state.phase_index]
+        state.priority_passes = []
+        if not defer_priority:
+            self.start_combat_priority(session)
+        return session, source, private
+
+    def start_combat_priority(self, session):
+        # Construct the first offer and replay checkpoint from the same complete fixture.
+        session.engine._grant_priority('A')
+        session.engine.pump()
+        self.assertEqual(['pilot:A'], session.pending_principals())
+        self.checkpoint(session)
+
+    def test_protected_goad_combat_replay(self):
+        session, source, private = self.combat_game('Take the Bait', 'B', 'combat', defer_priority=True)
+        session.state.players['A'].mana_pool.update({'R': 1, 'W': 1, 'C': 2})
+        self.start_combat_priority(session)
+        before = authoritative_state_hash(session.state)
+        self.assertFalse(session.act('pilot:C', {'action_id': 'cast:' + source.ref, 'pay': 'auto'}).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertTrue(self.offered(session, source))
+        self.cast(session, 'A', source, [])
+        session = self.replay(session, load=True)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(1, session.state.extra_combat_phases)
+        self.assertEqual('B', session.state.active_player)
+        self.private_replay(session, private)
+
+    def test_protected_goad_combat_mutation_and_withdrawal(self):
+        from quorune.extra_combat_model import protected_goad_combat_effects, protected_goad_combat_dependencies
+
+        effects = protected_goad_combat_effects()
+        self.assertTrue(protected_goad_combat_dependencies(effects, None))
+        self.assertFalse(protected_goad_combat_dependencies(effects[1:], None))
+        self.assertFalse(protected_goad_combat_dependencies(
+            ({**effects[0], 'damage_kind': 'any'}, *effects[1:]), None))
+        record = self.db.lookup('Take the Bait')
+        self.assertEqual('exact', compile_oracle_card(record, capability_registry=self.registry,
+            capability_profile='commander_review').status)
+        for cap in ('combat.goad.fixed_instruction', 'turn.phase.extra_combat_after_current',
+                    'damage.prevention.persistent_amount'):
+            raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+            next(row for row in raw['capabilities'] if row['id'] == cap).update(
+                status='blocked', blockers=['withdrawn combat authority'])
+            self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=CapabilityRegistry(raw),
+                capability_profile='commander_review').status)
+
+    def test_end_combat_exiles_stack_and_retains_lock(self):
+        from quorune.rules.temporary_cast_restrictions import active_temporary_cast_restrictions
+
+        session, source, private = self.combat_game('Mandate of Peace', 'B', 'combat', defer_priority=True)
+        session.state.players['A'].mana_pool.update({'W': 1, 'C': 1})
+        self.start_combat_priority(session)
+        before = authoritative_state_hash(session.state)
+        self.assertFalse(session.act('pilot:C', {'action_id': 'cast:' + source.ref, 'pay': 'auto'}).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.cast(session, 'A', source, [])
+        self.assertFalse(active_temporary_cast_restrictions(session.engine, 'B'))
+        session = self.replay(session, load=True)
+        self.resolve(session)
+        self.assertFalse(session.state.stack)
+        self.assertEqual('exile', session.state.cards[source.object_id].zone)
+        self.assertEqual('postcombat_main', session.state.phase)
+        self.assertFalse(active_temporary_cast_restrictions(session.engine, 'A'))
+        for seat in 'BCD':
+            self.assertTrue(active_temporary_cast_restrictions(session.engine, seat))
+        self.private_replay(session, private)
+
+    def test_end_combat_negative_and_withdrawal(self):
+        from quorune.rules.extra_turn_shapes import validate_versioned_end_turn
+        with self.assertRaises(ValueError):
+            validate_versioned_end_turn({'op': 'end_turn', 'end_turn_version': 2, 'extra': True})
+        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        next(row for row in raw['capabilities'] if row['id'] == 'turn.phase.end_combat').update(
+            status='blocked', blockers=['withdrawn combat authority'])
+        self.assertNotEqual('exact', compile_oracle_card(self.db.lookup('Mandate of Peace'),
+            capability_registry=CapabilityRegistry(raw), capability_profile='commander_review').status)
+
+    def test_remaining_combat_windows_rollback(self):
+        for name, active, phase in (
+            ('Spinal Embrace', 'A', 'postcombat_main'),
+            ('Cauldron Dance', 'B', 'precombat_main'),
+            ('Wake the Dead', 'A', 'combat'),
+            ('Take the Bait', 'A', 'combat'),
+            ('Mandate of Peace', 'B', 'postcombat_main'),
+        ):
+            with self.subTest(name=name):
+                session, source, _ = self.combat_game(name, active, phase, defer_priority=True)
+                session.state.players['A'].mana_pool.update(dict(C=6, U=2, B=2, W=1, R=1))
+                seat = 'B' if name == 'Spinal Embrace' else 'A'
+                zone = 'battlefield' if seat == 'B' else 'graveyard'
+                target = self.add(session.engine, 'Generic Bound Body', seat=seat, zone=zone)
+                self.start_combat_priority(session)
+                self.assertFalse(self.offered(session, source))
+                before = authoritative_state_hash(session.state)
+                targets = [] if name in ('Take the Bait', 'Mandate of Peace', 'Wake the Dead') else [target.ref]
+                self.assertFalse(session.act('pilot:A', {'action_id': 'cast:' + source.ref,
+                    'targets': targets, 'pay': 'auto'}).ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+
+    def test_combat_remaining_originals(self):
+        for name in ('Spinal Embrace', 'Wake the Dead', 'Mandate of Peace', 'Cauldron Dance'):
+            with self.subTest(name=name):
+                ir = compile_oracle_card(self.db.lookup(name), capability_registry=self.registry,
+                    capability_profile='commander_review')
+                self.assertEqual('exact', ir.status, ir.material_residuals)
+
+    def test_combat_normal_action(self):
+        for name, active in [('Open Combat', 'A'), ('Open Combat', 'B'), ('Other Combat', 'B')]:
+            with self.subTest(name=name, active=active):
+                session, source, _ = self.combat_game(name, active, 'combat')
+                self.assertTrue(self.offered(session, source))
+                self.cast(session, 'A', source, ['B'])
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual(37, session.state.players['B'].life)
+
+    def test_combat_departure_shape(self):
+        from quorune.rules.combat_departure import BODIES, template, node_capabilities
+
+        for body in BODIES:
+            with self.subTest(body=body):
+                self.assertIsNone(template(body.replace("next end step", "your next end step")))
+                _, effects, target, mechanics = template(body).compiled()
+                self.assertTrue(node_capabilities(effects=effects, target_schema=target, mechanic_ids=mechanics))
+                self.assertFalse(node_capabilities(effects=effects, target_schema={**target, "count": 2},
+                                                   mechanic_ids=mechanics))
+                self.assertFalse(node_capabilities(effects=effects[:-1], target_schema=target,
+                                                   mechanic_ids=mechanics))
+
+    def test_combat_departure_replay(self):
+        for name in ("Spinal Embrace", "Wake the Dead", "Cauldron Dance"):
+            with self.subTest(name=name):
+                session, spell, private = self.combat_game(name, "B", "combat", defer_priority=True)
+                steal = name == "Spinal Embrace"
+                multiple = name == "Wake the Dead"
+                target = self.add(session.engine, "Generic Bound Body", seat="B" if steal else "A",
+                                  zone="battlefield" if steal else "graveyard")
+                if steal:
+                    target.tapped = True
+                second = self.add(session.engine, "Generic Bound Body", seat="A",
+                                  zone="graveyard" if multiple else "hand", ref="departure-second")
+                if multiple:
+                    from quorune.rules.fixed_homogeneous_target_set_capability_shapes import (
+                        announced_target_runtime_dependencies,
+                    )
+                    program, = (p for p in session.engine.semantics.programs_for_oracle(spell.oracle_id)
+                                if p.event == "resolve")
+                    self.assertTrue(announced_target_runtime_dependencies(program))
+                    with self.assertRaises(ValueError):
+                        announced_target_runtime_dependencies(replace(program, target_schema={**program.target_schema, "count": 1}))
+                session.state.players["A"].mana_pool.update(dict(C=6, U=2, B=2, R=1))
+                self.start_combat_priority(session)
+                command = {"action_id": "cast:" + spell.ref, "pay": "auto", "targets": [target.ref]}
+                if multiple:
+                    command.update(x=2, targets=[target.ref, second.ref])
+                before = authoritative_state_hash(session.state)
+                self.assertFalse(session.act("pilot:A", {**command, "targets": [second.ref]}).ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                result = session.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                session = self.replay(session, load=True)
+                choice = self.resolve(session)
+                if not steal and not multiple:
+                    self.assertIsNotNone(choice)
+                    result = session.act("pilot:A", {"action_id": "choose", "card": second.ref})
+                    self.assertTrue(result.ok, result.summary)
+                cards = session.state.cards
+                body = cards[target.object_id]
+                self.assertEqual(("battlefield", "A", False), (body.zone, body.controller, body.tapped))
+                if not steal:
+                    self.assertEqual("battlefield", cards[second.object_id].zone)
+                life = session.state.players["A"].life
+                gain = session.engine._numeric_stat(body.object_id, "toughness") if steal else 0
+                if multiple:
+                    self.advance(session, lambda s: s.state.pending_decision is not None
+                                 and s.state.pending_decision.kind == "semantic.choice")
+                    self.assertEqual(["pilot:A"], session.pending_principals())
+                    session = self.replay(session, load=True)
+                    frozen = authoritative_state_hash(session.state)
+                    duplicate = session.state.cards[target.object_id].ref
+                    self.assertFalse(session.act("pilot:A", {"action_id": "choose",
+                        "cards": [duplicate, duplicate]}).ok)
+                    self.assertEqual(frozen, authoritative_state_hash(session.state))
+                    ordered = session.act("pilot:A", {"action_id": "choose", "cards": [
+                        session.state.cards[second.object_id].ref,
+                        session.state.cards[target.object_id].ref,
+                    ]})
+                    self.assertTrue(ordered.ok, ordered.summary)
+                self.advance(session, lambda s: s.state.step == "end_step" and not s.state.stack
+                             and not s.state.pending_trigger_batches)
+                cards = session.state.cards
+                self.assertEqual("graveyard" if steal or multiple else "hand", cards[target.object_id].zone)
+                if not steal:
+                    self.assertEqual("graveyard", cards[second.object_id].zone)
+                self.assertEqual(life + gain, session.state.players["A"].life)
+                self.private_replay(session, private)
+
+    def test_combat_rejection(self):
+        for name, active, phase in [('Open Combat', 'B', 'postcombat_main'),
+                                    ('Other Combat', 'A', 'combat'),
+                                    ('Other Combat', 'B', 'precombat_main')]:
+            with self.subTest(name=name, active=active, phase=phase):
+                session, source, _ = self.combat_game(name, active, phase)
+                self.assertFalse(self.offered(session, source))
+                before = authoritative_state_hash(session.state)
+                result = session.act('pilot:A', {'action_id': 'cast:' + source.ref,
+                    'targets': ['B'], 'pay': 'auto'})
+                self.assertFalse(result.ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+
+    def test_combat_rollback_replay(self):
+        session, source, private = self.combat_game('Other Combat', 'B', 'combat')
+        before = authoritative_state_hash(session.state)
+        self.assertFalse(session.act('pilot:D', {'action_id': 'cast:' + source.ref,
+            'targets': ['B'], 'pay': 'auto'}).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.cast(session, 'A', source, ['B'])
+        session = self.replay(session, load=True)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(37, session.state.players['B'].life)
+        self.private_replay(session, private)
+
+    def test_combat_withdrawal(self):
+        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw['capabilities'] = [row for row in raw['capabilities'] if row['id'] != SELF_CAST_RESTRICTION_CAPABILITY]
+        withheld = CapabilityRegistry(raw)
+        withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
+        for name in ('Open Combat', 'Other Combat'):
+            record = self.db.lookup(name)
+            self.assertEqual('exact', compile_oracle_card(record, capability_registry=self.registry,
+                capability_profile='commander_review').status)
+            self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=withheld,
+                capability_profile='commander_review').status)
+
+    def test_combat_mutation(self):
+        with patch('quorune.cast_timing.CombatCastWindow.permits', return_value=True):
+            session, source, _ = self.combat_game('Other Combat', 'A', 'combat')
+            self.assertTrue(self.offered(session, source))
+
+    def test_combat_native_parity(self):
+        from quorune.cast_timing import CombatCastWindow, CombatTurn
+
+        for turn in CombatTurn:
+            window = CombatCastWindow(turn)
+            self.assertEqual(window, CombatCastWindow.from_dict(window.to_dict()))
+            for bad in ({'turn': 'own'}, {'schema_version': True}, {'extra': 0}):
+                with self.assertRaises(ValueError):
+                    CombatCastWindow.from_dict({**window.to_dict(), **bad})
+            for active in ('A', 'B'):
+                session, _, _ = self.combat_game('Open Combat', active, 'combat')
+                for phase in ('combat', 'postcombat_main', 'combat'):
+                    session.state.phase = phase
+                    expected = phase == 'combat' and (turn == CombatTurn.ANY or active == 'B')
+                    self.assertEqual(expected, window.permits(session.state, 'A'))
 
     def priority(self, session, seat):
         for _ in range(8):

@@ -219,9 +219,10 @@ def _register_commander_deck(
     validate_commander_companion_roles(card_db, deck)
     from .rules.activated_companion import register_companion
     register_companion(card_db,semantics,deck,player,all_seats,cards)
-    commander_remaining = validated_commander_counts(
+    mainboard_remaining = validated_commander_counts(
         card_db, semantics, deck,
         strict_profile=config.review_profile if config.semantic_policy == "trusted_only" else None,
+        mainboard_only=True,
     )
     commander_ordinal = 0
     serial = 0
@@ -236,16 +237,9 @@ def _register_commander_deck(
 
                 raise GameRuleError("Sticker sheets register separately from the starting cards")
             is_commander = entry.board == "commander"
-            if (
-                not is_commander
-                and commander_remaining.get(record.name, 0) > 0
-            ):
+            if not is_commander and mainboard_remaining.get(record.name, 0) > 0:
                 is_commander = True
-            if (
-                is_commander
-                and commander_remaining.get(record.name, 0) > 0
-            ):
-                commander_remaining[record.name] -= 1
+                mainboard_remaining[record.name] -= 1
             if is_commander:
                 commander_ordinal += 1
             object_id = uuid.uuid4().hex
@@ -280,6 +274,42 @@ def _register_commander_deck(
     return commander_ids
 
 
+def validate_commander_configuration(
+    config: GameConfig, decks: Mapping[str, DeckDefinition],
+) -> str:
+    """Resolve the supported profile without mutating an unvalidated request."""
+    player_count = len(decks)
+    if not 2 <= player_count <= config.max_players:
+        raise ValueError(
+            f"CommanderEngine supports 2-{config.max_players} players"
+        )
+    if not isinstance(config.format_name, str) or config.format_name.strip().casefold() != "commander":
+        raise ValueError("Unsupported Commander format name")
+    profile = config.effective_profile(player_count)
+    if config.review_profile != "commander_review":
+        raise ValueError(
+            f"Unsupported review profile {config.review_profile!r}"
+        )
+    if profile not in {"commander_duel", "commander_multiplayer"}:
+        raise ValueError(
+            f"Unsupported Commander format profile {profile!r}"
+        )
+    if config.trace_level not in {"minimal", "standard", "debug"}:
+        raise ValueError(f"Unsupported trace level {config.trace_level!r}")
+    if config.semantic_policy not in {
+        "arbitrate_or_pause",
+        "trusted_only",
+    }:
+        raise ValueError(
+            f"Unsupported semantic policy {config.semantic_policy!r}"
+        )
+    # Check every seat before changing caller-owned configuration or loading rules.
+    for deck in decks.values():
+        if issue := deck.commander_format_issue():
+            raise ValueError(issue)
+    return profile
+
+
 def initial_commander_state(
     card_db: CardDatabase,
     decks: Mapping[str, DeckDefinition],
@@ -297,28 +327,7 @@ def initial_commander_state(
     """
 
     config = config or GameConfig()
-    if not 2 <= len(decks) <= config.max_players:
-        raise ValueError(
-            f"CommanderEngine supports 2-{config.max_players} players"
-        )
-    config.profile = config.effective_profile(len(decks))
-    if config.review_profile != "commander_review":
-        raise ValueError(
-            f"Unsupported review profile {config.review_profile!r}"
-        )
-    if config.profile not in {"commander_duel", "commander_multiplayer"}:
-        raise ValueError(
-            f"Unsupported Commander format profile {config.profile!r}"
-        )
-    if config.trace_level not in {"minimal", "standard", "debug"}:
-        raise ValueError(f"Unsupported trace level {config.trace_level!r}")
-    if config.semantic_policy not in {
-        "arbitrate_or_pause",
-        "trusted_only",
-    }:
-        raise ValueError(
-            f"Unsupported semantic policy {config.semantic_policy!r}"
-        )
+    config.profile = validate_commander_configuration(config, decks)
 
     turn_order = list(decks)
     starting_seat = first_player or turn_order[0]

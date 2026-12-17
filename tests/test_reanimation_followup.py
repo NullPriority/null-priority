@@ -111,7 +111,8 @@ class ReanimationFollowupNativeTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "reanimation-followup.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/reanimation-followup-cards.json"], path)
+            ROOT / "tests/fixtures/reanimation-followup-cards.json",
+            ROOT / "tests/fixtures/shared-type-return.json"], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Linked return witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
@@ -299,6 +300,102 @@ class ReanimationFollowupNativeTests(unittest.TestCase):
         self.assertEqual("hand", session.state.cards[vehicle.object_id].zone)
         self.assertIn(vehicle.object_id, session.state.players[vehicle.owner].zones["hand"])
         self.replay(session, load=True)
+
+    def test_shared_return_withdrawal_rejects_each_undeclared_dependency(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        game = self.session(6030802)
+        source = self.add(game.engine, "Spirit-Sister's Call", zone="hand")
+        self.assert_closed(game, source)
+        program, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id) if p.effects]
+        expected = {
+            "zone.reanimate.shared_type_sacrifice_departure", "choice.affected_player.fixed_sacrifice",
+            "effect.choice.optional_fixed_mana_payment", "target.revalidate_resolution",
+            "trigger.effect.fixed_event", "trigger.placement.apnap", "zone.change.destination_replacement",
+            "zone.reanimate.fixed_target",
+        }
+        self.assertFalse(expected.difference(program.capability_dependencies))
+        for missing in sorted(expected):
+            with self.subTest(missing=missing):
+                deps = tuple(key for key in program.capability_dependencies if key != missing)
+                changed = replace(program, coverage=(), capability_dependencies=deps,
+                                  capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+                result = bind_semantic_program_runtime(changed, capability_registry=self.registry,
+                                                       profile="commander_review")
+                self.assertFalse(result["strict"])
+                self.assertIn("capability:undeclared_runtime_dependency:" + missing, result["blockers"])
+
+    def test_shared_type_return_compiles_only_the_closed_own_end_step_offer(self):
+        from quorune.rules.shared_return_shapes import CAPABILITY, shared_return_offer, target_schema_for_return
+        from quorune.replacement.immutable import thaw_value
+
+        card = self.db.lookup("Spirit-Sister's Call")
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertIn(CAPABILITY, node.capability_dependencies)
+        self.assertEqual(shared_return_offer(), thaw_value(node.effects[0]))
+        self.assertEqual(target_schema_for_return(), thaw_value(node.target_schema))
+        for text in (card.oracle_text.replace("your end step", "each end step"),
+                     card.oracle_text.replace("your graveyard", "a graveyard"),
+                     card.oracle_text.replace("a card type", "a creature type"),
+                     card.oracle_text.replace("You may sacrifice", "Sacrifice"),
+                     card.oracle_text.replace("anywhere else", "your graveyard")):
+            with self.subTest(text=text):
+                near = compile_oracle_card(record(text, "Enchantment"), capability_registry=self.registry,
+                                           capability_profile="commander_review")
+                self.assertFalse(any(CAPABILITY in node.capability_dependencies for node in near.faces[0].nodes))
+
+    def test_shared_type_offer_decline_or_pay_reload_and_bounce_after_source_removal(self):
+        for pay in (False, True):
+            with self.subTest(pay=pay):
+                session = self.session(6030800 + int(pay))
+                engine = session.engine
+                source = self.add(engine, "Spirit-Sister's Call", zone="hand")
+                target = self.add(engine, "Generic Bound Body", ref="chosen-body", zone="graveyard")
+                cost = self.add(engine, "Generic Bound Body", ref="offered-body")
+                foreign = self.add(engine, "Generic Bound Body", ref="other-body", seat="B")
+                invalid = self.add(engine, "Generic Bound Body", ref="other-card", zone="graveyard", seat="B")
+                disenchant = self.add(engine, "Disenchant", seat="B", zone="hand")
+                bounce = self.add(engine, "Unsummon", seat="B", zone="hand")
+                self.add(engine, "Plains", seat="B", ref="other-plains-one")
+                self.add(engine, "Plains", seat="B", ref="other-plains-two")
+                self.add(engine, "Island", seat="B", ref="other-island")
+                self.assert_closed(session, source)
+                self.prepare(session, mana={"B": 1, "W": 1, "C": 3})
+                self.checkpoint(session)
+                self.cast(session, "A", source)
+                self.assertIsNone(self.resolve(session))
+                self.until(session, lambda game: game.state.pending_decision.kind == "semantic.target")
+                self.assertEqual("end_step", session.state.step)
+                self.reject(session, "A", action_id="choose", targets=[invalid.ref])
+                accepted = session.act("pilot:A", {"action_id": "choose", "targets": [target.ref]})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertIsNotNone(self.resolve(session))
+                self.reject(session, "A", action_id="choose", cards=[source.ref])
+                self.reject(session, "A", action_id="choose", cards=[foreign.ref])
+                session = self.replay(session, load=True)
+                cards = session.state.cards
+                accepted = session.act("pilot:A", {"action_id": "choose",
+                    "cards": [cards[cost.object_id].ref] if pay else []})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual("graveyard" if pay else "battlefield", session.state.cards[cost.object_id].zone)
+                returned = session.state.cards[target.object_id]
+                self.assertEqual("battlefield" if pay else "graveyard", returned.zone)
+                if pay:
+                    self.assertFalse(self.has_haste(session, returned))
+                    self.cast(session, "B", session.state.cards[disenchant.object_id],
+                              [session.state.cards[source.object_id].ref])
+                    self.assertIsNone(self.resolve(session))
+                    self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
+                    session = self.replay(session, load=True)
+                    self.cast(session, "B", session.state.cards[bounce.object_id],
+                              [session.state.cards[target.object_id].ref])
+                    self.assertIsNone(self.resolve(session))
+                    self.assertEqual("exile", session.state.cards[target.object_id].zone)
+                self.replay(session, load=True)
 
     def test_whip_replacement_survives_source_departure_and_countered_delayed_trigger(self):
         session = self.session(6030705)

@@ -129,6 +129,12 @@ def is_closed_fixed_instruction_program(program):
         return True
     from ..rules.fixed_hand_putback import is_closed_fixed_putback_program
     if is_closed_fixed_putback_program(program):return True
+    from ..rules.imprint_tokens import requirements as imprint_requirements
+    try:
+        if required := imprint_requirements(program):
+            return set(required) <= set(program.capability_dependencies)
+    except ValueError:
+        return False
     from ..rules.linked_hand_copy_cast import is_closed_linked_hand_copy_program
     from ..rules.linked_hand_mana import is_closed_linked_hand_imprint
     from ..rules.linked_graveyard_mana import is_closed_linked_graveyard_mana_producer
@@ -195,6 +201,7 @@ def _is_closed_typed_instruction_family(program):
     from ..rules.collective_source_damage import is_closed_collective_source_damage_program
     from ..rules.protected_attack_payments import is_closed_protected_attack_payment_program
     from ..rules.opponent_discard_results import is_closed_opponent_discard_program
+    from ..rules.planar_vote import closed as is_closed_planar_vote_program
     from ..rules.fame_fortune_choices import is_closed_fame_fortune_program
     from ..rules.shared_type_sacrifice import is_closed_shared_type_sacrifice_program
     from ..rules.linked_death_token_copy import is_closed_linked_death_copy_program
@@ -230,6 +237,7 @@ def _is_closed_typed_instruction_family(program):
         is_closed_collective_source_damage_program,
         is_closed_protected_attack_payment_program,
         is_closed_opponent_discard_program,
+        is_closed_planar_vote_program,
         is_closed_fame_fortune_program,
         is_closed_linked_death_copy_program,
         is_closed_attacking_keywords_combat_program,

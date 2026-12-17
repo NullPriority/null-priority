@@ -181,8 +181,9 @@ GRANTED_ESCAPE_HANDLER_ID = "permission.cast.source-granted-escape.v1"
 GRANTED_ESCAPE_USE_FIELD = "source_escape_grant"
 
 
-def granted_escape_descriptor() -> dict[str, Any]:
+def granted_escape_descriptor(*, enchantment_only=False) -> dict[str, Any]:
     return {
+        **({"required_card_type": "enchantment"} if enchantment_only else {}),
         "handler_id": GRANTED_ESCAPE_HANDLER_ID, "schema_version": 1, "event": "cast.cost",
         "requires_complete_card_program": True, "exile_other_cards": GRANTED_ESCAPE_EXILE_COUNT,
     }

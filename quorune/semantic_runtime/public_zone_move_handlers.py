@@ -58,6 +58,14 @@ class ExilePublicGraveyardCardHandler:
             except ValueError as exc:
                 raise SemanticNodeError(str(exc)) from exc
         allowed = (LINKED_CLUE_COPY_VERSION, "ability_pair") if linked_source is not None else ()
+        if "spell_pair" in effect:
+            from ..hideaway_model import LINKED_SPELL_PAIR
+
+            if linked_source is not None or effect["spell_pair"] != LINKED_SPELL_PAIR or context.source is None:
+                raise SemanticNodeError("Invalid linked spell exile")
+            linked_source = linked_clue_copy_source_identity(context.source)
+            linked_pair = LINKED_SPELL_PAIR
+            allowed = ("spell_pair",)
         if LINKED_SELF_ACTIVATION_RECEIPT in effect:
             from ..rules.linked_exile_activations import self_link_for_exile_intent
 

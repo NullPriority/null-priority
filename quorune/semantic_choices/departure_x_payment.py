@@ -1,6 +1,7 @@
 """Announce and pay X before making the reflexive trigger's target choice."""
 from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap
+from ..rules.departing_x_reflexive import COUNTER_VERSION, mana_price
 from ..rules.departing_x_reflexive import CAPABILITY, OPERATION, RED_DEATH_VERSION, PaidDepartureDamageIntent, payment_symbol
 from ..semantic_runtime.intents import PayManaCostIntent
 from .model import (SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
@@ -13,7 +14,8 @@ _TRANSPORT = {"choice","x","action","action_id","a","cap","reason","plan","next"
 
 def stage(effect):
     if (effect.get("op") != OPERATION or type(effect.get("schema_version")) is not int
-            or effect["schema_version"] not in (1, RED_DEATH_VERSION) or type(effect.get("player")) is not str):
+            or effect["schema_version"] not in (1, RED_DEATH_VERSION, COUNTER_VERSION)
+            or type(effect.get("player")) is not str):
         raise SemanticChoiceError("The departure X payment has a closed instruction")
     if set(effect) == _BASE:
         return "decide"
@@ -44,9 +46,13 @@ class DepartingXPaymentHandler:
         red_death = effect["schema_version"] == RED_DEATH_VERSION
         if phase=="decide":
             prompt="Pay red mana to trigger the damage ability?" if red_death else "Pay X mana to trigger the damage ability?"
+            if effect["schema_version"] == COUNTER_VERSION:
+                prompt = "Pay {X}{X} to distribute X +1/+1 counters?"
             choice=ScalarChoice("choice",("pay","decline"))
         else:
             prompt="Choose how much red mana to pay." if red_death else "Choose the generic mana to pay."
+            if effect["schema_version"] == COUNTER_VERSION:
+                prompt = "Choose X. Each counter costs two generic mana."
             choice=ScalarChoice("x",value_type="integer",minimum=0,maximum=effect["maximum"])
         return SemanticChoicePreparation(SemanticChoiceRequest(prompt,choice,
             FrozenMap({"stack":context.stack_ref,"payment_kind":"mana"})),FrozenMap(effect))
@@ -65,8 +71,9 @@ class DepartingXPaymentHandler:
         amount=response.get("x")
         if type(amount) is not int or not 0 <= amount <= effect["maximum"]:
             raise SemanticChoiceError("Choose a nonnegative mana payment in the current offered range")
-        requirements=FrozenMap({payment_symbol(effect["schema_version"]): amount})
+        price = mana_price(effect["schema_version"], amount)
+        requirements=FrozenMap({payment_symbol(effect["schema_version"]): price})
         payment=(PayManaCostIntent(actor=payer,player=payer,requirements=requirements,reason=continuation.note,
-            event_code="optional_cost.paid",message=f"{payer} paid {amount} mana.",
+            event_code="optional_cost.paid",message=f"{payer} paid {price} mana.",
             details=FrozenMap({"cost":requirements,"stack":continuation.stack_ref})),) if amount else ()
         return SemanticChoiceCompletion(intents=(*payment,PaidDepartureDamageIntent(payer,continuation.stack_ref,amount)))

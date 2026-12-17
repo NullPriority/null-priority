@@ -24,6 +24,11 @@ class TargetPlayerQueryAmountSpec:
     def __post_init__(self):
         if type(self.schema_version) is not int or not isinstance(self.amount, PublicQueryAmountSpec):
             raise PublicQueryAmountError("Target public amount requires its explicit version and one player target")
+        if self.schema_version == 3:
+            if (type(self.target_index) is not int or self.target_index != 0 or self.target_ref is not None
+                    or self.amount != graveyard_creature_count()):
+                raise PublicQueryAmountError("Expected the original target's graveyard creature count")
+            return
         if self.schema_version == 1:
             if type(self.target_index) is not int or self.target_index != 0 or self.target_ref is not None:
                 raise PublicQueryAmountError("Target public amount requires its original first player target")
@@ -60,6 +65,12 @@ class TargetPlayerQueryAmountSpec:
             raise PublicQueryAmountError("Target public amount fields are closed")
         return cls(PublicQueryAmountSpec.from_dict(value["amount"]), value.get("target_index"), version,
                    value.get("target_ref"))
+
+
+def graveyard_creature_count():
+    query = ObjectQuerySpec(zones=("graveyard",), types_all=("creature",))
+    return PublicQueryAmountSpec(CharacteristicQuantitySpec(
+        scope=CharacteristicQuantityScope.CONTROLLER_ZONE, query=query))
 
 
 def target_player_creature_count_amount():

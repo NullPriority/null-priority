@@ -240,6 +240,25 @@ class StackRuleTests(unittest.TestCase):
         self.assertNotIn("B", engine.active_seats)
         self.assertFalse(engine.state.stack)
 
+    def test_simultaneous_departures_follow_the_priority_holder_in_turn_order(self):
+        from quorune.engine import CommanderEngine
+        from quorune.model import GameState
+
+        session = self.make_session(80041, players=4)
+        snapshot = json.dumps(session.state.to_dict())
+        for holder, departing, successor in (
+            ("A", ("A", "C"), "B"), ("A", ("C", "A"), "B"),
+            ("C", ("C", "A"), "D"), ("D", ("D", "B"), "A"),
+            ("A", ("B", "D"), "A"), ("B", ("B", "C"), "D"),
+        ):
+            with self.subTest(holder=holder, departing=departing):
+                state = GameState.from_dict(json.loads(snapshot))
+                engine = CommanderEngine(self.db, state, session.engine.semantics)
+                state.priority_player = holder
+                engine._eliminate_players(departing, reason="simultaneous departure fixture")
+                self.assertEqual(set("ABCD") - set(departing), set(engine.active_seats))
+                self.assertEqual(successor, state.priority_player)
+
     def test_player_leaving_removes_owned_spell_and_controlled_ability(
         self,
     ):

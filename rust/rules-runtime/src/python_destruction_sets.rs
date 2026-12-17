@@ -350,7 +350,7 @@ fn settle<'py>(
             && !flag(follow, "uses_mana_allocation")?
             && !flag(follow, "uses_target_player_death_tokens")?
             && !flag(follow, "uses_sized_token")?
-            && !flag(follow, "uses_owned_return")?
+            && !flag(follow, "uses_ordered_return")?
         {
             rows = host.call_method1("affected_permanent_object_rows", (actor,))?;
             let price = fields!(py, "actor" => actor, "spec" => follow.getattr("scope")?, "object_rows" => &rows);
@@ -404,7 +404,7 @@ fn settle<'py>(
         )?;
         let record = !follow.is_none()
             && (flag(follow, "uses_target_player_death_tokens")?
-                || flag(follow, "uses_owned_return")?);
+                || flag(follow, "uses_ordered_return")?);
         call(
             py,
             DESTROY,
@@ -449,6 +449,15 @@ fn settle<'py>(
         );
     }
     if !follow.is_none() {
+        if flag(follow, "uses_zombie_return")? {
+            return call(
+                py,
+                "quorune.rules.committed_zombie",
+                "committed_choice",
+                (host, result),
+                Some(&fields!(py, "actor" => actor, "source" => source)),
+            );
+        }
         if flag(follow, "uses_owned_return")? {
             return call(
                 py,

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 505 — Main Phase",
   "cases": [
     {
@@ -93,7 +93,7 @@
     },
     {
       "rule_id": "505.4",
-      "rule_text_sha256": "ca80a08b81127cf957fa6e42d153c6f5456ad8c6935bafa1edcdfcd3e2ecfce2",
+      "rule_text_sha256": "ab14cbdb7e688d6bc587334cc65838aa8d732a6234dd7e71f05ae4080ac079a8",
       "classification": "behavioral",
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",

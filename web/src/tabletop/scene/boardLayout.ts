@@ -58,6 +58,7 @@ export type SceneSeat = Readonly<{
 
 export type CardPlacement = Rect & Readonly<{
   key: string;
+  transferLift?: number;
   card?: SceneCard;
   partner?: SceneCard;
   seat: string;
@@ -91,7 +92,7 @@ export type SeatPlacement = Rect & Readonly<{
   header: Rect;
   zoneDock?: OpponentZoneDock;
 }>;
-export type BoardGuide = Readonly<{ from: Point; to: Point; tone: "brass" | "muted" }>;
+export type BoardGuide = Readonly<{ river?: number; from: Point; to: Point; tone: "brass" | "muted" }>;
 export const guideHeight = .02;
 
 export function placementThickness(row: CardPlacement) {
@@ -162,16 +163,22 @@ export function laneLabelHeight(own: boolean, width: number) {
 }
 const opponentZones = ["cmd", "ex", "lib", "gy"] as const;
 
+/** Leave the two raised banks outside the playable rectangle at every zoom. */
+export function mapPlayWidth(size:Size, ultrawide:boolean, landscaped:boolean) {
+  const width=landscaped && size.width>=700 ? size.width*.85 : size.width;
+  return ultrawide ? Math.min(2100,width) : width;
+}
+
 export function layoutBoard(
   size: Size, seats: readonly SceneSeat[], localSeat: string, pages: Readonly<Record<string, number>>, perspective = true, playWidth = size.width, bottomInset = 0, topInset = 0,
-  choice?: ChoiceNavigation,
+  choice?: ChoiceNavigation, river = false,
 ): BoardLayout {
   // Pack one logical table at every desktop resolution. Scale placements,
   // guides and hit regions together, before they reach the perspective camera.
   const scale = Math.max(1, Math.min(size.width / 1250, size.height / 832, 3));
-  if (scale <= 1) return arrangeBoard(size, seats, localSeat, pages, perspective, playWidth, bottomInset, topInset, "normal", choice);
+  if (scale <= 1) return arrangeBoard(size, seats, localSeat, pages, perspective, playWidth, bottomInset, topInset, "normal", choice, river);
   const logical = { width: size.width / scale, height: size.height / scale };
-  const layout = arrangeBoard(logical, seats, localSeat, pages, perspective, playWidth / scale, bottomInset / scale, topInset / scale, "normal", choice);
+  const layout = arrangeBoard(logical, seats, localSeat, pages, perspective, playWidth / scale, bottomInset / scale, topInset / scale, "normal", choice, river);
   // Card thickness and the outer nine-pixel inset stay in screen units.
   const baseline = (box: Size, inset: number) => {
     const bottom = { x: 0, y: box.height - inset - 9 };
@@ -186,7 +193,7 @@ export function layoutBoard(
       zoneDock: row.zoneDock && { ...rect(row.zoneDock), compact: row.zoneDock.compact.map(rect) } })),
     lanes: layout.lanes.map(rect),
     cards: layout.cards.map(rect),
-    guides: layout.guides.map(row => ({ ...row, from: point(row.from), to: point(row.to) })),
+    guides: layout.guides.map(row => ({ ...row, ...(row.river ? {river:row.river*scale} : {}), from: point(row.from), to: point(row.to) })),
   };
 }
 
@@ -233,7 +240,7 @@ export function layoutPlayerBoard(
 
 function arrangeBoard(
   size: Size, seats: readonly SceneSeat[], localSeat: string, pages: Readonly<Record<string, number>>,
-  perspective: boolean, playWidth: number, bottomInset: number, topInset: number, mode: "watch" | "pair" | "portrait" | "normal" = "normal", choice?: ChoiceNavigation,
+  perspective: boolean, playWidth: number, bottomInset: number, topInset: number, mode: "watch" | "pair" | "portrait" | "normal" = "normal", choice?: ChoiceNavigation, river=false,
 ): BoardLayout {
   const result: BoardLayout = { seats: [], cards: [], lanes: [], guides: [] };
   if (size.width < 20 || size.height < 20 || !seats.length) return result;
@@ -241,10 +248,14 @@ function arrangeBoard(
   const opponents = seats.filter(seat => seat !== local);
   const bottom = Math.max(20, size.height - bottomInset);
   const split = Math.ceil((topInset + bottom) * .50);
-  const far = bandBounds(size, topInset + 9, split - 4, perspective, playWidth);
+  // Reserve the current before placing cards. Mouse hit boxes and combat
+  // endpoints use the same positions as the meshes.
+  const water = river && opponents.length && mode==="normal" && size.width>=700 && bottom-topInset>=500
+    ? Math.min(48,(bottom-topInset)*.057) : 0;
+  const far = bandBounds(size, topInset + 9, split - 4 - water/2, perspective, playWidth);
   // A surviving pilot stays in the near half through the victory transition.
   // A single-seat spectator focus can still fill the entire view.
-  const near = bandBounds(size, opponents.length || (mode === "normal" && localSeat) ? split + 5 : topInset + 9, bottom - 9, perspective, playWidth);
+  const near = bandBounds(size, opponents.length || (mode === "normal" && localSeat) ? split + 5 + water/2 : topInset + 9, bottom - 9, perspective, playWidth);
   const pad = Math.min(9, Math.max(4, size.width * .006));
   const opponentWidth = far.width / Math.max(opponents.length, 1);
   const grid = mode === "pair" || mode === "watch";
@@ -254,6 +265,7 @@ function arrangeBoard(
     const divider = bandBounds(size, split, split, perspective, playWidth);
     result.guides.push({
       from: divider, to: { x: divider.x + divider.width, y: divider.y }, tone: "brass",
+      ...(water ? {river:water} : {}),
     });
   }
 

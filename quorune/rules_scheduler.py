@@ -8,6 +8,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from .rule_conformance import static_test_identities
 from .rules.component_resolution import implementation_component_resolves
 from .util import stable_json
 from .work_selection import (
@@ -508,7 +509,7 @@ def _test_id_resolves(test_id: str, repository_root: Path) -> bool:
     """Resolve a fully qualified test by syntax only; never execute it."""
 
     parts = str(test_id).split(".")
-    if len(parts) < 3 or parts[0] != "tests":
+    if len(parts) < 3 or parts[0] != "tests" or not all(p.isidentifier() for p in parts):
         return False
     module_path: Path | None = None
     remaining: list[str] = []
@@ -527,25 +528,9 @@ def _test_id_resolves(test_id: str, repository_root: Path) -> bool:
         )
     except (OSError, SyntaxError, UnicodeError):
         return False
-    if len(remaining) == 1:
-        return any(
-            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and node.name == remaining[0]
-            for node in tree.body
-        )
-    if len(remaining) != 2:
-        return False
-    class_name, method_name = remaining
-    return any(
-        isinstance(node, ast.ClassDef)
-        and node.name == class_name
-        and any(
-            isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and child.name == method_name
-            for child in node.body
-        )
-        for node in tree.body
-    )
+    module = ".".join(parts[:-len(remaining)])
+    identities = static_test_identities(tree, module, include_functions=True)
+    return sum(full_id == test_id for _, full_id in identities) == 1
 
 
 def _selected_bounded_batch_is_complete(

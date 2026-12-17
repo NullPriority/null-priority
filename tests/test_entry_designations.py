@@ -102,24 +102,67 @@ class EntryDesignationTests(unittest.TestCase):
             with self.assertRaises(SemanticNodeError):
                 EntryDesignationHandler().validate({**desc, **change})
 
-    def test_entry_designation_reuses_mutually_exclusive_public_replacements(self):
-        from quorune.replacement_effects import apply_replacement, replacement_choice
+    def _entry_options(self, text):
+        from quorune.replacement_effects import replacement_choice
         from quorune.semantic_runtime.zone_replacement_inputs import zone_change_snapshot_event
         subject = ZoneChangeSubjectSnapshot(object_id="object", object_ref="P-object", logical_object_id="object@0", owner="A", controller=None, origin="hand", destination="battlefield", destination_controller="C", entry_face_id="front", object_types=("artifact",), is_card_object=True)
-        desc = entry_designation_handler("As this artifact enters, choose a color.", source_name="Sol Grail")[1]
+        desc = entry_designation_handler(text, source_name="Sol Grail")[1]
         effects = EntryDesignationHandler().subject_replacement_effects(desc, subject=subject, component_id="entry")
         snapshot = ZoneChangeReplacementSnapshot(revision=0, event_sequence=0, apnap_order=("A", "B", "C", "D"), source_refs=(subject.object_ref,), subjects=(subject,), effects=effects)
         event = zone_change_snapshot_event(snapshot, subject)
         choice = replacement_choice(event, effects)
         self.assertEqual("C", choice.chooser)
+        departed = replace(subject, destination="exile")
+        self.assertIsNone(replacement_choice(zone_change_snapshot_event(replace(snapshot, subjects=(departed,)), departed), effects))
+        return choice, effects, event
+
+    def test_creature_type_entry_offers_every_pinned_choice_once(self):
+        from quorune.creature_subtypes import CREATURE_SUBTYPES
+        from quorune.replacement_effects import apply_replacement, replacement_choice
+
+        choice, effects, event = self._entry_options("As this artifact enters, choose a creature type.")
+        self.assertEqual(len(CREATURE_SUBTYPES), len(effects))
+        self.assertCountEqual(choice.options, (effect.effect_id for effect in effects))
+        values = {}
+        for effect in effects:
+            operation, = effect.operations
+            self.assertEqual(EntryDesignationKind.CREATURE_TYPE.event_field, operation.field)
+            self.assertTrue(effect.effect_id.endswith(":" + operation.value))
+            self.assertNotIn(operation.value, values)
+            values[operation.value] = effect.effect_id
+        self.assertEqual(CREATURE_SUBTYPES, set(values))
+        for value in ("time lord", "elf"):
+            result = apply_replacement(choice, effects, values[value])
+            self.assertEqual(value, result.payload[EntryDesignationKind.CREATURE_TYPE.event_field])
+            self.assertIsNone(replacement_choice(result, effects))
+            self.assertNotIn(EntryDesignationKind.CREATURE_TYPE.event_field, event.payload)
+
+    def test_entry_designation_reuses_mutually_exclusive_public_replacements(self):
+        from quorune.replacement_effects import apply_replacement, replacement_choice
+
+        choice, effects, event = self._entry_options("As this artifact enters, choose a color.")
         self.assertEqual(5, len(effects))
         red = next(effect for effect in effects if effect.effect_id.endswith(":R"))
         result = apply_replacement(choice, effects, red.effect_id)
         self.assertEqual("R", result.payload["entry_chosen_color"])
         self.assertIsNone(replacement_choice(result, effects))
         self.assertNotIn("entry_chosen_color", event.payload)
-        departed = replace(subject, destination="exile")
-        self.assertIsNone(replacement_choice(zone_change_snapshot_event(replace(snapshot, subjects=(departed,)), departed), effects))
+
+    def test_chosen_characteristics_reject_unrelated_public_designation_kinds(self):
+        from types import SimpleNamespace
+
+        desc = chosen_characteristics_handler("Creatures you control of the chosen type get +1/+1.")[1]
+        handler = ChosenCharacteristicsHandler()
+        for kind in EntryDesignationKind:
+            with self.subTest(kind=kind.value):
+                changed = {**desc, "designation": kind.value}
+                if kind in (EntryDesignationKind.COLOR, EntryDesignationKind.CREATURE_TYPE):
+                    self.assertEqual(kind, handler.validate(changed)[0])
+                else:
+                    with self.assertRaisesRegex(SemanticNodeError, "designation"):
+                        handler.validate(changed)
+                    with self.assertRaisesRegex(SemanticNodeError, "designation"):
+                        handler.lower(changed, SimpleNamespace(source_designations={}))
 
     def test_chosen_characteristics_bind_public_value_to_existing_query_owner(self):
         desc = chosen_characteristics_handler("Creatures you control of the chosen type get +1/+1.")[1]

@@ -109,3 +109,58 @@ test("room public import opens visual editing and submits through the real room 
   expect(requested).toBe(1);
   await expect(page.getByTestId("deck-ready-summary")).toContainText("Public import witness");
 });
+
+test("room collections search hundreds of lists and submit exactly one selected source", async ({ page }) => {
+  const rows = Array.from({ length: 302 }, (_, i) => ({
+    id: (1000 + i).toString().padStart(32, "0"),
+    deck: { id: (2000 + i).toString().padStart(32, "0"), name: "Garden " + i,
+      commanders: [i === 280 ? commander : "Selvala, Heart of the Wilds"], creator: "Holly " + i },
+  }));
+  await page.route("**/api/v1/me/decks", route => route.fulfill({ json: { decks: rows.map(row => row.deck) } }));
+  await page.route("**/api/v1/me/deck-follows", route => route.fulfill({ json: { decks: [rows[280]] } }));
+  await page.route("**/api/v1/me/deck-likes", route => route.fulfill({ json: {
+    decks: [...rows, {id: "f".repeat(32), deck: null}],
+  } }));
+  await page.route("**/api/v1/rooms/*/deck", route => route.fulfill({ json: {
+    deck: { deck_id: "e".repeat(32), name: "Garden 280", commanders: [commander] },
+    preflight: {trusted_only_ready: true}, format_legality: {status: "legal"},
+  } }));
+  const picker = await openRoom(page, "Library reviewer");
+  const submit = page.getByTestId("submit-deck");
+  await picker.getByLabel("Public deck URL").fill("https://moxfield.com/decks/previous");
+  const saved = picker.getByLabel("Select saved deck");
+  await expect(saved.locator("option")).toHaveCount(25);
+  await picker.getByRole("button", {name: "Next decks"}).click();
+  await expect(picker.getByText("25–48 of 302")).toBeVisible();
+  await saved.selectOption(rows[42].deck.id);
+  await expect(picker.getByRole("button", {name: "Edit saved list"})).toBeVisible();
+  await picker.getByRole("button", {name: "Followed 1"}).click();
+  await expect(submit).toBeDisabled();
+  await picker.getByLabel("Select followed deck").selectOption("followed:" + rows[280].id);
+  await expect(picker.getByText("Followed deck · read-only")).toBeVisible();
+  await page.setViewportSize({width: 390, height: 740});
+  await picker.getByRole("button", {name: "Liked 302"}).click();
+  await expect(submit).toBeDisabled();
+  const search = picker.getByRole("searchbox", {name: "Search liked decks"});
+  await search.fill("no match");
+  await expect(picker.getByText(/No matching decks/)).toBeVisible();
+  await search.fill("HOLLY multani");
+  await expect(picker.getByLabel("Select liked deck").locator("option")).toHaveCount(2);
+  await search.press("Enter");
+  await expect(picker.getByText("Liked deck · read-only")).toBeVisible();
+  await expect(picker.getByRole("button", {name: "Edit saved list"})).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  if (process.env.MTG_ROOM_PICKER_EVIDENCE) {
+    await picker.screenshot({path: process.env.MTG_ROOM_PICKER_EVIDENCE + "/liked-phone.png"});
+    await page.setViewportSize({width: 1440, height: 960});
+    await picker.screenshot({path: process.env.MTG_ROOM_PICKER_EVIDENCE + "/liked-desktop.png"});
+  }
+  const submission = await submitDeck(page);
+  expect(submission).toMatchObject({liked_deck_id: rows[280].id, name: "Garden 280", saved_deck_id: null,
+    decklist: "", commander: "", source_url: null});
+  expect(submission).not.toHaveProperty("entries");
+  expect(submission).not.toHaveProperty("followed_deck_id");
+  expect(submission).not.toHaveProperty("review_import");
+  await picker.getByRole("button", {name: "Saved 302"}).click();
+  await expect(saved.locator("option")).toHaveCount(25);
+});

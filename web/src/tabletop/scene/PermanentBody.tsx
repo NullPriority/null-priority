@@ -1,3 +1,4 @@
+import { useAmbientDraw } from "./useIdleVisit";
 import { enamel } from "../keywordColor";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -134,20 +135,18 @@ export function Pucks({row,kit,width,depth}:{row:CardPlacement;kit:ReturnType<ty
 export function usePermanentClock(active:boolean){
   const canvas=useThree(s=>s.gl.domElement);
   const invalidate=useThree(s=>s.invalidate);
+  useAmbientDraw(active);
   const tick=useRef({moving:false,seconds:0});
   useLayoutEffect(()=>{
     const doc=canvas.ownerDocument,owner=doc.defaultView!;
     const media=owner.matchMedia("(prefers-reduced-motion: reduce)");
-    let timer=0;
     const refresh=()=>{
-      owner.clearInterval(timer);
       tick.current.moving=active&&!doc.hidden&&!media.matches;
-      if(tick.current.moving)timer=owner.setInterval(invalidate,42);
       invalidate();
     };
     refresh();
     media.addEventListener("change",refresh);doc.addEventListener("visibilitychange",refresh);
-    return ()=>{owner.clearInterval(timer);media.removeEventListener("change",refresh);doc.removeEventListener("visibilitychange",refresh);};
+    return ()=>{media.removeEventListener("change",refresh);doc.removeEventListener("visibilitychange",refresh);};
   },[active,canvas,invalidate]);
   useFrame(()=>{
     tick.current.seconds=tick.current.moving?canvas.ownerDocument.defaultView!.performance.now()/1000:0;

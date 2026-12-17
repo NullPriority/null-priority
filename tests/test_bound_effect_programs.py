@@ -647,6 +647,29 @@ class BoundEffectProgramRuntimeTests(unittest.TestCase):
                 self.assertEqual(authoritative_state_hash(session.state), authoritative_state_hash(resumed.state))
                 return resumed
 
+    def test_trusted_target_rejects_same_controller_hand_copy_and_replays(self):
+        session = self.session(228015)
+        engine = session.engine
+        source = self.add(engine, "Generic Bound Growth", zone="hand")
+        public = self.add(engine, "Generic Bound Body")
+        private = self.add(engine, "Generic Bound Body", zone="hand", ref="private-body")
+        public.tapped = True
+        action = self.ready(session, source, {"G": 1})
+        legal = action["target_schema"]["legal_refs"]
+        self.assertIn(public.ref, legal)
+        self.assertNotIn(private.ref, legal)
+        self.checkpoint(session)
+        before = authoritative_state_hash(session.state)
+        command = {"action_id": action["id"], "targets": [private.ref], "pay": "auto"}
+        self.assertFalse(session.act("pilot:A", command).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        accepted = session.act("pilot:A", {**command, "targets": [public.ref]})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.resolve(session)
+        self.assertFalse(engine.state.cards[public.object_id].tapped)
+        self.assertEqual("hand", engine.state.cards[private.object_id].zone)
+        self.replay(session, load=True)
+
     def test_trusted_qualified_target_binding_and_stale_rollback(self):
         session=self.session(228001); engine=session.engine
         source=self.add(engine,"Generic Bound Growth",zone="hand")

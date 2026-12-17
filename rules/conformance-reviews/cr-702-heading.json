@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 702 — Keyword ability section structure",
+  "cases": [
+    {
+      "rule_id": "702",
+      "rule_text_sha256": "aca10ccbf4beb7bf263d05acf0fcae79ef63c2c0a8b04cd1f585015970e619f9",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_keyword_abilities_heading"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The pinned heading and its 196 direct children are checked independently. No child behavior is implied."
+      ]
+    }
+  ]
+}

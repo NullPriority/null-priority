@@ -1,7 +1,7 @@
 import { type RefObject, useId, useRef, useState } from "react";
 import { asList, asRecord, CardArtworkThumbnail } from "./CardSurface";
 import { projectedChoiceCards } from "./CardChoiceGrid";
-import { ChoiceFormView, TargetControl } from "./ChoiceForm";
+import { choiceRules, ChoiceFormView, TargetControl } from "./ChoiceForm";
 import {
   activeFields, activeVariants, castsWithNoTargets, list, record, selectedTargetCostLabel, targetGroupModes, targetGroups,
   validateChoices, visibleTargetMaximum, type ChoiceValues,
@@ -11,6 +11,7 @@ import type { ProjectedView } from "./protocol";
 import { actionTitle, activationTargetQuote, cardActionCost, paymentPrompt, modeLabel, manaCostOptionLabels } from "./tablePresentation";
 import { ManaText } from "./ManaText";
 import { AbilityReview, AbilitySummary } from "./tabletop/AbilitySummary";
+import "./tabletop/modeChoices.css";
 import { SeatLabel } from "./SeatLabel";
 
 type Step = {
@@ -139,10 +140,7 @@ export function PublicActionDraft({
   const modeLabels = record(schema.mode_labels);
   const sourceRef = String(action.card ?? action.source ?? "");
   const sourceCard = dockTargetList || modes.some(mode => !modeLabels[mode]) ? projectedChoiceCards(view).get(sourceRef) : undefined;
-  const source = asRecord(sourceCard);
-  const definition = view.definitions[String(source.cid ?? "")];
-  const face = action.face ? asList(definition?.faces).map(asRecord).find((entry) => entry.n === action.face) : undefined;
-  const spellText = face?.o ?? source.o ?? definition?.o;
+  const spellText = choiceRules(sourceCard, view, action);
   const modesReady = !hasModes || list(values.modes).length >= Number(schema.min_modes ?? schema.mode_count ?? 1);
   const selectedTargets = record(values[String(target?.name ?? "targets")]);
   const targetsReady = groups.every((group) => {
@@ -235,7 +233,7 @@ export function PublicActionDraft({
         <p><ManaText text={spellText} /></p>
       </details>}
       <ChoiceFormView form={remaining} values={values} onChange={onValues} labelFor={labelFor} view={view}
-        tableTargets={tableTargets} costLabels={manaCostOptionLabels(action)} />
+        tableTargets={tableTargets} modeText={spellText} costLabels={manaCostOptionLabels(action)} />
     </div>}
     {errors.length > 0 && <p className="choice-warning" role="alert">{errors.join(" ")}</p>}
   </>;
@@ -256,7 +254,7 @@ export function PublicActionDraft({
     </button>
   </>;
   return <>
-    <form ref={formRef} data-ability={ability ? "draft" : undefined} className={`public-action-draft${pickerStep ? " x-target-draft" : ""}`} data-testid="public-action-draft"
+    <form ref={formRef} data-modes={hasModes || undefined} data-ability={ability ? "draft" : undefined} className={`public-action-draft${pickerStep ? " x-target-draft" : ""}`} data-testid="public-action-draft"
       aria-label="Prepare action" onSubmit={(event) => {
         event.preventDefault();
         if (canAdvance && next) { dockTargetList?.change(false); onStage(next.id); }

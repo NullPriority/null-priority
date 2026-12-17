@@ -25,6 +25,12 @@ def temporary_keyword_removal_template(text,*,source_name,source_is_permanent,so
     match=prefix or suffix
     if match is None:return None
     body=match['body'].rstrip('.')
+    from ..rules.temporary_keyword_removal import paired_prohibition, PAIR_MECHANIC
+    if prefix and body.casefold() == (
+        "creatures your opponents control lose hexproof and shroud and can't have hexproof or shroud"
+    ):
+        return ('fixed-temporary-keyword-removal-v1', (paired_prohibition(),), None,
+                ('cr-611-continuous-effects', MECHANIC, PAIR_MECHANIC, 'hexproof', 'shroud'))
     parsed=re.fullmatch(r'(?P<subject>.+?) (?:(?:gets? (?P<p>[+-]\d+)/(?P<t>[+-]\d+) and )|(?:gains? (?P<before>.+?) and ))?loses? (?P<remove>.+?)(?: and gains? (?P<after>.+))?',body,re.I)
     if parsed is None or parsed['before'] and parsed['after']:return None
     typed_removal = _TYPED_TARGET_REMOVALS.get(normalized.rstrip('.').casefold())

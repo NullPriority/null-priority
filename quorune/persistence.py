@@ -388,6 +388,33 @@ _PROFILE_OUTCOMES_MIGRATION = (
 )
 
 
+_PUBLIC_DECK_LIKES_MIGRATION = (
+    """
+    CREATE TABLE public_deck_likes (
+        guest_id TEXT NOT NULL REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+        lineage_id TEXT NOT NULL REFERENCES decks(deck_id) ON DELETE CASCADE,
+        liked_at TEXT NOT NULL,
+        PRIMARY KEY (guest_id, lineage_id)
+    )
+    """,
+    "CREATE INDEX public_deck_likes_by_lineage ON public_deck_likes(lineage_id)",
+    """
+    INSERT INTO public_deck_likes(guest_id, lineage_id, liked_at)
+    SELECT guest_id, lineage_id, followed_at FROM public_deck_follows
+    """,
+    # Only a new follow adds a like. Retrying a request must respect an
+    # explicit unlike, and unfollowing leaves an independent like intact.
+    """
+    CREATE TRIGGER like_new_deck_follow AFTER INSERT ON public_deck_follows
+    BEGIN
+        INSERT INTO public_deck_likes(guest_id, lineage_id, liked_at)
+        VALUES (NEW.guest_id, NEW.lineage_id, NEW.followed_at)
+        ON CONFLICT(guest_id, lineage_id) DO NOTHING;
+    END
+    """,
+)
+
+
 _PUBLIC_DECK_FOLLOWS_MIGRATION = (
     """
     CREATE TABLE public_deck_follows (
@@ -457,6 +484,7 @@ def initialize_sqlite(path: str | Path) -> None:
                 (13, _PUBLIC_DECKS_MIGRATION),
                 (14, _PUBLIC_DECK_FOLLOWS_MIGRATION),
                 (15, _SYSTEM_ACCOUNTS_AND_AI_HISTORY_MIGRATION),
+                (16, _PUBLIC_DECK_LIKES_MIGRATION),
             ):
                 if connection.execute(
                     "SELECT 1 FROM server_schema_migrations WHERE version = ?", (version,)

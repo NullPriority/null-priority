@@ -2,7 +2,7 @@ import { visibleCardImageUrl } from "../../CardSurface";
 import type { BoardPrint } from "../../MatchArtwork";
 import { list, record } from "../../choices";
 import { publicSpellTitle } from "./publicSpellTitle";
-import { localCastOrigin, riseDuration, spellPrintDestination, tableauSpace, tableauSpells, type Spell } from "./cardTravel";
+import { continuesHandCast, localCastOrigin, riseDuration, spellPrintDestination, tableauSpace, tableauSpells, type Spell } from "./cardTravel";
 import { revealFromFan, type Fan } from "./fanTravel";
 import { flightFrames } from "./flightFrames";
 import type { BoardMotion } from "./planCues";
@@ -24,6 +24,7 @@ export function clearPickups(root: HTMLElement) {
 // Preserve the lift progress when confirmation beats the first animation.
 export type HandLift = { ref: string; elapsed: number; frames?: Keyframe[]; left: string; top: string; width: string };
 
+export type PendingCast = { spell: Spell; source?: DOMRect; fan?: Fan };
 export type Held = { spell: Spell; node: HTMLElement; src: string; flight?: Animation };
 
 export function dismiss(card: Held) {
@@ -47,7 +48,7 @@ export function stage(root: HTMLElement, field: DOMRect, depth: number, caster: 
 }
 
 export function presentSpells(
-  held: Map<string, Held>, layer: HTMLElement, previous: { hovering?: HandLift; motion: BoardMotion; sources: Map<string, DOMRect>; fans: Map<string, Fan> },
+  held: Map<string, Held>, layer: HTMLElement, previous: { casts?: Map<string, PendingCast>; hovering?: HandLift; motion: BoardMotion; sources: Map<string, DOMRect>; fans: Map<string, Fan> },
   motion: BoardMotion, cues: StackCue[], matched?: ReadonlyMap<string, BoardPrint>, followed?: string,
 ) {
   const root = layer.parentElement!;
@@ -128,24 +129,29 @@ export function presentSpells(
       if(image)image.src=src;
     }
     if(matched?.has(ref) && !matched.get(ref)?.pending)node.dataset.customPrint="true";else delete node.dataset.customPrint;
-    const shifted = existing && depth !== item.spell.depth;
-    item.spell = spell;
+
+
     node.dataset.tableauDepth = String(depth);
     const copies=card.kind==="spell_copy"?stack.filter(s=>s.kind==="spell_copy"&&s.n===card.n&&s.cid===card.cid&&s.ctl===seat&&!s.fd).length:0;
     node.dataset.tableauCaption = copies ? (copies===1?"1 copy":copies+" copies")+" · "+seat : seat + " · Stack " + (depth + 1);
     if (typeof card.x === "number") node.dataset.tableauCaption += " · X = " + card.x;
     const width = space.width * (1 - .065 * depth);
     const left = space.x - depth * space.width * .205, top = space.y + depth * space.height * .03;
+    const shifted = existing && (depth !== item.spell.depth || Math.abs(parseFloat(node.style.left) - left) > .1
+      || Math.abs(parseFloat(node.style.top) - top) > .1 || Math.abs(parseFloat(node.style.width) - width) > .1);
+    item.spell = spell;
     Object.assign(node.style, {
       left: left + "px", top: top + "px",
       width: width + "px", height: width * 1.396 + "px", zIndex: String(7 - depth),
     });
-    const entering = !existing && cues.some(cue => cue.ref === ref && cue.kind === "enter");
+    const pending = previous.casts?.get(ref);
+    const carried = pending && continuesHandCast(pending.spell, spell) ? pending : undefined;
+    const entering = !existing && (carried || cues.some(cue => cue.ref === ref && cue.kind === "enter"));
     if (!entering && !shifted) continue;
     const local = entering && localCastOrigin(previous.motion, motion, spell);
     const hand = record(card.trace).origin === "hand" && card.kind === "spell";
-    const fan = hand && entering && motion.view.principal !== "pilot:" + seat ? previous.fans.get(seat) : undefined;
-    const origin = shifted ? existing : fan?.rect || (local && previous.sources.get(local)) ||
+    const fan = hand && entering && motion.view.principal !== "pilot:" + seat ? carried?.fan ?? previous.fans.get(seat) : undefined;
+    const origin = shifted ? existing : fan?.rect || carried?.source || (local && previous.sources.get(local)) ||
       (hand ? root.querySelector("[data-seat='" + CSS.escape(seat) + "'] [data-meridian-plinth] small")?.getBoundingClientRect() : undefined);
     if (!origin?.width || !origin.height) continue;
     item.flight?.cancel();

@@ -411,7 +411,7 @@ Mainboard:
 `;
 
 const browserSpireGardenDeck = `Commander:
-1 Saskia the Unyielding
+1 Jerrard of the Closed Fist
 
 Mainboard:
 1 Spire Garden
@@ -984,7 +984,7 @@ test("@browser-rules @turn-draw an isolated-context duel presents exact turn sta
     await opponent.getByTestId("invite-code").fill(invite!);
     await opponent.getByTestId("seat-select").selectOption("B");
     await opponent.getByTestId("join-room").click();
-    await submitNamedDeck(host, "Spire Garden timing", "Saskia the Unyielding", browserSpireGardenDeck);
+    await submitNamedDeck(host, "Spire Garden timing", "Jerrard of the Closed Fist", browserSpireGardenDeck);
     await submitNamedDeck(opponent, "Turn-state defender", "Yargle and Multani", browserNaturalWinnerDeck);
     await startRoomGame(host);
 

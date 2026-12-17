@@ -75,6 +75,10 @@ def _alternative_body(base,alternative):
 
 
 def fixed_public_self_replacement_template(text,*,source_name,compile_component):
+    from .threshold_destruction import threshold_destruction
+    result = threshold_destruction(text, source_name, compile_component)
+    if result is not None:
+        return result
     from .procedure_variants import public_procedure_variant
     procedure = public_procedure_variant(normalize_public_replacement_text(text), source_name=source_name, compile_component=compile_component)
     if procedure is not None:return procedure

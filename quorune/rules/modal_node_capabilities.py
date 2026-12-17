@@ -229,6 +229,25 @@ def fixed_modal_capability_dependencies(
     mechanic_values = tuple(str(value).casefold() for value in mechanics)
     from .announced_x_modal import announced_x_modal_dependencies, uses_announced_x_modal
     from .announced_x_ordered_modes import uses_ordered_x_modal
+    from ..semantic_choices.controlled_counter_action import dependencies
+    try:
+        from .commander_mode_pairs import dependencies as paired, marked
+        pair = paired(target_schema)
+        if pair or marked(target_schema):
+            expected = {FIXED_NONREPEATING_MODAL_MECHANIC}
+            for mode in target_schema["modes"].values():
+                expected.update(mode["mechanics"])
+            if effects or set(mechanic_values) != expected:
+                return ()
+            if not pair:
+                return announced_x_modal_dependencies(target_schema)
+            return (FIXED_NONREPEATING_MODAL_CAPABILITY, *pair)
+        counters = dependencies(target_schema)
+    except (KeyError, TypeError, ValueError):
+        return ()
+    if counters:
+        expected = {FIXED_NONREPEATING_MODAL_MECHANIC, "cr-122-counters", "cr-115-targets"}
+        return (FIXED_NONREPEATING_MODAL_CAPABILITY, *counters) if not effects and set(mechanic_values) == expected else ()
 
     if uses_announced_x_modal(target_schema):
         expected_mechanic = (FIXED_NONREPEATING_MODAL_MECHANIC if uses_ordered_x_modal(target_schema)
@@ -313,7 +332,10 @@ def fixed_modal_capability_dependencies(
     represented_mechanics = {modal_mechanic}
     for branch in branches:
         resolver = capability_dependencies_for_node
-        if any(is_equipped_stat_mode_effect(effect) for effect in branch.effects):
+        from .modal_zone_choices import uses_modal_zone_choice, modal_zone_dependencies
+        if uses_modal_zone_choice(branch.effects):
+            resolver = modal_zone_dependencies
+        elif any(is_equipped_stat_mode_effect(effect) for effect in branch.effects):
             if target_schema.get("max_modes", 1) != 1:
                 return ()
             resolver = fixed_attached_stat_node_capabilities

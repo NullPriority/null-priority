@@ -135,6 +135,68 @@ class CommandZoneReturnGameplayTests(unittest.TestCase):
         decline, = (row["id"] for row in ctx["options"] if row["id"].startswith("decline:"))
         self.choose(game, replacement=decline)
 
+    def test_countered_partner_alone_costs_two_more_in_either_order(self):
+        for index in (0, 1):
+            with self.subTest(first=index):
+                game, _, pair, counter = self.scene(6130143)
+                first, other = pair[index], pair[1 - index]
+                self.assertNotEqual(first.oracle_id, other.oracle_id)
+                game.state.players["A"].mana_pool["C"] = 5
+                self.checkpoint(game)
+
+                def check(remaining, first_count, other_count):
+                    player = game.state.players["A"]
+                    self.assertEqual(remaining, player.mana_pool.get("C", 0))
+                    self.assertEqual(first_count, player.commander_casts.get(first.oracle_id, 0))
+                    self.assertEqual(other_count, player.commander_casts.get(other.oracle_id, 0))
+
+                check(5, 0, 0)
+                self.cast(game, "A", first)
+                check(4, 1, 0)
+                target = game.state.stack[-1].ref
+                self.reach_priority(game, "B")
+                self.cast(game, "B", counter, [target])
+                self.resolve_top(game)
+                self.assertEqual("state.commander_zone", game.state.pending_decision.kind)
+                result = game.act("pilot:A", {"action_id": "command"})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual("command", game.state.cards[first.object_id].zone)
+                check(4, 1, 0)
+
+                # The other partner's first cast must leave exactly enough to recast.
+                for card, expected in ((other, (3, 1, 1)), (first, (0, 2, 1))):
+                    self.reach_priority(game, "A")
+                    live = game.state.cards[card.object_id]
+                    self.assertEqual("command", live.zone)
+                    self.cast(game, "A", live)
+                    check(*expected)
+                    self.resolve_top(game)
+                    self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+                self.assertFalse(game.state.stack)
+                self.replay(game, load=True)
+
+    def test_same_owner_partners_track_combat_damage_separately(self):
+        from tests.test_commander_damage_identity import CommanderDamageIdentityTests as Damage
+
+        game, _, pair, _ = self.scene(6130144)
+        engine = game.engine
+        first, second = pair
+        self.assertEqual(("A", "A"), (first.owner, second.owner))
+        self.assertNotEqual(first.commander_designation_id, second.commander_designation_id)
+        for card in pair:
+            Damage.put_on_battlefield(engine, card)
+        Damage.deal_combat_damage(engine, first, "B", 10, suffix="first")
+        Damage.deal_combat_damage(engine, second, "B", 11, suffix="second")
+        player = game.state.players["B"]
+        self.assertEqual({first.commander_designation_id: 10, second.commander_designation_id: 11},
+                         player.commander_damage_received)
+        engine._stabilize()
+        self.assertTrue(player.in_game)
+        Damage.deal_combat_damage(engine, first, "B", 11, suffix="first-again")
+        engine._stabilize()
+        self.assertFalse(player.in_game)
+        self.assertTrue(all(game.state.players[seat].in_game for seat in "ACD"))
+
     def test_partner_choice_is_private_to_the_actor_and_moves_one_public_commander(self):
         game, land, commanders, counter = self.scene(6130141)
         self.activate(game, land)

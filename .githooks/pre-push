@@ -27,10 +27,9 @@ else
     "$PYTHON" "$ROOT/scripts/validate_push_refs.py" --head "$HEAD_OID" --branch "$BRANCH"
 fi
 
-# Run repository safety, explicit encoding, shard ownership and the remaining
-# source checks on both publication routes before consulting generated evidence.
-"$PYTHON" "$ROOT/scripts/quick_gate.py" \
-        --phase pre-corpus --base origin/main
+# Do not transmit unreviewed local artifacts. CPU-intensive readiness
+# checks run on the exact source in the generation workflow before writers.
+"$PYTHON" "$ROOT/scripts/validate_repository.py" --tracked-only
 
 verify_generated_receipt() {
     if [ -n "${MTG_CARD_DB:-}" ]; then
@@ -40,30 +39,13 @@ verify_generated_receipt() {
     fi
 }
 
-# A source checkpoint may precede generated finalization. Validate compact
-# dependency closure before the source is sent to the cloud owner workflow.
+# Checkpoints only seed the read-only generation workflow. A normal
+# publication still requires an exact receipt, never a local rewrite.
 if [ -n "${QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON:-}" ]; then
-    "$PYTHON" "$ROOT/scripts/build_test_database.py" validate-ci-dependencies --reuse-local-artifact
-    echo "Quorune pre-push: authorized cloud source checkpoint: $QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON"
-    exit 0
-fi
-
-# An exact ordinary receipt already covers this audit. With no usable receipt,
-# check compact dependencies before spending time on the generated writers.
-if verify_generated_receipt; then
-    echo "Quorune pre-push: generated-finalization receipt covers compact dependencies."
-else
-    "$PYTHON" "$ROOT/scripts/build_test_database.py" validate-ci-dependencies --reuse-local-artifact
-    echo "Quorune pre-push: receipt missing or stale; running full finalization." >&2
-    if [ -n "${MTG_CARD_DB:-}" ]; then
-        "$PYTHON" "$ROOT/scripts/finalize_generated.py" --write --fail-on-change --db "$MTG_CARD_DB"
-    elif [ -f "$ROOT/data/scryfall-current.sqlite3" ]; then
-        "$PYTHON" "$ROOT/scripts/finalize_generated.py" --write --fail-on-change --db "$ROOT/data/scryfall-current.sqlite3"
-    else
-        echo "Quorune pre-push: no pinned card database found; database-backed compiler coverage can only be checked." >&2
-        echo "Set MTG_CARD_DB or provide data/scryfall-current.sqlite3 when compiler, capability, or CardProgram behavior changed." >&2
-        "$PYTHON" "$ROOT/scripts/finalize_generated.py" --write --fail-on-change
-    fi
+    echo "Null Priority: source validation and generation will run in CI."
+elif ! verify_generated_receipt; then
+    echo "Null Priority: missing or stale receipt. Generate and install the exact cloud bundle as documented in docs/development/ci-pipeline.md." >&2
+    exit 1
 fi
 
 # Match PR / Plan against the committed source and reports that Git will send.
@@ -76,4 +58,6 @@ if ! git diff --quiet --ignore-submodules -- ||
     echo "Quorune pre-push: commit the generated outputs before publishing the PR head." >&2
     exit 1
 fi
-"$PYTHON" "$ROOT/scripts/update_architecture_audit.py" --check-source-readiness
+if [ -z "${QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON:-}" ]; then
+    "$PYTHON" "$ROOT/scripts/update_architecture_audit.py" --check-source-readiness
+fi

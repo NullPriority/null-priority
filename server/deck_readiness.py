@@ -41,6 +41,9 @@ def assess_deck(
         except KeyError:
             card = exc.card_name or "Card requiring a data review"
         report = {"trusted_only_ready": False, "data_integrity_blockers": [exc.diagnostic(card)]}
+    # Preflight includes companions, while the Commander deck size excludes them.
+    expected = [entry for entry in deck.entries if entry.board in {"commander", "mainboard", "companion"}]
+    report["program_entries_complete"] = len(report.get("cards", [])) == len(expected)
     blockers = report.get("data_integrity_blockers") or []
     if blockers and retained_snapshots is not None:
         snapshots = tuple(retained_snapshots())
@@ -107,7 +110,7 @@ def reviewed_match_snapshot(
         if not all(_matches_reviewed_source(current, snapshot, issue) for issue in blockers):
             continue
         if all(
-            _deck_format_matches(snapshot, deck) and assess_deck(snapshot, deck).get("compatibility_ready")
+            _deck_format_matches(snapshot, deck) and programs_ready(assess_deck(snapshot, deck))
             for deck in lists
         ):
             return snapshot
@@ -132,6 +135,33 @@ def has_integrity_blocker(report: dict[str, Any]) -> bool:
     return bool(report.get("data_integrity_blockers") or report.get("source_hash_drift_cards"))
 
 
+def _trusted_row(row: dict[str, Any]) -> bool:
+    binding = row.get("card_program_runtime_binding") or {}
+    return (
+        row.get("status") == "fully_playable"
+        and row.get("trust_level") == "trusted"
+        and row.get("source_hash_match") is True
+        and bool(row.get("card_program_fingerprint"))
+        and row.get("card_program_trust_basis") in {"capability_closed", "legacy_reviewed", "mixed", "non_rules_governed"}
+        and binding.get("trust_basis") == row["card_program_trust_basis"]
+        and binding.get("compatible_ready") is True
+        and binding.get("card_program_fingerprint") == row["card_program_fingerprint"]
+        and binding.get("oracle_id") == row.get("oracle_id")
+    )
+
+
+def programs_ready(report: dict[str, Any]) -> bool:
+    """Require every playable entry to have a trusted binding, independent of strict format certification."""
+    cards = report.get("cards") or []
+    return (
+        bool(cards) and not has_integrity_blocker(report)
+        and report.get("compatibility_ready") is True
+        and report.get("oracle_residual_gate_pass") is True
+        and report.get("program_entries_complete", True) is True
+        and all(_trusted_row(row) for row in cards)
+    )
+
+
 def _affected_card(row: dict[str, Any]) -> dict[str, Any] | None:
     if row.get("source_hash_match") is False:
         reasons = [_REASON_LABELS["semantic_source_hash_drift"]]
@@ -140,13 +170,15 @@ def _affected_card(row: dict[str, Any]) -> dict[str, Any] | None:
             _REASON_LABELS.get(reason.split(":", 1)[0], "Card behavior needs review")
             for reason in row.get("unresolved", [])
         )) or ["Card behavior needs review"]
-    elif (binding := row.get("card_program_runtime_binding")) and binding.get("blockers"):
+    elif (oracle_ir := row.get("oracle_ir")) and oracle_ir.get("material_residual_count") and not oracle_ir.get("covered_by_existing_trusted_runtime"):
+        reasons = ["Some card text still needs rules support"]
+    elif not _trusted_row(row) and row.get("card_program_fingerprint"):
         reasons = ["Card behavior needs verification for this release"]
-    elif "card_program_fingerprint" in row and row["card_program_fingerprint"] is None:
+    elif not _trusted_row(row):
         reasons = ["This format still needs a verified rules entry for this card"]
     else:
         return None
-    return {"name": row["name"], "reasons": reasons}
+    return {"name": row.get("name") or row.get("oracle_id") or "Unknown card", "reasons": reasons}
 
 
 def queue_checked_cards(store: Path, report: dict[str, Any]) -> None:
@@ -178,6 +210,7 @@ def compact_deck_preflight(
             reasons.extend(reason for reason in result["reasons"] if reason not in reasons)
     affected = [{"name": name, "reasons": reasons} for name, reasons in reasons_by_name.items()]
     preflight = {
+        "programs_ready": programs_ready(report),
         "card_rules_ready": bool(report.get("card_rules_ready")),
         "trusted_only_ready": bool(report.get("trusted_only_ready")),
         "deck_review_eligible_possible": bool(report.get("deck_review_eligible_possible")),
@@ -193,6 +226,7 @@ def compact_deck_preflight(
             issue.startswith("format_profile:capability_inventory_incomplete:")
             for issue in report.get("strict_binding_blockers", [])
         ),
+        "problem_card_names": sorted(mismatched | set(reasons_by_name)),
         "affected_cards": affected[:40],
         "affected_card_count": len(affected),
     }
@@ -201,6 +235,6 @@ def compact_deck_preflight(
         preflight["affected_rows"] = [
             {"index": index, "reasons": reasons_by_name[entry.name]}
             for index, entry in enumerate(workspace_entries)
-            if entry.board in {"commander", "mainboard"} and entry.name in reasons_by_name
+            if entry.board in {"commander", "mainboard", "companion"} and entry.name in reasons_by_name
         ]
     return preflight

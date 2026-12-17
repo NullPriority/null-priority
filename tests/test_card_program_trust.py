@@ -547,6 +547,60 @@ class CardProgramTrustTests(unittest.TestCase):
             )
         )
 
+    def test_stored_program_cannot_drop_intrinsic_dependencies_before_match(self):
+        from quorune.card_programs.model import CardProgram, CardProgramError
+
+        record = self.bolt.to_dict()
+        self.assertTrue(record["capability_dependencies"])
+        self.assertEqual(self.bolt.fingerprint, CardProgram.from_dict(record).fingerprint)
+        record["capability_dependencies"] = []
+        with self.assertRaisesRegex(CardProgramError, "capability_dependencies do not match"):
+            CardProgram.from_dict(record)
+
+    def test_partial_format_inventory_cannot_promote_a_trusted_match(self):
+        from unittest.mock import patch
+        from quorune.card_programs import trust
+
+        profile = "commander_duel"
+        roots = ("zone.draw.library_to_hand", "trigger.placement.apnap")
+
+        def evaluate(declaration):
+            with patch.dict(trust.FORMAT_PROFILE_CAPABILITIES, {profile: declaration}):
+                return compute_match_trust_closure(
+                    [self.bolt], registry=self.capabilities, profile=profile
+                )
+
+        for malformed in (roots[0], (None,), (" ",), ([],)):
+            with self.subTest(malformed=malformed):
+                invalid = evaluate(malformed)
+                self.assertFalse(invalid["compatible_ready"])
+                self.assertIn(f"format_profile:invalid_inventory:{profile}", invalid["blockers"])
+        partial = evaluate(roots[:1])
+        self.assertTrue(partial["compatible_ready"])
+        self.assertFalse(partial["strict_capability_ready"])
+        incomplete = f"format_profile:capability_inventory_incomplete:{profile}"
+        self.assertIn(incomplete, partial["blockers"])
+        # Synthetic review pin exercises the positive branch without certifying
+        # any shipped profile. Direct root order is immaterial.
+        with patch.dict(trust.FORMAT_INVENTORY_PINS, {profile: trust._hash(sorted(roots))}):
+            complete = evaluate(roots)
+            self.assertTrue(complete["strict_capability_ready"], complete["blockers"])
+            self.assertEqual(complete, evaluate(roots[::-1]))
+            for changed in ((), roots[:1], roots + roots, roots + ("missing.root",)):
+                with self.subTest(changed=changed):
+                    rejected = evaluate(changed)
+                    self.assertIn(incomplete, rejected["blockers"])
+                    self.assertFalse(rejected["strict_capability_ready"])
+            self.assertFalse(evaluate(roots + ("missing.root",))["compatible_ready"])
+
+        missing = ("missing.root",)
+        with patch.dict(trust.FORMAT_INVENTORY_PINS, {profile: trust._hash(list(missing))}):
+            withdrawn = evaluate(missing)
+            self.assertNotIn(incomplete, withdrawn["blockers"])
+            self.assertIn("missing:missing.root", withdrawn["blockers"])
+            self.assertFalse(withdrawn["strict_capability_ready"])
+            self.assertFalse(withdrawn["compatible_ready"])
+
     def test_match_closure_is_conservative_and_dynamic_fail_closed(self):
         match = compute_match_trust_closure(
             [self.bolt],
@@ -769,6 +823,8 @@ class CardProgramTrustTests(unittest.TestCase):
                 "ability.activated.mana.whole-hand-sacrifice",
                 "ability.activated.mana.commander-entry-counters",
                 "ability.activated.mana.commander-identity",
+                "ability.activated.mana.commander-spend-scry",
+                "mana.activated.storage_split",
                 "ability.activated.mana.commander-type-scry",
                 "ability.activated.mana.fixed-output",
                 "ability.activated.mana.land-potential",

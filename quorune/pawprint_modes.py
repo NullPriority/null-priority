@@ -76,15 +76,13 @@ class FixedRepeatableModeChoices:
     schema_version: int = 1
 
     def __post_init__(self):
-        modes_by_version = {
-            1: ("mode_1", "mode_2", "mode_3"),
-            2: ("mode_1", "mode_2", "mode_3", "mode_4"),
-        }
-        if (type(self.schema_version) is not int or self.schema_version not in modes_by_version
-                or type(self.count) is not int or self.count != 3
+        if type(self.schema_version) is not int or not 0 <= self.schema_version < 2**63:
+            raise ValueError("Invalid repeatable schema version")
+        shape = native.OutcomeTemplates.fixed_repeatable_shape(self.schema_version)
+        if (shape is None or type(self.count) is not int or self.count != shape[0]
                 or not isinstance(self.mode_ids, (list, tuple))
-                or tuple(self.mode_ids) != modes_by_version[self.schema_version]):
-            raise ValueError("The exact repeatable choice requires three selections from its versioned printed modes")
+                or tuple(self.mode_ids) != tuple(shape[1])):
+            raise ValueError("Repeatable selections must match the versioned printed modes")
         object.__setattr__(self, "mode_ids", tuple(self.mode_ids))
 
     def to_dict(self):
@@ -105,7 +103,7 @@ class FixedRepeatableModeChoices:
     def selection(self, submitted):
         instances = _repeat_mode_instances(submitted, self.mode_ids, max_modes=self.count)
         if len(instances) != self.count:
-            raise ValueError("Choose exactly three mode occurrences")
+            raise ValueError(f"Choose exactly {self.count} mode occurrences")
         return instances
 
     def selected_schema(self, schema, instances):

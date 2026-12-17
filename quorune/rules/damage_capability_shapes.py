@@ -577,6 +577,10 @@ def dealt_damage_life_gain_runtime_dependencies(program):
     )
     from .fight_excess_mana import fight_excess_mana_dependencies
 
+    from .door_excess_life import runtime_dependencies as door_life_dependencies
+
+    if door_life := door_life_dependencies(program):
+        return door_life
     if excess_treasure := permanent_excess_treasure_program_dependencies(program):
         return excess_treasure
     if bite := bite_excess_elf_program_dependencies(program):
@@ -686,7 +690,8 @@ def variable_damage_allocation_program_requirements(program) -> tuple[str, ...]:
     from ..announced_damage import ALLOCATED_DAMAGE_RIDERS_CAPABILITY
 
     required = _announced_damage_capabilities(program.effects[0], schema, program.coverage)
-    if ALLOCATED_DAMAGE_RIDERS_CAPABILITY in required and (program.active_zone != "stack" or program.handlers):
+    if ({ALLOCATED_DAMAGE_RIDERS_CAPABILITY, "damage.allocation.death_populate"}.intersection(required)
+            and (program.active_zone != "stack" or program.handlers)):
         raise ValueError("Committed damage riders require their closed resolving spell frame")
     if not required:
         raise ValueError("Variable damage allocation requires matching effect and target totals")
@@ -782,6 +787,10 @@ def fixed_damage_node_capabilities(
         permanent_excess_treasure_capabilities,
     )
 
+    from .door_excess_life import FIELD as DOOR_LIFE_FIELD, node_dependencies as door_life_dependencies
+
+    if DOOR_LIFE_FIELD in effect:
+        return door_life_dependencies(effect, target_schema, mechanics)
     if PERMANENT_EXCESS_TREASURE_FIELD in effect:
         return permanent_excess_treasure_capabilities(effects, target_schema, mechanics)
     if EXCESS_TRAMPLE_FIELD in effect:
@@ -791,6 +800,10 @@ def fixed_damage_node_capabilities(
     from .random_activation_target import (
         RANDOM_ACTIVATION_TARGET_CAPABILITY, RANDOM_ACTIVATION_TARGET_FIELD, ordinary_random_activation_damage,
     )
+    from . import controlled_creature_damage
+
+    if controlled_creature_damage.FIELD in effect:
+        return controlled_creature_damage.node_dependencies(effects, target_schema, mechanics)
     from .announced_three_target_damage import FIELD as SPELL_X_TARGET_FIELD, node_dependencies as spell_x_target_dependencies
 
     if SPELL_X_TARGET_FIELD in effect:

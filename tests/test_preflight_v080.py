@@ -59,6 +59,12 @@ class SemanticPreflightV2Tests(unittest.TestCase):
             "layout": "normal",
             "legalities": {"commander": "legal"},
         }
+        unsupported_mana = {
+            **caged_sun,
+            "oracle_id": "60a4b353-34d8-48a5-b6c5-bb801c5dd5d7",
+            "name": "Unsupported Mana Test Artifact",
+            "oracle_text": caged_sun["oracle_text"].replace("additional one", "additional two"),
+        }
         mixed = {
             **caged_sun,
             "oracle_id": "656e785a-e094-4860-89ad-62e668423f46",
@@ -74,7 +80,7 @@ class SemanticPreflightV2Tests(unittest.TestCase):
             fixture.write_text(
                 json.dumps({
                     "schema_version": 1,
-                    "cards": [caged_sun, mixed],
+                    "cards": [caged_sun, unsupported_mana, mixed],
                     "rulings": [{
                         "oracle_id": caged_sun_id,
                         "published_at": "2022-06-10",
@@ -98,7 +104,8 @@ class SemanticPreflightV2Tests(unittest.TestCase):
                 commander = "Isamaru, Hound of Konda"
                 for name, residual_line, supported_event in (
                     ("Gauntlet of Power", None, FIXED_TRIGGERED_MANA_EVENT),
-                    (caged_sun["name"], 3, "characteristics.evaluate"),
+                    (caged_sun["name"], None, FIXED_TRIGGERED_MANA_EVENT),
+                    (unsupported_mana["name"], 3, "characteristics.evaluate"),
                     (mixed["name"], 2, "permanent.enter.self"),
                 ):
                     with self.subTest(card=name):

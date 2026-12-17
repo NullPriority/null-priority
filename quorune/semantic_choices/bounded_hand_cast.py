@@ -3,7 +3,7 @@ from __future__ import annotations
 """A principal-private choice to cast one current hand spell or decline."""
 
 from collections.abc import Mapping
-from ..bounded_hand_cast_model import BoundedHandCastSpec, ResolveBoundedHandCastIntent
+from ..bounded_hand_cast_model import COMBAT_COMMANDER_VERSION, BoundedHandCastSpec, ResolveBoundedHandCastIntent
 from ..discover_model import discover_options_fingerprint
 from ..replacement.immutable import FrozenMap
 from ..rules.hand_inspection import InspectHandIntent
@@ -33,6 +33,8 @@ def prepare_bounded_hand_cast(effect, context):
     continuation = dict(effect)
     private_context = {'stack': context.stack_ref, 'operation': effect['op'], 'cast_options': options}
     prompt = 'Cast one eligible spell from your hand without paying its mana cost?'
+    if spec.schema_version == COMBAT_COMMANDER_VERSION:
+        prompt = "Cast your commander from the command zone without paying its mana cost?"
     if spec.hand_owner in context.query.active_seats:
         owner = spec.hand_owner
         rows = _inspected_hand(context.query, owner)

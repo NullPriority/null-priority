@@ -49,6 +49,16 @@ def _manifest_counter_template(text):
     return "manifest-result-counters-v1", (effect,), None, mechanics
 
 
+def manifest_aura_entry_template(text: str):
+    from ..manifest import MANIFEST_AURA_VERSION
+    from ..native_rules import native
+
+    if not native.EntryCharacteristicPlans.manifest_aura_clause(text.strip()):
+        return None
+    effect = {"op": "manifest_card", "player": "$controller", "mode": "top", MANIFEST_AURA_VERSION: 1}
+    return "manifest-top-attach-aura-v1", (effect,), None, ("manifest", "cr-701-manifest")
+
+
 def manifest_equipment_entry_template(text: str):
     if re.fullmatch(r"Manifest dread, then attach this Equipment to that creature\.", text.strip(), re.I) is None:
         return None

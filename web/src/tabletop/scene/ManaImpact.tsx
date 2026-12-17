@@ -24,7 +24,11 @@ export const impactProgram = {
    vec2 f=fract(p);f=f*f*(3.-2.*f);vec2 a=floor(p);
    return mix(mix(hash(a),hash(a+vec2(1.,0.)),f.x),mix(hash(a+vec2(0.,1.)),hash(a+1.),f.x),f.y);
  }
- float stroke(float d,float w,float aa){return 1.-smoothstep(max(w-aa,0.),w+aa,abs(d));}
+ float stroke(float d,float w,float aa){
+   // Flat fragments can have zero derivatives. Keep smoothstep edges distinct.
+   float feather=max(aa,.0001);
+   return 1.-smoothstep(max(w-feather,0.),w+feather,abs(d));
+ }
  float soft(float d,float w){return exp(-abs(d)/w);}
  void main(){
    vec2 p=v*vec2(1.,1.38);
@@ -66,7 +70,7 @@ export const impactProgram = {
      float id=mana[i];
      // Blend mixed costs with a shallow diagonal wash across the print.
      float phase=(p.x-.47*p.y)*1.72+seed*6.28318+.78*(eddy-.5)+t*.68;
-     float weight=n<1.5?1.:exp((cos(phase-float(i)*6.2831853/n)-1.)*(1.4+.58*n));
+     float weight=n<1.5?1.:exp((cos(phase-float(i)*6.2831853/max(1.,n))-1.)*(1.4+.58*n));
      float a=0.;vec3 c=vec3(0.);
      if(finish==1.){
        // Facets erupt along the shear plane under the long edges.

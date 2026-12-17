@@ -4,6 +4,7 @@ from hashlib import sha256
 from inspect import getsource
 from ..native_rules import native as _quorune_rules_native
 
+from ..rules.time_travel import TimeTravelIntent
 from ..rules.departing_x_reflexive import PaidDepartureDamageIntent, queue_paid_damage
 
 from ..rules.name_stickers import NameStickerPlacementIntent, commit_placement
@@ -91,6 +92,7 @@ from .earthbend_intents import EarthbendIntent, FinishEarthbendIntent, ReturnEar
 from ..permanent_designations import HarnessIntent
 from ..suspect_model import SuspectIntent
 from ..preparation_model import PrepareSourceIntent
+from ..attack_reselection import ReselectAttackIntent, commit_reselection
 from ..combat_removal import CombatRemovalIntent, execute_combat_removal
 from ..rules.temporary_cast_restrictions import apply_temporary_cast_restriction
 from ..library_search_model import ProhibitLibrarySearchIntent
@@ -123,6 +125,7 @@ from ..combat_entry_activations import (
     resolve_ninjutsu_entry,
 )
 from ..self_zone_move import resolve_self_zone_move, SelfZoneMoveIntent
+from ..counter_removal import FateCleanup
 from ..counter_removal import AllPermanentCountersThenTokenExileIntent, LoyaltyRemovalForImpulseIntent, RemoveAllOpponentCountersIntent
 from ..rules.saga_lore_reward import SagaLoreRewardIntent
 from ..public_tap_state_sets import (
@@ -377,7 +380,7 @@ class SemanticIntentSink(
 
     def remove_all_counters_intent(
         self,
-        intent: RemoveAllCountersIntent | AllPermanentCountersThenTokenExileIntent | RemoveAllOpponentCountersIntent,
+        intent: RemoveAllCountersIntent | AllPermanentCountersThenTokenExileIntent | RemoveAllOpponentCountersIntent | FateCleanup,
     ) -> Any: ...
 
     def counter_stack_intent(self, intent: CounterStackIntent) -> None: ...
@@ -405,6 +408,7 @@ class SemanticIntentSink(
         intent: GrantZoneObjectKeywordIntent,
     ) -> str | tuple[str, ...]: ...
 
+    def time_travel_intent(self, intent: TimeTravelIntent) -> None: ...
     def proliferate_intent(self, intent: ProliferateIntent) -> CommittedQuantityFollowup | None: ...
 
     def deal_fixed_damage_set_intent(
@@ -501,6 +505,7 @@ PermanentObjectIntent = (
     | DestroyPermanentTargetsIntent
     | ExilePermanentIntent
     | ExilePublicGraveyardCardIntent
+    | ReselectAttackIntent
     | CombatRemovalIntent
     | MovePublicZoneSetIntent
     | ReturnPermanentToOwnerHandIntent
@@ -522,6 +527,7 @@ PERMANENT_OBJECT_INTENT_TYPES = (
     DestroyPermanentTargetsIntent,
     ExilePermanentIntent,
     ExilePublicGraveyardCardIntent,
+    ReselectAttackIntent,
     CombatRemovalIntent,
     MovePublicZoneSetIntent,
     ReturnPermanentToOwnerHandIntent,
@@ -588,6 +594,8 @@ def _execute_permanent_object_intent(
         from ..preparation import resolve_prepare_source
 
         return "preparation", resolve_prepare_source(sink, intent)
+    if isinstance(intent, ReselectAttackIntent):
+        return intent.attacker_id, commit_reselection(sink, intent)
     if isinstance(intent, CombatRemovalIntent):
         return intent.object_ref, execute_combat_removal(sink, intent)
     if isinstance(intent,SelectMutateMergeIntent):
@@ -677,6 +685,10 @@ def _execute_permanent_object_intent(
                 triggered_movement_cause=intent.triggered_movement_cause,
             ),
         )
+    return _execute_public_zone_intent(sink, intent)
+
+
+def _execute_public_zone_intent(sink: SemanticIntentSink, intent) -> tuple[str, object]:
     if isinstance(intent, GraveyardCardCounterLifeIntent):
         from ..rules.graveyard_card_results import commit_graveyard_card_counter_life
         return intent.object_ref, commit_graveyard_card_counter_life(sink, intent)
@@ -716,6 +728,9 @@ def _execute_permanent_object_intent(
             sink, intent.object_ref, actor=intent.actor, reason=intent.reason,
             replacement_selections=intent.replacement_selections,
         )
+        if intent.offer_plains_search:
+            from ..rules.combat_return_search import continuation
+            return intent.object_ref, continuation(intent.actor)
         if intent.draw_if_previously_controlled:
             from ..rules.return_controlled_draw import committed_return_draw
 
@@ -821,8 +836,12 @@ def _execute_library_intent(
     return intent.player, sink.reorder_library_top_intent(intent)
 
 
+# The generated dispatcher calls this group for single and batch counter
+# instructions. Keep the concrete sink and result key specific to each intent.
 CounterPlacementIntent = (
-    OpponentBlightBatchIntent
+    FateCleanup
+    | TimeTravelIntent
+    | OpponentBlightBatchIntent
     | PlaceCounterBatchIntent
     | PlaceCountersIntent
     | PlaceCountersOnSetIntent
@@ -830,6 +849,8 @@ CounterPlacementIntent = (
     | PlacePlayerCountersIntent
 )
 COUNTER_PLACEMENT_INTENT_TYPES = (
+    FateCleanup,
+    TimeTravelIntent,
     OpponentBlightBatchIntent,
     PlaceCounterBatchIntent,
     PlaceCountersIntent,
@@ -844,6 +865,10 @@ def _execute_counter_placement_intent(
     sink: SemanticIntentSink,
     intent: CounterPlacementIntent,
 ) -> tuple[str, object]:
+    if isinstance(intent, FateCleanup):
+        return _COUNTER_RESULT_KEY, sink.remove_all_counters_intent(intent)
+    if isinstance(intent, TimeTravelIntent):
+        return intent.actor, sink.time_travel_intent(intent)
     if isinstance(intent, OpponentBlightBatchIntent):
         return _COUNTER_RESULT_KEY, sink.place_opponent_blight_batch_intent(intent)
     if isinstance(intent, PlaceCounterBatchIntent):
@@ -1345,6 +1370,11 @@ def prepare_stack_resolution_effect(
     from ..rules.attacking_entry_copy import materialize_copy, uses_copy
 
     if uses_copy(raw_effect):
+        # Populate already chose a token at resolution. The destination handler
+        # validates its incarnation at preparation and again at completion.
+        # Only the targeted entry copy needs an attacking target snapshot.
+        if raw_effect.get("token_entry_version") == 7 and "populate_identity" in raw_effect:
+            return effect
         try:
             return materialize_copy(host, scoped_item, raw_effect, effect)
         except (TypeError, ValueError) as exc:

@@ -26,6 +26,9 @@ def semantic_choice_token_creation_preview(
         _opponents, _groups, common = per_opponent_token_inputs(actor, effect,
             seats=self.seats, active_seats=self.active_seats,
             attacking=self.state.phase == 'combat' and self.state.active_player == actor)
+    elif operation == 'choose_fixed_attacking_token_destinations' and effect.get('token_entry_version') == 7:
+        common = {'name': '', 'quantity': 1, 'tapped': True, 'attacking_groups': ('any',),
+                  'copy_of': effect['copy_of']}
     elif operation == 'choose_fixed_attacking_token_destinations' and effect.get('token_entry_version') == 4:
         common = {'name': '', 'quantity': 1, 'tapped': True, 'attacking_groups': ('any',),
                   'copy_of': effect['copy_of'], 'copy_snapshot': dict(effect['copy_snapshot'])}

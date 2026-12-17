@@ -33,7 +33,8 @@ function readChapterLink(input: string): ChapterReference | null {
   }
 }
 
-export function ReplayPlaylists({ chapterLink }: { chapterLink?: string }) {
+export function ReplayPlaylists({ chapterLink, compact = false }: { chapterLink?: string; compact?: boolean }) {
+  const [editing, setEditing] = useState(!compact || !!chapterLink);
   const [summaries, setSummaries] = useState<PlaylistSummary[]>();
   const [editor, setEditor] = useState<Editor>(blankEditor);
   const [link, setLink] = useState(chapterLink ?? "");
@@ -143,16 +144,20 @@ export function ReplayPlaylists({ chapterLink }: { chapterLink?: string }) {
     <h2 id="replay-playlists-title">Replay playlists</h2>
     <div className="replay-playlists-actions">
       <button type="button" className="quiet-button" disabled={busy || dirty} onClick={() => {
-        setEditor(blankEditor()); setSharedLink(""); setProblem(""); setNotice("");
+        setEditing(true); setEditor(blankEditor()); setSharedLink(""); setProblem(""); setNotice("");
       }}>New playlist</button>
       {summaries?.map(item => <button key={item.id} type="button" className="quiet-button" disabled={busy || dirty}
         aria-pressed={item.id === editor.id} onClick={() => void run(async () => {
           useSaved(await request<Playlist>(draftPath + "/" + item.id));
+          setEditing(true);
           setSharedLink("");
-        })}>{item.title}</button>)}
+        })}>{item.title}{compact && <small> · {item.shared_revision === null ? "Private" :
+          item.shared_revision === item.revision ? "Shared" : "Earlier version shared"}</small>}</button>)}
     </div>
     {!summaries && !problem && <p role="status">Loading playlists…</p>}
-    <form className="stack-form" onSubmit={save}>
+    {!editing && summaries?.length === 0 && <p>Save moments from your games. Start a playlist, then paste a chapter link from a replay.</p>}
+    {editing && <form className="stack-form" onSubmit={save}>
+      {compact && <p>Open a replay and copy a chapter link to add it here.</p>}
       <label>Playlist title<input required maxLength={120} value={editor.title} disabled={busy}
         onChange={event => edit({ title: event.target.value })} /></label>
       <div className="replay-playlists-add">
@@ -188,7 +193,7 @@ export function ReplayPlaylists({ chapterLink }: { chapterLink?: string }) {
           else { setEditor(blankEditor()); setDirty(false); }
         })}>Discard edits</button>}
       </div>
-    </form>
+    </form>}
     {editor.id && <section className="stack-form" aria-label="Playlist sharing">
       <p>Share a saved snapshot of released public chapters. Signed-in viewers use the normal public spectator access.</p>
       {editor.shared_revision !== null && editor.shared_revision !== editor.revision &&

@@ -49,6 +49,10 @@ def enchantment_only_entry_characteristics(characteristics):
 def resolution_entry_type_characteristics(characteristics, setting):
     from .borg_entry_setting import BorgEntrySetting, characteristics as borg_characteristics
 
+    from .artifact_entry import ArtifactSetting
+    if isinstance(setting, ArtifactSetting):
+        from _quorune_rules_native import native_artifact_entry_line
+        return {**characteristics, "type_line": native_artifact_entry_line(characteristics["type_line"])}
     if isinstance(setting, BorgEntrySetting):
         return borg_characteristics(characteristics)
     return enchantment_only_entry_characteristics(characteristics)
@@ -90,6 +94,9 @@ def plan_resolution_entry_characteristics(plan, subtype, enchantment):
         plan = with_resolution_entry_subtype(plan, subtype)
     if enchantment is not None:
         try:
+            from .artifact_entry import ArtifactSetting, plan_entry as plan_artifact
+            if isinstance(enchantment, ArtifactSetting):
+                return plan_artifact(plan, enchantment)
             from .borg_entry_setting import BorgEntrySetting,plan_entry as plan_borg_entry
             plan = plan_borg_entry(plan,enchantment) if isinstance(enchantment,BorgEntrySetting) else with_resolution_entry_enchantment(plan, enchantment)
         except (ValueError, TypeError) as exc:

@@ -177,6 +177,35 @@ fn read_own_reference<'py>(item: &Value<'py>) -> PyResult<Value<'py>> {
     }
     Ok(fields!(py,"object_id"=>source,"logical_object_id"=>identity,"ref"=>reference,"zone"=>"battlefield","snapshot"=>thaw(&snapshot)?).into_any())
 }
+fn stat_child(py: Python<'_>) -> PyResult<Value<'_>> {
+    Ok(
+        fields!(py,"op"=>CREATE,"schema_version"=>2,"power"=>1,"toughness"=>1,
+               "additional_subtype"=>"nightmare")
+        .into_any(),
+    )
+}
+
+fn is_stat_child(effect: &Value<'_>) -> PyResult<bool> {
+    Ok(map(effect)?
+        && exact_int(&get(effect, "schema_version")?, 2)?
+        && exact_int(&get(effect, "power")?, 1)?
+        && exact_int(&get(effect, "toughness")?, 1)?
+        && effect.eq(stat_child(effect.py())?)?)
+}
+
+fn stat_offer<'py>(py: Python<'py>, player: &Value<'py>) -> PyResult<Value<'py>> {
+    let effects = PyList::new(py, [stat_child(py)?])?;
+    Ok(fields!(py,"op"=>"offer_optional_effect","player"=>player,"effects"=>effects).into_any())
+}
+
+fn original_instruction<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
+    let original = program.getattr("effects")?.get_item(0)?;
+    if get(&original, "op")?.eq("offer_optional_effect")? {
+        return get(&original, "effects")?.get_item(0);
+    }
+    Ok(original)
+}
+
 fn trusted_scope<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
     let py = program.py();
     let effects = program.getattr("effects")?;
@@ -198,6 +227,23 @@ fn trusted_scope<'py>(program: &Value<'py>) -> PyResult<Value<'py>> {
     }
     if filters.is_empty() {
         return tuple(py, &[]);
+    }
+    if filters.len() == 1 && is_stat_child(&filters[0])? {
+        let expected = stat_offer(py, &string(py, "$controller"))?;
+        if !has_sole_effect(&effects, &expected)?
+            || truth(&metadata)?
+            || !program.getattr("target_schema")?.is_none()
+            || !program.getattr("cost_schema")?.is_none()
+            || !program.getattr("event")?.eq(DIED)?
+            || !program.getattr("active_zone")?.eq("battlefield")?
+            || !thaw(&program.getattr("event_condition")?)?.eq(conditions(py, false)?)?
+            || (program.hasattr("trigger_limit")? && !program.getattr("trigger_limit")?.is_none())
+        {
+            return Err(assertion(
+                "Optional death copying requires one controlled other nontoken death and its original choice",
+            ));
+        }
+        return known(py, "OPTIONAL_COPY_DEPENDENCIES");
     }
     if filters.len() != 1
         || !has_sole_effect(&effects, &filters[0])?
@@ -319,7 +365,7 @@ fn resolving<'py>(
         || !currently(item)?
         || !truth(&host.call_method1("semantic_program_is_current_trusted", (&program,))?)?
         || !closed(&program)?
-        || !has_sole_effect(&program.getattr("effects")?, effect)?
+        || !eq(&original_instruction(&program)?, effect)?
     {
         return Err(engine_error(
             py,
@@ -409,20 +455,25 @@ fn original_snapshot<'py>(item: &Value<'py>, effect: &Value<'py>) -> PyResult<Va
         None,
     )?
     .get_item(0)?;
+    let fixed = is_stat_child(effect)?;
     let subtypes = if types.contains("creature")? || types.contains("kindred")? {
-        tuple(py, &[string(py, "spirit")])?
+        let subtype = if fixed {
+            get(effect, "additional_subtype")?
+        } else {
+            string(py, "spirit")
+        };
+        tuple(py, &[subtype])?
     } else {
         tuple(py, &[])?
     };
-    let exception = call(
-        py,
-        RECIPES,
-        "TokenCopyExceptionSpec",
-        (),
-        Some(
-            &fields!(py,"add_subtypes"=>subtypes,"add_ability_fragments"=>(get(effect,"return_ability")?,)),
-        ),
-    )?;
+    let options = fields!(py,"add_subtypes"=>subtypes);
+    if fixed {
+        options.set_item("power", get(effect, "power")?)?;
+        options.set_item("toughness", get(effect, "toughness")?)?;
+    } else {
+        options.set_item("add_ability_fragments", (get(effect, "return_ability")?,))?;
+    }
+    let exception = call(py, RECIPES, "TokenCopyExceptionSpec", (), Some(&options))?;
     let values = call(
         py,
         RECIPES,
@@ -527,6 +578,9 @@ fn create_from_death<'py>(
     let ctx = item.getattr("context")?;
     let output = fields!(py,"op"=>"create_token","controller"=>item.getattr("controller")?,"quantity"=>1,"copy_of"=>ctx.get_item("card")?);
     let note = fields!(py,"schema_version"=>VERSION,"stack_ref"=>item.getattr("ref")?,"snapshot"=>snapshot,"links"=>PyList::new(py,links)?);
+    if is_stat_child(&expected)? {
+        note.set_item("permanent_exile", true)?;
+    }
     output.set_item(committed_key(py)?, note)?;
     tuple(py, &[output.into_any()])
 }
@@ -558,10 +612,13 @@ fn token_creator<'py>(
             ));
         }
     }
-    if !exact_fields(
-        &receipt,
-        &["schema_version", "stack_ref", "snapshot", "links"],
-    )? || item.is_none()
+    let mut fields = vec!["schema_version", "stack_ref", "snapshot", "links"];
+    let permanent = get(&receipt, "permanent_exile")?.is(&PyBool::new(py, true));
+    if permanent {
+        fields.push("permanent_exile");
+    }
+    if !exact_fields(&receipt, &fields)?
+        || item.is_none()
         || !get(&receipt, "stack_ref")?.eq(item.getattr("ref")?)?
         || !get(effect, "op")?.eq("create_token")?
         || !get(effect, "controller")?.eq(item.getattr("controller")?)?
@@ -576,16 +633,19 @@ fn token_creator<'py>(
     let program = host
         .getattr("semantics")?
         .call_method1("get", (item.getattr("semantic_key")?,))?;
-    if program.is_none()
-        || program.getattr("effects")?.len()? != 1
-        || !get(&program.getattr("effects")?.get_item(0)?, "op")?.eq(CREATE)?
-    {
+    if program.is_none() || program.getattr("effects")?.len()? != 1 || !closed(&program)? {
         return Err(engine_error(
             py,
             "Linked copy creation requires its original committed exile",
         ));
     }
-    let original = program.getattr("effects")?.get_item(0)?;
+    let original = original_instruction(&program)?;
+    if !get(&original, "op")?.eq(CREATE)? || permanent != is_stat_child(&original)? {
+        return Err(engine_error(
+            py,
+            "Death copy changed its original exile duration",
+        ));
+    }
     resolving(host, item, &original)?;
     if !eq(
         &get(&receipt, "snapshot")?,
@@ -639,6 +699,9 @@ fn token_creator<'py>(
 }
 fn record<'py>(host: &Value<'py>, effect: &Value<'py>, created: &Value<'py>) -> PyResult<()> {
     let py = host.py();
+    if get(&effect.get_item(committed_key(py)?)?, "permanent_exile")?.is(&PyBool::new(py, true)) {
+        return Ok(());
+    }
     let refs = PyDict::new(py);
     let links = thaw(&get(&effect.get_item(committed_key(py)?)?, "links")?)?;
     for object in cards(host)?.call_method0("values")?.try_iter()? {
@@ -732,8 +795,104 @@ pub(crate) struct LinkedDeathCopy;
 #[pymethods]
 impl LinkedDeathCopy {
     #[staticmethod]
+    fn optional_stat_copy(py: Python<'_>) -> PyResult<Value<'_>> {
+        stat_offer(py, &string(py, "$controller"))
+    }
+    #[staticmethod]
+    fn is_stat_copy(effect: &Value<'_>) -> PyResult<bool> {
+        is_stat_child(effect)
+    }
+    #[staticmethod]
+    fn unavailable_optional_copy<'py>(
+        host: &Value<'py>,
+        item: &Value<'py>,
+        effect: &Value<'py>,
+    ) -> PyResult<bool> {
+        let py = host.py();
+        let children = get(effect, "effects")?;
+        if !sequence(&children) || children.len()? != 1 {
+            return Ok(false);
+        }
+        let child = children.get_item(0)?;
+        if !is_stat_child(&child)? {
+            return Ok(false);
+        }
+        if !eq(effect, &stat_offer(py, &item.getattr("controller")?)?)? {
+            return Err(engine_error(py, "Death copy choice changed its controller"));
+        }
+        resolving(host, item, &child)?;
+        let all = cards(host)?;
+        let active = live(host)?;
+        for row in current_arrivals(host, item)?.try_iter()? {
+            let row = row?;
+            let card = all.call_method1("get", (row.getattr("object_id")?,))?;
+            if truth(&row.call_method1("matches", (&card,))?)?
+                && active.contains(row.getattr("owner")?)?
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+    #[staticmethod]
     fn condition(py: Python<'_>, is_self: bool) -> PyResult<Value<'_>> {
         conditions(py, is_self)
+    }
+    #[staticmethod]
+    fn controlled_subtype_cards<'py>(
+        host: &Value<'py>,
+        item: &Value<'py>,
+        subtype: &str,
+    ) -> PyResult<Value<'py>> {
+        let py = host.py();
+        let context = item.getattr("context")?;
+        let former = get(&context, "previous_controller")?;
+        if !get(&context, "event")?.eq(DIED)?
+            || !get(&context, "from")?.eq("battlefield")?
+            || !get(&context, "to")?.eq("graveyard")?
+            || !get(&context, "types")?.contains("creature")?
+            || !get(&context, "subtypes")?.contains(subtype)?
+            || !exact_text(&former)?
+            || !get(&context, "controller")?.eq(&former)?
+            || (item.getattr("kind")?.eq("triggered_ability")?
+                && !former.eq(item.getattr("controller")?)?)
+        {
+            return Err(engine_error(
+                py,
+                "Linked exile lost its original controlled subtype death",
+            ));
+        }
+        let arrivals = current_arrivals(host, item)?;
+        Ok(
+            crate::python_delayed_death_returns::current_death_arrival_cards(host, &arrivals)?
+                .into_any(),
+        )
+    }
+    #[staticmethod]
+    fn permits_linked_creature<'py>(
+        card: &Value<'py>,
+        expected: &Value<'py>,
+        types: &Value<'py>,
+        source: &Value<'py>,
+        pair: &str,
+    ) -> PyResult<bool> {
+        if card.is_none()
+            || !card.getattr("zone")?.eq("exile")?
+            || !card.getattr("logical_object_id")?.eq(expected)?
+            || truth(&card.getattr("face_down")?)?
+            || !truth(&card.getattr("is_card_object")?)?
+            || !types.contains("creature")?
+        {
+            return Ok(false);
+        }
+        let py = card.py();
+        truth(&call(
+            py,
+            "quorune.linked_ability_exile_state",
+            "card_has_current_exile_link",
+            (card,),
+            Some(&fields!(py,"source_incarnation"=>source,"ability_pair"=>pair)),
+        )?)
     }
     #[staticmethod]
     fn source_death_copy_effect(py: Python<'_>) -> PyResult<Value<'_>> {

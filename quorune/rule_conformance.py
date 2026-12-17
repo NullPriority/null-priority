@@ -542,31 +542,29 @@ def case_by_rule_id(
     }
 
 
+def static_test_identities(
+    tree: ast.Module, module: str, *, include_functions: bool
+) -> tuple[tuple[str, str], ...]:
+    """Keep source order and duplicates for callers enforcing unique names."""
+    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+    identities = []
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef):
+            for child in node.body:
+                if isinstance(child, functions) and child.name.startswith("test_"):
+                    identities.append((child.name, f"{module}.{node.name}.{child.name}"))
+        elif include_functions and isinstance(node, functions) and node.name.startswith("test_"):
+            identities.append((node.name, f"{module}.{node.name}"))
+    return tuple(identities)
+
+
 def discover_unittest_ids(root: str | Path) -> set[str]:
     """Discover statically declared unittest IDs without importing tests."""
-
-    root = Path(root)
     discovered: set[str] = set()
-    for path in sorted((root / "tests").glob("test_*.py")):
-        tree = ast.parse(
-            path.read_text(encoding="utf-8"),
-            filename=str(path),
-        )
-        module = f"tests.{path.stem}"
-        for node in tree.body:
-            if not isinstance(node, ast.ClassDef):
-                continue
-            for child in node.body:
-                if (
-                    isinstance(
-                        child,
-                        (ast.FunctionDef, ast.AsyncFunctionDef),
-                    )
-                    and child.name.startswith("test_")
-                ):
-                    discovered.add(
-                        f"{module}.{node.name}.{child.name}"
-                    )
+    for path in sorted((Path(root) / "tests").glob("test_*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        identities = static_test_identities(tree, f"tests.{path.stem}", include_functions=False)
+        discovered.update(identity for _, identity in identities)
     return discovered
 
 

@@ -25,6 +25,10 @@ def draw_then_self_suspend_template(text, *, source_name):
     kind, source = result
     if not SourceReferenceSpec(source_name).matches(source):
         return None
+    if kind == "opponent_hand_red":
+        from ..rules.cast_spell_suspend import hand_mana_suspend_shape
+
+        return "opponent-hand-mana-self-suspend-v1", *hand_mana_suspend_shape()
     if kind == "destroy_opponent_creature":
         effects, target_schema, mechanics = destroy_then_self_suspend_shape()
         return DESTROY_SELF_SUSPEND_TEMPLATE, effects, target_schema, mechanics

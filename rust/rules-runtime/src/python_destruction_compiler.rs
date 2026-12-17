@@ -926,6 +926,13 @@ impl DestructionCompiler {
     }
 
     #[staticmethod]
+    fn committed_zombie_text(text: &str, source: &str) -> bool {
+        !source.is_empty() && text.split_whitespace().collect::<Vec<_>>().join(" ").eq_ignore_ascii_case(
+            &format!("Destroy all creatures, then return a creature card put into a graveyard this way to the battlefield under your control. It's a black Zombie in addition to its other colors and types. Exile {source}.")
+        )
+    }
+
+    #[staticmethod]
     fn creature_destruction_controller_life_loss_text(text: &str) -> bool {
         text.split_whitespace()
             .collect::<Vec<_>>()

@@ -87,7 +87,8 @@ class TableEmoteTests(unittest.TestCase):
         for viewer in observers:
             self.store.join_spectator(viewer[0], invite_code=invite)
         for participant in (owner, *other_seats):
-            self.store.save_deck(participant[0], room_id, self.deck, fingerprint=deck_list_fingerprint(self.deck), preflight={})
+            with patch("server.store.programs_ready", return_value=True):
+                self.store.save_deck(participant[0], room_id, self.deck, fingerprint=deck_list_fingerprint(self.deck), preflight={})
         start = self.store.start_spec(room_id, owner[0])
         self.store.commit_started_game(
             room_id, game_id, record_path, 0, expected_roster=start.roster, save_record=save_record,
@@ -257,7 +258,7 @@ class TableEmoteTests(unittest.TestCase):
                 self.assertEqual(422, client.post(url, headers=self.auth(host), json=invalid).status_code)
             self.assertEqual(403, client.post(url, headers=self.auth(observer), json={"figure": "ram"}).status_code)
             self.assertEqual(403, client.post(url, headers=self.auth(observer), json={"preset": "taunt"}).status_code)
-            for figure in ("keeper", "rook", "golem", "goblin", "elf", "hart", "moth", "drake", "ram", "owl", "lynx", "fox", "sprout"):
+            for figure in ("keeper", "rook", "golem", "goblin", "elf", "hart", "moth", "drake", "ram", "owl", "lynx", "fox", "sprout", "orrery"):
                 result = client.post(url, headers=self.auth(host), json={"figure": figure})
                 self.assertEqual(201, result.status_code, result.text)
                 self.assertEqual({"figure": figure}, result.json())
@@ -273,7 +274,7 @@ class TableEmoteTests(unittest.TestCase):
                 self.assertEqual("A", event["seat"])
                 self.assertEqual(preset, event["preset"])
                 feed = client.get(url, headers=self.auth(second)).json()
-                self.assertEqual({"A":"sprout", "B":"rook"}, feed["figures"])
+                self.assertEqual({"A":"orrery", "B":"rook"}, feed["figures"])
                 self.assertEqual(event, feed["emotes"][-1])
                 self.assertEqual(429, client.post(url, headers=self.auth(host), json={"preset": "taunt"}).status_code)
         self.assertEqual([cursor for _, cursor, _ in self.probe.observations], self.probe.dropped)

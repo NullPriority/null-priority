@@ -99,7 +99,7 @@ export function SessionBanners({
         {lifecycle.draw
           ? "The game ended in a draw."
           : lifecycle.winner
-            ? `Seat ${lifecycle.winner} wins.`
+            ? lifecycle.winner === lifecycle.seat ? <>You win!<small className="stat-accessible"> Seat {lifecycle.winner} wins.</small></> : `Seat ${lifecycle.winner} wins.`
             : "This match has ended."}
       </span>
       {sleeveNotice && <small>{sleeveNotice}</small>}

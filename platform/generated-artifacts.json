@@ -234,6 +234,7 @@
       ],
       "outputs": [
         "rules/conformance-cases.json",
+        "rules/profile-applicability.json",
         "rules/manifest.json",
         "mechanics/registry.json",
         "coverage/mechanics-coverage.json",

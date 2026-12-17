@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 609 — Effects",
   "cases": [
     {
@@ -32,8 +32,8 @@
       "assertion_kind": "static_traceability",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._apply_effect",
-        "oracle_ir.OracleIRCompiler",
+        "quorune.engine.CommanderEngine.apply_effect",
+        "quorune.oracle_ir.compile_oracle_card",
         "mechanics/contracts/effects.json"
       ],
       "executable_test_ids": [

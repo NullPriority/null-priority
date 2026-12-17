@@ -58,6 +58,10 @@ def _mardu_attack_program_dependencies(program):
 
 
 def faction_trigger_runtime_dependencies(program):
+    from .believe_doubt import dependencies as belief_dependencies
+
+    if required := belief_dependencies(program):
+        return required
     from .khans_dragons_faction import khans_dragons_runtime_dependencies
 
     if siege_branch := khans_dragons_runtime_dependencies(program):
@@ -87,6 +91,7 @@ def _faction_entry_program_dependencies(program):
         EntryDesignationKind.FACTION.value: ENTRY_FACTION_CAPABILITY,
         EntryDesignationKind.MARDU_JESKAI_FACTION.value: ENTRY_MARDU_JESKAI_CAPABILITY,
         EntryDesignationKind.KHANS_DRAGONS_FACTION.value: ENTRY_FACTION_CAPABILITY,
+        EntryDesignationKind.BELIEVE_DOUBT_FACTION.value: ENTRY_FACTION_CAPABILITY,
         EntryDesignationKind.MIRRAN_PHYREXIAN_FACTION.value: ENTRY_FACTION_CAPABILITY,
     }
     choices = [handler.get("designation") for handler in program.handlers if isinstance(handler, Mapping)

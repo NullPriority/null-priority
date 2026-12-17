@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from ..announced_counter_allocation import BOUND_COUNTER_SHARES, validate_bound_counter_shares
+from ..rules.time_travel import TimeTravelIntent, validate_time_identity
 from ..rules.opponent_blight import OPPONENT_BLIGHT_BATCH_KIND, OpponentBlightBatchIntent
 from ..bounded_hand_cast_model import ResolveBoundedHandCastIntent, validate_bounded_hand_cast_identity
 from ..resolving_cast_budget_model import ResolveBudgetedCastIntent, validate_intent_identity as validate_budgeted_cast_identity
@@ -75,6 +76,7 @@ from ..semantic_runtime import (
     ZoneMoveIntent,
 )
 from ..semantic_runtime.zone_move_intent import simultaneous_move_intent_identity
+from .zone_move_identity import zone_move_intent_identity
 from .surveil_intent_identity import (
     surveil_intent_identity as _surveil_intent_identity, validate_surveil_intent_identity,
 )
@@ -308,6 +310,7 @@ def _library_selection_intent_identity(
                 ),
                 "remainder_order": intent.arrangement.remainder_order,
                 **({'selected_destination':intent.arrangement.selected_destination} if intent.arrangement.selected_destination!='hand' else {}),
+                **({"split_hand_ref": intent.arrangement.split_hand_ref} if intent.arrangement.split_hand_ref is not None else {}),
                 **({'entry_tapped':intent.arrangement.entry_tapped} if intent.arrangement.selected_destination=='battlefield' else {}),
                 **({"entry_followup": intent.arrangement.entry_followup.to_dict()} if intent.arrangement.entry_followup is not None else {}),
                 **({"silver_exile": True} if intent.arrangement.silver_exile else {}),
@@ -486,6 +489,8 @@ def semantic_intent_identity(intent: Any) -> tuple[str, dict[str, Any]]:
                 "source_ref": intent.source_ref,
             },
         )
+    if isinstance(intent, TimeTravelIntent):
+        return ("time_travel", intent.identity())
     if isinstance(intent, ProliferateIntent):
         return (
             "proliferate",
@@ -509,47 +514,7 @@ def semantic_intent_identity(intent: Any) -> tuple[str, dict[str, Any]]:
     if isinstance(intent, CreateTokenIntent):
         return "create_token", _create_token_intent_identity(intent)
     if isinstance(intent, ZoneMoveIntent):
-        identity = {
-            "actor": intent.actor,
-            "object_ref": intent.object_ref,
-            "expected_zones": list(intent.expected_zones),
-            "destination": intent.destination,
-            _REASON_FIELD: intent.reason,
-            "required_types": list(intent.required_types),
-            "owned_only": intent.owned_only,
-            "controlled_only": intent.controlled_only,
-            "new_controller": intent.new_controller,
-            "tapped_policy": intent.tapped_policy,
-            "semantic_events": intent.semantic_events,
-            "optional_if_missing": intent.optional_if_missing,
-        }
-        if (
-            intent.expected_zone_change_counter is not None
-            or intent.effect_entry_counters
-        ):
-            identity.update(
-                {
-                    "expected_zone_change_counter": (
-                        intent.expected_zone_change_counter
-                    ),
-                    "effect_entry_counters": [
-                        counter.to_dict()
-                        for counter in intent.effect_entry_counters
-                    ],
-                }
-            )
-        if intent.library_face_down_entry:
-            identity['cloak_entry' if intent.cloak_entry else 'manifest_entry'] = True
-        from ..semantic_runtime.borg_return_intent import BorgReturnIntent
-        if isinstance(intent,BorgReturnIntent):
-            return "borg_assimilation_return", {**identity,"linked_source":intent.linked_source.to_dict(),"linked_pair":intent.linked_pair,"entry_source_ref":intent.entry_source_ref}
-        from ..semantic_runtime.entry_enchantment_return_intent import EntryEnchantmentReturnIntent
-
-        if isinstance(intent, EntryEnchantmentReturnIntent):
-            return "enchantment_entry_return", {**identity, "entry_source_ref": intent.entry_source_ref}
-        if intent.transformed_entry:
-            identity["transformed_entry"] = True
-        return "zone_move", identity
+        return zone_move_intent_identity(intent)
     if isinstance(intent, MoveObjectsSimultaneouslyIntent):
         return simultaneous_move_intent_identity(intent)
     if isinstance(intent, SurveilLibraryIntent):
@@ -779,6 +744,8 @@ def _validate_library_selection_intent_identity(
     expected_fields=(_LIBRARY_SELECTION_ARRANGEMENT_FIELDS|{'selected_destination','entry_tapped'} if new_entry else
         _LIBRARY_SELECTION_ARRANGEMENT_FIELDS|{'selected_destination'} if isinstance(raw,Mapping) and 'selected_destination' in raw else
         _LIBRARY_SELECTION_ARRANGEMENT_FIELDS)
+    if new_entry and raw.get("split_hand_ref") is not None:
+        expected_fields = expected_fields | {"split_hand_ref"}
     if new_entry and raw.get("remainder_destination") == LIBRARY_SHUFFLE_REMAINDER:
         expected_fields = expected_fields | {"entry_followup"}
     if isinstance(raw, Mapping) and raw.get("silver_exile") is True:
@@ -812,6 +779,7 @@ def _validate_library_selection_intent_identity(
             entry_tapped=raw.get('entry_tapped',False),
             entry_followup=RevealedCreatureEntryFollowup.from_dict(raw["entry_followup"]) if "entry_followup" in raw else None,
             silver_exile=raw.get("silver_exile", False),
+            split_hand_ref=raw.get("split_hand_ref"),
             searched_pair=raw.get("searched_pair", False),
         )
         intent = LibrarySelectionIntent(
@@ -953,6 +921,8 @@ def validate_semantic_intent_identity(
         return _validate_counter_target_set_intent_identity(value)
     if kind == "place_player_counters":
         return _validate_player_counter_intent_identity(value)
+    if kind == "time_travel":
+        return validate_time_identity(value)
     if kind == "proliferate":
         return _validate_proliferate_intent_identity(value)
     if kind == "create_token":
@@ -974,6 +944,11 @@ def validate_semantic_intent_identity(
         from ..semantic_runtime.borg_return_intent import validate_borg_return_identity
 
         return validate_borg_return_identity(value, _validate_zone_move_intent_identity)
+    if kind == "artifact_entry_return":
+        result = _validate_enchantment_entry_identity(value)
+        if result["new_controller"] != result["actor"] or result["required_types"] != ["creature"]:
+            raise SemanticChoiceError("Artifact return lost its creature or controller")
+        return result
     if kind == "enchantment_entry_return":
         return _validate_enchantment_entry_identity(value)
     if kind != "zone_move":
@@ -1008,7 +983,7 @@ def _validate_zone_move_intent_identity(value):
     transformed_entry = value.get("transformed_entry", False)
     if "transformed_entry" in value and transformed_entry is not True:
         raise SemanticChoiceError("Transformed entry must use its canonical intent marker")
-    actual = set(value) - {'manifest_entry', 'cloak_entry', 'transformed_entry'}
+    actual = set(value) - {'manifest_entry', 'cloak_entry', 'transformed_entry', 'suspend_source'}
     if (
         actual != _ZONE_MOVE_FIELDS
         and actual != _ZONE_MOVE_EFFECT_ENTRY_FIELDS
@@ -1074,6 +1049,15 @@ def _validate_zone_move_intent_identity(value):
         "semantic_events": value["semantic_events"],
         "optional_if_missing": value["optional_if_missing"],
     }
+    if "suspend_source" in value:
+        source = value["suspend_source"]
+        if (type(source) is not str or not source or source.startswith("$") or not result["owned_only"]
+                or result["expected_zones"] != ["hand"] or destination != "exile"
+                or type(value.get("expected_zone_change_counter")) is not int or new_controller is not None
+                or result["controlled_only"] or result["required_types"] or result["optional_if_missing"]
+                or not result["semantic_events"] or tapped_policy != "preserve"):
+            raise SemanticChoiceError("Invalid hand suspension identity")
+        result["suspend_source"] = source
     if manifest_entry or cloak_entry:
         from ..manifest import face_down_entry_source_zone
 
@@ -1497,6 +1481,7 @@ def with_replacement_selections(
     | PlaceCountersOnSetIntent
     | PlaceCountersOnTargetsIntent
     | PlacePlayerCountersIntent
+    | TimeTravelIntent
     | ProliferateIntent
     | CreateTokenIntent
     | SurveilLibraryIntent
@@ -1538,6 +1523,7 @@ def with_replacement_selections(
             PlaceCountersOnSetIntent,
             PlaceCountersOnTargetsIntent,
             PlacePlayerCountersIntent,
+            TimeTravelIntent,
             ProliferateIntent,
             CreateTokenIntent,
             SurveilLibraryIntent,

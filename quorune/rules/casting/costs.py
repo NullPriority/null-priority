@@ -5,6 +5,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
 from ...additional_cost_vocabulary import ZONE_CHANGE_COST_KIND
+from .mixed_tap_payment import _find_improvise_plan
 from .face_queries import build_cast_cost_options
 from .option_expansion import bind_granted_payment_mechanics
 from .nonmoving_additional_costs import select_fixed_nonmoving_cost
@@ -430,6 +431,20 @@ def _printed_or_fixed_cast_base(host, seat, card, program, *, x_value, hint, cas
                                                    hint=hint)
     if alternative_base is not None and cast_without_mana:
         return None
+    if alternative_base is not None and alternative_base.get("miracle_announced_x") is True:
+        from ...native_rules import native
+        if alternative_base.get("id") != "miracle":
+            return None
+        option = copy.deepcopy(dict(alternative_base))
+        option.pop("miracle_announced_x")
+        requirements = host._mana_vector(option["requirements"])
+        chosen = 0 if x_value is None and hint else x_value
+        generic = native.miracle_x_generic(requirements["GENERIC"], chosen)
+        if generic is None:
+            return None
+        requirements["GENERIC"] = generic
+        option["requirements"] = requirements
+        return [option], True
     if x_value is not None and int(x_value) != 0 and not _additional_x_with_free_mana(
             host, seat, card, program, suppress_source_costs=suppress_source_costs):
         return None
@@ -488,7 +503,7 @@ def _initial_options(
         if card.zone == "command" and card.is_commander
         else 0
     )
-    if alternative_base is not None:
+    if alternative_base is not None or (cast_without_mana and commander_tax):
         for option in printed:
             requirements = host._mana_vector(option.get("requirements"))
             requirements["GENERIC"] += commander_tax
@@ -540,6 +555,9 @@ def _initial_options(
     if variants is None:
         return None
     base.extend(variants)
+    if not force_without_mana_cost and resolving_paid_zone is None:
+        from .type_cast_grant import type_options
+        base = type_options(host, seat, card, temporary_permission, cast_type_line, base)
     from .option_expansion import expand_optional_mana_costs
     expanded = expand_optional_mana_costs(
         host, card, base, schema, seat=seat, program=program, response=response, hint=hint,
@@ -841,51 +859,6 @@ def _improvise_candidates(host: CastCostHost, seat: str) -> tuple[Any, ...]:
         if "artifact" in types:
             candidates.append(card)
     return tuple(candidates)
-
-
-def _find_improvise_plan(
-    host: CastCostHost,
-    seat: str,
-    requirements: Mapping[str, int],
-    candidates: Sequence[Any],
-    *,
-    spend_context: Any,
-    reserved_cards: Sequence[Any] = (),
-    maximum_taps: int | None = None,
-    snow_required: int = 0,
-) -> tuple[dict[str, int], list[Any]] | None:
-    """Find a deterministic minimum-card Improvise payment."""
-
-    base = host._mana_vector(requirements)
-    best: tuple[dict[str, int], list[Any]] | None = None
-
-    def search(index: int, selected: list[Any]) -> None:
-        nonlocal best
-        if best is not None and len(selected) >= len(best[1]):
-            return
-        reduced = host._mana_vector(base)
-        if len(selected) > reduced["GENERIC"]:
-            return
-        if maximum_taps is not None and len(selected)>maximum_taps:return
-        reduced["GENERIC"] -= len(selected)
-        if host._cost_is_affordable(
-            seat,
-            reduced,
-            exclude_sources={card.object_id for card in (*reserved_cards,*selected)},
-            spend_context=spend_context,
-            **({"snow_required": snow_required} if snow_required else {}),
-        ):
-            best = (reduced, list(selected))
-            return
-        # Visit the same skip-first subsets without quoting the unchanged
-        # selection again at every skipped position.
-        for position in range(len(candidates) - 1, index - 1, -1):
-            selected.append(candidates[position])
-            search(position + 1, selected)
-            selected.pop()
-
-    search(0, [])
-    return best
 
 
 def _delve_candidates(
@@ -1381,7 +1354,8 @@ def _finalize_option_payment(host,seat,card,option,program,mandatory_costs,mecha
         from ...harmonize import FINGERPRINT as HARMONIZE_FINGERPRINT, harmonize_generic_reduction
         from .affordable_x import quoted_printed_x_price
         quoted_price = (quoted_printed_x_price(host, card, option, response)
-                        if hint or kicker_x is not None or HARMONIZE_FINGERPRINT in option or granted_blitz is not None else None)
+                        if hint or option.get("id") == "miracle" or kicker_x is not None
+                        or HARMONIZE_FINGERPRINT in option or granted_blitz is not None else None)
         maximum = _maximum_affordable_x_with_mechanics(
             host,
             seat,

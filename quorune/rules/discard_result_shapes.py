@@ -17,6 +17,10 @@ def discard_result_node_capabilities(*, effects, target_schema, mechanic_ids, **
     if VARIABLE_SUBSET_DISCARD_DRAW_MECHANIC in mechanic_ids and target_schema is None and len(effects)==1:
         try:validate_variable_subset_discard_draw(effects[0])
         except (TypeError,ValueError):return ()
+        if "retain_discard_mana" in effects[0]:
+            from ..discard_result_model import RETAINED_DISCARD
+
+            return (VARIABLE_SUBSET_DISCARD_DRAW_CAPABILITY, RETAINED_DISCARD)
         return (VARIABLE_SUBSET_DISCARD_DRAW_CAPABILITY,)
     if FIXED_SUBSET_DISCARD_DRAW_MECHANIC in mechanic_ids and target_schema is None and len(effects)==1:
         try:validate_fixed_subset_discard_draw(effects[0])
@@ -84,6 +88,17 @@ def has_exact_damage_discard_order(program):
 
 
 def event_player_discard_result_runtime_dependencies(program):
+    if any("retain_discard_mana" in effect for effect in program.effects):
+        from ..compiler.fixed_public_action_event_bindings import fixed_source_combat_damage_recipient_condition
+        from ..discard_result_model import RETAINED_DISCARD
+
+        required = discard_result_node_capabilities(
+            effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage)
+        if (RETAINED_DISCARD not in required or program.event != "damage.dealt"
+                or program.active_zone != "battlefield" or program.cost_schema is not None or program.handlers
+                or program.event_condition != fixed_source_combat_damage_recipient_condition("planeswalker")):
+            raise ValueError("Discard mana requires original source combat damage")
+        return (*required, "trigger.event.normalized_damage", "trigger.placement.apnap")
     from .affected_player_discard_capability_shapes import equipped_damage_discard_untap_runtime_dependencies
 
     if equipped := equipped_damage_discard_untap_runtime_dependencies(program):

@@ -281,6 +281,12 @@ def temporary_quoted_grant_node_capabilities(*, effects, target_schema, mechanic
     from .permanent_predicate_capability_shapes import direct_permanent_target_schema_is_closed, direct_target_predicate_capabilities
     from .untap_tap_damage_grant import MECHANIC as UNTAP_TAP_DAMAGE_MECHANIC, untap_tap_damage_node_capabilities
 
+    if (len(effects) == 2 and effects[0].get("schema_version") == 2
+            and effects[1].get("card") == "$source.zone_object"
+            and TEMPORARY_QUOTED_GRANT_MECHANIC in mechanic_ids):
+        from .retaining_attack_grant import animation_dependencies
+
+        return animation_dependencies(effects, target_schema, mechanic_ids, cost_schema)
     if UNTAP_TAP_DAMAGE_MECHANIC in mechanic_ids:
         return untap_tap_damage_node_capabilities(effects, target_schema, cost_schema)
     if POWER_BOUNDED_COMBAT_DRAW_MECHANIC in mechanic_ids:
@@ -501,7 +507,7 @@ def combat_prevention_draw_runtime_dependencies(program):
     return required
 
 
-def decode_temporary_ability_grant(effect):
+def decode_temporary_ability_grant(effect, *, land_form=False):
     fields={'op','schema_version','card','keywords','ability_fragments','exclude_source','printed_only'}
     if not isinstance(effect,Mapping) or set(effect)!=fields:raise ValueError('Temporary ability bundle fields are malformed')
     if effect['op']!=OPERATION or type(effect['schema_version']) is not int or effect['schema_version']!=7:raise ValueError('Temporary ability bundle version is unsupported')
@@ -511,6 +517,8 @@ def decode_temporary_ability_grant(effect):
     if not isinstance(keywords,(list,tuple)) or any(type(k) is not str or k not in FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES for k in keywords) or len(set(keywords))!=len(keywords):raise ValueError('Temporary ability bundle keywords are unsupported')
     if not isinstance(raw,(list,tuple)) or len(raw)>12:raise ValueError('Temporary ability bundle fragments are malformed')
     allowed={'granted_activated','granted_triggered','declaration_restriction','declaration_requirement','protection','ward','toxic','toughness_assignment_rule','defender_attack_permission','as_unblocked_assignment',COMBAT_PREVENTION_DRAW_FRAGMENT}
+    if land_form and not keywords and len(raw) == 1 and not effect["exclude_source"] and not effect["printed_only"]:
+        allowed.add("static_component")
     fragments=[]
     for value in raw:
         if not isinstance(value,Mapping) or value.get('kind') not in allowed:raise ValueError('Temporary ability bundle fragment kind is unsupported')

@@ -57,6 +57,9 @@ def fixed_loyalty_discard_round_result(ability, text, *, public_timing):
 
 
 def _copy_activation_result(ability, *, source_name, text, public_timing):
+    from ..rules import artifact_model_activation as model
+    if mode := model.kind(ability):
+        return ("artifact-model-v1", (model.instruction(mode),), model.schema(mode), ("fixed-token-copy",))
     from ..native_rules import native
     from ..rules.linked_graveyard_mana import linked_graveyard_count_effect, linked_graveyard_count_schema
 
@@ -225,6 +228,15 @@ def compile_activation_result(ability, *, source_name, text, compile_fixed, publ
     """Choose an owned activation quantity before the ordinary fixed result."""
     from ..rules.graveyard_counter_batch import compile_activation_result as graveyard_counter_batch
 
+    if (public_timing is None and not ability.mana_ability and not ability.sorcery_speed
+            and ability.zones == ("battlefield",) and ability.cost_text == "{3}{R}"
+            and text.casefold() == "destroy target artifact. this creature gets +x/+0 until end of turn, where x is that artifact's mana value."):
+        move = compile_fixed("Destroy target artifact.")
+        pump = compile_fixed("This creature gets +1/+0 until end of turn.")
+        if move[0] and pump[0] and len(pump[1]) == 1 and pump[1][0].get("op") == "apply_source_characteristics_until_end_of_turn":
+            amount = ScalarEffectAmountSpec(ScalarAmountOrigin.TARGET, characteristic="mana_value")
+            return ("destroy-target-source-power-v1", (*move[1], {**pump[1][0], "power": amount.to_dict()}),
+                    move[2], tuple(dict.fromkeys((*move[3], *pump[3], SCALAR_AMOUNT_MECHANIC))))
     if graveyard_result := graveyard_counter_batch(ability, text, public_timing):
         return graveyard_result
     if early := _early_activation_result(ability, text, source_name=source_name, public_timing=public_timing):
@@ -389,6 +401,11 @@ def _compile_monstrosity_and_upkeep_activations(ability, compile_fixed, controll
         result = fixed_source_counter_removal_effect_template(text, card_name=source_name)
         if result is not None:
             return result
+    from ..rules.fate_sweep import TEXT, effects
+    if (text == TEXT and ability.zones == ("battlefield",) and not ability.mana_ability
+            and not ability.sorcery_speed and not ability.activation_conditions):
+        return ("destroy-unmarked-nonlands-cleanup-v1", effects(), None,
+                ("destroy", "destroy-fixed-set", "cr-122-counters"))
     from .mana_value_destruction import combat_damaged_controller_destruction_template
 
     if combat_destruction := combat_damaged_controller_destruction_template(ability, text, public_timing=public_timing):
@@ -420,6 +437,10 @@ def _compile_fixed_or_announced_activation(ability, source_name, text, compile_f
             cost_schema=activated_ability_cost(ability, public_timing=public_timing),
         ):
             return ordinal
+    from ..rules.linked_death_cast import compile_activation as compile_linked_death_cast
+
+    if linked_cast := compile_linked_death_cast(ability, text, public_timing):
+        return linked_cast
     from .graveyard_creature_permission_nodes import once_discard_graveyard_creature_template
     from .target_artifact_animation import reviewed_target_artifact_animation
     from .bounded_hand_cast_templates import counter_artifact_hand_cast_template
@@ -534,8 +555,25 @@ def _combat_damaged_controller_destruction_gate(**scope):
 
 def activation_result_dependency_gate(**scope):
     """Resolve explicit activation result gates that inspect the original price."""
+    from ..rules.fate_sweep import FIELD, DEPENDENCIES, validate_pair, price_matches
+    if any(FIELD in row for row in scope["effects"]):
+        try:
+            required = validate_pair(scope["effects"], scope["target_schema"])
+            if scope["active_zone"] != "battlefield" or not price_matches(scope["cost_schema"]):
+                raise ValueError("Incorrect activation price")
+        except ValueError:
+            return DependencyGate(blockers=(f"capability:{DEPENDENCIES[-1]}",))
+        return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
+                                          capability_profile=scope["capability_profile"])
+
     from .source_blocked_combat import must_block_source_activation_gate
 
+    if SCALAR_AMOUNT_MECHANIC in scope["mechanics"] and len(scope["effects"]) == 2:
+        from ..rules.removal_power import removal_power_dependencies
+        deps = removal_power_dependencies(scope["effects"], scope["target_schema"], scope["cost_schema"])
+        if deps and scope["active_zone"] == "battlefield":
+            return explicit_capabilities_gate(deps, capability_registry=scope["capability_registry"],
+                                              capability_profile=scope["capability_profile"])
     if must_block := must_block_source_activation_gate(**scope):
         return must_block
     from ..rules.public_zone_move_capability_shapes import SELECTED_GRAVEYARDS_DRAW_MECHANIC, selected_graveyards_draw_capabilities
@@ -615,6 +653,16 @@ def activation_result_dependency_gate(**scope):
                  _combat_damaged_controller_destruction_gate):
         if result := gate(**scope):
             return result
+
+    from ..rules import linked_death_cast as linked_cast
+
+    if linked_cast.MECHANIC in scope["mechanics"]:
+        if (scope["active_zone"] != "battlefield" or scope["target_schema"] is not None
+                or not linked_cast.exact_price(scope["cost_schema"])
+                or tuple(scope["effects"]) != (linked_cast.instruction("grant"),)):
+            return DependencyGate(blockers=(f"capability:{linked_cast.CAPABILITY}",))
+        return explicit_capabilities_gate(linked_cast.DEPS, capability_registry=scope["capability_registry"],
+                                          capability_profile=scope["capability_profile"])
 
     from ..rules.resolved_graveyard_creature_cast import (
         CAPABILITY as GRAVEYARD_CREATURE_CAPABILITY, DEPENDENCIES as GRAVEYARD_CREATURE_DEPS,
@@ -1144,6 +1192,19 @@ def activation_paid_sacrifice_result(ability, *, source_name, text, compile_fixe
         paid_damage_mana_value_effect, paid_damage_mana_value_price_is_closed, paid_damage_mana_value_target_schema,
     )
 
+    if (
+        not ability.boast and not ability.mana_ability and not ability.sorcery_speed
+        and not ability.activation_conditions and ability.zones == ("battlefield",)
+        and paid_damage_mana_value_price_is_closed(cost, artifact=True)
+        and text.strip().casefold().replace("’", "'") in {
+            f"{name.casefold()} deals damage equal to the sacrificed artifact's mana value to any target."
+            for name in (source_name, source_name.partition(",")[0], "this creature", "this artifact")
+        }
+    ):
+        return (
+            "paid-artifact-mana-value-damage-v1", (paid_damage_mana_value_effect(artifact=True),),
+            paid_damage_mana_value_target_schema(), PAID_DAMAGE_MANA_VALUE_MECHANICS,
+        )
     if (
         ability.boast and not ability.mana_ability and not ability.sorcery_speed
         and ability.zones == ("battlefield",)

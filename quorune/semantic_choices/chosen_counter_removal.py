@@ -1,4 +1,4 @@
-"""Prepare and commit a resolving controller’s public counter-removal choice."""
+"""Prepare and commit a resolving controllerâ€™s public counter-removal choice."""
 from collections.abc import Mapping
 from dataclasses import dataclass
 from ..chosen_counter_removal_model import (
@@ -12,6 +12,7 @@ from ..counter_removal import (
     AllCounterRemovalResult,
     CounterRemoval,
     CounterRemovalError,
+    CounterRemovalResult,
     LoyaltyRemovalForImpulseIntent,
     commit_counter_removals,
     plan_counter_removals,
@@ -289,3 +290,31 @@ def commit_loyalty_for_impulse(host, intent: LoyaltyRemovalForImpulseIntent):
             result, host.state.cards[transition.subject_id], actor=intent.actor, source_ref=intent.source_ref,
         )
     return CommittedQuantityFollowup((FrozenMap(loyalty_removal_impulse_effect(count)),) if count else ())
+
+
+def record_counter_removal(host, intent: RemoveCountersIntent, card, result: CounterRemovalResult) -> None:
+    host._log(
+        intent.actor,
+        "permanent.counter",
+        (
+            f"{card.ref} {result.counter_name} changed by "
+            f"{-result.removed}."
+        ),
+        {
+            "object": card.ref,
+            "counter": result.counter_name,
+            "requested_delta": -result.requested,
+            "delta": -result.removed,
+            "before": result.before,
+            "after": result.after,
+            "source": intent.source_ref,
+        },
+        importance=1,
+        changed_objects=([card.object_id] if result.removed else []),
+    )
+    if (
+        result.counter_name == "defense"
+        and result.before > 0
+        and result.after == 0
+    ):
+        host._queue_siege_defeated_trigger(card)

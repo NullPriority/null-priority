@@ -526,7 +526,12 @@ def _pay_activation_object_choices(host, proposal, source, ability, response):
             except ValueError as exc:
                 raise ActivationProposalError(str(exc)) from exc
             paid_stat_context = (PAID_GRAVEYARD_COPY_FIELD, receipt)
-        paid_objects = _pay_selected_object_costs(host, proposal, source, ability, response)
+        from .. import artifact_model_activation as model
+        if model.kind(ability) == "paid":
+            paid_objects = model.pay(host, proposal.seat, source, ability, response)
+            paid_stat_context = model.receipt(host, paid_objects)
+        else:
+            paid_objects = _pay_selected_object_costs(host, proposal, source, ability, response)
         special_cost_context = (
             (FIXED_COMBAT_RETURN_CONTEXT, combat_return_context)
             if combat_return_context is not None
@@ -1199,8 +1204,9 @@ def _commit_activation_costs_and_stack(
     from ...chosen_color_mana_runtime import capture_chosen_color_mana_source
     chosen_source_information = capture_chosen_color_mana_source(source, ability)
     from .payment_commit import commit_activation_payments, announce_targeted_activation
-    from ...triggered_mana import tap_mana_source
-    trigger_source = tap_mana_source(host, source, tap_source=ability.mana_ability and ability.tap_source)
+    from ...triggered_mana import ability_mana_source, land_ability_origin
+    mana_origin = {} if ability.mana_ability else land_ability_origin(host, source)
+    trigger_source = ability_mana_source(host, source, tap_source=ability.tap_source) if ability.mana_ability else None
     announcement = announce_targeted_activation(host,proposal,source,ability,response,attachment_snapshot,transmute_context)
     from ..target_announcements import announce_initial_target_triggers
     initial_targets_announced = announce_initial_target_triggers(host, announcement)
@@ -1275,6 +1281,7 @@ def _commit_activation_costs_and_stack(
         special_cost_context,
         source_activation_context, announcement=announcement,
     )
+    item.context.update(mana_origin)
     record_committed_equip_activation(host, proposal.seat, source, original, source_logical_object_id)
     begin_ninjutsu_reveal(host, source, item)
     if duration_tracked:

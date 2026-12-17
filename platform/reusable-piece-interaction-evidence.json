@@ -14987,7 +14987,7 @@
         "permanent.destroy.regeneration_prohibition"
       ],
       "interaction_order": 2,
-      "assertion": "Kirtar's Wrath compiles its ordinary regeneration-prohibited destruction clause exactly while its Threshold affected-player-ordering grammar remains material, so the complete CardProgram fails closed at runtime admission."
+      "assertion": "The three-Spirit sibling of Kirtar's Wrath compiles its ordinary regeneration-prohibited destruction clause exactly while its Threshold affected-player-ordering grammar remains material, so the complete CardProgram fails closed at runtime admission."
     },
     {
       "evidence_class": "interaction",
@@ -15001,7 +15001,7 @@
         "permanent.destroy.regeneration_prohibition"
       ],
       "interaction_order": 2,
-      "assertion": "Kirtar's Wrath compiles its ordinary regeneration-prohibited destruction clause exactly while its separate Threshold replacement-applicability grammar remains material, so the complete CardProgram fails closed at runtime admission."
+      "assertion": "The three-Spirit sibling of Kirtar's Wrath compiles its ordinary regeneration-prohibited destruction clause exactly while its separate Threshold replacement-applicability grammar remains material, so the complete CardProgram fails closed at runtime admission."
     },
     {
       "evidence_class": "interaction",
@@ -15015,7 +15015,7 @@
         "permanent.destroy.regeneration_prohibition"
       ],
       "interaction_order": 2,
-      "assertion": "Kirtar's Wrath compiles its ordinary regeneration-prohibited destruction clause exactly while its separate Threshold self-replacement and prevention-ordering grammar remains material, so the complete CardProgram fails closed at runtime admission."
+      "assertion": "The three-Spirit sibling of Kirtar's Wrath compiles its ordinary regeneration-prohibited destruction clause exactly while its separate Threshold self-replacement and prevention-ordering grammar remains material, so the complete CardProgram fails closed at runtime admission."
     },
     {
       "evidence_class": "interaction",

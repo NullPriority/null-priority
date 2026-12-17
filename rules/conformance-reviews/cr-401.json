@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "effective_date": "2026-08-07",
-  "source_sha256": "68dab840bfb200a4fca4a061793269c40d57f83364cb1091ea9094b5b8f04769",
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "family": "CR 401 — Library",
   "cases": [
     {
@@ -241,7 +241,7 @@
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._library_position",
+        "quorune.zone_transition_model.library_insertion_index",
         "CommanderEngine._library_insertion_index",
         "CommanderEngine.move_card",
         "CommanderEngine.apply_effect"

@@ -10,6 +10,13 @@ from ..library_search_model import QueryBoundLibrarySearchSpec
 
 def query_bound_library_search_template(text):
     normalized=' '.join(text.strip().split())
+    if normalized.casefold() == (
+        "search your library for up to x plains cards, where x is the number of players who control "
+        "more lands than you. reveal those cards, put them into your hand, then shuffle."
+    ):
+        from ..live_battlefield_quantity_model import MORE_LANDS_QUANTITY
+
+        return QueryBoundLibrarySearchSpec(PublicQueryAmountSpec(MORE_LANDS_QUANTITY), "hand", True, False)
     from _quorune_rules_native import native_controlled_land_mana_value_search
 
     if native_controlled_land_mana_value_search(normalized):

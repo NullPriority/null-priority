@@ -139,10 +139,10 @@ fn validate_scalar(spec: &Value<'_>, history_facts: &Value<'_>) -> PyResult<()> 
         "Paid activation mana-value damage requires its explicit scalar version",
     )?;
     if version == 20 {
-        if !exact_int(&offset, 2)? || !mana_value || !unscaled {
+        if !(exact_int(&offset, 2)? || exact_int(&offset, 0)?) || !mana_value || !unscaled {
             return fail(
                 py,
-                "Paid activation mana-value damage requires exactly two plus its paid value",
+                "Paid activation mana-value damage requires a zero or two offset",
             );
         }
     } else if !offset.is_none() {

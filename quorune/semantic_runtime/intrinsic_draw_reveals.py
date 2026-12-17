@@ -9,6 +9,7 @@ from typing import Any
 from ..card_programs.admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD
 from ..drawing.miracle_model import (
     FixedMiracleCost, MiracleModelError, MIRACLE_CAPABILITY_ID,
+    EnchantmentMiracleGrant, miracle_declaration,
     MIRACLE_REVEAL_EVENT, MIRACLE_REVEAL_HANDLER_ID,
     MIRACLE_TRIGGER_EVENT, MIRACLE_TRIGGER_HANDLER_ID,
 )
@@ -16,8 +17,8 @@ from .component_registry import exact_fields
 from .context import SemanticNodeError
 
 
-def miracle_reveal_descriptor(cost: FixedMiracleCost) -> dict[str, Any]:
-    if not isinstance(cost, FixedMiracleCost):
+def miracle_reveal_descriptor(cost: FixedMiracleCost | EnchantmentMiracleGrant) -> dict[str, Any]:
+    if not isinstance(cost, (FixedMiracleCost, EnchantmentMiracleGrant)):
         raise SemanticNodeError("Miracle reveal requires a typed fixed cost")
     return {
         "handler_id": MIRACLE_REVEAL_HANDLER_ID,
@@ -28,7 +29,7 @@ def miracle_reveal_descriptor(cost: FixedMiracleCost) -> dict[str, Any]:
     }
 
 
-def miracle_trigger_descriptor(cost: FixedMiracleCost) -> dict[str, Any]:
+def miracle_trigger_descriptor(cost: FixedMiracleCost | EnchantmentMiracleGrant) -> dict[str, Any]:
     return {
         **miracle_reveal_descriptor(cost),
         "handler_id": MIRACLE_TRIGGER_HANDLER_ID,
@@ -45,7 +46,7 @@ class MiracleIntrinsicRevealHandler:
     rule_references: tuple[str, ...] = ("121.9", "702.94a", "702.94b")
     capability_dependencies: tuple[str, ...] = (MIRACLE_CAPABILITY_ID,)
 
-    def validate(self, descriptor: Mapping[str, Any]) -> FixedMiracleCost:
+    def validate(self, descriptor: Mapping[str, Any]) -> FixedMiracleCost | EnchantmentMiracleGrant:
         if not isinstance(descriptor, Mapping):
             raise SemanticNodeError("Miracle reveal descriptor must be an object")
         exact_fields(descriptor, {"handler_id", "schema_version", "event",
@@ -58,11 +59,11 @@ class MiracleIntrinsicRevealHandler:
                 or descriptor[REQUIRES_COMPLETE_CARD_PROGRAM_FIELD] is not True):
             raise SemanticNodeError("Miracle reveal identity, version or admission changed")
         try:
-            return FixedMiracleCost.from_dict(descriptor["cost"])
+            return miracle_declaration(descriptor["cost"])
         except MiracleModelError as exc:
             raise SemanticNodeError(str(exc)) from exc
 
-    def lower(self, descriptor: Mapping[str, Any], context: object) -> tuple[FixedMiracleCost, ...]:
+    def lower(self, descriptor: Mapping[str, Any], context: object) -> tuple[FixedMiracleCost | EnchantmentMiracleGrant, ...]:
         del context
         return (self.validate(descriptor),)
 

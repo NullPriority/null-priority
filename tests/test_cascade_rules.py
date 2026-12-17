@@ -39,6 +39,63 @@ def focused_card_database(directory: str) -> CardDatabase:
     return CardDatabase(database)
 
 
+class PrintedStackTriggerSelectionTests(unittest.TestCase):
+    def test_printed_face_and_effective_copy_face_have_distinct_precedence(self):
+        from types import SimpleNamespace
+        from quorune.card_program_faces import normalized_program_face_id, printed_face_id, selected_face_id
+
+        record = SimpleNamespace(faces=({"name": "First"}, {"name": "Second"}))
+        card = SimpleNamespace(active_face="Second", annotations={"copy_overrides": {"_copiable_face_id": "Other"}})
+        self.assertEqual("First", printed_face_id(record))
+        self.assertEqual("Second", printed_face_id(record, card))
+        self.assertEqual("First", printed_face_id(record, card, face_name="First"))
+        self.assertEqual("Other", selected_face_id(record, card))
+        self.assertEqual("First", selected_face_id(record, card, prospective_name="First"))
+        for face, expected in (("front", "First"), ("back", "Second"), ("unknown", "unknown")):
+            program = SimpleNamespace(provenance={"face_id": face})
+            self.assertEqual(expected, normalized_program_face_id(record, program))
+        self.assertEqual("front", printed_face_id(SimpleNamespace(faces=())))
+
+    def test_both_keywords_filter_by_printed_face_trust_and_kind(self):
+        from types import SimpleNamespace
+        from quorune.ability_fragments import (
+            SpellCastKeywordTriggerKind as Kind, SpellCastKeywordTriggerSpec, ability_fragment_to_dict,
+        )
+        from quorune.cascade import compiled_cascade_specs
+        from quorune.storm import compiled_storm_specs
+        from quorune.semantic_runtime.ability_fragments import (
+            CASCADE_FRAGMENT_HANDLER_ID, STORM_FRAGMENT_HANDLER_ID,
+        )
+
+        def descriptor(handler, kind):
+            return dict(handler_id=handler, event="spell.cast", schema_version=1,
+                        fragment=ability_fragment_to_dict(SpellCastKeywordTriggerSpec(kind)))
+
+        cascade = descriptor(CASCADE_FRAGMENT_HANDLER_ID, Kind.CASCADE)
+        storm = descriptor(STORM_FRAGMENT_HANDLER_ID, Kind.STORM)
+
+        def program(face, *handlers, trusted=True):
+            return SimpleNamespace(provenance={"face_id": face}, handlers=handlers, trusted=trusted)
+
+        def programs(oracle, *, active_zone):
+            self.assertEqual(("physical", "stack"), (oracle, active_zone))
+            return (program("Side A", cascade, storm), program("Side A", cascade),
+                    program("Side B", storm), program("Side B", storm, trusted=False),
+                    program("front", storm, cascade))
+
+        record = SimpleNamespace(oracle_id="physical", faces=({"name": "Side A"}, {"name": "Side B"}))
+        host = SimpleNamespace(card_record=lambda _: record, semantics=SimpleNamespace(programs_for_oracle=programs),
+                               semantic_program_is_current_trusted=lambda program: program.trusted)
+        for active, counts in ((None, (2, 1)), ("Side B", (0, 1)), ("unknown", (0, 0))):
+            card = SimpleNamespace(active_face=active, annotations={"copy_overrides": {"_copiable_face_id": "Side B"}})
+            self.assertEqual(counts, (len(compiled_cascade_specs(host, card)), len(compiled_storm_specs(host, card))))
+        record.faces = ()
+        card.active_face = None
+        self.assertEqual((1, 1), (len(compiled_cascade_specs(host, card)), len(compiled_storm_specs(host, card))))
+        host.card_record = lambda _: None
+        self.assertEqual(((), ()), (compiled_cascade_specs(host, card), compiled_storm_specs(host, card)))
+
+
 class CascadeCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

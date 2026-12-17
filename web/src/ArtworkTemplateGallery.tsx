@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useTemplatePreviews } from "./artworkGalleryManagement";
 import { useArtworkHover } from "./ArtworkHover";
 import { CardSearchField, CardSearchFields } from "./CardSearchFields";
 import { normalizeRecipeSearch, recipeFamilies, type RecipeFamily } from "./artworkCuratedRecipes";
@@ -37,9 +38,11 @@ export type ArtworkTemplateTile = {
   status?: ReactNode;
 };
 
-export function ArtworkTemplateImage({ src, alt }: { src?: string; alt: string }) {
+export function ArtworkTemplateImage({ id, published, alt, full }: { id: string; published?: string | null; alt: string; full?: boolean }) {
+  const previewFor = useTemplatePreviews();
+  const { url: src, onError } = previewFor(id, published, !full);
   const hover = useArtworkHover(src);
-  return src ? <><img src={src} alt={alt} loading="lazy" decoding="async" width={441} height={616} {...hover.pointerHandlers} />
+  return src ? <><img src={src} onError={onError} alt={alt} loading="lazy" decoding="async" width={441} height={616} {...hover.pointerHandlers} />
     {hover.preview}</>
     : <span className="artwork-template-image-pending">Preview pending</span>;
 }

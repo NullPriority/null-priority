@@ -70,7 +70,7 @@ def _chosen_monocolored_mana_relevant(host, seat):
     from ...mana_provenance import mana_provenance_lots
     from ...mana_spend_rules import CHOSEN_MONOCOLORED_RESTRICTION, MULTICOLORED_RESTRICTION
 
-    tracked = (MULTICOLORED_RESTRICTION, "colorless_spell_or_ability", "face_down_or_turn_creature_up",
+    tracked = (MULTICOLORED_RESTRICTION, "colorless_spell_only", "colorless_spell_or_ability", "face_down_or_turn_creature_up",
                "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked", "instant_sorcery_or_disturb",
                "prohibit_spell_from_hand", "nonhand_spell_only", "spell_five_or_x", "creature_four_or_x")
     player = host.state.players[seat]
@@ -147,7 +147,7 @@ def cast_cost_option_mana_spend_context(host, seat, card, selected_type_line, *,
         cast_mana_spend_context(host, seat, card, str(type_line)), face_down=face_down, option=option)
     if suppress_opponent_exile_mana or (option or {}).get(LEGACY_FREE_EXILE_CAST_FIELD):
         return context
-    return opponent_library_exile_spend_context(host.state, seat, card, context)
+    return opponent_library_exile_spend_context(host.state, seat, card, context, selected_type_line=type_line)
 
 
 def current_spell_mana_paid(history, *, turn_sequence, player):

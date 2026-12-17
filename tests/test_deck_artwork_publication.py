@@ -32,6 +32,7 @@ from server.deck_artwork_media import preview_cached, artwork_preview_webp, clea
 from server.deck_artwork_queue import ArtworkRenderQueue
 from server.deck_artwork_routes import load_reviewed_portrait_proofs, register_deck_artwork_routes
 from server.deck_tokens import resolve_saved_deck_card
+from server.deck_share import register_deck_share_routes
 from server.deck_workspace import _register_public_deck_routes
 from server.match_artwork_routes import register_match_artwork_routes
 from server.request_auth import COOKIE_NAME, CSRF_COOKIE_NAME
@@ -371,6 +372,11 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         self._write("PUT", "/selection", revision=revision).raise_for_status()
         self.assertNotEqual(status["saved_version"], self.owner.get(path + "/status").raise_for_status().json()["saved_version"])
         self.assertEqual(replacement, base64.b64decode(image(self.owner, known=preview["asset"])["png"]))
+        renamed = DeckDefinition("Next draft", self.deck.entries, self.deck.commanders)
+        self._save(self.owner_id, renamed, previous=self.id)
+        self.assertEqual(replacement, base64.b64decode(image(self.visitor, "battlefield")["png"]))
+        self.assertIsNone(image(self.visitor)["png"])
+        self.assertEqual([], self.visitor.get(path + "/preload").raise_for_status().json()["faces"])
 
     def test_one_copy_can_use_distinct_artwork_without_replacing_default_or_other_copies(self):
         oracle, default = self._candidate("Forest", _png(b"\x01\x02\x03"), approved=True)
@@ -562,7 +568,7 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         revision = self._revision("Candlewood edition", draft)
         self.assertEqual(200, self._write("PUT", "/selection", revision=revision).status_code)
         self.assertEqual(self._save(self.owner_id, self.deck, previous=self.id, public=True)["id"], self.id)
-        self.assertEqual([], self._visible_faces(client=self.visitor))
+        self.assertEqual(1, len(self._visible_faces(client=self.visitor)))
         self._publication(revision)
         [result] = self._visible_faces(client=self.visitor)
         self.assertEqual(("Forest", "Candlewood", crop),
@@ -577,7 +583,81 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         self.assertEqual([], self._visible_faces())
         self.assertEqual(404, self.visitor.get(result["image_url"]).status_code)
 
-    def test_opt_in_only_shares_the_selected_immutable_faces_with_other_accounts(self):
+    def test_liked_match_artwork_tracks_only_its_exact_public_revision(self):
+        from server.deck_artwork_publication import published_match_revision
+
+        oracle, approved = self._candidate("Forest", _png(b"\x00\xff\x00"), approved=True)
+        selected = self._revision("Publisher choice", approved)
+        self._write("PUT", "/selection", revision=selected).raise_for_status()
+        self._save(self.owner_id, self.deck, previous=self.id, public=True)
+        self.store.set_public_deck_like(self.visitor_id, self.id, liked=True)
+        source = self.store.followed_deck_for_play(self.visitor_id, self.id, liked=True)
+        room, _ = self.store.create_room(self.visitor_id, seed=23, player_count=2)
+        frozen = DeckDefinition("Table snapshot", source.deck.entries, source.deck.commanders)
+        self.store.save_deck(self.visitor_id, room["room_id"], frozen, fingerprint=deck_list_fingerprint(frozen),
+                             preflight={}, followed_source=source)
+        game = "e" * 32
+        with self.store._connection(write=True) as db:
+            db.execute("""INSERT INTO games(game_id, room_id, status, record_path, state_revision, created_at, updated_at)
+                          VALUES (?, ?, 'active', 'record.json', 1, '2026-12-08', '2026-12-08')""", (game, room["room_id"]))
+        self.assertEqual(selected, published_match_revision(self.store, self.catalog, game, "A", oracle, 0))
+        self.assertIsNone(published_match_revision(self.store, self.catalog, game, "B", oracle, 0))
+        self._publication(None)
+        self.assertIsNone(published_match_revision(self.store, self.catalog, game, "A", oracle, 0))
+        revised = DeckDefinition("Public successor", self.deck.entries, self.deck.commanders)
+        carry = ArtworkCarry.from_decks(self.digest, selected, self.catalog, self.deck, revised)
+        next_id = self._save(self.owner_id, revised, previous=self.id, public=True, artwork=carry)["id"]
+        self.assertEqual([], self.anonymous.get(self.public.replace(self.id, next_id)).json()["faces"])
+
+    def test_restore_previous_owner_selection_only_to_current_unpainted_successor(self):
+        _, candidate = self._candidate("Forest", _png(b"\x00\xff\x00"), approved=True)
+        selected = self._revision("Original forest", candidate)
+        self._write("PUT", "/selection", revision=selected).raise_for_status()
+        updated = DeckDefinition("Saved successor", self.deck.entries, self.deck.commanders)
+        next_id = self._save(self.owner_id, updated, previous=self.id, public=True)["id"]
+        root = self.private.replace(self.id, next_id)
+        route = root + "/recover-previous"
+        artwork = self.owner.get(root).json()
+        self.assertEqual(selected, artwork["previous_selection"])
+        body = {"deck_revision": artwork["deck_revision"], "previous_selection": selected}
+        self.assertEqual(403, self.anonymous.post(route, headers=self.headers, json=body).status_code)
+        self.assertEqual(404, self.visitor.post(route, headers=self.headers, json=body).status_code)
+        self.assertEqual(403, self.owner.post(route, json=body).status_code)
+        for field in body:
+            stale = {**body, field: "0" * len(body[field])}
+            self.assertEqual(409, self.owner.post(route, headers=self.headers, json=stale).status_code)
+        result = self.owner.post(route, headers=self.headers, json=body)
+        self.assertEqual(200, result.status_code, result.text)
+        self.assertEqual(1, result.json()["carried"])
+        self.assertNotEqual(selected, result.json()["revision"])
+        restored = self.owner.get(root).json()
+        self.assertEqual(result.json()["revision"], restored["selected_revision"])
+        self.assertNotIn("previous_selection", restored)
+        self.assertEqual(409, self.owner.post(route, headers=self.headers, json=body).status_code)
+        self.assertEqual(404, self.owner.get(self.private).status_code)
+        public = self.anonymous.get(self.public.replace(self.id, next_id)).json()
+        self.assertEqual(["Forest"], [face["name"] for face in public["faces"]])
+
+    def test_private_share_artwork_requires_the_same_active_link_and_selection(self):
+        import re
+        register_deck_share_routes(self.app)
+        green = _png(b"\x00\xff\x00")
+        _, candidate = self._candidate("Forest", green, approved=True)
+        selected = self._revision("Owner label", candidate)
+        self._write("PUT", "/selection", revision=selected).raise_for_status()
+        token = self.store.update_deck_share(self.owner_id, self.id, active=True)
+        path = "/shared-deck/" + token
+        page = self.anonymous.get(path)
+        self.assertEqual(200, page.status_code)
+        self.assertNotIn("Owner label", page.text)
+        key, = re.findall(r'src="(\?artwork=[0-9a-f]{32})"', page.text)
+        self.assertEqual(clean_artwork_png(green), self.anonymous.get(path + key).content)
+        self.assertEqual(404, self.anonymous.get(self.public).status_code)
+        self.assertEqual(404, self.anonymous.get("/shared-deck/" + "0"*32 + key).status_code)
+        self.store.update_deck_share(self.owner_id, self.id, active=False)
+        self.assertEqual(404, self.anonymous.get(path + key).status_code)
+
+    def test_public_decks_share_only_selected_immutable_faces_with_other_accounts(self):
         self._write("PUT", "/theme", theme="Private prompt and references")
         green = _png(b"\x00\xff\x00")
         _, kept = self._candidate("Forest", green, approved=True)
@@ -590,7 +670,7 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         self.assertEqual(self.anonymous.get(self.public).status_code, 404)
 
         self.assertEqual(self._save(self.owner_id, self.deck, previous=self.id, public=True)["id"], self.id)
-        self.assertEqual(self._visible_faces(), [])
+        self.assertEqual(["Forest"], [row["name"] for row in self._visible_faces()])
         self._publication(other_revision, status=409)
         body = {"deck_revision": self.digest, "revision": selected}
         self.assertEqual(self.owner.put(self.private + "/publication", json=body).status_code, 403)
@@ -695,10 +775,10 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         next_id = self._save(self.owner_id, next_deck, previous=self.id, public=True, artwork=carry)["id"]
         self.assertNotEqual(next_id, self.id)
         self.assertEqual(self.visitor.get(last["image_url"]).status_code, 404)
-        self.assertEqual(self.anonymous.get(self.public.replace(self.id, next_id)).json(), {"faces": []})
+        self.assertEqual(["Forest"], [row["name"] for row in self.anonymous.get(self.public.replace(self.id, next_id)).json()["faces"]])
         next_artwork = self.owner.get(self.private.replace(self.id, next_id)).json()
         self.assertIsNotNone(next_artwork["selected_revision"])
-        self.assertIsNone(next_artwork["publication"]["shared_revision"])
+        self.assertEqual(next_artwork["selected_revision"], next_artwork["publication"]["shared_revision"])
 
 
 class GalleryArtworkReviewTests(unittest.TestCase):

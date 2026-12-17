@@ -508,6 +508,23 @@ def _dispatch_live_entry_notifications(host, events, card, occurrence, pending):
                 invalidate_characteristic_reads(host)
 
 
+def _append_allocated_populate_triggers(host, occurrence, pending):
+    from .trigger_processing import TriggerProcessingOwner
+
+    if getattr(host.state, "delayed_triggers", ()):
+        owner = TriggerProcessingOwner(host)
+        watched = {"damaged_object": occurrence.object_id,
+                   "damaged_incarnation": occurrence.previous_logical_object_id}
+        for trigger in owner.matching_delayed_triggers("creature.dies.allocated_populate", watched):
+            if (trigger.condition != watched or trigger.once is not True
+                    or trigger.referred_object_ids != [occurrence.object_id]
+                    or trigger.created_turn_sequence != trigger.expires_turn_sequence
+                    or trigger.stack_template != {"context": {"dynamic_effects": [{"op": "populate"}]}}):
+                raise ValueError("Malformed allocated damage death trigger")
+            if trigger.controller in host.active_seats:
+                pending.append(owner.materialize_delayed_trigger(trigger))
+
+
 def dispatch_zone_change_occurrence(
     host: ZoneTriggerProcessingHost,
     occurrence: ZoneChangeOccurrence,
@@ -566,6 +583,7 @@ def dispatch_zone_change_occurrence(
             context = capture_sacrifice_arrivals(host, context, occurrence, composition_departures)
         if event.kind == "creature.dies":
             from .event_card_return import death_source_exile_context, event_library_departure_context
+            _append_allocated_populate_triggers(host, occurrence, pending)
 
             from .rules.death_battlefield_return import death_battlefield_return_context
 

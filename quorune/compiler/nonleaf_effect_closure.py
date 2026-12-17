@@ -76,14 +76,34 @@ def direct_effect_program_is_closed(program):
             return False
         return bool(required) and set(required) <= set(program.capability_dependencies)
 
+    if any("combat_departure_v1" in e for e in program.effects):
+        from ..rules.combat_departure import dependencies as combat_departure_dependencies
+
+        try:
+            required = combat_departure_dependencies(program)
+        except (ValueError, TypeError, KeyError):
+            return False
+        return bool(required) and set(required) <= set(program.capability_dependencies)
+
     if is_closed_combat_damage_other_opponents_program(program):
         return True
 
     if is_closed_main_combat_spell(program):
         return True
+    from ..extra_combat_model import protected_goad_combat_dependencies
+    protected = protected_goad_combat_dependencies(program.effects, program.target_schema)
+    if protected:
+        return ((program.event, program.active_zone) == ("resolve", "stack")
+                and program.ability_id.startswith("spell:") and not program.handlers
+                and program.event_condition is None and program.cost_schema is None
+                and set(protected) <= set(program.capability_dependencies))
     from ..rules.controller_color_damage_protection import is_closed_controller_color_damage_protection
     if is_closed_controller_color_damage_protection(program):
         return True
+    return _direct_action_program_is_closed(program)
+
+
+def _direct_action_program_is_closed(program):
     from ..rules.gift_card_spells import is_closed_gift_card_spell
     from ..rules.main_phase_creature_cohort import is_closed_creature_cohort_addendum_program
     from ..rules.gift_fish_spells import is_closed_gift_fish_spell
@@ -103,6 +123,9 @@ def direct_effect_program_is_closed(program):
         return True
     from ..rules.gift_counter_spells import is_closed_gift_counter_spell
     from ..rules.gift_graveyard_spells import is_closed as is_closed_gift_graveyard_spell
+    from ..rules.exile_count_reveal import closed as closed_exile_reveal
+    if closed_exile_reveal(program):
+        return True
     from ..rules.main_phase_combats import is_closed_main_phase_combat_program
     if is_closed_main_phase_combat_program(program):
         return True
@@ -133,8 +156,12 @@ def direct_effect_program_is_closed(program):
     from ..rules.fixed_opponent_land_search import opponent_land_search_program_dependencies
     from ..rules.created_token_fights import created_token_fight_program_dependencies
     from ..rules.repeated_apnap_payment import payment_round_program_dependencies
+    from ..rules.all_player_basic_search import runtime_dependencies as collective_search_dependencies
 
     try:
+        required = collective_search_dependencies(program)
+        if required:
+            return set(required) <= set(program.capability_dependencies)
         required = opponent_total_free_cast_dependencies(program)
         if required:
             return set(required) <= set(program.capability_dependencies)
@@ -156,6 +183,7 @@ def direct_effect_program_is_closed(program):
     )
     from ..rules.owned_graveyard_turn_play import is_closed_graveyard_turn_play_program
     from ..rules.resolved_graveyard_creature_cast import is_closed_graveyard_creature_grant_program
+    from ..rules.linked_death_cast import closed as closed_linked_death_cast
     from ..rules.opponents_graveyards_exile_cast import is_closed_exile_pool_program
     from ..rules.paid_artifact_library_search import is_closed_paid_artifact_search_program
     from ..rules.borg_assimilation import is_closed as is_closed_borg_assimilation
@@ -200,6 +228,7 @@ def direct_effect_program_is_closed(program):
             or is_closed_void_counter_play_program(program) or is_closed_target_graveyard_escape_program(program)
             or is_closed_graveyard_turn_play_program(program)
             or is_closed_graveyard_creature_grant_program(program)
+            or closed_linked_death_cast(program)
             or is_closed_exile_pool_program(program)
             or is_closed_owned_commander_amount_program(program)
             or is_closed_target_graveyard_flashback_program(program)
@@ -236,6 +265,9 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     from ..rules.experience_results import is_closed_experience_program
 
     if is_closed_experience_program(program):
+        return True
+    from ..rules.time_travel import is_closed_time_travel_program
+    if is_closed_time_travel_program(program):
         return True
     from ..rules.cast_spell_suspend import is_closed_cast_spell_suspend_program
     if is_closed_cast_spell_suspend_program(program):
@@ -309,6 +341,9 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
             or is_closed_graveyard_exile_token_activation(program) or is_closed_committed_combat_copy(program)):
         return True
     from ..rules.optional_sacrifice_stats import is_closed_optional_sacrifice_stat_program
+    from ..rules.shared_return_shapes import closed_shared_return
+    if closed_shared_return(program):
+        return True
     if is_closed_optional_sacrifice_stat_program(program):return True
     from ..rules.recover import is_closed_recover_program
     if is_closed_recover_program(program):return True
@@ -470,6 +505,16 @@ def nonleaf_effect_program_is_closed(program,*,recognizers=()):
     if any(fixed_variant_program_is_closed(program,kind) for kind in SpellTextVariantKind):return True
     from ..rules.event_outcome_shapes import event_outcome_program_is_closed
     if event_outcome_program_is_closed(program): return True
+    from ..rules import controlled_creature_damage
+
+    if any(controlled_creature_damage.FIELD in effect for effect in program.effects):
+        from ..card_programs.admission import program_has_declared_complete_source_admission
+
+        try:
+            required = controlled_creature_damage.program_dependencies(program)
+        except (TypeError, ValueError, KeyError):
+            return False
+        return bool(required) and set(required) <= set(program.capability_dependencies) and program_has_declared_complete_source_admission(program)
     from ..rules.announced_three_target_damage import is_closed_announced_target_damage_program
     from ..rules.multikicker_target_shapes import is_closed_program as is_closed_multikicker_target_program
     if is_closed_announced_target_damage_program(program) or is_closed_multikicker_target_program(program):
@@ -527,6 +572,7 @@ def _late_nonleaf_result_shapes_are_closed(program, fixed_affected_player_sacrif
 
 def source_and_selection_recognizers():
     from ..rules.announced_artifact_copy import paid_graveyard_copy_program_dependencies
+    from ..rules.artifact_model_activation import requirements as artifact_copy_requirements
     from ..rules.creature_control_draw_wipe import program_dependencies as creature_draw_wipe_dependencies
     from ..rules.attack_token_count_damage import program_dependencies as attack_token_damage_dependencies
     from ..rules.upkeep_other_subtype import program_dependencies as upkeep_subtype_dependencies
@@ -590,6 +636,7 @@ def source_and_selection_recognizers():
         is_closed_target_set_result_sequence_program,
         is_closed_reanimation_entry_counter_program,
         paid_graveyard_copy_program_dependencies,
+        artifact_copy_requirements,
         is_closed_public_library_top_result,
         is_closed_target_permanent_shuffle_reveal_program,
         is_closed_token_mill_repeat_program,

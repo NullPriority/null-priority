@@ -34,7 +34,15 @@ fn native_entry_opponents_destroy_parent_matches(
         && generic == 2
         && other_mana == 0
 }
+#[pyfunction]
+fn native_surveil_return_body(text: &str) -> bool {
+    text.replace('’', "'").eq_ignore_ascii_case(
+        "Surveil 4. When you do, you may return target nonland permanent an opponent controls to its owner's hand.",
+    )
+}
+
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(native_surveil_return_body, module)?)?;
     module.add_function(wrap_pyfunction!(
         native_entry_opponents_destroy_reflexive_body,
         module

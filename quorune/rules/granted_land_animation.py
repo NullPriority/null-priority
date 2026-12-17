@@ -93,6 +93,19 @@ def granted_land_program_dependencies(program):
     child = any(handler.get("handler_id") == HANDLER for handler in program.handlers)
     if not (parent or child or CAPABILITY in program.capability_dependencies):
         return ()
+    # Paid forms inherit their quoted child's dependencies. Validate the paid
+    # source shape here, leaving the linked descriptor check to validate_child.
+    from .temporary_land_forms import COUNT, FORMS, TEMPLATE, dependencies, grave_dependencies
+    if program.provenance.get("template_id") == TEMPLATE:
+        count_form = next(form for form in FORMS if form.quote == COUNT)
+        handlers = tuple(handler.get("handler_id") for handler in program.handlers)
+        if (parent or handlers not in ((), ("activation.catalog.pinned.v1",))
+                or program.event != "activate" or program.active_zone != "battlefield"
+                or program.trigger_limit is not None or program.requires_arbiter
+                or not program.cost_schema or program.cost_schema.get("text") != count_form.cost
+                or not dependencies(program.effects, program.target_schema, program.coverage, program.cost_schema)):
+            raise ValueError("Invalid paid retaining land count grant")
+        return grave_dependencies()
     if (program.active_zone != "battlefield" or program.cost_schema is not None
             or program.trigger_limit is not None or program.requires_arbiter):
         raise ValueError("Land animation requires its exact ordinary battlefield scope")
@@ -110,14 +123,17 @@ def granted_land_program_dependencies(program):
         if not spec.grant_key.startswith(f"{program.oracle_id}:static:granted:"):
             raise ValueError("Land animation cannot substitute an unrelated grant")
         return PARENT_DEPENDENCIES
+    from .temporary_land_forms import COUNT_TEMPLATE, grave_descriptor, grave_dependencies
+    grave = program.provenance.get("template_id") == COUNT_TEMPLATE
     if (not child or program.event != GRANTED_STATIC_CHARACTERISTIC_EVENT or program.effects
             or program.target_schema is not None or program.event_condition is not None
             or program.provenance.get("granted_only") is not True
             or not program.ability_id.startswith("static:granted:")
-            or program.provenance.get("template_id") != GRANT_TEMPLATE
-            or tuple(map(FrozenMap, program.handlers)) != (FrozenMap(land_count_descriptor()),)):
+            or program.provenance.get("template_id") != (COUNT_TEMPLATE if grave else GRANT_TEMPLATE)
+            or tuple(map(FrozenMap, program.handlers)) != (
+                FrozenMap(grave_descriptor() if grave else land_count_descriptor()),)):
         raise ValueError("The live base setting belongs only to the granted land ability")
-    return GRANT_DEPENDENCIES
+    return grave_dependencies() if grave else GRANT_DEPENDENCIES
 
 
 def validate_animation_grant(host, spec):
@@ -137,6 +153,10 @@ class GrantedLandCountBaseHandler:
     capability_dependencies: tuple[str, ...] = GRANT_DEPENDENCIES
 
     def validate(self, descriptor):
+        from .temporary_land_forms import GRAVE_COUNT, grave_descriptor
+        if (isinstance(descriptor, Mapping) and type(descriptor.get("schema_version")) is int
+                and FrozenMap(descriptor) == FrozenMap(grave_descriptor())):
+            return GRAVE_COUNT
         if (not isinstance(descriptor, Mapping) or type(descriptor.get("schema_version")) is not int
                 or FrozenMap(descriptor) != FrozenMap(land_count_descriptor())):
             raise ValueError("Granted base stats require the recipient controller's exact land count")

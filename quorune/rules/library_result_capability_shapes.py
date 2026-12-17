@@ -134,7 +134,12 @@ def public_library_piles_node_capabilities(*, effects, target_schema, mechanic_i
 
 
 def is_closed_public_library_piles_program(program):
-    if program.event != "resolve" or program.active_zone != "stack":
+    entry = (program.event, program.active_zone) == ("permanent.enter.self", "battlefield")
+    if entry:
+        if (len(program.effects) != 1 or not isinstance(program.effects[0], Mapping)
+                or program.effects[0].get("op") != PILE_OPERATION or program.effects[0].get("opponent_role") != "divider"):
+            return False
+    elif program.event != "resolve" or program.active_zone != "stack":
         return False
     required = public_library_piles_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,

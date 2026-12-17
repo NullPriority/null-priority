@@ -249,6 +249,11 @@ def _field(
     if value_type == "mana_bundle":
         options = _rows(value.get("options"))
         if value.get("allowed_colors"):
+            if value.get("count_parameter") == "x" and "total" not in value:
+                field.update({"control": "mana_modes", "allowed_colors": list(value["allowed_colors"]),
+                              "count_parameter": "x", "single_color": bool(value.get("single_color")),
+                              "default": {}})
+                return field
             field.update({"control": "mana_modes", "allowed_colors": list(value["allowed_colors"]),
                 "total": int(value["total"]), "single_color": bool(value.get("single_color")),
                 "default": {str(value["allowed_colors"][0]): int(value["total"])}})

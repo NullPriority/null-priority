@@ -354,6 +354,10 @@ def _apply_move_if_in_zone(
             changed_objects=[card.object_id],
         )
         return None
+    if expected_zone == "graveyard" and effect.get("destination") == "battlefield" and host.state.stack:
+        from ..rules.committed_zombie import is_sweep, return_card
+        if is_sweep(host, host.state.stack[-1]):
+            return return_card(host, card, effect, actor, reason)
     required_controller = effect.get("required_controller")
     if (
         required_controller is not None

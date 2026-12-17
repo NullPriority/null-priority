@@ -140,14 +140,14 @@ dialog.np-figure-dialog::backdrop{background:#02080ddb}
  .np-atelier .np-studio-top{gap:5px;padding-inline:12px}
  .np-roster-brand{gap:8px;font-size:14px}
 }
-/* All 13 figures remain individually accessible. The last row is centered. */
+/* Center the final row of four in the ensemble and compact shelf. */
 .np-workbench{grid-template-columns:clamp(276px,min(25vw,41dvh),460px) minmax(0,1fr) clamp(162px,min(17vw,27dvh),270px)}
 .np-shelf{grid-template-columns:repeat(3,minmax(0,1fr))}
 .np-atelier button.np-bust{font-size:clamp(10px,min(1.04vw,1.42dvh),14px)}
-@media (min-width:761px){ .np-shelf .np-bust:last-child{grid-column:2} }
+
 .np-ensemble{height:100%;grid-template-columns:repeat(10,minmax(0,1fr))}
 .np-ensemble button{grid-column:span 2}
-.np-ensemble button:nth-child(6),.np-ensemble button:nth-child(10){grid-column:2 / span 2}
+.np-ensemble button:nth-child(11){grid-column:2 / span 2}
 .np-ensemble button::before{width:min(76%,22dvh,11.5vw)}
 .np-ensemble span{padding-bottom:2.7%;font-size:clamp(16px,min(1.4vw,2.32dvh),26px)}
 @media(max-width:1050px){
@@ -157,15 +157,15 @@ dialog.np-figure-dialog::backdrop{background:#02080ddb}
 }
 @media(max-width:979px){
  .np-ensemble{grid-template-columns:repeat(6,minmax(0,1fr));height:min(164vw,1280px);max-width:880px}
- .np-ensemble button:nth-child(6){grid-column:span 2}
- .np-ensemble button:nth-child(12){grid-column:2/span 2}
+ .np-ensemble button:nth-child(11){grid-column:span 2}
+ .np-ensemble button:nth-child(13){grid-column:2/span 2}
  .np-ensemble button::before{width:74%}
  .np-ensemble span{font-size:clamp(13px,3vw,22px)}
 }
 @media(max-width:760px){
  .np-shelf{grid-template-columns:repeat(10,minmax(0,1fr));grid-template-rows:repeat(3,clamp(47px,7.25dvh,72px))}
  .np-atelier button.np-bust{grid-column:span 2;font-size:clamp(9px,2.32vw,12px)}
- .np-shelf button.np-bust:nth-child(6),.np-shelf button.np-bust:nth-child(10){grid-column:2/span 2}
+ .np-shelf button.np-bust:nth-child(11){grid-column:2/span 2}
  .np-turntable{height:clamp(178px,28dvh,336px)}
  .np-workbench{gap:8px;padding-block-end:7px}
  .np-atelier button.np-hurt{min-height:44px;margin-top:6px}

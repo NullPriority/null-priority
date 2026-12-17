@@ -2,6 +2,7 @@ import type { Volley } from "../../useLoopPlayback";
 import { LoopVolley } from "./LoopVolley";
 import { WaterContact } from "./WaterContact";
 import { SummoningVortex } from "./SummoningVortex";
+import { SlabStats } from "./SlabStats";
 import { PermanentBody, Pucks, usePermanentClock, usePuckKit } from "./PermanentBody";
 import { InitialPrograms } from "./InitialPrograms";
 import {Daylight, Terrain} from "./atlas/Terrain";
@@ -11,7 +12,7 @@ import { BufferGeometry, CanvasTexture, Color, Float32BufferAttribute, type Grou
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import type { Sleeves } from "../sleeveArt";
 import { useBoardTextures } from "./useBoardTextures";
-import { mainBoardTextureBudget, rgbaTextureBytes, samplePrintedFace } from "./cardTextures";
+import { boardPixelRatio, mainBoardTextureBudget, rgbaTextureBytes, samplePrintedFace } from "./cardTextures";
 import { isFirefox } from "../renderingOptions";
 import type { TableObjectSelection } from "../../PublicActionDraft";
 import type { AvatarPose } from "./SeatAvatar";
@@ -23,6 +24,8 @@ import {useSlabDrop} from "./useSlabDrop";
 import { GroveWatcher } from "./atlas/GroveWatcher";
 import { FoxWalker } from "./atlas/FoxWalker";
 import { ResidentWatcher } from "./atlas/ResidentWatcher";
+import { JadeRiver } from "./atlas/JadeRiver";
+import { LivingStage } from "./atlas/LivingStage";
 import { RelicStage } from "./atlas/RelicStage";
 import { WorldVisitors } from "./atlas/WorldVisitors";
 import type { Visit } from "./atlas/visitPath";
@@ -64,7 +67,7 @@ type BoardCanvasProps = {
   seatObservation?: SeatAvatarObservation;
   boardMotion?: BoardMotion;
   traveling?: ReadonlySet<string>;
-  bottomFlight?: string;
+  zoneFlights?: ReadonlySet<string>;
   arrivals: readonly ActiveArrival[];
   arrivalStyle: ArrivalStyle;
   ready?: () => void;
@@ -151,7 +154,7 @@ function commandHalf(side: 0 | 1) {
   return geometry;
 }
 
-function Field({ size, candidates, payment, volley, sleeves, world, effects, matches, exploring, wake, layout, highlighted, cardTargets, stackSource, sourceSeat, combatSelection, inspect, activate, seatObservation, boardMotion, traveling, bottomFlight, arrivals, arrivalStyle, ready, unavailable, onArtworkFallbacks, perspective, contactDriver }: BoardCanvasProps & { wake: LifeRef }) {
+function Field({ size, candidates, payment, volley, sleeves, world, effects, matches, exploring, wake, layout, highlighted, cardTargets, stackSource, sourceSeat, combatSelection, inspect, activate, seatObservation, boardMotion, traveling, zoneFlights, arrivals, arrivalStyle, ready, unavailable, onArtworkFallbacks, perspective, contactDriver }: BoardCanvasProps & { wake: LifeRef }) {
   const camera = useThree(state => state.camera) as OrthographicCamera | PerspectiveCamera;
   const gl = useThree(state => state.gl);
   const invalidate = useThree(state => state.invalidate);
@@ -297,6 +300,7 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
     const positions: number[] = [];
     const colors: number[] = [];
     for (const guide of layout.guides) {
+      if(guide.river)continue;
       const color = new Color(guide.tone === "brass" ? "#edc88b" : "#a2b9bd");
       for (const point of [guide.from, guide.to]) {
         positions.push(...screenToWorld(point, size, guideHeight));
@@ -333,6 +337,9 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
     {(world==="library"||world==="transit")&&floor.image&&size.width>=750&&
       <ResidentWatcher key={"resident:"+world} world={world} size={size} layout={layout} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)}/>}
     {world==="grove" && floor.image && size.width>=750 && <GroveWatcher size={size} layout={layout} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)} />}
+    {world==="jade" && floor.image && <JadeRiver perspective={Boolean(perspective)} size={size} layout={layout} enabled={!!boardMotion} signal={floor.splash} />}
+    {world && floor.image && <LivingStage key={"living:"+world} world={world} layout={layout} size={size}
+      enabled={Boolean(boardMotion)} motion={boardMotion} perspective={Boolean(perspective)} />}
     {world && floor.image && <RelicStage key={"relic:"+world} world={world} layout={layout} size={size} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)}/>}
     {world==="maple" && floor.image && <FoxWalker size={size} layout={layout} enabled={Boolean(boardMotion)} perspective={Boolean(perspective)}/>}
     {world && floor.image && <WorldVisitors exploring={Boolean(exploring)} gaze={gaze} size={size} world={world} layout={layout} motion={boardMotion} perspective={Boolean(perspective)} />}
@@ -390,7 +397,7 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
       const targeted = Boolean(!row.zone && ref && cardTargets?.includes(ref));
       const airborne = !row.zone && !row.relation && row.card?.abilities?.some(a=>a.keyword==="flying");
       const water = !airborne && (world==="lido" || world==="tide") && !row.zone && !row.relation;
-      const lift = show && !row.zone && !row.relation ? 5 : 0;
+      const lift = (row.transferLift ?? 0) + (show && !row.zone && !row.relation ? 5 : 0);
       function inspectFace(event: ThreeEvent<PointerEvent>) {
         stop(event);
         const member = event.point.x > center[0] && row.partner ? row.partner : row.card;
@@ -403,7 +410,7 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
       return <group key={row.key} position={[center[0], 0, center[2]]}>
         {/* The motion rig controls visibility inside this guard. Cancelling
             an old drop must never unmask a replacement before its texture. */}
-        <group visible={(!bottomFlight || bottomFlight !== ref) && !awaitingPrint && !(row.card?.artKey === "withheld-print" && !split)}>
+        <group visible={(!ref || !zoneFlights?.has(ref)) && !awaitingPrint && !(row.card?.artKey === "withheld-print" && !split)}>
         <group visible={!(row.zone && !row.count) && (!ref || row.zone !== undefined || !traveling?.has(ref) || Boolean(face&&drops.current.has(ref)))} ref={ref && !row.zone && !row.relation ? node => {
           if (node) tapNodes.set(row.key, node); else tapNodes.delete(row.key);
         } : undefined}>
@@ -452,6 +459,8 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
                 {row.card && !row.card.faceDown && !row.zone && !row.relation && !traveling?.has(row.card.id) &&
                   <SummoningVortex key={row.card.id} clock={clock} size={faceSize} rotation={faceRotation}
                     active={!!row.card.summoningSick} animate={Boolean(boardMotion)} id={row.card.id} />}
+                {row.card?.stats && !row.zone && !row.card.faceDown &&
+                  <SlabStats card={row.card} width={width} depth={length} />}
                 <Pucks row={row} width={width} depth={length} kit={kit} />
                 {split && <group>
                   <mesh geometry={commandFaces[0]} onAfterRender={paintedFirst} scale={[partnerWidth - 0.5, length - 3, 1]}
@@ -480,13 +489,8 @@ function Field({ size, candidates, payment, volley, sleeves, world, effects, mat
 
 export default function BoardCanvas(props: BoardCanvasProps) {
   const wake = useRef<LifeRef["current"]>(undefined);
-  const pixels = Math.max(1, props.size.width * props.size.height);
-  // CPU WebGL can spend seconds rasterising a full extra shadow pass per
-  // frame. Restrict extra sampling to small surfaces on software WebGL.
-  // Never scale a card below the CSS size, even on a 4K desktop.
   const [software, setSoftware] = useState(false);
-  const pixelBudget = software ? 850_000 : 4_000_000;
-  const dpr = Math.max(1, Math.min(1.5, Math.sqrt(pixelBudget / pixels)));
+  const dpr = boardPixelRatio(props.size.width, props.size.height, software);
   // Use the same whole CSS pixels as the field layout, even with a fractional rail.
   return <Canvas orthographic={!props.perspective} shadows={software ? false : { type: isFirefox() ? BasicShadowMap : PCFShadowMap }} frameloop="demand" dpr={dpr}
     onCreated={({gl}) => {
@@ -495,6 +499,11 @@ export default function BoardCanvas(props: BoardCanvasProps) {
       const info = isFirefox() ? null : context.getExtension("WEBGL_debug_renderer_info");
       const renderer = context.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? context.RENDERER);
       if (/swiftshader|llvmpipe|softpipe|software rasterizer/i.test(renderer)) {
+        gl.domElement.dataset.softwareRasterizer="true";
+        // Do not render a full-resolution shadow pass before the React
+        // update can resize the canvas on the next commit.
+        gl.shadowMap.enabled = false;
+        gl.setPixelRatio(boardPixelRatio(props.size.width, props.size.height, true));
         setSoftware(true);
       }
     }}

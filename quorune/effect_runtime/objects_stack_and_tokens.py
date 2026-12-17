@@ -393,6 +393,12 @@ def _apply_create_token(
         return create_ordered_role_token(host, effect, actor=actor, reason=reason)
     from ..rules.announced_artifact_copy import PAID_GRAVEYARD_COPY_FIELD, create_paid_graveyard_artifact_copies
 
+    from ..rules import artifact_model_activation as model
+    if model.FIELD in effect:
+        return model.resolve(host, effect, actor=actor, reason=reason)
+    from ..rules import imprint_tokens
+    if imprint_tokens.FIELD in effect:
+        return imprint_tokens.resolve(host, effect, actor=actor, reason=reason)
     if PAID_GRAVEYARD_COPY_FIELD in effect:
         return create_paid_graveyard_artifact_copies(host, effect, actor=actor, reason=reason)
     if "copy_spec" in effect:
@@ -1181,6 +1187,9 @@ def _apply_grant_cast_permission(
     from ..rules import opponent_nonland_permission as targeted_nonland
     from ..rules.token_attack_play import GRANT as TOKEN_ATTACK_GRANT, grant as grant_token_attack_play
 
+    if "type_exile_receipt" in effect:
+        from ..rules.casting.type_cast_grant import apply_receipt
+        return apply_receipt(host, actor, effect)
     if TOKEN_ATTACK_GRANT in effect:
         return grant_token_attack_play(host, effect, actor=actor, reason=reason)
     if OPPONENT_TOTAL_GRANT in effect:
@@ -1193,7 +1202,10 @@ def _apply_grant_cast_permission(
     from ..rules.land_play_permissions import TURN_LAND_PLAY_ALLOWANCE_FIELD, grant_turn_land_plays
 
     from ..rules.resolved_graveyard_creature_cast import FIELD as GRAVEYARD_CREATURE_CAST_FIELD, grant_one_graveyard_creature_cast
+    from ..rules import linked_death_cast
 
+    if linked_death_cast.FIELD in effect:
+        return linked_death_cast.resolve(host, effect, actor=actor, reason=reason)
     if GRAVEYARD_CREATURE_CAST_FIELD in effect:
         return grant_one_graveyard_creature_cast(host, effect, actor=actor, reason=reason)
     if TURN_LAND_PLAY_ALLOWANCE_FIELD in effect:

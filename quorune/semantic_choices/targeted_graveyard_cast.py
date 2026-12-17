@@ -168,7 +168,41 @@ def _bounded_card_options(host, *, card, actor, maximum):
                    canonical, card)
 
 
+def _opponent_options(host, *, item, actor, effect):
+    from ..targeted_graveyard_cast_model import opponent_cast_effect
+
+    validate_graveyard_cast_effect(effect, resolved=True)
+    if (item is None or item.kind != "triggered_ability" or item.controller != actor
+            or effect["player"] != actor or actor not in host.active_seats
+            or item.context.get("currently_resolving") is not True):
+        raise GameRuleError("Lost resolving opponent graveyard trigger")
+    program = host.semantics.get(item.semantic_key)
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not targeted_graveyard_cast_runtime_dependencies(program)
+            or program.effects[0] != opponent_cast_effect()):
+        raise GameRuleError("Lost opponent graveyard cast authority")
+    # Each successful cast changes incarnation. Only surviving original
+    # targets can be selected on the next pass, even if a card returns.
+    snapshots = item.context.get("target_snapshots", {})
+    for ref in item.targets:
+        if not ref:
+            continue
+        snapshot = snapshots.get(ref, {})
+        card = host.state.cards.get(snapshot.get("object_id"))
+        if (card is None or card.zone != "graveyard" or not card.is_card_object or card.face_down
+                or card.owner != snapshot.get("owner") or card.owner not in host.active_seats
+                or card.owner == actor or not target_identity_matches_snapshot(host, ref, snapshot)):
+            continue
+        for public, option in _option_pairs(host, actor=actor, card=card, effect=effect):
+            fingerprint = graveyard_cast_options_fingerprint((
+                {"incarnation": card.logical_object_id, "option": option},
+            ))
+            yield ({**public, "card": card.ref, "id": f"graveyard-cast:{fingerprint}"}, option, card)
+
+
 def _bounded_options(host, *, item, actor, effect):
+    if "per_opponent_cast" in effect:
+        return tuple(_opponent_options(host, item=item, actor=actor, effect=effect))
     return tuple(
         choice for card in _bounded_candidates(host, item=item, actor=actor, effect=effect)
         for choice in _bounded_card_options(host, card=card, actor=actor, maximum=effect[GRAVEYARD_CAST_MAXIMUM])
@@ -177,7 +211,7 @@ def _bounded_options(host, *, item, actor, effect):
 
 def targeted_graveyard_cast_options(host, *, item, actor, effect):
     effect = _instruction(effect)
-    if is_bounded_graveyard_cast(effect):
+    if is_bounded_graveyard_cast(effect) or "per_opponent_cast" in effect:
         return tuple(public for public, _, _ in _bounded_options(host, item=item, actor=actor, effect=effect))
     card = _live_target(host, item=item, actor=actor, effect=effect)
     return tuple(public for public, _ in _option_pairs(host, actor=actor, card=card, effect=effect))
@@ -223,7 +257,7 @@ def execute_targeted_graveyard_cast(host, intent, *, assist_choice=None, assist_
     first_paid = first_paid_graveyard_cast(effect)
     any_type = any_type_paid_graveyard_cast(effect)
     paid = first_paid or any_type
-    if is_bounded_graveyard_cast(effect):
+    if is_bounded_graveyard_cast(effect) or "per_opponent_cast" in effect:
         card, pairs = _bounded_cast_after_choice(host, item=item, actor=actor, effect=effect, intent=intent)
     else:
         card = _live_target(host, item=item, actor=actor, effect=effect)
@@ -292,7 +326,9 @@ def _prepare_bounded_choice(effect, context, options):
         raise SemanticChoiceError("The bounded graveyard cast must start without a selection")
     return SemanticChoicePreparation(
         request=SemanticChoiceRequest(
-            prompt="Cast an instant or sorcery from your graveyard without paying its mana cost?",
+            prompt=("Cast another targeted opponent's spell for free, or finish?"
+                    if "per_opponent_cast" in effect else
+                    "Cast an instant or sorcery from your graveyard without paying its mana cost?"),
             choice=CastOrDeclineChoice(options), public_context=FrozenMap({
                 "stack": context.stack_ref, "operation": GRAVEYARD_CAST_OPERATION, "cast_options": options,
             }),
@@ -330,7 +366,8 @@ class TargetedGraveyardCastChoiceHandler:
     continuation_fields: tuple[str, ...] = ("player", "card", "owner_relation", "exile_on_graveyard",
                                             GRAVEYARD_CAST_MAXIMUM, FIRST_PAID_GRAVEYARD_CAST_FIELD,
                                             ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, OWNED_ENTRY_INSTANT_CAST_FIELD,
-                                            OWNED_TRIGGER_CAST_FIELD, SUBTYPE_PLAY, *_CONTINUATION_FIELDS)
+                                            OWNED_TRIGGER_CAST_FIELD, SUBTYPE_PLAY, "per_opponent_cast",
+                                            *_CONTINUATION_FIELDS)
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = ("prompt", "card", "cast_options", "legal_actions.choice_schema")
     mutation_path: tuple[str, ...] = ("GraveyardCastIntent", "commit_resolving_cast")
@@ -346,7 +383,7 @@ class TargetedGraveyardCastChoiceHandler:
             return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue(
                 reason="The graveyard target has no legal cast option",
             ))
-        if is_bounded_graveyard_cast(effect):
+        if is_bounded_graveyard_cast(effect) or "per_opponent_cast" in effect:
             return _prepare_bounded_choice(effect, context, options)
         card = context.query.object(effect["card"], zones=("graveyard",))
         if card is None or not card.logical_object_id:
@@ -367,10 +404,12 @@ class TargetedGraveyardCastChoiceHandler:
 
     def complete(self, continuation, response, query):
         effect = continuation.effect
-        bounded = is_bounded_graveyard_cast(effect)
+        bounded = is_bounded_graveyard_cast(effect) or "per_opponent_cast" in effect
         expected = (GRAVEYARD_CAST_FIELDS - {"card"}) | {GRAVEYARD_CAST_MAXIMUM, "_options_fingerprint"} if bounded else (
             GRAVEYARD_CAST_FIELDS | set(_CONTINUATION_FIELDS)
         )
+        if "per_opponent_cast" in effect:
+            expected = (expected - {GRAVEYARD_CAST_MAXIMUM}) | {"per_opponent_cast"}
         if not bounded and first_paid_graveyard_cast(effect):
             expected = expected | {FIRST_PAID_GRAVEYARD_CAST_FIELD}
         if not bounded and any_type_paid_graveyard_cast(effect):
@@ -407,4 +446,6 @@ class TargetedGraveyardCastChoiceHandler:
                                         effect["_options_fingerprint"], FrozenMap(submitted))
         except ValueError as exc:
             raise SemanticChoiceError(str(exc)) from exc
+        if "per_opponent_cast" in effect:
+            return SemanticChoiceCompletion(intents=(intent,), prepend_effects=(FrozenMap(_instruction(effect)),))
         return SemanticChoiceCompletion(intents=(intent,))

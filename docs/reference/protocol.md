@@ -219,12 +219,27 @@ A grant is bound to the current watcher, match, seat occupant, and scope.
 The server checks consent and identity again after a read. The responses
 are private and carry no game commands or object references.
 
-Public deck detail reports the lineage's follower count and the caller's
-follow state. Only the deck owner receives the distinct signed-in viewer
+Public deck detail reports the lineage’s like and follower counts and the caller’s
+like and follow state. Only the deck owner receives the distinct signed-in viewer
 count. `PUT` and `DELETE` on the public deck's `follow` subresource manage the
 lineage relationship. `/api/v1/me/deck-follows` lists the caller's followed
-decks. Submitting a `followed_deck_id` pins the current public revision and
-checks it again in the room write.
+decks. A new follow also likes that deck. Existing follows gain a like once
+during migration. Retrying a follow preserves an explicit unlike. Unfollowing
+keeps the like. The `like` subresource accepts `PUT` and `DELETE` independently.
+`GET /api/v1/me/deck-likes` lists the caller’s liked decks. Private revisions
+appear as unavailable entries. Discovery supports `most_liked=true` with
+newest first for ties. A room submission accepts exactly one source. Either
+`followed_deck_id` or `liked_deck_id` pins the current public revision and
+rechecks the relationship, visibility and revision in the room write.
+
+The administration dashboard links each human player to the account directory
+by public profile ID. `GET /api/v1/admin/analytics` requires both
+`admin.manage_roles` and `account.read`. It returns 90 UTC days of aggregate
+activity, or a single account’s totals with the `player` query parameter.
+Deck creation counts first saved revisions separately from edits. Match
+activity excludes practice, tutorials and automated seats. Visible analytics
+refresh every 30 seconds. Chart settings are local to the administrator
+and browser.
 
 Human players still in the match use the game's `rewind` resource to load recorded decision
 boundaries, propose a target against a specific current revision, and vote on the
@@ -282,6 +297,13 @@ fields from the pinned card database so the browser can compose the full card.
 The ordinary deck definition and match commands keep their original card and
 printing data. When a generation adapter is configured, a generation or retry
 sends the saved theme and the illustration direction to that adapter.
+
+The owner can preview a recipe with `POST /artwork/recipes/queue` and
+`preview_only: true` without starting generation. Optional `faces` restricts
+the run to distinct oracle and face pairs in the deck. Submission rechecks
+the recipe and source printings to skip existing work. Passing a nonempty
+`candidates` list to `POST /artwork/candidates/discard-drafts` limits discard
+to those draft IDs. Omitting it retains the deck-wide operation.
 
 Creating a private ingredient with `POST /artwork/recipes/ingredients`
 returns the refreshed library and `created_ingredient`, the ID of the
@@ -368,11 +390,24 @@ an exact face, a candidate or artwork revision, and the source image hash.
 An optional crop supplies whole percentages for horizontal and vertical
 position and zoom. The new candidate retains the original PNG and requires
 approval of its face. Crops and display titles travel with approved revisions.
-Public artwork can include those fields once the owner shares artwork for the
-public deck. Sharing follows the owner's selected artwork revision for the same
-saved deck. Switching revisions changes its image addresses. Clearing the
-artwork selection, stopping artwork sharing, or hiding the deck withdraws the
-public images.
+The selected approved faces, titles and crops appear by default on the
+current public deck. An owner can stop sharing artwork or select the original
+printings. Revocation invalidates the image URLs immediately. A read-only
+link can also display selected art on an otherwise private deck. Each image
+request checks that exact link, active revision and current selection.
+Unapplied candidates, prompt text and revision names remain private.
+
+The editor preselects **Carry selected artwork** for content edits, including
+saves made before opening a table. Unchecking it saves the new list with
+original printings. The API copies references only on an explicit
+`carry_artwork` request. It checks the previous deck digest and artwork
+revision, current card-face digests and copy counts. A previous sharing
+opt-out stays in effect. If an active draft has no artwork revisions, its
+owner may see `previous_selection` in the artwork workspace. Posting that ID
+and the current `deck_revision` to `/artwork/recover-previous` restores
+eligible faces from the immediately preceding draft in the same lineage.
+This action reports carried and skipped counts. It cannot replace a newer
+selection or revive the old deck.
 
 The owner can put an approved `candidate` on one `oracle` and `face`
 with `PUT /selection/face`. Supply the deck digest and current artwork
@@ -380,23 +415,17 @@ revision in `source` (or null for an empty selection). A null candidate removes
 the custom face. The response identifies the new selected artwork revision.
 The owner-only endpoint validates the exact reviewed card face.
 
-A deck with a current public artwork grant can supply the art for face-up
-opponent cards. The server matches the exact submitted deck definition to the
-published revision. An identical copy inherits that public artwork only when
-the published match is unique. The original deck's grant takes precedence
-when a deck has an exact public source. The grant applies to public faces,
-and the seated owner's explicit match preference takes precedence.
+In a match, authorized viewers see the submitted deck's selected approved
+artwork on public card faces. A liked or followed submission resolves its
+exact public source revision, even if the frozen submission has a different
+name. An identical definition can supply fallback artwork only when there
+is a unique eligible public source. A seated player's explicit choice of
+artwork revision or original printings takes precedence.
 
-The owner of a submitted saved deck sees its selected approved artwork in the
-match by default. This private preference also applies to original cards in
-that player's own hand. A seated player can explicitly share a matching
-immutable artwork revision for the match's public battlefield and command-zone
-faces, or choose original artwork. Match artwork requests validate the
-authenticated seat, card reference, zone and current face before returning
-media or confirming an image hash. Hidden, stale and unmatched faces return no
-artwork. The
-selection is a separate presentation preference and adds no game state or
-replay fields.
+Match image requests recheck the viewer, card reference, zone and current
+face. Hidden hands remain private. Only the owner can see their own private
+hand through this route. Stale or unmatched faces supply no image. Artwork
+selection does not modify gameplay or replay fields.
 
 If the card programs disagree with one another or with the active card data,
 deck submission saves an editable draft. The owner's preflight includes every

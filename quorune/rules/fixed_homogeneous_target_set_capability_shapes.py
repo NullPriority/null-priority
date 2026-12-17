@@ -432,6 +432,10 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
         return owned
     parameterized = isinstance(schema, Mapping) and "count_parameter" in schema
     if parameterized:
+        from .combat_departure import COHORT, FIELD, dependencies as departure_dependencies
+
+        if any(effect.get(FIELD) == COHORT for effect in program.effects):
+            return departure_dependencies(program)
         from ..linked_exile_return_model import LINKED_EXILE_RETURN_OPERATION
 
         if any(effect.get("op") == LINKED_EXILE_RETURN_OPERATION for effect in program.effects):

@@ -39,6 +39,8 @@ _MANA_ALLOCATION_SCOPE = AffectedPermanentSetSpec(
     query=ObjectQuerySpec(zones=("battlefield",), excluded_types=("land",)),
     mana_value_filter=ManaValueFilter(ManaValueComparison.AT_MOST, 2),
 )
+ZOMBIE_RETURN_VERSION = 9
+_ZOMBIE_RETURN = FrozenMap({"kind": "return_committed_black_zombie_exile_spell"})
 OWNED_RETURN_VERSION = 7
 CONTROLLER_LIFE_LOSS_VERSION = 8
 _OWNED_RETURN = FrozenMap({"kind": "return_owned_committed_creature"})
@@ -63,7 +65,7 @@ class DestructionFollowup:
             raise ValueError("Destruction result requires a typed battlefield scope")
         if type(self.schema_version) is not int or self.schema_version not in (
             1, 2, 3, TARGET_PLAYER_DEATH_TOKEN_VERSION, DESTRUCTION_SIZED_TOKEN_VERSION,
-            ARTIFACT_DESTRUCTION_LIFE_VERSION, OWNED_RETURN_VERSION, CONTROLLER_LIFE_LOSS_VERSION,
+            ARTIFACT_DESTRUCTION_LIFE_VERSION, OWNED_RETURN_VERSION, CONTROLLER_LIFE_LOSS_VERSION, ZOMBIE_RETURN_VERSION,
         ):
             raise ValueError("Destruction follow-up version is unsupported")
         if self.uses_artifact_life:
@@ -75,6 +77,11 @@ class DestructionFollowup:
             if self.scope != _ALL_CREATURES_SCOPE or FrozenMap(self.effect) != _CONTROLLER_LIFE_LOSS:
                 raise ValueError("Destruction life loss requires its complete all-creature controller counting result")
             object.__setattr__(self, "effect", _CONTROLLER_LIFE_LOSS)
+            return
+        if self.uses_zombie_return:
+            if self.scope != _ALL_CREATURES_SCOPE or FrozenMap(self.effect) != _ZOMBIE_RETURN:
+                raise ValueError("A Zombie return requires its exact all-creature destruction")
+            object.__setattr__(self, "effect", _ZOMBIE_RETURN)
             return
         if self.uses_owned_return:
             if self.scope != _ALL_CREATURES_SCOPE or FrozenMap(self.effect) != _OWNED_RETURN:
@@ -141,6 +148,18 @@ class DestructionFollowup:
         return self.schema_version == ARTIFACT_DESTRUCTION_LIFE_VERSION
 
     @property
+    def uses_zombie_return(self) -> bool:
+        return self.schema_version == ZOMBIE_RETURN_VERSION
+
+    @property
+    def uses_ordered_return(self) -> bool:
+        return self.uses_owned_return or self.uses_zombie_return
+
+    @classmethod
+    def zombie_return(cls):
+        return cls(_ALL_CREATURES_SCOPE, _ZOMBIE_RETURN, schema_version=ZOMBIE_RETURN_VERSION)
+
+    @property
     def uses_owned_return(self) -> bool:
         return self.schema_version == OWNED_RETURN_VERSION
 
@@ -155,7 +174,7 @@ class DestructionFollowup:
     def validate_destruction_set(self, spec: AffectedPermanentSetSpec) -> None:
         if self.uses_artifact_life and spec != self.scope:
             raise ValueError("Artifact life gain requires its original all-artifact set")
-        if self.uses_owned_return and spec != self.scope:
+        if self.uses_ordered_return and spec != self.scope:
             raise ValueError("The return requires the complete creature destruction scope")
         if self.uses_sized_token and spec != self.scope:
             raise ValueError("Token size requires its original all-creature destruction set")
@@ -173,6 +192,9 @@ class DestructionFollowup:
         if self.uses_artifact_life:
             return (DESTRUCTION_RESULT_CAPABILITY, ARTIFACT_DESTRUCTION_LIFE_CAPABILITY,
                     "life.change.effect")
+        if self.uses_zombie_return:
+            from .committed_zombie import DEPENDENCIES
+            return DEPENDENCIES
         if self.uses_owned_return:
             from .gift_graveyard_spells import SWEEP_RETURN_CAPABILITY
 
@@ -203,6 +225,10 @@ class DestructionFollowup:
         followup = cls.from_dict(effect["followup"])
         if followup.uses_artifact_life and effect.get("regeneration_prohibited") is not True:
             raise ValueError("Affected artifact life gain requires its original regeneration prohibition")
+        if followup.uses_zombie_return:
+            if "regeneration_prohibited" in effect:
+                raise ValueError("A Zombie return requires ordinary destruction")
+            followup.validate_destruction_set(AffectedPermanentSetSpec.from_dict(effect["set"]))
         if followup.uses_owned_return:
             raise ValueError("An owned return requires the original ordered sweep continuation")
         if followup.uses_controller_life_loss and "regeneration_prohibited" in effect:
@@ -378,15 +404,11 @@ class ChosenCreatureTypeDestruction(str, Enum):
 
 
 def owned_creature_return_from_committed_batch(host, result, *, actor):
+    from .committed_zombie import candidates
+
     options = []
     branches = {}
-    for object_id in result.died_object_ids:
-        card = host.state.cards.get(object_id)
-        if card is None or card.zone != "graveyard" or card.owner != actor or not card.is_card_object or card.is_token:
-            continue
-        data = host._effective_card_data(card)
-        if "creature" not in host._type_parts(data["type_line"])[0]:
-            continue
+    for card in candidates(host, result, owner=actor):
         options.append({"id": card.ref, "label": card.printed_name})
         branches[card.ref] = [{"op": "move_if_in_zone", "card": card.ref, "from": "graveyard",
                                "expected_zone_change_counter": card.zone_change_counter,

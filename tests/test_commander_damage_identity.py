@@ -110,16 +110,18 @@ class CommanderDamageIdentityTests(unittest.TestCase):
         self.put_on_battlefield(engine, second)
 
         self.deal_combat_damage(engine, first, "B", 10, suffix="A-1")
-        self.deal_combat_damage(engine, second, "B", 10, suffix="C-1")
+        self.deal_combat_damage(engine, second, "B", 11, suffix="C-1")
 
         received = engine.state.players["B"].commander_damage_received
         self.assertEqual(
             {
                 first.commander_designation_id: 10,
-                second.commander_designation_id: 10,
+                second.commander_designation_id: 11,
             },
             received,
         )
+        # Combined damage reaches the threshold, but neither individual ledger does.
+        self.assertEqual(21, sum(received.values()))
         self.assertFalse(engine._stabilize())
         self.assertTrue(engine.state.players["B"].in_game)
 
@@ -262,8 +264,37 @@ class CommanderDamageIdentityTests(unittest.TestCase):
             )
         )
 
+    def test_noncombat_damage_does_not_supply_the_last_ledger_point(self):
+        game = self.session(1040301)
+        engine = game.engine
+        source = self.commander(engine, "A")
+        self.put_on_battlefield(engine, source)
+        self.deal_combat_damage(engine, source, "B", 20, suffix="boundary")
+        self.assertFalse(engine._stabilize())
+        receiver = engine.state.players["B"]
+        self.assertTrue(receiver.in_game)
+        before = receiver.life
+        resolve_damage_batch(engine, (
+            damage_proposal(
+                engine, proposal_id="negative-control", actor="A", source_ref=source.ref,
+                target="B", amount=1, combat=False, reason="source attribution control",
+            ),
+        ))
+        self.assertEqual(before - 1, receiver.life)
+        self.assertEqual({source.commander_designation_id: 20}, receiver.commander_damage_received)
+        self.assertFalse(engine._stabilize())
+        self.assertTrue(receiver.in_game)
+
+    def test_lethal_overshoot_replays_with_the_same_elimination(self):
+        self._replay_designation(starting_damage=18)
+
+
     def test_command_replay_preserves_designation_damage_key(self):
+        self._replay_designation(starting_damage=0)
+
+    def _replay_designation(self, *, starting_damage):
         session = self.session(903_100_006)
+
         engine = session.engine
         commander = self.commander(engine, "A")
         self.put_on_battlefield(engine, commander)
@@ -296,6 +327,8 @@ class CommanderDamageIdentityTests(unittest.TestCase):
             defending_players=["B"],
             blockers={commander.object_id: [blocker.object_id]},
         )
+        if starting_damage:
+            engine.state.players["B"].commander_damage_received[commander.commander_designation_id] = starting_damage
         engine._begin_combat_damage()
         self.assertEqual("combat.damage", engine.state.pending_decision.kind)
         session.initial_checkpoint = checkpoint_envelope(engine.state)
@@ -321,10 +354,12 @@ class CommanderDamageIdentityTests(unittest.TestCase):
             },
         )
         self.assertTrue(result.ok, result.summary)
-        self.assertEqual(
-            {commander.commander_designation_id: 4},
-            engine.state.players["B"].commander_damage_received,
-        )
+        receiver = engine.state.players["B"]
+        if starting_damage:
+            self.assertFalse(receiver.in_game)
+            self.assertTrue(all(engine.state.players[s].in_game for s in "ACD"))
+        else:
+            self.assertEqual({commander.commander_designation_id: 4}, receiver.commander_damage_received)
         expected_hash = authoritative_state_hash(engine.state)
 
         with tempfile.TemporaryDirectory() as temporary:

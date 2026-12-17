@@ -60,6 +60,17 @@ def validate_all_permanent_counters_then_token_exile(effect, *, resolved=False):
 
 
 @dataclass(frozen=True, slots=True)
+class FateCleanup:
+    actor: str
+    source_ref: str
+    reason: str
+
+    def __post_init__(self):
+        if any(type(value) is not str or not value for value in (self.actor, self.source_ref, self.reason)):
+            raise CounterRemovalError("Named cleanup requires actor and source")
+
+
+@dataclass(frozen=True, slots=True)
 class AllPermanentCountersThenTokenExileIntent:
     actor: str
     source_ref: str
@@ -517,6 +528,9 @@ def _permanent_counter_snapshot(
                 "Permanent counter amounts must be nonnegative integers"
             )
         if raw_amount:
+            from .semantic_runtime.counter_permissions import removal_prohibited
+            if removal_prohibited(host, card, name):
+                continue
             counters[name] = raw_amount
     return tuple(sorted(counters.items()))
 
@@ -609,8 +623,11 @@ def snapshot_all_permanent_counter_removals(host: CounterRemovalHost) -> tuple[C
     )
 def commit_all_permanent_counter_removals(
     host: CounterRemovalHost, *, captured: tuple[CounterRemoval, ...] | None = None,
+    counter_name: str | None = None,
 ) -> tuple[AllCounterRemovalResult, ...]:
     removals = snapshot_all_permanent_counter_removals(host)
+    if counter_name is not None:
+        removals = tuple(row for row in removals if row.counter_name == counter_name)
     if captured is not None and tuple(sorted(removals, key=lambda row: row.key)) != captured:
         raise CounterRemovalError("The captured entry counter inventory changed before commit")
     if not removals:

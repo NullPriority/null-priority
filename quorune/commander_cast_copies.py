@@ -13,17 +13,15 @@ from .semantic_runtime.commander_cast_copies import COMMANDER_CAST_COPY_HANDLER,
 
 
 def commander_cast_copy_trigger_items(host, *, spell, card, program):
-    from .storm import _selected_face_id, spell_copy_template
+    from .compiled_ability_fragments import trusted_printed_stack_programs
+    from .storm import spell_copy_template
     from .semantic_runtime.commander_cast_copies import CommanderCastCopyHandler
 
     record = host.card_record(card)
     if record is None:
         return ()
     specs = []
-    for candidate in host.semantics.programs_for_oracle(record.oracle_id, active_zone='stack'):
-        if (not host.semantic_program_is_current_trusted(candidate)
-                or str(candidate.provenance.get('face_id') or '') != _selected_face_id(record, card)):
-            continue
+    for candidate in trusted_printed_stack_programs(host, record, card):
         specs.extend(CommanderCastCopyHandler().validate(descriptor) for descriptor in candidate.handlers
             if descriptor.get('handler_id') == COMMANDER_CAST_COPY_HANDLER)
     if not specs:

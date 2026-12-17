@@ -195,6 +195,17 @@ def material_source_lines(
     from ..rules.legendary_sorcery import is_legendary_sorcery
 
     legendary_sorcery = is_legendary_sorcery(type_line)
+    if text.startswith("Cast this spell only during combat.") and "Its controller sacrifices it" in text:
+        from ..rules.combat_departure import RETURN, template
+
+        rows = tuple(source_lines(text))
+        body = " ".join(line for line, _ in rows[1:])
+        if len(rows) == 3 and (joined := template(body)) and joined.mode == RETURN:
+            first, span = rows[0]
+            yield first, first, span
+            start, end = rows[1][1], rows[2][1]
+            yield text[start.start:end.end], body, SourceSpan(start.start, end.end, start.line)
+            return
     from ..characteristic_evaluation import type_parts
 
     types, subtypes, _ = type_parts(type_line) if layout == "transform" else ((), (), ())

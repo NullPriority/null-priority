@@ -12,6 +12,7 @@ type Costume = {
   jewel:string; trim:Paint;
 };
 export const wardrobe:Record<Figure,Costume> = {
+  orrery:{breadth:.372,coat:metal("#183059"),facing:"#35d9ec",cap:metal("#ede4ce"),cuff:metal("#27788f"),hand:metal("#344569"),nail:gold,jewel:"#52fcff",trim:gold},
   golem:{breadth:.432,coat:"#433b47",facing:"#9e643d",cap:"#43343e",cuff:"#5c455a",hand:"#403748",nail:"#7e5c65",jewel:"#ff8852",trim:gold},
   goblin:{breadth:.259,coat:"#675933",facing:"#eda143",cap:"#6a402d",cuff:"#5d3519",hand:"#7dab3c",nail:"#543a28",jewel:"#56ded6",trim:gold},
   elf:{breadth:.244,coat:"#162544",facing:"#75ffd7",cap:"#19567a",cuff:"#1e5f64",hand:"#c07c57",nail:"#fcaa88",jewel:"#8afefa",trim:silver},
@@ -50,6 +51,18 @@ export function torsoFigure(chest:Sculpt,id:Figure) {
     [-.351,w,.16,-.026],[-.301,w*.73,.131,-.041],[-.272,w*.29,.119,-.05]],
     (p,a,v)=>{p.z+=.009*Math.cos(a*6)*Math.sin(Math.PI*v);});
   adorn(chest,id);
+  if(id==="orrery"){
+    chest.loft(metal("#142942"),[[-.48,.19,.135],[-.36,.278,.18],[-.297,.246,.162],[-.24,.167,.144]]);
+    for(const s of sides)for(let j=0;j<3;j++){
+      const y=-.503-.051*j;
+      chest.sweep(j===1?metal("#398599"):metal("#fff0cb"),[[.024,y,.22,.004],[.123,y+.06,.206,.033,.014],
+        [.236,y+.092,.164,.046,.025],[.319,y+.189,.077,.004]],s);
+      chest.line(gold,[[.014,y-.019,.229],[.14,y+.036,.224],[.247,y+.065,.169],[.323,y+.18,.084]],.008,s);
+    }
+    chest.bezel(gold,[0,-.533,.232],.101,.101,.012);
+    chest.bezel(shine(jewel),[0,-.533,.238],.083,.083,.005);
+    chest.oval(ink,[0,-.533,.208],[.098,.098,.029]);
+  }
   if(id==="keeper" || id==="rook" || id==="ram" || id==="hart"){
     const fabric=id==="rook"?"#781b2e":coat;
     chest.loft(fabric,[[-.644,.001,.001,-.12],[-.64,w*.88,.068,-.121],[-.651,w*1.26,.095,-.162],[-.577,w*1.32,.103,-.159],[-.44,w*1.14,.11,-.158],[-.308,w*.84,.104,-.137],[-.277,w*.36,.075,-.102]],
@@ -129,6 +142,27 @@ export function torsoFigure(chest:Sculpt,id:Figure) {
   const x=id==="lynx"?-.149:id==="fox"?.086:0;
   const d=id==="lynx"||id==="fox"?.238:.245;
   if(id!=="drake" && id!=="rook" && id!=="owl"){
+    // The silhouette of each clasp stays readable at seat size.
+    if(id==="sprout" || id==="moth" || id==="hart" || id==="ram"){
+      const petals=id==="sprout"?5:id==="moth"?4:id==="ram"?8:6;
+      for(let i=0;i<petals;i++){
+        const a=tau*(i+(id==="moth"?.5:0))/petals;
+        const center:V=[x+.083*Math.sin(a),y+.079*Math.cos(a),d+.008];
+        if(id==="sprout")chest.oval("#fff0ce",center,[.038,.049,.017],[0,0,-a],10,6);
+        else chest.gem(id==="hart"?silver:id==="ram"?metal("#b389fa"):gold,center,
+          [id==="moth"?.032:.016,i%2?.042:.06,.012],-a,4);
+      }
+    }
+    for(const s of sides){
+      if(id==="fox" || id==="lynx" || id==="keeper"){
+        const scale=id==="keeper"?.71:1;
+        for(let i=0;i<3;i++){
+          const dx=.067+.031*i;
+          chest.gem(i===1?shine(jewel,.35):trim,[x+s*dx*scale,y+.024-.022*i,d+.01-.008*i],
+            [.012,.039-.005*i,.01],-s*.44,4);
+        }
+      }
+    }
     chest.gem(trim,[x,y,d],[.065,.086,.026],0,id==="sprout"?10:6);
     chest.gem(ink,[x,y,d+.017],[.056,.073,.027]);
     chest.gem(shine(jewel,.57),[x,y,d+.032],[.044,.061,.024]);
@@ -147,8 +181,8 @@ export function arms(chest:Sculpt,id:Figure,s:number) {
   const upper=socket.branch("anatomy-humerus"+suffix);
   const hoof=id==="hart"||id==="ram",winged=id==="owl",wyrm=id==="drake";
   const long=id==="goblin"||id==="elf", statue=id==="golem";
-  const high=statue?.262:long?.298:winged?.148:hoof?(id==="ram"?.284:.248):wyrm?.197:id==="keeper"?.281:id==="rook"?.254:.237;
-  const low=statue?.324:long?.323:winged?.157:hoof?(id==="ram"?.338:.273):wyrm?.203:id==="keeper"?.336:id==="rook"?.302:.278;
+  const high=statue?.262:long?.298:winged?.148:hoof?(id==="ram"?.284:.248):wyrm?.197:id==="keeper"?.281:id==="rook"||id==="orrery"?.254:.237;
+  const low=statue?.324:long?.323:winged?.157:hoof?(id==="ram"?.338:.273):wyrm?.203:id==="keeper"?.336:id==="rook"||id==="orrery"?.302:.278;
   const lower=upper.branch("anatomy-elbow"+suffix,[0,-high,0]);
   const palm=lower.branch("anatomy-wrist"+suffix,[0,-low,0]);
   const curl=palm.branch("anatomy-fingers"+suffix,[0,hoof?-.06:winged?-.087:wyrm?-.049:.05,.009]);
@@ -164,7 +198,7 @@ export function arms(chest:Sculpt,id:Figure,s:number) {
   }
   const scale=id==="sprout"?.79:id==="moth"?.84:1;
   const steelBand=metal("#f9c56c");
-  const plate=id==="rook" || id==="keeper";
+  const plate=id==="orrery" || id==="rook" || id==="keeper";
 
   upper.loft(coat,[[-.257,.052,.052],[-.221,.08,.087],[-.158,.096,.1],[-.066,.079,.078],[.014,.063,.061],[.046,.062,.061],[.067,.001,.001]],undefined,undefined,18);
   if(plate) {

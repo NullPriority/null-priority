@@ -396,3 +396,122 @@ class MainPhaseOpponentManaNativeTests(InheritedNativeFixture, unittest.TestCase
                 candidate = compile_oracle_card(original, capability_registry=CapabilityRegistry(value),
                                                 capability_profile="commander_review")
                 self.assertNotEqual("exact", candidate.status)
+
+
+class RetainedColorTests(InheritedNativeFixture, unittest.TestCase):
+    cases = (("Branch of Vitu-Ghazi", 2), ("Qo'noS Quartermaster", 1), ("Photon, Mighty Marvel", 2))
+    reject = VariableResolutionManaNativeTests.reject
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "retained.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                                ROOT / "tests/fixtures/precons-wave2-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Retained mana", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def _trigger(self, name):
+        game = self.session(106000281)
+        land = name == self.cases[0][0]
+        source = self.add(game.engine, name, zone="hand" if land else "battlefield")
+        private = self.add(game.engine, "Generic Bound Plains", zone="hand", seat="C", ref="PRIVATE-RETAIN")
+        self.assert_closed(game, source)
+        if not land:
+            source.acquired_control_turn_count = -1
+        self.prepare(game, mana={"C": 6} if land else {})
+        self.checkpoint(game)
+        if land:
+            for verb in ("cast-disguise", "turn-face-up"):
+                self.priority(game, "A")
+                result = game.act("pilot:A", {"action_id": verb + ":" + source.ref, "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                if verb == "cast-disguise":
+                    self.assertIsNone(self.resolve(game))
+        else:
+            self.attack(game, [(source, "B")])
+            if name == self.cases[2][0]:
+                self.assertFalse(game.state.stack)
+                self.until(game, lambda s: bool(s.state.stack))
+                self.assertEqual(2, game.state.stack[-1].context["amount"])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        for seat in "ABD":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        return game
+
+    def test_retain_normal_action(self):
+        for name, amount in self.cases:
+            with self.subTest(name=name):
+                game = self._trigger(name)
+                self.assertEqual(amount, game.packet("pilot:A", full=True)["decision"]["ctx"]["amount"])
+                accepted = game.act("pilot:A", {"action_id": "choose", "choice": "U"})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(amount, game.state.players["A"].mana_pool.get("U", 0))
+                self.until(game, lambda s: s.state.phase == "postcombat_main")
+                self.assertEqual(amount, game.state.players["A"].mana_pool.get("U", 0))
+                turn = game.state.turn_sequence
+                self.until(game, lambda s: s.state.turn_sequence != turn)
+                self.assertEqual(0, game.state.players["A"].mana_pool.get("U", 0))
+                self.replay(game, load=True)
+
+    def test_retain_rollback_replay(self):
+        for name, amount in self.cases:
+            with self.subTest(name=name):
+                game = self._trigger(name)
+                self.reject(game, "B", {"action_id": "choose", "choice": "R"})
+                self.reject(game, "A", {"action_id": "choose", "choice": "C"})
+                self.reject(game, "A", {"action_id": "choose", "choice": "G", "amount": 5})
+                game = self.replay(game, load=True)
+                accepted = game.act("pilot:A", {"action_id": "choose", "choice": "R"})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(amount, game.state.players["A"].mana_pool.get("R", 0))
+                self.replay(game, load=True)
+
+    def test_retain_withdrawal(self):
+        from quorune.resolution_mana_model import RETAINED_CHOICE_CAPABILITY
+
+        for name, _ in self.cases:
+            with self.subTest(name=name):
+                self.assert_shared_capability_required(self.db.lookup(name).oracle_id, RETAINED_CHOICE_CAPABILITY)
+
+    def test_retain_rejection(self):
+        from quorune.resolution_mana_model import RetainedColorChoice
+
+        for name, _ in self.cases:
+            original = self.db.lookup(name)
+            for phrase in ("Until end of combat", "Until your next turn"):
+                with self.subTest(name=name, phrase=phrase):
+                    changed = replace(original, oracle_text=original.oracle_text.replace("Until end of turn", phrase))
+                    ir = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")
+                    self.assertNotEqual("exact", ir.status)
+        for mode in ("attack", "combat_damage", "face_up"):
+            effect = RetainedColorChoice.printed(mode).effect()
+            for delta in ({"selection": "combination"}, {"amount": True}, {"amount": 7},
+                          {"retain_until": "end_of_combat"}, {"spend_restriction": "dragon"}):
+                with self.assertRaises(ValueError):
+                    RetainedColorChoice.decode({**effect, **delta})
+
+    def test_retain_native_parity(self):
+        from quorune.resolution_mana_model import retained_amount
+
+        self.assertEqual(1, retained_amount("attack"))
+        self.assertEqual(2, retained_amount("face_up"))
+        for amount in (1, 2, 17):
+            self.assertEqual(amount, retained_amount("combat_damage", amount))
+        for amount in (None, True, -1, 0):
+            with self.assertRaises(ValueError):
+                retained_amount("combat_damage", amount)
+
+    def test_retain_mutation(self):
+        from unittest.mock import patch
+        from quorune import resolution_mana_model as model
+
+        original = model.retained_amount
+        with patch.object(model, "retained_amount", side_effect=lambda mode, value=None:
+                          2 if mode == "attack" else original(mode, value)):
+            self.assert_mutation_detected(type(self)("test_retain_native_parity"))

@@ -9,7 +9,9 @@ from ..combat_damage_library_exile import (
 )
 from ..compiler.impulse_access_templates import IMPULSE_ACCESS_CAPABILITY_ID
 from ..defending_player_library_exile import DEFENDING_PLAYER_EXILE_VERSION, validate_defending_player_exile
+from ..impulse_access_model import GRAVEYARD_PRICE_VERSION, graveyard_price_effect
 from ..impulse_access_model import (
+    HIT_CAST_VERSION,
     IMPULSE_ACCESS_DECLARED_COUNT_VERSION, SHUFFLED_TOP_FREE_PLAY_VERSION, SHUFFLED_TOP_FREE_SPELL_VERSION, ImpulseAccessDuration,
     TOP_FREE_INSTANT_SORCERY_VERSION, impulse_access_count_is_legal,
     SPAWN_SETTLEMENT_IMPULSE_VERSION, validate_spawn_settlement_impulse, POWER_COUNTED_IMPULSE_VERSION,
@@ -83,6 +85,17 @@ class FixedImpulseAccessHandler:
             except ValueError as exc:
                 raise SemanticNodeError(str(exc)) from exc
             duration = ImpulseAccessDuration.END_OF_TURN
+        elif version == HIT_CAST_VERSION:
+            if (not impulse_access_count_is_legal(count, version) or effect["player"] != context.actor
+                    or effect["duration"] != ImpulseAccessDuration.END_OF_TURN.value):
+                raise SemanticNodeError("Combat hit requires controller casting this turn")
+            duration = ImpulseAccessDuration.END_OF_TURN
+        elif version == GRAVEYARD_PRICE_VERSION:
+            if (type(version) is not int or type(count) is not int
+                    or {k: v for k, v in effect.items() if k not in {"reason", "_replacement_selections"}}
+                    != graveyard_price_effect(context.actor)):
+                raise SemanticNodeError("Conditional impulse requires its exact own-library instruction")
+            duration = ImpulseAccessDuration.END_OF_NEXT_TURN
         elif version == POWER_COUNTED_IMPULSE_VERSION:
             if (type(version) is not int or not impulse_access_count_is_legal(count, version)
                     or effect["player"] != context.actor or effect["duration"] != ImpulseAccessDuration.NEXT_END_STEP.value):
@@ -158,6 +171,9 @@ class FixedImpulseAccessHandler:
                 ImpulseAccessDuration.END_OF_TURN, ImpulseAccessDuration.END_OF_NEXT_TURN,
             }:
                 raise SemanticNodeError("Declared impulse access requires its fixed turn duration")
+        return self._access_plan(effect, context, version, count, duration)
+
+    def _access_plan(self, effect, context, version, count, duration) -> IntentPlan:
         player = context.query.require_active_seat(
             str(effect.get("player") or context.actor)
         )

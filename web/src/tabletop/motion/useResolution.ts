@@ -38,6 +38,7 @@ type Prints=ReadonlyMap<string,import("../../MatchArtwork").BoardPrint>;
 type State = { matches?:Prints; motion: BoardMotion; layout: BoardLayout; size: Size; slots: Map<string, Slot> };
 type Picture = {
   image: CardPlacement;
+  pileDepth?: number;
   to?: Destination;
   end: Vector3;
   name: string;
@@ -243,7 +244,8 @@ export function useResolution(motion: BoardMotion | undefined, layout: BoardLayo
         name: String(card.n),
         cid: card.cid,
         face: Number(card.face ?? 0),
-        end: new Vector3(...screenToWorld(rectCenter(destination), size, 7)),
+        pileDepth: destination.card?.id === to.ref ? destination.height / Math.cos(pitch) : undefined,
+        end: new Vector3(...screenToWorld(rectCenter(destination), size, placementFace(destination) + .15)),
         width: destination.width,
       };
     }

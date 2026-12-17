@@ -16,6 +16,24 @@ def paired_linked_hand_copy_cast(nodes, residuals, *, oracle_id, face_id, source
     if len(nodes) != 2 or "artifact" not in source_types:
         return nodes
     entry, activation = nodes
+    from ..rules import imprint_tokens as tokens
+    op = tokens.ENTRIES.get(normalized(entry.text).removeprefix("imprint — "))
+    if op and normalized(activation.text) == "{x}, {t}: " + tokens.RESULT:
+        if ((entry.kind, entry.event, entry.active_zone) != ("triggered_ability", "permanent.enter.self", "battlefield")
+                or (activation.kind, activation.event, activation.active_zone) != ("activated_ability", "activate", "battlefield")
+                or entry.event_condition or activation.event_condition or entry.target_schema or activation.target_schema):
+            return nodes
+        gate = explicit_capabilities_gate(tokens.REQ, capability_registry=capability_registry,
+                                          capability_profile=capability_profile)
+        if gate.blockers or gate.closure is None:
+            return nodes
+        seed = f"{oracle_id}:{face_id}:{entry.span.line}:{activation.span.line}"
+        pair = LINKED_ABILITY_BINDING_PREFIX + sha256(seed.encode()).hexdigest()[:24]
+        retired = {*entry.residual_ids, *activation.residual_ids}
+        residuals[:] = [r for r in residuals if r.residual_id not in retired]
+        return [_closed_node(node, gate, template_id=f"linked-{operation}-imprint-v1",
+                             effects=(tokens.instruction(operation, pair),))
+                for node, operation in ((entry, op), (activation, "create_token"))]
     if (normalized(entry.text).removeprefix("imprint — ") != IMPRINT_TEXT
             or normalized(activation.text) != COPY_TEXT
             or (entry.kind, entry.event, entry.active_zone) != ("triggered_ability", "permanent.enter.self", "battlefield")

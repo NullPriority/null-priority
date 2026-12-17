@@ -40,6 +40,20 @@ _ARTIFACT_EFFECT = {
     "copy_exception": _ARTIFACT_EXCEPTION.to_dict(),
 }
 
+_ROBOT_EXCEPTION = TokenCopyExceptionSpec(
+    remove_legendary=True, add_card_types=("artifact",), add_subtypes=("robot",),
+)
+_ROBOT_EFFECT = {
+    **_EFFECT, TEMPORARY_SELF_COPY_VERSION: 5,
+    "copy_exception": _ROBOT_EXCEPTION.to_dict(),
+}
+
+
+def controlled_robot_copy():
+    return thaw_value(FrozenMap(_ROBOT_EFFECT)), thaw_value(FrozenMap(_CONTROLLED_CREATURE))
+
+
+
 _GRAVEYARD_EFFECT = {**_EFFECT, TEMPORARY_SELF_COPY_VERSION: 3}
 _CREWED_CREATURE = {
     "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
@@ -125,6 +139,7 @@ def temporary_self_copy_scope(effects, target_schema, *, projection=False):
     target = thaw_value(FrozenMap(target_schema))
     required = _CONTROLLED_CREATURE if projection else _LINKED_CREATURE
     if not ((instruction == _EFFECT and target == _PUBLIC_UNION)
+            or (instruction == _ROBOT_EFFECT and target == _CONTROLLED_CREATURE)
             or (instruction == _ARTIFACT_EFFECT and target == required)
             or (instruction == _GRAVEYARD_EFFECT and target == temporary_graveyard_copy_target_schema())
             or (instruction == _CREWED_EFFECT and target == _CREWED_CREATURE)):
@@ -136,6 +151,8 @@ def temporary_self_copy_scope(effects, target_schema, *, projection=False):
 
 
 def _copy_capabilities(effects):
+    if effects[0][TEMPORARY_SELF_COPY_VERSION] == 5:
+        return (TEMPORARY_SELF_COPY_CAPABILITY, TEMPORARY_ARTIFACT_COPY_CAPABILITY, "target.revalidate_resolution")
     if effects[0][TEMPORARY_SELF_COPY_VERSION] == 2:
         return (TEMPORARY_SELF_COPY_CAPABILITY, TEMPORARY_ARTIFACT_COPY_CAPABILITY, "target.revalidate_resolution")
     if effects[0][TEMPORARY_SELF_COPY_VERSION] == 3:
@@ -192,9 +209,11 @@ def is_closed_temporary_self_copy_program(program):
 
 def validate_bound_self_copy(effect):
     version = effect[TEMPORARY_SELF_COPY_VERSION]
-    expected = {2: _ARTIFACT_EFFECT, 4: _CREWED_EFFECT}.get(version, _EFFECT)
+    expected = {2: _ARTIFACT_EFFECT, 4: _CREWED_EFFECT, 5: _ROBOT_EFFECT}.get(version, _EFFECT)
+    if version == 5 and TokenCopyExceptionSpec.from_dict(effect["copy_exception"]) != _ROBOT_EXCEPTION:
+        raise ValueError("Temporary controlled copy requires exact Robot exceptions")
     if (set(effect) - {"_runtime_source", "reason"} != set(expected)
-            or type(version) is not int or version not in (1, 2, 3, 4)
+            or type(version) is not int or version not in (1, 2, 3, 4, 5)
             or type(effect["target"]) is not str or not effect["target"]
             or effect["source"] is not None and (type(effect["source"]) is not str or not effect["source"])):
         raise ValueError("Bound temporary self-copy requires its original source and one target")
@@ -210,6 +229,8 @@ def self_copy_model_zone(effect):
 
 def apply_temporary_artifact_copy_exception(effect, values):
     version = effect.get(TEMPORARY_SELF_COPY_VERSION)
+    if version == 5:
+        return apply_copy_exception(values, _ROBOT_EXCEPTION)
     if version == 2:
         return apply_copy_exception(values, _ARTIFACT_EXCEPTION)
     if version == 4:

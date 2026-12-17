@@ -284,12 +284,14 @@ def _fixed_distributed_creator_template(
     compile_inner: Callable[[str], FixedTokenCreationTemplate | None],
 ) -> FixedTokenCreationTemplate | None:
     match = re.fullmatch(
-        r"(?P<creators>Each player|Each opponent|You and target opponent each) creates? (?P<body>.+)",
+        r"(?P<creators>Each player other than target player|Each player|Each opponent|You and target opponent each)"
+        r" creates? (?P<body>.+)",
         normalized, re.IGNORECASE,
     )
     if match is None:
         return None
     scope = {
+        "each player other than target player": FixedTokenCreatorScope.EACH_PLAYER_EXCEPT_TARGET,
         "each player": FixedTokenCreatorScope.EACH_PLAYER,
         "each opponent": FixedTokenCreatorScope.EACH_OPPONENT,
         "you and target opponent each": FixedTokenCreatorScope.CONTROLLER_AND_TARGET_OPPONENT,
@@ -298,7 +300,7 @@ def _fixed_distributed_creator_template(
     if (token is None or token.target_schema is not None or token.effect.get("op") != "create_token"
             or "copy_of" in token.effect or "copy_spec" in token.effect):
         return None
-    targeted = scope is FixedTokenCreatorScope.CONTROLLER_AND_TARGET_OPPONENT
+    targeted = scope.target_relation is not None
     return FixedTokenCreationTemplate(
         template_id=f"create-fixed-distributed-token-{scope.value}-v1",
         effect={
@@ -308,7 +310,7 @@ def _fixed_distributed_creator_template(
             "token": dict(token.effect),
             **({"target": "$target.0"} if targeted else {}),
         },
-        target_schema=fixed_token_player_target_schema("opponent") if targeted else None,
+        target_schema=fixed_token_player_target_schema(scope.target_relation) if targeted else None,
         mechanics=tuple(dict.fromkeys((
             *token.mechanics, FIXED_DISTRIBUTED_TOKEN_MECHANIC_ID,
             *(("cr-115-targets",) if targeted else ()),

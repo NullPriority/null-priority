@@ -23,6 +23,47 @@ CRUSADE='All Goblins are black and are Zombies in addition to their other creatu
 
 
 class CreatureSubtypeAdditionCompilerTests(unittest.TestCase):
+    def test_subtype_pin_covers_complete_reviewed_vocabulary_and_choice_validation(self):
+        import hashlib
+        from types import SimpleNamespace
+        from quorune import creature_subtypes as catalog
+        from quorune.compiler.creature_subtypes import CREATURE_SUBTYPES
+        from quorune.semantic_choices.scalar import (
+            SemanticChoiceError,
+            _canonical_creature_type_request,
+            _canonical_creature_type_selection,
+        )
+
+        index = json.loads((ROOT / "rules/rule-index.json").read_text(encoding="utf-8"))
+        self.assertEqual(index["effective_date"], catalog.CREATURE_SUBTYPE_SNAPSHOT)
+        rule, = (row for row in index["rules"] if row["rule_id"] == catalog.CREATURE_SUBTYPE_RULE_REFERENCE)
+        self.assertEqual("fa2fb1d9a6ac5678192e28bff194eb4d0cfb54af0dde5bbc211d2347fdf19aff", rule["text_sha256"])
+        self.assertIs(catalog.CREATURE_SUBTYPES, CREATURE_SUBTYPES)
+        # Independent sorted, casefolded source projection with normalized apostrophes.
+        self.assertEqual(
+            "2301be3e5492317736a61d2ea5d24a03b36000da21985e452cabe68c6d8b2985",
+            hashlib.sha256("\n".join(sorted(CREATURE_SUBTYPES)).encode()).hexdigest(),
+        )
+        request = _canonical_creature_type_request("fixture")
+        values = request.choice.legal_values
+        self.assertEqual(len(CREATURE_SUBTYPES), len(values))
+        self.assertEqual(CREATURE_SUBTYPES, {value.casefold() for value in values})
+        ctx = SimpleNamespace(stack_ref="fixture")
+        for value in values:
+            key, intent = _canonical_creature_type_selection(ctx, {"choice": value}, "A")
+            self.assertEqual(value.casefold(), key)
+            self.assertEqual(key, intent.details["creature_type"])
+            self.assertEqual(key, catalog.canonical_creature_subtype_surface(value))
+        for value in ("Q", "Jem’Hadar", "El-Aurian", "Time Lord"):
+            key = catalog.canonical_creature_subtype(value)
+            self.assertIsNotNone(key)
+            self.assertNotIn(key.title(), _canonical_creature_type_request("fixture", excluded=key).choice.legal_values)
+            with self.assertRaises(SemanticChoiceError):
+                _canonical_creature_type_selection(ctx, {"choice": value}, "A", excluded=key)
+            with self.assertRaises(SemanticChoiceError):
+                _canonical_creature_type_selection(ctx, {"creature_type": value + "!"}, "A")
+
+
     def test_complete_qualified_additions_use_existing_subtype_operations_and_spans(self):
         registry=load_default_capability_registry()
         for text,subtype in ((GRAAZ,'Juggernaut'),(HIVE,'Sliver'),(CRUSADE,'Zombie'),

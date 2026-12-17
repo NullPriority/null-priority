@@ -110,6 +110,16 @@ def replicated_ring_token_effect(*, controller: str = "$controller") -> dict[str
 
 class FixedTokenCreatorScope(str, Enum):
     EACH_PLAYER = "each_player"
+    EACH_PLAYER_EXCEPT_TARGET = "each_player_except_target"
+
+    @property
+    def target_relation(self) -> str | None:
+        if self is FixedTokenCreatorScope.EACH_PLAYER_EXCEPT_TARGET:
+            return "any"
+        if self is FixedTokenCreatorScope.CONTROLLER_AND_TARGET_OPPONENT:
+            return "opponent"
+        return None
+
     EACH_OPPONENT = "each_opponent"
     CONTROLLER_AND_TARGET_OPPONENT = "controller_and_target_opponent"
     CONTROLLER_AND_CHOSEN_OPPONENT = "controller_and_chosen_opponent"
@@ -118,7 +128,7 @@ class FixedTokenCreatorScope(str, Enum):
 def fixed_token_creator_scope(effect: Mapping[str, Any]) -> FixedTokenCreatorScope:
     scope = FixedTokenCreatorScope(effect.get("scope"))
     fields = {"op", "scope", "controller", "token"}
-    if scope is FixedTokenCreatorScope.CONTROLLER_AND_TARGET_OPPONENT:
+    if scope.target_relation is not None:
         fields.add("target")
     elif scope is FixedTokenCreatorScope.CONTROLLER_AND_CHOSEN_OPPONENT:
         fields.add("opponent")

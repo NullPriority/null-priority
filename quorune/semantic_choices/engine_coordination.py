@@ -404,7 +404,8 @@ class SemanticChoiceCoordinationMixin:
         from ..rules.graveyard_return_choices import (
             OPERATION, graveyard_return_candidates, is_each_graveyard_return, is_paired_graveyard_return,
         )
-        if is_paired_graveyard_return(effect) or is_each_graveyard_return(effect):
+        if (is_paired_graveyard_return(effect) or is_each_graveyard_return(effect)
+                or (effect.get("op") == OPERATION and "opponent_hand_return" in effect)):
             return tuple(sorted(card.ref for card in self.state.cards.values()
                                 if card.zone == "graveyard" and card.is_card_object))
         from .committed_mill_choices import committed_mill_choice_refs
@@ -626,9 +627,13 @@ class SemanticChoiceCoordinationMixin:
                 except ValueError:
                     pass
                 continue
+            from ..runtime_alias import lookup_runtime_alias
+            from ..preparation import canonical_preparation_name
+
+            record = lookup_runtime_alias(self.card_db, value)
+            if record is None:
+                continue
             try:
-                from ..preparation import canonical_preparation_name
-                record = self.card_db.lookup(value, prefer_deck_cards=False)
                 if (name := canonical_preparation_name(record, value)) is not None:
                     canonical[value.casefold()] = name
             except KeyError:
@@ -680,7 +685,7 @@ class SemanticChoiceCoordinationMixin:
                 cost_value = {"GENERIC": spec.generic_cost}
         elif (effect.get('op')=='offer_optional_mana_payment'
                 and isinstance(effect.get('payment'),Mapping)
-                and effect['payment'].get('kind')=='mana_discard'):
+                and effect['payment'].get('kind') in ('mana_discard', 'mana_life')):
             from ..fixed_effect_payment import FixedEffectPaymentSpec
             cost_value=FixedEffectPaymentSpec.from_dict(effect['payment']).requirements
         elif effect.get('op') == 'offer_optional_mana_payment' and effect.get('schema_version') == 3:
@@ -1003,6 +1008,21 @@ class SemanticChoiceCoordinationMixin:
             for seat in self.seats
         }
 
+    def _semantic_choice_libraries(
+        self, actor: str, choice_effect: Mapping[str, Any], stack_item: StackItem | None,
+    ) -> Mapping[str, Sequence[str]]:
+        from ..discover_casting import resolving_exile_library_refs
+
+        return {
+            actor: [
+                self.state.cards[object_id].ref
+                for object_id in self.state.players[actor].zones["library"]
+            ],
+            **resolving_exile_library_refs(self, actor=actor, effect=choice_effect),
+            **scoped_target_library_inspection_libraries(self, actor, choice_effect),
+            **scoped_opponent_shuffle_library(self, stack_item, actor, choice_effect),
+        }
+
     def _semantic_choice_query(
         self,
         actor: str,
@@ -1014,7 +1034,6 @@ class SemanticChoiceCoordinationMixin:
     ) -> SnapshotSemanticChoiceQuery:
         """Materialize immutable facts under the instruction's visibility scope."""
 
-        from ..discover_casting import resolving_exile_library_refs
         from ..dungeon_progress import DUNGEON_VENTURE_FIELD, DungeonJourney
         from ..semantic_runtime.venture_limit import current_venture_allowed
         from ..discard_effect_origin import origin_for_resolving_hand_choice
@@ -1054,7 +1073,9 @@ class SemanticChoiceCoordinationMixin:
         from .manifest import manifest_dread_entry_is_prohibited
         from ..semantic_runtime.entry_admission import prohibited_revealed_library_entry_refs
         search_permissions, search_refs = self._semantic_choice_library_search_facts(actor, choice_effect)
+        from ..rules.time_travel import time_subjects
         return SnapshotSemanticChoiceQuery(
+            time_travel_subjects=time_subjects(self, actor) if choice_effect.get("op") == "time_travel" else (),
             manifest_dread_entry_prohibited=manifest_dread_entry_is_prohibited(self, actor, choice_effect),
             prohibited_library_entry_refs=(
                 prohibited_revealed_library_entry_refs(self, actor, choice_effect)
@@ -1094,15 +1115,7 @@ class SemanticChoiceCoordinationMixin:
                 seat: player_counter_snapshot(self.state.players[seat])
                 for seat in self.seats
             },
-            libraries_by_seat={
-                actor: [
-                    self.state.cards[object_id].ref
-                    for object_id in self.state.players[actor].zones["library"]
-                ],
-                **resolving_exile_library_refs(self, actor=actor, effect=choice_effect),
-                **scoped_target_library_inspection_libraries(self, actor, choice_effect),
-                **scoped_opponent_shuffle_library(self, stack_item, actor, choice_effect),
-            },
+            libraries_by_seat=self._semantic_choice_libraries(actor, choice_effect, stack_item),
             mana_by_seat={
                 actor: dict(self.state.players[actor].mana_pool)
             },
@@ -1237,6 +1250,8 @@ class SemanticChoiceCoordinationMixin:
             effect = bind_captured_draw_offer(item, effect)
             from ..rules.departing_x_reflexive import bind_choice as bind_departure_x_choice
             effect = bind_entrant_x_payment(self, item, bind_capped_life_gain_draw(self, item, effect))
+            from .energy_entry import bind as bind_energy_entry
+            effect = bind_energy_entry(self, item, effect)
             effect = bind_departure_x_choice(self, item, effect)
             bind_life_gain_life_draw(self, item, effect)
             check_dungeon_choice_instruction(self, item, effect)
@@ -1261,10 +1276,20 @@ class SemanticChoiceCoordinationMixin:
         seat = payer or (item.controller if uses_private_opponent_library_cast_selection(effect)
                          else str(effect.get("player") or item.controller))
         try:
-            preparation = handler.prepare(
-                effect,
-                self._semantic_choice_context(item, seat, effect),
-            )
+            from ..rules.linked_death_token_copy import LinkedDeathCopy
+            from .model import AutoContinue, SemanticChoicePreparation
+
+            if (effect.get("op") == "offer_optional_effect"
+                    and LinkedDeathCopy.unavailable_optional_copy(self, item, effect)):
+                preparation = SemanticChoicePreparation(
+                    request=None, continuation_effect=FrozenMap(effect),
+                    auto_continue=AutoContinue("No card from this death remains in its graveyard"),
+                )
+            else:
+                preparation = handler.prepare(
+                    effect,
+                    self._semantic_choice_context(item, seat, effect),
+                )
         except ReplacementChoiceRequired as required:
             from ..replacement_decisions import issue_replacement_order_choice
 
@@ -1395,7 +1420,9 @@ class SemanticChoiceCoordinationMixin:
             from .public_library_pile_departure import concede_during_pile_choice
             from .fame_fortune import FameFortuneChoiceHandler, concede_during_fame_fortune
 
+            from .planar_vote import PlanarVoteHandler, concede_during_vote
             concede = (concede_during_fame_fortune if continuation.handler_id == FameFortuneChoiceHandler().handler_id
+                       else concede_during_vote if continuation.handler_id == PlanarVoteHandler().handler_id
                        else concede_during_pile_choice)
             try:
                 concede(self, item=item, continuation=continuation, actor=seat, response=response)
