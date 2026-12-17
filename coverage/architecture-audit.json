@@ -42771,7 +42771,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 754978,
+      "logical_lines": 754982,
       "methods": {
         "dunder": 1607,
         "private": 1512,
@@ -43053,18 +43053,18 @@
           "physical_lines": 1495
         },
         {
+          "file": "server/deck_artwork_routes.py",
+          "functions_and_methods": 95,
+          "language": "python",
+          "logical_lines": 1452,
+          "physical_lines": 1671
+        },
+        {
           "file": "quorune/oracle_ir.py",
           "functions_and_methods": 20,
           "language": "python",
           "logical_lines": 1449,
           "physical_lines": 1524
-        },
-        {
-          "file": "server/deck_artwork_routes.py",
-          "functions_and_methods": 95,
-          "language": "python",
-          "logical_lines": 1449,
-          "physical_lines": 1666
         },
         {
           "file": "quorune/compiler/trigger_result_templates.py",
@@ -44117,6 +44117,13 @@
           "physical_lines": 753
         },
         {
+          "file": "web/src/DeckWorkspace.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 705,
+          "physical_lines": 742
+        },
+        {
           "file": "quorune/record_trust.py",
           "functions_and_methods": 32,
           "language": "python",
@@ -44129,13 +44136,6 @@
           "language": "python",
           "logical_lines": 704,
           "physical_lines": 791
-        },
-        {
-          "file": "web/src/DeckWorkspace.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 704,
-          "physical_lines": 739
         },
         {
           "file": "quorune/deck.py",
@@ -76605,7 +76605,7 @@
           "physical_lines": 1588
         }
       ],
-      "physical_lines": 857771,
+      "physical_lines": 857779,
       "python_file_count": 4095,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -135785,7 +135785,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "ed7114871907617e9ef596782833d6627c04e51a6b09d54ca60095d8fc0c6c7f",
+      "fingerprint": "4d08aed1e46aa207c4688fa3829993350b8c2961e2e77238b4ac718ce235ab3f",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
