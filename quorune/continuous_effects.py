@@ -339,6 +339,8 @@ def _apply_face_down(
     state.activated_abilities = []
     state.power = int(values.get("power", 2))
     state.toughness = int(values.get("toughness", 2))
+    state.loyalty = None
+    state.defense = None
 
 
 def keyword_is_removed(actual, requested):
@@ -770,7 +772,10 @@ def evaluate_continuous_effects(
             _apply_operation(base, operation, context, effect_timestamp=effect.timestamp)
             if advance_baseline:
                 stat_baseline = advance_stat_baseline(stat_baseline, operation, before_stats, (base.power, base.toughness))
-        if effect.layer == Layer.COPY and effect.sublayer == "1a":
+        if effect.layer == Layer.COPY:
+            # 613.2c includes face-down changes. Never retain a nested
+            # snapshot of an overwritten or concealed identity.
+            base.copiable_values = {}
             base.copiable_values = base.snapshot()
         applied.append(effect.effect_id)
     if not intrinsic_ready:

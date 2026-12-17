@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 205 — Type line and creature subtype vocabulary",
+  "cases": [
+    {
+      "rule_id": "205",
+      "rule_text_sha256": "61c3129a9fb7462d6f6c309dba05c4ce636932d139ddc1f69ac49258d90376ee",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_type_line_heading"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The November heading and its full set of immediate children are verified independently of child behavior."
+      ]
+    },
+    {
+      "rule_id": "205.3",
+      "rule_text_sha256": "280b31be6e58fa6fc49d5f1f590c0cd99e4c53f08ad0992deab6f52ed396a09c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_subtypes_heading"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The November heading and its full set of immediate children are verified independently of child behavior."
+      ]
+    },
+    {
+      "rule_id": "205.3m",
+      "rule_text_sha256": "fa2fb1d9a6ac5678192e28bff194eb4d0cfb54af0dde5bbc211d2347fdf19aff",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.creature_subtypes.CREATURE_SUBTYPES",
+        "quorune.creature_subtypes.canonical_creature_subtype",
+        "quorune.type_subtype_vocabulary.correlated_subtypes",
+        "quorune.semantic_choices.scalar._canonical_creature_type_selection",
+        "rust/game-api/src/step_mana_contract.rs"
+      ],
+      "executable_test_ids": [
+        "tests.test_creature_subtype_additions.CreatureSubtypeAdditionCompilerTests.test_subtype_pin_covers_complete_reviewed_vocabulary_and_choice_validation",
+        "tests.test_creature_subtype_additions.CreatureSubtypeAdditionCompilerTests.test_creature_and_kindred_share_the_pinned_catalog_and_reject_corrupt_names"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "All 367 canonical names share one creature and kindred vocabulary. The source fingerprint, complete choice round-trip, excluded names, compound type and invalid input checks establish the definition only. Individual cards and ability interactions require separate evidence."
+      ]
+    }
+  ]
+}

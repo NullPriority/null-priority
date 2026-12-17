@@ -96,12 +96,29 @@ def decode_inserted_main_phase_count(data: Mapping[str, object]) -> int:
     return count
 
 
-def later_main_phase_context(*, phase, step, schedule, inserted_count) -> dict[str, bool]:
-    if (phase, step) != (POSTCOMBAT_MAIN, "main"):
-        return {}
-    inserted_after_first = (schedule is not None and schedule.main_phase == "precombat_main"
-                            and schedule.active_phase == POSTCOMBAT_MAIN)
-    return {LATER_MAIN_PHASE_FIELD: True} if inserted_count > int(inserted_after_first) else {}
+def current_main_ordinal(*, phase, step, schedule, inserted_count, legacy=None) -> int | None:
+    """Count the ordinary first main and any inserted mains in this turn only."""
+    if step != "main" or phase not in MAIN_PHASES:
+        return None
+    if type(inserted_count) is not int or inserted_count < 0:
+        raise ValueError("Current main phase count requires a nonnegative integer")
+    if phase == "precombat_main":
+        if inserted_count:
+            raise ValueError("The first main phase cannot follow an inserted main")
+        return 1
+    if schedule is not None:
+        inserted_after_first = schedule.main_phase == "precombat_main" and schedule.active_phase == POSTCOMBAT_MAIN
+    else:
+        inserted_after_first = legacy is not None and legacy.after_phase == "precombat_main" and legacy.reached_added_main
+    if inserted_after_first and not inserted_count:
+        raise ValueError("An active inserted main phase requires a recorded count")
+    return 2 + inserted_count - int(inserted_after_first)
+
+
+def later_main_phase_context(*, phase, step, schedule, inserted_count, legacy=None) -> dict[str, bool]:
+    ordinal = current_main_ordinal(phase=phase, step=step, schedule=schedule,
+                                   inserted_count=inserted_count, legacy=legacy)
+    return {LATER_MAIN_PHASE_FIELD: True} if ordinal is not None and ordinal > 2 else {}
 
 
 def main_phase_combat_effect(instruction=MainPhaseCombatInstruction.TWO_COMBATS_DELAYED_UNTAP) -> dict[str, object]:

@@ -14,7 +14,8 @@ import test_activation_public_state as native
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.model import CardInstance,StackItem
-from quorune.event_spell_copy_model import EventSpellCopySource,EVENT_SPELL_COPY_CONTEXT as KEY,EVENT_SPELL_COPY_CAPABILITY as CAPABILITY,event_spell_copy_effect
+from quorune.rules.event_spell_copy_source import EventSpellCopySource
+from quorune.event_spell_copy_model import EVENT_SPELL_COPY_CONTEXT as KEY,EVENT_SPELL_COPY_CAPABILITY as CAPABILITY,event_spell_copy_effect
 from quorune.rules.event_spell_copy import capture_event_spell_copy_source,resolve_event_spell_copy_source,pin_event_spell_copy_departure,event_spell_copy_trigger_context
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -40,6 +41,67 @@ def copy_host():
 
 
 class EventSpellCopyCompilerTests(unittest.TestCase):
+    def test_departed_copy_rejects_malformed_choices_before_resolution(self):
+        from quorune.announced_damage import ANNOUNCED_DAMAGE_CONTEXT, DamageAllocationSpec
+
+        host, card, original = copy_host()
+        allocation = DamageAllocationSpec(3)
+        schema = {"groups": [{"zones": ["player"], "categories": ["player"], "min": 1, "max": 3}],
+                  "damage_allocation": allocation.to_dict()}
+        host._stack_target_schema = lambda *_: schema
+        original.targets = ["B", "C"]
+        original.context["target_groups"] = {"target_0": ["B", "C"]}
+        original.context[ANNOUNCED_DAMAGE_CONTEXT] = allocation.announce(original.targets, {"C": 2, "B": 1})
+        source = capture_event_spell_copy_source(host, original, departed=True)
+        host.state.stack.clear()
+        card.zone = "graveyard"
+        card.zone_change_counter += 1
+        raw = json.loads(json.dumps(source.to_dict()))
+        effect = {"stack": original.ref, "copy_source": raw}
+        resolved = resolve_event_spell_copy_source(host, effect).item()
+        self.assertEqual(["B", "C"], resolved.targets)
+        self.assertEqual([1, 2], resolved.context[ANNOUNCED_DAMAGE_CONTEXT]["shares"])
+        for shares in ([3], [1, 1], [0, 3], [True, 2], [1, 1, 1], None):
+            with self.subTest(shares=shares):
+                changed = deepcopy(effect)
+                context = changed["copy_source"]["stack_item"]["context"]
+                if shares is None:
+                    del context[ANNOUNCED_DAMAGE_CONTEXT]
+                else:
+                    context[ANNOUNCED_DAMAGE_CONTEXT]["shares"] = shares
+                with self.assertRaises(ValueError):
+                    resolve_event_spell_copy_source(host, changed)
+                self.assertEqual([], host.state.stack)
+        for field, value in (("targets", ["B", ""]), ("targets", ["B", "B"]), ("modes", [""])):
+            with self.subTest(field=field):
+                changed = deepcopy(effect)
+                changed["copy_source"]["stack_item"][field] = value
+                with self.assertRaises(ValueError):
+                    resolve_event_spell_copy_source(host, changed)
+        for targets, shares, maximum in (([], [], 3), (["B", "C"], [1, 2], 1)):
+            with self.subTest(count=len(targets), maximum=maximum):
+                changed = deepcopy(effect)
+                receipt = changed["copy_source"]
+                receipt["target_schema"]["groups"][0]["max"] = maximum
+                receipt["stack_item"]["targets"] = targets
+                receipt["stack_item"]["context"][ANNOUNCED_DAMAGE_CONTEXT]["shares"] = shares
+                with self.assertRaises(ValueError):
+                    resolve_event_spell_copy_source(host, changed)
+        for missing in (None, {"count": 2}):
+            with self.subTest(missing_schema=missing):
+                changed = deepcopy(effect)
+                changed["copy_source"]["target_schema"] = missing
+                with self.assertRaises(ValueError):
+                    resolve_event_spell_copy_source(host, changed)
+        optional = deepcopy(effect)
+        receipt = optional["copy_source"]
+        receipt["target_schema"]["groups"][0]["min"] = 0
+        receipt["stack_item"]["targets"] = []
+        receipt["stack_item"]["context"]["target_groups"] = {"target_0": []}
+        receipt["stack_item"]["context"][ANNOUNCED_DAMAGE_CONTEXT] = allocation.announce([], {})
+        self.assertEqual([], resolve_event_spell_copy_source(host, optional).item().targets)
+        self.assertEqual(raw, source.to_dict())
+
     def test_event_permanent_spell_copy_requires_verified_physical_face_dependency(self):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
@@ -73,8 +135,23 @@ class EventSpellCopyCompilerTests(unittest.TestCase):
         for changed in ({**values,DEFINED_TOKEN_FACES_FIELD:{**faces,'schema_version':True}},
                 {**values,DEFINED_TOKEN_ACTIVE_FACE_FIELD:'unknown-face'},
                 {key:value for key,value in values.items() if key!=DEFINED_TOKEN_FACES_FIELD}):
-            with self.subTest(changed=changed),self.assertRaises(ValueError):
-                decode_event_spell_copy_source(replace(source,characteristics=changed).to_dict())
+            raw = {**source.to_dict(), "characteristics": changed}
+            from quorune.rules.demonstrate import DemonstrateStage, DemonstrateState
+            for departed in (False, True):
+                raw["departed"] = departed
+                with self.subTest(changed=changed, departed=departed):
+                    with self.assertRaises(ValueError):
+                        replace(source, characteristics=changed, departed=departed)
+                    with self.assertRaises(ValueError):
+                        EventSpellCopySource.from_dict(raw)
+                    with self.assertRaises(ValueError):
+                        decode_event_spell_copy_source(raw)
+                    for stage in DemonstrateStage:
+                        with self.assertRaises(ValueError):
+                            DemonstrateState.from_dict(dict(schema_version=1, actor="A", trigger_ref="TRIGGER",
+                                                            stage=stage.value, source=raw))
+        self.assertEqual(valid, EventSpellCopySource.from_dict(valid.to_dict()))
+
     def test_copy_retains_printed_defense_in_live_and_departed_characteristics(self):
         from quorune.rules.stack_spell_copy_shapes import apply_permanent_spell_copy_exception
         from quorune.selection.copy_targets import stack_copy_context

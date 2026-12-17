@@ -49,6 +49,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
     if relative in {
         "quorune/sealed_journal.py",
         "quorune/keyword_capability_model.py",
+        "quorune/commander_pairing_model.py",
         "quorune/native_rules.py",
         "quorune/transaction_snapshot.py",
     }:
@@ -58,7 +59,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
     if relative in {
         "quorune/attached_defender.py", "quorune/attack_reselection.py",
         "quorune/trigger_conditions.py", "quorune/zone_arrival_order.py",
-        "quorune/shortcut_priority.py",
+        "quorune/shortcut_priority.py", "quorune/runtime_alias.py",
     }:
         return "rules"
     if relative in {"quorune/continuous_native.py", "quorune/native_observer_interest.py"}:
@@ -137,7 +138,6 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
     if relative == 'quorune/event_player_modifier_model.py':return 'domain'
     if relative == 'quorune/opponent_discard_entry_model.py':return 'semantics'
     if relative == 'quorune/ripple_model.py':return 'domain'
-    if relative == 'quorune/demonstrate_model.py':return 'domain'
     if relative == 'quorune/attacking_opponent_model.py':return 'domain'
     if relative == 'quorune/third_quantity_model.py':return 'domain'
     if relative == 'quorune/keyword_sacrifice_cost_model.py':return 'domain'
@@ -414,6 +414,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/death_return.py",
         "quorune/declaration_fragments.py",
         "quorune/deck_copy_limits.py",
+        "quorune/designated_construction.py",
         "quorune/fixed_blocker_restrictions.py",
         "quorune/source_block_pair_model.py",
         "quorune/temporary_all_blocker_model.py",
@@ -1186,7 +1187,7 @@ def _owner(relative: str, layer: str) -> str:
     if relative == 'quorune/spell_mana_conditions.py':
         return 'semantic_choices'
     if relative in {'quorune/rules/paid_mana_resolution.py','quorune/target_controller_information.py','quorune/target_controller_reference.py',
-            'quorune/rules/event_spell_copy.py','quorune/event_spell_copy_model.py'}:
+            'quorune/rules/event_spell_copy.py','quorune/rules/event_spell_copy_source.py','quorune/event_spell_copy_model.py'}:
         return 'targets_and_choices'
     if relative == 'quorune/rules/paid_color_entry.py':
         return 'counter_placement'
@@ -1275,6 +1276,7 @@ def _owner(relative: str, layer: str) -> str:
     if relative in {
         "quorune/commander.py",
         "quorune/commander_pairing.py",
+        "quorune/commander_pairing_model.py",
     }:
         return "commander_variant"
     if relative in {
@@ -1642,6 +1644,7 @@ def build_classifications() -> dict[str, Any]:
                     if any(
                         marker in relative
                         for marker in (
+                            "commander_pairing_model.py",
                             "attachment_references.py",
                             "attachments.py",
                             "attack_transition",

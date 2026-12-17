@@ -11,7 +11,7 @@ from quorune.native_rules import translated_wire as _generated_wire
 from ..rules.event_subscriptions import FixedEventSubscriptionSet
 from ..rules.mana_contribution_draw import MANA_CONTRIBUTION_DRAW_OPERATION
 from ..replacement.immutable import thaw_value
-from ..util import stable_json
+from ..util import stable_json_bytes
 from .trust import build_program_trust_closure
 
 if TYPE_CHECKING:
@@ -87,7 +87,7 @@ class CardProgramError(ValueError):
 
 
 def _hash(value: Any) -> str:
-    return hashlib.sha256(stable_json(value).encode("utf-8")).hexdigest()
+    return hashlib.sha256(stable_json_bytes(value)).hexdigest()
 
 
 def _clone(value: Any) -> Any:

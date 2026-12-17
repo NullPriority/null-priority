@@ -88,15 +88,22 @@ def _next_physical_face(host,card,*,is_token):
             return None
         return other.name
     record=host.card_db.by_oracle_id(card.oracle_id)
-    if record is None or record.layout not in {'transform','modal_dfc'} or len(record.faces)!=2:return None
-    names=tuple(str(face.get('name') or '') for face in record.faces)
-    current=card.active_face or names[0]
-    if not all(names) or len(set(names))!=2 or current not in names:
-        raise ValueError('Stored physical face does not match the pinned card definition')
-    index=1 if current==names[0] else 0
+    faces = physical_card_transform_faces(host, card, record)
+    return faces[1] if faces else None
+
+
+def physical_card_transform_faces(host, card, record):
+    """Read the actual card orientation independently of copied characteristics."""
+    if record is None or record.layout not in {"transform", "modal_dfc"} or len(record.faces) != 2:
+        return None
+    names = tuple(str(face.get("name") or "") for face in record.faces)
+    current = card.active_face or names[0]
+    if not all(names) or names[0] == names[1] or current not in names:
+        raise ValueError("Stored physical face does not match the pinned card definition")
+    index = 1 if current == names[0] else 0
     if not allows_transform_destination(host, str(record.faces[index].get("type_line") or "")):
         return None
-    return names[index]
+    return current, names[index]
 
 
 def prepare_composition_transform(host,identity,*,expected_transform_count):

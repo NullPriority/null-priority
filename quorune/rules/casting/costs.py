@@ -498,11 +498,8 @@ def _initial_options(
         _printed, base_has_x = host._compiled_printed_cost_options(seat, card, x_value=0, hint=True)
         if base_has_x:
             printed = [{**option, 'x_value_policy': 'zero'} for option in printed]
-    commander_tax = (
-        2 * host.state.players[seat].commander_casts.get(card.oracle_id, 0)
-        if card.zone == "command" and card.is_commander
-        else 0
-    )
+    from ...commander_cast_counts import command_zone_tax
+    commander_tax = command_zone_tax(host.state, seat, card)
     if alternative_base is not None or (cast_without_mana and commander_tax):
         for option in printed:
             requirements = host._mana_vector(option.get("requirements"))

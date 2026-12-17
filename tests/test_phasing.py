@@ -405,11 +405,11 @@ class FixedDirectPhaseOutNativeTests(InheritedNativeFixture, unittest.TestCase):
             session.engine.move_card(object_id, "library", position="bottom", log=False)
 
     def test_phased_source_skips_beginning_of_step_and_phased_in_source_observes_again(self):
-        for version in (1, 2):
+        for version in (1, 2, 3):
             with self.subTest(version=version):
                 session = self.session(61341712)
-                if version == 1:
-                    session.state.phasing_lifecycle_version = 1
+                if version != 3:
+                    session.state.phasing_lifecycle_version = version
                 self.assertEqual(version, session.state.phasing_lifecycle_version)
                 self.leave_room_for_extra_draws(session)
                 font = self.add(session.engine, "Font of Mythos", seat="B")

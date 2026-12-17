@@ -18,6 +18,14 @@ def _role(host,seat):
     return raw
 
 
+def paid_companion_entry(host, card, destination):
+    """The action marks exactly this outside incarnation used after successful payment."""
+    role = _role(host, card.owner)
+    return bool(role and role["used"] and destination == "hand" and card.owner == card.controller
+                and role["object_id"] == card.object_id and role["outside_identity"] == card.logical_object_id
+                and role["ref"] == card.ref)
+
+
 def _current_card_and_program(host,seat):
     role=_role(host,seat)
     if role is None or role['used']:return None
@@ -30,29 +38,42 @@ def _current_card_and_program(host,seat):
     try:required=runtime_dependencies(program)
     except (TypeError,ValueError,KeyError):return None
     if CAPABILITY not in required or not set(required)<=set(program.capability_dependencies):return None
+    from .commander_companion_roles import companion_available_by_name
+    if not companion_available_by_name(host, seat, card):
+        return None
+
     return card,program
 
 
-def companion_action_offer(host,seat):
-    selected=_current_card_and_program(host,seat)
-    if (selected is None or seat not in host.active_seats or host.state.active_player!=seat
+def _current_offer(host,seat):
+    if (seat not in host.active_seats or host.state.active_player!=seat
             or (host.state.phase,host.state.step) not in {('precombat_main','main'),('postcombat_main','main')}
-            or host.state.stack or not host._cost_is_affordable(seat,REQUIREMENTS,spend_context=None)):
+            or host.state.stack or _role(host,seat) is None
+            or not host._cost_is_affordable(seat,REQUIREMENTS,spend_context=None)):
         return None
-    card,program=selected
-    return ActionOffer(action_id=f'{ROLE_ACTION}:{card.ref}',action=ROLE_ACTION,seat=seat,
+    selected = _current_card_and_program(host,seat)
+    if selected is None:
+        return None
+    card, _ = selected
+    offer = ActionOffer(action_id=f'{ROLE_ACTION}:{card.ref}',action=ROLE_ACTION,seat=seat,
         label=f'Put companion {card.printed_name} into your hand — {{3}}',expiry_revision=host.state.revision,
         payload=freeze_json({'kind':ROLE_ACTION,'card':card.ref,
                              'requirements':dict(REQUIREMENTS),'auto_pay':True}))
 
 
+    return offer, card
+
+
+def companion_action_offer(host,seat):
+    selected = _current_offer(host, seat)
+    return selected[0] if selected is not None else None
+
+
 def commit_companion_action(host,*,seat,response):
     host._check_priority(seat)
-    offer=companion_action_offer(host,seat)
-    if offer is None:raise GameRuleError('The companion action is not currently legal')
-    selected=_current_card_and_program(host,seat)
-    if selected is None:raise GameRuleError('The original companion incarnation is unavailable')
-    card,program=selected
+    selected = _current_offer(host, seat)
+    if selected is None:raise GameRuleError('The companion action is not currently legal')
+    offer, card = selected
     if response.get('card')!=card.ref:
         raise GameRuleError('Companion action changed its original card')
     supplied=response.get('proposal_fingerprint')

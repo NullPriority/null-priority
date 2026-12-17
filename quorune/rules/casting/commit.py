@@ -1579,10 +1579,9 @@ def _commit_cast_costs_and_stack(
         from ..waterbend_payments import dispatch_waterbend_occurrence
         dispatch_waterbend_occurrence(host,proposal.seat,WaterbendPayment.from_dict(selected_option['waterbend_payment']),source_ref=card.ref,reason='Waterbend casting cost')
     if proposal.origin == "command" and card.is_commander:
-        player = host.state.players[proposal.seat]
-        player.commander_casts[card.oracle_id] = (
-            player.commander_casts.get(card.oracle_id, 0) + 1
-        )
+        from ...commander_cast_counts import commander_cast_count
+        previous = commander_cast_count(host.state, proposal.seat, card.oracle_id)
+        host.state.players[proposal.seat].commander_casts[card.oracle_id] = previous + 1
     _record_cast(
         host, proposal, card, item, spent, activations, selected_option, costs
     )

@@ -476,6 +476,41 @@ fn validate_restriction(value: &str) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
+mod restriction_tests {
+    use super::{contract, validate_restriction};
+
+    #[test]
+    fn pinned_creature_types_are_sorted_unique_and_valid_restrictions() {
+        let types = contract::CREATURE_SUBTYPES;
+        assert_eq!(types.len(), 367);
+        assert!(types.windows(2).all(|pair| pair[0] < pair[1]));
+        let prefix = format!("{}chosen_creature|", contract::RULE_PREFIX);
+        for name in types {
+            validate_restriction(&format!("{prefix}{name}")).unwrap();
+        }
+        for name in ["jem'hadar", "time lord", "el-aurian", "q"] {
+            validate_restriction(&format!("{prefix}{name}")).unwrap();
+        }
+        for name in ["time", "lord", "jem�hadar", "Jem'Hadar", "q|extra", ""] {
+            assert!(validate_restriction(&format!("{prefix}{name}")).is_err());
+        }
+    }
+
+    #[test]
+    fn fixed_restrictions_do_not_take_a_chosen_type() {
+        for kind in [
+            "creature_entry_counter",
+            "dragon_cast_life_gain",
+            "multicolored_spell",
+        ] {
+            let wire = format!("{}{kind}", contract::RULE_PREFIX);
+            validate_restriction(&wire).unwrap();
+            assert!(validate_restriction(&format!("{wire}|dragon")).is_err());
+        }
+    }
+}
+
 fn canonical_ascii(fields: &[String; 3]) -> io::Result<String> {
     let mut encoded = String::new();
     for ch in serde_json::to_string(fields)

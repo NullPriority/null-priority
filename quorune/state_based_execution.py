@@ -38,7 +38,6 @@ from .keyword_abilities import normalized_characteristic_keywords
 from .native_rules import native as _native
 from .ability_fragments import counter_maximum_values
 from .saga_progression import saga_final_chapter_snapshot
-from .zone_trigger_events import ZoneTransitionKind
 from .util import unique_preserving_order
 from .semantic_runtime.zone_replacement_model import PreparedZoneChange
 if TYPE_CHECKING:
@@ -642,15 +641,13 @@ def _commit_state_based_zone_changes(
             "State-based commit requires a typed execution plan"
         )
     from .dungeon_runtime import commit_dungeon_completions, publish_dungeon_completions
+    from .state_based_replacement_coordination import saga_transition_kinds
     completed_dungeons = commit_dungeon_completions(host, plan.dungeon_completions)
     commit_destruction_plan(
         host,
         plan.destruction,
         companion_changes=plan.destruction_companions,
-        companion_transition_kinds={
-            object_id: ZoneTransitionKind.SACRIFICE
-            for object_id in plan.saga_sacrifices
-        },
+        companion_transition_kinds=saga_transition_kinds(plan.saga_sacrifices),
         prepared_zone_replacements=dict(plan.zone_replacements),
     )
     log_saga_sacrifices(host, plan.saga_sacrifices)

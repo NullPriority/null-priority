@@ -223,6 +223,37 @@ class DamageResultEventTests(unittest.TestCase):
         prepared = prepare_damage_batch(engine, proposals)
         return commit_prepared_damage_batch(engine, prepared)
 
+    def test_noncombat_subsets(self):
+        from unittest.mock import patch
+        from quorune.damage import resolve_damage_batch
+
+        engine = self.session(1209001, players=4).engine
+        a = self.token(engine, "A", "First")
+        c = self.token(engine, "C", "Second")
+        rows = [(a, "B", 2), (a, "D", 3), (c, "B", 4)]
+        proposals = tuple(self.proposal(engine, src, dst, n, event_id=f"damage:probe:{i}")
+                          for i, (src, dst, n) in enumerate(rows))
+        seen = []
+        dispatch = type(engine)._dispatch_semantic_event
+
+        def observe(host, event, context, *args, **kwargs):
+            if host is engine and event in ("damage.dealt", "damage.received"):
+                seen.append((event, dict(context)))
+            return dispatch(host, event, context, *args, **kwargs)
+
+        with patch.object(type(engine), "_dispatch_semantic_event", observe):
+            result = resolve_damage_batch(engine, proposals)
+        self.assertCountEqual([(a.ref, "B", 2), (a.ref, "D", 3), (c.ref, "B", 4)],
+                              [(d["source"], d["target"], d["amount"])
+                               for name, d in seen if name == "damage.dealt"])
+        self.assertCountEqual([("B", 6), ("D", 3)],
+                              [(d["target"], d["amount"])
+                               for name, d in seen if name == "damage.received"])
+        for name, d in seen:
+            self.assertEqual(result.event_batch_id, d["event_id"])
+            if name == "damage.dealt":
+                self.assertFalse(d["combat"])
+
     def test_infect_player_damage_is_poison_not_life_loss(self):
         engine = self.session(120_300_001).engine
         source = self.token(engine, "A", "Infect Source", keywords=("Infect",))

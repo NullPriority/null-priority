@@ -5,7 +5,7 @@ import hashlib
 from typing import TYPE_CHECKING
 
 from ..characteristic_read_frames import characteristic_source_rulings_cache
-from ..util import stable_json
+from ..util import stable_json, stable_json_bytes
 
 if TYPE_CHECKING:
     from ..carddb import CardDatabase, CardRecord, _CatalogProgramSource
@@ -93,6 +93,34 @@ def program_source_is_current(
     )
 
 
+def rulings_source_hash(db: CardDatabase, record: CardRecord | str) -> str:
+    return _hash_ruling_rows(db.rulings(record))
+
+
+def _hash_ruling_rows(rulings) -> str:
+    rows = sorted(
+        (asdict(ruling) for ruling in rulings),
+        key=lambda row: (
+            str(row["published_at"]),
+            str(row["source"]),
+            str(row["comment"]),
+            str(row["oracle_id"]),
+        ),
+    )
+    return hashlib.sha256(stable_json_bytes(rows)).hexdigest()
+
+
+def serialized_effect_proof(program: SemanticProgram) -> str | None:
+    from ..semantics import SemanticProgram
+
+    if type(program) is not SemanticProgram:
+        return None
+    try:
+        return stable_json(program.to_dict())
+    except (TypeError, ValueError, RecursionError):
+        return None
+
+
 def _source_rulings_hash(card_db: "CardDatabase", record: "CardRecord | _CatalogProgramSource") -> str:
     from ..carddb import CardDatabase, _CatalogProgramSource, catalog_read_epoch
 
@@ -109,19 +137,7 @@ def _source_rulings_hash(card_db: "CardDatabase", record: "CardRecord | _Catalog
     if key is not None and (cached := cache.get(key)) is not None:
         return cached
     subject = record.oracle_id if type(record) is _CatalogProgramSource else record
-    digest = hashlib.sha256(
-        stable_json(
-            sorted(
-                (asdict(ruling) for ruling in read(subject)),
-                key=lambda row: (
-                    str(row["published_at"]),
-                    str(row["source"]),
-                    str(row["comment"]),
-                    str(row["oracle_id"]),
-                ),
-            )
-        ).encode("utf-8")
-    ).hexdigest()
+    digest = _hash_ruling_rows(read(subject))
     if key is not None and len(cache) < 512:
         cache[key] = digest
     return digest

@@ -11,6 +11,7 @@ from typing import Literal
 from .basic_land_types import BASIC_LAND_MANA
 from .basic_type_setting_model import BASIC_TYPE_SETTING_CAPABILITY
 from .creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
+from .card_printing import normalized_printing_name
 from .util import normalize_card_name, stable_json
 
 
@@ -224,7 +225,7 @@ def resolve_entry_card_name(database, submitted: object, *, nonland: bool, land_
     if (type(submitted) is not str or not submitted.strip() or type(nonland) is not bool
             or type(land_only) is not bool or (nonland and land_only)):
         raise ValueError("An entry choice requires one card name")
-    normalized = normalize_card_name(submitted)
+    normalized = normalized_printing_name(submitted)
     try:
         record = database.lookup(submitted, fuzzy=False, nameable_only=True)
     except KeyError as exc:

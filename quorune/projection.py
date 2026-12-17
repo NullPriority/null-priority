@@ -22,7 +22,7 @@ from .permissions import (
 )
 from .attachments import attachment_target_ref
 from .commander import commander_damage_source
-from .commander_cast_counts import commander_cast_count
+from .commander_cast_counts import command_zone_tax
 from .continuous_effect_state import active_resolution_effects, is_fixed_target_color_effect
 from .continuous_stat_operations import has_expiring_stat_effect
 from .counter_state import player_counter_snapshot
@@ -510,7 +510,7 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         if card.is_commander:
             obj["cmd"] = 1
             if card.zone == "command":
-                tax = 2 * commander_cast_count(self.state, card.owner, card.oracle_id)
+                tax = command_zone_tax(self.state, card.owner, card)
                 if tax:
                     obj["cmd_tax"] = tax
             if visible and card.commander_designation_id is not None:

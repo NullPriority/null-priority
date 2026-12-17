@@ -79,17 +79,34 @@ class PreparedDesignation:
     source_identity: str
     spell: PrepareSpellSpec
     copy_id: str | None=None
+    # Only an observed phase-in without an inset needs an extra persisted state.
+    phase_in_without_spell: bool = False
 
     def __post_init__(self):
         if (any(type(value) is not str or not value for value in (self.source_id,self.source_ref,self.source_identity))
                 or not isinstance(self.spell,PrepareSpellSpec) or self.copy_id is not None and (type(self.copy_id) is not str or not self.copy_id)):
             raise ValueError('Prepared designation requires its source incarnation and alternative spell')
 
-    def to_dict(self):return {'schema_version':1,'source_id':self.source_id,'source_ref':self.source_ref,
-        'source_identity':self.source_identity,'spell':self.spell.to_dict(),'copy_id':self.copy_id}
+        if type(self.phase_in_without_spell) is not bool or self.phase_in_without_spell and self.copy_id is not None:
+            raise ValueError("An inset-free phase-in cannot retain a copy")
+
+    def to_dict(self):
+        fields = {"schema_version": 1, "source_id": self.source_id, "source_ref": self.source_ref,
+                  "source_identity": self.source_identity, "spell": self.spell.to_dict(), "copy_id": self.copy_id}
+        if self.phase_in_without_spell:
+            fields.update(schema_version=2, phase_in_without_spell=True)
+        return fields
 
     @classmethod
-    def from_dict(cls,value):
-        if (not isinstance(value,Mapping) or set(value)!={'schema_version','source_id','source_ref','source_identity','spell','copy_id'}
-                or type(value['schema_version']) is not int or value['schema_version']!=1):raise ValueError('Prepared designation fields are closed')
-        return cls(value['source_id'],value['source_ref'],value['source_identity'],PrepareSpellSpec.from_dict(value['spell']),value['copy_id'])
+    def from_dict(cls, value):
+        fields = {"schema_version", "source_id", "source_ref", "source_identity", "spell", "copy_id"}
+        if not isinstance(value, Mapping) or type(value.get("schema_version")) is not int:
+            raise ValueError("Prepared designation fields are closed")
+        empty = value["schema_version"] == 2
+        if empty:
+            fields.add("phase_in_without_spell")
+        if (value["schema_version"] not in (1, 2) or set(value) != fields
+                or empty and value["phase_in_without_spell"] is not True):
+            raise ValueError("Prepared designation fields are closed")
+        return cls(value["source_id"], value["source_ref"], value["source_identity"],
+                   PrepareSpellSpec.from_dict(value["spell"]), value["copy_id"], empty)

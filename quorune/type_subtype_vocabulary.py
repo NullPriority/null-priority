@@ -24,11 +24,17 @@ PLANESWALKER_SUBTYPES=frozenset('ajani aminatou angrath arlinn ashiok bahamut ba
     'tasha teferi teyo tezzeret tibalt tyvar ugin urza venser vivien vraska vronos will windgrace wrenn xenagos '
     'yanggu yanling zariel'.split())
 SPELL_SUBTYPES=frozenset('adventure arcane lesson omen trap'.split())
-CARD_TYPE_SUBTYPES=MappingProxyType({key:frozenset(str(v).casefold().replace('’',"'") for v in values) for key,values in {
-    'artifact':ARTIFACT_SUBTYPES,'enchantment':ENCHANTMENT_SUBTYPES,
-    'land':LAND_SUBTYPES,'creature':CREATURE_SUBTYPES,'kindred':CREATURE_SUBTYPES,
-    'planeswalker':PLANESWALKER_SUBTYPES,'battle':frozenset({'siege'}),
-    'instant':SPELL_SUBTYPES,'sorcery':SPELL_SUBTYPES}.items()})
+CARD_TYPE_SUBTYPES = MappingProxyType({
+    "artifact": ARTIFACT_SUBTYPES,
+    "enchantment": ENCHANTMENT_SUBTYPES,
+    "land": LAND_SUBTYPES,
+    "planeswalker": PLANESWALKER_SUBTYPES,
+    "battle": frozenset({"siege"}),
+    "instant": SPELL_SUBTYPES,
+    "sorcery": SPELL_SUBTYPES,
+    "creature": CREATURE_SUBTYPES,
+    "kindred": CREATURE_SUBTYPES,
+})
 
 
 def correlated_subtypes(subtypes,card_types):

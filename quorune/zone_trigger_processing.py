@@ -228,7 +228,7 @@ def ordered_trigger_source_method(owner):
 
 def order_observing_trigger_sources(host, sources, source_zones):
     """Order the represented source snapshots that were present for this occurrence."""
-    from .phasing_model import PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION
+    from .phasing_model import PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION, PREPARED_PHASE_IN_VERSION
 
     retained = _ORDERED_DEPARTURE_ROSTER.get()
     if retained is not None:
@@ -237,7 +237,7 @@ def order_observing_trigger_sources(host, sources, source_zones):
             return ordered
     candidates = sources if sources is not None else host._semantic_event_sources()
     zones = source_zones or {}
-    if getattr(host.state, "phasing_lifecycle_version", None) == PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION:
+    if getattr(host.state, "phasing_lifecycle_version", None) in (PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION, PREPARED_PHASE_IN_VERSION):
         candidates = [
             source for source in candidates
             if zones.get(source.object_id, source.zone) != "battlefield" or not source.phased_out

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator, Mapping
 
 from . import native_rules
+from .mana_spending_model import mana_count
 
 MANA_SYMBOL_RE = re.compile(r"\{([^{}]+)\}")
 SPACE_RE = re.compile(r"\s+")
@@ -134,15 +135,12 @@ def normalize_mana_bundle(bundle: Mapping[str, int] | None) -> dict[str, int]:
         key = str(raw_key).upper()
         if key not in result:
             raise ValueError(f"Unsupported mana type {raw_key!r}; use W/U/B/R/G/C")
-        value = int(raw_value)
-        if value < 0:
-            raise ValueError("Mana quantities cannot be negative")
-        result[key] += value
+        result[key] += mana_count(raw_value)
     return result
 
 
 def spendable_total(pool: Mapping[str, int]) -> int:
-    return sum(int(pool.get(color, 0)) for color in ("W", "U", "B", "R", "G", "C"))
+    return sum(mana_count(pool.get(color, 0)) for color in ("W", "U", "B", "R", "G", "C"))
 
 
 def pay_mana_from_pool(
@@ -170,13 +168,9 @@ def pay_mana_from_pool(
         if result is not None:
             return result
     new_pool = normalize_mana_bundle(pool)
-    req = {"GENERIC": int(requirements.get("GENERIC", 0))}
+    req = {"GENERIC": mana_count(requirements.get("GENERIC", 0))}
     for color in ("W", "U", "B", "R", "G", "C"):
-        req[color] = int(requirements.get(color, 0))
-        if req[color] < 0:
-            raise ValueError("Mana requirements cannot be negative")
-    if req["GENERIC"] < 0:
-        raise ValueError("Mana requirements cannot be negative")
+        req[color] = mana_count(requirements.get(color, 0))
 
     if spending_policy is not None:
         return spending_policy.pay(new_pool,req,payment)

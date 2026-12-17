@@ -66,6 +66,31 @@ class PlayerSpeedRuntimeTests(unittest.TestCase):
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
     replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
+    def test_start_once_per_controller_across_duplicate_and_phased_markers(self):
+        engine = self.session(704545).engine
+        state = engine.state
+        state.active_player = "B"
+        for index, seat in enumerate("AABCD"):
+            marker = self.add(engine, "Swiftwing Assailant", seat=seat, ref=f"starter-{index}")
+            marker.phased_out = seat == "C"
+        state.players["D"].stats["speed"] = 0
+        engine.permissions.invalidate_current()
+
+        def speeds():
+            return [player_speed(state.players[s]) for s in "ABCD"]
+
+        def starts():
+            return [(e.actor, e.details["before"], e.details["after"])
+                    for e in state.events if e.code == "player.speed"]
+
+        self.assertEqual([None, None, None, 0], speeds())
+        self.assertEqual([], starts())
+        for cycle in range(2):
+            with self.subTest(cycle=cycle):
+                engine._stabilize()
+                self.assertEqual([1, 1, None, 0], speeds())
+                self.assertEqual([("B", None, 1), ("A", None, 1)], starts())
+
     def test_speed_uses_control_before_simultaneous_owner_departure(self):
         from quorune.rules.player_speed_state import controlled_start_engines_players
 

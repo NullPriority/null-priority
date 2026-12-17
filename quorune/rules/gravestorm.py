@@ -69,7 +69,7 @@ def gravestorm_node_capabilities(*, effects, target_schema, mechanic_ids=(), cos
 
 
 def decode_resolving_gravestorm(effect, *, actor, trigger_ref):
-    from ..event_spell_copy_model import EventSpellCopySource
+    from ..rules.event_spell_copy_source import EventSpellCopySource
     marker = effect.get(GRAVESTORM_FIELD) if isinstance(effect, Mapping) else None
     if (not isinstance(effect, Mapping) or set(effect) != set(gravestorm_instruction())
             or effect.get('op') != 'choose_objects' or effect.get('player') != actor

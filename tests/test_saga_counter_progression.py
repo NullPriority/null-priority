@@ -1827,6 +1827,69 @@ class SagaCounterProgressionTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual("battlefield", saga.zone)
 
+    def test_completed_saga_and_legend_choice_share_one_departure(self):
+        from quorune.saga_progression import saga_final_chapter_snapshot
+        from quorune.state_based_legend_choices import current_legend_choices
+
+        # Start at the state check. The session fixture supplies actual chapter
+        # programs, and the overrides stage a same-name legendary conflict.
+        for lore, keep in ((2, 1), (3, 0), (3, 1)):
+            with self.subTest(lore=lore, keep=keep):
+                session = self.session(714451)
+                engine = session.engine
+                saga = self.card(engine, "A", "Urza's Saga")
+                engine.move_card(saga.object_id, "battlefield", controller="A",
+                                 log=False, semantic_events=False)
+                engine.state.pending_trigger_batches.clear()
+                engine.state.stack.clear()
+                saga.counters["lore"] = lore
+                saga.annotations["copy_overrides"] = {"type_line": "Legendary Enchantment Land — Urza’s Saga"}
+                other = self.add_permanent(engine, seat="A", name="Island", ref="legend-twin")
+                other.annotations["copy_overrides"] = {"name": saga.printed_name, "type_line": "Legendary Land"}
+                engine.permissions.invalidate_current()
+                engine.state.pending_decision = engine.state.priority_player = None
+                engine.state.priority_passes = []
+                self.assertEqual(lore == 3, saga_final_chapter_snapshot(engine, saga).requires_sacrifice)
+                engine.pump()
+                self.assertEqual("state.legend", engine.state.pending_decision.kind)
+                session.initial_checkpoint = checkpoint_envelope(engine.state)
+                session.commands.clear()
+                session.decisions.clear()
+                action = {"action_id": "choose", "card": (saga, other)[keep].ref}
+                before = authoritative_state_hash(session.state)
+                incarnation = saga.logical_object_id
+                self.assertFalse(session.act("pilot:B", action).ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                with patch.object(engine, "_dispatch_semantic_event",
+                                  wraps=engine._dispatch_semantic_event) as dispatch:
+                    result = session.act("pilot:A", action)
+                self.assertIsNone(current_legend_choices())
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual([(saga.ref, incarnation)] if lore == 3 else [], [
+                    (call.args[1]["card"], call.args[1]["card_object_identity"])
+                    for call in dispatch.call_args_list if call.args[0] == "permanent.sacrificed"
+                ])
+                self.assertEqual(1, session.state.players["A"].zones["graveyard"].count(
+                    (saga, other)[1 - keep].object_id
+                ))
+                self.assertEqual([[(saga, other)[1 - keep].ref]], [
+                    e.details["put_in_graveyard"] for e in session.state.events
+                    if e.code == "state.creatures_died"
+                ])
+                self.assertEqual(["graveyard" if lore == 3 or keep else "battlefield",
+                                  "battlefield" if keep else "graveyard"],
+                                 [session.state.cards[c.object_id].zone for c in (saga, other)])
+                self.assertEqual([[saga.ref]] if lore == 3 else [],
+                                 [e.details["objects"] for e in session.state.events
+                                  if e.code == "state.saga_sacrificed"])
+                expected = authoritative_state_hash(session.state)
+                with tempfile.TemporaryDirectory() as temp:
+                    target = Path(temp) / "saga-legend"
+                    session.save(target)
+                    replay = replay_record(target, self.db, verify=True)
+                self.assertTrue(replay["ok"], replay)
+                self.assertEqual(expected, replay["final_state_hash"])
+
     def test_final_chapter_completion_replays_exactly(self):
         session = self.session(7144008)
         engine = session.engine

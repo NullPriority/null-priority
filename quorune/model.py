@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Literal, Mapping
 from .card_printing import CardPrinting
+from .commander_pairing_model import CommanderPairingKind, pairing_fields
 from .composition_storage import PermanentCompositionStorage
 from .dungeon_progress import DungeonJourney
 from .creature_subtypes import canonical_creature_subtype
@@ -129,7 +130,7 @@ from .cast_event_type_model import (
 from .cast_source_placement_model import (
     cast_placement_state_fields, cast_source_placement_version, read_target_announcement_timing_version,
 )
-from .phasing_model import PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION, PhasingRecord, phasing_lifecycle_version
+from .phasing_model import PREPARED_PHASE_IN_VERSION, PhasingRecord, phasing_lifecycle_version
 from .printed_mana_cost_model import (
     CURRENT_PRINTED_MANA_COST_VERSION,
     printed_mana_cost_format_fields,
@@ -616,6 +617,7 @@ class PlayerState:
     stats: dict[str, Any] = field(default_factory=dict)
     yield_policy: YieldPolicy = field(default_factory=YieldPolicy)
     dungeon_journey: DungeonJourney | None = None
+    commander_pairing: CommanderPairingKind | None = None
 
     def __post_init__(self) -> None:
         if self.dungeon_journey is not None and not isinstance(self.dungeon_journey, DungeonJourney):
@@ -666,19 +668,13 @@ class PlayerState:
         if payload is None:
             payload = asdict(self)
             payload["yield_policy"] = self.yield_policy.to_dict()
-        if not self.counters:
-            # Preserve historical Game Record v3 checkpoint payloads until a
-            # represented non-legacy player counter actually exists.
-            payload.pop(PLAYER_COUNTERS_FIELD)
-        if not self.last_upkeep_timestamp:
-            # Preserve historical records until an upkeep boundary with a
-            # nonzero timestamp has been observed.
-            payload.pop("last_upkeep_timestamp")
-        if not self.attachments:
-            payload.pop("attachments")
-        if self.dungeon_journey is None:
-            payload.pop("dungeon_journey")
-        else:
+        # Preserve historical v3 checkpoints by omitting empty optional fields.
+        for key in (PLAYER_COUNTERS_FIELD, "last_upkeep_timestamp", "attachments"):
+            if not getattr(self, key):
+                payload.pop(key)
+        payload.pop("commander_pairing")
+        payload.update(pairing_fields(self.commander_pairing))
+        if payload.pop("dungeon_journey") is not None:
             payload["dungeon_journey"] = self.dungeon_journey.to_dict()
         return payload
 
@@ -687,6 +683,8 @@ class PlayerState:
         payload = dict(data)
         payload["mana_pool"] = normalize_mana_bundle(payload.get("mana_pool"))
         payload["yield_policy"] = YieldPolicy.from_dict(payload.get("yield_policy"))
+        if "commander_pairing" in payload:
+            payload["commander_pairing"] = CommanderPairingKind(payload["commander_pairing"])
         if "dungeon_journey" in payload:
             payload["dungeon_journey"] = DungeonJourney.from_dict(payload["dungeon_journey"])
         return cls(**payload)
@@ -1327,7 +1325,7 @@ class GameState:
     ward_mana_offer_version: int | None = 1
     cast_event_type_snapshot_version: int | None = CURRENT_CAST_EVENT_TYPE_SNAPSHOT_VERSION
     card_play_event_fact_version: int | None = CURRENT_CARD_PLAY_EVENT_FACT_VERSION
-    phasing_lifecycle_version: int | None = PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION
+    phasing_lifecycle_version: int | None = PREPARED_PHASE_IN_VERSION
     printed_mana_cost_version: int | None = CURRENT_PRINTED_MANA_COST_VERSION
     explore_action_version: int | None = 1
     evolve_entrant_lki_version: int | None = EVOLVE_ENTRANT_LKI_VERSION
@@ -1354,14 +1352,14 @@ class GameState:
     permanent_event_state_version: int | None = ZONE_EVENT_NUMERICS_VERSION
     battle_cry_resolution_version: int | None = 1
     ninjutsu_band_retention_version: int | None = 1
-    attacking_entry_publication_version: int | None = 1
+    attacking_entry_publication_version: int | None = 2
     ward_discard_order_version: int | None = 1
     block_characteristics_version: int | None = 1
     unblocked_attacker_event_version: int | None = CURRENT_UNBLOCKED_ATTACKER_EVENT_VERSION
     legend_rule_choice_version: int | None = 1
     effect_destruction_replacement_version: int | None = 1
     land_entry_affordability_version: int | None = 1
-    battlefield_entry_player_version: int | None = 1
+    battlefield_entry_player_version: int | None = 2
     priority_concession_stabilization_version: int | None = 1
     priority_concession_resume_from: str | None = None
     elimination_event_publication_version: int | None = 1

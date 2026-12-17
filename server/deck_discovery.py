@@ -6,6 +6,7 @@ from typing import Any, Literal, TypedDict
 
 from quorune import DeckDefinition
 from quorune.card_printing import CardPrinting
+from quorune.commander_pairing_model import pairing_fields
 from quorune.deck import DeckEntry
 
 from .review_brackets import saved_game_changers
@@ -294,6 +295,7 @@ def public_deck_definition(row: sqlite3.Row) -> DeckDefinition:
     ]
     format_name = original.metadata.get("format")
     return DeckDefinition(original.name, entries, list(original.commanders),
+                          commander_pairing=original.commander_pairing,
                           metadata={"format": format_name} if isinstance(format_name, str) else {})
 
 
@@ -304,6 +306,7 @@ def public_deck_details(row: sqlite3.Row) -> dict[str, Any]:
         "id": row["deck_id"],
         "name": deck.name,
         "commanders": deck.commanders,
+        **pairing_fields(deck.commander_pairing),
         **deck.metadata,
         "saved_at": row["created_at"],
         **({"publication": publication} if publication is not None else {}),
@@ -331,6 +334,7 @@ def export_public_deck(connection: sqlite3.Connection, deck_id: str) -> bytes | 
             "name": deck.name,
             "commanders": deck.commanders,
             "entries": [entry.to_dict() for entry in deck.entries],
+            **pairing_fields(deck.commander_pairing),
             **({"metadata": deck.metadata} if deck.metadata else {}),
         },
     }

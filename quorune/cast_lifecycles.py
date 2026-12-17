@@ -1188,29 +1188,20 @@ def _complete_sneak_resolution(
         raise FixedCastLifecycleError(
             "Sneak resolution requires its paid attack recipient"
         )
-    from .combat_relationship_state import (
-        AttackDeclarationAssignment,
-        commit_attack_declaration,
-    )
+    from .combat_relationship_state import AttackDeclarationAssignment
+    from .rules.attacking_card_entry import AttackingEntryRecipient, commit_attacking_entry
 
-    commit_attack_declaration(
-        host.state.combat,
-        host.state.cards,
-        controller=item.controller,
-        assignments=(
-            AttackDeclarationAssignment(
-                attacker_object_id=card.object_id,
-                target=str(target.get("target") or ""),
-                target_kind=str(target.get("kind") or ""),
-                defending_player=str(target.get("defending_player") or ""),
-                target_logical_object_id=(
-                    str(target["logical_object_id"])
-                    if target.get("logical_object_id") is not None
-                    else None
-                ),
-            ),
-        ),
+    # Validate the paid assignment, but refresh the defender at entry. An
+    # earlier incarnation no longer qualifies and unrelated bands must survive.
+    paid = AttackDeclarationAssignment(
+        attacker_object_id=card.object_id,
+        target=target.get("target"),
+        target_kind=target.get("kind"),
+        defending_player=target.get("defending_player"),
+        target_logical_object_id=target.get("logical_object_id"),
     )
+    if card.controller == item.controller:
+        commit_attacking_entry(host, card, AttackingEntryRecipient(paid.target, paid.target_logical_object_id))
 
 
 def _complete_blitz_resolution(

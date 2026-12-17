@@ -24,3 +24,10 @@ def commander_cast_count(state, controller: str, oracle_id: str) -> int:
     if type(oracle_id) is not str or not oracle_id:
         raise ValueError("Commander cast count requires a named commander")
     return _commander_cast_ledger(state, controller).get(oracle_id, 0)
+
+
+def command_zone_tax(state, controller: str, card) -> int:
+    """Only this actor's prior command-zone casts of this designated card count."""
+    if card.zone != "command" or not card.is_commander:
+        return 0
+    return 2 * commander_cast_count(state, controller, card.oracle_id)

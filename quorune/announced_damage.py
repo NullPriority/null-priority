@@ -189,6 +189,11 @@ def variable_damage_allocation(schema: Mapping[str, Any] | None) -> VariableDama
 def damage_allocation_spec(schema: Mapping[str, Any] | None) -> DamageAllocationSpec | VariableDamageAllocationSpec | None:
     if not schema or DAMAGE_ALLOCATION_FIELD not in schema:
         return None
+    spec, _ = _allocation_group(schema)
+    return spec
+
+
+def _allocation_group(schema):
     from .targets import target_plan
 
     spec = variable_damage_allocation(schema) or DamageAllocationSpec.from_dict(schema[DAMAGE_ALLOCATION_FIELD])
@@ -196,7 +201,22 @@ def damage_allocation_spec(schema: Mapping[str, Any] | None) -> DamageAllocation
     if (len(groups) != 1 or not groups[0].distinct or groups[0].allow_reuse
             or isinstance(spec, DamageAllocationSpec) and groups[0].max_targets > spec.total or schema.get("modes")):
         raise ValueError("Damage allocation requires one bounded group of distinct targets")
-    return spec
+    return spec, groups[0]
+
+
+def validate_copy_allocation(schema: Mapping[str, Any] | None, targets: Sequence[str],
+                             context: Mapping[str, Any]) -> None:
+    """Validate sealed target slots on both live and departed spell copies."""
+    if not schema or DAMAGE_ALLOCATION_FIELD not in schema:
+        if ANNOUNCED_DAMAGE_CONTEXT in context:
+            raise ValueError("Copied damage requires a target schema with a bound allocation")
+        return
+    spec, group = _allocation_group(schema)
+    if not isinstance(spec, DamageAllocationSpec):
+        raise ValueError("Copied damage requires a cast-bound allocation")
+    if not group.min_targets <= len(targets) <= group.max_targets or len(set(targets)) != len(targets):
+        raise ValueError("Copied damage requires a legal number of distinct targets")
+    spec.read_announcement(context.get(ANNOUNCED_DAMAGE_CONTEXT), count=len(targets))
 
 
 def _with_allocation_bound(schema, limit: int, spec: DamageAllocationSpec | None = None) -> dict[str, Any]:

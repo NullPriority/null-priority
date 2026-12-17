@@ -92,7 +92,7 @@ from .day_night import synchronize_day_night
 from .permanent_transform import trusted_daybound_entry_face
 from .zone_transition_model import (
     library_insertion_index, replacement_library_position,
-    batch_putting_players, capture_simultaneous_departures, entry_putting_player,
+    batch_putting_players, capture_simultaneous_departures, entry_controller, entry_putting_player,
     filter_prohibited_zone_transitions, zone_transition_is_prohibited, validate_simultaneous_controllers,
     prepare_entry_replacement_for_move, prepare_move_entry_characteristics, prepare_move_entry_life_payment,
     EXILE_ZONE,
@@ -415,6 +415,7 @@ class ZoneTransitionOwner:
         validate_hidden_search_result_journal(card, destination, reveal_to=reveal_to, controller=controller,
                                               putting_player=putting_player, hidden_search_result_viewer=hidden_search_result_viewer)
         putting_player = entry_putting_player(self.host, card, destination, putting_player)
+        controller = entry_controller(self.state, controller, putting_player)
         if discard_effect_origin is not None:
             normalized_transition_kind_map(
                 [(object_id, destination)], {object_id: transition_kind},
@@ -1004,7 +1005,7 @@ class ZoneTransitionOwner:
             if departure.origin == 'battlefield' and plan.destination != 'battlefield':
                 end_pairs_containing(self.host, (card.object_id,), reason='paired object left the battlefield')
             reconcile_soulbond_pairs(self.host)
-        trigger_batch = resolved_library_exile_trigger_batch(self.host, ((card, departure),), deferred=defer_control_sync)
+        trigger_batch = self._committed_trigger_batch(((card, departure),), deferred=defer_control_sync)
         if semantic_events:
             from .rules.linked_death_token_copy import death_copy_dispatch_facts
 
@@ -1051,6 +1052,12 @@ class ZoneTransitionOwner:
             publish_zone_life_records(self.host, zone_life_records)
             from .conditional_exile_return import return_from_departure_snapshots
             return_from_departure_snapshots(self.host, ((card, departure),))
+
+    def _committed_trigger_batch(self, snapshots, *, deferred=False):
+        batch = resolved_library_exile_trigger_batch(self.host, snapshots, deferred=deferred)
+        if batch is not None and any(card.zone == "battlefield" or old.origin == "battlefield" for card, old in snapshots):
+            synchronize_day_night(self.host, reason="battlefield membership changed", trigger_batch=batch)
+        return batch
 
     def _reorder_library_card(
         self,
@@ -1205,6 +1212,10 @@ class ZoneTransitionOwner:
         faces=dict(entry_faces or {})
         if type(publish_events) is not bool or set(faces)-{oid for oid,_ in changes}:raise GameRuleError('Simultaneous entry options changed')
         validate_simultaneous_controllers(changes, controllers, aura_targets, self.host.active_seats)
+        for oid, actor in entry_players.items():
+            resolved = entry_controller(self.state, controllers.get(oid), actor)
+            if resolved is not None:
+                controllers[oid] = resolved
         from . import land_entry_coordination
         land_entry_coordination.validate_batched_entry_life_requests(changes, prepared_replacements, entry_pay_life)
         if not changes and (effect_entry_counters or prepared_replacements or replacement_selections):
@@ -1331,16 +1342,10 @@ class ZoneTransitionOwner:
         )
         for occurrence in occurrences:
             record_zone_change_history(self.host, occurrence)
-        trigger_batch = resolved_library_exile_trigger_batch(self.host, snapshots)
+        trigger_batch = self._committed_trigger_batch(snapshots)
         dispatch_counter_event_trees(self.host, tuple(prepared.values()), reason=reason, trigger_batch=trigger_batch, results=counter_results)
         if publish_events:
             dispatch_committed_batch_zone_events(self.host, snapshots, occurrences, trigger_batch=trigger_batch)
-        if any(card.zone == "battlefield" for card, _departure in snapshots):
-            synchronize_day_night(
-                self.host,
-                reason="simultaneous bound permanents entered the battlefield",
-                trigger_batch=trigger_batch,
-            )
         from .rules.state_triggers import observe_public_state_triggers
         observe_public_state_triggers(self.host,trigger_batch=trigger_batch)
         enqueue_trigger_batch(self.host, trigger_batch)

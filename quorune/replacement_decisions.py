@@ -536,11 +536,16 @@ def _replacement_selection(
     if selected not in selected_choice.legal_selections:
         raise error_type("Selected replacement is not currently available for this event")
     allocation = response.get("prevention_allocation")
-    objects=response.get('replacement_objects')
-    if objects is not None and (not isinstance(objects,list) or any(type(v) is not str or not v for v in objects)
-            or len(set(objects))!=len(objects)):
-        raise error_type('Replacement object selections must be distinct references')
-    if objects and allocation is not None:raise error_type('One replacement cannot select objects and allocate prevention')
+    objects = None
+    if "replacement_objects" in response:
+        from .replacement.operations import entry_object_references
+
+        try:
+            objects = entry_object_references(response["replacement_objects"], wire=True)
+        except ReplacementEffectError as exc:
+            raise error_type(str(exc)) from exc
+        if allocation is not None or selected.startswith("decline:"):
+            raise error_type("An object choice cannot accompany a decline or prevention allocation")
     allocation_choice = next(
         (
             value

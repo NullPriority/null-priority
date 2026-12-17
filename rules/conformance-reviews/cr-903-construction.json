@@ -1,0 +1,242 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 903.5 — Commander deck construction",
+  "cases": [
+    {
+      "rule_id": "903.5",
+      "rule_text_sha256": "b686f5322de60f11ef930f484da879816c95e0405a43c79a247112ffcaacac96",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_commander_construction_category"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The construction category indexes six obligations. The category trace supplies no behavioral evidence for any of them."
+      ]
+    },
+    {
+      "rule_id": "903.5a",
+      "rule_text_sha256": "73e1e9bf2a22c326422639d81f1e3551ca9c05514dac13020f90807b62dc4b3e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.deck.DeckLoader.validate_commander_deck",
+        "quorune.deck.CommanderDeckInventory.resolve",
+        "quorune.deck.CommanderDeckInventory.commanders",
+        "quorune.deck._extract_moxfield_board"
+      ],
+      "executable_test_ids": [
+        "tests.test_deck_loader.DeckLoaderTests.test_commander_size_counts_each_physical_designation_once",
+        "tests.test_deck_loader.DeckLoaderTests.test_review_and_setup_agree_on_physical_commander_designations",
+        "tests.test_deck_loader.DeckLoaderTests.test_commander_import_counts_distinct_rows_and_rejects_invalid_quantities"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "The default validation path counts each physical card once across both playable boards. Single and paired designations, split rows, 99/100/101 totals and invalid quantities are checked."
+      ]
+    },
+    {
+      "rule_id": "903.5b",
+      "rule_text_sha256": "d8ded19d72b390fc2aa19a57a308ddb5c02c2a9921a9c89e22f1eabde11c8710",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.deck.DeckLoader.validate_commander_deck",
+        "quorune.deck.CommanderDeckInventory.resolve",
+        "quorune.deck.CommanderDeckConstraints.copy_issue",
+        "quorune.card_printing.validate_printing_aliases",
+        "quorune.card_printing.reviewed_printing_aliases",
+        "quorune.carddb.CardDatabase.lookup"
+      ],
+      "executable_test_ids": [
+        "tests.test_deck_loader.DeckLoaderTests.test_only_basic_lands_get_the_default_singleton_exemption",
+        "tests.test_deck_loader.DeckLoaderTests.test_printed_copy_limits_apply_to_resolved_names_and_preserve_other_checks",
+        "tests.test_deck_loader.DeckLoaderTests.test_printed_copy_limit_compiler_omission_restores_singleton_conflict",
+        "tests.test_deck_loader.DeckLoaderTests.test_recommended_additions_and_submitted_lists_agree_on_deck_constraints",
+        "tests.test_server_app.ServerApplicationTests.test_deck_upload_accepts_printed_copy_limits_and_rejects_the_next_copy",
+        "tests.test_deck_loader.CardAliasResolutionTests.test_printing_aliases_share_one_physical_identity_in_all_deck_paths",
+        "tests.test_deck_loader.CardAliasResolutionTests.test_printing_review_pin_rejects_remapped_and_malformed_records",
+        "tests.test_deck_loader.CardAliasResolutionTests.test_english_printing_evidence_rejects_cosmetic_names_and_collisions"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "The singleton rule counts the same physical identity across both playable boards and both printed names. Basic-land and explicit printed-limit exceptions remain independently checked."
+      ]
+    },
+    {
+      "rule_id": "903.5c",
+      "rule_text_sha256": "0d2d8d8533c4b739584ab96a015ff80111c6de37bdea53b67c368fdb44f9a96c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.deck.DeckLoader.validate_commander_deck",
+        "quorune.deck.CommanderDeckConstraints.from_commanders",
+        "quorune.deck.CommanderDeckConstraints.permits_identity"
+      ],
+      "executable_test_ids": [
+        "tests.test_deck_loader.DeckLoaderTests.test_commander_identity_combines_leaders_and_checks_colorless_and_multicolor",
+        "tests.test_deck_loader.DeckLoaderTests.test_review_and_setup_agree_on_physical_commander_designations",
+        "tests.test_deck_loader.DeckLoaderTests.test_printed_copy_limits_apply_to_resolved_names_and_preserve_other_checks",
+        "tests.test_deck_loader.DeckLoaderTests.test_recommended_additions_and_submitted_lists_agree_on_deck_constraints"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Checks subset membership for supplied identities, including colorless, multicolor and paired unions. Determining those identities and choosing colors under CR 903.4 are separate prerequisites."
+      ]
+    },
+    {
+      "rule_id": "903.5d",
+      "rule_text_sha256": "e9f20fe1c5cd92c9ba8874a74835ac0883959166ff474787f03812929fadfd22",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.deck.DeckLoader.validate_commander_deck",
+        "quorune.deck.CommanderDeckConstraints.required_colors",
+        "quorune.deck.CommanderDeckConstraints.permits_identity"
+      ],
+      "executable_test_ids": [
+        "tests.test_deck_loader.DeckLoaderTests.test_commander_basic_land_types_restrict_mana_even_with_incomplete_identity",
+        "tests.test_deck_loader.DeckLoaderTests.test_review_and_setup_agree_on_physical_commander_designations",
+        "tests.test_server_app.ServerApplicationTests.test_land_identity_rejection_preserves_private_room_submission"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "For records with production data, the front land subtypes and other produced colors constrain inclusion independently of printed identity. Checks all five subtypes, dual lands, missing identity, extra production and unrelated lands. Missing production data cannot establish arbitrary additional mana abilities."
+      ]
+    },
+    {
+      "rule_id": "903.5e",
+      "rule_text_sha256": "2906196764d31d04a0bdcfb4486112ab973975d9dee522ab18563134cd5fab33",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.designated_construction.DesignatedConstructionSpec",
+        "quorune.compiler.designated_construction.designated_construction_node",
+        "quorune.compiler.designated_construction.compiled_designated_construction",
+        "quorune.semantic_runtime.deck_copy_limits.DesignatedConstructionHandler",
+        "quorune.deck.CommanderDeckConstraints.invalid_inclusions",
+        "quorune.deck.CommanderDeckConstraints.permits_size",
+        "quorune.deck.DeckLoader.validate_commander_deck",
+        "quorune.deck.CommanderDeckInventory.commanders",
+        "quorune.deck.CommanderDeckConstraints.from_commanders"
+      ],
+      "executable_test_ids": [
+        "tests.test_deck_loader.DesignatedConstructionTests.test_designated_permission_withdrawal_and_malformed_declarations",
+        "tests.test_deck_loader.DesignatedConstructionTests.test_designated_size_permission_replays_without_identity_changes",
+        "tests.test_deck_loader.DesignatedConstructionTests.test_designation_controls_only_the_stated_permission",
+        "tests.test_deck_loader.DesignatedConstructionTests.test_physical_deck_and_review_progress_agree",
+        "tests.test_deck_loader.DesignatedConstructionTests.test_shared_extra_color_is_consistent_across_loader_and_recommendations"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Applies verified construction declarations only to the designated single commander. Tests cover the qualifying and excluded classes, size floor and ceiling, whole-list color consistency, designation loss, retained copies, stale declarations and post-setup replay. This does not grant gameplay support or alter the commander’s color identity."
+      ]
+    },
+    {
+      "rule_id": "903.5f",
+      "rule_text_sha256": "4bc6307071688bddcecebe0bd031ef9c0ad21ecd26ab3da636896a6e0ee5d4bd",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.deck.DeckLoader.validate_commander_deck",
+        "quorune.deck.DeckEntry.__post_init__",
+        "quorune.deck.parse_moxfield_json",
+        "quorune.deck.CommanderDeckInventory.resolve"
+      ],
+      "executable_test_ids": [
+        "tests.test_deck_loader.DeckLoaderTests.test_commander_sideboard_rejected_before_preview_and_preserved_on_import",
+        "tests.test_ante_rules.AnteRuleTests.test_commander_legality_rejects_ante_cards_in_deck_and_sideboard",
+        "tests.test_zone_general_rules.ZoneGeneralRuleTests.test_sideboard_entries_are_excluded_from_initial_game_objects"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Explicit sideboards are rejected in default and split-legality validation, including the room upload validator. Auxiliary rows survive import and remain outside the playable inventory."
+      ]
+    }
+  ]
+}

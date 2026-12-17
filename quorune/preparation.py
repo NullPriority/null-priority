@@ -148,14 +148,31 @@ def preparation_cast_permission(host,seat,copy):
     return linked is not None and linked[0].controller==seat
 
 
-def synchronize_preparation_copies(host):
-    """A phased-out permanent keeps its designation; phasing in creates a new copy."""
-    for source in tuple(host.state.cards.values()):
+def synchronize_preparation_copies(host, *, sources=None):
+    """Refresh affected links at phasing, or reconcile the full state at stabilization."""
+    from .phasing_model import PREPARED_PHASE_IN_VERSION, phasing_lifecycle_version
+
+    version = phasing_lifecycle_version(getattr(host.state, "phasing_lifecycle_version", None))
+    current = version == PREPARED_PHASE_IN_VERSION
+    if not current and sources is not None:
+        # Earlier recordings refreshed links at the following state check.
+        return
+    for source in tuple(host.state.cards.values() if sources is None else sources):
         if source.zone!='battlefield' or PREPARED_FIELD not in source.annotations:continue
         designation=prepared_designation(source)
         if source.phased_out:
-            if designation.copy_id is not None:source.annotations[PREPARED_FIELD]=replace(designation,copy_id=None).to_dict()
-        elif designation.copy_id is None:_create_prepare_spell_copy(host,source,designation)
+            if designation.copy_id is not None or designation.phase_in_without_spell:
+                source.annotations[PREPARED_FIELD] = replace(
+                    designation, copy_id=None, phase_in_without_spell=False,
+                ).to_dict()
+        elif designation.copy_id is None and not designation.phase_in_without_spell:
+            # An existing exiled copy retains its original characteristics. Only
+            # a new phase-in reads the current copiable alternative again.
+            spell = compiled_prepare_spell(host, source) if current else designation.spell
+            if spell is None:
+                source.annotations[PREPARED_FIELD] = replace(designation, phase_in_without_spell=True).to_dict()
+            else:
+                _create_prepare_spell_copy(host, source, replace(designation, spell=spell))
 
 
 def consume_prepared_cast(host,copy):

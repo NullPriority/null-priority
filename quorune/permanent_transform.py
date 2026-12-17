@@ -5,11 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass,replace
 from typing import Any, Mapping, Protocol, Sequence
 
-from .card_program_faces import program_matches_face, selected_face_id
+from .card_program_faces import program_matches_face
 from .day_night_model import (
-    DAYBOUND_TEMPLATE_ID,
+    bound_program_mode,
     DayNightBoundMode,
-    NIGHTBOUND_TEMPLATE_ID,
 )
 from .model import CardInstance, StackItem
 from .trigger_processing import enqueue_trigger_batch
@@ -18,7 +17,7 @@ from .transform_timestamp_model import (
 )
 from .defined_token_faces import defined_token_definition
 from .rules.composition_faces import (
-    PreparedCompositionTransform, allows_token_transform, allows_transform_destination,
+    PreparedCompositionTransform, allows_token_transform, physical_card_transform_faces,
 )
 from .rules.copied_flip_faces import FLIP_SOURCE_CAPABILITY, FLIP_SOURCE_OPERATION
 
@@ -86,68 +85,37 @@ class PermanentTransformResult:
     controller: str
 
 
-def _bound_program_mode(program: Any) -> DayNightBoundMode | None:
-    provenance = getattr(program, "provenance", {})
-    template = str(
-        provenance.get("template_id")
-        if isinstance(provenance, Mapping)
-        else ""
-    )
-    if template == DAYBOUND_TEMPLATE_ID:
-        return DayNightBoundMode.DAYBOUND
-    if template == NIGHTBOUND_TEMPLATE_ID:
-        return DayNightBoundMode.NIGHTBOUND
-    return None
-
-
-def current_day_night_bound_mode(
-    host: PermanentTransformHost,
-    card: CardInstance,
-) -> DayNightBoundMode | None:
-    """Return the eligible bound face of an ordinary double-faced card permanent."""
-
-    if (
-        card.zone != "battlefield"
-        or card.phased_out
-        or card.face_down
-        or getattr(card,'permanent_composition',None) is not None
-        or card.object_kind != "card"
-        or card.annotations.get("copied_from") is not None
-        or card.annotations.get("copy_overrides") is not None
-    ):
+def current_day_night_bound_mode(host, card, *, modes=None) -> DayNightBoundMode | None:
+    """Only a current ability on the appropriate physical side can turn this object."""
+    if (card.zone != "battlefield" or card.phased_out or card.face_down
+            or card.permanent_composition is not None):
         return None
-    record = host.card_record(card)
-    if (
-        record is None
-        or getattr(record, "layout", None) != "transform"
-        or len(getattr(record, "faces", ())) != 2
-    ):
+    if modes is None:
+        from .day_night import _bound_ability_presence, _bound_programs
+        modes = _bound_ability_presence(host, card, _bound_programs(host))
+    if not modes:
         return None
-    characteristics = host._effective_card_data(card)
-    # Import lazily so the shared applicability query remains the sole
-    # layer-6 parent/component boundary without creating an import cycle.
-    from .semantic_runtime.current_ability_components import (
-        program_has_current_ability_fragments,
-    )
+    definition = defined_token_definition(card)
+    if definition is not None:
+        front = definition.front.name
+    elif card.object_kind == "card" and not card.is_token:
+        record = _physical_record(host, card)
+        if record is None or record.layout not in {"transform", "modal_dfc"} or len(record.faces) != 2:
+            return None
+        front = record.faces[0]["name"]
+    else:
+        return None
+    faces = _other_face(host, card, day_night_instruction=True)
+    if faces is None:
+        return None
+    side = DayNightBoundMode.DAYBOUND if faces[0] == front else DayNightBoundMode.NIGHTBOUND
+    return side if side in modes else None
 
-    found: list[DayNightBoundMode] = []
-    for program in host.semantics.programs_for_oracle(
-        record.oracle_id,
-        active_zone="battlefield",
-    ):
-        mode = _bound_program_mode(program)
-        if (
-            mode is None
-            or not program_matches_face(record, program, card)
-            or not host.semantic_program_is_current_trusted(program)
-            or not program_has_current_ability_fragments(
-                program,
-                characteristics,
-            )
-        ):
-            continue
-        found.append(mode)
-    return found[0] if len(found) == 1 else None
+
+def _physical_record(host, card):
+    if card.annotations.get("copy_overrides") is not None:
+        return host.card_db.by_oracle_id(card.oracle_id)
+    return host.card_record(card)
 
 
 def trusted_daybound_entry_face(
@@ -180,7 +148,7 @@ def trusted_daybound_entry_face(
             record.oracle_id,
             active_zone="battlefield",
         )
-        if _bound_program_mode(program) is DayNightBoundMode.DAYBOUND
+        if bound_program_mode(program) is DayNightBoundMode.DAYBOUND
         and program_matches_face(
             record,
             program,
@@ -201,26 +169,16 @@ def _other_face(
             return None
         current = definition.current_face(card.active_face)
         return current.name, definition.other_face(current.name).name
-    record = host.card_record(card)
-    faces = tuple(getattr(record, "faces", ())) if record is not None else ()
-    layout = getattr(record, "layout", None)
-    if layout not in {"transform", "modal_dfc"} or len(faces) != 2:
+    if card.is_token or card.object_kind != "card":
         return None
-    if layout == "modal_dfc" and (
-        day_night_instruction
-        or modal_dfc_transform_version(getattr(host.state, "modal_dfc_transform_version", None)) != 1
-    ):
+    record = _physical_record(host, card)
+    if (getattr(record, "layout", None) == "modal_dfc"
+            and modal_dfc_transform_version(getattr(host.state, "modal_dfc_transform_version", None)) != 1):
         return None
-    names = tuple(str(face.get("name") or "") for face in faces)
-    if any(not name for name in names) or names[0] == names[1]:
-        raise PermanentTransformError("Transforming faces must have unique names")
-    current = selected_face_id(record, card)
-    if current not in names:
-        raise PermanentTransformError("Active transform face is not in its card record")
-    target_index = 1 if current == names[0] else 0
-    if not allows_transform_destination(host, str(faces[target_index].get("type_line") or "")):
-        return None
-    return current, names[target_index]
+    try:
+        return physical_card_transform_faces(host, card, record)
+    except ValueError as exc:
+        raise PermanentTransformError(str(exc)) from exc
 
 
 def _source_can_flip(host, card, *, incarnation):
@@ -325,15 +283,15 @@ def _prepared_transform_faces(
         defined = defined_token_definition(card)
     except ValueError as exc:
         raise PermanentTransformError(str(exc)) from exc
-    if (
-        (card.object_kind != "card" and defined is None)
-        or (card.annotations.get("copied_from") is not None and defined is None)
-        or (card.annotations.get("copy_overrides") is not None and defined is None)
-        or (
-            not day_night_instruction
-            and current_day_night_bound_mode(host, card) is not None
-        )
-    ):
+    if defined is None and card.annotations.get("copied_from") is not None and not card.annotations.get("copy_overrides"):
+        return None
+    from .day_night import _bound_ability_presence, _bound_programs
+    modes = _bound_ability_presence(host, card, _bound_programs(host))
+    if day_night_instruction:
+        mode = current_day_night_bound_mode(host, card, modes=modes)
+        if mode is None or host.state.day_night != ("night" if mode is DayNightBoundMode.DAYBOUND else "day"):
+            return None
+    elif modes:
         return None
     return _other_face(host, card, day_night_instruction=day_night_instruction)
 
@@ -353,6 +311,8 @@ def _commit_transform_faces(host,card,faces):
         card.zone_timestamp=ZoneTransitionOwner(host).next_timestamp()
     card.active_face = current_face
     card.transform_count += 1
+    from .characteristic_read_frames import invalidate_characteristic_reads
+    invalidate_characteristic_reads(host)
     return PermanentTransformResult(object_id=card.object_id,card_ref=card.ref,
         logical_object_id=card.logical_object_id,previous_face=previous_face,current_face=current_face,
         transform_count=card.transform_count,controller=card.controller)

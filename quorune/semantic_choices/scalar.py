@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-import re
 from typing import Any, Mapping
 
 from ..continuous_effect_model import ContinuousObjectIdentity
@@ -378,21 +377,7 @@ class ChooseCreatureTypeHandler:
                 "The creature-type choice has no source object"
             )
         return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose a creature type.",
-                choice=ScalarChoice(
-                    field_name="creature_type",
-                    value_type="creature_type",
-                    nonempty=True,
-                    max_length=48,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                    }
-                ),
-            ),
+            request=_canonical_creature_type_request(context.stack_ref),
             continuation_effect=_effect_with_context(effect, context),
         )
 
@@ -411,15 +396,7 @@ class ChooseCreatureTypeHandler:
             return _complete_creature_type_result(continuation, response, query)
         if "schema_version" in continuation.effect:
             return _complete_temporary_creature_type(continuation, response, query)
-        creature_type = str(
-            response.get("creature_type") or response.get("choice") or ""
-        ).strip()
-        if (
-            not creature_type
-            or len(creature_type) > 48
-            or re.fullmatch(r"[A-Za-z][A-Za-z '\-]*", creature_type) is None
-        ):
-            raise SemanticChoiceError("Choose a valid nonempty creature type")
+        creature_type = _creature_type_response(response)
         return SemanticChoiceCompletion(
             intents=(
                 SetCardDesignationIntent(
@@ -460,12 +437,18 @@ def _require_creature_type_target(query, stack_ref, player):
         raise SemanticChoiceError("The chosen-type result lost its resolving target player")
 
 
-def _canonical_creature_type_selection(continuation, response, actor, *, excluded=None):
+def _creature_type_response(response, *, excluded=None):
     fields = {"action", "action_id", "reason", "choice_schema", "label", "creature_type", "choice"}
     choices = [response[key] for key in ("creature_type", "choice") if key in response]
-    subtype = canonical_creature_subtype(choices[0]) if len(choices) == 1 else None
+    value = choices[0] if len(choices) == 1 else None
+    subtype = canonical_creature_subtype(value) if type(value) is str and len(value) <= 48 else None
     if set(response) - fields or subtype is None or subtype == excluded:
         raise SemanticChoiceError("Choose one legal creature type")
+    return subtype
+
+
+def _canonical_creature_type_selection(continuation, response, actor, *, excluded=None):
+    subtype = _creature_type_response(response, excluded=excluded)
     chosen = RecordChoiceIntent(
         actor=actor, event_code="semantic.option.chosen",
         message=f"{actor} chose {subtype.title()}.",

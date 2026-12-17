@@ -774,7 +774,8 @@ def _turn_value(
             event.actor == seat for event in host._current_turn_history("spell_cast")
         )
     if fact is CastReductionTurnFact.CONTROLLER_COMMANDER_CAST_COUNT:
-        return sum(int(value) for value in host.state.players[seat].commander_casts.values())
+        from .commander_cast_counts import controller_commander_cast_count
+        return controller_commander_cast_count(host.state, seat)
     if fact is CastReductionTurnFact.OPPONENT_LIFE_LOST_AMOUNT:
         return sum(
             int(event.amount)

@@ -27,7 +27,6 @@ class AbilityFragmentHostMixin:
     """Narrow runtime facade for trusted compiled ability fragments."""
 
     def _copyable_characteristics(self,card):
-        from .errors import GameRuleError
         from .face_down_copy import current_face_down_copy_values
         status_values=current_face_down_copy_values(self,card)
         if status_values is not None:return status_values
@@ -39,7 +38,7 @@ class AbilityFragmentHostMixin:
 
             return composition_values_for_copy(card, self._effective_card_data(card,maximum_layer=Layer.COPY))
         record=self.card_record(card)
-        base=self._compiled_base_characteristics(card,record,error_type=GameRuleError)
+        base=self._read_live_compiled_base(card)
         from .rules.room_copy_values import capture_room_copy_faces, room_copy_characteristics
         from .shared_type_doors import SHARED_TYPE_COPY_FIELD
         result = copiable_card_characteristics(card, record, base)

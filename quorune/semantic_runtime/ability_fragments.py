@@ -1516,7 +1516,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
     from .all_colors import AllColorsDefinitionHandler, AllNonbasicLandTypesDefinitionHandler, FixedCreatureSubtypeDefinitionHandler
     from .off_battlefield_creatures import OffBattlefieldSelfCreatureHandler
     from .combat_metadata import AttachedGoadFragmentHandler
-    from .deck_copy_limits import DeckCopyLimitFragmentHandler
+    from .deck_copy_limits import DeckCopyLimitFragmentHandler, DesignatedConstructionHandler
     from .rampage_fragment import RampageFragmentHandler
     from .block_as_though import source_owned_blocking_fragment_handlers
     from .commander_cast_copies import CommanderCastCopyHandler
@@ -1550,6 +1550,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
             ToughnessAssignmentFragmentHandler(),
             AttachedGoadFragmentHandler(),
             DeckCopyLimitFragmentHandler(),
+            DesignatedConstructionHandler(),
             UmbraArmorFragmentHandler(),
             DeclarationRequirementAbilityFragmentHandler(),
             AttachedUntapRestraintHandler(),

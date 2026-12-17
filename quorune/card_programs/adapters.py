@@ -8,8 +8,7 @@ from typing import Any, Iterable, Literal, Mapping
 from ..carddb import CardDatabase, CardRecord
 from ..compiler.ir_model import OracleResidual
 from ..compiler.program_generation import (
-    _generated_programs_from_ir,
-    rulings_source_hash,
+    _generated_programs_and_rulings_from_ir,
     runtime_handler_footprint,
 )
 from ..compiler.activated_ability_catalog import (
@@ -372,23 +371,20 @@ def _compile_card_program_from_ir(
         record,
         compiled_face_ids=tuple(face.face_id for face in faces),
     )
-    programs = {
-        program.key: program
-        for program in _generated_programs_from_ir(
-            db,
-            record,
-            ir,
-            trust_level=trust_level,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-            has_rules_derived_trust_carrier=bool(
-                card_form_compilation.nodes
-            ),
-        )
-    }
+    generated, ruling_hash = _generated_programs_and_rulings_from_ir(
+        db,
+        record,
+        ir,
+        trust_level=trust_level,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        has_rules_derived_trust_carrier=bool(
+            card_form_compilation.nodes
+        ),
+    )
+    programs = {program.key: program for program in generated}
     reviewed_keys: list[str] = []
     superseded_reviewed_keys: list[str] = []
-    ruling_hash = rulings_source_hash(db, record)
     card_form_programs = _card_form_rule_programs(
         record,
         nodes=card_form_compilation.nodes,

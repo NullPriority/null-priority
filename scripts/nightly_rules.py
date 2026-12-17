@@ -294,7 +294,32 @@ def pinned_source(manifest, cache):
     return payload, origin
 
 
+def verify_creature_vocabulary(text, catalog):
+    """Project CR 205.3m from the independent raw pin, never from option lists."""
+    lines = [line for line in text.splitlines() if line.startswith("205.3m ")]
+    if len(lines) != 1:
+        raise ValueError("expected exactly one CR 205.3m declaration")
+    fields = lines[0].split(": ")
+    if len(fields) != 3 or ". " not in fields[1] or not fields[2].endswith("."):
+        raise ValueError("review changed CR 205.3m list grammar")
+    compound = fields[1].split(". ", 1)[0]
+    parts = fields[2][:-1].split(", and ")
+    if len(parts) != 2 or compound != "Time Lord":
+        raise ValueError("review changed CR 205.3m compound or final type")
+    singles = [*parts[0].split(", "), parts[1]]
+    if any(not name or "," in name or any(ch.isspace() for ch in name) for name in singles):
+        raise ValueError("malformed CR 205.3m single-word type")
+    names = [name.casefold().replace("’", "'") for name in [compound, *singles]]
+    if len(names) != len(set(names)):
+        raise ValueError("duplicate normalized type in CR 205.3m")
+    expected = set(names)
+    if expected != catalog:
+        raise ValueError(f"CR 205.3m missing {sorted(expected - catalog)}, extra {sorted(catalog - expected)}")
+    return len(expected)
+
+
 def analyze(report):
+    from quorune.creature_subtypes import CREATURE_SUBTYPES
     from quorune.rules_corpus import verify_rules_corpus, parse_comprehensive_rules, RulesCorpusError
     from scripts.update_capability_evidence import build_index, discover_tests
     from quorune.rules.evidence_storage import read_evidence_document
@@ -313,10 +338,12 @@ def analyze(report):
     report["raw_verified"] = False
     try:
         payload, report["raw_origin"] = pinned_source(manifest, ROOT / "local/rules")
-        parsed = parse_comprehensive_rules(payload.decode("utf-8-sig"), source_sha256=source)
+        text = payload.decode("utf-8-sig")
+        parsed = parse_comprehensive_rules(text, source_sha256=source)
         if parsed["rules"] != index["rules"]:
             raise ValueError("parsed source differs from index")
         report["raw_verified"] = True
+        report["creature_type_count"] = verify_creature_vocabulary(text, CREATURE_SUBTYPES)
     except (RulesCorpusError, OSError, ValueError) as exc:
         errors.append(f"raw verification failed {exc}")
     print("Checking pinned inventory and reviews", flush=True)

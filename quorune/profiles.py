@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
+from .commander_pairing_model import pairing_fields
 from .deck import DeckDefinition, extract_moxfield_id, is_moxfield_source
 
 BUILTIN_PROFILE_DIRECTORY = Path(__file__).resolve().parent / "deck_profiles"
@@ -24,6 +25,7 @@ def deck_list_payload(deck: DeckDefinition) -> dict[str, Any]:
     payload = {"commanders": sorted(deck.commanders), "cards": sorted(
         (entry.name, int(entry.quantity), entry.board) for entry in deck.entries
         if entry.board in {"mainboard", "commander"})}
+    payload.update(pairing_fields(deck.commander_pairing))
     companions = sorted((entry.name, int(entry.quantity)) for entry in deck.entries if entry.board == "companion")
     if companions:
         payload["companions"] = companions

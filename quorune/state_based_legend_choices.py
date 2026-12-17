@@ -91,8 +91,8 @@ def coordinate_state_based_legend_choices(
     kept = set(pending.kept)
     moving = tuple(candidate.object_id for group in pending.groups for candidate in group.candidates
                    if candidate.object_id not in kept)
-    if set(moving).intersection(value.object_id for value in batch.saga_sacrifices):
-        raise GameRuleError('Combined final-Saga and legend-rule departures remain unrepresented')
+    # Keep both causes when a completed Saga loses a legend choice. Execution
+    # deduplicates physical moves and carries the sacrifice through replacements.
     direct = tuple(dict.fromkeys((*batch.put_in_graveyard, *moving)))
     return replace(batch, put_in_graveyard=direct,
                    destroy=tuple(object_id for object_id in batch.destroy if object_id not in direct),

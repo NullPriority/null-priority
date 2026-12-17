@@ -25,6 +25,33 @@ PARTNER = "Hanweir Garrison"
 RESULT = "Hanweir, the Writhing Township"
 
 
+class MeldDeclarationTests(unittest.TestCase):
+    def test_all_printed_pairs_match_the_independent_rule_index(self):
+        import hashlib
+        from quorune.meld_model import _MELD_PAIRS
+
+        index = json.loads((ROOT / "rules/rule-index.json").read_text(encoding="utf8"))
+        self.assertEqual("524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+                         index["source_sha256"])
+        records = [r for r in index["rules"] if r["parent_rule_id"] == "713.2"]
+        self.assertEqual(["713.2" + s for s in "abcdefg"], [r["rule_id"] for r in records])
+        for record, ((left, right), result) in zip(records, _MELD_PAIRS, strict=True):
+            with self.subTest(rule=record["rule_id"]):
+                # Compare the complete declaration, including names containing "and".
+                body = f"{left} and {right} meld to form {result}."
+                self.assertEqual(record["text_sha256"], hashlib.sha256(body.encode()).hexdigest())
+                for first, second in ((left, right), (right, left)):
+                    pair = MeldPairSpec.from_names(first, second, result)
+                    self.assertEqual(MeldPairSpec(first, second, result), pair)
+                    self.assertEqual(pair, MeldPairSpec.from_dict(pair.to_dict()))
+                    self.assertIsNone(MeldPairSpec.from_names(first, first, result))
+                    for fronts, other in _MELD_PAIRS:
+                        if other != result:
+                            self.assertIsNone(MeldPairSpec.from_names(first, second, other))
+                            for unrelated in fronts:
+                                self.assertIsNone(MeldPairSpec.from_names(first, unrelated, result))
+
+
 class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -86,8 +113,8 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual("exact", compile_oracle_card(linked, capability_registry=self.registry,
                                                          capability_profile="commander_review").status)
 
-    def test_real_pair_enters_as_one_combined_permanent_and_physical_cards_depart(self):
-        game = self.session(71205002)
+    def _resolved_pair(self, seed):
+        game = self.session(seed)
         source = self.add(game.engine, SOURCE)
         partner = self.add(game.engine, PARTNER)
         murder = self.add(game.engine, "Murder", seat="B", zone="hand")
@@ -100,6 +127,63 @@ class MeldPairTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("battlefield", game.state.cards[partner.object_id].zone)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
+        return game, source, partner, murder, original
+
+    def test_temporary_set_copies_combined_face_without_meld_identity(self):
+        from quorune.rules.temporary_self_copy import TemporaryPermanentCopySet
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game, source, _, _, _ = self._resolved_pair(7070802)
+        engine = game.engine
+        combined = game.state.cards[source.object_id]
+        body = self.add(engine, "Isamaru, Hound of Konda", seat="B", ref="recipient")
+        scope = TemporaryPermanentCopySet.ALL_OTHER_CREATURES_NONLEGENDARY
+        effect = {**scope.to_effect(), "target": combined.ref}
+        engine.apply_effect(effect, actor="A")
+        values = body.annotations["copy_overrides"]
+        self.assertEqual((RESULT, "7", "4"), (values["name"], values["power"], values["toughness"]))
+        self.assertNotIn("Legendary", values["type_line"])
+        self.assertIsNone(body.permanent_composition)
+        self.assertIsNotNone(combined.permanent_composition)
+        owner = ZoneTransitionOwner(engine)
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(owner.turn_face_down(combined))
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertTrue(owner.turn_face_down(body))
+        self.assertTrue(body.face_down)
+
+    def test_meld_copy_keeps_only_combined_values_after_original_departure(self):
+        game, source, partner, murder, _ = self._resolved_pair(7078059)
+        combined = game.state.cards[source.object_id]
+        self.assertIsNotNone(combined.permanent_composition)
+        # A different controller isolates copying from the legend rule.
+        ref, = game.engine.create_token("B", name="", copy_of=combined.ref)
+        result_id = self.db.lookup(RESULT, fuzzy=False).oracle_id
+
+        def check_copy(session):
+            token, = (c for c in session.state.cards.values() if c.ref == ref)
+            self.assertIsNone(token.permanent_composition)
+            self.assertEqual("battlefield", token.zone)
+            data = session.engine._effective_card_data(token)
+            self.assertEqual((RESULT, "7", "4", 0),
+                             (data["name"], data["power"], data["toughness"], data["mana_value"]))
+            self.assertEqual([], data["activated_abilities"])
+            programs = copiable_source_trigger_programs(session.engine, data, "battlefield")
+            self.assertEqual([result_id], [p.oracle_id for p in programs if p.event == "creature.attacks"])
+
+        check_copy(game)
+        self.checkpoint(game)
+        self.cast_for(game, "B", murder, [combined.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        result = game.act("pilot:A", {"action_id": "choose", "cards": [partner.ref, source.ref]})
+        self.assertTrue(result.ok, result.summary)
+        for card in (source, partner):
+            self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+        check_copy(game)
+        check_copy(self.replay(game, load=True))
+
+    def test_real_pair_enters_as_one_combined_permanent_and_physical_cards_depart(self):
+        game, source, partner, murder, original = self._resolved_pair(71205002)
 
         combined = game.state.cards[source.object_id]
         self.assertEqual("battlefield", combined.zone)

@@ -13,11 +13,13 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator, Literal
 
 from .carddb import CardDatabase, CardRecord
-from .card_printing import CardPrinting
+from .commander_pairing_model import CommanderPairingKind, pairing_fields
+from .card_printing import CardPrinting, normalized_printing_name
+from .designated_construction import ConstructionGrant, DesignatedConstructionSpec, commander_identity
 from .https_fetch import (
     HttpsFetchBudget, HttpsFetchBudgetExpired, HttpsFetchPolicyError, open_public_https_get,
 )
-from .util import normalize_card_name, stable_json, unique_preserving_order
+from .util import stable_json, unique_preserving_order
 from .version import __version__
 
 MOXFIELD_ID_RE = re.compile(r"[A-Za-z0-9_-]{10,64}")
@@ -42,6 +44,11 @@ class DeckEntry:
     printing: CardPrinting | None = None
     token_oracle_id: str | None = None
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.board, str) or not self.board.strip():
+            raise ValueError("Deck board must be a nonempty name")
+        self.board = self.board.strip().casefold()
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
@@ -64,6 +71,7 @@ class DeckDefinition:
     commanders: list[str]
     source: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+    commander_pairing: CommanderPairingKind | None = None
 
     def commander_format_issue(self) -> str | None:
         """Validate optional import metadata at review and trusted setup."""
@@ -98,6 +106,7 @@ class DeckDefinition:
             "commanders": list(self.commanders),
             "source": self.source,
             "metadata": self.metadata,
+            **pairing_fields(self.commander_pairing),
         }
 
     @classmethod
@@ -108,6 +117,7 @@ class DeckDefinition:
             commanders=list(data.get("commanders") or []),
             source=data.get("source"),
             metadata=dict(data.get("metadata") or {}),
+            commander_pairing=CommanderPairingKind(data["commander_pairing"]) if "commander_pairing" in data else None,
         )
 
 
@@ -116,17 +126,85 @@ class CommanderDeckConstraints:
     """Shared construction checks for canonical card records and proposed additions."""
 
     colors: frozenset[str]
+    permissions: tuple[DesignatedConstructionSpec, ...] = ()
+
+    @property
+    def unbounded_maximum(self) -> bool:
+        return any(spec.grant == ConstructionGrant.UNBOUNDED_MAXIMUM for spec in self.permissions)
+
+    def permits_size(self, count: int, expected: int = 100) -> bool:
+        return count == expected or (expected == 100 and count > expected and self.unbounded_maximum)
+
+    def permits_progress(self, current: int, proposed: int) -> bool:
+        if self.unbounded_maximum:
+            return proposed >= min(current, 100)
+        return min(current, 100) <= proposed <= max(current, 100)
 
     @classmethod
     def from_commanders(cls, commanders: Iterable[CardRecord]) -> CommanderDeckConstraints:
-        return cls(frozenset(color for record in commanders for color in record.color_identity))
+        from .compiler.designated_construction import compiled_designated_construction
+
+        records = tuple(commanders)
+        # No supported declaration authorizes a second commander.
+        spec = compiled_designated_construction(records[0]) if len(records) == 1 else None
+        return cls(commander_identity(records), (spec,) if spec is not None else ())
 
     def permits_identity(self, card: CardRecord) -> bool:
-        return self.colors.issuperset(card.color_identity)
+        return self.colors.issuperset(self.required_colors(card))
+
+    def invalid_inclusions(self, cards: Iterable[CardRecord]) -> tuple[CardRecord, ...]:
+        """A single extra spell color must satisfy the whole proposed list."""
+        from .characteristic_evaluation import type_parts
+
+        rejected = []
+        spells = []
+        extra = set()
+        for card in cards:
+            required = self.required_colors(card)
+            if self.colors.issuperset(required):
+                continue
+            types, subtypes, supertypes = type_parts(card.type_line.partition(" // ")[0])
+            if any(spec.grant in (ConstructionGrant.ANGEL, ConstructionGrant.PHYREXIAN)
+                   for spec in self.permissions):
+                from .compiler.characteristic_definition_nodes import has_compiled_changeling
+
+                if has_compiled_changeling(card):
+                    continue
+            if any(spec.permits_off_color(types, subtypes, supertypes, card.mana_value)
+                   for spec in self.permissions):
+                continue
+            if (types.intersection({"instant", "sorcery"})
+                    and any(spec.grant == ConstructionGrant.SHARED_SPELL_COLOR for spec in self.permissions)):
+                extra.update(required - self.colors)
+                spells.append(card)
+            else:
+                rejected.append(card)
+        if len(extra) > 1:
+            rejected.extend(spells)
+        return tuple(rejected)
+
+    @staticmethod
+    def required_colors(card: CardRecord) -> frozenset[str]:
+        """Keep printed identity separate from the additional CR 903.5d land restriction."""
+        from .basic_land_types import BASIC_LAND_MANA
+        from .characteristic_evaluation import type_parts
+
+        identity = frozenset(card.color_identity)
+        types, subtypes, _ = type_parts(card.type_line.partition(" // ")[0])
+        basic = subtypes.intersection(BASIC_LAND_MANA)
+        if "land" not in types or not basic:
+            return identity
+        produced = set(card.produced_mana).intersection(BASIC_LAND_MANA.values())
+        return identity.union(produced, (BASIC_LAND_MANA[subtype] for subtype in basic))
 
     @staticmethod
     def copy_issue(card: CardRecord, count: int) -> str | None:
-        if count <= 1 or "Basic" in card.type_line:
+        if count <= 1:
+            return None
+        from .characteristic_evaluation import type_parts
+
+        types, _, supertypes = type_parts(card.type_line.partition(" // ")[0])
+        if "basic" in supertypes and "land" in types:
             return None
         from .compiler.deck_copy_limits import compiled_deck_copy_limit
 
@@ -166,6 +244,11 @@ class CommanderDeckInventory:
         # fail the physical match check below, before any pairing is attempted.
         if len(deck.commanders) > 2 or (not deck.commanders and board.total() > 2):
             raise ValueError("Commander setup permits at most two designated commanders")
+        if deck.commander_pairing is not None and (
+            (len(deck.commanders) or board.total()) != 2
+            or not isinstance(deck.commander_pairing, CommanderPairingKind)
+        ):
+            raise ValueError("A pairing choice requires two designated commanders and one valid permission")
         declared = tuple(card_db.lookup(name) for name in deck.commanders)
         return cls(records, counts, board, declared)
 
@@ -291,16 +374,17 @@ def parse_deck_text(
             commanders.extend([card_name] * quantity)
 
     if commander:
-        normalized_commander = normalize_card_name(commander)
+        normalized_commander = normalized_printing_name(commander)
         commanders = [commander]
         found = False
         for entry in entries:
-            if normalize_card_name(entry.name) == normalized_commander:
+            if entry.board in {"mainboard", "commander"} and normalized_printing_name(entry.name) == normalized_commander:
                 found = True
-                entry.board = "commander"
-                if entry.quantity > 1:
+                if entry.quantity > 1 and entry.board == "mainboard":
                     entry.quantity -= 1
-                    entries.append(DeckEntry(commander, 1, "commander", entry.tags.copy(), entry.printing))
+                    entries.append(DeckEntry(entry.name, 1, "commander", entry.tags.copy(), entry.printing))
+                else:
+                    entry.board = "commander"
                 break
         if not found:
             entries.append(DeckEntry(commander, 1, "commander"))
@@ -342,12 +426,13 @@ def _extract_moxfield_board(
         if card_obj:
             card_name = card_obj.get("name") or card_obj.get("faceName")
         card_name = card_name or value.get("cardName") or value.get("name") or inferred_name
-        quantity = value.get("quantity") or value.get("count") or value.get("qty")
-        if card_name and quantity is not None:
-            try:
-                quantity_int = int(quantity)
-            except (TypeError, ValueError):
-                quantity_int = 1
+        quantity_key = next((key for key in ("quantity", "count", "qty") if key in value), None)
+        if card_name and quantity_key is not None:
+            quantity_int = value[quantity_key]
+            if isinstance(quantity_int, str) and quantity_int.strip().isdecimal():
+                quantity_int = int(quantity_int)
+            if type(quantity_int) is not int or quantity_int <= 0:
+                raise DeckParseError("Moxfield card quantities must be positive integers")
             tags_raw = value.get("tags") or value.get("categories") or []
             if isinstance(tags_raw, dict):
                 tags = [str(tag) for tag, enabled in tags_raw.items() if enabled]
@@ -384,17 +469,9 @@ def _extract_moxfield_board(
                 visit(child)
 
     visit(board_value)
-    # Deduplicate objects reached through wrapper keys.
-    merged: dict[tuple[str, str, CardPrinting | None], DeckEntry] = {}
-    for entry in entries:
-        key = (normalize_card_name(entry.name), entry.board, entry.printing)
-        existing = merged.get(key)
-        if existing is None:
-            merged[key] = entry
-        else:
-            existing.quantity = max(existing.quantity, entry.quantity)
-            existing.tags = unique_preserving_order(existing.tags + entry.tags)
-    return list(merged.values())
+    # Each JSON row is visited once. The inventory counts canonical names
+    # across rows while preserving each printing and its tags on import.
+    return entries
 
 
 def parse_moxfield_json(data: dict[str, Any], *, source: str | None = None) -> DeckDefinition:
@@ -405,7 +482,7 @@ def parse_moxfield_json(data: dict[str, Any], *, source: str | None = None) -> D
     boards = data.get("boards")
     if isinstance(boards, dict):
         for board_name, board_value in boards.items():
-            board_candidates.append((str(board_name).casefold(), board_value))
+            board_candidates.append((str(board_name).strip().casefold(), board_value))
 
     for key in (
         "mainboard",
@@ -693,14 +770,14 @@ class DeckLoader:
         issues: list[str] = []
         if issue := deck.commander_format_issue():
             issues.append(issue)
+        if any(entry.board == "sideboard" for entry in deck.entries):
+            issues.append("Commander decks cannot use a sideboard")
         try:
             inventory = CommanderDeckInventory.resolve(self.card_db, deck)
         except ValueError as exc:
             return [*issues, str(exc)]
         counts, records = inventory.counts, inventory.records
         total = counts.total()
-        if total != expected_size:
-            issues.append(f"Deck contains {total} cards; expected {expected_size}")
         try:
             commanders = inventory.commanders(required=require_commander)
         except ValueError as exc:
@@ -708,6 +785,8 @@ class DeckLoader:
             commanders = ()
 
         constraints = CommanderDeckConstraints.from_commanders(commanders)
+        if not constraints.permits_size(total, expected_size):
+            issues.append(f"Deck contains {total} cards; expected {expected_size}")
         for name, count in sorted(counts.items()):
             if issue := constraints.copy_issue(records[name], count):
                 issues.append(issue)
@@ -718,18 +797,24 @@ class DeckLoader:
                 for issue in self.commander_legality_issues(deck)
             )
 
+        from .rules.commander_companion_roles import companion_starting_name_issue
+
+        for entry in deck.entries:
+            if entry.board == "companion":
+                if issue := companion_starting_name_issue(self.card_db.lookup(entry.name), records.values()):
+                    issues.append(issue)
+
         if check_color_identity and commanders:
             identity = sorted(constraints.colors)
             for entry in deck.entries:
                 if entry.board == "companion" and not constraints.permits_identity(self.card_db.lookup(entry.name)):
                     issues.append(f"Color identity warning: companion {entry.name} is outside commander identity {identity}")
-            for name in counts:
-                if not constraints.permits_identity(records[name]):
-                    card_identity = set(records[name].color_identity)
-                    issues.append(
-                        f"Color identity warning: {name} has {sorted(card_identity)}, "
-                        f"outside commander identity {identity}"
-                    )
+            for card in constraints.invalid_inclusions(records.values()):
+                card_identity = constraints.required_colors(card)
+                issues.append(
+                    f"Color identity warning: {card.name} has {sorted(card_identity)}, "
+                    f"outside commander identity {identity}"
+                )
         return issues
 
     def commander_legality_issues(

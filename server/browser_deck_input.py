@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 from pydantic import Field, model_validator
 
 from quorune import DeckLoader, parse_deck_text
+from quorune.commander_pairing_model import CommanderPairingKind
 from quorune.deck import DeckBoard, DeckDefinition, DeckEntry, is_moxfield_source
 from quorune.deck_imports import public_deck_source
 
@@ -23,6 +25,7 @@ class EditableDeckEntry(StrictModel):
 class DeckRequest(StrictModel):
     name: str = Field(min_length=1, max_length=100)
     commander: str = Field(default="", max_length=200)
+    commander_pairing: CommanderPairingKind | None = None
     decklist: str = Field(default="", max_length=100_000)
     review_import: bool = Field(default=False, strict=True)
     source_url: str | None = Field(default=None, max_length=500)
@@ -60,9 +63,9 @@ def _browser_deck_input(
     if body.followed_deck_id is not None or body.liked_deck_id is not None:
         if followed_deck is None:
             raise ValueError("The followed deck was not resolved for this room")
-        deck = followed_deck
+        deck = deepcopy(followed_deck)
     elif body.saved_deck_id:
-        deck = store.saved_deck(guest_id, body.saved_deck_id)
+        deck = deepcopy(store.saved_deck(guest_id, body.saved_deck_id))
         deck.name = body.name.strip()
         deck.metadata.pop("format_legality", None)
     elif body.entries is not None:
@@ -79,15 +82,20 @@ def _browser_deck_input(
             body.name.strip(), entries, list(dict.fromkeys(entry.name for entry in entries if entry.board == "commander")),
             source=prior.source if prior else "browser-editor", metadata=metadata,
         )
+        if prior and sorted(prior.commanders) == sorted(deck.commanders):
+            deck.commander_pairing = prior.commander_pairing
     elif body.source_url:
         if not is_moxfield_source(body.source_url.strip()) and not public_deck_source(body.source_url):
             raise ValueError("Enter a public Moxfield, Archidekt, or TappedOut deck link")
-        return loader.load(
+        deck = loader.load(
             body.source_url.strip(), commander=body.commander.strip() or None, deck_name=body.name.strip(), force_refresh=refresh,
         )
     else:
         deck = parse_deck_text(
             body.decklist, name=body.name.strip(), commander=body.commander.strip(), source="browser-upload",
         )
-    loader.resolve_names(deck)
+    if not body.source_url:
+        loader.resolve_names(deck)
+    if "commander_pairing" in body.model_fields_set:
+        deck.commander_pairing = body.commander_pairing
     return deck

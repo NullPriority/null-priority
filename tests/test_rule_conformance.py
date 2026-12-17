@@ -19,6 +19,33 @@ from tests.test_rules_corpus import RULES_FIXTURE
 
 
 class RuleConformanceTests(unittest.TestCase):
+    def test_registered_capabilities_have_unique_resolvable_implementation_owners(self):
+        from scripts.rule_owner_audit import OwnerIndex
+
+        root = Path(__file__).resolve().parents[1]
+        registry = json.loads((root / "quorune/rules/capability-registry.json").read_bytes())
+        capabilities = registry["capabilities"]
+        self.assertTrue(capabilities)
+        index = OwnerIndex(root)
+        errors = []
+        for row in capabilities:
+            references = row["implementation_components"]
+            if not references or len(references) != len(set(references)):
+                errors.append((row["id"], "missing or duplicate implementation owner"))
+            targets = set()
+            for reference in references:
+                location = index.resolve(reference)
+                if not location:
+                    errors.append((row["id"], reference))
+                    continue
+                # A facade may re-export an already cited definition. Different
+                # bindings can share a source line, so also compare the symbol.
+                target = (location, reference.rsplit(".", 1)[-1])
+                if target in targets:
+                    errors.append((row["id"], "redundant owner", reference, location))
+                targets.add(target)
+        self.assertEqual([], errors, "Trace moved bindings to their current owners. This check grants no behavioral credit.")
+
     def setUp(self) -> None:
         parsed = parse_comprehensive_rules(
             RULES_FIXTURE,
@@ -347,6 +374,20 @@ class RuleConformanceTests(unittest.TestCase):
 
 
 class NightlyRuleGateTests(unittest.TestCase):
+    def test_raw_creature_types_require_exact_normalized_membership(self):
+        line = "205.3m Compound: Time Lord. Singles: Aenar, Jem’Hadar, and Q."
+        catalog = frozenset({"time lord", "aenar", "jem'hadar", "q"})
+        self.assertEqual(4, self.gate.verify_creature_vocabulary(line, catalog))
+        for text, values in (
+            ("", catalog), (line + "\n" + line, catalog),
+            (line.replace("Aenar", "Jem'Hadar"), catalog - {"aenar"}),
+            (line.replace("Time Lord", "Time, Lord"), catalog),
+            (line.replace("Aenar", "Two words"), catalog),
+            (line, catalog - {"q"}), (line, catalog | {"unknown"}),
+        ):
+            with self.subTest(text=text, values=values), self.assertRaises(ValueError):
+                self.gate.verify_creature_vocabulary(text, values)
+
     def setUp(self):
         from scripts import nightly_rules as gate
         self.gate = gate
@@ -512,6 +553,30 @@ class NightlyRuleGateTests(unittest.TestCase):
         self.assertEqual(0, result["verified"])
         self.assertEqual(1, result["direct_behavioral"])
 
+    def test_blocked_owner_links_are_audited_without_granting_credit(self):
+        from scripts.audit_format_readiness import audit_owner_references
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "quorune").mkdir()
+            (root / "quorune/owner.py").write_text("def existing(): pass\n", encoding="utf8")
+            rules = {
+                "a": dict(status="blocked", tasks=["resolve_conformance_blockers"],
+                          owners=["quorune.owner.existing", "quorune.owner.removed"]),
+                "b": dict(status="blocked", tasks=[], owners=[]),
+                "c": dict(status="passing", tasks=[], owners=["quorune.owner.existing"]),
+            }
+            capabilities = {"shared": dict(owners=["quorune.owner.unknown"])}
+            locations = audit_owner_references(root, rules, capabilities)
+            self.assertEqual("quorune/owner.py:1", locations["quorune.owner.existing"])
+            self.assertIsNone(locations["quorune.owner.removed"])
+            self.assertEqual(["quorune.owner.removed"], rules["a"]["unresolved_owners"])
+            self.assertEqual(["quorune.owner.unknown"], capabilities["shared"]["unresolved_owners"])
+            self.assertEqual(["resolve_conformance_blockers", "verify_owner_reference"], rules["a"]["tasks"])
+            self.assertEqual(["locate_owner"], rules["b"]["tasks"])
+            self.assertEqual([], rules["c"]["tasks"])
+            self.assertEqual("blocked", rules["a"]["status"])
+
     def test_static_owner_lookup_follows_inheritance_and_rejects_ambiguous_names(self):
         from scripts.rule_owner_audit import OwnerIndex
 
@@ -532,6 +597,27 @@ class NightlyRuleGateTests(unittest.TestCase):
             self.assertEqual("quorune/base.py:3", owners.resolve("facade.Base.apply"))
             self.assertEqual("quorune/base.py:3", owners.resolve("quorune.facade.Child.apply"))
             for bad in ("duplicate", "Child.deleted", "other.Child.apply", "arbitrary prose"):
+                self.assertIsNone(owners.resolve(bad))
+
+    def test_server_boundary_requires_a_unique_explicit_definition(self):
+        from scripts.rule_owner_audit import OwnerIndex
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for package in ("quorune", "server"):
+                (root / package).mkdir()
+            (root / "quorune/core.py").write_text("def gate(): pass\n", encoding="utf8")
+            (root / "server/routes.py").write_text(
+                "def gate(): pass\nclass Runtime:\n    async def start(self): pass\n"
+                "def ambiguous(): pass\ndef ambiguous(): pass\n"
+                "from quorune.core import gate as indirect\nraise RuntimeError('no import')\n",
+                encoding="utf8",
+            )
+            owners = OwnerIndex(root)
+            self.assertEqual("quorune/core.py:1", owners.resolve("gate"))
+            self.assertEqual("server/routes.py:3", owners.resolve("server.routes.Runtime.start"))
+            for bad in ("Runtime.start", "server.routes", "server.routes.ambiguous",
+                        "server.routes.indirect", "server.routes.Runtime.other"):
                 self.assertIsNone(owners.resolve(bad))
 
     def test_rust_owner_lookup_is_confined_and_rejects_ambiguous_module_paths(self):

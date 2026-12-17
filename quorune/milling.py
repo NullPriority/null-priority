@@ -113,12 +113,14 @@ class MillResult:
     def __post_init__(self) -> None:
         cards = tuple(self.cards)
         if (
-            type(self.requested_count) is not int
+            type(self.player) is not str or not self.player
+            or type(self.requested_count) is not int
             or self.requested_count < 0
             or (self.effective_count is not None
                 and (type(self.effective_count) is not int or self.effective_count < 0))
             or len(cards) > (self.requested_count if self.effective_count is None else self.effective_count)
             or any(not isinstance(card, MilledCardResult) for card in cards)
+            or len({card.identity.object_id for card in cards}) != len(cards)
         ):
             raise GameRuleError("Mill results require a bounded typed card set")
         object.__setattr__(self, "cards", cards)
@@ -201,6 +203,11 @@ def resolve_mill_amounts(host: MillHost, requests: Sequence[MillRequest], select
             tuple(selections)[progress.consumed_selections:])
 
 
+def _mandatory_top(library: Sequence[str], amount: int) -> tuple[str, ...]:
+    """Use all available cards up to the resolved amount, including at commit."""
+    return tuple(reversed(library[-amount:])) if amount else ()
+
+
 def prepare_mill(host: MillHost, request: MillRequest, *, effective_count: int | None = None) -> MillPlan:
     """Snapshot the exact current top cards for one mandatory instruction."""
 
@@ -210,7 +217,7 @@ def prepare_mill(host: MillHost, request: MillRequest, *, effective_count: int |
     amount = request.count if effective_count is None else effective_count
     if type(amount) is not int or amount < 0:
         raise GameRuleError("Mill snapshots require a nonnegative resolved count")
-    object_ids = tuple(reversed(library[-amount:])) if amount else ()
+    object_ids = _mandatory_top(library, amount)
     return MillPlan(
         request=request,
         effective_count=effective_count,
@@ -227,8 +234,7 @@ def _validate_plan(host: MillHost, plan: MillPlan) -> tuple[str, ...]:
     host._require_seat(request.player, in_game=True)
     library = host.state.players[request.player].zones["library"]
     object_ids = tuple(identity.object_id for identity in plan.top_first)
-    count = len(object_ids) if plan.effective_count is None else plan.amount
-    current_top = tuple(reversed(library[-count:])) if count else ()
+    current_top = _mandatory_top(library, plan.amount)
     if current_top != object_ids:
         raise GameRuleError("The library top changed before Mill committed")
     for identity in plan.top_first:
@@ -287,8 +293,7 @@ def _finish_mill(
     publicly_visible_refs = [
         card.identity.ref
         for card in results
-        if card.destination in PUBLIC_ZONES
-        and not host.state.cards[card.identity.object_id].face_down
+        if current_public_milled_card(host, plan.request.player, card, require_current=True) is not None
     ]
     from .turn_history import record_milled_graveyard_arrivals
     record_milled_graveyard_arrivals(host,plan.request.player,results)
@@ -330,21 +335,27 @@ def current_public_milled_cards(
 
     if not isinstance(result, MillResult):
         raise GameRuleError("A linked Mill instruction requires the committed result")
-    cards = []
-    for outcome in result.cards:
-        if outcome.destination not in PUBLIC_ZONES:
-            continue
-        card = host.state.cards.get(outcome.identity.object_id)
-        if (
-            card is not None
-            and card.zone == outcome.destination
-            and card.logical_object_id == outcome.destination_logical_object_id
-            and card.owner == result.player
-            and card.is_card_object
-            and not card.face_down
-        ):
-            cards.append(card)
-    return tuple(cards)
+    return tuple(
+        card for outcome in result.cards
+        if (card := current_public_milled_card(host, result.player, outcome)) is not None
+    )
+
+
+def current_public_milled_card(
+    host: MillHost, player: str, outcome: MilledCardResult, *, require_current: bool = False,
+) -> CardInstance | None:
+    """Ignore private destinations. Immediate consumers may require intact public arrivals."""
+    if outcome.destination not in PUBLIC_ZONES:
+        return None
+    identity = outcome.identity
+    card = host.state.cards.get(identity.object_id)
+    if (card is None or card.object_id != identity.object_id or card.ref != identity.ref
+            or card.zone != outcome.destination or card.owner != player or not card.is_card_object
+            or card.logical_object_id != outcome.destination_logical_object_id):
+        if require_current:
+            raise GameRuleError("Milled card changed its committed destination")
+        return None
+    return None if card.face_down else card
 
 
 def mill_player_batch(
@@ -389,6 +400,7 @@ def mill_player_batch(
 
 __all__ = [
     "commit_mill",
+    "current_public_milled_card",
     "current_public_milled_cards",
     "MilledCardResult",
     "MillHost",

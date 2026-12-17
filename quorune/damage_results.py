@@ -1512,6 +1512,12 @@ def clear_damage_for_permanents(
         clear_permanent_damage(host, object_id, logical_object_id=logical_object_id)
 
 
+def reset_damage_marks(card) -> None:
+    """Reset both fields after the caller has validated its lifecycle transition."""
+    card.marked_damage = 0
+    card.deathtouch_damage = False
+
+
 def clear_permanent_damage(
     host: DamageMarkerHost,
     object_id: str,
@@ -1542,6 +1548,5 @@ def clear_permanent_damage(
     if type(card.deathtouch_damage) is not bool:
         raise DamageResultError("Deathtouch-damage state is malformed")
     changed = bool(card.marked_damage or card.deathtouch_damage)
-    card.marked_damage = 0
-    card.deathtouch_damage = False
+    reset_damage_marks(card)
     return changed

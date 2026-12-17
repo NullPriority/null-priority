@@ -176,6 +176,21 @@ def uses_town_mill_hand_move(effect):
     return effect.get("op") == "move_if_in_zone" and MILL_TOWN_HAND_MOVE in effect
 
 
+def public_milled_mana_value(host, result, *, require_record: bool = False) -> int:
+    """Sum each current public arrival once, including replacement-expanded Mill."""
+    from ..milling import current_public_milled_cards
+    from ..public_quantity_reductions import public_mana_value
+
+    total = 0
+    for card in current_public_milled_cards(host, result):
+        if require_record:
+            # The custom-object evaluator can default a missing record to zero.
+            record = host.card_record(card)
+            public_mana_value({"mana_value": record.mana_value if record is not None else None})
+        total += public_mana_value(host._effective_card_data(card))
+    return total
+
+
 @dataclass(frozen=True, slots=True)
 class MilledManaDamage:
     """Use the exact committed public Mill set for one announced-opponent result."""
@@ -208,13 +223,9 @@ class MilledManaDamage:
         return MilledManaDamage(targets[0])
 
     def from_committed_result(self, host, result):
-        from ..milling import current_public_milled_cards
-        from ..public_quantity_reductions import public_mana_value
-
         if self.opponent == result.player or self.opponent not in host.active_seats:
             return CommittedQuantityFollowup(())
-        amount = sum(public_mana_value(host._effective_card_data(card))
-                     for card in current_public_milled_cards(host, result))
+        amount = public_milled_mana_value(host, result)
         if not amount:
             return CommittedQuantityFollowup(())
         return CommittedQuantityFollowup((FrozenMap({

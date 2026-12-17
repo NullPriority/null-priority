@@ -660,14 +660,14 @@ def _resolve_power_damage_batch(host, effect, proposals, *, excess_target=None, 
             host,
             tuple(proposals),
             replacement_selections=tuple(selections),
-            collect_excess=collect_excess,
+            collect_excess=collect_excess or excess_target is not None,
         )
     except DamageError as exc:
         raise CreaturePowerDamageError(str(exc)) from exc
     if excess_target is not None:
         from .rules.fight_excess_damage import settle_fight_excess_red
 
-        settle_fight_excess_red(host, result.events, excess_target, actor)
+        settle_fight_excess_red(host, result.excess, excess_target, actor)
     amounts = tuple(event.dealt_amount for event in result.events)
     return (amounts, result.excess) if collect_excess else amounts
 

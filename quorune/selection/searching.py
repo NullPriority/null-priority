@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import replace
-from typing import Any, Mapping, Protocol, Sequence
+from typing import Any, Collection, Mapping, NamedTuple, Protocol, Sequence
 
 from ..qualified_library_search_model import announces_revealed_top_search
 from ..characteristic_read_frames import characteristic_read_method
@@ -14,6 +14,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..object_query import object_query_result
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..replacement_effects import ReplacementChoiceRequired
+from ..zone_transition_model import HIDDEN_ZONES
 from ..zone_transitions import ZoneTransitionOwner
 from ..named_search_model import (
     LITERAL_NAME_ANY_NUMBER_SEARCH_VERSION, LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION,
@@ -145,6 +146,19 @@ class HiddenSearchHost(Protocol):
     ) -> tuple[set[str], set[str], set[str]]: ...
     def move_card(self, object_id: str, destination: str, **kwargs: Any) -> Any: ...
     def shuffle_library(self, seat: str, *, reason: str) -> None: ...
+
+
+class _SearchBounds(NamedTuple):
+    zones: tuple[str, ...]
+    minimum: int
+    maximum: int
+    may_fail: bool
+
+
+def _search_zones(raw: Any) -> tuple[str, ...]:
+    if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
+        return tuple(str(zone) for zone in raw)
+    return (str(raw),)
 
 
 class HiddenSearchOwnerMixin:
@@ -540,12 +554,7 @@ class HiddenSearchOwnerMixin:
             self._validate_counted_search_effect(effect)
             return creature_subset_search_options(self, seat, effect[CREATURE_SUBSET_MANA_VALUE_FIELD])
         raw_zone = effect.get("zone") or "library"
-        zones = (
-            [str(value) for value in raw_zone]
-            if isinstance(raw_zone, Sequence)
-            and not isinstance(raw_zone, (str, bytes))
-            else [str(raw_zone)]
-        )
+        zones = list(_search_zones(raw_zone))
         if any(
             zone not in {"library", "graveyard", "hand", "exile"}
             for zone in zones
@@ -668,31 +677,41 @@ class HiddenSearchOwnerMixin:
         self._issue_semantic_search(item=item, effect=effect, remaining=remaining, destination=destination,
                                     note=note, instruction_pointer=instruction_pointer, seat=seat)
 
+    def _semantic_search_bounds(
+        self, seat: str, effect: Mapping[str, Any], options: Collection[Any],
+    ) -> _SearchBounds:
+        """CR 701.23b,d. Recompute from the live options at both decision boundaries."""
+        from ..rules.named_searches import has_public_zone_search_minimum, named_zone_search_minimum
+
+        count = effect.get("count") or {}
+        minimum = max(0, int(count.get("minimum", 1)))
+        maximum = _semantic_search_maximum(effect, minimum, len(options))
+        zones = _search_zones(effect.get("zone") or "library")
+        selector = dict(effect.get("selector") or {})
+        # A revealed hand remains hidden (CR 400.2). Closed mixed-zone
+        # forms still compute their mandatory public finds below.
+        hidden_search = "library" in zones or (bool(zones) and HIDDEN_ZONES.issuperset(zones))
+        may_fail = bool(effect.get("optional", False)) or (
+            hidden_search and self._search_is_restrictive(selector)
+        )
+        required = 0 if may_fail else min(minimum, len(options))
+        public_minimum = semantic_search_public_minimum(self, seat, effect, options)
+        if public_minimum is None and has_public_zone_search_minimum(effect):
+            # The continuation adds completion data outside the closed descriptor.
+            descriptor = {key: value for key, value in effect.items() if key != _SEARCH_COMPLETION_FIELD}
+            public_minimum = named_zone_search_minimum(self, seat, descriptor, options)
+        if public_minimum is not None:
+            required, may_fail = public_minimum, public_minimum == 0
+        return _SearchBounds(zones, required, maximum, may_fail)
+
     def _issue_semantic_search(self, *, item, effect, remaining, destination, note, instruction_pointer,
                                seat, extra_continuation=None):
         options = self._semantic_search_options(seat, effect)
-        count = dict(effect.get("count") or {})
-        minimum = max(0, int(count.get("minimum", 1)))
-        maximum = _semantic_search_maximum(effect, minimum, len(options))
+        bounds = self._semantic_search_bounds(seat, effect, options)
+        search_zones = list(bounds.zones)
+        minimum_choice, maximum, rules_may_fail = bounds.minimum, bounds.maximum, bounds.may_fail
         selector = dict(effect.get("selector") or {})
         raw_search_zone = effect.get("zone") or "library"
-        search_zones = (
-            [str(value) for value in raw_search_zone]
-            if isinstance(raw_search_zone, Sequence)
-            and not isinstance(raw_search_zone, (str, bytes))
-            else [str(raw_search_zone)]
-        )
-        rules_may_fail = bool(effect.get("optional", False)) or (
-            "library" in search_zones
-            and self._search_is_restrictive(selector)
-        )
-        minimum_choice = 0 if rules_may_fail else min(minimum, len(options))
-        if (public_minimum := semantic_search_public_minimum(self, seat, effect, options)) is not None:
-            minimum_choice, rules_may_fail = public_minimum, public_minimum == 0
-        from ..rules.named_searches import has_public_zone_search_minimum, named_zone_search_minimum
-        if public_minimum is None and has_public_zone_search_minimum(effect):
-            minimum_choice = named_zone_search_minimum(self, seat, effect, options)
-            rules_may_fail = minimum_choice == 0
         choice_schema = semantic_search_choice_schema(
             self, seat=seat,
             effect=effect,
@@ -923,28 +942,10 @@ class HiddenSearchOwnerMixin:
             raise GameRuleError(
                 "Selected search result is no longer a legal candidate"
             )
-        count = dict(effect.get("count") or {})
-        minimum = max(0, int(count.get("minimum", 1)))
-        maximum = _semantic_search_maximum(effect, minimum, len(options))
+        bounds = self._semantic_search_bounds(seat, effect, options)
+        required, maximum = bounds.minimum, bounds.maximum
+        search_zones = list(bounds.zones)
         selector = dict(effect.get("selector") or {})
-        raw_search_zone = effect.get("zone") or "library"
-        search_zones = (
-            [str(value) for value in raw_search_zone]
-            if isinstance(raw_search_zone, Sequence)
-            and not isinstance(raw_search_zone, (str, bytes))
-            else [str(raw_search_zone)]
-        )
-        rules_may_fail = bool(effect.get("optional", False)) or (
-            "library" in search_zones
-            and self._search_is_restrictive(selector)
-        )
-        required = 0 if rules_may_fail else min(minimum, len(options))
-        if (public_minimum := semantic_search_public_minimum(self, seat, effect, options)) is not None:
-            required = public_minimum
-        from ..rules.named_searches import has_public_zone_search_minimum, named_zone_search_minimum
-        if public_minimum is None and has_public_zone_search_minimum(effect):
-            required = named_zone_search_minimum(self, seat,
-                {key:value for key,value in effect.items() if key != _SEARCH_COMPLETION_FIELD}, options)
         if not required <= len(values) <= maximum:
             raise GameRuleError(f"Search requires between {required} and {maximum} selection(s)")
         if (total_constraint := selector.get("mana_value_total")) is not None:

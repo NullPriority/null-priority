@@ -184,7 +184,7 @@
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine.move_card",
-        "semantic preflight"
+        "quorune.preflight.semantic_preflight"
       ],
       "executable_test_ids": [
         "tests.test_zone_general_rules.ZoneGeneralRuleTests.test_contract_traces_every_cr_400_rule"
@@ -396,7 +396,7 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
-        "prevention_effects",
+        "quorune.damage_prevention.collect_damage_modifier_effects",
         "CommanderEngine._reset_zone_change"
       ],
       "executable_test_ids": [
@@ -552,7 +552,7 @@
       "implementation_components": [
         "CommanderEngine._compiled_zone_cast_permission",
         "CommanderEngine._cast",
-        "semantic effects"
+        "quorune.engine.CommanderEngine.apply_effect"
       ],
       "executable_test_ids": [
         "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_gravecrawler_graveyard_cast_requires_controlled_zombie"
@@ -680,7 +680,7 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
-        "semantic preflight"
+        "quorune.preflight.semantic_preflight"
       ],
       "executable_test_ids": [
         "tests.test_zone_general_rules.ZoneGeneralRuleTests.test_contract_traces_every_cr_400_rule"
@@ -854,15 +854,22 @@
       "rule_id": "400.11b",
       "rule_text_sha256": "f34391f4b96548e0324d76e284169830ca11890afb8510aec9ff5aa32f029099",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "semantic preflight",
-        "CommanderEngine._eliminate_players"
+        "quorune.rules.activated_companion_action.commit_companion_action",
+        "quorune.zone_transition_model._validate_outside_entry",
+        "CommanderEngine._eliminate_players",
+        "CommanderEngine.move_card"
       ],
       "executable_test_ids": [
-        "tests.test_zone_general_rules.ZoneGeneralRuleTests.test_hidden_card_moved_outside_is_not_revealed_or_targetable"
+        "tests.test_zone_general_rules.ZoneGeneralRuleTests.test_hidden_card_moved_outside_is_not_revealed_or_targetable",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_owner_departure_ends_import_after_unrelated_departure",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_import_survives_until_terminal_result",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_explicit_removal_ends_import_and_spent_role_cannot_reimport",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_unpaid_outside_entry_rejected_before_single_or_batch_movement",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_public_outside_identity_sorcery_payment_once_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -872,15 +879,15 @@
         "replay"
       ],
       "covered_scenarios": [
+        "positive",
         "negative",
-        "multiplayer"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "blockers": [
-        "outside_game_import_effects_not_implemented",
-        "imported_card_lifecycle_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Effects that bring cards into the game from outside and the imported card's end-of-game, owner-leaves, and removal lifecycle are not represented."
+        "A paid companion joins ordinary zone membership. Unrelated departures preserve it, its owner leaving removes it, explicit removal cannot reuse the original authorization, and the surviving owner retains it through the last live decision. The finished game is a historical record. No additional import permission is granted."
       ]
     },
     {
@@ -918,17 +925,19 @@
       "rule_id": "400.12",
       "rule_text_sha256": "6358fb2caa276afd1f91d8df21a13d887e129126e3898c6a5bb2c203bd9864e8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "PlayerState.zones",
-        "CommanderEngine.shuffle_library",
-        "CommanderEngine mulligan paths",
-        "semantic effects"
+        "quorune.compiler.public_zone_move_templates._graveyard_set_template",
+        "quorune.public_zone_moves.resolve_public_zone_move_set",
+        "quorune.rules.mulligan_redraw.commit_hand_redraw"
       ],
       "executable_test_ids": [
-        "tests.test_mulligan_and_turns.MulliganAndTurnTests.test_multiplayer_first_mulligan_is_free_and_redraws_seven"
+        "tests.test_mulligan_and_turns.MulliganAndTurnTests.test_multiplayer_first_mulligan_is_free_and_redraws_seven",
+        "tests.test_targeted_graveyard_exile.TargetedGraveyardExileNativeTests.test_all_members_move_and_later_arrivals_stay",
+        "tests.test_targeted_graveyard_exile.TargetedGraveyardExileNativeTests.test_actual_relic_second_ability_is_offered_when_every_graveyard_is_empty_and_still_draws",
+        "tests.test_mulligan_and_turns.SerumPowderTests.test_serum_redraw_private_choice_keeps_interleaved_declarations_and_replays"
       ],
       "required_scenarios": [
         "positive",
@@ -939,14 +948,14 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
+        "interaction",
         "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "generic_whole_zone_instruction_grammar_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented mulligan and shuffle operations iterate card members without mutating a zone object. The generic Oracle grammar for arbitrary instructions that act on every card in a zone is incomplete."
+        "Whole-graveyard exile and whole-hand redraw act on the current members. Empty graveyards still allow the follow-up draw, unrelated hand cards stay put, and subsequent arrivals use the same graveyard. This checks zone semantics without admitting new Oracle text."
       ]
     }
   ]

@@ -55,11 +55,19 @@ def _require_linked_pair(source, ability_pair):
 
 def record_linked_ability_exile(host, *, source, ability_pair, objects):
     """Record only actual exile incarnations after canonical movement commits."""
+    return _write_exile_links(_pending_exile_links(host, source, ability_pair, objects))
+
+
+def _pending_exile_links(host, source, ability_pair, objects):
     _require_linked_pair(source, ability_pair)
     pending = []
+    seen = set()
     for identity in tuple(objects):
         if not isinstance(identity, ExiledObjectIdentity):
             raise GameRuleError('An exile link requires its actual typed incarnation')
+        if identity.object_id in seen:
+            raise GameRuleError('An exile-link batch cannot repeat an object')
+        seen.add(identity.object_id)
         card = host.state.cards.get(identity.object_id)
         if not identity.matches_exiled_card(card):
             raise GameRuleError('An exile link cannot bind an absent or changed object')
@@ -70,8 +78,10 @@ def record_linked_ability_exile(host, *, source, ability_pair, objects):
         retained = _stored_links(card)
         if link not in retained:
             pending.append((card, (*retained, link)))
-    if len({card.object_id for card, _links in pending}) != len(pending):
-        raise GameRuleError('An exile-link batch cannot repeat an object')
+    return pending
+
+
+def _write_exile_links(pending):
     # A malformed later member cannot leave an earlier link partially written.
     for card, links in pending:
         card.annotations[LINKED_ABILITY_EXILE_ANNOTATION] = [link.to_dict() for link in links]
@@ -97,6 +107,20 @@ def exile_for_linked_ability(host, *, card, source, ability_pair, reason, replac
     )
 
 
+def _record_copy_exile(host, result, *, source: ContinuousObjectIdentity, ability_pair: str):
+    """The exile survives departure, but only the original source can retain copy forms."""
+    record_linked_ability_exile(
+        host, source=source, ability_pair=ability_pair,
+        objects=(ExiledObjectIdentity(result.object_id, result.object_ref, result.logical_object_id),),
+    )
+    current = host.state.cards.get(source.object_id)
+    if (current is not None and current.zone == "battlefield"
+            and current.logical_object_id == source.logical_object_id):
+        from .entry_results import retain_linked_copy_forms
+
+        retain_linked_copy_forms(current)
+
+
 def exile_graveyard_card_for_linked_ability(
     host, *, object_ref, source, ability_pair, actor, reason, replacement_selections=(),
 ):
@@ -108,15 +132,7 @@ def exile_graveyard_card_for_linked_ability(
         host, object_ref, actor=actor, reason=reason, replacement_selections=replacement_selections,
     )
     if result.actual_destination == "exile":
-        record_linked_ability_exile(
-            host, source=source, ability_pair=ability_pair,
-            objects=(ExiledObjectIdentity(result.object_id, result.object_ref, result.logical_object_id),),
-        )
-        current = host.state.cards.get(source.object_id)
-        if current is not None and current.zone == "battlefield" and current.logical_object_id == source.logical_object_id:
-            from .entry_results import retain_linked_copy_forms
-
-            retain_linked_copy_forms(current)
+        _record_copy_exile(host, result, source=source, ability_pair=ability_pair)
     return result.object_ref
 
 
@@ -129,16 +145,7 @@ def exile_permanent_for_linked_activation(host, intent):
     )
     card = host.state.cards.get(result.object_id)
     if result.exiled and card is not None and not card.is_token and not card.is_spell_copy:
-        record_linked_ability_exile(
-            host, source=intent.linked_source, ability_pair=intent.linked_pair,
-            objects=(ExiledObjectIdentity(result.object_id, result.object_ref, result.logical_object_id),),
-        )
-        current = host.state.cards.get(intent.linked_source.object_id)
-        if (current is not None and current.zone == "battlefield"
-                and current.logical_object_id == intent.linked_source.logical_object_id):
-            from .entry_results import retain_linked_copy_forms
-
-            retain_linked_copy_forms(current)
+        _record_copy_exile(host, result, source=intent.linked_source, ability_pair=intent.linked_pair)
     return result
 
 
@@ -259,18 +266,24 @@ def expire_linked_graveyard_entry_source(card, expiry=None):
 def commit_linked_graveyard_entry(host, prepared, card):
     from .rules.linked_exile_copy import LINKED_EXILE_COPY_PAIR
     from .rules.linked_graveyard_entry import (
-        LINKED_VEHICLE_IMPRINT_PAIR, LINKED_VEHICLE_IMPRINT_VERSION, linked_graveyard_entry_actual_exiles,
+        LINKED_VEHICLE_IMPRINT_PAIR, LINKED_VEHICLE_IMPRINT_VERSION, linked_graveyard_entry_receipts,
     )
 
     if card.zone != "battlefield":
         return
     source = ContinuousObjectIdentity(card.object_id, card.logical_object_id)
+    receipts = linked_graveyard_entry_receipts(prepared.event, prepared.graveyard_copy_exiles)
+    # Components reserve disjoint cards. Validate live objects and retained
+    # annotations for *both* pairs before publishing either pair or its scope.
+    pending = []
     for version, pair in ((1, LINKED_EXILE_COPY_PAIR), (LINKED_VEHICLE_IMPRINT_VERSION, LINKED_VEHICLE_IMPRINT_PAIR)):
-        identities = linked_graveyard_entry_actual_exiles(prepared.event, prepared.graveyard_copy_exiles, version=version)
+        identities = tuple(identity for receipt in receipts if receipt.selection.version == version
+                           for identity in receipt.actual_exiled)
         if identities:
-            record_linked_ability_exile(host, source=source, ability_pair=pair, objects=identities)
-            if version == 1:
-                retain_linked_graveyard_entry_source(card)
+            pending.extend(_pending_exile_links(host, source, pair, identities))
+    if any(receipt.selection.version == 1 and receipt.actual_exiled for receipt in receipts):
+        retain_linked_graveyard_entry_source(card)
+    _write_exile_links(pending)
 
 
 def retain_linked_artifact_search_result(host, item, effect, card, *, actor):

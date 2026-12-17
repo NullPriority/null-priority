@@ -45,7 +45,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["rules.casting.costs._apply_static_reductions", "rules.casting.costs._apply_improvise"],
+      "implementation_components": ["quorune.rules.casting.static_modifiers.apply_cast_static_reductions", "rules.casting.costs._apply_improvise"],
       "executable_test_ids": ["tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_improvise_compiles_and_pays_only_generic_with_artifacts"],
       "required_scenarios": ["positive", "interaction"],
       "covered_scenarios": ["positive", "interaction"],

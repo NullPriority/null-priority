@@ -234,6 +234,11 @@ def _commit_phasing(host, transitions, *, tapped_returns=frozenset()):
     end_pairs_containing(host, tuple(card.object_id for card, transition in affected if transition.out),
                          reason="paired object phased out")
     synchronize_control_effects(host, reason="phasing status changed")
+    # All phase changes and current controllers are known before any inset
+    # copies are created. The later state check must not create them twice.
+    from .preparation import synchronize_preparation_copies
+
+    synchronize_preparation_copies(host, sources=(card for card, _ in affected))
     from .hideaway_model import has_current_hideaway_source
 
     for card, transition in affected:

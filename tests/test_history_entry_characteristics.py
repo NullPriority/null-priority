@@ -13,6 +13,36 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import ORACLE_COMPILER_VERSION
 from scripts.build_test_database import build_fixture_database
 
+def _diagnostic_head(root):
+    # An exported source tree has no revision of its own. Never report an
+    # enclosing repository's HEAD as the identity of an archive.
+    if not (root / ".git").exists():
+        return None
+    return subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"], cwd=root, text=True).strip()
+
+
+class DiagnosticHeadTests(unittest.TestCase):
+    def test_archive_does_not_inherit_parent_revision(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / ".git").mkdir()
+            archive = root / "archive"
+            archive.mkdir()
+            with patch.object(subprocess, "check_output") as read:
+                self.assertIsNone(_diagnostic_head(archive))
+                read.assert_not_called()
+
+    def test_checkout_and_worktree_require_a_resolvable_revision(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / ".git").touch()
+            with patch.object(subprocess, "check_output", return_value="a" * 40 + "\n"):
+                self.assertEqual("a" * 40, _diagnostic_head(root))
+            with patch.object(subprocess, "check_output", side_effect=subprocess.CalledProcessError(1, "git")):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    _diagnostic_head(root)
+
+
 class HistoryEntryCharacteristicReproduction(unittest.TestCase):
     fixture_path = ROOT / "tests/fixtures/history-entry-characteristic-cards.json"
     from test_token_entry_boundaries import TokenEntryActionReproductions as _helpers
@@ -102,7 +132,7 @@ class HistoryEntryCharacteristicReproduction(unittest.TestCase):
         draws = sum(event.code == "card.draw" for event in session.state.events) - baseline_draws
         if not owner_only:
             self.replay(session)
-        print(json.dumps({"head":subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
+        print(json.dumps({"head":_diagnostic_head(ROOT),
               "compiler":ORACLE_COMPILER_VERSION,"producer":"ordinary_zone" if ordinary_zone_entry else "token",
               "entry_power":[row["power"] for row in occurrences],
               "current_power":current,"pending_observer_triggers":len(triggers),

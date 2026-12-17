@@ -188,12 +188,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.engine.CommanderEngine._complete_attackers", "quorune.rules.exert.prepare_exert_costs", "quorune.rules.exert.commit_exert_costs"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": [],
       "blockers": ["optional_as_attacks_cost_grammar_not_implemented"],
-      "notes": ["Optional as-attacks costs cannot yet be selected."]
+      "notes": ["Optional as-attacks costs cannot yet be selected.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "508.1h",
@@ -300,15 +300,15 @@
       "rule_id": "508.2a",
       "rule_text_sha256": "72a68c3f042ebc45352eeefa43497a51bcf0993f3c394d8c8aafc6cccb842cac",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": ["quorune.attack_transition_engine_adapter.commit_engine_attack_declaration", "quorune.attack_transition_engine_adapter.attack_transition_stack_items", "quorune.rules.qualified_attacks.attack_characteristic_context", "quorune.rules.attack_batches.seal_attack_declaration"],
+      "executable_test_ids": ["tests.test_qualified_attack_subjects.QualifiedAttackNativeTests.test_actual_linden_seals_white_at_declaration_across_later_white_and_black_changes", "tests.test_qualified_attack_subjects.QualifiedAttackNativeTests.test_actual_utvara_counts_each_controlled_dragon_and_queued_tokens_survive_source_bounce", "tests.test_attacking_card_entry.AttackingCardEntryNativeTests.test_captain_keeps_its_hand_private_and_enters_attacking_without_declaring_again"],
       "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["attack_trigger_condition_snapshot_not_implemented"],
-      "notes": ["The engine does not capture a general declaration-time characteristic snapshot for attack triggers."]
+      "covered_scenarios": ["positive", "negative", "interaction"],
+      "blockers": [],
+      "notes": ["The declared white attacker triggers once. A face-down attacker gaining white later adds no trigger and the original losing white does not remove one. Undeclared attacking entry is a separate control."]
     },
     {
       "rule_id": "508.2b",
@@ -317,7 +317,7 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._enqueue_semantic_trigger_batch"],
+      "implementation_components": ["quorune.trigger_processing.enqueue_trigger_batch"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "interaction", "multiplayer"],
       "covered_scenarios": [],
@@ -345,12 +345,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.attack_transition_engine_adapter.commit_engine_attack_declaration", "quorune.attack_transition_engine_adapter.attack_transition_stack_items", "quorune.rules.qualified_attacks.attack_characteristic_context", "quorune.rules.attack_batches.seal_attack_declaration"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": [],
       "blockers": ["declared_attacker_trigger_provenance_not_implemented"],
-      "notes": ["Declared attacking and put-onto-battlefield attacking provenance are not modeled generically for trigger matching."]
+      "notes": ["Declared attacking and put-onto-battlefield attacking provenance are not modeled generically for trigger matching.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "508.3b",
@@ -359,12 +359,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.attack_transition_engine_adapter.commit_engine_attack_declaration", "quorune.attack_transition_engine_adapter.attack_transition_stack_items", "quorune.rules.qualified_attacks.attack_characteristic_context", "quorune.rules.attack_batches.seal_attack_declaration"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
       "covered_scenarios": [],
       "blockers": ["attacked_object_trigger_grouping_not_implemented"],
-      "notes": ["One-or-more declared attackers per attacked object and effect-created attackers are not distinguished."]
+      "notes": ["One-or-more declared attackers per attacked object and effect-created attackers are not distinguished.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "508.3c",
@@ -373,12 +373,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.attack_transition_engine_adapter.commit_engine_attack_declaration", "quorune.attack_transition_engine_adapter.attack_transition_stack_items", "quorune.rules.qualified_attacks.attack_characteristic_context", "quorune.rules.attack_batches.seal_attack_declaration"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": [],
       "blockers": ["complete_player_attacks_with_characteristic_and_recipient_grammar_not_implemented"],
-      "notes": ["Controller attack triggers with fixed two- or three-creature minimums consume the sealed attacker count once per declaration; characteristic-qualified, recipient-relative, and broader player relations remain unsupported."]
+      "notes": ["Controller attack triggers with fixed two- or three-creature minimums consume the sealed attacker count once per declaration; characteristic-qualified, recipient-relative, and broader player relations remain unsupported.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "508.3d",
@@ -387,12 +387,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.attack_transition_engine_adapter.commit_engine_attack_declaration", "quorune.attack_transition_engine_adapter.attack_transition_stack_items", "quorune.rules.qualified_attacks.attack_characteristic_context", "quorune.rules.attack_batches.seal_attack_declaration"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "multiplayer"],
       "covered_scenarios": [],
       "blockers": ["noncontroller_player_attacks_trigger_relations_not_implemented"],
-      "notes": ["The exact controller 'Whenever you attack' form aggregates per-attacker occurrences into one trigger per declaration; arbitrary player and opponent relations remain unsupported."]
+      "notes": ["The exact controller 'Whenever you attack' form aggregates per-attacker occurrences into one trigger per declaration; arbitrary player and opponent relations remain unsupported.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "508.3e",
@@ -401,26 +401,26 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.attack_transition_engine_adapter.commit_engine_attack_declaration", "quorune.attack_transition_engine_adapter.attack_transition_stack_items", "quorune.rules.qualified_attacks.attack_characteristic_context", "quorune.rules.attack_batches.seal_attack_declaration"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
       "covered_scenarios": [],
       "blockers": ["player_attacks_player_trigger_provenance_not_implemented"],
-      "notes": ["Player, planeswalker, and Battle destinations are not distinguished in a generic trigger event."]
+      "notes": ["Player, planeswalker, and Battle destinations are not distinguished in a generic trigger event.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "508.3f",
       "rule_text_sha256": "7a8f0a8b615ed9d720e3da231a8805d4043c81b60e039705f63105c31c590317",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CombatState.blockers"],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["attacks_and_isnt_blocked_trigger_event_not_implemented"],
-      "notes": ["The declare-blockers-time trigger event is not emitted generically."]
+      "implementation_components": ["CombatState.blockers", "CommanderEngine._complete_blockers", "CommanderEngine._issue_next_blocker", "quorune.block_transition_engine_adapter.enqueue_block_transition_triggers", "quorune.rules.unblocked_attackers.unblocked_attacker_occurrences", "quorune.rules.unblocked_attackers.unblocked_attacker_trigger_items"],
+      "executable_test_ids": ["tests.test_unblocked_attacker_native.UnblockedAttackerNativeTests.test_actual_zero_block_assignments_still_create_one_trigger_and_source_blink_keeps_it", "tests.test_unblocked_attacker_native.UnblockedAttackerNativeTests.test_actual_unblocked_trigger_waits_for_all_blockers_and_blocker_departure_does_not_retrigger", "tests.test_unblocked_attacker_native.UnblockedAttackerNativeTests.test_actual_all_three_paid_poison_sources_keep_their_own_defenders", "tests.test_unblocked_attacker_native.UnblockedAttackerNativeTests.test_actual_poison_commit_rolls_back_before_the_loss_and_retries"],
+      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
+      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
+      "blockers": [],
+      "notes": ["After the final blocker declaration, the transition adapter dispatches unblocked occurrences even for zero assignments. The same multiplayer window includes Afflict for the blocked attacker. Removing its blocker creates no new occurrence. Replay preserves the queued draw across a source blink."]
     },
     {
       "rule_id": "508.4",
@@ -441,14 +441,14 @@
       "rule_text_sha256": "5b787e69deb203b3ce69ad680bfd8abaa522ac547075fd7df4a90850f81fc4c7",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": ["quorune.rules.attacking_card_entry.commit_attacking_entry", "quorune.engine.CommanderEngine._attack_target_details", "quorune.combat_relationship_state.commit_attack_declaration", "quorune.cast_lifecycles._complete_sneak_resolution", "quorune.token_creation._prepare_token_objects", "quorune.token_creation._commit_token_specs", "quorune.combat_entry_activations.resolve_ninjutsu_entry"],
+      "executable_test_ids": ["tests.test_attacking_card_entry.AttackingCardEntryOwnerTests.test_entry_preserves_attack_bands_and_skips_a_stale_defender_incarnation", "tests.test_attacking_card_entry.AttackingCardEntryOwnerTests.test_sneak_rechecks_the_paid_recipient_without_erasing_other_attack_bands", "tests.test_fixed_combat_entry_keyword_lifecycles.FixedCombatEntryKeywordLifecycleRuntimeTests.test_web_slinging_and_sneak_pay_typed_return_costs", "tests.test_modal_keyword_composition.ModalKeywordNativeTests.test_actual_sneak_locks_both_modes_and_pays_the_unblocked_return_in_the_real_blockers_window", "tests.test_attacking_token_results.AttackingTokenResultNativeTests.test_token_entry_rechecks_controller_recipient_and_creature_status", "tests.test_attacking_token_results.AttackingTokenResultNativeTests.test_token_entry_retains_the_original_defender_incarnation", "tests.test_attacking_entry_copy.AttackingEntryCopyTests.test_unsubscribed_ninjutsu_revalidates_recipient_at_entry", "tests.test_attacking_entry_copy.AttackingEntryCopyTests.test_actual_ninjutsu_offer_and_other_attacker_copy_enters_tapped_against_chosen_seat_and_replays", "tests.test_attacking_entry_copy.AttackingEntryCopyTests.test_printed_contract_and_legacy_publication_shape", "tests.test_banding.BandingRuntimeTests.test_ninjutsu_preserves_the_unrelated_band_in_current_games_and_replays_both_modes", "tests.test_fixed_combat_entry_keyword_lifecycles.FixedCombatEntryKeywordLifecycleRuntimeTests.test_ninjutsu_offer_and_same_recipient_entry", "tests.test_fixed_combat_entry_keyword_lifecycles.FixedCombatEntryKeywordLifecycleRuntimeTests.test_ninjutsu_four_player_projection_save_load_and_exact_replay"],
       "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
       "covered_scenarios": [],
-      "blockers": ["enters_attacking_destination_revalidation_not_implemented"],
-      "notes": ["Player and permanent departure/type/control/protector changes are not revalidated for entry attacking."]
+      "blockers": ["Lifecycle and replay checks remain blocked by missing offers and unresolved source dependencies. Parent 508.4 remains open."],
+      "notes": ["Token preparation retains recipient identity. Current Ninjutsu uses simultaneous entry and archived publication modes retain legacy behavior. Direct controls pass."]
     },
     {
       "rule_id": "508.4b",
@@ -471,12 +471,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.rules.attacking_card_entry.commit_attacking_entry", "quorune.engine.CommanderEngine._attack_target_details", "quorune.combat_relationship_state.commit_attack_declaration", "quorune.token_creation._prepare_token_objects", "quorune.token_creation._commit_token_specs"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": [],
       "blockers": ["entry_attacking_bypass_of_declaration_constraints_not_implemented"],
-      "notes": ["No generic entry-attacking operation exists on which to enforce the declaration-only exception."]
+      "notes": ["No generic entry-attacking operation exists on which to enforce the declaration-only exception.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "508.4d",
@@ -485,12 +485,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.rules.attacking_card_entry.commit_attacking_entry", "quorune.engine.CommanderEngine._attack_target_details", "quorune.combat_relationship_state.commit_attack_declaration", "quorune.token_creation._prepare_token_objects", "quorune.token_creation._commit_token_specs"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": [],
       "blockers": ["late_entry_unblocked_status_lifecycle_not_implemented"],
-      "notes": ["Late entry attacking and explicit becomes-blocked effects are not represented."]
+      "notes": ["Late entry attacking and explicit becomes-blocked effects are not represented.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "508.5",
@@ -545,12 +545,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": ["quorune.combat_relationship_state.commit_attack_declaration"],
+      "executable_test_ids": ["tests.test_attack_reselection_boundary.ReselectionBoundaryTests.test_second_declaration_cannot_redirect_or_replace_history"],
       "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
       "covered_scenarios": [],
       "blockers": ["attack_target_reselection_operation_not_implemented"],
-      "notes": ["There is no authoritative reselect-attack-target operation."]
+      "notes": ["A second declaration cannot redirect an attacker or overwrite declaration history. A legal reselection still needs its own operation and multiplayer legality checks."]
     },
     {
       "rule_id": "508.7a",

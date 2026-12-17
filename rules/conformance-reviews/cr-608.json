@@ -616,7 +616,7 @@
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine.move_card",
-        "CommanderEngine._enchant_target_schema"
+        "quorune.aura.runtime.legal_aura_target_refs"
       ],
       "executable_test_ids": [
         "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_animate_dead_reanimates_attaches_modifies_power_and_sacrifices_on_leave"

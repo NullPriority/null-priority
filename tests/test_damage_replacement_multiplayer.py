@@ -273,6 +273,35 @@ class DamageReplacementMultiplayerTests(DamageReplacementPipelineBase):
         self.assertEqual(3, protected.marked_damage)
 
 
+    def test_only_positive_final_noncombat_amount_is_dispatched(self):
+        from unittest.mock import patch
+        from quorune import damage
+
+        engine = self.session(120461513, players=4).engine
+        source = self.add_permanent(engine, seat="A", name="Mishra, Eminent One", ref="a-source")
+        targets = [
+            self.add_permanent(engine, seat=seat, name="Daunting Defender", ref=f"{seat}-shield")
+            for seat in ("B", "C")
+        ]
+        proposals = tuple(
+            self.proposal(engine, source=source, target=t, amount=n, event_id=f"probe:{n}")
+            for t, n in zip(targets, (1, 3))
+        )
+        seen = []
+        dispatch = engine._dispatch_semantic_event
+
+        def observe(event, context, *args, **kwargs):
+            if event == "damage.dealt":
+                seen.append((context["source"], context["target"], context["amount"], context["combat"]))
+            return dispatch(event, context, *args, **kwargs)
+
+        with patch.object(engine, "_dispatch_semantic_event", observe):
+            damage.prepare_damage_batch(engine, proposals)
+            self.assertEqual([], seen)
+            damage.resolve_damage_batch(engine, proposals)
+        self.assertEqual([0, 2], [t.marked_damage for t in targets])
+        self.assertEqual([(source.ref, targets[1].ref, 2, False)], seen)
+
     def test_noncombat_damage_dispatches_final_damage_event(self):
         self._assert_single_noncombat_damage_event()
 

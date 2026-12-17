@@ -53,6 +53,62 @@ class ActivatedCompanionTests(InheritedNativeFixture,unittest.TestCase):
         return CommanderSession.create(self.db,decks,first_player='A',seed=seed,
             config=GameConfig(seed=seed,semantic_policy='trusted_only',auto_pass_empty_priority=False))
 
+    def import_card(self, seed):
+        from quorune.rules.activated_companion import ROLE_FIELD
+
+        game = self.game(seed)
+        oid = game.state.players["A"].stats[ROLE_FIELD]["object_id"]
+        card = game.state.cards[oid]
+        self.assertEqual("outside", card.zone)
+        self.prepare(game, mana={"C": 3})
+        self.checkpoint(game)
+        self.priority(game, "A")
+        result = game.act("pilot:A", {"action_id": "companion_to_hand:" + card.ref, "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIn(oid, game.state.players["A"].zones["hand"])
+        return game, oid
+
+    def concede(self, game, seat):
+        self.priority(game, seat)
+        result = game.act("pilot:" + seat, {"action_id": "concede", "choices": {"confirm_concede": True}})
+        self.assertTrue(result.ok, result.summary)
+
+    def test_owner_departure_ends_import_after_unrelated_departure(self):
+        game, oid = self.import_card(400111)
+        identity = game.state.cards[oid].logical_object_id
+        self.concede(game, "D")
+        self.assertEqual("hand", game.state.cards[oid].zone)
+        self.assertEqual(identity, game.state.cards[oid].logical_object_id)
+        self.concede(game, "A")
+        self.assertFalse(game.state.game_over)
+        self.assertEqual("outside", game.state.cards[oid].zone)
+        self.assertFalse(any(oid in ids for p in game.state.players.values() for ids in p.zones.values()))
+        self.replay(game, load=True)
+
+    def test_import_survives_until_terminal_result(self):
+        game, oid = self.import_card(400112)
+        for seat in "DCB":
+            self.assertFalse(game.state.game_over)
+            self.assertIn(oid, game.state.players["A"].zones["hand"])
+            self.concede(game, seat)
+        self.assertTrue(game.state.game_over)
+        self.replay(game, load=True)
+
+    def test_explicit_removal_ends_import_and_spent_role_cannot_reimport(self):
+        game, oid = self.import_card(400113)
+        from quorune.errors import GameRuleError
+
+        engine = game.engine
+        for destination in ("graveyard", "exile", "hand"):
+            engine.move_card(oid, destination, log=False)
+            self.assertIn(oid, game.state.players["A"].zones[destination])
+        engine.move_card(oid, "outside", log=False)
+        self.assertEqual("outside", game.state.cards[oid].zone)
+        before = authoritative_state_hash(game.state)
+        with self.assertRaisesRegex(GameRuleError, "outside"):
+            engine.move_card(oid, "hand")
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
     def test_exact_companion_source_and_native_requirement(self):
         from _quorune_rules_native import native_activated_companion_deck_valid
         source=self.db.lookup('Zirda, the Dawnwaker',fuzzy=False)
@@ -65,6 +121,134 @@ class ActivatedCompanionTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual(100,self.deck(role='companion').total_cards())
         self.assertNotEqual(deck_list_fingerprint(self.deck()),deck_list_fingerprint(self.deck(role='companion')))
         with self.assertRaisesRegex(ValueError,'activated ability'):self.game(920200,invalid=True)
+
+    def test_external_name_conflict_across_review_and_setup(self):
+        from dataclasses import replace
+        from quorune.deck import DeckLoader
+        from server.room_deck_routes import _validate_upload, StoreConflict
+
+        loader = DeckLoader(self.db)
+        companion = "Zirda, the Dawnwaker"
+        deck = self.deck(role="companion")
+        self.assertEqual([], loader.validate_commander_deck(deck))
+        self.assertEqual([], _validate_upload(loader, deck))
+        repeated = self.deck(role="companion")
+        repeated.entries[0] = DeckEntry(companion, board="commander")
+        repeated.commanders = [companion]
+        self.assertEqual([f"Companion {companion} shares a name with a starting deck card"],
+                         loader.validate_commander_deck(repeated))
+        lookup = self.db.lookup
+        leader = lookup(deck.commanders[0])
+        def white_only(name, **kwargs):
+            return replace(leader, color_identity=("W",)) if name == leader.name else lookup(name, **kwargs)
+
+        with patch.object(self.db, "lookup", side_effect=white_only):
+            issues = loader.validate_commander_deck(deck)
+            self.assertTrue(any("companion " + companion in issue for issue in issues), issues)
+            with self.assertRaisesRegex(StoreConflict, "Color identity"):
+                _validate_upload(loader, deck)
+        deck.entries[1] = DeckEntry("Generic Bound Plains", 98)
+        deck.entries.append(DeckEntry(companion.lower()))
+        self.assertEqual(100, deck.total_cards())
+        expected = f"Companion {companion} shares a name with a starting deck card"
+        before = deepcopy(deck.to_dict())
+        for check in (True, False):
+            self.assertEqual([expected], loader.validate_commander_deck(deck, check_legality=check))
+        with self.assertRaisesRegex(StoreConflict, "shares a name"):
+            _validate_upload(loader, deck)
+        decks = {"A": deck, "B": self.deck()}
+        with self.assertRaisesRegex(ValueError, "shares a name"):
+            CommanderSession.create(self.db, decks, first_player="A", seed=920204,
+                                    config=GameConfig(seed=920204, semantic_policy="trusted_only"))
+        self.assertEqual(before, deck.to_dict())
+
+    def test_external_name_rechecked_before_payment_for_current_owner(self):
+        from quorune.rules.activated_companion_action import companion_action_offer
+
+        game = self.game(920205)
+        self.prepare(game, mana={"C": 3})
+        self.priority(game, "A")
+        advertised = companion_action_offer(game.engine, "A")
+        self.assertIsNotNone(advertised)
+        peer = self.add(game.engine, "Zirda, the Dawnwaker", seat="B", zone="battlefield", ref="PEER_NAME")
+        peer.controller = "A"
+        self.assertIsNotNone(companion_action_offer(game.engine, "A"))
+        owned = self.add(game.engine, "Zirda, the Dawnwaker", seat="A", zone="battlefield", ref="OWN_NAME")
+        owned.controller = "B"
+        self.assertIsNone(companion_action_offer(game.engine, "A"))
+        # A previously revealed card can remain known. Exercise a fresh,
+        # private hand without giving the other seats any prior knowledge.
+        game = self.game(920206)
+        self.prepare(game, mana={"C": 3})
+        self.priority(game, "A")
+        advertised = companion_action_offer(game.engine, "A")
+        self.assertIsNotNone(advertised)
+        owned = self.add(game.engine, "Zirda, the Dawnwaker", seat="A", zone="hand", ref="PRIVATE_MATCH")
+        for principal in ("pilot:B", "spectator"):
+            self.assertNotIn(owned.ref, json.dumps(game.packet(principal, full=True)))
+        before = authoritative_state_hash(game.state)
+        self.assertIsNone(companion_action_offer(game.engine, "A"))
+        rejected = game.act("pilot:A", {"action_id": advertised.action_id, "pay": "auto"})
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertEqual(3, game.state.players["A"].mana_pool["C"])
+        for principal in ("pilot:B", "spectator"):
+            self.assertNotIn(owned.ref, json.dumps(game.packet(principal, full=True)))
+
+    def test_unpaid_outside_entry_rejected_before_single_or_batch_movement(self):
+        from quorune.errors import GameRuleError
+        from quorune.rules.activated_companion import ROLE_FIELD
+
+        game = self.game(920207)
+        player = game.state.players["A"]
+        companion = player.stats[ROLE_FIELD]["object_id"]
+        other = player.zones["library"][-1]
+        before = authoritative_state_hash(game.state)
+        for destination in ("hand", "battlefield", "exile"):
+            for batch in (False, True):
+                with self.subTest(batch=batch, destination=destination):
+                    with self.assertRaisesRegex(GameRuleError, "outside"):
+                        if batch:
+                            game.engine._move_cards_simultaneously(
+                                [(other, "graveyard"), (companion, destination)], reason="Companion special action")
+                        else:
+                            game.engine.move_card(companion, destination, reason="Companion special action")
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_external_name_tracks_copied_card_until_expiry(self):
+        from quorune.entry_results import expire_copy_scope, record_temporary_copy
+        from quorune.record import authoritative_state_hash
+        from quorune.replacement.face_status_copy import CopyExpiry
+        from quorune.rules.activated_companion_action import companion_action_offer
+
+        game = self.game(920208)
+        engine = game.engine
+        name = "Zirda, the Dawnwaker"
+        model = self.add(engine, name, seat="B", zone="battlefield", ref="MODEL")
+        body = "Generic Bound Body"
+        peer = self.add(engine, body, seat="C", zone="battlefield", ref="PEER_COPY")
+        owned = self.add(engine, body, seat="A", zone="battlefield", ref="OWN_COPY")
+        self.prepare(game, mana={"C": 3})
+        self.priority(game, "A")
+        peer.controller = "A"
+        owned.controller = "D"
+        record_temporary_copy(peer, engine._copyable_characteristics(model))
+        self.assertEqual(name, engine._effective_card_data(peer)["name"])
+        self.assertEqual(body, engine._effective_card_data(owned)["name"])
+        offer = companion_action_offer(engine, "A")
+        self.assertIsNotNone(offer)
+        record_temporary_copy(owned, engine._copyable_characteristics(model))
+        self.assertEqual(body, engine.card_record(owned).name)
+        self.assertEqual(name, engine._effective_card_data(owned)["name"])
+        before = authoritative_state_hash(game.state)
+        self.assertIsNone(companion_action_offer(engine, "A"))
+        self.assertFalse(game.act("pilot:A", {"action_id": offer.action_id, "pay": "auto"}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertEqual(3, game.state.players["A"].mana_pool["C"])
+        current = game.state.cards[owned.object_id]
+        expire_copy_scope(current, CopyExpiry.END_OF_TURN)
+        self.assertEqual(body, game.engine._effective_card_data(current)["name"])
+        self.assertIsNotNone(companion_action_offer(game.engine, "A"))
 
     def test_public_outside_identity_sorcery_payment_once_and_replay(self):
         from quorune.rules.activated_companion import ROLE_FIELD

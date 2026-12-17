@@ -211,7 +211,9 @@ class EntryCopyValueRuntimeTests(unittest.TestCase):
         from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'entry-copy-values.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/entry-copy-values-cards.json'],path)
+        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
+                                ROOT/'tests/fixtures/entry-copy-values-cards.json',
+                                ROOT/'tests/fixtures/spell-history-transformations-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Copy values',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
@@ -224,6 +226,28 @@ class EntryCopyValueRuntimeTests(unittest.TestCase):
         source=self.add(e,name,zone='hand',ref='values-copier');self.assert_closed(s,source)
         self.prepare(s,mana={'U':10,'G':6,'B':6,'R':6,'C':20});self.checkpoint(s)
         return s,source,target
+
+    def test_graveyard_copy_establishes_day_without_acquiring_a_second_face(self):
+        from quorune.day_night import set_day_night_designation, synchronize_day_night
+        game, source, original = self.start(707245, "Body Double", target_zone="graveyard",
+                                            target_seat="B", target_name="Sunlit Adept")
+        self.assertIsNone(game.state.day_night)
+        self.cast(game, "A", source)
+        game = self.choose_copy(game, original)
+        copy = game.state.cards[source.object_id]
+        self.assertEqual("graveyard", game.state.cards[original.object_id].zone)
+        self.assertEqual("battlefield", copy.zone)
+        self.assertEqual("Sunlit Adept", game.engine.display_name(copy.object_id))
+        keywords = {k.casefold() for k in game.engine._effective_card_data(copy)["keywords"]}
+        self.assertTrue({"daybound", "vigilance"} <= keywords)
+        self.assertFalse({"nightbound", "trample"} & keywords)
+        self.assertEqual("day", game.state.day_night)
+        self.assertEqual(0, copy.transform_count)
+        self.replay(game, load=True)
+        self.assertEqual(("night", ()), set_day_night_designation(game.engine, "night", reason="test"))
+        self.assertEqual(("night", ()), synchronize_day_night(game.engine, reason="stable"))
+        self.assertEqual("Sunlit Adept", game.engine.display_name(copy.object_id))
+        self.assertEqual(0, copy.transform_count)
 
     def test_body_double_copies_public_graveyard_card_and_its_entry_draw_with_replay(self):
         s,source,target=self.start(707201,'Body Double',target_zone='graveyard',target_seat='B')

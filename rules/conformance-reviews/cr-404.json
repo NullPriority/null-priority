@@ -116,7 +116,7 @@
         "CommanderEngine._move_cards_simultaneously",
         "CommanderEngine.move_card",
         "DecisionGroup",
-        "PermissionManager"
+        "quorune.permissions.CapabilityManager"
       ],
       "executable_test_ids": [
         "tests.test_graveyard_rules.GraveyardRuleTests.test_simultaneous_same_owner_order_is_still_caller_determined"

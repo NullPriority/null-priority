@@ -119,10 +119,15 @@ def bite_excess_elf_target_identity(host, effect, actor):
     return target.logical_object_id if target is not None else None
 
 
+def excess_for_incarnation(excess, original_recipient):
+    """Read the original permanent's result without re-evaluating its changed characteristics."""
+    return sum(row.amount for row in excess if row.logical_object_id == original_recipient)
+
+
 def bite_excess_elf_followup(excess, original_recipient):
     from .rules.committed_quantity_followups import quantity_followup_from_count
 
-    amount = sum(row.amount for row in excess if row.logical_object_id == original_recipient)
+    amount = excess_for_incarnation(excess, original_recipient)
     return quantity_followup_from_count(_bite_elf_token(), amount)
 
 

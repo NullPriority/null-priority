@@ -401,6 +401,72 @@ class FixedNonmanaEquipTests(unittest.TestCase):
         self.equip(session,source,target,costs=[second],valid=False)
         self.replay(session)
 
+    def test_hone_requires_a_live_equipment_and_scales_before_switching(self):
+        from dataclasses import replace
+        from quorune.attachments import attach_objects
+        from quorune.continuous_effects import ContinuousObjectIdentity, ContinuousOperation
+        from test_continuous_effect_duration import locked_effect
+
+        session = self.session(759039)
+        engine = session.engine
+        target = self.add(engine, "Generic Bound Body", ref="hone-target")
+        source = self.add(engine, "Sigil of Distinction", seat="B", ref="hone-source")
+        second = self.add(engine, "Sigil of Distinction", ref="hone-second")
+        self.prepare(session)
+        for item in (source, second):
+            attach_objects(engine.state.cards, item, target, source_timestamp=engine._next_zone_timestamp())
+        self.assertEqual((2, 6), self.stats(session, target))
+        for amount in (1, 3, 0, 2):
+            source.counters["hone"] = amount
+            self.assertEqual((2 + amount, 6), self.stats(session, target))
+        second.counters["hone"] = 1
+        self.assertEqual((5, 6), self.stats(session, target))
+        self.assertEqual(2, engine._effective_card_data(target, include_base_power=True)["base_power"])
+        for viewer in ("pilot:A", "pilot:B", "spectator"):
+            rows = session.packet(viewer, full=True)["state"]["players"]["A"]["bf"]
+            row = next(r for r in rows if r["id"] == target.ref)
+            self.assertEqual((5, 6), (int(row["p"]), int(row["q"])))
+            stats = row["display_v1"]["stats"]
+            self.assertEqual([2, 6], list(map(int, stats["base"])))
+            changes = stats["reasons"]
+            self.assertEqual({source.ref, second.ref}, {change.get("source_ref") for change in changes
+                             if change["operation"] == "modify_power_toughness" and change.get("p")})
+        second.phased_out = True
+        self.assertEqual((4, 6), self.stats(session, target))
+        second.phased_out = False
+        second.annotations["copy_overrides"] = {"name": "Relic", "type_line": "Artifact"}
+        self.assertEqual((4, 6), self.stats(session, target))
+        source.attached_to = None
+        self.assertEqual((2, 6), self.stats(session, target))
+        source.attached_to = target.object_id
+        identity = ContinuousObjectIdentity(target.object_id, target.logical_object_id)
+        switch = replace(locked_effect(identity), sublayer="7d",
+                         operations=(ContinuousOperation("switch_power_toughness"),))
+        session.state.continuous_effects.append(switch)
+        self.assertEqual((6, 4), self.stats(session, target))
+        source.counters.clear()
+        self.assertEqual((6, 2), self.stats(session, target))
+
+    def test_hone_follows_attachment(self):
+        session = self.session(759035)
+        source = self.add(session.engine, "Sigil of Distinction")
+        first = self.add(session.engine, "Generic Bound Body")
+        second = self.add(session.engine, "Generic Bound Body", ref="hone-second")
+        source.counters.update({"charge": 2, "hone": 2})
+        self.prepare(session)
+        self.checkpoint(session)
+        self.assertEqual((2, 6), self.stats(session, first))
+        for target, other, charge in ((first, second, 1), (second, first, 0)):
+            self.equip(session, source, target)
+            self.assertIsNone(self.resolve(session))
+            self.assertEqual(target.object_id, source.attached_to)
+            self.assertEqual(charge, source.counters.get("charge", 0))
+            self.assertEqual(2, source.counters["hone"])
+            self.assertEqual((2, 6), self.stats(session, other))
+            with self.subTest(charge=charge):
+                self.assertEqual((4 + charge, 6 + charge), self.stats(session, target))
+        self.replay(session, load=True)
+
     def test_actual_sigil_spends_charge_counters_and_updates_equipped_bonus(self):
         session=self.session(759035)
         source=self.add(session.engine,'Sigil of Distinction',zone='hand')

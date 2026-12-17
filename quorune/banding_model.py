@@ -11,7 +11,7 @@ LEGENDARY_BANDING = LEGENDARY_BANDING_KEYWORD.casefold()
 
 
 def entry_attack_publication_version(value):
-    if value is not None and (type(value) is not int or value != 1):
+    if value is not None and (type(value) is not int or value not in (1, 2)):
         raise ValueError("Unsupported attacking entry publication version")
     return value
 

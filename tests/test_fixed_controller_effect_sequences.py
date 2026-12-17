@@ -106,7 +106,16 @@ class FixedRecruitRuntimeTests(unittest.TestCase):
         harness.checkpoint(self, session)
         result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
-        return session, selected, harness.resolve(self, session)
+        player = engine.state.players["A"]
+        before = set(player.zones["hand"])
+        library = set(player.zones["library"])
+        decision = harness.resolve(self, session)
+        if selected_name and not empty and not dredge:
+            drawn, = set(player.zones["hand"]) - before
+            self.assertEqual({drawn}, library - set(player.zones["library"]))
+            legal = session.packet("pilot:A", full=True)["decision"]["legal_actions"][0]["choice_schema"]
+            self.assertIn(engine.state.cards[drawn].ref, legal["legal_refs"])
+        return session, selected, decision
 
     def assert_token_count(self, session, expected):
         tokens = [card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield"]

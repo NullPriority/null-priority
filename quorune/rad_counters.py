@@ -96,15 +96,10 @@ class RadMillFollowup:
 
 
 def _milled_nonland(host, player: str, outcome) -> bool:
-    from .zone_transition_model import PUBLIC_ZONES
+    from .milling import current_public_milled_card
 
-    if outcome.destination not in PUBLIC_ZONES:
-        return False
-    card = host.state.cards.get(outcome.identity.object_id)
-    if (card is None or card.zone != outcome.destination or card.owner != player
-            or card.logical_object_id != outcome.destination_logical_object_id or not card.is_card_object):
-        raise GameRuleError("Milled card changed its committed destination")
-    if card.face_down:
+    card = current_public_milled_card(host, player, outcome, require_current=True)
+    if card is None:
         return False
     data = host._effective_card_data(card)
     return "land" not in host._type_parts(str(data.get("type_line") or ""))[0]

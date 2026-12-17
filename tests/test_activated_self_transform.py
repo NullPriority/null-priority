@@ -269,6 +269,31 @@ class ActivatedTransformRuntimeTests(unittest.TestCase):
         self.assertEqual(1, len(events))
         self.replay(session, load=True)
 
+    def test_ineligible_transform_batch_preserves_identity_timestamp_and_events(self):
+        from quorune.permanent_transform import commit_transform_batch
+
+        session = self.session(326009)
+        engine = session.engine
+        card = self.add(engine, "Bala Ged Recovery // Bala Ged Sanctuary")
+        record = engine.card_record(card)
+        card.active_face = record.faces[1]["name"]
+        before = authoritative_state_hash(engine.state)
+        # Vary only the destination type. No capability or admission overrides.
+        for destination in ("Instant", "Sorcery"):
+            faces = (dict(record.faces[0], type_line=destination), record.faces[1])
+            with self.subTest(destination=destination), patch.object(
+                engine, "card_record", return_value=replace(record, faces=faces),
+            ):
+                triggers = []
+                result = commit_transform_batch(
+                    engine, (card,), reason="ineligible destination",
+                    expected_transform_counts={card.object_id: card.transform_count},
+                    day_night_instruction=False, trigger_batch=triggers,
+                )
+                self.assertEqual((), result)
+                self.assertEqual([], triggers)
+                self.assertEqual(before, authoritative_state_hash(engine.state))
+
     def test_modal_transform_to_sorcery_leaves_the_land_unchanged(self):
         from quorune.permanent_transform import transform_permanent
 

@@ -385,8 +385,9 @@ class CharacteristicEvaluationHostMixin:
         card: CardInstance,
         *,
         _enforce_static_component_applicability: bool = True,
+        counter_effects: list[ContinuousEffect] | None = None,
     ) -> tuple[bool, bool, bool]:
-        """Return enchanted, equipped, and controller-relative modified."""
+        """Resolve live attachment relationships and optional intrinsic counter effects."""
 
         enchanted = False
         equipped = False
@@ -394,7 +395,7 @@ class CharacteristicEvaluationHostMixin:
             type(amount) is int and amount > 0
             for amount in card.counters.values()
         )
-        for attachment_id in tuple(card.attachments):
+        for attachment_id in dict.fromkeys(card.attachments) if len(card.attachments) > 1 else card.attachments:
             attachment = self.state.cards.get(attachment_id)
             if (
                 attachment is None
@@ -417,6 +418,25 @@ class CharacteristicEvaluationHostMixin:
             is_equipment = "artifact" in types and "equipment" in subtypes
             enchanted = enchanted or is_aura
             equipped = equipped or is_equipment
+            if is_equipment and counter_effects is not None and "hone" in attachment.counters:
+                from .object_predicate import ObjectQuerySpec
+
+                amount = attachment.counters["hone"]
+                if type(amount) is not int or amount < 0:
+                    raise ValueError("Hone counter quantity must be a nonnegative integer")
+                if amount:
+                    counter_effects.append(ContinuousEffect(
+                        effect_id=f"{attachment.logical_object_id}:hone",
+                        source_id=attachment.object_id,
+                        layer=Layer.POWER_TOUGHNESS,
+                        sublayer="7c",
+                        timestamp=attachment.zone_timestamp,
+                        operations=(ContinuousOperation("modify_power_toughness", [amount, 0]),),
+                        applies=ObjectQuerySpec(types_all=("creature",)),
+                        origin=ContinuousEffectOrigin.STATIC_ABILITY,
+                        relation=ContinuousEffectRelation.SOURCE_ATTACHED_TO_OBJECT,
+                        related_object=ContinuousObjectIdentity(card.object_id, card.logical_object_id),
+                    ))
             modified = modified or is_equipment or (
                 is_aura and attachment.controller == card.controller
             )
@@ -1136,9 +1156,13 @@ class CharacteristicEvaluationHostMixin:
             )
             if _enforce_static_component_applicability:
                 runtime_effects += off_battlefield_ability_grant_effects(self, card, maximum_layer=maximum_layer)
+        counter_effects = [] if card.attachments and (
+            maximum_layer is None or maximum_layer >= Layer.POWER_TOUGHNESS
+        ) else None
         enchanted, equipped, modified = (
             self._attachment_public_state(
                 card,
+                **({"counter_effects": counter_effects} if counter_effects is not None else {}),
                 _enforce_static_component_applicability=(
                     _enforce_static_component_applicability
                 ),
@@ -1150,6 +1174,8 @@ class CharacteristicEvaluationHostMixin:
             )
             else (False, False, False)
         )
+        if counter_effects:
+            runtime_effects = (*runtime_effects, *counter_effects)
         apply_layers = self._apply_layered_characteristic_annotations
         display_effects: list[ContinuousEffect] | None = None
         if not _stock_layer_reader(apply_layers):

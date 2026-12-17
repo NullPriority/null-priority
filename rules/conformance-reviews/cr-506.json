@@ -106,42 +106,42 @@
       "rule_text_sha256": "10b25f1e96a219699628822466ad83775d59c568be1fdae9952787db27fa668a",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": ["quorune.rules.attacking_card_entry.commit_attacking_entry", "quorune.engine.CommanderEngine._attack_target_details", "quorune.combat_relationship_state.commit_attack_declaration", "quorune.token_creation._prepare_token_objects", "quorune.token_creation._commit_token_specs"],
+      "executable_test_ids": ["tests.test_attacking_token_results.AttackingTokenResultNativeTests.test_token_entry_rechecks_controller_recipient_and_creature_status"],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": [],
-      "blockers": ["generic_put_onto_battlefield_attacking_or_blocking_operation_not_implemented"],
-      "notes": ["No authoritative semantic operation represents an effect putting a noncreature permanent attacking or blocking."]
+      "blockers": ["Generic blocking entry and complete token-source validation remain unverified."],
+      "notes": ["Noncreature tokens enter without combat membership. Creature controls exercise the same shared entry path."]
     },
     {
       "rule_id": "506.3b",
       "rule_text_sha256": "8f15efb7e67a6674f3019274e5876a27f36d21d02dffb2801e3ef3e779a39657",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": ["quorune.rules.attacking_card_entry.commit_attacking_entry", "quorune.engine.CommanderEngine._attack_target_details", "quorune.combat_relationship_state.commit_attack_declaration", "quorune.token_creation._prepare_token_objects", "quorune.token_creation._commit_token_specs"],
+      "executable_test_ids": ["tests.test_attacking_token_results.AttackingTokenResultNativeTests.test_token_entry_rechecks_controller_recipient_and_creature_status", "tests.test_attacking_token_results.AttackingTokenResultNativeTests.test_actual_copied_fixed_token_trigger_creates_for_nonattacking_controller_and_replays"],
       "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
       "covered_scenarios": [],
-      "blockers": ["entry_attacking_controller_validation_not_implemented"],
-      "notes": ["Effect-created attacking creatures and attacking-player provenance are not represented generically."]
+      "blockers": ["A copied token-trigger fixture fails admission before the controller interaction. Parent 506.3 remains incomplete."],
+      "notes": ["Direct token creation checks both the active and nonattacking controller and preserves entry when combat participation is invalid."]
     },
     {
       "rule_id": "506.3c",
       "rule_text_sha256": "46cae7c503fee017241946d1be59c94068539e7a71decd5bbc7c6d0fb3ac4906",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": ["quorune.rules.attacking_card_entry.commit_attacking_entry", "quorune.engine.CommanderEngine._attack_target_details", "quorune.combat_relationship_state.commit_attack_declaration", "quorune.token_creation._prepare_token_objects", "quorune.token_creation._commit_token_specs", "quorune.combat_entry_activations.resolve_ninjutsu_entry"],
+      "executable_test_ids": ["tests.test_attacking_token_results.AttackingTokenResultNativeTests.test_token_entry_rechecks_controller_recipient_and_creature_status", "tests.test_attacking_token_results.AttackingTokenResultNativeTests.test_token_entry_retains_the_original_defender_incarnation", "tests.test_attacking_entry_copy.AttackingEntryCopyTests.test_unsubscribed_ninjutsu_revalidates_recipient_at_entry"],
       "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
       "covered_scenarios": [],
-      "blockers": ["entry_attacking_destination_revalidation_not_implemented"],
-      "notes": ["Entry-attacking destination liveness and type validation remain a CR 508 dependency."]
+      "blockers": ["Card-level replay and the full parent entry procedure remain unverified."],
+      "notes": ["Direct entries reject invalid players and changed permanent incarnations. The planeswalker control substitutes recipient lookup results."]
     },
     {
       "rule_id": "506.3d",
@@ -150,12 +150,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.rules.attacking_card_entry.commit_attacking_entry", "quorune.engine.CommanderEngine._attack_target_details", "quorune.combat_relationship_state.commit_attack_declaration", "quorune.token_creation._prepare_token_objects", "quorune.token_creation._commit_token_specs"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": [],
       "blockers": ["late_entry_attacking_and_unblocked_status_not_implemented"],
-      "notes": ["The engine has no generic late entry-attacking operation or explicit unblocked provenance."]
+      "notes": ["The engine has no generic late entry-attacking operation or explicit unblocked provenance.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "506.3e",
@@ -164,12 +164,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.block_transition_engine_adapter.commit_engine_put_blocking", "quorune.combat_relationship_state.commit_block_declaration"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
       "covered_scenarios": [],
       "blockers": ["entry_blocking_defended_object_validation_not_implemented"],
-      "notes": ["Effect-created blockers and defended-player/planeswalker/Battle validation are not represented generically."]
+      "notes": ["Effect-created blockers and defended-player/planeswalker/Battle validation are not represented generically.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "506.3f",
@@ -270,12 +270,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.engine.CommanderEngine._remove_invalid_combat_objects", "quorune.combat_relationship_state.remove_combat_relationships"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": [],
       "blockers": ["hybrid_blocking_creature_planeswalker_type_transition_not_implemented"],
-      "notes": ["The engine lacks a generic dual-role blocking-creature/attacked-planeswalker state model."]
+      "notes": ["The engine lacks a generic dual-role blocking-creature/attacked-planeswalker state model.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "506.4e",
@@ -284,12 +284,12 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": ["quorune.engine.CommanderEngine._remove_invalid_combat_objects", "quorune.combat_relationship_state.remove_combat_relationships"],
       "executable_test_ids": [],
       "required_scenarios": ["positive", "negative", "interaction"],
       "covered_scenarios": [],
       "blockers": ["hybrid_attacked_planeswalker_battle_type_transition_not_implemented"],
-      "notes": ["The complete attacked hybrid planeswalker/Battle state and protector predicate are not represented."]
+      "notes": ["The complete attacked hybrid planeswalker/Battle state and protector predicate are not represented.", "The listed paths are partial implementation or inspection points. Existing blockers still require rule-specific verification."]
     },
     {
       "rule_id": "506.5",
@@ -425,14 +425,32 @@
       "rule_text_sha256": "9c276f876eb5de0d4e788d8aaa4a9abe219649f9376d6e24642453aead9808c2",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["combat_relative_activated_ability_timing_grammar_not_implemented"],
-      "notes": ["The missing timing grammar applies equally to activated abilities."]
+      "implementation_components": [
+        "quorune.rules.activation.conditions._typed_condition_status",
+        "quorune.extra_combat_model.first_combat_phase_holds",
+        "quorune.turn_history.record_begun_combat_phase"
+      ],
+      "executable_test_ids": [
+        "tests.test_public_activation_conditions.PublicActivationConditionRuntimeTests.test_extra_combat_does_not_reopen_before_attackers",
+        "tests.test_public_activation_conditions.PublicActivationConditionRuntimeTests.test_phase_windows_share_offer_and_commit_revalidation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "Other combat-relative activation windows and skipped-point equivalence to spell timing remain unverified."
+      ],
+      "notes": [
+        "The bare before-attackers activation uses the first combat of the current turn. A second combat opening does not restore the offer. Legacy history without a combat counter retains its prior behavior."
+      ]
     }
   ]
 }

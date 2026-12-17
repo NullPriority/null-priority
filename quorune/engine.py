@@ -197,6 +197,8 @@ from .entry_counter_coordination import (
     prepare_resolving_entry_replacement,
 )
 from .deck import DeckDefinition
+from .commander_cast_counts import command_zone_tax
+from .designated_construction import commander_identity
 from .mana import (
     ManaMode,
     ManaPlanError,
@@ -1091,10 +1093,16 @@ class CommanderEngine(
         ):
             return False
         source_incarnation = context.get("source_logical_object_id")
-        return (
-            source_incarnation is None
-            or str(source_incarnation) == card.logical_object_id
-        )
+        if source_incarnation is not None and str(source_incarnation) != card.logical_object_id:
+            return False
+        from .target_source import TARGETING_SOURCE_CONTEXT, TargetingSourceBinding
+
+        # A targeting snapshot can be the only surviving incarnation witness.
+        # Both identities must agree when present. Preserve legacy unpinned items.
+        if TARGETING_SOURCE_CONTEXT not in context:
+            return True
+        source = TargetingSourceBinding.from_dict(context[TARGETING_SOURCE_CONTEXT])
+        return source.object_id == card.object_id and source.logical_object_id == card.logical_object_id
 
     def _battle_trigger_pending(self, card: CardInstance) -> bool:
         if any(
@@ -2381,10 +2389,8 @@ class CommanderEngine(
     # Mana, land plays, spells, and abilities
     # ------------------------------------------------------------------
     def _commander_identity(self, seat: str) -> set[str]:
-        colors: set[str] = set()
-        for oracle_id in self.state.commander_oracle_ids[seat]:
-            colors.update(self.card_db.by_oracle_id(oracle_id).color_identity)
-        return colors
+        return set(commander_identity(self.card_db.by_oracle_id(oracle_id)
+                                      for oracle_id in self.state.commander_oracle_ids[seat]))
 
     @staticmethod
     def _mana_restriction_allows(
@@ -3156,8 +3162,7 @@ class CommanderEngine(
             has_x = "X" in symbols
             if has_x and x_value is None and not hint:
                 raise GameRuleError(f"Casting {record.name} requires an explicit X value")
-            commander_tax = (2 * self.state.players[seat].commander_casts.get(card.oracle_id, 0)
-                             if card.zone == "command" and card.is_commander else 0)
+            commander_tax = command_zone_tax(self.state, seat, card)
             try:
                 return printed_phyrexian_cast_options(mana_cost, x_value=0 if x_value is None else x_value,
                                                       commander_tax=commander_tax), has_x
@@ -3226,12 +3231,7 @@ class CommanderEngine(
                 variants = expanded
                 continue
             return [], has_x
-        commander_tax = (
-            2
-            * self.state.players[seat].commander_casts.get(card.oracle_id, 0)
-            if card.zone == "command" and card.is_commander
-            else 0
-        )
+        commander_tax = command_zone_tax(self.state, seat, card)
         unique: list[dict[str, int]] = []
         seen: set[tuple[int, ...]] = set()
         for variant in variants:

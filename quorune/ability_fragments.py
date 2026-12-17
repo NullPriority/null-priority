@@ -65,6 +65,7 @@ from .declaration_fragments import (
     DeclarationRestrictionTemplate,
 )
 from .deck_copy_limits import DeckCopyLimitSpec
+from .designated_construction import DesignatedConstructionSpec
 from .defender_permission import DefenderAttackPermission
 from .block_capacity_model import BlockCapacitySpec
 from .landwalk_permission_model import LandwalkBlockPermission
@@ -411,6 +412,7 @@ StaticAbilityFragment: TypeAlias = (
     | ToxicSpec
     | PartnerWithSpec
     | DeckCopyLimitSpec
+    | DesignatedConstructionSpec
     | StaticComponentSpec
     | StaticComponentScopeSpec
     | CounterMaximumSpec
@@ -513,6 +515,7 @@ _FRAGMENT_WIRE_LAYOUT = (
     (ToxicSpec, TOXIC_ABILITY_FRAGMENT_KIND),
     (PartnerWithSpec, 'partner_with'),
     (DeckCopyLimitSpec, 'deck_copy_limit'),
+    (DesignatedConstructionSpec, 'designated_construction'),
     (StaticComponentSpec, 'static_component', partial(_read_compiled_fragment, StaticComponentSpec)),
     (StaticComponentScopeSpec, 'static_component_scope'),
     (CounterMaximumSpec, 'counter_maximum', partial(_read_fragment_model, CounterMaximumSpec, (CounterMaximumError,))),

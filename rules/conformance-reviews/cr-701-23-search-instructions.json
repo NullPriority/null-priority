@@ -1,0 +1,157 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 701.23 Search instructions",
+  "cases": [
+    {
+      "rule_id": "701.23c",
+      "rule_text_sha256": "5946667f5b1bbd7eadf1d4cb6e0fb4a5e99ac3a3e643c005519b22c6d9946a07",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.selection.searching.HiddenSearchOwnerMixin",
+        "quorune.transmute.finalize_transmute_discard",
+        "quorune.transmute.retained_transmute_mana_value"
+      ],
+      "executable_test_ids": [
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_unrevealed_discard_is_undefined_not_a_zero_mana_search",
+        "tests.test_search_instruction_boundaries.SearchInstructionTests.test_undefined_quality_allows_only_empty_find_through_reload",
+        "tests.test_transmute.TransmuteCompilerTests.test_undefined_discard_quality_finds_nothing_through_canonical_private_search"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "The discard owner distinguishes partial disclosure from full disclosure. At the retained snapshot boundary an undefined quality allows an empty search and shuffle but rejects the same land that defined zero accepts. The consumer fixture does not simulate replacement payment."
+      ]
+    },
+    {
+      "rule_id": "701.23d",
+      "rule_text_sha256": "9c6c3f47dab58b99d4fb0d52d4bf6bf9e7707b419bb095e27c8c7dc409df4671",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.selection.searching.HiddenSearchOwnerMixin"
+      ],
+      "executable_test_ids": [
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_private_quantity_search_requires_one_and_shuffles_the_remainder",
+        "tests.test_keyword_action_disclosure_bounds.SearchBoundParityTests.test_hidden_search_shortfall_and_quality_match_both_option_representations",
+        "tests.test_keyword_action_disclosure_bounds.SearchBoundParityTests.test_commit_rechecks_quantity_despite_an_earlier_optional_preview",
+        "tests.test_keyword_action_disclosure_bounds.SearchBoundParityTests.test_hand_quality_exception_matches_library_without_waiving_public_or_quantity_minimum"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "The shared bounds clamp mandatory counts to availability, including zero. Submission rechecks the quantity despite a prior optional preview and rejects omissions, duplicates and foreign references."
+      ]
+    },
+    {
+      "rule_id": "701.23e",
+      "rule_text_sha256": "7c71f1bc5df9fca0300436ce195eac553085823ff3de270e56473c329ceade94",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.selection.searching.HiddenSearchOwnerMixin"
+      ],
+      "executable_test_ids": [
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_private_quantity_search_requires_one_and_shuffles_the_remainder",
+        "tests.test_transmute.TransmuteRuntimeTests.test_original_transmute_uses_actual_cost_private_search_reveal_shuffle_and_replay",
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_quantity_search_includes_just_found_card_in_random_discard_pool",
+        "tests.test_library_search_dispatch_native.LibrarySearchDispatchNativeTests.test_original_mages_offer_the_complete_numeric_predicate_and_reveal_only_the_chosen_card"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "A private tutor leaves the chosen hand card hidden from opponents. Compare the explicit transmute reveal after selection and a later independent random discard."
+      ]
+    },
+    {
+      "rule_id": "701.23f",
+      "rule_text_sha256": "95467868fff216d4e25cb7fa78b5db8ee05683aa749f6eaa6b50d90c343c6e74",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.selection.searching.HiddenSearchOwnerMixin",
+        "quorune.selection.fixed_opponent_land_search.coordinated_controller_search_scope"
+      ],
+      "executable_test_ids": [
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_restricted_repeated_search_commits_one_observation_and_one_shuffle",
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_restricted_search_still_shuffles_library_beyond_the_window",
+        "tests.test_library_search_rules.LibrarySearchRuleTests.test_mindcensor_controller_searches_the_whole_library"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "The opponent sees four and cannot take the fifth. The shuffle reaches the remainder beyond the restriction. Archivist observes one committed opponent search and ignores its controller."
+      ]
+    }
+  ]
+}

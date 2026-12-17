@@ -36,15 +36,44 @@
       "rule_id": "702.37b",
       "rule_text_sha256": "4bab4718df2b6aedc4ec448e6bbd7fba959b532ef7b5ce14f65eaa38c37da442",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/morph.json"],
-      "executable_test_ids": ["tests.test_morph_rules.FixedManaMorphModelTests.test_fixed_mana_morph_descriptor_is_strict_and_registered"],
-      "required_scenarios": ["negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["Megamorph turn-up counter placement and its replacement interaction are not represented"],
-      "notes": ["Megamorph is rejected by the closed Morph grammar and cannot inherit the fixed-mana capability."]
+      "implementation_components": [
+        "mechanics/contracts/morph.json",
+        "quorune.morph",
+        "quorune.rules.morph_actions",
+        "quorune.face_down_characteristics_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_morph_rules.FixedManaMorphModelTests.test_fixed_mana_morph_descriptor_is_strict_and_registered",
+        "tests.test_morph_rules.FixedManaMorphCompilerTests.test_fixed_face_down_methods_compile_and_fail_closed",
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_morph_cast_turn_up_privacy_and_replay",
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_megamorph_counter_precedes_face_up_trigger_and_replays",
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_megamorph_counter_replacement_suspends_and_replays",
+        "tests.test_morph_rules.FixedManaMorphRuntimeTests.test_stale_or_ability_removed_turn_up_rolls_back",
+        "tests.test_manifest.ManifestEntryOwnerTests.test_original_manifested_megamorph_offers_both_costs_and_counter_only_for_megamorph"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction",
+        "positive",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "positive",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Megamorph shares the face-down cast. Paying the Megamorph cost requests one +1/+1 counter through the replacement-aware placement path before face-up triggers. The four-player replacement choice resumes and replays. Paying the Manifest cost for the same card omits the counter."
+      ]
     },
     {
       "rule_id": "702.37c",

@@ -1,8 +1,8 @@
 """Demonstrate delegates mutation and retargeting to the canonical stack-copy owner."""
 from collections.abc import Mapping
 
-from ..demonstrate_model import DemonstrateState, DemonstrateStage
-from ..event_spell_copy_model import EventSpellCopySource
+from ..rules.demonstrate import DemonstrateState, DemonstrateStage
+from ..rules.event_spell_copy_source import EventSpellCopySource
 from ..replacement.immutable import FrozenMap
 from .model import (AutoContinue, ScalarChoice, SemanticChoiceCompletion,
     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)

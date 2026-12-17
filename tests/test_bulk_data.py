@@ -472,7 +472,9 @@ class SourceUpdateTests(unittest.TestCase):
         self.assertEqual([], self.requests)
         self.validators["ETag"] = "two"
         self.assertEqual(["rules"], self.owner.run(self.root, update=True)["updated"])
-        self.assertEqual(["all_cards"], self.owner.run(self.root, update=True, printings=True)["updated"])
+        report = self.owner.run(self.root, update=True, printings=True)
+        self.assertEqual(["all_cards"], report["updated"])
+        self.assertTrue(report["printing_aliases"]["needs_review"])
         self.assertEqual(["all_cards"], self.requests)
 
     def test_failed_or_older_update_keeps_last_verified_receipt(self):

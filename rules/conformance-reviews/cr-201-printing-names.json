@@ -1,0 +1,157 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 201 — Name identity and English printing evidence",
+  "cases": [
+    {
+      "rule_id": "201",
+      "rule_text_sha256": "dcd1d5223f73b3a965c07e3ff5dbee3eedcfedb806686a05b9b3868a2c3d6d50",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_name_section"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section title and six direct children only."
+      ]
+    },
+    {
+      "rule_id": "201.3",
+      "rule_text_sha256": "67e7015f922540234b63d2364c292612032cc9a7ca353e87a7f90ec4f433604b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules",
+        "quorune.card_printing.validate_printing_aliases",
+        "quorune.card_printing.reviewed_printing_aliases",
+        "quorune.carddb.CardDatabase.lookup"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_interchangeable_names_definition",
+        "tests.test_deck_loader.CardAliasResolutionTests.test_printing_aliases_share_one_physical_identity_in_all_deck_paths",
+        "tests.test_deck_loader.CardAliasResolutionTests.test_printing_review_pin_rejects_remapped_and_malformed_records",
+        "tests.test_deck_loader.CardAliasResolutionTests.test_english_printing_evidence_rejects_cosmetic_names_and_collisions"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The category defines equivalence between alternate English names. Shared Oracle identity is verified separately from translated names and cosmetic titles."
+      ]
+    },
+    {
+      "rule_id": "201.3a",
+      "rule_text_sha256": "64a51317c157ec81f7042b6d2e942ea9d2eb20c878066a4034e579e95262fc4f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.card_printing.validate_printing_aliases",
+        "quorune.card_printing.reviewed_printing_aliases",
+        "quorune.carddb.CardDatabase.lookup",
+        "quorune.card_printing.canonical_printing_name",
+        "quorune.entry_designations.resolve_entry_card_name",
+        "quorune.carddb_characteristics.public_object_rules_names",
+        "quorune.carddb_characteristics.cast_spell_rules_names",
+        "quorune.carddb_characteristics.library_card_rules_names"
+      ],
+      "executable_test_ids": [
+        "tests.test_deck_loader.CardAliasResolutionTests.test_reviewed_names_match_across_public_private_and_stack_views",
+        "tests.test_entry_card_name_static_restrictions.EntryCardNameStaticRestrictionsTests.test_reviewed_alternate_printing_choice_records_the_canonical_name",
+        "tests.test_entry_card_name_static_restrictions.EntryCardNameStaticRestrictionsTests.test_complete_original_pairs_and_oracle_face_name_filters",
+        "tests.test_same_name_zone_moves.SameNameZoneMoveTests.test_actual_echoing_return_moves_only_own_graveyard_matches",
+        "tests.test_same_name_zone_moves.SameNameZoneMoveTests.test_actual_sever_exiles_only_the_nameless_target_and_keeps_other_morph_private"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "The catalog returns the canonical identity for the reviewed English names. Entry choices from either spelling save and replay the same name. Controls preserve distinct, face-specific and hidden names."
+      ]
+    },
+    {
+      "rule_id": "201.3b",
+      "rule_text_sha256": "115d87ca42701e082779617508cd1f91ea0de3d238540f3d39f6da04c1c4c7bd",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.card_printing.validate_printing_aliases",
+        "quorune.card_printing.reviewed_printing_aliases",
+        "quorune.carddb.CardDatabase.lookup",
+        "quorune.deck.CommanderDeckInventory.resolve",
+        "quorune.deck.CommanderDeckConstraints.copy_issue",
+        "quorune.deck.parse_deck_text"
+      ],
+      "executable_test_ids": [
+        "tests.test_deck_loader.CardAliasResolutionTests.test_printing_aliases_share_one_physical_identity_in_all_deck_paths",
+        "tests.test_deck_loader.CardAliasResolutionTests.test_printing_review_pin_rejects_remapped_and_malformed_records",
+        "tests.test_deck_loader.CardAliasResolutionTests.test_english_printing_evidence_rejects_cosmetic_names_and_collisions",
+        "tests.test_deck_loader.CardAliasResolutionTests.test_exact_alias_prefers_deck_identity_before_format_validation",
+        "tests.test_deck_loader.DeckLoaderTests.test_recommended_additions_and_submitted_lists_agree_on_deck_constraints"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Printed aliases share one Oracle record, legality and copy count in deck construction. Test both import directions and refuse conflicting catalog targets."
+      ]
+    },
+    {
+      "rule_id": "201.3c",
+      "rule_text_sha256": "417b01466c5aacde75de46dce4300ec548c7bd8052ca2aee95782f2d5d2ebcc3",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_interchangeable_names_indicator"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Descriptive printing indicator linked to CR 213.1d by the two pinned source traces. No image inspection or gameplay credit."
+      ]
+    }
+  ]
+}

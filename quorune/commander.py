@@ -224,6 +224,7 @@ def _register_commander_deck(
         strict_profile=config.review_profile if config.semantic_policy == "trusted_only" else None,
         mainboard_only=True,
     )
+    player.commander_pairing = deck.commander_pairing
     commander_ordinal = 0
     serial = 0
     for entry in deck.entries:
@@ -269,8 +270,6 @@ def _register_commander_deck(
             player.zones[zone].append(object_id)
             if is_commander:
                 commander_ids.append(record.oracle_id)
-    randomizer = random.Random(f"{config.seed}|{seat}|initial")
-    randomizer.shuffle(player.zones[_LIBRARY_ZONE])
     return commander_ids
 
 
@@ -353,6 +352,11 @@ def initial_commander_state(
         seat: _register_commander_deck(card_db, semantics, decks[seat], config, players[seat], all_seats, cards)
         for seat in all_seats
     }
+
+    # Every designation is public and reserved before the first library shuffle.
+    for seat in all_seats:
+        randomizer = random.Random(f"{config.seed}|{seat}|initial")
+        randomizer.shuffle(players[seat].zones[_LIBRARY_ZONE])
 
     return GameState(
         game_id=uuid.uuid4().hex,

@@ -270,6 +270,260 @@ class PreparationRuntimeTests(unittest.TestCase):
         self.assertNotIn(PREPARED_FIELD,session.state.cards[source.object_id].annotations)
         self.assertEqual('outside',session.state.cards[copy.object_id].zone);self.replay(session,load=True)
 
+    def test_linked_inset_copy_refuses_normal_face_with_full_mana(self):
+        from quorune.preparation import preparation_cast_face
+        from quorune.record import authoritative_state_hash
+        from quorune.rules.casting.proposal import build_cast_offer
+
+        front, inset = "Adventurous Eater", "Have a Bite"
+        session = self.session(723379)
+        source = self.cast_prepared_creature(session, front, mana={"B": 1, "C": 2})
+        copy = self.prepare_copy(session, source)
+        target = self.add(session.engine, "Generic Bound Body", ref="alternative-target")
+        self.fund(session, {"B": 1, "C": 2})
+        self.checkpoint(session)
+        before = authoritative_state_hash(session.state)
+        record = self.db.lookup(front)
+        for face in (None, inset):
+            self.assertEqual(inset, preparation_cast_face(copy, record, face))
+        offer = build_cast_offer(session.engine, "A", copy, face_name=front)
+        self.assertEqual("unavailable", offer.status)
+        self.assertIn("only its inset spell", offer.reason)
+        self.reject(session, action_id="cast:" + copy.ref, face=front, pay="auto")
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertEqual(copy.object_id, self.prepare_copy(session, source).object_id)
+        self.assertEqual("exile", session.state.cards[copy.object_id].zone)
+        action, = (row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                   if row.get("card") == copy.ref)
+        result = session.act("pilot:A", {"action_id": action["id"], "targets": [target.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("stack", session.state.cards[copy.object_id].zone)
+        self.assertNotIn(PREPARED_FIELD, session.state.cards[source.object_id].annotations)
+        self.replay(session, load=True)
+
+    def test_one_draw_one_cleanup_discard(self):
+        from quorune.engine import TURN_STEPS
+        session = self.session(72302)
+        engine = session.engine
+        state = engine.state
+        player = state.players["A"]
+        zones = player.zones
+        before = list(zones["hand"])
+        player.max_hand_size = len(before)
+        card = self.add(engine, "Adventurous Eater", zone="library", ref="prepare-draw")
+        oid = card.object_id
+        self.assertEqual(oid, zones["library"][-1])
+        library = zones["library"][:-1]
+        grave = list(zones["graveyard"])
+        count = len(player.draw_history)
+        self.assertEqual(1, len(engine.draw("A", 1, private=True)))
+        self.assertEqual(count + 1, len(player.draw_history))
+        self.assertEqual(library, zones["library"])
+        self.assertCountEqual(before + [oid], zones["hand"])
+        engine.permissions.invalidate_current()
+        state.pending_decision = None
+        state.priority_player = None
+        state.priority_passes = []
+        state.phase_index = TURN_STEPS.index(("ending", "cleanup"))
+        engine._enter_step()
+        decision = state.pending_decision
+        self.assertEqual("cleanup.discard", decision.kind)
+        ctx = decision.payload_by_actor["A"]
+        self.assertEqual(1, ctx["count"])
+        self.assertEqual(1, sum(item["id"] == card.ref for item in ctx["hand"]))
+        result = session.act("pilot:A", {"a": "discard", "cards": [card.ref]})
+        self.assertTrue(result.ok, result.summary)
+        after = session.state.players["A"].zones
+        self.assertCountEqual(before, after["hand"])
+        self.assertCountEqual(grave + [oid], after["graveyard"])
+
+    def test_prepared_phase_in_turn_replay(self):
+        from unittest.mock import patch
+        import test_phasing as phases
+        from quorune.phasing import _identity, phase_out_permanent
+        from quorune.preparation import compiled_prepare_spell, prepared_designation, preparation_cast_permission
+        from quorune.effect_runtime import objects_stack_and_tokens as effects
+        from quorune.entry_results import record_persistent_copy
+        self.prepare = phases.PhasingRuntimeTests.prepare.__get__(self)
+        cases = ((3, None), (3, "Blazing Firesinger"), (3, "Generic Bound Plains"),
+                 (2, "Generic Bound Plains"), (1, "Blazing Firesinger"))
+        for version, target in cases:
+            with self.subTest(version=version, target=target):
+                session = self.session(723379)
+                self.assertEqual(3, session.state.phasing_lifecycle_version)
+                session.state.phasing_lifecycle_version = version
+                card = self.cast_prepared_creature(session, "Adventurous Eater", mana={"B": 1, "C": 2})
+                engine = session.engine
+                oid, incarnation = card.object_id, card.logical_object_id
+                old = self.prepare_copy(session, card)
+                original = prepared_designation(card).spell
+                if target:
+                    other = self.add(engine, target, ref="other")
+                    # Capture only the copiable values in setup. A temporary copy
+                    # would expire at cleanup before the untap being exercised.
+                    with patch.object(effects, "_record_temporary_copy") as capture:
+                        effects._apply_copy_until_end_of_turn(
+                            engine, {"op":"copy_until_end_of_turn", "source":card.ref, "target":other.ref},
+                            actor="A", operation="copy_until_end_of_turn", reason="fixture")
+                    capture.assert_called_once()
+                    record_persistent_copy(card, capture.call_args.args[1], host=engine)
+                    engine.permissions.invalidate_current()
+                expected = compiled_prepare_spell(engine, card)
+                if target == "Generic Bound Plains":
+                    self.assertIsNone(expected)
+                else:
+                    self.assertIsNotNone(expected)
+                    self.assertEqual(target is None, expected == original)
+                self.assertEqual(old.object_id, prepared_designation(card).copy_id)
+                self.assertEqual(card.ref, phase_out_permanent(engine, _identity(card), actor="A", reason="fixture"))
+                engine._stabilize()
+                self.assertEqual("outside", old.zone)
+                phases.PhasingRuntimeTests._stage_end_step(self, session, "D")
+                session = self.replay(session, load=True)
+                self.assertTrue(session.state.cards[oid].phased_out)
+                self.assertIsNone(prepared_designation(session.state.cards[oid]).copy_id)
+                phases.PhasingRuntimeTests._pass_end_step(self, session, "A")
+                self.assertTrue(session.commands)
+                session = self.replay(session, load=True)
+                card = session.state.cards[oid]
+                self.assertFalse(card.phased_out)
+                self.assertIsNone(card.phasing_record)
+                self.assertEqual(incarnation, card.logical_object_id)
+                self.assertEqual(expected, compiled_prepare_spell(session.engine, card))
+                self.assertFalse(preparation_cast_permission(session.engine, "A", session.state.cards[old.object_id]))
+                link = prepared_designation(card)
+                self.assertEqual(version, session.state.phasing_lifecycle_version)
+                if version < 3:
+                    # Historical records recreated the original inset at stabilization.
+                    expected = original
+                self.assertEqual(expected is None, link.phase_in_without_spell)
+                if expected is None:
+                    self.assertIsNone(link.copy_id)
+                else:
+                    self.assertEqual(expected, link.spell)
+                    fresh = self.prepare_copy(session, card)
+                    self.assertNotEqual(old.object_id, fresh.object_id)
+                    self.assertEqual("exile", fresh.zone)
+                    self.assertTrue(preparation_cast_permission(session.engine, "A", fresh))
+                    self.assertFalse(preparation_cast_permission(session.engine, "B", fresh))
+
+    def test_phase_in_precedes_sba_and_rejected_cast(self):
+        from quorune.phasing import _identity, phase_out_permanent, plan_untap_phasing, commit_untap_phasing
+        from quorune.preparation import prepared_designation, preparation_cast_permission
+        from quorune.record import authoritative_state_hash
+
+        session = self.session(723376)
+        source = self.cast_prepared_creature(session, "Adventurous Eater", mana={"B": 1, "C": 2})
+        oid, incarnation = source.object_id, source.logical_object_id
+        self.fund(session, {})
+        seen = set()
+        for cycle in range(2):
+            engine = session.engine
+            source = session.state.cards[oid]
+            old = self.prepare_copy(session, source)
+            seen.add(old.object_id)
+            self.assertEqual(source.ref, phase_out_permanent(engine, _identity(source), actor="A", reason="cycle"))
+            engine._stabilize()
+            self.assertEqual("outside", old.zone)
+            commit_untap_phasing(engine, plan_untap_phasing(engine, "A"))
+            self.assertFalse(source.phased_out)
+            self.assertEqual(incarnation, source.logical_object_id)
+            with self.subTest(cycle=cycle, boundary="before SBA"):
+                self.assertIsNotNone(prepared_designation(source).copy_id)
+            engine._stabilize()
+            new = self.prepare_copy(session, source)
+            self.assertNotIn(new.object_id, seen)
+            self.assertTrue(preparation_cast_permission(engine, "A", new))
+            self.assertFalse(preparation_cast_permission(engine, "A", old))
+            before = authoritative_state_hash(session.state)
+            self.reject(session, action_id="cast:" + new.ref + ":face:Have a Bite", targets=[source.ref], pay="auto")
+            self.assertEqual(before, authoritative_state_hash(session.state))
+            self.assertEqual(new.object_id, prepared_designation(session.state.cards[oid]).copy_id)
+
+    def test_phase_in_uses_current_inset_without_replacing_an_existing_copy(self):
+        from quorune.preparation import compiled_prepare_spell, preparation_cast_permission, prepared_designation
+        from quorune.effect_runtime.objects_stack_and_tokens import _apply_copy_until_end_of_turn
+
+        for name in ("Generic Bound Plains", "Blazing Firesinger"):
+            with self.subTest(target=name):
+                session = self.session(726301)
+                engine = session.engine
+                source = self.cast_prepared_creature(session, "Adventurous Eater", mana={"B": 1, "C": 2})
+                old = self.prepare_copy(session, source)
+                other = self.add(engine, name, ref="new-copiable-values")
+                _apply_copy_until_end_of_turn(
+                    engine, {"op": "copy_until_end_of_turn", "source": source.ref, "target": other.ref},
+                    actor="A", operation="copy_until_end_of_turn", reason="Change prepared values",
+                )
+                current = compiled_prepare_spell(engine, source)
+                self.assertEqual(name == "Generic Bound Plains", current is None)
+                self.assertTrue(preparation_cast_permission(engine, "A", old))
+                source.phased_out = True
+                engine._stabilize()
+                self.assertEqual("outside", old.zone)
+                self.assertIsNone(prepared_designation(source).copy_id)
+                source.phased_out = False
+                engine._stabilize()
+                designation = prepared_designation(source)
+                self.assertIsNotNone(designation)
+                if current is None:
+                    self.assertIsNone(designation.copy_id)
+                    self.assertFalse(preparation_cast_permission(engine, "A", old))
+                    self.assertTrue(designation.phase_in_without_spell)
+                    raw = designation.to_dict()
+                    self.assertEqual(designation, PreparedDesignation.from_dict(raw))
+                    for changed in (dict(raw, schema_version=1), dict(raw, copy_id=old.object_id),
+                                    dict(raw, phase_in_without_spell=1), dict(raw, schema_version=3)):
+                        with self.assertRaises(ValueError):
+                            PreparedDesignation.from_dict(changed)
+                    source.annotations.pop("copy_overrides", None)
+                    engine.permissions.invalidate_current()
+                    self.assertIsNotNone(compiled_prepare_spell(engine, source))
+                    engine._stabilize()
+                    self.assertIsNone(prepared_designation(source).copy_id)
+                    source.phased_out = True
+                    engine._stabilize()
+                    source.phased_out = False
+                    engine._stabilize()
+                    self.assertIsNotNone(prepared_designation(source).copy_id)
+                else:
+                    self.assertEqual(current, designation.spell)
+                    new = self.prepare_copy(session, source)
+                    self.assertNotEqual(old.object_id, new.object_id)
+                    self.assertTrue(preparation_cast_permission(engine, "A", new))
+                    self.assertEqual(current.face_id, engine._effective_card_data(new)["name"])
+                    engine._stabilize()
+                    self.assertEqual(new.object_id, prepared_designation(source).copy_id)
+
+    def test_controller_change_then_phase_cycle(self):
+        from quorune.preparation import preparation_cast_permission, preparation_copy_retained
+        s = self.session(727304)
+        e = s.engine
+        source = self.cast_prepared_creature(s, 'Adventurous Eater', mana={'B': 1, 'C': 2})
+        old = self.prepare_copy(s, source)
+        e.change_control(source.object_id, 'B', reason='phase cycle under new controller')
+        e._stabilize()
+        self.assertEqual(old.owner, 'A')
+        self.assertTrue(preparation_copy_retained(e, old))
+        self.assertFalse(preparation_cast_permission(e, 'A', old))
+        self.assertTrue(preparation_cast_permission(e, 'B', old))
+        source.phased_out = True
+        e._stabilize()
+        self.assertEqual(old.zone, 'outside')
+        source.phased_out = False
+        e._stabilize()
+        new = self.prepare_copy(s, source)
+        self.assertNotEqual(old.object_id, new.object_id)
+        self.assertEqual(new.owner, 'B')
+        self.assertFalse(preparation_cast_permission(e, 'B', old))
+        self.assertTrue(preparation_cast_permission(e, 'B', new))
+        self.assertFalse(preparation_cast_permission(e, 'A', new))
+        self.assertNotIn(old.object_id, s.state.players['A'].zones['exile'])
+        self.assertEqual(s.state.players['B'].zones['exile'].count(new.object_id), 1)
+        e._stabilize()
+        self.assertEqual(self.prepare_copy(s, source).object_id, new.object_id)
+
+
     def test_source_departure_and_phase_boundary_end_old_copy_without_copying_prepared_status(self):
         from quorune.preparation import become_prepared,preparation_cast_permission
         session=self.session(7227);source=self.cast_prepared_creature(session,'Adventurous Eater',mana={'B':1,'C':2})
@@ -426,6 +680,47 @@ class PreparationRuntimeTests(unittest.TestCase):
         session=self.session(7258);source=self.cast_prepared_creature(session,'Adventurous Eater',mana={'B':1,'C':2})
         self.assertIsNone(compiled_prepare_spell(session.engine,self.prepare_copy(session,source)))
         self.replay(session,load=True)
+
+    def test_preparation_faces_keep_the_normal_printed_values_across_zones(self):
+        from quorune.carddb_characteristics import base_card_characteristics
+        from quorune.model import CardInstance
+        from quorune.preparation import preparation_cast_face
+        from quorune.errors import GameRuleError
+
+        record = self.db.lookup("Adventurous Eater")
+        front, inset = record.faces
+        for zone in ("library", "hand", "stack", "battlefield", "graveyard", "exile", "command"):
+            for face in (None, front["name"], inset["name"]):
+                with self.subTest(zone=zone, active_face=face):
+                    card = CardInstance("physical", "P1", record.oracle_id, record.name,
+                                        "A", "A", zone, active_face=face)
+                    values = base_card_characteristics(card, record)
+                    for key in ("name", "mana_cost", "type_line", "oracle_text", "power", "toughness"):
+                        self.assertEqual(front[key], values[key], key)
+                    self.assertEqual(front["name"], preparation_cast_face(card, record, front["name"]))
+                    with self.assertRaises(GameRuleError):
+                        preparation_cast_face(card, record, inset["name"])
+
+    def test_inset_name_choice_rejects_combined_name_and_replays(self):
+        from tests.test_semantic_choice_characterization import SemanticChoiceCharacterizationTests
+        from quorune.record import authoritative_state_hash
+
+        for name in ("Have a Bite", "Adventurous Eater"):
+            with self.subTest(name=name):
+                session = self.session(7235075)
+                SemanticChoiceCharacterizationTests._begin_choice(
+                    self, session, {"op": "choose_card_name", "player": "A"},
+                )
+                before = authoritative_state_hash(session.state)
+                for seat, answer in (("B", name), ("A", "Adventurous Eater // Have a Bite")):
+                    result = session.act("pilot:" + seat, {"action_id": "choose", "card_name": answer})
+                    self.assertFalse(result.ok)
+                    self.assertEqual(before, authoritative_state_hash(session.state))
+                result = session.act("pilot:A", {"action_id": "choose", "card_name": name.lower()})
+                self.assertTrue(result.ok, result.summary)
+                event, = (event for event in session.state.events if event.code == "card.name.chosen")
+                self.assertEqual(name, event.details["card_name"])
+                self.replay(session, load=True)
 
     def test_inset_names_and_normal_card_names_remain_individually_nameable(self):
         session=self.session(7259)

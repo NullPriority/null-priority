@@ -6,6 +6,7 @@ from re import (
     split, sub, subn,
 )
 
+_UNCACHED_FLAGS = int(_stdlib_re.DEBUG | _stdlib_re.TEMPLATE)
 _FACTORY = _stdlib_re.compile
 _FACTORY_CODE = getattr(_FACTORY, '__code__', None)
 _ENTRYPOINT = _stdlib_re._compile
@@ -27,7 +28,7 @@ def compile(pattern, flags=0):
     if isinstance(flags, _stdlib_re.RegexFlag):
         flags = flags.value
     if (not isinstance(pattern, (str, bytes, Pattern)) or not isinstance(flags, int)
-            or flags & (_stdlib_re.DEBUG | _stdlib_re.TEMPLATE)):
+            or flags & _UNCACHED_FLAGS):
         return factory(pattern, flags)
     return _compiled(type(pattern), pattern, flags)
 

@@ -35,7 +35,7 @@
         "StackItem",
         "CommanderEngine._cast",
         "CommanderEngine._activate",
-        "CommanderEngine._place_semantic_trigger_items"
+        "quorune.trigger_processing.place_trigger_items"
       ],
       "executable_test_ids": [
         "tests.test_casting_spells_rules.CastingSpellRuleTests.test_mana_abilities_run_after_cost_choice_and_before_payment",
@@ -100,9 +100,9 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._enqueue_semantic_trigger_batch",
-        "CommanderEngine._begin_pending_semantic_trigger_batch",
-        "CommanderEngine._place_semantic_trigger_items"
+        "quorune.trigger_processing.enqueue_trigger_batch",
+        "quorune.trigger_processing.begin_pending_trigger_batch",
+        "quorune.trigger_processing.place_trigger_items"
       ],
       "executable_test_ids": [
         "tests.test_preflight_v080.NormalizedZoneEventTests.test_simultaneous_semantic_triggers_use_apnap_and_owner_order",

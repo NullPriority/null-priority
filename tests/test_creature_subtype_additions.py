@@ -23,6 +23,36 @@ CRUSADE='All Goblins are black and are Zombies in addition to their other creatu
 
 
 class CreatureSubtypeAdditionCompilerTests(unittest.TestCase):
+    def test_creature_and_kindred_share_the_pinned_catalog_and_reject_corrupt_names(self):
+        from types import SimpleNamespace
+        from quorune import creature_subtypes as catalog
+        from quorune.semantic_choices.scalar import SemanticChoiceError, _canonical_creature_type_selection
+        from quorune.type_subtype_vocabulary import CARD_TYPE_SUBTYPES, correlated_subtypes
+
+        values = catalog.CREATURE_SUBTYPES
+        for key, vocabulary in CARD_TYPE_SUBTYPES.items():
+            with self.subTest(catalog=key):
+                self.assertIsInstance(vocabulary, frozenset)
+                self.assertEqual(vocabulary, {v.casefold().replace("’", "'") for v in vocabulary})
+        raw = catalog._PINNED_CREATURE_SUBTYPES.replace("\n", "").split("|")
+        self.assertEqual(len(values), len(raw))
+        self.assertEqual(set(raw), values)
+        for name in ("Jem'Hadar", "Jem’Hadar", "Time Lord", "El-Aurian", "Q"):
+            self.assertIn(catalog.canonical_creature_subtype(name), values)
+        for value in ("Jem\ufffdHadar", "C\ufffdtan", "Time", "Lord"):
+            with self.subTest(value=value):
+                self.assertIsNone(catalog.canonical_creature_subtype(value))
+                self.assertIsNone(catalog.canonical_creature_subtype_surface(value))
+                with self.assertRaises(SemanticChoiceError):
+                    _canonical_creature_type_selection(SimpleNamespace(stack_ref="fixture"), {"choice": value}, "A")
+        for kind in ("creature", "kindred"):
+            with self.subTest(kind=kind):
+                self.assertIs(CARD_TYPE_SUBTYPES[kind], values)
+                self.assertEqual(values, correlated_subtypes(values, [kind]))
+                self.assertEqual({"Time Lord", "Jem’Hadar"}, correlated_subtypes(
+                    ["Time Lord", "Jem’Hadar", "Time", "Lord", "Jem\ufffdHadar"], [kind]))
+        self.assertFalse(correlated_subtypes(["Time Lord"], ["artifact"]))
+
     def test_subtype_pin_covers_complete_reviewed_vocabulary_and_choice_validation(self):
         import hashlib
         from types import SimpleNamespace

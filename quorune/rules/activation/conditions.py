@@ -213,14 +213,19 @@ def _typed_condition_status(
         reason = "only_during_upkeep" if kind is ActivationConditionKind.ANY_UPKEEP else "only_during_your_upkeep"
         return "unavailable", reason
     if kind is ActivationConditionKind.CONTROLLERS_TURN_BEFORE_ATTACKERS:
-        before_attackers = (
-            (host.state.phase == "beginning")
-            or (host.state.phase, host.state.step)
-            in {
-                ("precombat_main", "main"),
-                ("combat", "beginning_combat"),
-            }
-        )
+        from ...extra_combat_model import first_combat_phase_holds
+
+        state = host.state
+        opening = (state.phase, state.step) == ("combat", "beginning_combat")
+        before_attackers = state.phase == "beginning" or (state.phase, state.step) == ("precombat_main", "main") or opening
+        history = getattr(state, "turn_history", None)
+        # A bare before-attackers restriction uses the first combat. Historical
+        # games without combat counts retain their original timing behavior.
+        if before_attackers and history is not None and history.combat_phase_history_version is not None:
+            before_attackers = history.turn_sequence == state.turn_sequence and (
+                first_combat_phase_holds(state) if opening else
+                type(history.combat_phases_begun) is int and history.combat_phases_begun == 0
+            )
         return (
             ("payable", None)
             if host.state.active_player == seat and before_attackers

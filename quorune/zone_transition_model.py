@@ -33,7 +33,17 @@ def filter_prohibited_sacrifice_transitions(state, changes, transition_kinds):
     return ZoneTransitionModel.filter_prohibited(state, changes, transition_kinds)
 
 
+def _validate_outside_entry(host, card, destination):
+    if card.zone != "outside" or destination == "outside" or not card.is_card_object or card.is_token:
+        return
+    from .rules.activated_companion_action import paid_companion_entry
+
+    if not paid_companion_entry(host, card, destination):
+        raise GameRuleError("A physical card cannot enter from outside without an authorized action")
+
+
 def zone_transition_is_prohibited(host, card, destination, kind, cause):
+    _validate_outside_entry(host, card, destination)
     if sacrifice_transition_is_prohibited(host.state, card, kind):
         return True
     if cause is None:
@@ -44,6 +54,10 @@ def zone_transition_is_prohibited(host, card, destination, kind, cause):
 
 
 def filter_prohibited_zone_transitions(host, changes, kinds, cause):
+    for object_id, destination in changes:
+        card = host.state.cards.get(object_id)
+        if card is not None:
+            _validate_outside_entry(host, card, destination)
     changes, kinds = filter_prohibited_sacrifice_transitions(host.state, changes, kinds)
     if cause is None:
         return changes, kinds
@@ -213,6 +227,15 @@ class ZoneMovePlan:
     @property
     def library_face_down_entry(self) -> bool:
         return self.manifest_entry or self.cloak_entry or self.effect_face_down
+
+
+def entry_controller(
+    state: GameState, explicit: str | None, putting_player: str | None,
+) -> str | None:
+    """CR 110.2a after native actor validation. V1 recorded actors for events only."""
+    if explicit is not None or state.battlefield_entry_player_version != 2:
+        return explicit
+    return putting_player
 
 
 def entry_putting_player(host, card, destination, player):

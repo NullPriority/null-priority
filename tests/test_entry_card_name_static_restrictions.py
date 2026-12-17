@@ -28,7 +28,13 @@ class EntryCardNameStaticRestrictionsTests(InheritedNativeFixture, unittest.Test
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
         database = Path(cls.temporary.name) / "entry-card-name-static-restrictions.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/entry-card-name-static-restrictions-cards.json"], database)
+        # A catalog-only target for the alternate printing choice, never cast.
+        names = database.with_name("printing-names.json")
+        names.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": [{
+            "oracle_id": "739a5220-50cd-4148-be58-1bbdeef2954e", "name": "Greymond, Avacyn's Stalwart",
+            "type_line": "Legendary Creature — Human Soldier", "layout": "normal",
+        }]}), encoding="utf-8")
+        build_fixture_database([ROOT / "tests/fixtures/entry-card-name-static-restrictions-cards.json", names], database)
         cls.db = CardDatabase(database)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Original entry names", [
@@ -77,7 +83,7 @@ class EntryCardNameStaticRestrictionsTests(InheritedNativeFixture, unittest.Test
         self.assertEqual("Shock", result.journal[0].card_name)
         self.assertEqual(result, resolve_replacement_batch(start, (effect,), selections=result.journal))
 
-    def choose_name(self, game, source, name, *, nonland):
+    def choose_name(self, game, source, name, *, nonland, submitted=None):
         pending = self.resolve(game)
         self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
         self.assertNotEqual("battlefield", game.state.cards[source.object_id].zone)
@@ -85,7 +91,7 @@ class EntryCardNameStaticRestrictionsTests(InheritedNativeFixture, unittest.Test
         choices = game.packet("pilot:A", full=True)["decision"]["ctx"]["card_name_choices"]
         effect_id, = choices
         self.assertEqual({"nonland": nonland}, choices[effect_id])
-        command = {"action_id": "choose", "replacement": effect_id, "card_name": name}
+        command = {"action_id": "choose", "replacement": effect_id, "card_name": submitted or name}
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
@@ -98,6 +104,20 @@ class EntryCardNameStaticRestrictionsTests(InheritedNativeFixture, unittest.Test
         self.assertEqual(("battlefield", name), (game.state.cards[source.object_id].zone,
                                                  game.state.cards[source.object_id].annotations.get("chosen_name")))
         return game
+
+    def test_reviewed_alternate_printing_choice_records_the_canonical_name(self):
+        canonical = "Greymond, Avacyn's Stalwart"
+        for submitted in (canonical, "Rick, Steadfast Leader"):
+            with self.subTest(submitted=submitted):
+                game = self.session(20140699)
+                source = self.add(game.engine, "Meddling Mage", zone="hand")
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"W": 1, "U": 1})
+                self.checkpoint(game)
+                self.cast_for(game, "A", source)
+                game = self.choose_name(game, source, canonical, nonland=True, submitted=submitted)
+                restored = self.replay(game, load=True)
+                self.assertEqual(canonical, restored.state.cards[source.object_id].annotations["chosen_name"])
 
     def test_actual_mage_and_nevermore_prohibit_only_the_named_cast_until_departure(self):
         for source_name, mana in (("Meddling Mage", {"W": 1, "U": 1}), ("Nevermore", {"C": 1, "W": 2})):

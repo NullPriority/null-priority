@@ -18,6 +18,37 @@ from scripts.build_test_database import build_fixture_database
 
 
 class AttackingEntryCopyTests(InheritedNativeFixture, unittest.TestCase):
+    def test_unsubscribed_ninjutsu_revalidates_recipient_at_entry(self):
+        from quorune.combat_entry_activations import NinjutsuEntryIntent, resolve_ninjutsu_entry
+        from quorune.record_state_provenance import format_state_versions, validate_state_versions
+
+        for version, target, expected in ((2, "gone", None), (2, "B", "B"),
+                                          (1, "gone", "gone"), (None, "gone", "gone")):
+            with self.subTest(version=version, target=target):
+                game = self.session(5084057)
+                engine = game.engine
+                card = self.add(engine, "Grizzly Bears", zone="hand")
+                state = game.state
+                state.active_player = "A"
+                state.phase, state.step = "combat", "declare_blockers"
+                state.combat = CombatState(attackers_declared=True, blockers_declared=True)
+                state.attacking_entry_publication_version = version
+                restored = GameState.from_dict(state.to_dict())
+                self.assertEqual(version, restored.attacking_entry_publication_version)
+                fields = format_state_versions(state)
+                validate_state_versions({"format": fields}, restored)
+                with self.assertRaises(ValueError):
+                    validate_state_versions({"format": {**fields, "attacking_entry_publication_version": 3}}, restored)
+                intent = NinjutsuEntryIntent(
+                    "A", "S1", card.object_id, card.ref, card.logical_object_id,
+                    {"target": target, "kind": "player", "defending_player": target},
+                )
+                self.assertEqual(card.ref, resolve_ninjutsu_entry(engine, intent))
+                entered = state.cards[card.object_id]
+                self.assertEqual(("battlefield", True, expected), (entered.zone, entered.tapped, entered.attacking))
+                self.assertEqual(expected, state.combat.attackers.get(entered.object_id))
+                self.assertEqual(expected is not None, entered.object_id in state.combat.attack_target_context)
+
     @classmethod
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()

@@ -252,6 +252,7 @@ class TokenMillRepeatTests(unittest.TestCase):
 
         def result(identity, zone, *, face_down=False, epoch=1):
             cards[identity] = SimpleNamespace(
+                object_id=identity, owner="A", ref=identity, is_card_object=True,
                 logical_object_id=f"{identity}@{epoch}", zone=zone,
                 type_line="Kindred Instant \u2014 Insect", face_down=face_down,
             )
@@ -265,6 +266,13 @@ class TokenMillRepeatTests(unittest.TestCase):
                                _effective_card_data=snapshot, _type_parts=type_parts)
         self.assertFalse(has_public_milled_subtype(host, MillResult("A", 1, ()), "insect"))
         self.assertFalse(has_public_milled_subtype(host, MillResult("A", 3, (private, facedown, stale)), "insect"))
+        for field, wrong in (("owner", "B"), ("is_card_object", False), ("ref", "wrong"),
+                             ("object_id", "other"), ("zone", "graveyard")):
+            with self.subTest(field=field):
+                row = result("bad", "exile")
+                setattr(cards["bad"], field, wrong)
+                self.assertFalse(has_public_milled_subtype(host, MillResult("A", 1, (row,)), "insect"))
+                self.assertEqual([], seen)
         self.assertEqual(seen, [])
         self.assertTrue(has_public_milled_subtype(host, MillResult("A", 2, (private, public)), "insect"))
         self.assertEqual(seen, ["public-kindred@1"])

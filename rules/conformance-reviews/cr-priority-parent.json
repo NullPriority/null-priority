@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "Priority instructions",
+  "cases": [
+    {
+      "rule_id": "117.1",
+      "rule_text_sha256": "0254ff2a6b82b65dddaaea11e6eecb0ff3d47547ad073b64b379a4070bc2f3ea",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._check_priority",
+        "quorune.selection.public_choice.PublicChoiceOwnerMixin._complete_siege_defeated_choice"
+      ],
+      "executable_test_ids": [
+        "tests.test_priority_parent.ParentBehaviorTests.test_directed_cast_with_no_priority",
+        "tests.test_cr117_priority_access.PriorityAccessTests.test_instant",
+        "tests.test_cr117_priority_access.PriorityAccessTests.test_activation",
+        "tests.test_assurance_priority.PrioritySequenceTests.test_main_phase_actions_require_all_three_gates",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_defeated_may_be_declined_after_exile"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Ordinary spells, activations and land plays reject the wrong seat without mutation. During a Siege instruction only its actor may choose to cast or decline with no priority."
+      ]
+    }
+  ]
+}

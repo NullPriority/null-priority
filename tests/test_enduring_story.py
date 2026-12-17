@@ -36,6 +36,27 @@ class EnduringStoryTests(InheritedNativeFixture,unittest.TestCase):
         cls.deck=DeckDefinition('Enduring story',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
+    def test_two_holders(self):
+        from quorune.rules.enduring_story import has_story, synchronize_enduring_story
+        game = self.session(920503)
+        for seat in "AB":
+            for i, name in enumerate(("Story Relic", "Story Other Relic", "Bifur, Melodic Rider")):
+                self.add(game.engine, name, seat=seat, ref=f"probe-{seat}-{i}")
+        for seat in "CD":
+            for i in range(3):
+                self.add(game.engine, "Story Other Relic", seat=seat, ref=f"probe-{seat}-{i}")
+        phased = self.add(game.engine, "Bifur, Melodic Rider", seat="D", ref="phased-story")
+        phased.phased_out = True
+        self.prepare(game)
+        game.engine._stabilize()
+        for seat in "AB":
+            self.assertTrue(has_story(game.state.players[seat]))
+        for seat in "CD":
+            self.assertFalse(has_story(game.state.players[seat]))
+        self.assertFalse(synchronize_enduring_story(game.engine))
+        self.assertCountEqual(["A", "B"], [event.actor for event in game.state.events
+                                           if event.code == "player.enduring_story"])
+
     def test_native_threshold_counts_each_permanent_once(self):
         from _quorune_rules_native import native_enduring_story_threshold
         self.assertFalse(native_enduring_story_threshold([(True,True,True),(False,False,True)]))

@@ -344,6 +344,39 @@ class RadCounterTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(top.ref, json.dumps(game.packet("pilot:D", full=True)))
         self.replay(game, load=True)
 
+    def test_library_replacement_cannot_rejoin_linked_mill_after_later_public_move(self):
+        from quorune.milling import current_public_milled_cards
+        from quorune.rad_counters import RadMillFollowup
+
+        game, (hidden, public) = self.staged(728177, ("Blightsteel Colossus", "Grizzly Bears"), amount=2)
+        self.enter_main(game)
+        self.trigger(game)
+        # Resolve through the ordinary command path and capture the actual linked result.
+        receipts = []
+        original = RadMillFollowup.from_committed_result
+
+        def capture(followup, host, result):
+            receipts.append(result)
+            return original(followup, host, result)
+
+        with patch.object(RadMillFollowup, "from_committed_result", capture):
+            self.assertIsNone(self.resolve(game))
+        self.assertTrue(receipts)
+        result = receipts[-1]
+        self.assertEqual(("graveyard", "library"), tuple(row.destination for row in result.cards))
+        self.assertEqual((public.object_id,), tuple(
+            card.object_id for card in current_public_milled_cards(game.engine, result)
+        ))
+        event = next(event for event in reversed(game.state.events) if event.code == "card.mill")
+        self.assertEqual((2, [public.ref]), (event.details["count"], event.details["objects"]))
+        self.assertEqual((1, 39), (self.counters(game), game.state.players["A"].life))
+        game = self.replay(game, load=True)
+        self.assertIn(hidden.object_id, game.state.players["A"].zones["library"])
+        game.engine.move_card(hidden.object_id, "exile", reason="Later unrelated exile", log=False)
+        self.assertEqual((public.object_id,), tuple(
+            card.object_id for card in current_public_milled_cards(game.engine, result)
+        ))
+
     def test_short_empty_and_private_replacement_use_only_identifiable_results(self):
         for names, amount, expected_rad, expected_life in (
             ((), 4, 4, 40), (("Plains", "Grizzly Bears"), 4, 3, 39),

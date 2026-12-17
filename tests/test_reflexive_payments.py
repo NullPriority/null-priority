@@ -576,6 +576,28 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
                         self.assertNotIn(ref, packet)
                 self.replay(session, load=True)
 
+    def test_reflexive_spell_requires_completed_payment_with_legal_targets(self):
+        for pay in (False, True):
+            with self.subTest(pay=pay):
+                session = self.session(400031)
+                source = self.add(session.engine, 'Generic Reflexive Spell', zone='hand', ref='payment-control')
+                self.assert_closed(session, source)
+                self.prepare(session)
+                self.checkpoint(session)
+                self.cast(session, 'A', source)
+                self.assertEqual('semantic.choice', self.resolve(session).kind)
+                session = self.replay(session, load=True)
+                self.choose(session, pay=pay)
+                self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
+                self.assertEqual(38 if pay else 40, session.state.players['A'].life)
+                self.assertEqual(int(pay), len(session.state.stack))
+                if pay:
+                    self.assertEqual('semantic.target', session.state.pending_decision.kind)
+                    self.assertEqual(source.object_id, session.state.stack[-1].source_object_id)
+                else:
+                    self.assertNotEqual('semantic.target', getattr(session.state.pending_decision, 'kind', None))
+                self.replay(session, load=True)
+
     def test_spell_source_finishes_before_reflexive_target_selection_and_keeps_its_identity(self):
         session = self.session(400030); engine = session.engine
         source = self.add(engine, 'Generic Reflexive Spell', zone='hand', ref='reflexive-spell-source')

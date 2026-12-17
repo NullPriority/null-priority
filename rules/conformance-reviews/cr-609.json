@@ -54,8 +54,8 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._apply_effect",
-        "oracle_ir.OracleIRCompiler"
+        "quorune.engine.CommanderEngine.apply_effect",
+        "quorune.oracle_ir.compile_oracle_card"
       ],
       "executable_test_ids": [
         "tests.test_rules_primitives.EffectRuleTests.test_contract_traces_every_cr_609_rule"
@@ -84,7 +84,7 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._apply_effect",
+        "quorune.engine.CommanderEngine.apply_effect",
         "replacement_effects.apply_replacement",
         "quorune.counter_removal.plan_counter_removal_effect",
         "quorune.counter_removal.commit_counter_removal_effect",
@@ -210,8 +210,8 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
-        "oracle_ir.OracleIRCompiler",
-        "CommanderEngine._apply_effect"
+        "quorune.oracle_ir.compile_oracle_card",
+        "quorune.engine.CommanderEngine.apply_effect"
       ],
       "executable_test_ids": [
         "tests.test_rules_primitives.EffectRuleTests.test_contract_traces_every_cr_609_rule"
@@ -365,7 +365,7 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
-        "replacement_effects._condition_matches",
+        "quorune.replacement.applicability.condition_matches",
         "replacement_effects.replacement_choice"
       ],
       "executable_test_ids": [

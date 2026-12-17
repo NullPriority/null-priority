@@ -10,7 +10,7 @@ def read_battlefield_entry_player_version(data: Mapping[str, object]) -> int | N
     if BATTLEFIELD_ENTRY_PLAYER_VERSION_FIELD not in data:
         return None
     version = data[BATTLEFIELD_ENTRY_PLAYER_VERSION_FIELD]
-    if type(version) is not int or version != 1:
+    if type(version) is not int or version not in (1, 2):
         raise ValueError("Unsupported battlefield entry player version")
     return version
 

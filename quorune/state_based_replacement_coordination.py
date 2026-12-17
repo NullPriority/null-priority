@@ -61,16 +61,21 @@ def state_based_replacement_selections(destruction,zone):
         _CURRENT_SELECTIONS.reset(token);_CURRENT_ZONE_SELECTIONS.reset(zone_token)
 
 
+def saga_transition_kinds(saga_ids: Sequence[str]):
+    """Preserve sacrifice even when another state-based action moves the same object."""
+    from .zone_trigger_events import ZoneTransitionKind, uniform_transition_kind_map
+    return uniform_transition_kind_map(saga_ids, ZoneTransitionKind.SACRIFICE)
+
+
 def prepare_state_based_zone_replacements(host, destruction, companions, saga_ids, selections):
     from .destruction import _canonical_selections
     from .semantic_runtime.zone_replacements import prepare_zone_change_replacement_batch
-    from .zone_trigger_events import ZoneTransitionKind
     selected = _canonical_selections(selections)
     order = destruction.destruction_event_order or destruction.destroyed_object_ids
     changes = tuple((object_id, 'graveyard') for object_id in order) + tuple(companions)
     if not changes:return ()
     prepared = prepare_zone_change_replacement_batch(host, changes,
-            transition_kinds={object_id: ZoneTransitionKind.SACRIFICE for object_id in saga_ids},
+            transition_kinds=saga_transition_kinds(saga_ids),
             selections=tuple(thaw_value(value) for value in selected))
     return tuple(prepared.items())
 

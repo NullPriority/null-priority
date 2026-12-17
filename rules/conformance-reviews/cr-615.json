@@ -101,7 +101,7 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
-        "replacement_effects._condition_matches",
+        "quorune.replacement.applicability.condition_matches",
         "replacement_effects.replacement_choice",
         "semantic_choices.damage_prevention.ChooseDamageSourceHandler",
         "damage_prevention_creation.pin_chosen_damage_source"

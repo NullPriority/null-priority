@@ -131,7 +131,8 @@ def declined_mill_effect(controller, opponent, stack):
 
 
 def commit_source_counter_mill(host, effect, *, actor, reason):
-    from ..milling import MillRequest, current_public_milled_cards, mill_cards
+    from ..milling import MillRequest, mill_cards
+    from .committed_mill_cards import public_milled_mana_value
 
     marker = effect[COMMIT_FIELD]
     item = next((item for item in host.state.stack if item.ref == marker["stack"]), None)
@@ -146,15 +147,10 @@ def commit_source_counter_mill(host, effect, *, actor, reason):
         raise GameRuleError("Committed Mill lost its actual source counter count")
     result = mill_cards(host, MillRequest(actor, actor, bound["count"], reason),
                         replacement_selections=tuple(effect.get("_replacement_selections") or ()))
-    amount = sum(_milled_card_mana_value(host, card) for card in current_public_milled_cards(host, result))
+    try:
+        amount = public_milled_mana_value(host, result, require_record=True)
+    except ValueError as exc:
+        raise GameRuleError("Public Mill result requires the card's supported mana value") from exc
     if amount:
         host.apply_effect({"op": "lose_life", "player": marker["opponent"], "amount": amount, "reason": reason},
                           actor=actor, as_cost=False)
-
-
-def _milled_card_mana_value(host, card):
-    record = host.card_record(card)
-    value = record.mana_value if record is not None else None
-    if type(value) not in {int, float} or value < 0 or value != int(value):
-        raise GameRuleError("Public Mill result requires the card's supported mana value")
-    return int(value)

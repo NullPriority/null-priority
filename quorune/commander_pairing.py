@@ -3,10 +3,10 @@ from .entry_copy import copiable_oracle_id
 
 from collections import Counter
 from dataclasses import dataclass
-from enum import Enum
 import re
 from typing import TYPE_CHECKING, Protocol
 
+from .commander_pairing_model import CommanderPairingKind
 from .ability_fragments import (
     AbilityFragmentError,
     PARTNER_WITH_FRAGMENT_HANDLER_ID,
@@ -30,17 +30,6 @@ PRINTED_COMMANDER_ELIGIBILITY_TEMPLATE = "printed-commander-eligibility-v1"
 PARTNER_WITH_SEARCH_CAPABILITY_ID = "library.search.partner_with_named_to_hand"
 PARTNER_WITH_SEARCH_MECHANIC_ID = "partner-with-entry-search"
 PARTNER_WITH_SEARCH_TEMPLATE_ID = "partner-with-entry-search-v1"
-
-
-class CommanderPairingKind(str, Enum):
-    PARTNER = "partner"
-    PARTNER_WITH = "partner with"
-    CHOOSE_A_BACKGROUND = "choose a background"
-    DOCTORS_COMPANION = "doctor's companion"
-    PARTNER_CHARACTER_SELECT = "partner—character select"
-    PARTNER_FATHER_AND_SON = "partner—father & son"
-    PARTNER_FRIENDS_FOREVER = "partner—friends forever"
-    PARTNER_SURVIVORS = "partner—survivors"
 
 
 TAGGED_PARTNER_CAPABILITY = "format.commander.pairing.tagged"
@@ -205,8 +194,18 @@ def commander_pairing_declaration(
 ) -> CommanderPairingDeclaration | None:
     """Read one current typed setup declaration without reparsing Oracle text."""
 
+    options = _pairing_options(card_db, registry, card)
+    return options[0] if options and len(options) == 1 else None
+
+
+def _pairing_options(
+    card_db: "CardDatabase",
+    registry: PairingProgramRegistry | None,
+    card: "CardRecord",
+) -> tuple[CommanderPairingDeclaration, ...] | None:
+    """An empty tuple means no permission. None means inconsistent authority."""
     if registry is None:
-        return None
+        return ()
     # Imported lazily because the compiler also imports the declaration
     # constants from this module while CardProgram adapters are initializing.
     from .card_programs.validation import (
@@ -214,12 +213,22 @@ def commander_pairing_declaration(
         program_source_is_current,
     )
 
-    candidates: list[tuple[SemanticProgram, CommanderPairingKind]] = []
-    for program in registry.programs_for_oracle(
-        copiable_oracle_id(card),
-        active_zone="all",
-        event=COMMANDER_PAIRING_EVENT,
-    ):
+    oracle_id = copiable_oracle_id(card)
+    source = registry.card_program_for_oracle(oracle_id)
+    expected = Counter(
+        program.key for program in source.abilities
+        if program.provenance.get("template_id") == COMMANDER_PAIRING_TEMPLATE_ID
+    ) if source is not None else Counter()
+    indexed = [
+        program for program in registry.programs_for_oracle(
+            oracle_id, active_zone="all", event=COMMANDER_PAIRING_EVENT,
+        )
+        if program.provenance.get("template_id") == COMMANDER_PAIRING_TEMPLATE_ID
+    ]
+    if Counter(program.key for program in indexed) != expected:
+        return None
+    options = {}
+    for program in indexed:
         kind = _program_pairing_kind(program)
         if (
             kind is None
@@ -227,17 +236,18 @@ def commander_pairing_declaration(
             or canonical_program_fingerprint(registry, program) is None
             or not program_source_is_current(card_db, program)
         ):
-            continue
-        candidates.append((program, kind))
-    if len(candidates) != 1:
-        return None
-    program, kind = candidates[0]
-    return CommanderPairingDeclaration(
-        kind=kind,
-        capability_id=PAIRING_CAPABILITY_BY_KIND[kind],
-        program_key=program.key,
-        partner_name=_program_partner_name(program, kind),
-    )
+            return None
+        name = _program_partner_name(program, kind)
+        identity = (kind, name.casefold() if name else None)
+        if identity in options:
+            return None
+        options[identity] = CommanderPairingDeclaration(
+            kind=kind,
+            capability_id=PAIRING_CAPABILITY_BY_KIND[kind],
+            program_key=program.key,
+            partner_name=name,
+        )
+    return tuple(options.values())
 
 
 def _is_legendary(card: "CardRecord") -> bool:
@@ -282,8 +292,9 @@ def validate_commander_pair(
     commanders: tuple["CardRecord", "CardRecord"],
     *,
     capability_profile: str = "commander_review",
+    choice: CommanderPairingKind | None = None,
 ) -> tuple[CommanderPairingDeclaration | None, ...]:
-    """Validate CR 702.124h/i/j/k/m through one shared typed setup owner."""
+    """Validate CR 702.124g/h/i/j/k/m through one shared typed setup owner."""
 
     first, second = commanders
     if first.oracle_id == second.oracle_id:
@@ -295,16 +306,57 @@ def validate_commander_pair(
             "Both cards in a two-commander designation must be legendary"
         )
 
-    declarations = (
-        commander_pairing_declaration(card_db, registry, first),
-        commander_pairing_declaration(card_db, registry, second),
+    left = _pairing_options(card_db, registry, first)
+    right = _pairing_options(card_db, registry, second)
+    matches = []
+    if left is not None and right is not None:
+        for card, mate, options, reverse in (
+            (first, second, left, False), (second, first, right, True),
+        ):
+            for option in options:
+                if option.kind is CommanderPairingKind.CHOOSE_A_BACKGROUND:
+                    if not _is_background(mate):
+                        raise CommanderPairingError("No matching typed Partner for Choose a Background")
+                elif not (
+                    option.kind is CommanderPairingKind.DOCTORS_COMPANION
+                    and _is_legendary_creature(card) and _is_doctor(mate)
+                ):
+                    continue
+                matches.append((None, option) if reverse else (option, None))
+        for a in left:
+            for b in right:
+                if _mutual_permission(
+                    card_db, registry, commanders, (a, b), capability_profile,
+                ):
+                    matches.append((a, b))
+    if choice is not None:
+        # A selection can narrow certified routes, never grant one. Unilateral
+        # permissions have a passive counterpart with no declaration.
+        matches = [
+            route for route in matches
+            if all(option is None or option.kind is choice for option in route)
+        ]
+    if len(matches) == 1:
+        return matches[0]
+    if matches:
+        raise CommanderPairingError("Multiple matching typed Partner permissions require a choice")
+    raise CommanderPairingError(
+        "Two commanders require matching typed Partner, tagged Partner, Partner with, Choose "
+        "a Background, or Doctor's companion setup declarations"
     )
-    kinds = tuple(
-        declaration.kind if declaration is not None else None
-        for declaration in declarations
-    )
-    if kinds[0] in TAGGED_PARTNER_KINDS and tagged_partner_kinds_match(*kinds):
-        return declarations
+
+
+def _mutual_permission(
+    card_db: "CardDatabase",
+    registry: PairingProgramRegistry | None,
+    commanders: tuple["CardRecord", "CardRecord"],
+    declarations: tuple[CommanderPairingDeclaration, CommanderPairingDeclaration],
+    capability_profile: str,
+) -> bool:
+    first, second = commanders
+    kinds = tuple(declaration.kind for declaration in declarations)
+    if tagged_partner_kinds_match(*kinds):
+        return True
     if kinds == (
         CommanderPairingKind.PARTNER,
         CommanderPairingKind.PARTNER,
@@ -312,7 +364,7 @@ def validate_commander_pair(
         _is_legendary_creature(card) or _has_printed_commander_permission(card_db, registry, card, capability_profile)
         for card in commanders
     ):
-        return declarations
+        return True
     if kinds == (
         CommanderPairingKind.PARTNER_WITH,
         CommanderPairingKind.PARTNER_WITH,
@@ -331,29 +383,8 @@ def validate_commander_pair(
             and named[0].oracle_id == second.oracle_id
             and named[1].oracle_id == first.oracle_id
         ):
-            return declarations
-    if (
-        kinds[0] == CommanderPairingKind.CHOOSE_A_BACKGROUND
-        and _is_background(second)
-    ) or (
-        kinds[1] == CommanderPairingKind.CHOOSE_A_BACKGROUND
-        and _is_background(first)
-    ):
-        return declarations
-    if (
-        kinds[0] == CommanderPairingKind.DOCTORS_COMPANION
-        and _is_legendary_creature(first)
-        and _is_doctor(second)
-    ) or (
-        kinds[1] == CommanderPairingKind.DOCTORS_COMPANION
-        and _is_legendary_creature(second)
-        and _is_doctor(first)
-    ):
-        return declarations
-    raise CommanderPairingError(
-        "Two commanders require matching typed Partner, tagged Partner, Partner with, Choose "
-        "a Background, or Doctor's companion setup declarations"
-    )
+            return True
+    return False
 
 
 def _has_printed_commander_permission(
@@ -456,6 +487,14 @@ def _has_off_battlefield_creature_eligibility(
     return True
 
 
+def intrinsic_commander_eligibility(card_types, subtypes, supertypes, power, toughness) -> bool:
+    return "legendary" in supertypes and (
+        "creature" in card_types
+        or "vehicle" in subtypes
+        or ("spacecraft" in subtypes and bool(power and toughness))
+    )
+
+
 def _validate_single_commander(
     card_db: "CardDatabase",
     registry: PairingProgramRegistry | None,
@@ -467,11 +506,7 @@ def _validate_single_commander(
     card_types, subtypes, supertypes = type_parts(type_line)
     power = front.get("power") if front is not None else card.power
     toughness = front.get("toughness") if front is not None else card.toughness
-    if "legendary" in supertypes and (
-        "creature" in card_types
-        or "vehicle" in subtypes
-        or ("spacecraft" in subtypes and power and toughness)
-    ):
+    if intrinsic_commander_eligibility(card_types, subtypes, supertypes, power, toughness):
         return
     if "legendary" in supertypes and _has_off_battlefield_creature_eligibility(
         card_db, registry, card, capability_profile,
@@ -504,6 +539,7 @@ def validated_commander_counts(
     if len(commander_records) == 2:
         validate_commander_pair(
             card_db, registry, commander_records, capability_profile=strict_profile or "commander_review",
+            choice=deck.commander_pairing,
         )
     if len(commander_records) == 1 and strict_profile is not None:
         _validate_single_commander(card_db, registry, commander_records[0], strict_profile)

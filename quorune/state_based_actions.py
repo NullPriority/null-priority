@@ -153,6 +153,11 @@ def _world_rule_object_ids(permanents: Iterable[PermanentSnapshot]) -> set[str]:
     return {permanent.object_id for permanent in values if len(newest) != 1 or permanent is not newest[0]}
 
 
+def _pending_siege_trigger(permanent: PermanentSnapshot, subtypes: set[str]) -> bool:
+    """Only Sieges wait at zero defense. Normalize this fact for both evaluators."""
+    return "siege" in subtypes and permanent.battle_trigger_pending
+
+
 def evaluate_permanent_state_based_actions(
     permanents: Iterable[PermanentSnapshot],
 ) -> StateBasedActionBatch:
@@ -217,7 +222,7 @@ def evaluate_permanent_state_based_actions(
             is_battle
             and permanent.defense is not None
             and permanent.defense <= 0
-            and not permanent.battle_trigger_pending
+            and not _pending_siege_trigger(permanent, subtypes)
         ):
             put_in_graveyard.add(permanent.object_id)
 
@@ -337,7 +342,7 @@ def _native_state_based_batch(
                 "equipment_or_fortification": bool({"equipment", "fortification"} & subtypes),
                 "toughness": row.toughness, "marked_damage": row.marked_damage,
                 "deathtouch_damage": row.deathtouch_damage, "loyalty": row.loyalty,
-                "defense": row.defense, "battle_trigger_pending": row.battle_trigger_pending,
+                "defense": row.defense, "battle_trigger_pending": _pending_siege_trigger(row, subtypes),
                 "saga_sacrifice": not row.phased_out and bool(_completed_saga(row)),
                 "pair": (int(counters.get("+1/+1", 0)), int(counters.get("-1/-1", 0))),
                 "maxima_and_actual": [(kind, maximum, max(0, int(counters.get(kind, 0)))) for kind, maximum in maxima],

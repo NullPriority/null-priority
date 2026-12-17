@@ -422,6 +422,27 @@ class CardProgramTrustTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.db.close()
 
+    def test_compilation_reads_one_fresh_rulings_digest_per_call(self):
+        from dataclasses import asdict
+        import hashlib
+        import json
+        from unittest.mock import patch
+        from quorune.carddb import Ruling
+
+        record = _bolt()
+        rows = [Ruling(record.oracle_id, "2026-01-02", "test", "Updated — café"),
+                Ruling(record.oracle_id, "2026-01-01", "test", "Earlier")]
+        with patch.object(self.db, "rulings", side_effect=[[], rows]) as read:
+            for expected in ([], [asdict(row) for row in reversed(rows)]):
+                program = compile_card_program(
+                    self.db, record, capability_registry=self.capabilities,
+                    capability_profile="commander_duel", trust_level="trusted",
+                )
+                encoded = json.dumps(expected, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                self.assertEqual(hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
+                                 program.rulings_source_hash)
+        self.assertEqual(2, read.call_count)
+
     def test_registration_parses_once_for_default_trust_promotion(self):
         from unittest.mock import patch
         from quorune import oracle_ir
@@ -496,15 +517,18 @@ class CardProgramTrustTests(unittest.TestCase):
                     # The composition is supported. A producer that omits its
                     # keyword-removal authority must still fail runtime admission
                     # even though the independently compiled Oracle IR is exact.
-                    generate = adapters._generated_programs_from_ir
+                    generate = adapters._generated_programs_and_rulings_from_ir
                     def omit_keyword_owner(*args, **kwargs):
-                        for ability in generate(*args, **kwargs):
+                        abilities, digest = generate(*args, **kwargs)
+                        changed = []
+                        for ability in abilities:
                             if expected_capability in ability.capability_dependencies:
                                 deps = [cap for cap in ability.capability_dependencies if cap != expected_capability]
                                 ability = replace(ability, capability_dependencies=deps,
                                     capability_closure=self.capabilities.closure(deps, profile='commander_review').to_dict())
-                            yield ability
-                    with patch.object(adapters, '_generated_programs_from_ir', side_effect=omit_keyword_owner):
+                            changed.append(ability)
+                        return changed, digest
+                    with patch.object(adapters, '_generated_programs_and_rulings_from_ir', side_effect=omit_keyword_owner):
                         blocked = compile_best_available_card_program(self.db, record,
                             semantic_registry=SemanticRegistry(), capability_registry=self.capabilities,
                             capability_profile='commander_review')

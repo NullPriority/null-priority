@@ -1,0 +1,326 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 122 — Counter effects, transitions and state-based actions",
+  "cases": [
+    {
+      "rule_id": "122.1c",
+      "rule_text_sha256": "d36e7ef4366387465968721b96efb6e112031bd6b7e3878cfff52777279d220a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.destruction.prepare_destructions",
+        "quorune.counter_prevention.collect_shield_counter_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_destruction_rules.DestructionRuleTests.test_effect_destruction_consumes_shield_instead",
+        "tests.test_destruction_rules.DestructionRuleTests.test_state_based_destruction_ignores_shield_counter",
+        "tests.test_damage_prevention_shields.DamagePreventionShieldTests.test_shield_counter_batch_spends_one_and_rejects_drift",
+        "tests.test_damage_prevention_shields.DamagePreventionShieldTests.test_finite_prevention_can_be_ordered_ahead_of_permanent_shield_counter",
+        "tests.test_turn_damage_prevention_prohibition.TurnDamagePreventionProhibitionTests.test_actual_ordinary_shock_spends_existing_shield_counter",
+        "tests.test_turn_damage_prevention_prohibition.TurnDamagePreventionProhibitionTests.test_actual_call_in_a_professional_removes_shield_counter_without_prevention"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Effect destruction and simultaneous damage each spend one shield. State-based destruction bypasses it. Unpreventable damage still consumes the counter."
+      ]
+    },
+    {
+      "rule_id": "122.1e",
+      "rule_text_sha256": "6ee4becb69f88baed30f799aa3c2c52c5b284f2f6aeaa85a64b866f6407af5bc",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions"
+      ],
+      "executable_test_ids": [
+        "tests.test_native_lethal.NativeLethalTests.test_zero_loyalty",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_planeswalker_damage_removes_loyalty_counters",
+        "tests.test_recipient_control.AminatouLoyaltyTests.test_ultimate_survives_its_own_source_dying_at_zero_loyalty"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Damage consumes actual loyalty. Paying the last loyalty sends the walker to the graveyard while its activated ability survives."
+      ]
+    },
+    {
+      "rule_id": "122.1g",
+      "rule_text_sha256": "01aa70f3f126e20d1a9561b0d7f3ba3e2ee33a01a9cd4bf424cbec3f7afad9d4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions",
+        "quorune.state_based_actions._pending_siege_trigger"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_zero_defense_battle_waits_for_its_pending_trigger",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_damage_removes_defense_instead_of_marking_damage",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_subtype_free_battle_enters_owner_graveyard_even_with_pending_trigger",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_trigger_from_same_incarnation_defers_state_action",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_old_incarnation_trigger_does_not_defer_battle_state_action",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_damage_and_state_action_replay_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Defense tracks damage. Only a Siege with its own current pending trigger waits at zero."
+      ]
+    },
+    {
+      "rule_id": "122.1h",
+      "rule_text_sha256": "5c8dae2ed633fb9a6fa9bb85ef0854ea68da771b92f00ebb4d373aaf0616be3c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.semantic_runtime.zone_replacements.collect_zone_change_replacement_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_finality_counters.FinalityCounterOwnerTests.test_counter_rule_is_collected_without_any_printed_ability_and_exiles_only_its_original_departure",
+        "tests.test_finality_counters.FinalityCounterOwnerTests.test_removed_counter_other_origins_destinations_and_returned_incarnations_do_not_match",
+        "tests.test_finality_counters.FinalityCounterOwnerTests.test_finality_competes_with_other_replacements_and_does_not_gain_self_replacement_priority",
+        "tests.test_finality_counters.FinalityCounterNativeTests.test_actual_finality_reanimation_exiles_on_death_and_real_counter_removal_restores_graveyard_death"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "One finality replacement per original permanent redirects its graveyard departure. Actual removal restores normal death and replay preserves private information."
+      ]
+    },
+    {
+      "rule_id": "122.1i",
+      "rule_text_sha256": "ba36d19bfaa7337309fbb02b37a9bb6702123a2133a9f9a740a6bd40e06dc447",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rad_counters.collect_rad_trigger"
+      ],
+      "executable_test_ids": [
+        "tests.test_rad_counters.RadCounterTests.test_precombat_trigger_is_for_active_player_and_counts_committed_nonlands",
+        "tests.test_rad_counters.RadCounterTests.test_intervening_condition_and_count_are_live_at_resolution",
+        "tests.test_rad_counters.RadCounterTests.test_public_exile_replacements_resume_the_same_private_mill"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Multiple rad counters queue one active-player trigger at precombat main. Other seats and postcombat main do not add triggers."
+      ]
+    },
+    {
+      "rule_id": "122.2",
+      "rule_text_sha256": "fc1bd52e9fec96f08af46290dc19304af22a990a2e5f54c210104e34ace891b5",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.zone_object_state.reset_card_after_zone_change",
+        "quorune.zone_transitions.ZoneTransitionOwner.reset_zone_change"
+      ],
+      "executable_test_ids": [
+        "tests.test_rule_generated_counter_removals.StateBasedCounterRemovalTests.test_zone_change_clears_counters_without_removal_occurrences",
+        "tests.test_counter_qualified_zone_events.CounterQualifiedZoneActionTests.test_actual_sacrifice_uses_counter_lki_and_replays_private_draw",
+        "tests.test_finality_counters.FinalityCounterNativeTests.test_actual_finality_reanimation_exiles_on_death_and_real_counter_removal_restores_graveyard_death",
+        "tests.test_rule_generated_counter_removals.StateBasedCounterRemovalTests.test_moving_permanent_skips_redundant_counter_removal"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Zone reset clears all old counters without creating counter removal occurrences. Departure facts remain available to observers."
+      ]
+    },
+    {
+      "rule_id": "122.3",
+      "rule_text_sha256": "e1ca69e38a2f0bb08aef12279bbdadd9ba94d6539c9417b8ef81809c14a477e1",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions",
+        "quorune.state_based_execution.commit_state_based_counter_removals"
+      ],
+      "executable_test_ids": [
+        "tests.test_assurance_counters.CounterBoundaryTests.test_pair_minimum_is_per_permanent_and_kind",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_opposing_power_toughness_counters_cancel_in_pairs",
+        "tests.test_rule_generated_counter_removals.StateBasedCounterRemovalTests.test_opposing_counter_removal_replays_in_four_player_game",
+        "tests.test_rule_generated_counter_removals.StateBasedCounterRemovalTests.test_sba_removal_order_is_canonical_across_permutations"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Only matching opposite pairs on the same present permanent cancel. Both surplus directions and equal quantities are checked independently of order."
+      ]
+    },
+    {
+      "rule_id": "122.4",
+      "rule_text_sha256": "1a9ad28018703536b8bbeeaa486d74969541b37baa0cf3ab8a502e0a4381a7ef",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.counter_maximums.validated_counter_maximums",
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions",
+        "quorune.state_based_execution.commit_state_based_counter_removals"
+      ],
+      "executable_test_ids": [
+        "tests.test_assurance_counters.CounterBoundaryTests.test_maximum_removes_excess_only_for_bound_kinds",
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_counter_maximum_sentence_and_snapshot_action",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_counter_maximum_overlaps_opposing_pair_removal",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_rasputin_counter_maximum_replays_exactly",
+        "tests.test_rule_generated_counter_removals.StateBasedCounterRemovalTests.test_malformed_sba_removal_fails_before_mutation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Each fixed maximum removes only the excess of that kind. Zero limits, unbound kinds, simultaneous pair cancellation and malformed plans are distinguished."
+      ]
+    },
+    {
+      "rule_id": "122.5",
+      "rule_text_sha256": "813bd66cad99c651b49198bbaae05b9983a30bb56593fb4dc9a16e22d67648bd",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.counter_movement.execute_counter_movement",
+        "quorune.counter_state.commit_counter_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_one_counter_movement.FixedOneCounterMovementTests.test_actual_daghatar_requires_two_distinct_live_targets_and_keeps_placement_replacement",
+        "tests.test_chosen_counter_movement.ChosenCounterMovementTests.test_actual_chosen_movement_can_target_an_empty_donor_and_never_uses_a_departed_recipient",
+        "tests.test_counter_permissions.CounterPermissionChoiceTests.test_graft_cannot_offer_or_resume_a_prohibited_movement",
+        "tests.test_goldberry_counter_movement.GoldberryCounterMovementTests.test_actual_second_activation_does_not_draw_when_original_source_leaves_or_lacks_counters",
+        "tests.test_rule_generated_counter_removals.StateBasedCounterRemovalTests.test_same_live_endpoint_cannot_move_a_counter"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Distinct live endpoints and available counters precede joint mutation. Choices wait before debit. Duplicate targets, prohibited placement, absent donors and departed recipients cannot move counters."
+      ]
+    }
+  ]
+}

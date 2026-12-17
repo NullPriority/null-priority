@@ -1,35 +1,35 @@
 {
   "assertion_kind_counts": {
-    "executable_engine": 276,
-    "inventory_only": 2319,
-    "static_traceability": 199,
-    "unsupported_fail_closed": 537
+    "executable_engine": 491,
+    "inventory_only": 1984,
+    "static_traceability": 369,
+    "unsupported_fail_closed": 487
   },
-  "behavioral_cases": 792,
-  "behavioral_passing_cases": 253,
-  "behavioral_passing_fraction": 0.319444,
-  "blocked_cases": 539,
+  "behavioral_cases": 957,
+  "behavioral_passing_cases": 450,
+  "behavioral_passing_fraction": 0.470219,
+  "blocked_cases": 507,
   "classification_counts": {
-    "behavioral": 792,
-    "definition_only": 199,
+    "behavioral": 957,
+    "definition_only": 369,
     "structural": 21,
-    "unclassified": 2319
+    "unclassified": 1984
   },
   "current_snapshot_complete": false,
-  "definition_only_cases": 199,
+  "definition_only_cases": 369,
   "effective_date": "2026-11-06",
-  "inventory_only_cases": 2319,
+  "inventory_only_cases": 1984,
   "schema_version": 1,
   "semantic_failing_cases": 0,
-  "semantic_passing_cases": 274,
+  "semantic_passing_cases": 471,
   "skipped_cases": 0,
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "status_counts": {
-    "blocked": 539,
-    "definition_only": 199,
-    "passing": 274,
-    "unreviewed": 2319
+    "blocked": 507,
+    "definition_only": 369,
+    "passing": 471,
+    "unreviewed": 1984
   },
   "total_cases": 3331,
-  "unreviewed_cases": 2319
+  "unreviewed_cases": 1984
 }

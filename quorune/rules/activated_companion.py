@@ -63,6 +63,11 @@ def validate_role(card_db,semantics,deck):
     if len(chosen)!=1 or chosen[0].quantity!=1:raise ValueError('Choose exactly one companion card')
     entry=chosen[0]; record=card_db.lookup(entry.name)
     if record.legalities.get('commander')!='legal':raise ValueError('Companion must be Commander legal')
+    from .commander_companion_roles import companion_starting_name_issue
+    starting = (card_db.lookup(row.name) for row in deck.entries if row.board in {"commander", "mainboard"})
+    if issue := companion_starting_name_issue(record, starting):
+        raise ValueError(issue)
+
     programs=semantics.programs_for_oracle(record.oracle_id) if semantics is not None else ()
     eligible=[program for program in programs if program.provenance.get('template_id')==TEMPLATE]
     if len(eligible)!=1 or CAPABILITY not in eligible[0].capability_dependencies:
@@ -70,10 +75,10 @@ def validate_role(card_db,semantics,deck):
     runtime_dependencies(eligible[0])
     if not qualify_starting_deck(card_db,semantics,deck):
         raise ValueError('Every permanent card in the starting deck must have an activated ability')
-    colors=set(record.color_identity); commander_colors=set()
+    from ..designated_construction import commander_identity
     commander_names=tuple(deck.commanders) or tuple(entry.name for entry in deck.entries if entry.board=='commander')
-    for name in commander_names:commander_colors.update(card_db.lookup(name).color_identity)
-    if not colors<=commander_colors:raise ValueError('Companion color identity exceeds the commanders')
+    commander_colors=commander_identity(card_db.lookup(name) for name in commander_names)
+    if not commander_colors.issuperset(record.color_identity):raise ValueError('Companion color identity exceeds the commanders')
     return entry
 
 

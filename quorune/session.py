@@ -9,7 +9,9 @@ import time
 from typing import Any, Iterable, Mapping, Sequence
 
 from .permissions import decision_context_for_capability
-from .carddb import CardDatabase
+from .carddb import CardDatabase, pinned_catalog_reads
+from .card_programs.binding import deck_component_binding_snapshot
+from .card_programs.runtime_requirements import deck_requirement_snapshot
 from .characteristic_read_frames import characteristic_read_frame, pinned_engine_program_reads
 from .commander import validate_commander_configuration
 from .deck import DeckDefinition, DeckLoader
@@ -184,19 +186,21 @@ def _compile_session_rules(
     semantics_path: str | Path | None = None,
 ) -> SemanticRegistry:
     semantics = SemanticRegistry(semantics_path)
-    deck_records = [card_db.lookup(name) for names in deck_names for name in names]
-    register_generated_programs(
-        card_db,
-        semantics,
-        deck_records,
-        trust_level="provisional",
-        capability_registry=capabilities,
-        capability_profile=review_profile,
-        promote_exact_runtime_handlers=True,
-        promote_exact_trigger_programs=True,
-        promote_exact_effect_programs=True,
-        promote_exact_capability_declarations=True,
-    )
+    # Share native catalog rows and binding inventories only within this compilation.
+    with pinned_catalog_reads(card_db), deck_component_binding_snapshot(), deck_requirement_snapshot():
+        deck_records = [card_db.lookup(name) for names in deck_names for name in names]
+        register_generated_programs(
+            card_db,
+            semantics,
+            deck_records,
+            trust_level="provisional",
+            capability_registry=capabilities,
+            capability_profile=review_profile,
+            promote_exact_runtime_handlers=True,
+            promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True,
+            promote_exact_capability_declarations=True,
+        )
     return semantics
 
 

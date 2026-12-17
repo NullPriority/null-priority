@@ -19,7 +19,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
-from scripts.build_test_database import build_fixture_database
+from scripts.build_test_database import build_fixture_database, read_card_fixture
 import test_static_player_restrictions as controls
 from quorune.rules.evidence_storage import read_evidence_document
 
@@ -105,6 +105,148 @@ class TaggedPartnerTests(unittest.TestCase):
             bound=bind_card_program_runtime(program,capability_registry=self.registry,profile='commander_review')
             self.assertTrue(bound['strict_capability_ready'],(name,bound['blockers']))
 
+    def test_independent_partner_permissions_select_one_current_matching_route(self):
+        dual = "Generic Survivors Commander 1"
+        same = "Generic Survivors Commander 2"
+        plain = "Thrasios, Triton Hero"
+        other = "Generic Character select Commander 1"
+        fixtures = ROOT / "tests/fixtures"
+        data = read_card_fixture(fixtures / "tagged-partner-cards.json")
+        row = next(c for c in data["cards"] if c["name"] == dual)
+        row["oracle_text"] = "Partner\nPartner—Survivors"
+        both = "Generic Friends forever Commander 1"
+        next(c for c in data["cards"] if c["name"] == both)["oracle_text"] = row["oracle_text"]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cards.json"
+            path.write_text(json.dumps(data), encoding="utf8")
+            dbpath = Path(tmp) / "probe.sqlite3"
+            build_fixture_database([fixtures / "commander-pairing-cards.json", path], dbpath)
+            db = CardDatabase(dbpath)
+            with patch.object(self, "db", db):
+                registry = self.registry_for(dual, same, plain, other, both)
+            try:
+                card = db.lookup(dual)
+                self.assertIsNone(commander_pairing_declaration(db, registry, card))
+                before = registry.card_program_fingerprints()
+                for mate, expected in [(same, "partner—survivors"), (plain, "partner")]:
+                    for pair in [(dual, mate), (mate, dual)]:
+                        with self.subTest(pair=pair):
+                            records = tuple(db.lookup(name) for name in pair)
+                            chosen = validate_commander_pair(db, registry, records)
+                            self.assertEqual([expected] * 2, [d.kind.value for d in chosen])
+                with self.assertRaises(CommanderPairingError):
+                    validate_commander_pair(db, registry, (card, db.lookup(other)))
+                for pair in ((card, db.lookup(both)), (db.lookup(both), card)):
+                    with self.assertRaisesRegex(CommanderPairingError, "require a choice"):
+                        validate_commander_pair(db, registry, pair)
+                    for choice in (CommanderPairingKind.PARTNER, CommanderPairingKind.PARTNER_SURVIVORS):
+                        route = validate_commander_pair(db, registry, pair, choice=choice)
+                        self.assertEqual([choice, choice], [item.kind for item in route])
+                        self.assertEqual(2, len({item.program_key for item in route}))
+                    for invalid in ("partner", CommanderPairingKind.DOCTORS_COMPANION):
+                        with self.assertRaises(CommanderPairingError):
+                            validate_commander_pair(db, registry, pair, choice=invalid)
+                with self.assertRaises(CommanderPairingError):
+                    validate_commander_pair(db, registry, (card, db.lookup(plain)),
+                                            choice=CommanderPairingKind.PARTNER_SURVIVORS)
+                self.check_paired_choice_replay(db, dual, both)
+                self.assertEqual(before, registry.card_program_fingerprints())
+                original = registry.programs_for_oracle
+                for change in (lambda rows: rows[:1], lambda rows: rows + rows[:1],
+                               lambda rows: [rows[0], replace(rows[1], requires_arbiter=True)]):
+                    def altered(oid, **kwargs):
+                        rows = original(oid, **kwargs)
+                        return change(rows) if oid == card.oracle_id else rows
+                    with patch.object(registry, "programs_for_oracle", side_effect=altered):
+                        for mate in (same, plain):
+                            with self.assertRaises(CommanderPairingError):
+                                validate_commander_pair(db, registry, (card, db.lookup(mate)))
+                        with self.assertRaises(CommanderPairingError):
+                            validate_commander_pair(db, registry, (card, db.lookup(both)),
+                                                    choice=CommanderPairingKind.PARTNER)
+            finally:
+                db.close()
+
+    def check_paired_choice_replay(self, db, first, second):
+        from quorune.profiles import deck_list_fingerprint
+        from quorune.record import replay_record
+        from quorune.record_decks import deck_list_fingerprints
+
+        deck = self.deck((first, second), ())
+        self.assertNotIn("commander_pairing", deck.to_dict())
+        choices = {"A": CommanderPairingKind.PARTNER, "B": CommanderPairingKind.PARTNER_SURVIVORS}
+        decks = {seat: DeckDefinition.from_dict(replace(deck, commander_pairing=kind).to_dict())
+                 for seat, kind in choices.items()}
+        fingerprints = {seat: deck_list_fingerprint(value) for seat, value in decks.items()}
+        self.assertEqual(3, len({deck_list_fingerprint(deck), *fingerprints.values()}))
+        with self.assertRaises(ValueError):
+            DeckDefinition.from_dict({**deck.to_dict(), "commander_pairing": "both"})
+        with self.assertRaises(CommanderPairingError):
+            CommanderSession.create(db, {"A": deck, "B": decks["B"]}, first_player="A", seed=124)
+        game = CommanderSession.create(db, decks, first_player="A", seed=124)
+        decks["A"].commander_pairing = None
+        self.assertEqual(fingerprints, deck_list_fingerprints(game.state))
+        restored = GameState.from_dict(game.state.to_dict())
+        self.assertEqual(choices, {seat: player.commander_pairing for seat, player in restored.players.items()})
+        self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(restored))
+        restored.players["A"].commander_pairing = choices["B"]
+        self.assertNotEqual(authoritative_state_hash(game.state), authoritative_state_hash(restored))
+        keep_all(game)
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "choice"
+            game.save(target)
+            replay = replay_record(target, db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(authoritative_state_hash(game.state), replay["final_state_hash"])
+
+    def test_pairing_choice_survives_saved_public_and_editor_paths(self):
+        from server.browser_deck_input import DeckRequest, _browser_deck_input
+        from server.deck_discovery import public_deck_definition
+        from quorune.commander_pairing import validated_commander_counts
+
+        deck = self.deck(PAIRS[0], ())
+        deck.commander_pairing = CommanderPairingKind.PARTNER_FRIENDS_FOREVER
+        deck.metadata["private_note"] = "private"
+        shared = public_deck_definition({"definition_json": json.dumps(deck.to_dict())})
+        self.assertEqual({}, shared.metadata)
+        self.assertIs(shared.commander_pairing, deck.commander_pairing)
+        store = SimpleNamespace(saved_deck=lambda guest, key: deck)
+        loader = DeckLoader(self.db)
+        key = "a" * 32
+        def read(**fields):
+            return _browser_deck_input(loader, store, "owner", DeckRequest(name="Edit", **fields),
+                                       followed_deck=shared)
+
+        self.assertIs(read(saved_deck_id=key).commander_pairing, deck.commander_pairing)
+        self.assertIsNone(read(followed_deck_id=key, commander_pairing=None).commander_pairing)
+        self.assertIs(shared.commander_pairing, deck.commander_pairing)
+        entries = [entry.to_dict() for entry in deck.entries]
+        self.assertIs(read(entries=entries, edited_deck_id=key).commander_pairing, deck.commander_pairing)
+        entries[0]["name"] = NAMES[3]
+        self.assertIsNone(read(entries=entries, edited_deck_id=key).commander_pairing)
+        single = self.deck((NAMES[1],), ())
+        single.commander_pairing = deck.commander_pairing
+        self.assertTrue(any("pairing choice" in item for item in loader.validate_commander_deck(single)))
+        with self.assertRaisesRegex(ValueError, "pairing choice"):
+            validated_commander_counts(self.db, None, single)
+
+    def test_pairing_permissions_cannot_be_combined_across_kinds(self):
+        from itertools import permutations
+
+        names = ("Thrasios, Triton Hero", "Named Partner Alpha", "Wilson, Refined Grizzly",
+                 "Rose Tyler", *(f"Generic {tag} Commander 1" for tag in TAGS))
+        registry = self.registry_for(*names, "Named Partner Beta")
+        cards = [self.db.lookup(name) for name in names]
+        before = registry.card_program_fingerprints()
+        declarations = [commander_pairing_declaration(self.db, registry, card) for card in cards]
+        self.assertNotIn(None, declarations)
+        self.assertEqual(set(CommanderPairingKind), {d.kind for d in declarations})
+        for first, second in permutations(cards, 2):
+            with self.subTest(first=first.name, second=second.name):
+                with self.assertRaisesRegex(CommanderPairingError, "matching typed Partner"):
+                    validate_commander_pair(self.db, registry, (first, second))
+                self.assertEqual(before, registry.card_program_fingerprints())
+
     def test_four_closed_tags_form_only_identical_distinct_legendary_pairs(self):
         names=[f'Generic {tag} Commander {i}' for tag in TAGS for i in (1,2)]
         registry=self.registry_for(*names)
@@ -180,7 +322,19 @@ class TaggedPartnerTests(unittest.TestCase):
         self.cast(s,hand['Boomerang'],[e.ref],payment={'U':2});self.resolve(s);self.assertEqual('command',s.state.cards[e.object_id].zone)
         self.priority(s,'A');row=next(r for r in self.actions(s) if r['id']=='cast:'+e.ref)
         command={'action_id':row['id'],'cost_option':row['cost_options'][0]['id'],'pay':'manual','payment':{'C':1,'R':1,'G':1}}
+        def assert_mirrored_prices(session):
+            players = session.packet("pilot:B", full=True)["state"]["players"]
+            own = next(card for card in players["A"]["cmd"] if card["n"] == names[1])
+            peer = next(card for card in players["B"]["cmd"] if card["n"] == names[1])
+            self.assertEqual(2, own["cmd_tax"])
+            self.assertNotIn("cmd_tax", peer)
+
+        assert_mirrored_prices(s)
+        peer = self.card(s, names[1], "B")
+        self.assertNotIn("cast:" + peer.ref, {action["id"] for action in self.actions(s)})
+        self.reject(s, {**command, "action_id": "cast:" + peer.ref})
         self.reject(s,command);s=self.replay(s,load=True)
+        assert_mirrored_prices(s)
         self.cast(s,e,payment={'C':3,'R':1,'G':1});self.resolve(s)
         self.assertEqual((3,2),(s.state.players['A'].commander_casts[h.oracle_id],s.state.players['A'].commander_casts[e.oracle_id]))
         self.assertEqual(identity,(s.state.cards[h.object_id].commander_designation_id,s.state.cards[e.object_id].commander_designation_id))
@@ -230,3 +384,47 @@ class TaggedPartnerTests(unittest.TestCase):
         for value in (False,True):
             with patch('quorune.commander_pairing.tagged_partner_kinds_match',return_value=value):
                 with self.assertRaises(AssertionError):type(self)('test_four_closed_tags_form_only_identical_distinct_legendary_pairs').test_four_closed_tags_form_only_identical_distinct_legendary_pairs()
+
+
+class PairedAdmission(unittest.TestCase):
+    def test_size_and_union(self):
+        from server.room_deck_routes import _validate_upload
+        from server.store import StoreConflict
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "cards.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures" / (stem + "-cards.json")
+                for stem in ("commander-pairing", "all-colors", "activated-self-transform")
+            ], path)
+            db = CardDatabase(path)
+            try:
+                loader = DeckLoader(db)
+                for total, land, issue in (
+                    (100, "Plains", None),
+                    (99, "Plains", "Deck contains 99 cards"),
+                    (101, "Plains", "Deck contains 101 cards"),
+                    (100, "Mountain", "Color identity warning: Mountain"),
+                ):
+                    with self.subTest(total=total, land=land):
+                        src = root / "pair.txt"
+                        src.write_text("Commander\n1 Thrasios, Triton Hero\n1 Tymna the Weaver\n"
+                                       f"Deck\n{total-3} Island\n1 {land}\n", encoding="utf8")
+                        deck = loader.load(src)
+                        sources = dict.fromkeys("ABCD", src)
+                        if issue:
+                            with self.assertRaisesRegex(StoreConflict, issue):
+                                _validate_upload(loader, deck)
+                            with self.assertRaisesRegex(ValueError, "A deck validation failed: " + issue):
+                                CommanderSession.from_sources(db, sources, seed=124)
+                            continue
+                        self.assertEqual([], _validate_upload(loader, deck))
+                        session = CommanderSession.from_sources(db, sources, seed=124)
+                        for seat in sources:
+                            zone = session.state.players[seat].zones["command"]
+                            self.assertEqual(2, len(zone))
+                            self.assertEqual(2, len({session.state.cards[x].commander_designation_id for x in zone}))
+                            self.assertEqual(set("WUBG"), session.engine._commander_identity(seat))
+            finally:
+                db.close()

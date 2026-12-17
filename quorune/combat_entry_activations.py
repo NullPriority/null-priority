@@ -437,8 +437,15 @@ def resolve_ninjutsu_entry(
     ):
         return None
     from .rules.attacking_entry_copy import current_entry_copy_subscriber
+    from .banding_model import entry_attack_publication_version
 
-    if getattr(host.state, "attacking_entry_publication_version", None) == 1 and current_entry_copy_subscriber(host):
+    publication = entry_attack_publication_version(getattr(host.state, "attacking_entry_publication_version", None))
+    retention = ninjutsu_band_retention_version(getattr(host.state, "ninjutsu_band_retention_version", None))
+    # Historical band-clearing games retain the subscriber-only publication path.
+    if (
+        (publication == 2 and retention == 1)
+        or (publication is not None and current_entry_copy_subscriber(host))
+    ):
         from .rules.attacking_card_entry import AttackingEntryRecipient
         from .zone_transitions import ZoneTransitionOwner
 
@@ -466,7 +473,7 @@ def resolve_ninjutsu_entry(
         host.state.combat,
         host.state.cards,
         controller=intent.actor,
-        preserve_bands=ninjutsu_band_retention_version(getattr(host.state, 'ninjutsu_band_retention_version', None)) == 1,
+        preserve_bands=retention == 1,
         assignments=(
             AttackDeclarationAssignment(
                 attacker_object_id=source.object_id,

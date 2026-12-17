@@ -112,7 +112,7 @@ class GravestormCompilerTests(unittest.TestCase):
 
 class GravestormChoiceTests(unittest.TestCase):
     def fixture(self,count=2):
-        from quorune.event_spell_copy_model import EventSpellCopySource
+        from quorune.rules.event_spell_copy_source import EventSpellCopySource
         from quorune.model import StackItem
         from quorune.rules.gravestorm import gravestorm_instruction
         source=EventSpellCopySource(StackItem(stack_id='original',ref='SPELL',kind='spell',
@@ -126,7 +126,7 @@ class GravestormChoiceTests(unittest.TestCase):
     def test_count_is_frozen_at_resolution_and_canonical_copies_use_current_controller_and_original(self):
         from quorune.rules.gravestorm import bind_gravestorm_instruction
         from quorune.semantic_choices.gravestorm import prepare_gravestorm
-        from quorune.event_spell_copy_model import EventSpellCopySource
+        from quorune.rules.event_spell_copy_source import EventSpellCopySource
         host,item,effect,context=self.fixture();bound=bind_gravestorm_instruction(host,item,effect)
         host.state.turn_history.events.append(GravestormCountTests().death('D','later-land',('land',)))
         prepared=prepare_gravestorm(bound,context)
@@ -374,7 +374,7 @@ class GravestormSourceAssuranceTests(GravestormNativeFixture,unittest.TestCase):
     def test_actual_source_capture_delegates_existing_owner_and_rejects_other_spells_uncast_copies_and_old_incarnations(self):
         from types import SimpleNamespace
         from unittest.mock import patch
-        from quorune.event_spell_copy_model import EventSpellCopySource
+        from quorune.rules.event_spell_copy_source import EventSpellCopySource
         from quorune.rules.gravestorm import capture_gravestorm_cast_source
         host,item,effect,context=GravestormChoiceTests().fixture()
         snapshot=EventSpellCopySource.from_dict(effect['copy_source'])

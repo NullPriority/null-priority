@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "Entry replacements, reveal and hidden searches",
+  "cases": [
+    {
+      "rule_id": "701.20c",
+      "rule_text_sha256": "4f143480f465a4a56db0ee16f89d40c1fa289a5a1f8633c8e9247cc3cd46ed04",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.effect_runtime.hand_inspection.begin_stack_cost_hand_reveal",
+        "quorune.effect_runtime.hand_inspection.cleanup_stack_cost_hand_reveals"
+      ],
+      "executable_test_ids": [
+        "tests.test_keyword_action_disclosure_bounds.KeywordDisclosureTests.test_repeated_hand_cost_before_stack_insertion_restores_first_audience",
+        "tests.test_keyword_action_disclosure_bounds.KeywordDisclosureTests.test_loaded_duplicate_and_overlapping_reveals_release_in_either_order",
+        "tests.test_keyword_action_disclosure_bounds.KeywordDisclosureTests.test_old_reveal_neither_authorizes_nor_erases_new_incarnation",
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_counter_either_behold_spell_replays_survivor_then_restores_hand"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Repeated disclosure of the same card succeeds within and across payments. Countering either spell preserves the survivor. A new incarnation cannot inherit the old disclosure."
+      ]
+    },
+    {
+      "rule_id": "701.23b",
+      "rule_text_sha256": "e13aa16d8ab7c39cd6db09e034e69fc383ee2ec1e907b6bda9251c188593afad",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.selection.searching.HiddenSearchOwnerMixin._semantic_search_bounds"
+      ],
+      "executable_test_ids": [
+        "tests.test_keyword_action_disclosure_bounds.SearchBoundParityTests.test_hand_quality_exception_matches_library_without_waiving_public_or_quantity_minimum",
+        "tests.test_keyword_action_disclosure_bounds.SearchBoundParityTests.test_hidden_search_shortfall_and_quality_match_both_option_representations",
+        "tests.test_keyword_action_disclosure_bounds.SearchBoundParityTests.test_public_only_does_not_inherit_hidden_quality_exception",
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_revealed_hand_still_allows_hidden_quality_search_to_find_nothing",
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_qualified_search_may_find_none_while_nonbasic_is_visible_only_to_searcher",
+        "tests.test_keyword_action_disclosure_bounds.KeywordActionBoundaryTests.test_named_search_uses_public_match_for_offer_and_resumed_commit"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Known hand cards and matching library cards may be omitted in quality searches, including partial finds. Public minima and pure quantity requirements survive."
+      ]
+    },
+    {
+      "rule_id": "614.13a",
+      "rule_text_sha256": "0a7353a266c2e121801809d55bf3c0b15b7eb6dd937832c745ea3e6f5d8d0f74",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.replacement.model.EntryReplacementScope.eligible_zone_choices",
+        "quorune.replacement.devour.apply_devour_entry_operation"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr614_simultaneous_entry.EntryBoundaryTests.test_offer_and_commit_exclude_self_sibling_departure_and_spent_cost",
+        "tests.test_cr614_simultaneous_entry.EntryBoundaryTests.test_foreign_scope_cannot_offer_or_apply_even_an_empty_devour",
+        "tests.test_cr614_simultaneous_entry.EntryResumeTests.test_second_instance_hides_reserved_object_and_rolls_back_failed_reuse_after_load"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Both orderings exclude the entrant, siblings and simultaneous departures at offer and commit. A second payment cannot reuse a reserved card after loading."
+      ]
+    }
+  ]
+}

@@ -565,6 +565,26 @@ class SharedLayerRecipientTests(unittest.TestCase):
                 self.assertEqual(qualifies,"Menace" in result.characteristics["abilities"])
                 self.assertEqual(not qualifies,"Creature" in result.characteristics["card_types"])
 
+    def test_live_membership_after_ability_removal_and_control_return(self):
+        # 613.5-6. Membership is shared within one evaluation only.
+        strip = ContinuousEffect("strip", "other", Layer.ABILITY, "6", 3,
+            (ContinuousOperation("remove_all_abilities"),))
+        plan = (*self.effects(), strip)
+        def read(controller):
+            base = CharacteristicState("Subject", controller=controller,
+                card_types={"Creature"}, power=2, toughness=3)
+            return evaluate_continuous_effects(base, plan,
+                context={"owner":"B","object_id":"recipient","logical_object_id":"recipient:1"})
+
+        original = read("A")
+        self.assertEqual(original.applied_effects, ("start", "keywords", "strip", "stats"))
+        self.assertEqual(original.characteristics["abilities"], [])
+        self.assertEqual(original.characteristics["power"], 4)
+        returned = read("B")
+        self.assertEqual(returned.applied_effects, ("strip",))
+        self.assertEqual(returned.characteristics["power"], 2)
+        self.assertEqual(original, read("A"))
+
     def test_replay_codec_keeps_legacy_shapes_and_rejects_orphan_or_foreign_followers(self):
         from dataclasses import replace
         from quorune.continuous_effect_model import ContinuousEffectError

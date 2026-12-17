@@ -111,26 +111,42 @@
       "rule_text_sha256": "e995bec35991f35b3cdd2d8d9af60a9ded646301ccaf85c2d79b581d5cc63051",
       "classification": "behavioral",
       "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.commander_zones.commander_hand_library_replacement_effect",
-        "quorune.commander_zones.pending_commander_zone_state_choices"
+        "quorune.commander_zones.capture_composed_commander_zone_components",
+        "quorune.commander_zones.commander_hand_library_replacement_effects",
+        "quorune.composition_commander_replacement_model.commander_component_destinations",
+        "quorune.composition_departure_commit._prepare"
       ],
       "executable_test_ids": [
+        "tests.test_composition_commander_replacement.CommanderComponentReplacementModelTests.test_commander_rule_can_apply_again_after_later_destination_replacements",
+        "tests.test_composition_commander_replacement.CommanderComponentReplacementModelTests.test_component_codec_and_operation_reject_unknown_duplicate_or_nondesignated_returns",
+        "tests.test_composition_commander_replacement.CompositionCommanderReplacementTests.test_actual_griptide_accept_orders_remaining_parts_and_keeps_commander_separate",
+        "tests.test_composition_commander_replacement.CompositionCommanderReplacementTests.test_actual_griptide_decline_orders_all_physical_cards_into_library",
+        "tests.test_composition_commander_replacement.CompositionCommanderReplacementTests.test_actual_unsummon_returns_only_physical_commander_to_command",
         "tests.test_fixed_public_zone_moves.CommanderZoneMoveModelTests.test_commander_zone_choice_model_mutations_fail_closed"
       ],
       "required_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "multiplayer",
+        "hidden_information",
+        "replay"
       ],
       "blockers": [
-        "melded and merged permanent component movement is not represented by the current one-card physical commander boundary"
+        "The merged-permanent path is exercised. A designated meld component accepting or declining the hand or library replacement has no verified end-to-end witness."
       ],
       "notes": [
-        "The current owner requires one physical designated commander object. Meld and merge component distribution must gain a typed multi-object owner before CR 903.9c can pass."
+        "Merged hand and library departures preserve physical designations, choice ownership, private ordering and replay. Ordinary meld departure alone cannot demonstrate the commander replacement."
       ]
     }
   ]

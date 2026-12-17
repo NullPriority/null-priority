@@ -230,7 +230,7 @@
         "CardInstance.face_down",
         "StateProjector._zone",
         "CommanderEngine._target_candidate_rows",
-        "PermissionManager"
+        "quorune.permissions.CapabilityManager"
       ],
       "executable_test_ids": [
         "tests.test_exile_rules.ExileRuleTests.test_face_down_exile_piles_and_random_selection_are_not_represented"
@@ -308,8 +308,8 @@
       "implementation_components": [
         "CardInstance.annotations",
         "CommanderEngine.apply_effect",
-        "OracleIRCompiler",
-        "CR 607 conformance contract"
+        "quorune.oracle_ir.compile_oracle_card",
+        "quorune.linked_ability_exile_state.card_has_current_exile_link"
       ],
       "executable_test_ids": [
         "tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule",

@@ -259,6 +259,39 @@ class AdditionalCombatAndMainTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(("A", turn), (game.state.active_player, game.state.current_turn.turn_id))
                 self.replay(game, load=True)
 
+    def test_main_phase_ordinals_agree_for_both_schedule_formats(self):
+        from types import SimpleNamespace
+        from quorune.rules.main_phase_combat_model import (
+            current_main_ordinal, decode_inserted_main_phase_count, INSERTED_MAIN_COUNT_FIELD, later_main_phase_context,
+        )
+        from quorune.extra_combat_model import later_main_phase_context as legacy_context
+
+        for value in (True, 0, -1, 1.0, None):
+            with self.assertRaises(ValueError):
+                decode_inserted_main_phase_count({INSERTED_MAIN_COUNT_FIELD: value})
+        self.assertEqual(0, decode_inserted_main_phase_count({}))
+        with self.assertRaises(ValueError):
+            current_main_ordinal(phase="precombat_main", step="main", schedule=None, inserted_count=1)
+        with self.assertRaises(ValueError):
+            current_main_ordinal(phase="postcombat_main", step="main", inserted_count=0,
+                                 schedule=SimpleNamespace(main_phase="precombat_main", active_phase="postcombat_main"))
+        for after in ("precombat_main", "postcombat_main"):
+            for n in (1, 2, 3):
+                count = decode_inserted_main_phase_count({INSERTED_MAIN_COUNT_FIELD: n})
+                expected = n + (1 if after == "precombat_main" else 2)
+                fixed = SimpleNamespace(main_phase=after, active_phase="postcombat_main")
+                legacy = SimpleNamespace(after_phase=after, reached_added_main=True)
+                args = dict(phase="postcombat_main", step="main", inserted_count=count)
+                self.assertEqual(expected, current_main_ordinal(schedule=fixed, **args))
+                self.assertEqual(expected, current_main_ordinal(schedule=None, legacy=legacy, **args))
+                state = SimpleNamespace(main_phase_extra_combats=legacy, inserted_main_phase_count=n)
+                context = legacy_context(state, "postcombat_main", "main")
+                self.assertEqual(expected > 2, bool(context))
+                self.assertEqual(context, later_main_phase_context(schedule=fixed, **args))
+                self.assertEqual(2 + n, current_main_ordinal(schedule=None, **args))
+        self.assertIsNone(current_main_ordinal(phase="combat", step="end_combat", schedule=None, inserted_count=2))
+        self.assertEqual(1, current_main_ordinal(phase="precombat_main", step="main", schedule=None, inserted_count=0))
+
     def test_actual_inserted_main_supports_another_sorcery_and_only_second_main_triggers(self):
         game = self.session(1594004)
         first = self.add(game.engine, CARD, zone="hand")

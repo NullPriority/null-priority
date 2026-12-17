@@ -513,8 +513,8 @@ def reset_card_after_zone_change(
         )
 
     card.tapped = False
-    card.marked_damage = 0
-    card.deathtouch_damage = False
+    from .damage_results import reset_damage_marks
+    reset_damage_marks(card)
     card.regeneration_shields = 0
     card.temporary_keywords.clear()
     card.goaded_by.clear()

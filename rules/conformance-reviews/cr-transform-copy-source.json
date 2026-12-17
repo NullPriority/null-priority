@@ -1,0 +1,322 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "November source review — keyword actions, copying and meld declarations",
+  "cases": [
+    {
+      "rule_id": "701",
+      "rule_text_sha256": "d1e39533880c6ff172b485cbbbb59ace84371fcab79f6151b13b0b6d29f87891",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_keyword_actions_heading"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading and direct child identities checked against the independently pinned November inventory. No descendant execution is inferred."
+      ]
+    },
+    {
+      "rule_id": "707",
+      "rule_text_sha256": "88c363c4228c830be0c508fb7ff2a12c999b527b99436f497c02953fc600040b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_copying_heading"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading and direct child identities checked against the independently pinned November inventory. No descendant execution is inferred."
+      ]
+    },
+    {
+      "rule_id": "713",
+      "rule_text_sha256": "80b4b0e0a4ef2a0db3cd69fc944fc5f129bb2de99717569cd5614ba8c60920b9",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_meld_heading"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading and direct child identities checked against the independently pinned November inventory. No descendant execution is inferred."
+      ]
+    },
+    {
+      "rule_id": "713.2",
+      "rule_text_sha256": "65e827ce291f18ba421547fcca99937b392a1e025beebf0e24afef29aa105c0b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_meld_pair_list"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading and direct child identities checked against the independently pinned November inventory. No descendant execution is inferred."
+      ]
+    },
+    {
+      "rule_id": "713.2a",
+      "rule_text_sha256": "4609b20c5c8460864aa8db918e3df36193fc8268ca2cea5ef7c544b47244b308",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model.MeldPairSpec.from_names",
+        "quorune.meld_model._pair_names",
+        "quorune.meld_model._MELD_PAIRS"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldDeclarationTests.test_all_printed_pairs_match_the_independent_rule_index"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The exact pair and result reconstruct the indexed rule hash. Both orders round-trip and mixed pairs and wrong results are rejected. This verifies the declaration only."
+      ]
+    },
+    {
+      "rule_id": "713.2b",
+      "rule_text_sha256": "3138b9995c3d362c6c7517ccaaecf26b82aff53c74a4807e411112257ebd0ac9",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model.MeldPairSpec.from_names",
+        "quorune.meld_model._pair_names",
+        "quorune.meld_model._MELD_PAIRS"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldDeclarationTests.test_all_printed_pairs_match_the_independent_rule_index"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The exact pair and result reconstruct the indexed rule hash. Both orders round-trip and mixed pairs and wrong results are rejected. This verifies the declaration only."
+      ]
+    },
+    {
+      "rule_id": "713.2c",
+      "rule_text_sha256": "4dcf21ad9a7c3bb301d03a99e345e5989b06b64ed8aff9b65f9edea76b4ab4c0",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model.MeldPairSpec.from_names",
+        "quorune.meld_model._pair_names",
+        "quorune.meld_model._MELD_PAIRS"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldDeclarationTests.test_all_printed_pairs_match_the_independent_rule_index"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The exact pair and result reconstruct the indexed rule hash. Both orders round-trip and mixed pairs and wrong results are rejected. This verifies the declaration only."
+      ]
+    },
+    {
+      "rule_id": "713.2d",
+      "rule_text_sha256": "f6c209c77de37867e009556cd8f944e39e717fc060694cc987937950a2549f01",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model.MeldPairSpec.from_names",
+        "quorune.meld_model._pair_names",
+        "quorune.meld_model._MELD_PAIRS"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldDeclarationTests.test_all_printed_pairs_match_the_independent_rule_index"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The exact pair and result reconstruct the indexed rule hash. Both orders round-trip and mixed pairs and wrong results are rejected. This verifies the declaration only."
+      ]
+    },
+    {
+      "rule_id": "713.2e",
+      "rule_text_sha256": "ad0ce1da811c2e104ef0d730e4967f6260d5ca16d106dbae67ece6b7bbcf9d65",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model.MeldPairSpec.from_names",
+        "quorune.meld_model._pair_names",
+        "quorune.meld_model._MELD_PAIRS"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldDeclarationTests.test_all_printed_pairs_match_the_independent_rule_index"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The exact pair and result reconstruct the indexed rule hash. Both orders round-trip and mixed pairs and wrong results are rejected. This verifies the declaration only."
+      ]
+    },
+    {
+      "rule_id": "713.2f",
+      "rule_text_sha256": "3d766ea97ad0b3189c9b3cb08c15cffe1d025e11088c5f96dabb9907a578c5d0",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model.MeldPairSpec.from_names",
+        "quorune.meld_model._pair_names",
+        "quorune.meld_model._MELD_PAIRS"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldDeclarationTests.test_all_printed_pairs_match_the_independent_rule_index"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The exact pair and result reconstruct the indexed rule hash. Both orders round-trip and mixed pairs and wrong results are rejected. This verifies the declaration only."
+      ]
+    },
+    {
+      "rule_id": "713.2g",
+      "rule_text_sha256": "639d23c3f7ed92f1b78c2916d9eb2b1bc382f11ae4da862f146ab47b964843b1",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model.MeldPairSpec.from_names",
+        "quorune.meld_model._pair_names",
+        "quorune.meld_model._MELD_PAIRS"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldDeclarationTests.test_all_printed_pairs_match_the_independent_rule_index"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The exact pair and result reconstruct the indexed rule hash. Both orders round-trip and mixed pairs and wrong results are rejected. This verifies the declaration only."
+      ]
+    },
+    {
+      "rule_id": "701.27e",
+      "rule_text_sha256": "274be08e5fe6ba8a9cb2f82ea72e8a389409759fe5c333681897f53c14a77c0d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_transform._other_face",
+        "quorune.permanent_transform.commit_transform_batch",
+        "quorune.rules.composition_faces.allows_transform_destination",
+        "quorune.rules.composition_faces._next_physical_face"
+      ],
+      "executable_test_ids": [
+        "tests.test_activated_self_transform.ActivatedTransformRuntimeTests.test_modal_transform_to_sorcery_leaves_the_land_unchanged",
+        "tests.test_activated_self_transform.ActivatedTransformRuntimeTests.test_actual_modal_transform_reaches_permanent_face_in_place",
+        "tests.test_permanent_composition.PermanentCompositionTests.test_ordinary_and_composed_transform_destinations_agree_without_mutation",
+        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_transform_face_validation_agrees_for_tokens_and_retained_components",
+        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_copied_token_created_with_a_spell_face_cannot_transform_even_under_a_creature_copy",
+        "tests.test_activated_self_transform.ActivatedTransformRuntimeTests.test_ineligible_transform_batch_preserves_identity_timestamp_and_events"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "On the active registry the legal modal transformation succeeds in place and replays. The land-to-sorcery attempt preserves the state hash. Isolated instant and sorcery batch attempts leave the state and trigger queue unchanged. The transform-trigger clause is separate under 701.27f."
+      ]
+    },
+    {
+      "rule_id": "707.8",
+      "rule_text_sha256": "0ce909aa9ee0db1d9068e03eeaa4b99cf442b9888a2c89130a38d936354850d4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics.copiable_card_characteristics",
+        "quorune.composition_characteristics.composition_copiable_values",
+        "quorune.token_copy_faces.token_creation_copy_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_copiable_snapshot_selects_back_face_without_copying_counters",
+        "tests.test_incubate_rules.DefinedTokenRuntimeTests.test_entering_as_a_copy_does_not_make_a_single_faced_token_double_faced",
+        "tests.test_meld_pair.MeldPairTests.test_meld_copy_keeps_only_combined_values_after_original_departure",
+        "tests.test_meld_pair.MeldPairTests.test_real_pair_enters_as_one_combined_permanent_and_physical_cards_depart",
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_actual_clone_of_back_face_is_zero_and_eliminate_uses_that_value",
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_actual_token_copy_of_back_face_has_zero_mana_value",
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_copying_original_derived_value_is_detected_by_actual_clone"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Active physical and token copies of the back face exclude original derived mana value. The meld copy retains the combined identity and trigger after both original cards depart and across replay. A single-face replacement entry stays separate from physical token creation under 707.8a."
+      ]
+    }
+  ]
+}

@@ -69,7 +69,7 @@
         "CommanderEngine._enter_step",
         "CommanderEngine._dispatch_semantic_event",
         "CommanderEngine._delayed_trigger_stack_item",
-        "CommanderEngine._enqueue_semantic_trigger_batch",
+        "quorune.trigger_processing.enqueue_trigger_batch",
         "CommanderEngine._stabilize"
       ],
       "executable_test_ids": [
@@ -104,23 +104,36 @@
       "rule_id": "503.2",
       "rule_text_sha256": "0eaf2c404c6a212ed91f5d0de38cc04448a639b3834e3bad47d5ef6d74b128c1",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
+      "implementation_components": [
+        "quorune.cast_timing.OpponentUpkeepCastWindow.permits",
+        "quorune.turn_step_owner.TurnStepOwner.advance_step",
+        "quorune.turn_step_owner.TurnStepOwner.begin_turn",
+        "quorune.model.GameState.complete_upkeep",
+        "quorune.model.GameState.reset_upkeep_completion"
+      ],
+      "executable_test_ids": [
+        "tests.test_opponent_upkeep_cast_windows.OpponentUpkeepCastWindowsTests.test_reset_in_second_upkeep",
+        "tests.test_opponent_upkeep_cast_windows.OpponentUpkeepCastWindowsTests.test_actual_reset_starts_after_the_upkeep_and_untaps_the_lands_spent_to_cast_it",
+        "tests.test_opponent_upkeep_cast_windows.OpponentUpkeepCastWindowsTests.test_actual_skipped_upkeep_provides_neither_window_and_legacy_state_keeps_the_field_absent"
+      ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "additional_upkeep_step_scheduling_not_implemented",
-        "after_first_upkeep_cast_timing_grammar_not_implemented"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Paradox Haze is retained as a witness, but the engine does not schedule additional upkeep steps or compile spells restricted to after the first upkeep. No executable support is claimed."
+        "The first completed upkeep opens the window and a subsequent upkeep in the same turn keeps it open. Compare a skipped upkeep, the initial upkeep, draw, resolution and replay."
       ]
     }
   ]

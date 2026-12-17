@@ -14,6 +14,7 @@ from itertools import product
 from pathlib import Path
 from typing import Any, Mapping, Iterable, Iterator, Sequence
 
+from .card_printing import english_printing_aliases
 from .characteristic_read_frames import characteristic_card_row_cache
 from .native_rules import native as _native
 from .util import iter_jsonl, normalize_card_name, stable_json, truncate
@@ -378,11 +379,10 @@ def build_card_database(
     alias_rows: list[tuple[str, str, str, int]] = []
     image_rows: list[tuple[Any, ...]] = []
     card_count = 0
-    alias_count = 0
     image_count = 0
 
     def flush_cards() -> None:
-        nonlocal card_count, alias_count, image_count
+        nonlocal card_count, image_count
         if not card_rows:
             return
         connection.executemany(
@@ -399,8 +399,11 @@ def build_card_database(
         )
         connection.executemany(
             """
-            INSERT OR IGNORE INTO aliases(normalized_alias, alias, oracle_id, priority)
+            INSERT INTO aliases(normalized_alias, alias, oracle_id, priority)
             VALUES (?, ?, ?, ?)
+            ON CONFLICT(normalized_alias, oracle_id) DO UPDATE SET
+                alias = excluded.alias, priority = excluded.priority
+            WHERE excluded.priority > aliases.priority
             """,
             alias_rows,
         )
@@ -414,7 +417,6 @@ def build_card_database(
             image_rows,
         )
         card_count += len(card_rows)
-        alias_count += len(alias_rows)
         image_count += len(image_rows)
         card_rows.clear()
         alias_rows.clear()
@@ -485,6 +487,7 @@ def build_card_database(
             flush_cards()
             connection.commit()
     flush_cards()
+    alias_count = connection.execute("SELECT COUNT(*) FROM aliases").fetchone()[0]
     connection.commit()
 
     ruling_rows: list[tuple[str, str, str, str]] = []
@@ -1066,6 +1069,18 @@ class CardDatabase:
                 "prefer_deck_cards": int(prefer_deck_cards and not nameable_only),
             },
         ).fetchone()
+        alternate = english_printing_aliases().get(normalized)
+        if alternate is not None:
+            oid, canonical, _ = alternate
+            if self.connection.execute(
+                "SELECT 1 FROM aliases WHERE normalized_alias = ? AND oracle_id != ? LIMIT 1",
+                (normalized, oid),
+            ).fetchone() is not None:
+                raise KeyError(f"Ambiguous English printing name: {name}")
+            card = self.by_oracle_id(oid)
+            if card.name != canonical or card.layout in {"token", "double_faced_token", "emblem", "art_series"}:
+                raise KeyError(f"Stale English printing name: {name}")
+            return card
         if row is not None:
             return self._row_to_card(row)
         if not fuzzy:
@@ -1074,6 +1089,15 @@ class CardDatabase:
         if suggestions:
             raise KeyError(f"Card not found: {name}. Suggestions: {', '.join(suggestions)}")
         raise KeyError(f"Card not found: {name}")
+
+    def _printing_matches(self, needle: str):
+        for key, (_, _, spelling) in english_printing_aliases().items():
+            if needle in key:
+                try:
+                    card = self.lookup(spelling, fuzzy=False)
+                except KeyError:
+                    continue
+                yield key, spelling, card
 
     def suggest(self, name: str, *, limit: int = 8) -> list[str]:
         normalized = normalize_card_name(name)
@@ -1095,6 +1119,8 @@ class CardDatabase:
             ).fetchall()
             for row in extra:
                 candidates.setdefault(str(row["normalized_alias"]), str(row["alias"]))
+        for key, spelling, _ in self._printing_matches(normalized[:4]):
+            candidates.setdefault(key, spelling)
         matches = difflib.get_close_matches(normalized, candidates.keys(), n=limit, cutoff=0.45)
         return [candidates[match] for match in matches]
 
@@ -1114,7 +1140,7 @@ class CardDatabase:
                 WHERE instr(normalized_alias, ?) > 0
                 GROUP BY oracle_id
             )
-            SELECT c.*
+            SELECT c.*, m.relevance
             FROM matching m JOIN cards c ON c.oracle_id = m.oracle_id
             WHERE c.layout NOT IN ('token', 'double_faced_token', 'emblem', 'art_series')
             ORDER BY m.relevance, c.normalized_name, c.oracle_id
@@ -1122,7 +1148,14 @@ class CardDatabase:
             """,
             (name, name, name, limit),
         ).fetchall()
-        return [self._row_to_card(row) for row in rows]
+        ranked = {row["oracle_id"]: (row["relevance"], self._row_to_card(row)) for row in rows}
+        for key, _, card in self._printing_matches(name):
+            score = 0 if key == name else 1 if key.startswith(name) else 2
+            if card.oracle_id not in ranked or score < ranked[card.oracle_id][0]:
+                ranked[card.oracle_id] = (score, card)
+        ordered = sorted(ranked.values(), key=lambda pair: (
+            pair[0], normalize_card_name(pair[1].name), pair[1].oracle_id))
+        return [card for _, card in ordered[:None if limit < 0 else limit]]
 
     def rulings(self, card_or_oracle_id: str | CardRecord) -> list[Ruling]:
         oracle_id = (

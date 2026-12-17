@@ -687,7 +687,6 @@ class TurnStepOwner:
         self.state.inserted_main_phase_count = 0
         self.state.additional_beginning_phases = None
         self.state.main_phase_combat_schedule = None
-        self.state.inserted_main_phase_count = 0
         self.state.phase_index = 0
         self.state.priority_player = None
         self.state.priority_passes = []
@@ -1049,12 +1048,12 @@ class TurnStepOwner:
         self.begin_turn(self.select_next_turn())
 
     def _expire_card_cleanup_state(self) -> None:
+        from .damage_results import reset_damage_marks
         from .entry_results import expire_copy_scope
         from .replacement.face_status_copy import CopyExpiry
 
         for card in self.state.cards.values():
-            card.marked_damage = 0
-            card.deathtouch_damage = False
+            reset_damage_marks(card)
             card.regeneration_shields = 0
             card.temporary_keywords.clear()
             card.attacking = None

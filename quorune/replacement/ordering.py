@@ -24,6 +24,7 @@ from .immutable import thaw_value
 from ..entry_designations import entry_card_name_operation
 from .operations import (
     AmplifyEntryOperation,
+    entry_object_references,
     DevourEntryOperation,
     ENTRY_OBJECT_SELECTION_OPERATIONS,
     GraveyardCopyEntryOperation,
@@ -431,10 +432,7 @@ def _selection_parts(
     effect_id = selected["effect_id"]
     allocation = selected.get("allocation")
     event_id = selected.get("event_id")
-    objects=selected.get('objects')
-    if 'objects' in selected and (not isinstance(objects,(list,tuple)) or any(type(v) is not str or not v for v in objects)
-            or len(set(objects))!=len(objects)):
-        raise ReplacementEffectError('Replacement object selections must be distinct nonempty references')
+    objects = entry_object_references(selected["objects"]) if "objects" in selected else None
     if not isinstance(effect_id, str) or not effect_id:
         raise ReplacementEffectError(
             "Typed replacement selections require a stable effect ID"
@@ -452,7 +450,7 @@ def _selection_parts(
     name = selected.get("card_name")
     if "card_name" in selected and (type(name) is not str or not name or name != name.strip()):
         raise ReplacementEffectError("A replacement card name must be canonical")
-    return effect_id, allocation, event_id, tuple(objects) if objects is not None else None, name
+    return effect_id, allocation, event_id, objects, name
 
 
 def _validated_allocation(
@@ -644,7 +642,8 @@ def apply_batch_replacement(
     name_choice = effect is not None and entry_card_name_operation(effect) is not None
     if name_choice != (card_name is not None):
         raise ReplacementEffectError("The selected replacement and card name must agree")
-    if supplied_objects and not object_choice:raise ReplacementEffectError('This replacement does not accept selected objects')
+    if supplied_objects is not None and not object_choice:
+        raise ReplacementEffectError("This replacement does not accept selected objects")
     journal_objects=(supplied_objects or ()) if object_choice else None
     allocation_choice = next(
         (
@@ -890,11 +889,16 @@ def _entry_object_choice_payload(choices, effects_by_id):
             elif isinstance(operation, ChosenTransferEntryCounters):
                 refs = list(operation.eligible_refs(choice.event))
                 labels.add("Permanents to remove counters from")
-            else:
-                scope = choice.event.entry_scope
-                eligible = set(scope.eligible_zone_choices(card.object_id for card in operation.candidates)) if scope else set()
-                refs = [card.ref for card in operation.candidates if card.object_id in eligible]
+            elif isinstance(operation, DevourEntryOperation):
+                entrant = choice.event.affected_object
+                refs = [
+                    card.ref for card in operation.eligible_cards(
+                        choice.event.entry_scope, entrant.object_id if entrant else None
+                    )
+                ]
                 labels.add("Permanents to sacrifice with Devour")
+            else:
+                raise ReplacementEffectError("Unknown entry object selection operation")
             object_choices[effect_id] = {"legal_refs": refs, "minimum": 0, "maximum": len(refs)}
     if not object_choices:
         return {}, {}

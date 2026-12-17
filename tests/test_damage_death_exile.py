@@ -184,6 +184,52 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(count, len(treasures))
         self.assertTrue(all(card.tapped and card.controller == "A" for card in treasures))
 
+    def test_excess_followup_excludes_other_sources_and_redirected_recipients(self):
+        from types import SimpleNamespace
+        from quorune.errors import GameRuleError
+        from quorune.excess_damage import RecipientExcessDamage
+        from quorune.rules.excess_damage_treasure import excess_treasure_after_damage
+
+        proposal = SimpleNamespace(source=SimpleNamespace(logical_object_id="s@1"),
+                                   recipient=SimpleNamespace(logical_object_id="a@1"))
+        recipe = {"op": "create_token", "quantity": 1}
+
+        def hit(source, recipient, amount):
+            return SimpleNamespace(source_logical_object_id=source, target_logical_object_id=recipient,
+                                   dealt_amount=amount)
+
+        def followup(*events):
+            result = SimpleNamespace(events=events, excess=(
+                RecipientExcessDamage("a", "a@1", 1), RecipientExcessDamage("b", "b@1", 4)))
+            return excess_treasure_after_damage(recipe, proposal, result).effects
+
+        redirected = hit("s@1", "b@1", 5)
+        self.assertEqual((), followup(redirected))
+        self.assertEqual((), followup(hit("s@2", "a@1", 3)))
+        self.assertEqual((), followup(hit("s@1", "a@2", 3)))
+        self.assertEqual((), followup(hit("s@1", "a@1", 0)))
+        original = hit("s@1", "a@1", 3)
+        effect, = followup(original, redirected)
+        self.assertEqual(1, effect["quantity"])
+        with self.assertRaises(GameRuleError):
+            followup(original, hit("other", "a@1", 1))
+
+    def test_hell_to_pay_uses_the_greatest_excess_on_a_multitype_permanent(self):
+        game = self.session(12010642)
+        spell = self.add(game.engine, "Hell to Pay", zone="hand")
+        target = self.add(game.engine, "Grizzly Bears", seat="B")
+        target.annotations["copy_overrides"] = dict(
+            name=target.printed_name, type_line="Creature Planeswalker â€” Bear", power="1", toughness="6")
+        target.counters["loyalty"] = 2
+        self.prepare(game, mana={"C": 5, "R": 1})
+        self.assertEqual(6, game.engine._numeric_stat(target.object_id, "toughness"))
+        self.assertIn("Planeswalker", game.engine._effective_card_data(target)["type_line"])
+        self.checkpoint(game)
+        self._cast_hell_to_pay(game, spell, target, 5)
+        self.assertIsNone(self.resolve(game))
+        self._hell_to_pay_tokens(game, 3)
+        self.replay(game, load=True)
+
     def test_hell_to_pay_marked_damage_counts_only_committed_damage_across_replacement_replay(self):
         game = self.session(12010601)
         spell = self.add(game.engine, "Hell to Pay", zone="hand")

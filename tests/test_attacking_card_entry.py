@@ -112,6 +112,36 @@ class AttackingCardEntryCompilerTests(unittest.TestCase):
 
 
 class AttackingCardEntryOwnerTests(unittest.TestCase):
+    def test_sneak_rechecks_the_paid_recipient_without_erasing_other_attack_bands(self):
+        from quorune.cast_lifecycles import _complete_sneak_resolution
+
+        band = AttackBand((("first", "first@0"), ("second", "second@0")))
+        paid = dict(target="walker", kind="planeswalker", defending_player="B",
+                    logical_object_id="walker@1")
+        for target, expected in ((None, False), (dict(paid, logical_object_id="walker@2"), False),
+                                 (dict(paid, defending_player="C"), True)):
+            with self.subTest(target=target):
+                combat = CombatState(attackers={"first": "B", "second": "B"}, attack_bands=(band,))
+                card = SimpleNamespace(object_id="entrant", object_kind="card", controller="A",
+                                       zone="battlefield", phased_out=False, attacking=None)
+                state = SimpleNamespace(phase="combat", active_player="A", combat=combat,
+                                        cards={card.object_id: card})
+                host = SimpleNamespace(
+                    state=state, active_seats=("A", "B", "C"),
+                    _effective_card_data=lambda _: {"type_line": "Creature"},
+                    _type_parts=lambda _: ({"creature"}, set(), set()),
+                    _attack_target_details=lambda actor, ref: target,
+                )
+                item = SimpleNamespace(controller="A", context={
+                    "fixed_cast_lifecycle_cost_objects": [{"attack_target_context": paid}],
+                })
+                _complete_sneak_resolution(host, item=item, card=card)
+                self.assertEqual("battlefield", card.zone)
+                self.assertEqual(expected, card.object_id in combat.attackers)
+                self.assertEqual("walker" if expected else None, card.attacking)
+                self.assertEqual(target if expected else None, combat.attack_target_context.get(card.object_id))
+                self.assertEqual((band,), combat.attack_bands)
+
     def test_entry_preserves_attack_bands_and_skips_a_stale_defender_incarnation(self):
         existing = AttackBand((("band-1", "band-1@0"), ("band-2", "band-2@0")))
         combat = CombatState(attackers={"band-1": "B", "band-2": "B"}, attack_bands=(existing,))

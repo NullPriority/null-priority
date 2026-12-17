@@ -22,14 +22,14 @@ def _issue(host,frame):
 
 
 def prepare_state_based_compositions(host,execution,selections,zone_selections):
-    from .state_based_replacement_coordination import state_based_replacement_frame
+    from .state_based_replacement_coordination import saga_transition_kinds, state_based_replacement_frame
     from .zone_transitions import ZoneTransitionOwner
     destruction=execution.destruction
     ordered=destruction.destruction_event_order or destruction.destroyed_object_ids
     changes=tuple((oid,'graveyard') for oid in ordered)+execution.destruction_companions
     if not any(host.state.cards[oid].permanent_composition is not None for oid,_dest in changes):return execution
     batch=prepare_composition_departure_batch(ZoneTransitionOwner(host),changes,reason=destruction.reason,
-        transition_kinds={oid:ZoneTransitionKind.SACRIFICE for oid in execution.saga_sacrifices},
+        transition_kinds=saga_transition_kinds(execution.saga_sacrifices),
         prepared_replacements=dict(execution.zone_replacements))
     current=FrozenMap(state_based_replacement_frame(host))
     selected=_ORDERS.get()

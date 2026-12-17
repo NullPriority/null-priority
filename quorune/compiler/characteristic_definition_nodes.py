@@ -63,6 +63,22 @@ _FAMILIES = {
 }
 
 
+def has_compiled_changeling(card) -> bool:
+    """Only the front face's verified characteristic definition applies before play."""
+    from ..oracle_ir import compile_oracle_card
+    from ..rules.capabilities import load_default_capability_registry
+
+    family = _FAMILIES[CHANGELING_MECHANIC_ID]
+    if not any(keyword.casefold() == family.mechanic_id for keyword in card.keywords):
+        return False
+    registry = load_default_capability_registry()
+    ir = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
+    return any(node.exact and node.template_id == family.template_id and node.active_zone == "all"
+               and node.capability_dependencies == (family.capability_id,)
+               and registry.closure(node.capability_dependencies, profile="commander_review").trusted
+               for node in ir.faces[0].nodes)
+
+
 def characteristic_definition_keyword_node(
     *,
     node_id: str,

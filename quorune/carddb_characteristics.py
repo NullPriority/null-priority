@@ -4,6 +4,7 @@ import copy
 from typing import Any, Mapping
 
 from .carddb import CardRecord
+from .card_printing import canonical_printing_name
 from .cast_face_offers import CURRENT_CAST_FACE_OFFERS_VERSION
 from .model import CardInstance
 from .shared_type_doors import printed_shared_type_faces
@@ -164,7 +165,7 @@ def public_object_rules_names(
         room_names = current_room_rules_names(card, name)
         if room_names is not None:
             return room_names
-    return (name,)
+    return (canonical_printing_name(name),)
 
 
 def public_stack_rules_names(card: CardInstance, effective: Mapping[str, Any],
@@ -184,7 +185,7 @@ def cast_spell_rules_names(name: str, record: CardRecord | None) -> tuple[str, .
         return ()
     if record is not None and record.faces and record.layout == 'split' and name == record.name:
         return tuple(face['name'] for face in record.faces)
-    return (name,)
+    return (canonical_printing_name(name),)
 
 
 def public_exile_rules_names(card: CardInstance, record: CardRecord | None) -> tuple[str, ...]:
@@ -208,7 +209,7 @@ def library_card_rules_names(record: CardRecord) -> tuple[str, ...]:
         return (record.faces[0]['name'],)
     if type(record.name) is not str or not record.name:
         raise ValueError('A revealed library card lost its rules name')
-    return (record.name,)
+    return (canonical_printing_name(record.name),)
 
 
 def base_card_characteristics(

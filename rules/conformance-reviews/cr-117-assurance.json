@@ -1,0 +1,410 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 117 Timing and Priority",
+  "cases": [
+    {
+      "rule_id": "117",
+      "rule_text_sha256": "164cedbfbabe43af7e66f9679bbd2833251199cb517eed83633bef1fb01e4597",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr117_priority_access.PriorityAccessTests.test_heading"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The pinned heading has no parent and differs from its subordinate timing obligations."
+      ]
+    },
+    {
+      "rule_id": "117.1a",
+      "rule_text_sha256": "ec228e7323cef7664e943b17ccf1736df3349834ca2648802901799603c89f2e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._check_priority",
+        "CommanderEngine._sorcery_timing",
+        "CommanderEngine._cast"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr117_priority_access.PriorityAccessTests.test_instant",
+        "tests.test_assurance_priority.PrioritySequenceTests.test_main_phase_actions_require_all_three_gates",
+        "tests.test_assurance_priority.PrioritySequenceTests.test_noninstant_cannot_join_a_pending_ability",
+        "tests.test_assurance_priority.PrioritySequenceTests.test_spell_response_restarts_the_round"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Instant responses work off turn with priority. Ordinary artifact casting independently requires priority, active seat, main phase and an empty stack."
+      ]
+    },
+    {
+      "rule_id": "117.1b",
+      "rule_text_sha256": "cefbd4c0dea5c284fe5dc63ad4a6d1522b393fb13cba78c5c0a254e348de1db7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._check_priority",
+        "CommanderEngine._activate"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr117_priority_access.PriorityAccessTests.test_activation",
+        "tests.test_assurance_priority.PrioritySequenceTests.test_activation_resolves_before_private_choice"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Absent and foreign priority reject activation without mutation. A real nonmana ability can also respond off turn to another activation."
+      ]
+    },
+    {
+      "rule_id": "117.2",
+      "rule_text_sha256": "83ce8fa255b3ccc02c1734e7ecf2d96a3915dd342797c93e448bf0a23719ed3d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "TurnStepOwner.enter_step",
+        "CommanderEngine._stabilize",
+        "CommanderEngine._prepare_stack_resolution"
+      ],
+      "executable_test_ids": [
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_turn_draw_is_stackless_and_precedes_active_priority",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_empty_library_loss_is_checked_before_draw_step_priority",
+        "tests.test_assurance_priority.PrioritySequenceTests.test_activation_resolves_before_private_choice",
+        "tests.test_assurance_priority.PrioritySequenceTests.test_static_effect_updates_without_priority"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "The turn draw, automatic loss check, continuous modifier and private resolution decision operate without an intervening priority action."
+      ]
+    },
+    {
+      "rule_id": "117.2b",
+      "rule_text_sha256": "a730066655a68af19238ac33d2ca9a8ad63b7ab8e4df4ab8723ec359b3bcc2a2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._numeric_stat"
+      ],
+      "executable_test_ids": [
+        "tests.test_assurance_priority.PrioritySequenceTests.test_static_effect_updates_without_priority",
+        "tests.test_continuous_effect_components.ContinuousEffectComponentTests.test_multiple_anthem_components_stack_and_respect_control"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "The modifier appears and vanishes with its source without receiving priority or placing an ability on the stack. Control and phasing change recipients."
+      ]
+    },
+    {
+      "rule_id": "117.2c",
+      "rule_text_sha256": "9ac164556a408d50be508c9772896827abe482c11632c6dfcab0a50266dc4ffc",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "TurnStepOwner.enter_step",
+        "TurnStepOwner.advance_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_turn_draw_is_stackless_and_precedes_active_priority",
+        "tests.test_untap_step_rules.UntapStepRuleTests.test_ordinary_untap_is_stackless_and_advances_directly_to_upkeep",
+        "tests.test_assurance_priority.PrioritySequenceTests.test_spell_response_restarts_the_round",
+        "tests.test_cumulative_effect_cost_upkeep.CumulativeEffectCostNativeTests.test_actual_braid_replaced_age_adds_full_mana_and_upkeep_mana_empties_before_draw"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "The stackless draw and untap precede the first legal priority window. Upkeep mana clears on transition and a completed main phase goes directly to combat."
+      ]
+    },
+    {
+      "rule_id": "117.2d",
+      "rule_text_sha256": "e6b31b1bfb74ce2bf96ef91125528be0c40af0c9121541640692e9ddd89c2b14",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "TurnPriorityDecisionOwner.grant_priority",
+        "CommanderEngine._stabilize"
+      ],
+      "executable_test_ids": [
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_turn_draw_is_stackless_and_precedes_active_priority",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_empty_library_loss_is_checked_before_draw_step_priority",
+        "tests.test_priority_concession_stabilization.PriorityConcessionStabilizationTests.test_actual_concession_stabilizes_the_zero_toughness_creature_before_priority",
+        "tests.test_priority_concession_stabilization.PriorityConcessionStabilizationTests.test_actual_concession_places_death_triggers_before_the_next_players_priority"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Normal draws permit active priority. A failed draw or loss of a toughness source requires stabilization before the next survivor can act."
+      ]
+    },
+    {
+      "rule_id": "117.3",
+      "rule_text_sha256": "ce678c32c600e495665a28736007737f972a53762977ad32d5153439e68e605b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_assurance_priority.PrioritySequenceTests.test_priority_assignment_heading"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory reference only. Child links do not establish any child behavior or mana announcement."
+      ]
+    },
+    {
+      "rule_id": "117.3a",
+      "rule_text_sha256": "fc9ada608949a770843004af0a0541a830809b571544d01aa5873bd09849bb9c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "TurnStepOwner.enter_step",
+        "TurnPriorityDecisionOwner.grant_priority"
+      ],
+      "executable_test_ids": [
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_turn_draw_is_stackless_and_precedes_active_priority",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_draw_step_triggers_wait_until_after_the_turn_draw",
+        "tests.test_untap_step_rules.UntapStepRuleTests.test_ordinary_untap_is_stackless_and_advances_directly_to_upkeep",
+        "tests.test_cleanup_step_rules.CleanupStepRuleTests.test_ordinary_cleanup_grants_no_priority",
+        "tests.test_cleanup_step_rules.CleanupStepRuleTests.test_cleanup_state_action_grants_priority_then_repeats_cleanup",
+        "tests.test_end_step_rules.EndStepRuleTests.test_permanent_and_delayed_end_step_triggers_both_precede_priority"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "First priority follows the turn draw and waiting triggers. Untap and ordinary cleanup omit priority while cleanup state actions require a new window."
+      ]
+    },
+    {
+      "rule_id": "117.3b",
+      "rule_text_sha256": "3b6baf573bd765a2d45dc4892296ce7c15eb42d5bb127ac488256627c1cfec1f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._prepare_stack_resolution",
+        "TurnPriorityDecisionOwner.grant_priority"
+      ],
+      "executable_test_ids": [
+        "tests.test_assurance_priority.PrioritySequenceTests.test_spell_response_restarts_the_round",
+        "tests.test_assurance_priority.PrioritySequenceTests.test_activation_resolves_before_private_choice",
+        "tests.test_mana_abilities.ManaAbilityRuleTests.test_activated_mana_ability_resolves_without_using_stack"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "A nonactive responder resolves a spell or ability before active priority returns. An unresolved choice prevents the grant and mana activation bypasses the stack."
+      ]
+    },
+    {
+      "rule_id": "117.3c",
+      "rule_text_sha256": "b2955f09a7fb444a12f59cdff8abc0c9511aee3fcc4ba9da359c27c246ed148b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "TurnPriorityDecisionOwner.retain_priority_after_action",
+        "CommanderEngine._play_land"
+      ],
+      "executable_test_ids": [
+        "tests.test_assurance_priority.PrioritySequenceTests.test_main_phase_actions_require_all_three_gates",
+        "tests.test_assurance_priority.PrioritySequenceTests.test_spell_response_restarts_the_round",
+        "tests.test_assurance_priority.PrioritySequenceTests.test_activation_resolves_before_private_choice",
+        "tests.test_turn_priority_owner.CostPaymentDeparturePriorityTests.test_full_life_spell_departs_then_gives_next_survivor_usable_priority"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Land play, casting and activation retain the surviving actor. A response cancels outstanding passes and a departed actor cannot regain priority."
+      ]
+    },
+    {
+      "rule_id": "117.4",
+      "rule_text_sha256": "5617aa49c3a0ba4c3aa6f5e0415df24b94b27e9ac2981f2db389e8cf563827db",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "TurnPriorityDecisionOwner.pass_priority",
+        "CommanderEngine._prepare_stack_resolution",
+        "TurnStepOwner.advance_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_assurance_priority.PrioritySequenceTests.test_spell_response_restarts_the_round",
+        "tests.test_assurance_priority.PrioritySequenceTests.test_activation_resolves_before_private_choice",
+        "tests.test_turn_priority_owner.TurnPriorityDecisionOwnerTests.test_failed_native_final_pass_restores_state_and_event_tail",
+        "tests.test_turn_priority_owner.ConcessionPriorityRoundRuntimeTests.test_actual_last_seat_concession_allows_wrapped_priority_pass_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "An intervening action breaks succession. A full round resolves only the top object or advances an empty main phase. A failed transition restores the round."
+      ]
+    },
+    {
+      "rule_id": "117.7",
+      "rule_text_sha256": "8e55b8c969c41f220da34db53988ac9ae0d1fb77dbdfb66c34ebcffb8de89a23",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._cast",
+        "CommanderEngine._activate",
+        "CommanderEngine._prepare_stack_resolution"
+      ],
+      "executable_test_ids": [
+        "tests.test_assurance_priority.PrioritySequenceTests.test_spell_response_restarts_the_round",
+        "tests.test_assurance_priority.PrioritySequenceTests.test_activation_resolves_before_private_choice",
+        "tests.test_stack_counter_rules.StackCounterRuleTests.test_intrinsic_uncounterable_spell_survives_typed_counter"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The response resolves first and the earlier object remains pending through a fresh priority window. The ineffective counter does not remove the protected spell."
+      ]
+    }
+  ]
+}

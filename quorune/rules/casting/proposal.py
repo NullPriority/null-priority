@@ -625,12 +625,8 @@ def _cast_program_and_cost(
     if needs_commander is None:
         host._sorcery_timing(request.actor)
         raise CastProposalError("Illegal cast timing", reason="timing")
-    commander_tax = (
-        2
-        * host.state.players[request.actor].commander_casts.get(card.oracle_id, 0)
-        if card.zone == "command" and card.is_commander
-        else 0
-    )
+    from ...commander_cast_counts import command_zone_tax
+    commander_tax = command_zone_tax(host.state, request.actor, card)
     if method_spec is None:
         _validate_declared_cost(host, request, card, commander_tax)
     elif response.get("declared_cost") is not None:

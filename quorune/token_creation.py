@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from .created_token_cleanup import CreatedTokenCleanupPlan, capture_created_token_cleanup, schedule_created_token_cleanup
 from .entry_copy import copiable_oracle_id
+from .rules.attacking_card_entry import AttackingEntryRecipient, commit_attacking_entry
 from .token_creation_events import (
     CommittedTokenCreation, DistributedTokenChoiceRequired, public_replacement_labels, publish_token_creations,
 )
@@ -185,7 +186,7 @@ class PreparedTokenObject:
     annotations: FrozenMap
     zone_timestamp: int
     tapped: bool
-    attacking: str | None
+    attacking: AttackingEntryRecipient | None
     battle_protector: str | None
     temporary_keywords: tuple[str, ...]
     aura_target_ref: str | None
@@ -707,7 +708,6 @@ def _card_from_token_plan(
         entered_battlefield_turn_sequence=host.state.turn_sequence,
         known_to=list(host.seats),
         revealed_to=list(host.seats),
-        attacking=plan.attacking,
         battle_protector=plan.battle_protector,
     )
     record_battlefield_acquisition(host.state, card, plan.zone_timestamp)
@@ -732,15 +732,6 @@ def _commit_token_object(
         card,
         gained_at=card.zone_timestamp,
     )
-    if plan.attacking:
-        host.state.combat.attackers[card.object_id] = plan.attacking
-        target_details = host._attack_target_details(
-            controller, plan.attacking
-        )
-        if target_details is not None:
-            host.state.combat.attack_target_context[
-                card.object_id
-            ] = target_details
     return card.object_id
 
 
@@ -761,6 +752,11 @@ def _prepare_token_objects(
             raise TokenCreationError(
                 "Replacement token quantity cannot be negative"
             )
+        recipient = None
+        if spec_quantity and spec.get(_ATTACKING_FIELD):
+            target = host._attack_target_details(controller, str(spec[_ATTACKING_FIELD]))
+            if target is not None:
+                recipient = AttackingEntryRecipient(target["target"], target.get("logical_object_id"))
         characteristics = dict(spec.get("characteristics") or {})
         copy_of = spec.get("copy_of")
         raw_name = spec.get("name")
@@ -809,11 +805,7 @@ def _prepare_token_objects(
                     annotations=FrozenMap(identity[3]),
                     zone_timestamp=creation_timestamp,
                     tapped=bool(spec.get("tapped", False)),
-                    attacking=(
-                        str(spec[_ATTACKING_FIELD])
-                        if spec.get(_ATTACKING_FIELD) is not None
-                        else None
-                    ),
+                    attacking=recipient,
                     battle_protector=(
                         str(spec["battle_protector"])
                         if spec.get("battle_protector") is not None
@@ -999,6 +991,11 @@ def _commit_token_specs(
             )
     except (CounterPlacementError, EntryCounterError, EntryKeywordGrantError) as exc:
         raise TokenCreationError(str(exc)) from exc
+    # Determine combat participation from the complete battlefield, including
+    # entry replacements and counters, before publishing any entry events.
+    for plan in plans:
+        if plan.attacking is not None:
+            commit_attacking_entry(host, host.state.cards[plan.object_id], plan.attacking)
     return created, _committed_replacement_components(plans), counter_results
 
 

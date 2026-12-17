@@ -156,6 +156,25 @@ class OpponentUpkeepCastWindowsTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.state.combat.attackers)
         self.replay(game, load=True)
 
+    def test_reset_in_second_upkeep(self):
+        game, festival, reset, *_ = self.scene(61343502)
+        self.enter(game, "B", "upkeep")
+        self.rejected(game, reset)
+        turn = game.state.turn_sequence
+        self.until(game, lambda g: g.state.phase == "postcombat_main"
+                   and g.state.pending_decision is not None
+                   and g.state.pending_decision.kind == "priority")
+        self.assertEqual("B", game.state.active_player)
+        game.engine.turn_steps.schedule_additional_beginning("B", source="fixture-phase-grant")
+        self.checkpoint(game)
+        self.enter(game, "B", "upkeep")
+        self.assertEqual(turn, game.state.turn_sequence)
+        self.assertIs(game.state.upkeep_completed, True)
+        self.assertTrue({"cast:" + c.ref for c in (festival, reset)} <= self.offer_ids(game))
+        self.cast_for(game, "A", reset)
+        self.resolve_top(game)
+        self.replay(game, load=True)
+
     def test_actual_reset_starts_after_the_upkeep_and_untaps_the_lands_spent_to_cast_it(self):
         game, festival, reset, lands, plain, foreign, artifact, _ = self.scene(61343502)
         self.enter(game, "B", "upkeep")
