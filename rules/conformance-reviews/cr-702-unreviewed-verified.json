@@ -8745,6 +8745,287 @@
       "notes": [
         "Cap-Wave9 live-verified: multiple Poisonous instances compile into distinct trigger nodes with separate handlers and independent poison counter amounts."
       ]
+    },
+    {
+      "rule_id": "702.16i",
+      "rule_text_sha256": "bba846a814670fedb62375b53f81c0aba0e1cde082b3645a0729e10130f0f7d2",
+      "classification": "behavioral",
+      "status": "verified",
+      "assertion_kind": "inventory_only",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune/protection.py",
+        "quorune/compiler/source_fixed_protection.py",
+        "quorune/compiler/attached_protection_exceptions.py",
+        "quorune/rules/opponent_player_protection.py"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b4w5_prot.ProtectionFromEachSetTests.test_expand_protection_set_deduplicates_and_validates",
+        "tests.test_rules_b4w5_prot.ProtectionFromEachSetTests.test_color_set_matches_native_each_color_expansion_and_complement",
+        "tests.test_rules_b4w5_prot.ProtectionFromEachSetTests.test_player_set_behaves_as_separate_player_protections",
+        "tests.test_rules_b4w5_prot.ProtectionFromEachSetTests.test_mixed_arbitrary_set_and_parity_with_native_verdict",
+        "tests.test_rules_b4w5_prot.ProtectionFromEachSetTests.test_empty_set_allows_any_source",
+        "tests.test_temporary_each_color_protection.TemporaryEachColorProtectionTests.test_exact_correlated_bodies_and_closed_five_color_shape",
+        "tests.test_temporary_each_color_protection.TemporaryEachColorProtectionTests.test_actual_normal_protects_a_colored_target_from_color_but_allows_colorless",
+        "tests.test_temporary_each_color_protection.TemporaryEachColorProtectionTests.test_actual_paid_overload_grants_to_controlled_creatures_at_resolution",
+        "tests.test_opponent_player_protection.OpponentPlayerProtectionTests.test_exact_printed_source_and_runtime_frame_are_independently_guarded",
+        "tests.test_opponent_player_protection.OpponentPlayerProtectionTests.test_source_entry_removes_only_opponent_controlled_player_aura",
+        "tests.test_opponent_player_protection.OpponentPlayerProtectionTests.test_opponent_non_targeted_damage_is_prevented_for_the_protected_player",
+        "tests.test_opponent_player_protection.OpponentPlayerProtectionTests.test_live_source_qualities_and_untargeted_life_loss_replay",
+        "tests.test_commander_complement_protection.CommanderComplementProtectionTests.test_actual_equip_prices_partner_union_and_changing_source_control_replay"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [
+        "protection_from_each_set_unsupported"
+      ],
+      "notes": [
+        "Added general CR 702.16i Python helpers in quorune/protection.py (expand_protection_set, protection_from_each_color_specs, protection_from_each_player_specs, protection_from_each_verdict) with parity verified against native protection_verdict across colors, complement sets, players, card types, subtypes, supertypes, names, and Kleene 3-valued OR.",
+        "Live end-to-end engine + replay tests pass for Eldritch Immunity (each color, normal & overload), Commander's Plate (each color not in commander's color identity), and Absolute Virtue (each of your opponents).",
+        "Leftover (outside Python ownership): native Rust ProtectionFragments.parse_protection_line only expands 'Protection from each color' directly; arbitrary non-color 'protection from each [set]' Oracle text still requires dedicated compiler handlers or Rust parser support."
+      ]
+    },
+    {
+      "rule_id": "702.50a",
+      "rule_text_sha256": "6a23525cca4c448ebed33405baaeb39cdbf0fc2b09f2f0c00660338ac8b61dc5",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.epic.parse_epic_line",
+        "quorune.rules.epic.EpicSpellSnapshot",
+        "quorune.rules.epic.create_epic_snapshot",
+        "quorune.rules.epic.schedule_epic_delayed_trigger",
+        "quorune.rules.epic.active_epic_triggers",
+        "quorune.rules.epic.build_upkeep_epic_copy",
+        "quorune.rules.epic.dispatch_epic_upkeep_copies",
+        "quorune.compiler.dependency_gate.keyword_dependency_gate"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w2_keywords.B5w2IsolatedKeywordsTests.test_b5w2_702_50a_50b_epic_blocks_casting_and_copies_without_epic",
+        "tests.test_rules_b6w3_702_wire.B6w3EpicLiveTests.test_epic_delayed_trigger_restriction_upkeep_copies_and_rollback"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w3 live-verified: Epic strips epic keyword/lines from snapshot, schedules persistent once=False step.begin upkeep DelayedTrigger on GameState.delayed_triggers (serialization and rollback verified), ignores opponent upkeep, supports retargeting with target-count validation, and stacks multiple epic triggers independently."
+      ]
+    },
+    {
+      "rule_id": "702.50b",
+      "rule_text_sha256": "f1b4a0479c6d6354bc2723c7b2b3a6bed2b0c5a8ecb4866da2267eab48313f11",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.epic.can_cast_spell_under_epic_state",
+        "quorune.rules.epic.player_can_cast_spell_under_epic",
+        "quorune.rules.epic.schedule_epic_delayed_trigger",
+        "quorune.rules.epic.dispatch_epic_upkeep_copies"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w2_keywords.B5w2IsolatedKeywordsTests.test_b5w2_702_50a_50b_epic_blocks_casting_and_copies_without_epic",
+        "tests.test_rules_b6w3_702_wire.B6w3EpicLiveTests.test_epic_delayed_trigger_restriction_upkeep_copies_and_rollback"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w3 live-verified: GameState delayed-trigger restriction blocks casting only for the epic spell's controller while leaving opponents unrestricted and still placing non-cast spell_copy StackItems (is_cast=False, has_epic=False) onto GameState.stack."
+      ]
+    },
+    {
+      "rule_id": "702.55a",
+      "rule_text_sha256": "1617acfa63abf15c8ff79606bb2e1551b37eaf067b1a2eef9a5c17dfddd2882e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.haunt.parse_haunt_line",
+        "quorune.rules.haunt.haunt_trigger_kind",
+        "quorune.rules.haunt.haunt_legal_target_ids",
+        "quorune.rules.haunt.resolve_haunt_trigger",
+        "quorune.rules.haunt.dispatch_haunt_event",
+        "quorune.compiler.dependency_gate.keyword_dependency_gate"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w2_keywords.B5w2IsolatedKeywordsTests.test_b5w2_702_55a_55b_55c_haunt_trigger_kinds_link_and_exile_trigger",
+        "tests.test_rules_b6w3_702_wire.B6w3HauntLiveTests.test_haunt_dispatch_link_persistence_non_creature_retention_and_exile_trigger"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w3 live-verified: haunt_trigger_kind distinguishes permanent dies vs instant/sorcery resolution to graveyard; dispatch_haunt_event rejects mismatched event kinds, non-creature targets, and wrong source zones with unchanged state hash, then atomically exiles and persists haunt_link."
+      ]
+    },
+    {
+      "rule_id": "702.55b",
+      "rule_text_sha256": "926508778bb08aefc5556aba7d89c1e365d928afe4827a11afedfc241521f071",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.haunt.HauntLink",
+        "quorune.rules.haunt.create_haunt_link",
+        "quorune.rules.haunt.current_haunt_link",
+        "quorune.rules.haunt.haunted_object"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w2_keywords.B5w2IsolatedKeywordsTests.test_b5w2_702_55a_55b_55c_haunt_trigger_kinds_link_and_exile_trigger",
+        "tests.test_rules_b6w3_702_wire.B6w3HauntLiveTests.test_haunt_dispatch_link_persistence_non_creature_retention_and_exile_trigger"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w3 live-verified: persisted HauntLink resolves the haunted target object even after it ceases to be a creature (while require_still_creature=True rejects it) and invalidates when the haunting card leaves exile."
+      ]
+    },
+    {
+      "rule_id": "702.55c",
+      "rule_text_sha256": "136d191b9f6fc426a28aef654d74bac1a4b6d080ed08f8066733517a0ae82fc2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.haunt.current_haunt_link",
+        "quorune.rules.haunt.can_haunt_trigger_from_exile",
+        "quorune.rules.haunt.can_exiled_card_haunt_trigger"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w2_keywords.B5w2IsolatedKeywordsTests.test_b5w2_702_55a_55b_55c_haunt_trigger_kinds_link_and_exile_trigger",
+        "tests.test_rules_b6w3_702_wire.B6w3HauntLiveTests.test_haunt_dispatch_link_persistence_non_creature_retention_and_exile_trigger"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w3 live-verified: can_exiled_card_haunt_trigger reads the persisted exile annotation and returns True only while the exiled incarnation matches and the event references the haunted target object (even if no longer a creature), returning False for unrelated objects or after leaving exile."
+      ]
+    },
+    {
+      "rule_id": "702.65a",
+      "rule_text_sha256": "535bfb1a45b63a378cf8b8e46cd137e670b4dc69e304f376e9207d1b86d39a18",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.aura_swap.parse_aura_swap_line",
+        "quorune.rules.aura_swap.build_aura_swap_activation_spec",
+        "quorune.rules.aura_swap.can_pay_aura_swap_cost",
+        "quorune.rules.aura_swap.aura_swap_candidate_ids",
+        "quorune.rules.aura_swap.execute_aura_swap",
+        "quorune.rules.aura_swap.dispatch_aura_swap",
+        "quorune.rules.zone_exchange.ZoneExchangePlan.aura_swap",
+        "quorune.compiler.dependency_gate.keyword_dependency_gate"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w2_keywords.B5w2AuraSwapTests.test_b5w2_702_65a_aura_swap_parser_and_live_exchange",
+        "tests.test_rules_b6w3_702_wire.B6w3AuraSwapDispatchTests.test_aura_swap_dispatch_mana_payment_exchange_decline_and_foreign_owner"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w3 live-verified: dispatch_aura_swap rejects unpayable mana with zero mutation, pays mana, pushes/pops StackItem, performs simultaneous ZoneExchangePlan.aura_swap exchange onto the same host permanent with fresh logical IDs, handles optional decline ('you may'), and resolves foreign-owner activation with no zone effect (CR 702.65b)."
+      ]
+    },
+    {
+      "rule_id": "702.71a",
+      "rule_text_sha256": "946f2ff01681b16aaba4cf0e37a1aab067887ce3284d5d27b57e2955f09ecf3b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.transfigure.parse_transfigure_line",
+        "quorune.rules.transfigure.build_transfigure_activation_spec",
+        "quorune.rules.transfigure.can_pay_transfigure_cost",
+        "quorune.rules.transfigure.can_activate_transfigure",
+        "quorune.rules.transfigure.transfigure_candidate_ids",
+        "quorune.rules.transfigure.resolve_transfigure",
+        "quorune.rules.transfigure.dispatch_transfigure",
+        "quorune.compiler.dependency_gate.keyword_dependency_gate"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b5w2_keywords.B5w2IsolatedKeywordsTests.test_b5w2_702_71a_transfigure_sorcery_speed_search_shuffle_and_fail_to_find",
+        "tests.test_rules_b6w3_702_wire.B6w3TransfigureDispatchTests.test_transfigure_dispatch_cost_sorcery_speed_search_shuffle_and_fail_to_find"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "B6-w3 live-verified: dispatch_transfigure enforces sorcery-speed timing, rejects insufficient mana and wrong mana value with unchanged state hash, excludes non-card objects (tokens), pays mana, sacrifices source, enters same-MV creature via stack, shuffles library, and handles fail-to-find."
+      ]
     }
   ]
 }

@@ -1770,27 +1770,35 @@
       "rule_id": "306.5d",
       "rule_text_sha256": "740fd894a09d6dcc5714a7231fccd644b240260930f9faaf2f186de25ee863fc",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._activate_ability"
       ],
       "executable_test_ids": [
-        "tests.test_close215_03.WalkerSpells.test_jace_cast_entry_and_controller"
+        "tests.test_close215_03.WalkerSpells.test_jace_cast_entry_and_controller",
+        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_loyalty_timing_control_and_once_per_permanent",
+        "tests.test_loyalty_abilities.LoyaltyAbilityRuleTests.test_multiple_loyalty_costs_combine_before_payment",
+        "tests.test_rules_cr5xx_6xx_wave6.Wave6CR5xx6xxTests.test_cr56w6_606_4_loyalty_quote_folds_positive_and_tax_modifiers",
+        "tests.test_rules_cr5xx_6xx_wave6.Wave6CR5xx6xxTests.test_cr56w6_606_6_negative_loyalty_cost_checks_available_counters"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "arbitrary non-standard loyalty activation permissions and multi-loyalty interactions mirror the blockers recorded in cr-606.json"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Cross-reference to CR 606 Loyalty Abilities."
-      ]
+        "Cross-reference to CR 606 Loyalty Abilities.",
+        "B15-w5 audit: cr-606.json has 0 blocked rules (606.2-606.6 are all passing). Live-verified 4/4 CR 606 loyalty witness tests OK (timing/control/once-per-permanent, combined loyalty costs, modifier folding, and negative loyalty cost counter checks)."
+      ],
+      "review_file": "rules/conformance-reviews/cr-300-309.json"
     },
     {
       "rule_id": "306.7",
