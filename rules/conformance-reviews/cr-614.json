@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 614 — Replacement Effects",
+  "family": "CR 614 \u2014 Replacement Effects",
   "cases": [
     {
       "rule_id": "614",
@@ -211,41 +211,25 @@
       "rule_id": "614.3",
       "rule_text_sha256": "b4d8f28cf4534dc2237ef5ddbe2d6e9fd3807337198253a0479f306106600673",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "replacement_effects.ReplacementEffect"
+        "replacement_effects.ReplacementEffect",
+        "quorune.regeneration.create_regeneration_shield",
+        "quorune.turn_skip_replacements.resume_turn_boundary_skip",
+        "quorune.damage_prevention_creation.plan_prevention_shield_creation"
       ],
       "executable_test_ids": [
-        "tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"
-      ],
-      "required_scenarios": [
-        "positive",
-        "negative",
-        "interaction"
-      ],
-      "covered_scenarios": [],
-      "blockers": [
-        "generated replacement effects lack generic duration, expiration, and used-up state",
-        "casting and activation paths do not generically register generated replacements"
-      ],
-      "notes": [
-        "The primitive represents an already-existing immutable effect only."
-      ]
-    },
-    {
-      "rule_id": "614.4",
-      "rule_text_sha256": "68452ee2f975a6ee02afa573dd32f672f2c3e75c1914b02b3ee9848a23783c98",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [
-        "replacement_effects.replacement_choice"
-      ],
-      "executable_test_ids": [
-        "tests.test_rules_primitives.ReplacementOrderingTests.test_contract_traces_every_cr_614_rule"
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_activation_creates_public_shield_and_replays",
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_prior_prohibition_allows_announcement_and_resolution_only",
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_attached_ban_permits_cast_and_activation_with_replay",
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_shields_expire_at_cleanup_and_zone_change",
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_does_not_replace_sacrifice_exile_or_zero_toughness",
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_static_and_finite_regeneration_are_separate_choices",
+        "tests.test_cr614_skip_boundaries.SkipBoundaryTests.test_two_grants_skip_two_draw_steps_in_either_order_then_expire",
+        "tests.test_damage_prevention_shields.DamagePreventionShieldTests.test_exhausted_amount_and_next_instance_shields_are_removed",
+        "tests.test_damage_prevention_shields.DamagePreventionShieldTests.test_until_end_of_turn_shields_expire_at_the_cleanup_boundary"
       ],
       "required_scenarios": [
         "positive",
@@ -253,13 +237,49 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "the active-effect registry does not record effect creation moments relative to proposed events"
-      ],
+      "blockers": [],
       "notes": [
-        "Only effects supplied before choice computation can apply; engine-wide temporal registration remains absent."
+        "Verified live in B1-w2 (matching CR 615.3 passing bar): spells and activated abilities generating represented replacement effects (regeneration shields, turn/step skips, damage prevention shields) can be cast/activated without special restrictions (including under a prior regeneration ban) and last until used up or their duration expires (cleanup/zone change/consumption)."
+      ]
+    },
+    {
+      "rule_id": "614.4",
+      "rule_text_sha256": "68452ee2f975a6ee02afa573dd32f672f2c3e75c1914b02b3ee9848a23783c98",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "replacement_effects.replacement_choice",
+        "quorune.turn_skip_replacements.resume_turn_boundary_skip",
+        "quorune.damage.prepare_damage_batch",
+        "quorune.regeneration.destroy_permanent_refs"
+      ],
+      "executable_test_ids": [
+        "tests.test_cr614_skip_boundaries.SkipBoundaryTests.test_skip_created_during_draw_waits_and_stale_offer_cannot_spend_it",
+        "tests.test_damage_prevention_shields.DamagePreventionShieldTests.test_shield_created_after_prepare_cannot_change_prepared_damage",
+        "tests.test_damage_prevention_shields.DamagePreventionShieldTests.test_stale_modifier_plan_fails_before_damage_mutation",
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_new_static_provider_invalidates_ordinary_batch_before_mutation",
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_stale_and_competing_replacements_fail_before_mutation",
+        "tests.test_regeneration_rules.StateBasedReplacementOnlyRuntimeTests.test_actual_supported_troll_regenerates_after_shock_and_disfigure_before_priority"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B1-w2 (matching CR 615.4 passing bar): represented replacement/prevention/skip effects must exist before the event boundary; effects created after prepare or during an already-begun step cannot retroactively alter that event (skip waits for the next occurrence, stale plans fail before mutation), while responses resolving before the event apply normally."
       ]
     },
     {
@@ -328,22 +348,30 @@
       ],
       "blockers": [],
       "notes": [
-        "Verified live in B1 Wave 1–2: replaced events never occur and dispatch only the modified event to observers (life gain→loss, damage prevention/final-amount dispatch, replacement-aware graveyard arrivals), an impossible instruction on a departed recipient is ignored while keeping the skip in effect, and choices replay privately."
+        "Verified live in B1 Wave 1\u20132: replaced events never occur and dispatch only the modified event to observers (life gain\u2192loss, damage prevention/final-amount dispatch, replacement-aware graveyard arrivals), an impossible instruction on a departed recipient is ignored while keeping the skip in effect, and choices replay privately."
       ]
     },
     {
       "rule_id": "614.7",
       "rule_text_sha256": "b692d5c75442408e2d57027600141aa65b332880f37ad9262d95db5157ff3368",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
+        "quorune.replacement.applicability.replacement_choice",
         "quorune.engine.CommanderEngine.apply_effect",
-        "replacement_effects.replacement_choice"
+        "quorune.life_change.commit_life_change_batch",
+        "quorune.counter_placement.prepare_counter_placements"
       ],
       "executable_test_ids": [
-        "tests.test_state_based_actions.StateBasedActionEngineTests.test_zero_damage_creates_no_results_or_damage_event"
+        "tests.test_damage_replacement_model.DamageReplacementModelTests.test_prevention_to_zero_ends_the_damage_replacement_event",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_zero_damage_creates_no_results_or_damage_event",
+        "tests.test_opponent_counter_halving.OpponentCounterHalvingTests.test_halving_wire_is_exact_and_zero_has_no_later_placement_replacement",
+        "tests.test_life_gain_prohibitions.LifeGainPermissionKernelTests.test_prohibited_gain_precedes_replacement_choice_and_commits_no_life_change",
+        "tests.test_opponent_life_gain_to_loss.OpponentLifeGainToLossTests.test_actual_lifelink_converts_but_a_prohibited_gain_never_occurs",
+        "tests.test_counter_prohibition_runtime.CounterProhibitionRuntimeTests.test_paid_self_prohibitions_ignore_quantity_replacements_and_humble_restores_placement",
+        "tests.test_regeneration_rules.RegenerationRuntimeTests.test_regeneration_does_not_replace_sacrifice_exile_or_zero_toughness"
       ],
       "required_scenarios": [
         "positive",
@@ -351,13 +379,13 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "there is no universal proposed-event boundary preventing every replacement family from observing an event that never occurs"
-      ],
+      "blockers": [],
       "notes": [
-        "The reviewed zero-damage producer suppresses its absent event; universal producer coverage remains incomplete."
+        "Verified live in B1-w2 (generalizing passing CR 614.7a): across represented damage (zero damage / prevented to zero), counter placement (rounded to zero / prohibited), life gain (prohibited), and destruction (sacrifice/exile/zero toughness), replacement effects do nothing when the underlying event never happens."
       ]
     },
     {
@@ -734,7 +762,7 @@
       ],
       "blockers": [],
       "notes": [
-        "Verified live in B1 Wave 1–2: choice-bearing entry replacements (typed land entry, anchor-word/faction entry, simultaneous Devour sacrifice choices) suspend and collect a seat-scoped choice while the object is still in its origin zone before entering the battlefield, reject invalid/stale selections without mutation, and replay exactly."
+        "Verified live in B1 Wave 1\u20132: choice-bearing entry replacements (typed land entry, anchor-word/faction entry, simultaneous Devour sacrifice choices) suspend and collect a seat-scoped choice while the object is still in its origin zone before entering the battlefield, reject invalid/stale selections without mutation, and replay exactly."
       ]
     },
     {
@@ -979,7 +1007,7 @@
       ],
       "blockers": [],
       "notes": [
-        "Verified live in B1 Wave 1–2: effect-generated token/counter replacements apply to RESOLUTION, REPLACEMENT, and PREVENTION origins (including nested replacement-created events marked effect_generated=True and replacements adding tokens to non-effect events), while excluding NONEFFECT origins when the condition requires effect_generated."
+        "Verified live in B1 Wave 1\u20132: effect-generated token/counter replacements apply to RESOLUTION, REPLACEMENT, and PREVENTION origins (including nested replacement-created events marked effect_generated=True and replacements adding tokens to non-effect events), while excluding NONEFFECT origins when the condition requires effect_generated."
       ]
     },
     {
