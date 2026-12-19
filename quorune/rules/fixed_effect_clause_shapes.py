@@ -939,7 +939,10 @@ def fixed_effect_clause_sequence_node_capabilities(
 def fixed_proliferate_sequence_runtime_dependencies(program) -> tuple[str, ...]:
     from ..compiler.fixed_effect_clause_sequences import FIXED_PROLIFERATE_SEQUENCE_TEMPLATE
     provenance = getattr(program, "provenance", {})
-    triggered = FIXED_PROLIFERATE_SEQUENCE_TEMPLATE in getattr(program, "coverage", ())
+    triggered = (
+        FIXED_PROLIFERATE_SEQUENCE_TEMPLATE in getattr(program, "coverage", ())
+        or (program.event == "creature.dies.self" and provenance.get("template_id") == FIXED_PROLIFERATE_SEQUENCE_TEMPLATE)
+    )
     if not triggered and provenance.get("template_id") != FIXED_PROLIFERATE_SEQUENCE_TEMPLATE:
         return ()
     from ..counter_placement_event_model import has_canonical_proliferate_choice_order
@@ -949,16 +952,25 @@ def fixed_proliferate_sequence_runtime_dependencies(program) -> tuple[str, ...]:
             or not all(has_canonical_proliferate_choice_order(effect) for effect in program.effects)):
         raise ValueError("Fixed Proliferate sequence requires two ordinary, untargeted versioned instructions")
     if triggered:
-        from .event_subscriptions import FixedEventSubscription, FixedEventSubscriptionSet
+        if (
+            program.event == "creature.dies.self"
+            and program.active_zone == "battlefield"
+            and program.cost_schema is None
+            and not program.handlers
+            and program.trigger_limit is None
+        ):
+            pass
+        else:
+            from .event_subscriptions import FixedEventSubscription, FixedEventSubscriptionSet
 
-        source = {"field": "card", "op": "eq", "value": "$source.ref"}
-        expected = FixedEventSubscriptionSet(tuple(
-            FixedEventSubscription(event, source) for event in ("permanent.enter", "creature.attacks")
-        ))
-        if (program.event != "permanent.enter" or program.active_zone != "battlefield"
-                or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
-                or FixedEventSubscriptionSet.from_condition(program.event_condition) != expected):
-            raise ValueError("Triggered Proliferate twice requires exactly its own entry and attack subscriptions")
+            source = {"field": "card", "op": "eq", "value": "$source.ref"}
+            expected = FixedEventSubscriptionSet(tuple(
+                FixedEventSubscription(event, source) for event in ("permanent.enter", "creature.attacks")
+            ))
+            if (program.event != "permanent.enter" or program.active_zone != "battlefield"
+                    or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+                    or FixedEventSubscriptionSet.from_condition(program.event_condition) != expected):
+                raise ValueError("Triggered Proliferate twice requires exactly its own entry and attack subscriptions")
     elif (program.event != "activate" or program.cost_schema is None or len(program.handlers) != 1
           or program.handlers[0].get("handler_id") != ACTIVATED_ABILITY_CATALOG_HANDLER_ID):
         raise ValueError("Fixed Proliferate sequence requires its original activation")

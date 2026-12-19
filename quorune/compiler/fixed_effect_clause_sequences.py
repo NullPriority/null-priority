@@ -243,9 +243,25 @@ def _optional_controlled_token_copy_clauses(text, compile_clause):
                    None, ("cr-111-tokens",))
 
 
-def fixed_proliferate_sequence_template(text: str) -> CompiledEffectTemplate | None:
+def fixed_proliferate_sequence_template(
+    text: str,
+    *,
+    allow_repeated_clause: bool = False,
+) -> CompiledEffectTemplate | None:
     """Lower the complete fixed result to two ordinary Proliferate instructions."""
-    if not re.fullmatch(r"proliferate twice\.?", " ".join(text.split()), re.IGNORECASE):
+    from .oracle_source_text import without_parenthetical_reminder
+
+    normalized = " ".join(without_parenthetical_reminder(text).split())
+    pattern = (
+        r"proliferate(?: twice\.?|, then proliferate again\.?)"
+        if allow_repeated_clause
+        else r"proliferate twice\.?"
+    )
+    if not re.fullmatch(
+        pattern,
+        normalized,
+        re.IGNORECASE,
+    ):
         return None
     from .proliferate_templates import ProliferateEffectTemplate
 

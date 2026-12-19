@@ -35,8 +35,10 @@ from .event_subscriptions import event_has_capability_subscriber
 
 
 def dispatch_permanent_turn_face_up(host, card, actor):
+    types = sorted(host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))[0])
     facts = {"card": card.ref, "object_ref": card.ref, "object_id": card.object_id,
-             "logical_object_id": card.logical_object_id, "controller": card.controller}
+             "logical_object_id": card.logical_object_id, "controller": card.controller,
+             "types": types}
     if event_has_capability_subscriber(host, TURN_FACE_UP_EVENT, TURN_FACE_UP_ACTOR_CAPABILITY):
         facts[TURN_FACE_UP_ACTOR_FIELD] = actor
     host._dispatch_semantic_event(

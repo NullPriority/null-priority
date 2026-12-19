@@ -372,6 +372,21 @@ def _source_or_controlled_toughness_greater_than_power_entry_spec(material_line,
         material_line, re.IGNORECASE,
     )
     if match is None or not _source_subject(match["source"], card_name=card_name):
+        exact_one_one = re.fullmatch(
+            r"Whenever a creature you control enters, if that creature is 1/1, (?P<body>.+)",
+            material_line, re.IGNORECASE,
+        )
+        if exact_one_one is not None:
+            return _spec(
+                "creature.enter", "controlled_creature_enters_one_one", exact_one_one["body"],
+                "fixed-counter-public-zone-trigger-v1", "trigger-event-normalized-zone-change",
+                condition={"all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "types", "op": "contains_any", "value": ["creature"]},
+                    {"field": "power", "op": "eq", "value": 1},
+                    {"field": "toughness", "op": "eq", "value": 1},
+                ]},
+            )
         return None
     return _spec(
         "permanent.enter", "source_or_controlled_toughness_greater_than_power_entry", match["body"],
@@ -476,6 +491,28 @@ def _battalion_spec(
 def _artifact_graveyard_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    gy_or_exile = re.fullmatch(
+        r"Whenever an artifact is put into a graveyard from the battlefield "
+        r"or is put into exile from the battlefield, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if gy_or_exile is not None:
+        return _spec(
+            "permanent.leave",
+            "artifact_leaves_to_graveyard_or_exile",
+            gy_or_exile["body"],
+            "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition={"all": [
+                {"field": "from", "op": "eq", "value": "battlefield"},
+                {"field": "types", "op": "contains_any", "value": ["artifact"]},
+                {"any": [
+                    {"field": "to", "op": "eq", "value": "graveyard"},
+                    {"field": "to", "op": "eq", "value": "exile"},
+                ]},
+            ]},
+        )
     match = re.fullmatch(
         r"Whenever an artifact(?P<controller> an opponent controls)? is put into "
         r"(?P<owner>an opponent's|a) graveyard from the battlefield, "
@@ -1345,6 +1382,24 @@ def _face_transition_spec(material_line: str) -> FixedPublicEventBindingSpec | N
             "permanent.enter", "controlled_face_down_permanent_enters", entry["body"],
             "fixed-counter-face-down-entry-v1", "trigger-event-normalized-zone-change",
             condition={"all": conditions}, capabilities=(FACE_DOWN_ENTRY_CAPABILITY,),
+        )
+    other_creature_turned = re.fullmatch(
+        r"Whenever another permanent you control is turned face up, if it['’]s a creature, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if other_creature_turned is not None:
+        return _spec(
+            TURN_FACE_UP_EVENT,
+            "controlled_permanent_turned_face_up",
+            other_creature_turned["body"],
+            "fixed-counter-public-face-up-trigger-v1",
+            "trigger-event-normalized-public-action",
+            condition={"all": [
+                {"field": "controller", "op": "eq", "value": "$source.controller"},
+                {"field": "card", "op": "ne", "value": "$source.ref"},
+                {"field": "types", "op": "contains_any", "value": ["creature"]},
+            ]},
         )
     turned = re.fullmatch(
         r"Whenever (?:(?P<active>you turn a permanent face up)|"

@@ -279,8 +279,11 @@ def ordinary_saga_chapter_nodes(
         chapter_set_closed=chapter_set_closed,
         grant=grant,
     )
+    chapter_body = without_ability_word_label(parsed.body) or parsed.body
+    if printed_saga and chapter_body.casefold().startswith("this saga "):
+        chapter_body = f"{card_name} {chapter_body[len('this saga '):]}"
     template, effects, target_schema, mechanics = prepared or effect_template(
-        without_ability_word_label(parsed.body) or parsed.body,
+        chapter_body,
         card_name=card_name,
     )
     if prepared is None and printed_saga and chapter_set_closed:
