@@ -15,7 +15,7 @@ _EXPLORE_OPERATION = "explore"
 def _program_explores_source(program: Any, *, complete: bool = False) -> bool:
     def contains(effects):
         return any(isinstance(effect, Mapping) and (
-            effect.get('op') == _EXPLORE_OPERATION and effect.get('card') == '$source'
+            effect.get('op') == _EXPLORE_OPERATION and effect.get('card') in {'$source', '$source.zone_object'}
             or complete and effect.get('op') in {'offer_optional_effect', 'offer_optional_mana_payment'}
             and contains(effect.get('effects', ()))) for effect in effects)
     return bool(
