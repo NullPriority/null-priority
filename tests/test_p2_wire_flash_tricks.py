@@ -245,7 +245,7 @@ class P2WireFlashTricksTests(unittest.TestCase):
             self.assertIsInstance(programs, list)
             # All four cards wire their residual node with lowerable=False, so no unverified generic program is emitted.
             for prog in programs:
-                self.assertEqual(prog.card_name, name)
+                self.assertEqual(prog.oracle_id, record.oracle_id)
 
     def test_p2_wire_flash_tricks_aboleth_spawn_rulings(self) -> None:
         # Ruling 1 & 4: only triggered abilities of the entering creature itself, not other permanents or entry replacements.

@@ -296,7 +296,7 @@ class P2WireChargeStorageCatalogTests(unittest.TestCase):
                 )
                 self.assertIsInstance(programs, list)
                 for program in programs:
-                    self.assertTrue(program.template_id)
+                    self.assertTrue(program.key)
 
 
 class P2WireChargeStorageRulingsTests(unittest.TestCase):
