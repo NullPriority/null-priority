@@ -6,21 +6,53 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_37 import (
-    BEBOP_CAPABILITY,
-    BEBOP_CAPS,
-    CHANNEL_CAPABILITY,
-    CHANNEL_CAPS,
-    TOMIK_CAPABILITY,
-    TOMIK_CAPS,
-    WARSINGER_CAPABILITY,
-    WARSINGER_CAPS,
-    WITHERBLOOM_COMMAND_CAPABILITY,
-    WITHERBLOOM_COMMAND_CAPS,
-    YAVIMAYA_BLOOMSAGE_CAPABILITY,
-    YAVIMAYA_BLOOMSAGE_CAPS,
-    ZIMONE_CAPABILITY,
-    ZIMONE_CAPS,
+# Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
+BEBOP_CAPABILITY = 'trigger.combat_damage.optional_draw_lose_life_per_counter'
+BEBOP_CAPS: tuple[str, ...] = (
+    'trigger.combat_damage.optional_draw_lose_life_per_counter',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'zone.draw.library_to_hand',
+)
+CHANNEL_CAPABILITY = 'spell.mana_ability_grant.pay_life_for_colorless'
+CHANNEL_CAPS: tuple[str, ...] = (
+    'spell.mana_ability_grant.pay_life_for_colorless',
+)
+TOMIK_CAPABILITY = 'trigger.attack.opponent_two_plus_at_you_or_planeswalker_drain_draw'
+TOMIK_CAPS: tuple[str, ...] = (
+    'trigger.attack.opponent_two_plus_at_you_or_planeswalker_drain_draw',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'zone.draw.library_to_hand',
+)
+WARSINGER_CAPABILITY = 'trigger.combat_damage.reanimate_creature_mv_le_damage'
+WARSINGER_CAPS: tuple[str, ...] = (
+    'trigger.combat_damage.reanimate_creature_mv_le_damage',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'zone.reanimate.fixed_target_set',
+)
+WITHERBLOOM_COMMAND_CAPABILITY = 'spell.modal.witherbloom_command_choose_two'
+WITHERBLOOM_COMMAND_CAPS: tuple[str, ...] = (
+    'choice.modal.fixed_nonrepeating',
+    'permanent.destroy.effect',
+    'spell.modal.witherbloom_command_choose_two',
+    'zone.mill.amount_replacement',
+)
+YAVIMAYA_BLOOMSAGE_CAPABILITY = 'trigger.end_step.counter_power_seven_prepare'
+YAVIMAYA_BLOOMSAGE_CAPS: tuple[str, ...] = (
+    'casting.permission.one_shot_exile_without_mana',
+    'counter.producer.fixed_effect',
+    'trigger.end_step.counter_power_seven_prepare',
+    'trigger.placement.apnap',
+)
+ZIMONE_CAPABILITY = 'trigger.end_step.landfall_prime_lands_primo_token'
+ZIMONE_CAPS: tuple[str, ...] = (
+    'counter.producer.fixed_effect',
+    'token.creation.fixed_definition',
+    'trigger.end_step.landfall_prime_lands_primo_token',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry

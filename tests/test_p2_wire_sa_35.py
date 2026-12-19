@@ -6,21 +6,51 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_35 import (
-    LOREHOLD_ARCHIVIST_CAPABILITY,
-    LOREHOLD_ARCHIVIST_CAPS,
-    MUDDLE_CAPABILITY,
-    MUDDLE_CAPS,
-    NEV_CAPABILITY,
-    NEV_CAPS,
-    PRISMARI_PIANIST_CAPABILITY,
-    PRISMARI_PIANIST_CAPS,
-    QUINTORIUS_ACTIVATED_CAPABILITY,
-    QUINTORIUS_ACTIVATED_CAPS,
-    QUINTORIUS_END_STEP_CAPABILITY,
-    QUINTORIUS_END_STEP_CAPS,
-    RESTORE_RELIC_CAPABILITY,
-    RESTORE_RELIC_CAPS,
+# Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
+LOREHOLD_ARCHIVIST_CAPABILITY = 'trigger.upkeep.if_gy_artifact_or_creature_3_become_prepared'
+LOREHOLD_ARCHIVIST_CAPS: tuple[str, ...] = (
+    'trigger.condition.fixed_public_state',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'trigger.upkeep.if_gy_artifact_or_creature_3_become_prepared',
+)
+MUDDLE_CAPABILITY = 'trigger.spell_cast.become_copy_nonlegendary_with_myriad'
+MUDDLE_CAPS: tuple[str, ...] = (
+    'continuous.resolution.fixed_source_characteristics_until_end_of_turn',
+    'token.copy.optional_controlled_set',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'trigger.spell_cast.become_copy_nonlegendary_with_myriad',
+)
+NEV_CAPABILITY = 'trigger.first_x_spell_cast.put_x_plus1_counters'
+NEV_CAPS: tuple[str, ...] = (
+    'counter.producer.dynamic_self_entry',
+    'trigger.event.normalized_public_action',
+    'trigger.first_x_spell_cast.put_x_plus1_counters',
+    'trigger.placement.apnap',
+)
+PRISMARI_PIANIST_CAPABILITY = 'trigger.spell_cast.elemental_token_scaled_mv5'
+PRISMARI_PIANIST_CAPS: tuple[str, ...] = (
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+    'trigger.spell_cast.elemental_token_scaled_mv5',
+)
+QUINTORIUS_ACTIVATED_CAPABILITY = 'activated.linked_exile_free_cast_library_bottom'
+QUINTORIUS_ACTIVATED_CAPS: tuple[str, ...] = (
+    'activated.linked_exile_free_cast_library_bottom',
+    'activation.selected_zone_change.fixed',
+    'zone.library_bottom.resolving_spell',
+)
+QUINTORIUS_END_STEP_CAPABILITY = 'trigger.end_step.exile_gy_noncreature_nonland_create_spirit'
+QUINTORIUS_END_STEP_CAPS: tuple[str, ...] = (
+    'trigger.end_step.exile_gy_noncreature_nonland_create_spirit',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+RESTORE_RELIC_CAPABILITY = 'spell.graveyard.exile_artifact_or_creature_token_copy'
+RESTORE_RELIC_CAPS: tuple[str, ...] = (
+    'card.exile.public_graveyard_token_copy',
+    'spell.graveyard.exile_artifact_or_creature_token_copy',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry

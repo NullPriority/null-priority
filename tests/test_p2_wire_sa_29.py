@@ -7,16 +7,48 @@ import unittest
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.compiler.p2_wire_sa_29 import (
-    SPEAR_CAPS,
-    SPEAR_DEPS,
-    TRI_SENTINEL_CAPS,
-    TRI_SENTINEL_DEPS,
     TYPHOID_MARY_CAPS,
     TYPHOID_MARY_DEPS,
-    ULTIMATE_NULLIFICATION_CAPS,
-    ULTIMATE_NULLIFICATION_DEPS,
     VISION_CAPS,
     VISION_DEPS,
+)
+# Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
+SPEAR_CAPS: tuple[str, ...] = (
+    'monarch.become_controller',
+    'permanent.destroy.effect',
+    'trigger.equipment.monarch_etb_and_attack_destroy',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+SPEAR_DEPS: tuple[str, ...] = (
+    'monarch.become_controller',
+    'permanent.destroy.effect',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+TRI_SENTINEL_CAPS: tuple[str, ...] = (
+    'damage.amount.positive',
+    'trigger.etb.each_opponent_up_to_one_creature_damage',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+TRI_SENTINEL_DEPS: tuple[str, ...] = (
+    'damage.amount.positive',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+ULTIMATE_NULLIFICATION_CAPS: tuple[str, ...] = (
+    'card.exile.public_graveyard',
+    'casting.additional_cost.announced_creature_sacrifice',
+    'permanent.exile.effect',
+    'spell.additional_cost.legendary_sacrifice_exile_creatures_graveyards_bottom',
+    'zone.change.destination_replacement',
+)
+ULTIMATE_NULLIFICATION_DEPS: tuple[str, ...] = (
+    'card.exile.public_graveyard',
+    'casting.additional_cost.announced_creature_sacrifice',
+    'permanent.exile.effect',
+    'zone.change.destination_replacement',
 )
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card, generated_programs

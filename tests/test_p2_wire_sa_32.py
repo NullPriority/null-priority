@@ -6,21 +6,47 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_32 import (
-    AUGUSTA_CAPABILITY,
-    AUGUSTA_CAPS,
-    BRAINGEYSER_CAPABILITY,
-    BRAINGEYSER_CAPS,
-    BRASS_INFINISCOPE_CAPABILITY,
-    BRASS_INFINISCOPE_CAPS,
-    CHANGING_LOYALTY_CAPABILITY,
-    CHANGING_LOYALTY_CAPS,
-    DIRGUR_FOCUSMAGE_CAPABILITY,
-    DIRGUR_FOCUSMAGE_CAPS,
-    GROVES_BOUNTY_CAPABILITY,
-    GROVES_BOUNTY_CAPS,
-    TURN_STONES_CAPABILITY,
-    TURN_STONES_CAPS,
+# Migrated to quorune/compiler/p2_wire_specs/sa_29_42.json:
+AUGUSTA_CAPABILITY = 'trigger.attack.each_player_exile_gy_reflexive_nonland_counters'
+AUGUSTA_CAPS: tuple[str, ...] = (
+    'trigger.attack.each_player_exile_gy_reflexive_nonland_counters',
+    'trigger.event.normalized_public_action',
+    'trigger.placement.apnap',
+)
+BRAINGEYSER_CAPABILITY = 'spell.draw.target_player_x_cards'
+BRAINGEYSER_CAPS: tuple[str, ...] = (
+    'spell.draw.target_player_x_cards',
+)
+BRASS_INFINISCOPE_CAPABILITY = 'mana.activated.colorless_two_delayed_next_x_spell_draw_half_x_life'
+BRASS_INFINISCOPE_CAPS: tuple[str, ...] = (
+    'mana.activated.colorless_two_delayed_next_x_spell_draw_half_x_life',
+    'mana.activated.fixed_output',
+    'trigger.event.first_x_cost_spell_cast',
+    'trigger.placement.apnap',
+)
+CHANGING_LOYALTY_CAPABILITY = 'casting.additional_cost.replicate_fixed_mana_aura'
+CHANGING_LOYALTY_CAPS: tuple[str, ...] = (
+    'casting.additional_cost.replicate_fixed_mana',
+    'casting.additional_cost.replicate_fixed_mana_aura',
+    'trigger.placement.apnap',
+)
+DIRGUR_FOCUSMAGE_CAPABILITY = 'trigger.spell_cast.hand_mv5_instant_sorcery_becomes_prepared'
+DIRGUR_FOCUSMAGE_CAPS: tuple[str, ...] = (
+    'casting.cost.modifier.fixed_query',
+    'trigger.event.normalized_spell_cast',
+    'trigger.placement.apnap',
+    'trigger.spell_cast.hand_mv5_instant_sorcery_becomes_prepared',
+)
+GROVES_BOUNTY_CAPABILITY = 'spell.adventure.distribute_x_plus1_counters_controlled'
+GROVES_BOUNTY_CAPS: tuple[str, ...] = (
+    'casting.lifecycle.adventure',
+    'spell.adventure.distribute_x_plus1_counters_controlled',
+)
+TURN_STONES_CAPABILITY = 'spell.token.each_opponent_pest_death_gain_life'
+TURN_STONES_CAPS: tuple[str, ...] = (
+    'life.gain.fixed_public_scope',
+    'spell.token.each_opponent_pest_death_gain_life',
+    'token.creation.fixed_distributed',
 )
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
